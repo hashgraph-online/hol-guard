@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect } from "react";
+import { useCallback, useState, useEffect, useLayoutEffect } from "react";
 import {
   contextAgentAvailability,
   listContextAgentSessions,
@@ -12,6 +12,17 @@ import { fetchSettings } from "./guard-api";
 
 export const cloud = (p: ContextWorkspaceScope | undefined): p is ContextWorkspaceScope =>
   p?.app === "grok-bot" || p?.app === "muse-cloud";
+
+export function useConnectorTeam(chats: ContextWorkspaceScope[], next?: ContextWorkspaceScope) {
+  // Keep the panel that owns the one-time address mounted across polling refreshes.
+  const [pinned, setPinned] = useState<string>();
+  const [managing, setManaging] = useState(0);
+  const nextChat = chats.find((chat) => chat.scope_id === pinned) ?? next;
+  const id = nextChat?.scope_id;
+  const onSetup = useCallback((active: boolean) => setPinned(active ? id : undefined), [id]);
+  const onManage = useCallback((active: boolean) => setManaging((n) => n + (active ? 1 : -1)), []);
+  return { nextChat, onSetup, onManage, connecting: !!pinned || managing > 0 };
+}
 
 export function useWaitingBots(
   network: string,

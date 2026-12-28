@@ -1,5 +1,5 @@
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-9Puo35_y.js";
+import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-C-SJ5yKx.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-CrCh6xdf.js";
 import "./connect-guard-cloud-button-CU7930F7.js";
 import "./app-catalog-QSejsdJy.js";
@@ -528,6 +528,15 @@ function ReopenTeam({ thread, network, device, apps, previous, ready, connection
   ] });
 }
 const cloud = (p) => p?.app === "grok-bot" || p?.app === "muse-cloud";
+function useConnectorTeam(chats, next) {
+  const [pinned, setPinned] = reactExports.useState();
+  const [managing, setManaging] = reactExports.useState(0);
+  const nextChat = chats.find((chat) => chat.scope_id === pinned) ?? next;
+  const id = nextChat?.scope_id;
+  const onSetup = reactExports.useCallback((active) => setPinned(active ? id : void 0), [id]);
+  const onManage = reactExports.useCallback((active) => setManaging((n) => n + (active ? 1 : -1)), []);
+  return { nextChat, onSetup, onManage, connecting: !!pinned || managing > 0 };
+}
 function useWaitingBots(network, device, selected, sessions) {
   const bots = selected.filter(cloud);
   const key = JSON.stringify([network, device, ...bots.map((p) => [p.scope_id, sessions.get(p.scope_id)])]);
@@ -677,7 +686,6 @@ function OverviewConversation({
   const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
   const [choices, setChoices] = reactExports.useState([]);
-  const [connecting, setConnecting] = reactExports.useState(false);
   const order = choices.map((p) => p.scope_id);
   const codex = choices.find((p) => p.app === "codex")?.scope_id;
   const [terminal, setTerminal] = reactExports.useState();
@@ -713,9 +721,10 @@ function OverviewConversation({
   const { missing, disconnected, retrying, checking, snapshots, next } = useWaitingBots(network, device, selected, sessions);
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
-  const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !writing && !readFailed && thread !== void 0;
+  const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !readFailed && thread !== void 0;
+  const { nextChat, onSetup, onManage, connecting } = useConnectorTeam(chats, readyToConnect ? next : void 0);
   const full = occupied + fresh.length > 8;
-  const valid = readyToConnect && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !loadingNote && (!attachment || !!source);
+  const valid = readyToConnect && !writing && !connecting && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !loadingNote && (!attachment || !!source);
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map(
     (app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i])
@@ -864,7 +873,7 @@ function OverviewConversation({
     }
   }
   function choose(next2) {
-    if (busy || gate || loadingNote) return false;
+    if (busy || gate || loadingNote || connecting) return false;
     const changed = next2.find((p) => p.app === "codex")?.scope_id !== choices.find((p) => p.app === "codex")?.scope_id;
     if (writing && changed && brief.trim()) {
       if (localProject) setNoteError("Save or cancel your brief before changing its project.");
@@ -885,7 +894,6 @@ function OverviewConversation({
   useConfirmedTeam(team, choose);
   const enough = new Set(projects.map((p) => p.app)).size >= 2;
   const composing = nativeSetup || enough || !!message || !!order.length || !!brief || draft.recovering;
-  const nextChat = readyToConnect ? next : void 0;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && apps.length >= 2)) return null;
@@ -1026,7 +1034,7 @@ function OverviewConversation({
         )
       ] }, attachment.scope_id),
       enough && order.length === 1 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Choose one more agent to start." }),
-      readyToConnect && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      (readyToConnect || nextChat) && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         checking && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking connections…" }),
         retrying.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
           "Checking ",
@@ -1036,15 +1044,15 @@ function OverviewConversation({
         connection && nextChat && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid min-w-0 gap-2 text-sm", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           CloudConnector,
           {
-            onConnecting: setConnecting,
+            onConnecting: onSetup,
             scope: nextChat,
             name: name(nextChat.app),
             network,
             device,
             gate: connection.approval ?? null,
-            disabled: !rosterReady || connection.approval === void 0,
+            disabled: !readyToConnect || !rosterReady || connection.approval === void 0,
             onChange: connection.refresh,
-            skip: order.length > 2 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : void 0,
+            skip: !connecting && order.length > 2 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : void 0,
             inline: snapshots?.get(nextChat.scope_id) ?? null
           },
           nextChat.scope_id
@@ -1054,7 +1062,7 @@ function OverviewConversation({
           name(nextChat.app),
           " in Manage."
         ] }),
-        reachable && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        readyToConnect && !writing && reachable && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           missing.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-lg bg-amber-50 p-3", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
             "Waiting for ",
             name(p.app),
@@ -1095,6 +1103,7 @@ function OverviewConversation({
             name: name(p.app),
             network,
             device,
+            onConnecting: onManage,
             gate: connection.approval ?? null,
             disabled: connection.approval === void 0,
             onChange: connection.refresh,
