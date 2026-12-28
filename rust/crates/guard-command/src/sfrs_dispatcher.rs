@@ -153,6 +153,9 @@ fn request_for_candidate(
     if let Some(mut request) =
         unverified_git_fetch_request(requested, effective, &command_text, inputs)
     {
+        if !wrapper_chain.iter().any(|name| name == "thorn") {
+            return Ok(Some(request));
+        }
         if let Some(reason) =
             crate::shell_command_wrappers::thorn::review_command(raw_command_text, cwd, home_dir)
         {
