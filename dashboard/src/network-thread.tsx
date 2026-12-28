@@ -278,7 +278,7 @@ export default function OverviewConversation({
       {apps.length >= 2 && readFailed && <p role="status">Checking the conversation again…</p>}
       {composing && (!thread?.next || thread.ended) && (
         <fieldset disabled={busy || !!gate || loadingNote} className="min-w-0 space-y-3">
-          <legend className="text-sm text-slate-600">{enough ? "Choose who replies, in order" : "Draft a request while you add your agents."}</legend>
+          <legend className="text-sm text-slate-600">{enough ? "Choose who replies, in order" : thread ? "Your next request" : "Draft a request while you add your agents."}</legend>
           {connection && thread && !thread.next && !choices.length && loaded && !failed && rosterReady && !readFailed && !writing && !attachment &&
             <ReopenTeam key={thread.thread_id} {...{ thread, network, device, apps, projects, connection, choose, setBusy }} focus={() => composer.current?.focus()} />}
           {writing && !localProject && (

@@ -3,7 +3,7 @@ import { ActionButton } from "./approval-center-primitives";
 import type { ContextProof, ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { setupClusterTeam } from "./network-project-sessions";
-import type { Recipient } from "./network-thread-recipients";
+import { folderName, type Recipient } from "./network-thread-recipients";
 import { name, type Thread } from "./network-thread-transcript";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 
@@ -59,7 +59,12 @@ export function ReopenTeam({ thread, network, device, apps, projects, connection
   return (
     <div className="space-y-2 rounded-xl bg-blue-50 p-3 text-sm">
       <p className="font-semibold">{names}</p>
-      <p>Reopen each agent’s own notes in <bdi className="break-all">{folder}</bdi>. This won’t send a message or connect a cloud account.</p>
+      <details>
+        <summary className="cursor-pointer break-words">Project · <bdi>{folderName(folder)}</bdi></summary>
+        <bdi className="break-all">{folder}</bdi>
+      </details>
+      <p>Reopen each agent’s own notes. You choose when to send.</p>
+      {team.some(app => app === "grok-bot" || app === "muse-cloud") && <p>Cloud accounts stay disconnected.</p>}
       <ActionButton disabled={pending} onClick={() => connection.approval?.enabled ? setConfirm(true) : void reopen(folder)}>
         {pending ? "Opening notes…" : label}
       </ActionButton>
