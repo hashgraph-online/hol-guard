@@ -93,7 +93,7 @@ fn fact_outcome(v: &PyVal) -> Outcome {
     };
     Outcome::Evaluated {
         canonical,
-        native,
+        native: Box::new(native),
         evaluation: Box::new(evaluation),
         parser,
         risk,
