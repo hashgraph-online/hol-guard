@@ -438,6 +438,8 @@ use guard_hook_payload::{
 pub use guard_hook_payload::{
     hook_adapter_prepare, hook_adapter_prepare_cline, hook_adapter_value,
 };
+#[path = "../../guard-command/src/blood_index.rs"]
+pub mod blood_index;
 #[path = "../../guard-command/src/command_parse_surface.rs"]
 mod command_parse_surface;
 #[path = "../../guard-command/src/harness_delivery.rs"]

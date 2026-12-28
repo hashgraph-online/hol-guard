@@ -35,6 +35,14 @@ pub(super) const OWN_PACKAGE_RELEASE_FIELD: &str = "ownPackageRelease";
 fn trigger_key(code: &str) -> Option<&'static str> {
     Some(match code {
         "no_cached_match"
+        | "blood_unknown"
+        | "blood_unknown_installed"
+        | "blood_unavailable"
+        | "blood_hash_mismatch"
+        | "blood_access_increase"
+        | "blood_no_checksum"
+        | "blood_missing_hash"
+        | "blood_review"
         | "unidentified_package"
         | "bun_lockfile_binary_fallback"
         | "lockfile_parse_incomplete"

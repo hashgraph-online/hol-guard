@@ -25,6 +25,7 @@
       "src/approval_reuse.rs",
       "src/audit_receipt.rs",
       "src/authoring_kit.rs",
+      "src/blood_index.rs",
       "src/browser_action_project.rs",
       "src/browser_action_target.rs",
       "src/browser_address.rs",

@@ -51,7 +51,11 @@ fn blood_package_workspace_inputs_and_sources() {
     std::fs::create_dir_all(dir.join("app/src")).unwrap();
     std::fs::create_dir(dir.join("widgets")).unwrap();
     std::fs::write(dir.join("app/package.blood"), "Package {}").unwrap();
-    std::fs::write(dir.join("workspace.blood"), "Workspace {}").unwrap();
+    std::fs::write(
+        dir.join("workspace.blood"),
+        r#"Workspace { members: ["app", "widgets"] }"#,
+    )
+    .unwrap();
     std::fs::write(
         dir.join("widgets/package.blood"),
         r#"Package { name: "ui.widgets" }"#,
@@ -77,7 +81,8 @@ fn blood_package_workspace_inputs_and_sources() {
     .unwrap();
     let parse = |cmd| parse_package_intent(cmd, Some(dir), None, None, None).unwrap();
     let update = parse("cd app/src && blood pkg update");
-    assert_eq!(update.manifest_paths.len(), 3);
+    assert_eq!(update.manifest_paths.len(), 4);
+    assert_eq!(parse("blood pkg update").manifest_paths.len(), 4);
     assert!(update.lockfile_paths.is_empty());
     assert!(update.targets.is_empty());
     for command in [

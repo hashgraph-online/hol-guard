@@ -402,6 +402,35 @@ pub(crate) fn sync_supply_chain(store: &BundleStore) -> Result<Value, SyncError>
     Ok(summary)
 }
 
+fn sync_blood_index(store: &BundleStore) -> Result<(), SyncError> {
+    use guard_command::blood_index::{verify, CACHE_KEY};
+    let workspace = store.workspace_id()?;
+    let Some(keyring) = store.resident.get_sync_payload(KEYRING_KEY) else {
+        return Ok(());
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| bundle_failed("System clock unavailable"))?
+        .as_secs();
+    let old = store.resident.get_sync_payload(CACHE_KEY);
+    let previous = old
+        .as_ref()
+        .and_then(|raw| verify(raw, &keyring, &workspace, now, true));
+    let hash = previous
+        .as_ref()
+        .and_then(|_| old.as_ref()?["payloadHash"].as_str());
+    let Some(raw) = crate::cloud_bundle_fetch::fetch_blood_index(hash)? else {
+        return Ok(());
+    };
+    let Some(index) = verify(&raw, &keyring, &workspace, now, false) else {
+        return Err(bundle_failed("Invalid Blood index"));
+    };
+    if previous.is_some_and(|v| v.issued_at > index.issued_at) {
+        return Err(bundle_failed("Older Blood index"));
+    }
+    store.set_payload(CACHE_KEY, &raw, &utc_now_iso())
+}
+
 /// `workers.ticks.bundle_refresh`: the supply-chain bundle, then the network
 /// protection bundle whether or not the first synced.
 pub(crate) fn bundle_refresh(store: &BundleStore) -> Value {
@@ -424,5 +453,8 @@ pub(crate) fn bundle_refresh(store: &BundleStore) -> Value {
     let status = payload["status"].as_str().unwrap_or_default().to_owned();
     let _ = store.set_payload(DAEMON_KEY, &payload, &refreshed_at);
     let _ = sync_network_best_effort(store);
+    if status == "synced" {
+        let _ = brokered(|| sync_blood_index(store));
+    }
     json!({"ok": status == "synced", "status": status})
 }

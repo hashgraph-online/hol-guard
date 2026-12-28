@@ -14,6 +14,7 @@ pub(crate) fn parse(
     let mut name = None;
     let mut revision = None;
     let mut path = None;
+    let mut checksum = None;
     let mut literal = false;
     while let Some(word) = args.next() {
         if literal || !word.starts_with('-') {
@@ -30,6 +31,7 @@ pub(crate) fn parse(
         let mut value = || inline.or_else(|| args.next().map(String::as_str));
         match flag {
             "--frozen" | "--help" | "-h" | "--version" | "-V" => return None,
+            "--hash" => checksum = Some(value()?),
             "--name" => name = Some(value()?),
             "--path" => path = Some(value()?),
             "--tag" | "--branch" | "--rev" => {
@@ -38,7 +40,6 @@ pub(crate) fn parse(
             "--color"
             | "--format"
             | "--self-profile-trace"
-            | "--hash"
             | "--caps"
             | "--allow-callback"
             | "--db"
@@ -56,8 +57,8 @@ pub(crate) fn parse(
         ("remove", 1) | ("update", 0..=1) => "sync",
         _ => return None,
     };
-    let files = Project::find(cwd, workspace);
-    let targets = match (*verb, specs.first()) {
+    let files = Project::find(cwd, workspace, *verb == "update");
+    let mut targets = match (*verb, specs.first()) {
         ("add", Some(spec)) => vec![add_target(
             spec,
             name,
@@ -76,9 +77,32 @@ pub(crate) fn parse(
         // An update resolves the manifests again. The old lock is only an input.
         _ => Vec::new(),
     };
+    if *verb == "add" {
+        if let Some(hash) = checksum.filter(|h| valid_hash(h)) {
+            targets[0].raw_spec.push_str(&format!(" --hash {hash}"));
+        }
+    } else if *verb == "update" {
+        let mut pins = files.manifest_pins();
+        if specs.is_empty() {
+            targets = pins.into_values().flatten().collect();
+        } else if let Some(pin) = pins.remove(specs[0]).flatten() {
+            targets[0] = pin;
+        }
+    }
+    // Only use the previous lock for access comparisons, never as provenance.
+    if *verb != "remove" {
+        let installed = files.installed_hashes();
+        for target in &mut targets {
+            if let Some(Some(hash)) = target.package_name.as_ref().and_then(|n| installed.get(n)) {
+                target.raw_spec.push_str(&format!(" --installed {hash}"));
+            }
+            if *verb == "update" {
+                target.raw_spec.push_str(" --update");
+            }
+        }
+    }
     // Blood's lock format is a project input, not an npm or Cargo lock.
     // Keep it in the manifest fingerprint and evaluate its entries directly.
-    let mut targets = targets;
     if *verb == "add" {
         // Bind the source spelling and every pin without retaining URL credentials.
         let mut digest = Sha256::new();
@@ -99,6 +123,12 @@ pub(crate) fn parse(
         &files.paths,
         &[format!("blood pkg {verb}")],
     ))
+}
+
+fn valid_hash(value: &str) -> bool {
+    value
+        .strip_prefix("blake3:")
+        .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 fn valid_name(name: &str) -> bool {
@@ -177,6 +207,11 @@ fn add_target(
         target.raw_spec.push_str(folder);
     }
     if target.package_name.is_none()
+        || (remote
+            && [Some(spec), path, target.requested_specifier.as_deref()]
+                .into_iter()
+                .flatten()
+                .any(|s| s.contains(char::is_whitespace)))
         || [
             Some(spec),
             path,
@@ -211,10 +246,12 @@ fn local_name(source: &str, dir: Option<&Path>, workspace: Option<&Path>) -> Opt
 struct Project {
     paths: Vec<String>,
     package_dir: Option<PathBuf>,
+    manifests: Vec<PathBuf>,
+    lock: Option<PathBuf>,
 }
 
 impl Project {
-    fn find(cwd: Option<&Path>, workspace: Option<&Path>) -> Self {
+    fn find(cwd: Option<&Path>, workspace: Option<&Path>, update: bool) -> Self {
         let mut result = Self::default();
         let (Some(dir), Some(root)) = (
             cwd.and_then(|p| p.canonicalize().ok()),
@@ -235,15 +272,23 @@ impl Project {
                 let Some(relative) = relative.to_str() else {
                     continue;
                 };
-                let Some(_file) =
+                let Some(file) =
                     resolve_path_within_workspace(&root, relative).filter(|p| p.is_file())
                 else {
                     continue;
                 };
                 match filename {
-                    "package.blood" => result.package_dir = Some(parent.to_owned()),
-                    "workspace.blood" => found_workspace = true,
-                    _ => {}
+                    "package.blood" => {
+                        result.package_dir = Some(parent.to_owned());
+                        result.manifests.push(file);
+                    }
+                    "workspace.blood" => {
+                        found_workspace = true;
+                        if update {
+                            result.add_members(&root, parent, &file);
+                        }
+                    }
+                    _ => result.lock = Some(file),
                 }
                 result.paths.push(relative.to_owned());
             }
@@ -252,5 +297,107 @@ impl Project {
             }
         }
         result
+    }
+
+    // Bind sibling manifests to the approval even from the workspace root.
+    fn add_members(&mut self, root: &Path, parent: &Path, file: &Path) {
+        static MEMBERS: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\bmembers\s*:\s*\[([^\]]*)\]").unwrap());
+        static MEMBER: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r#""([A-Za-z0-9_./-]+)""#).unwrap());
+        let Some(text) = read_bounded(file, 262144) else {
+            return;
+        };
+        let Some(list) = MEMBERS.captures(&text) else {
+            return;
+        };
+        for entry in MEMBER.captures_iter(&list[1]).take(128) {
+            let path = parent.join(&entry[1]).join("package.blood");
+            let Some(relative) = path.strip_prefix(root).ok().and_then(Path::to_str) else {
+                continue;
+            };
+            let Some(member) =
+                resolve_path_within_workspace(root, relative).filter(|p| p.is_file())
+            else {
+                continue;
+            };
+            if !self.manifests.contains(&member) {
+                self.manifests.push(member);
+                self.paths.push(relative.to_owned());
+            }
+        }
+    }
+
+    // Blood's generated Git entries pin a tag or commit even during pkg update.
+    // Only recognize the literal spelling written by pkg add. Never evaluate the file.
+    fn manifest_pins(&self) -> BTreeMap<String, Option<PackageIntentTarget>> {
+        static PIN: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(
+            r#"\bDep\s*\{\s*name:\s*"([A-Za-z0-9_.-]+)",\s*source:\s*\.Git\s*\{\s*url:\s*"(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",\s*(tag|rev):\s*"([A-Za-z0-9_.+-]+)"(?:,\s*hash:\s*"(blake3:[0-9a-f]{64})")?(?:,\s*path:\s*"([A-Za-z0-9_./-]+)")?\s*\}"#
+        ).unwrap()
+        });
+        let mut pins = BTreeMap::new();
+        for file in &self.manifests {
+            let Some(text) = read_bounded(file, 262144) else {
+                continue;
+            };
+            if text.contains("/*") || text.contains("*/") {
+                continue;
+            }
+            for line in text.lines() {
+                if line.replace("https://", "").contains("//") {
+                    continue;
+                }
+                for caps in PIN.captures_iter(line) {
+                    let mut pin = add_target(
+                        &caps[2],
+                        Some(&caps[1]),
+                        caps.get(6).map(|v| v.as_str()),
+                        Some((&caps[3], &caps[4])),
+                        None,
+                        None,
+                    );
+                    if let Some(hash) = caps.get(5) {
+                        pin.raw_spec.push_str(&format!(" --hash {}", hash.as_str()));
+                    }
+                    pins.entry(caps[1].to_owned())
+                        .and_modify(|p| *p = None)
+                        .or_insert(Some(pin));
+                }
+            }
+        }
+        pins
+    }
+
+    fn installed_hashes(&self) -> BTreeMap<String, Option<String>> {
+        static NAME: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"\bLockedDep\s*\{\s*name\s*:\s*"([A-Za-z0-9_.-]+)""#).unwrap()
+        });
+        static HASH: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"(?m)^[ \t]*hash\s*:\s*"(blake3:[a-f0-9]{64})""#).unwrap()
+        });
+        let mut installed = BTreeMap::new();
+        let Some(text) = self
+            .lock
+            .as_deref()
+            .and_then(|p| read_bounded(p, 4 * 1024 * 1024))
+        else {
+            return installed;
+        };
+        for block in text.split('}') {
+            let Some(name) = NAME.captures(block) else {
+                continue;
+            };
+            let mut hashes = HASH.captures_iter(block);
+            let hash = hashes
+                .next()
+                .filter(|_| hashes.next().is_none())
+                .map(|h| h[1].to_owned());
+            installed
+                .entry(name[1].to_owned())
+                .and_modify(|h| *h = None)
+                .or_insert(hash);
+        }
+        installed
     }
 }

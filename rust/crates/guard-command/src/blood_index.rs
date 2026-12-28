@@ -1,0 +1,306 @@
+//! Signed whole-catalog lookup. The public response cannot supply its own trust anchor.
+use crate::supply_chain_bundle::{
+    canonical_supply_chain_bundle_payload, computed_key_fingerprint, load_rsa_public_key_der,
+    load_supply_chain_verification_keys, RingRsaPssVerify, RsaPssVerify,
+};
+use base64ct::{Base64, Encoding};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+pub const CACHE_KEY: &str = "blood_package_index_v1";
+pub const INDEX_URL: &str = "https://hol.org/api/v1/blood/packages/index.json?signed=1";
+
+pub struct VerifiedIndex<'a> {
+    pub issued_at: u64,
+    pub packages: &'a [Value],
+}
+
+/// Use an expired but authentic cache for warnings only. A stale result cannot
+/// establish that a requested version is current.
+pub fn verify<'a>(
+    raw: &'a Value,
+    keyring: &Value,
+    workspace: &str,
+    now: u64,
+    offline: bool,
+) -> Option<VerifiedIndex<'a>> {
+    let payload = &raw["payload"];
+    if workspace.is_empty()
+        || keyring["workspace_id"] != workspace
+        || raw["signatureAlgorithm"] != "rsa-pss-sha256"
+        || payload["schema"] != "hol.blood-signed-index.v1"
+        || payload["index"]["schema"] != "blood-package-index.v1"
+    {
+        return None;
+    }
+    let issued_at = payload["issuedAt"].as_u64()?;
+    let expires = payload["expiresAt"].as_u64()?;
+    if issued_at > now.saturating_add(300)
+        || expires <= issued_at
+        || expires - issued_at > 86400
+        || (!offline && now >= expires)
+        || now.saturating_sub(issued_at) > 7 * 86400
+    {
+        return None;
+    }
+    let keys = load_supply_chain_verification_keys(Some(keyring)).ok()?;
+    let key_id = payload["keyId"].as_str()?;
+    let mut candidates = keys.iter().filter(|k| k.key_id == key_id);
+    let signer = candidates.next()?;
+    if candidates.next().is_some() || computed_key_fingerprint(signer) != signer.fingerprint_sha256
+    {
+        return None;
+    }
+    for key in keys
+        .iter()
+        .filter(|k| k.fingerprint_sha256 == signer.fingerprint_sha256)
+    {
+        match key.state.as_str() {
+            "active" => {}
+            "grace" if key.valid_until_timestamp().ok()?? >= now as f64 => {}
+            _ => return None,
+        }
+    }
+    let bytes = canonical_supply_chain_bundle_payload(payload.as_object()?);
+    if raw["payloadHash"].as_str()? != hex::encode(Sha256::digest(&bytes)) {
+        return None;
+    }
+    let der = load_rsa_public_key_der(&signer.public_key_pem).ok()?;
+    let signature = Base64::decode_vec(raw["signature"].as_str()?).ok()?;
+    RingRsaPssVerify.verify(&der, &bytes, &signature).ok()?;
+    Some(VerifiedIndex {
+        issued_at,
+        packages: payload["index"]["packages"].as_array()?,
+    })
+}
+
+/// The standalone protect route already reviews direct sources and updates.
+/// Include the local catalog reason without replacing that decision.
+pub fn protect_warning(
+    read: impl Fn(&str) -> Option<Value>,
+    targets: impl Iterator<Item = Value>,
+) -> Option<String> {
+    let raw = read(CACHE_KEY);
+    let now = crate::supply_chain_bundle::now_seconds() as u64;
+    let index = raw.as_ref().and_then(|raw| {
+        let scope = read("oauth_local_credentials")?;
+        let workspace = scope["workspace_id"].as_str()?;
+        let keys = read("supply_chain_bundle_keyring")?;
+        verify(raw, &keys, workspace, now, true)
+    });
+    let mut warnings = Vec::new();
+    for mut value in targets {
+        if value["ecosystem"] != "blood"
+            || value["source_url"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("file:"))
+        {
+            continue;
+        }
+        let Some(index) = index.as_ref() else {
+            return Some("No verified Blood index is available for this version.".into());
+        };
+        value["requested_specifier"] = value["version"].clone();
+        for word in value["raw_spec"]
+            .as_str()
+            .unwrap_or_default()
+            .split_ascii_whitespace()
+        {
+            if matches!(word, "--branch" | "--tag" | "--rev") {
+                value["source_revision_kind"] = word.trim_start_matches('-').into();
+                break;
+            }
+        }
+        if let Some((_, reason)) = finding(index, value.as_object()?, now) {
+            warnings.push(format!(
+                "{}: {reason}",
+                value["package_name"].as_str().unwrap_or("Blood")
+            ));
+            if warnings.len() == 4 {
+                break;
+            }
+        }
+    }
+    (!warnings.is_empty()).then(|| warnings.join(" "))
+}
+
+/// Findings are local inputs to the existing package review policy.
+pub(crate) fn finding(
+    index: &VerifiedIndex<'_>,
+    target: &serde_json::Map<String, Value>,
+    now: u64,
+) -> Option<(&'static str, String)> {
+    let field = |key: &str| target.get(key).and_then(Value::as_str).unwrap_or_default();
+    let raw = field("raw_spec");
+    let words: Vec<_> = raw.split_ascii_whitespace().collect();
+    let option = |key: &str| words.windows(2).find(|w| w[0] == key).map(|w| w[1]);
+    let url = field("source_url");
+    let repo = url
+        .strip_prefix("github:")
+        .or_else(|| url.strip_prefix("https://github.com/"))
+        .or_else(|| url.strip_prefix("git@github.com:"))
+        .unwrap_or("");
+    let repo = repo.strip_suffix(".git").unwrap_or(repo);
+    let folder = option("--path").unwrap_or_default();
+    let age = now.saturating_sub(index.issued_at);
+    let warn =
+        |code, message: &str| Some((code, format!("{message} Index age: {} min.", age / 60)));
+    let unknown = || warn("blood_unknown", "No matching checked Blood version.");
+    if !field("source_invalid_reason").is_empty() || field("package_name") == "<unresolved>" {
+        return unknown();
+    }
+    let mut packages = index.packages.iter().filter(|p| {
+        !repo.is_empty()
+            && p["repository"]
+                .as_str()
+                .is_some_and(|r| r.eq_ignore_ascii_case(repo))
+            && p["folder"] == folder
+    });
+    let Some(package) = packages.next() else {
+        return unknown();
+    };
+    if packages.next().is_some() {
+        return unknown();
+    }
+    let Some(versions) = package["versions"].as_array() else {
+        return unknown();
+    };
+    let pin = field("requested_specifier");
+    let candidate = versions.iter().find(|v| {
+        !pin.is_empty()
+            && match field("source_revision_kind") {
+                "branch" => false,
+                "rev" => v["commit"] == pin,
+                "tag" => v["tag"] == pin,
+                _ => v["tag"] == pin || v["commit"] == pin,
+            }
+    });
+    let Some(version) = candidate else {
+        return unknown();
+    };
+    match version["state"].as_str() {
+        Some("blocked" | "withdrawn" | "moved") => {
+            return warn(
+                "blood_unavailable",
+                "The Blood version is blocked, withdrawn or has a moved tag.",
+            );
+        }
+        Some("clear" | "review") => {}
+        _ => return unknown(),
+    }
+    let Some(expected) = version["checksum"].as_str() else {
+        return warn(
+            "blood_no_checksum",
+            "The checked Blood version has no checksum.",
+        );
+    };
+    if let Some(hash) = option("--hash") {
+        if hash != expected {
+            return warn(
+                "blood_hash_mismatch",
+                "The Blood checksum differs from the checked files.",
+            );
+        }
+    }
+    if let Some(installed) = option("--installed") {
+        if let Some(old) = versions.iter().find(|v| v["checksum"] == installed) {
+            if more_access(old, version) {
+                return warn(
+                    "blood_access_increase",
+                    "The new Blood version asks for additional access.",
+                );
+            }
+        } else {
+            return warn(
+                "blood_unknown_installed",
+                "The installed Blood checksum is unknown.",
+            );
+        }
+    }
+    if option("--hash").is_none() {
+        return warn(
+            "blood_missing_hash",
+            "This command does not pin the Blood checksum.",
+        );
+    }
+    if age >= 86400 || !version["command"].is_string() || version["state"] != "clear" {
+        return warn(
+            "blood_review",
+            "Review this Blood version before installation.",
+        );
+    }
+    None
+}
+
+fn more_access(before: &Value, after: &Value) -> bool {
+    fn grants(v: &Value) -> std::collections::BTreeSet<String> {
+        let mut set = std::collections::BTreeSet::new();
+        let mut flags = v["cli_flags"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str);
+        while let Some(flag) = flags.next() {
+            if flag == "--allow-ffi" {
+                set.insert(flag.to_owned());
+            } else if let Some(values) = flags.next() {
+                for value in values.split(',') {
+                    set.insert(format!("{flag} {value}"));
+                }
+            }
+        }
+        set
+    }
+    (after["native"] == true && before["native"] != true)
+        || !grants(after).is_subset(&grants(before))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn local_blood_findings_bind_revision_folder_checksum_and_access() {
+        let mut packages = vec![json!({
+            "repository": "example-org/widgets", "folder": "lib",
+            "versions": [
+                {"tag":"v2","state":"clear","checksum":"b","command":"present","cli_flags":["--caps","Fs,Net"]},
+                {"tag":"v1","state":"clear","checksum":"a","command":null,"cli_flags":["--caps","Fs"]}
+            ]
+        })];
+        let outcome = |data: &[Value], raw: &str| {
+            let target = json!({"source_url":"github:example-org/widgets","requested_specifier":"v2","raw_spec":raw});
+            let index = VerifiedIndex {
+                issued_at: 10,
+                packages: data,
+            };
+            finding(&index, target.as_object().unwrap(), 100).map(|v| v.0)
+        };
+        assert_eq!(outcome(&packages, "--path lib --hash b"), None);
+        let pinned = json!({"source_url":"github:example-org/widgets","requested_specifier":"v1","source_revision_kind":"tag","raw_spec":"--path lib --installed a --hash a --update"});
+        let index = VerifiedIndex {
+            issued_at: 10,
+            packages: &packages,
+        };
+        assert_eq!(
+            finding(&index, pinned.as_object().unwrap(), 100).unwrap().0,
+            "blood_review"
+        );
+        assert_eq!(outcome(&packages, "--path lib"), Some("blood_missing_hash"));
+        assert_eq!(outcome(&packages, "--hash b"), Some("blood_unknown"));
+        assert_eq!(
+            outcome(&packages, "--path lib --hash c"),
+            Some("blood_hash_mismatch")
+        );
+        assert_eq!(
+            outcome(&packages, "--path lib --installed a --update"),
+            Some("blood_access_increase")
+        );
+        packages[0]["versions"][0]["state"] = json!("blocked");
+        assert_eq!(
+            outcome(&packages, "--path lib --hash b"),
+            Some("blood_unavailable")
+        );
+    }
+}
