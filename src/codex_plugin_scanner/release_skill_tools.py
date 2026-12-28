@@ -47,6 +47,7 @@ def skill_tools(snapshot: str) -> str | None:
     parts = iter(snapshot.removesuffix("\0").split("\0"))
     declarations = {}
     for path, body in zip(parts, parts, strict=True):
+        path = path.removeprefix(":x:")
         if path.rsplit("/", 1)[-1] != "SKILL.md":
             continue
         fields = parse_skill_metadata(body, verify=True)

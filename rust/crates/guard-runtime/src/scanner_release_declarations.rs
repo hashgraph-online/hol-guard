@@ -248,6 +248,14 @@ fn collect(input: Input) -> Option<Groups> {
     let mut parts = input.snapshot.strip_suffix('\0')?.split('\0');
     while let Some(path) = parts.next() {
         let body = parts.next()?;
+        let (path, executable, binary) = crate::scanner_release_binding::frame(path);
+        if executable {
+            groups.add("scripts", path, "mode", "100755");
+        }
+        if binary {
+            groups.add("other", path, "binary", body);
+            continue;
+        }
         if groups.file(path, body).is_none() {
             // Unparsed fixtures only matter if their bytes changed.
             groups.add("other", path, "unparsed", body);

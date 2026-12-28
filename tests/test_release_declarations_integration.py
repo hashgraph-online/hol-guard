@@ -48,6 +48,10 @@ def test_native_skill_tool_ownership() -> None:
         assert _changes([bad, bad])["status"] == "unavailable"
 
 
+def test_compare_mixed_release_trees(tmp_path: Path) -> None:
+    _compare_revisions(tmp_path, "mixed")
+
+
 def test_compare_release_declarations(tmp_path: Path) -> None:
     _compare_revisions(tmp_path, "plugin")
 
@@ -98,6 +102,10 @@ def _compare_revisions(tmp_path: Path, layout: str) -> None:
                 (tree / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_text(value)
             (repo / name).write_text(value)
+        if layout == "mixed":
+            for tree in (root, repo):
+                (tree / "icon.png").write_bytes(b"\x89PNG\0" + bytes([min(index, 1)]))
+                (tree / "main.js").chmod(0o755 if index == 2 else 0o644)
         git("add", ".")
         git("commit", "-qm", "fixture")
         commit = tmp_path / f"commit-{index}"
@@ -128,6 +136,8 @@ def _compare_revisions(tmp_path: Path, layout: str) -> None:
             ("skills/alias/SKILL.md", alias.replace("&t Read", "&t Write"), ["tools"]),
         ]
         if layout == "embedded"
+        else [("main.js", files["main.js"], ["other"]), ("main.js", files["main.js"], ["scripts"])]
+        if layout == "mixed"
         else [("alpha/main.js", "const value = 2;", ["scripts"])]
         if layout == "marketplace"
         else [
@@ -189,6 +199,17 @@ def _compare_revisions(tmp_path: Path, layout: str) -> None:
             script.write_text("changed after commit")
             assert compare_sources(history, pair, "garden-notes")["status"] == "unknown"
             script.write_text(value)
+        if layout == "mixed":
+            icon = current_paths[0] / "icon.png"
+            data = icon.read_bytes()
+            icon.write_bytes(data + b"\0")
+            assert compare_sources(history, pair, "garden-notes")["status"] == "unknown"
+            icon.write_bytes(data)
+            script = current_paths[0] / "main.js"
+            original_mode = script.stat().st_mode & 0o777
+            script.chmod(original_mode ^ 0o100)
+            assert compare_sources(history, pair, "garden-notes")["status"] == "unknown"
+            script.chmod(original_mode)
         report = compare_sources(history, pair, "garden-notes")
         if groups is None:
             assert report["status"] == "unknown" and report["reason"] == "incomplete_scan"
