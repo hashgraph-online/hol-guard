@@ -9,6 +9,11 @@ use super::*;
 
 #[test]
 fn thorn_protect_reviews_the_recipe_and_child() {
+    let nested = "thorn run node -- ".repeat(33) + "node --version";
+    let args: Vec<_> = nested.split_whitespace().map(String::from).collect();
+    let verdict = evaluate_protect_request(&parse_protect_command(&args).unwrap(), &[]);
+    assert_eq!(verdict.action, "block");
+    assert!(verdict.reason.contains("nesting"));
     for (line, action, message) in [
         ("thorn install ripgrep", "allow", ""),
         ("thorn run node -- node --version", "allow", ""),
