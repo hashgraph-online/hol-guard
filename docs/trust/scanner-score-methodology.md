@@ -243,8 +243,11 @@ hook files and lockfiles. A lockfile edit alone does not prove a dependency
 changed. Paths, values and per-group hashes stay local.
 
 `none_detected` covers only these static inputs. Unsupported forms and
-redacted values can hide changes. If the comparison cannot run, the status
-is `unavailable`. Neither outcome establishes runtime behavior or adds points.
+redacted values can hide changes. Skill frontmatter is checked by the scanner's
+bounded parser, and its per-skill comparison currently measures tool declarations.
+Recognized but unmeasured per-skill capabilities make the comparison unavailable.
+If the comparison cannot run, the status is `unavailable`. Neither outcome
+establishes runtime behavior or adds points.
 
 Read `history.sourceComparison` for counts of new, retained and previously
 observed findings, including the number of new high or critical findings.

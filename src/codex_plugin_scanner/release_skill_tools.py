@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from .capabilities import _CATEGORY_KEYS
+from .capabilities import CAPABILITY_MANIFEST_KEYS, _CATEGORY_KEYS, _MAX_TRAVERSAL_NODES, _URL_KEY, _extract_manifest
 from .capability_snapshot import json_hash
 from .skill_frontmatter import parse_skill_metadata
+
+
+def _tool_key(key: str) -> bool:
+    return key in _CATEGORY_KEYS["tools"] or key.lower().endswith("tools")
 
 
 def _tools(fields: dict[str, object], depth: int, budget: list[int]) -> dict[str, object]:
@@ -13,7 +17,7 @@ def _tools(fields: dict[str, object], depth: int, budget: list[int]) -> dict[str
         budget[0] -= 1 + len(key)
         if budget[0] < 0:
             raise ValueError
-        if key in _CATEGORY_KEYS["tools"] or key.lower().endswith("tools"):
+        if _tool_key(key):
             names = value if isinstance(value, list) else [value]
             for name in names:
                 if not isinstance(name, str) or not name.strip():
@@ -24,6 +28,10 @@ def _tools(fields: dict[str, object], depth: int, budget: list[int]) -> dict[str
             result[key] = names
         elif key == "capabilities":
             if not isinstance(value, dict) or depth >= 4:
+                raise ValueError
+            # The scanner records every named capability, not only tools.
+            # Unmeasured capabilities cannot support a no-change receipt.
+            if not all(_tool_key(name) for name in value):
                 raise ValueError
             if nested := _tools(value, depth + 1, budget):
                 result[key] = nested
@@ -36,11 +44,39 @@ def _tools(fields: dict[str, object], depth: int, budget: list[int]) -> dict[str
                 budget[0] -= 1 + len(str(owner))
                 if budget[0] < 0 or not isinstance(child, dict):
                     raise ValueError
-                if nested := _tools(child, depth + 1, budget):
+                # These containers are also network destination declarations.
+                # The scanner recognizes URL-shaped keys inside their mappings.
+                if key in {"servers", "remotes"} and any(_URL_KEY.search(name) for name in child):
+                    raise ValueError
+                nested = _tools(child, depth + 1, budget)
+                if nested:
                     owners[owner] = nested
+                else:
+                    # The scanner records named integrations even without tools.
+                    # Their per-skill identity is not measured by this hash.
+                    raise ValueError
             if owners:
                 result[key] = owners
+        elif key in CAPABILITY_MANIFEST_KEYS or key == "httpUrl":
+            # Per-skill ownership is not yet measured for these declarations.
+            raise ValueError
     return result
+
+
+def _measured_labels_only(fields: dict[str, object]) -> bool:
+    """Use the scanner's own bounded label extraction, never a second classifier."""
+    labels: set[str] = set()
+    state = {"nodes": 0}
+    _extract_manifest(fields, labels, state=state)
+    if state["nodes"] >= _MAX_TRAVERSAL_NODES:
+        return False
+    for label in labels:
+        category, _, name = label.partition(":")
+        # _tools already required a measured tool owner for every integration.
+        if _tool_key(category) or category == "integration" or (category == "capability" and _tool_key(name)):
+            continue
+        return False
+    return True
 
 
 def skill_tools(snapshot: str) -> str | None:
@@ -52,6 +88,11 @@ def skill_tools(snapshot: str) -> str | None:
         fields = parse_skill_metadata(body, verify=True)
         if fields is None:
             raise ValueError
-        if tools := _tools(fields, 0, [32768]):
+        if "allowed-tools" in fields and not isinstance(fields["allowed-tools"], str):
+            raise ValueError
+        tools = _tools(fields, 0, [32768])
+        if not _measured_labels_only(fields):
+            raise ValueError
+        if tools:
             declarations[path] = tools
     return json_hash(declarations) if declarations else None

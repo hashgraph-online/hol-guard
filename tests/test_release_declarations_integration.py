@@ -38,14 +38,55 @@ def test_native_skill_tool_ownership() -> None:
         "customTools",
         "capabilities:\n  tools",
         "mcpServers:\n  local:\n    tools",
+        "servers:\n  local:\n    tools",
+        "remotes:\n  local:\n    tools",
+        "packages:\n  - tools",
     ):
         read, write = f"{key}: [Read]", f"{key}: [Write]"
         before = measured(read, write)
         assert _changes([before, measured(write, read)])["changedGroups"] == ["tools"]
         assert _changes([before, before])["status"] == "none_detected"
-    for invalid in ("tools: [null]", "tools: Read\ntools: Write", "capabilities: broken", "tools: &a [*a]"):
+    before = measured("allowed-tools: Read", "allowed-tools: Write")
+    after = measured("allowed-tools: Write", "allowed-tools: Read")
+    assert _changes([before, after])["changedGroups"] == ["tools"]
+    alias = '"allowed\\x2Dtools": &t {}\nmetadata:\n  copy: *t'
+    before = measured(alias.format("Read"), alias.format("Write"))
+    after = measured(alias.format("Write"), alias.format("Read"))
+    assert _changes([before, after])["changedGroups"] == ["tools"]
+    for invalid in (
+        "tools: [null]",
+        "tools: Read\ntools: Write",
+        "capabilities: broken",
+        "tools: &a [*a]",
+        "allowed-tools: [Read]",
+        "tools: [" + ",".join(["Read"] * 4096) + "]",
+    ):
         bad = measured(invalid, "tools: Read")
         assert _changes([bad, bad])["status"] == "unavailable"
+    # Swapping declarations across skill paths preserves the aggregate labels.
+    # Until those per-skill fields are measured, the result must be unavailable.
+    for left, right in (
+        ("commands: [node]", "commands: [python]"),
+        ("scopes: [read]", "scopes: [write]"),
+        ("hooks: [Start]", "hooks: [Stop]"),
+        ("capabilities:\n  hooks: [Read]", "capabilities:\n  hooks: [Write]"),
+        (
+            "mcpServers:\n  local:\n    httpUrl: https://a.invalid",
+            "mcpServers:\n  local:\n    httpUrl: https://b.invalid",
+        ),
+        ("remotes: [{host: a.invalid}]", "remotes: [{host: b.invalid}]"),
+        ("servers: {remote: {origin: a.invalid}}", "servers: {remote: {origin: b.invalid}}"),
+        ("mcpServers: {alpha: {}}", "mcpServers: {beta: {}}"),
+        (
+            "packages: [{registryType: npm, identifier: alpha, version: '1.0', tools: [Read]}]",
+            "packages: [{registryType: pypi, identifier: beta, version: '1.0', tools: [Read]}]",
+        ),
+    ):
+        assert _changes([measured(left, right), measured(right, left)]) == {
+            "schema": "guard.release-declarations.v1",
+            "status": "unavailable",
+            "changedGroups": [],
+        }
 
 
 def test_compare_release_declarations(tmp_path: Path) -> None:
