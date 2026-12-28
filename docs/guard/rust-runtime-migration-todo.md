@@ -10,7 +10,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 - [x] At `0797129ce3` on macOS arm64, the installed wheel denied reviews missing evidence with no renderer starts after expiry on both 3.63.0 and 3.62.0. With five seconds remaining both started four processes and still denied the request.
 - [ ] Verify approval dispatch, outage renderer limits and the Windows contained lane wait in the final installed build.
-- [ ] Verify the packaged Rust request frames with both runtime versions. Check receipt activity, source routing, the Cursor sink and the order of client flags. Reject a reply from another harness with a matching request ID and confirm recovery on a fresh call.
+- [x] At `fedfc8af4e` on macOS arm64, the installed encoder sent both request formats. The 3.63.0 client carried the ordered handoff flags and left receipt activity, source routing and the Cursor sink to Rust. It rejected a reply from another harness with a matching request ID and recovered on a fresh call. The matched 3.62.0 resident accepted the earlier wire format from the new encoder and returned matching receipt IDs. Forcing 3.62.0 into the new installation still failed at workspace publication, before request framing.
 
 - [x] Move the direct lane retry policy and delay into the Rust availability contract. The CLI supplies elapsed time and reply certainty and performs the wait.
 - [x] On macOS arm64 with the 3.63.0 wheel, withdraw the workspace acknowledgement. The CLI tried once without a wait budget, retried at 250 ms intervals with time available and received a native answer after the publisher reopened the lane. A timed-out send produced one attempt and no replay.
