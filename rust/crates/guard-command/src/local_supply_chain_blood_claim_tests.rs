@@ -5,7 +5,7 @@ use super::*;
 fn blood_intent() -> PackageIntent {
     let mut intent = install_intent();
     intent.package_manager = "blood".into();
-    intent.intent_kind = "sync".into();
+    intent.intent_kind = "sync";
     intent.command_tokens = ["blood", "pkg", "update", "csv"]
         .map(str::to_owned)
         .to_vec();

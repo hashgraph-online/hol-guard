@@ -211,6 +211,8 @@ def test_installed_blood_fresh_review_binding_preserves_selected_runtime(tmp_pat
                     "artifact_hash": request["artifact_hash"],
                 }
             request["workspace_dir"] = str(tmp_path)
+            # The wire digest includes this defaulted typed request field.
+            request["policy_workspaces"] = []
             evaluation = SimpleNamespace(**request["evaluation"])
             if kind == "previous":
                 with pytest.raises(bridge.NativePackagePolicyResolveError):

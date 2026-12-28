@@ -128,6 +128,8 @@ def native_finalize_package_protect(
 
     rebuilt = current.evaluation if current is not None and claim_failure is None else claim_failure
     base = initial.evaluation if current is None else rebuilt
+    if base is None:
+        return native_unavailable_block_evaluation(initial.evaluation)
     view = _evaluation_view(base, fields=_EVALUATION_FIELDS)
     if (
         _blood_update_artifact(initial.artifact) or (current is not None and _blood_update_artifact(current.artifact))

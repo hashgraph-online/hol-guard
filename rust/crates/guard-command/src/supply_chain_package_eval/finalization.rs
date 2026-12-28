@@ -239,6 +239,12 @@ pub(super) fn finalize_evaluation_with_uv_copy(
         }
     }
     if draft.decision == "block"
+        && crate::blood_releases::refresh_block_reason(&primary_package, &draft.reasons)
+    {
+        reason_message = Some(crate::blood_releases::POLICY_REFRESH_MESSAGE.into());
+        reason_code = Some(crate::blood_releases::POLICY_UNAVAILABLE.into());
+    }
+    if draft.decision == "block"
         && packages.len() == 1
         && primary_package.get("ecosystem").and_then(Value::as_str) == Some("blood")
     {

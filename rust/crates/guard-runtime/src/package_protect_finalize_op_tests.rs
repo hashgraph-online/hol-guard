@@ -231,7 +231,14 @@ fn blood_resolution_only_revalidates_a_consumed_claim() {
         ("claimed_retained_nothing_saved_block", "block"),
         ("claimed_consumed_content_changed", "require-reapproval"),
     ] {
-        let mut v = vector(name);
+        // Derive the retained variant from the frozen consumed vector.
+        let mut v = if name == "claimed_retained_durable_allow_require_reapproval" {
+            let mut v = vector("claimed_consumed_durable_allow_require_reapproval");
+            v["request"]["claim_disposition"] = json!("retained");
+            v
+        } else {
+            vector(name)
+        };
         v["request"]["evaluation"]["reasons"]
             .as_array_mut()
             .unwrap()
@@ -276,10 +283,12 @@ fn blood_resolution_respects_only_passive_observe_and_the_stronger_base() {
 
     let mut blocked = vector("claimed_consumed_nothing_saved_require-reapproval");
     blocked["request"]["evaluation"]["policy_action"] = json!("block");
+    blocked["base"]["policy_action"] = json!("block");
     blocked["request"]["evaluation"]["reasons"]
         .as_array_mut()
         .unwrap()
         .push(marker);
+    blocked["base"]["reasons"] = blocked["request"]["evaluation"]["reasons"].clone();
     let payload = run(&blocked["request"]).unwrap();
     assert_eq!(applied(&blocked, &payload)["policy_action"], "block");
 }

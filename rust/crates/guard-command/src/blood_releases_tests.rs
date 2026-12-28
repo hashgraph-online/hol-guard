@@ -305,3 +305,39 @@ fn checksum_block_explains_mismatch_without_erasing_signed_warning() {
         Some("Signed warning.")
     );
 }
+
+#[test]
+fn blocked_refresh_copy_is_scoped_and_never_promotes_an_arbitrary_prefix() {
+    let map = |value: Value| value.as_object().unwrap().clone();
+    let blood = map(json!({"ecosystem":"blood", "name":"csv"}));
+    let npm = map(json!({"ecosystem":"npm", "name":"csv"}));
+    let git = map(json!({"code":"git_dependency_source","message":"Git source."}));
+    let refresh = |source: &str, message: &str| {
+        map(json!({
+            "code": POLICY_UNAVAILABLE, "message": message,
+            "source": source, "severity": "high"
+        }))
+    };
+    let prefixed = format!("Blood index: csv: {POLICY_REFRESH_MESSAGE}");
+    for message in [POLICY_REFRESH_MESSAGE, prefixed.as_str()] {
+        let reasons = [git.clone(), refresh("guard-local", message)];
+        assert!(refresh_block_reason(&blood, &reasons));
+        assert!(!refresh_block_reason(&npm, &reasons));
+    }
+    assert!(!refresh_block_reason(
+        &blood,
+        &[git.clone(), refresh("guard-cloud", POLICY_REFRESH_MESSAGE)]
+    ));
+    let arbitrary = format!("Private prefix: {POLICY_REFRESH_MESSAGE}");
+    assert!(!refresh_block_reason(
+        &blood,
+        &[git, refresh("guard-local", &arbitrary)]
+    ));
+    assert!(!refresh_block_reason(
+        &blood,
+        &[
+            map(json!({"code":"malware"})),
+            refresh("guard-local", POLICY_REFRESH_MESSAGE)
+        ]
+    ));
+}

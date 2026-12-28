@@ -220,7 +220,7 @@ pub(super) fn resolve_stored_package_policy_override(
                 || saved.get("scope").and_then(Value::as_str) != Some("artifact")
                 || saved.get("artifact_id").and_then(Value::as_str)
                     != Some(artifact.artifact_id.as_str())
-                || !saved
+                || saved
                     .get("expires_at")
                     .and_then(Value::as_str)
                     .filter(|value| {
@@ -234,7 +234,7 @@ pub(super) fn resolve_stored_package_policy_override(
                                     .is_some_and(|marker| matches!(marker, b'+' | b'-')))
                     })
                     .and_then(parse_timestamp)
-                    .is_some_and(|expiry| expiry > Timestamp::now_utc()))
+                    .is_none_or(|expiry| expiry <= Timestamp::now_utc()))
         {
             return unchanged();
         }

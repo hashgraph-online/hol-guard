@@ -135,7 +135,11 @@ fn a_blood_resolution_with_no_saved_authority_keeps_fresh_review() {
     vector["request"]["evaluation"]["policy_action"] = json!("review");
     vector["request"]["current_action"] = json!("review");
     mark_blood_resolution(&mut vector["request"]);
+    // A reply patches the request view, not the unmodified historical base.
+    vector["base"]["policy_action"] = json!("review");
+    vector["base"]["reasons"] = vector["request"]["evaluation"]["reasons"].clone();
     let payload = run(&request(&vector, None)).unwrap();
+    assert!(payload["patch"].get("policy_action").is_none());
     assert_eq!(payload["claim"], Value::Null);
     assert_eq!(payload["reused"], json!(false));
     assert_eq!(applied(&vector, &payload)["policy_action"], "review");

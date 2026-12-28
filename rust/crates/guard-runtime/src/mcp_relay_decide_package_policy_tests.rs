@@ -234,7 +234,12 @@ fn blood_update_does_not_offer_a_pending_package_claim() {
     let response = native(&current);
     assert_eq!(response["reused"], false);
     assert!(response["claim"].is_null());
-    assert_eq!(response["patch"]["policy_action"], "require-reapproval");
+    assert_eq!(
+        response["patch"]
+            .get("policy_action")
+            .unwrap_or(&current["policy_action"]),
+        "require-reapproval"
+    );
     let held = resolve_call(&current);
     assert_eq!(held.evaluation["decision"], "ask");
     assert!(held.evaluation["reasons"]

@@ -432,6 +432,35 @@ pub(crate) fn display_reason(reasons: &[Target]) -> Option<&Target> {
         .or(Some(first))
 }
 
+/// The blocking refresh reason may follow an ordinary Git source warning.
+pub(crate) fn refresh_block_reason(primary: &Target, reasons: &[Target]) -> bool {
+    if primary.get("ecosystem").and_then(Value::as_str) != Some("blood")
+        || reasons
+            .first()
+            .and_then(|r| r.get("code"))
+            .and_then(Value::as_str)
+            != Some("git_dependency_source")
+    {
+        return false;
+    }
+    // Only the canonical local copy is eligible, and never promote its raw
+    // package-name prefix to the summary.
+    let prefixed = primary
+        .get("name")
+        .and_then(Value::as_str)
+        .map(|name| format!("Blood index: {name}: {POLICY_REFRESH_MESSAGE}"));
+    reasons.iter().any(|r| {
+        r.get("code").and_then(Value::as_str) == Some(POLICY_UNAVAILABLE)
+            && r.get("source").and_then(Value::as_str) == Some("guard-local")
+            && r.get("severity").and_then(Value::as_str) == Some("high")
+            && r.get("message")
+                .and_then(Value::as_str)
+                .is_some_and(|message| {
+                    message == POLICY_REFRESH_MESSAGE || prefixed.as_deref() == Some(message)
+                })
+    })
+}
+
 /// A blocked install must still explain independently observed checksum
 /// mismatch, even when a signed release warning is the primary explanation.
 pub(crate) fn checksum_block_message(
