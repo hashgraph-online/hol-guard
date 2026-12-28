@@ -8,6 +8,9 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [x] Compare the combined branch at `7d08a6a656` with `main` at `3f0cf7fdf5`. A local trial merge was clean. Guard has 43 Python paths containing `hook` on the branch and 67 on main. The branch deletes 31 Guard Python modules in total, including modules outside that filename filter.
+- [ ] Run the installed approval, replay, captured repair, inverse recovery and writer upgrade checks on the same candidate. Record each runtime selection separately. Keep the PR open until the source audit, installation checks and review are complete.
+
 - [x] Move the 11 artifact query definitions, reply types, feature selection and size limits into the packaged Rust contract. The Python client still sends requests and checks the reply binding.
 - [x] At `31cd264e29` on macOS arm64, the installed client sent two 160,000-byte envelopes to both 3.63.0 and 3.62.0. Each resident returned the correct approval ID, rejected a different event and refused completion after a fresh denial. A new request returned its own ID and completed after a fresh allow.
 - [x] At `d9a90e10ad` on macOS arm64, the installed removal checks passed with both runtime selections. They covered dry runs, missing confirmation, symlinked configuration, backup failure and store updates.
@@ -58,6 +61,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] Recheck publisher lifetime after the environment projection fix. At `f61aff68f3`, performance and all 72 native replay shards passed. At `8916db89ac` on macOS, removing a variable during collection left the publisher able to recover and stop. The forced older runtime rejected the current authority both with and without the interruption.
 
 ### Review and merge
+
+- [x] Check `4d73e6a59e` on PR #11095. GitHub reported 310 successful checks, 42 skipped and zero unresolved review threads. The required check, installation and removal, and the three previously failing coverage jobs passed. This result predates the writer and mixed-version changes.
 
 - [x] Keep the migration and review fixes on one branch. The shutdown veto and both packaged contract checks passed at `12cd595290`. On macOS, interrupting a waiting lease propagated cancellation and reaped its child.
 - [ ] Verify the combined candidate reauthorizes a nested project and removes the two exact saved Windows launcher variants. Preserve the existing repair response for older residents without replaying a consumed claim.
