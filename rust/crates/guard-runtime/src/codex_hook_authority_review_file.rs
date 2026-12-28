@@ -109,6 +109,30 @@ pub(super) fn finalize_repair(request: &Request) -> Result<Value, String> {
     )
 }
 
+/// Recheck the decoded inverse and its pinned dependencies, then reopen
+/// the exact signed artifact. No new journal or file identities are chosen.
+pub(super) fn finalize_inverse(request: &Request) -> Result<Value, String> {
+    if request.verify_only || kind(request)? != Kind::InverseRequest {
+        return Err(invalid());
+    }
+    let plan = Value::Object(request.payload.clone().ok_or_else(invalid)?);
+    let checked = match crate::transition_files::checked_inverse_capture(
+        request.review_context.as_ref().ok_or_else(invalid)?,
+        request.guard_home.as_deref().ok_or_else(invalid)?,
+        request.config_path.as_deref().ok_or_else(invalid)?,
+        &plan,
+    ) {
+        Ok(value) => value,
+        Err(fault) => return Ok(json!({"artifact_error": fault.to_json()})),
+    };
+    confirm(
+        request,
+        plan["operation_id"].as_str().ok_or_else(invalid)?,
+        checked["subject"].as_str().ok_or_else(invalid)?,
+        Some(&plan),
+    )
+}
+
 /// Reopen the exact private file with the current installation key after the
 /// caller compared the live dependencies. A digest-only receipt is insufficient.
 pub(super) fn finalize(request: &Request) -> Result<Value, String> {
@@ -149,6 +173,31 @@ fn confirm(
     Ok(json!({"verified": true, "expires_monotonic": payload["expires_monotonic"]}))
 }
 
+/// Validate the exact fields being signed, not a second plan provided by
+/// the caller. Repeat against live files and the retained receipt after
+/// exclusive creation. A failure after the write never triggers a retry.
+fn check_creation(request: &Request, kind: Kind, budget: &Budget) -> Result<(), Fault> {
+    const INVALID_PLAN: Fault = Fault::Transition("authority_repair_request_plan_invalid");
+    budget.inverse()?;
+    let fields = request.payload.as_ref().ok_or(INVALID_PLAN)?;
+    let plan = fields.get("plan").ok_or(INVALID_PLAN)?;
+    let context = request.review_context.as_ref().ok_or(INVALID_PLAN)?;
+    let home = request.guard_home.as_deref().ok_or(INVALID_PLAN)?;
+    let config = request.config_path.as_deref().ok_or(INVALID_PLAN)?;
+    let checked = if kind == Kind::InverseRequest {
+        crate::transition_files::checked_inverse_capture(context, home, config, plan)?
+    } else {
+        crate::transition_files::check_reviewed_plan(context, home, config, false, plan)?
+    };
+    if checked["subject"].as_str().is_none()
+        || checked.get("subject") != fields.get("subject")
+        || checked.get("payload") != Some(plan)
+    {
+        return Err(INVALID_PLAN);
+    }
+    budget.inverse()
+}
+
 pub(super) fn create(request: &Request) -> Result<Value, String> {
     let kind = kind(request)?;
     if !matches!(kind, Kind::RepairRequest | Kind::InverseRequest) {
@@ -166,27 +215,12 @@ pub(super) fn create(request: &Request) -> Result<Value, String> {
         Err(reason) => return Ok(key_error(reason)),
     };
     let payload = review_request::payload(request, kind, &secret)?;
-    if request.op == "create_review_plan" {
-        if kind != Kind::RepairRequest {
+    let paired = request.op == "create_checked_review_plan";
+    if paired || request.op == "create_review_plan" {
+        if !paired && kind != Kind::RepairRequest {
             return Err(invalid());
         }
-        let checked = match crate::transition_files::check_reviewed_plan(
-            request.review_context.as_ref().ok_or_else(invalid)?,
-            home,
-            request.config_path.as_deref().ok_or_else(invalid)?,
-            false,
-            payload.get("plan").ok_or_else(invalid)?,
-        ) {
-            Ok(value) => value,
-            Err(fault) => return Ok(json!({"artifact_error": fault.to_json()})),
-        };
-        if checked["subject"].as_str().is_none()
-            || checked.get("subject") != payload.get("subject")
-            || checked.get("payload") != payload.get("plan")
-        {
-            return Ok(json!({"artifact_error": "authority_repair_request_plan_invalid"}));
-        }
-        if let Err(fault) = budget.inverse() {
+        if let Err(fault) = check_creation(request, kind, &budget) {
             return Ok(json!({"artifact_error": fault.to_json()}));
         }
     }
@@ -194,9 +228,18 @@ pub(super) fn create(request: &Request) -> Result<Value, String> {
     let Some(encoded) = sealed["text"].as_str() else {
         return Ok(sealed);
     };
-    let result = match write_review_artifact(path, encoded.as_bytes(), &budget) {
-        Ok(digest) => json!({"sha256": digest}),
-        Err(fault) => json!({"artifact_error": fault.to_json()}),
+    let digest = match write_review_artifact(path, encoded.as_bytes(), &budget) {
+        Ok(digest) => digest,
+        Err(fault) => return Ok(json!({"artifact_error": fault.to_json()})),
     };
-    Ok(result)
+    if paired {
+        if let Err(fault) = check_creation(request, kind, &budget) {
+            return Ok(json!({"artifact_error": fault.to_json()}));
+        }
+        if let Err(fault) = read_review_artifact(path, &digest).and_then(|_| budget.inverse()) {
+            return Ok(json!({"artifact_error": fault.to_json()}));
+        }
+        return Ok(json!({"sha256": digest, "verified": true}));
+    }
+    Ok(json!({"sha256": digest}))
 }

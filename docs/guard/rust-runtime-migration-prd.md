@@ -10,6 +10,8 @@ Close the migration only after checking both the source tree and the installed w
 
 Rust selects whether a checked receipt ends the run, requires the original wrapper or requires an anchored command. A nested tool must satisfy the parent directory policy even if its local receipt matched. A retry requires a fresh matching receipt and cannot trigger another retry. Verify these rules with both runtime selections on the combined candidate.
 
+For both repair and rollback, the Rust writer must verify the captured plan against live files before signing and after exclusive creation. Reopen the exact file and return its digest only after the second check. Pin rollback to the captured journal identity and predecessor dependencies. Keep the install transaction open throughout the operation. A lost reply cannot trigger another write.
+
 For repair review, Rust must derive the operation and subject from the decoded plan after checking live dependencies and the retained receipt. Reopen the private request with the current key and match the full plan before returning it. Reject an expired reply at delivery. Keep the earlier review protocol available to installed clients.
 
 Use the same Rust grant and script checks for both Unix launchers. The installed launcher must receive an explicit verdict covering the workspace, command, backend, grant, read roots and linked Git paths. A command-only reply cannot authorize a launch. Verify widening against the original action without forwarding the caller environment a second time.

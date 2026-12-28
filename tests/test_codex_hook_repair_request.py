@@ -234,6 +234,7 @@ def test_installed_review_rechecks_the_signed_plan_with_both_runtimes(captured, 
         status = native_runtime_status()
         assert status.identity and status.identity.path.samefile(runtime)
         assert status.capabilities
+        assert ("codex-hook-review-plan-create-v2" in status.capabilities.features) == (selection == "CURRENT")
         assert ("codex-hook-review-plan-load-v1" in status.capabilities.features) == (selection == "CURRENT")
         assert ("codex-hook-review-plan-finalize-v1" in status.capabilities.features) == (selection == "CURRENT")
         path = path.with_name(selection.lower() + ".json")
@@ -256,16 +257,20 @@ def test_native_creator_compares_before_and_after_private_readback(captured, mon
     _context, _config, _manifest, plan, path = captured
     now = time.monotonic()
     monkeypatch.setattr(requests.time, "monotonic", lambda: now)
-    comparisons = []
-    compare = requests._compare
+    writes = []
+    create = requests.create_review_request_file
 
-    def track_compare(checked_plan, deadline):
-        comparisons.append(path.exists())
-        compare(checked_plan, deadline)
+    def track_create(*args, **kwargs):
+        assert not path.exists()
+        answer = create(*args, **kwargs)
+        assert answer is not None and answer["verified"] is True
+        writes.append(answer["sha256"])
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == answer["sha256"]
+        return answer
 
-    monkeypatch.setattr(requests, "_compare", track_compare)
+    monkeypatch.setattr(requests, "create_review_request_file", track_create)
     digest = _write(plan, path)
-    assert comparisons == [False, True]
+    assert writes == [digest]
     assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
     assert path.stat().st_mode & 0o777 == 0o600
 

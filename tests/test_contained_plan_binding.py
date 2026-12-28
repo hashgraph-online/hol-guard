@@ -9,12 +9,30 @@ import pytest
 
 from codex_plugin_scanner.guard import native_execution, native_runtime
 from codex_plugin_scanner.guard.native_restricted_pytest import contained_plan_matches
-from codex_plugin_scanner.guard.runtime.contained_test_request import PlanBudget, authorization_plan
+from codex_plugin_scanner.guard.runtime.contained_test_request import PlanBudget, authorization_plan, wrapper_scope
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
 
 # Capability selection and dispatch must see the same real runtime. The default
 # route fixture pins only the transport after the capability lookup.
 pytestmark = [pytest.mark.native_route_unpinned, pytest.mark.usefixtures("native_hook_force")]
+
+
+def test_wrapper_rechecks_the_live_directory_and_command(tmp_path: Path) -> None:
+    workspace = tmp_path.resolve()
+    other = workspace / "other"
+    other.mkdir()
+
+    def scope(core: str, directory: Path) -> tuple[Path, str]:
+        return wrapper_scope(
+            "pytest -q | head -5", core, directory, workspace=workspace, cwd=workspace, home=None, route="contained"
+        )
+
+    assert scope("pytest -q", workspace) == (workspace, "wrapped")
+    for core, directory in (("pytest -v", workspace), ("pytest -q", other)):
+        with pytest.raises(RestrictedPytestError) as refused:
+            scope(core, directory)
+        assert refused.value.reason_code == "contained_run_authorization_failed"
+    assert scope("pytest -q", workspace) == (workspace, "wrapped")
 
 
 def test_wrapped_tool_cannot_drop_the_parent_check(tmp_path: Path) -> None:

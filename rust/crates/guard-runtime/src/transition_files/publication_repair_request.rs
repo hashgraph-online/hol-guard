@@ -205,6 +205,49 @@ fn rebuild(call: &Call<'_>, reviewed: &Value) -> Step<Value> {
     Ok(plan)
 }
 
+/// Verify the inverse as captured, without deriving a new journal identity
+/// or borrowing roots and deadlines from the reviewed artifact.
+pub(crate) fn checked_inverse_capture(
+    context: &Map<String, Value>,
+    home: &str,
+    config: &str,
+    reviewed: &Value,
+) -> Step<Value> {
+    let ask = super::Ask::parse(context).map_err(|_| PLAN_INVALID)?;
+    ask.budget.inverse()?;
+    ask.budget.hook()?;
+    let mut args = context.clone();
+    args.insert("home".into(), json!(home));
+    args.insert("config".into(), json!(config));
+    for key in [
+        "operation_id",
+        "interrupted_operation_id",
+        "resumed_inverse_operation_id",
+        "journal_sha256",
+        "journal_identity",
+        "files",
+        "file_identities",
+        "dependencies",
+        "native_runtime",
+        "verification_workspace",
+    ] {
+        args.insert(key.into(), reviewed.get(key).ok_or(PLAN_INVALID)?.clone());
+    }
+    let mut call = Call {
+        args: &args,
+        budget: &ask.budget,
+        events: Vec::new(),
+    };
+    let checked = plan_op(&mut call)?;
+    if checked["payload"] != *reviewed {
+        return Err(PLAN_INVALID);
+    }
+    verify(&mut call)?;
+    ask.budget.hook()?;
+    ask.budget.inverse()?;
+    Ok(checked)
+}
+
 /// Resolve the captured plan in the same process that opened the private
 /// review file. Use only live context for the inverse journal and root set.
 pub(crate) fn check_reviewed_plan(

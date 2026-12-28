@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Literal
 
 _FEATURE = "native-codex-hook-authority-record-v1"
 _REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
-_REVIEW_REQUEST_FINALIZE = "codex-hook-review-request-finalize-v1"
+_INVERSE_FINALIZE = "codex-hook-inverse-plan-finalize-v1"
 _REVIEW_REQUEST_CREATE = "codex-hook-review-request-create-v1"
 _REVIEW_PLAN_LOAD = "codex-hook-review-plan-load-v1"
 _REVIEW_PLAN_FINALIZE = "codex-hook-review-plan-finalize-v1"
@@ -103,7 +103,6 @@ def read_review_request_file(
     guard_home: str,
     config_path: str,
     deadline: float,
-    binding: tuple[str, str] | None = None,
     capture: Callable[[], dict[str, object]] | None = None,
     context: Callable[[], dict[str, object]] | None = None,
 ) -> dict[str, object] | None:
@@ -120,23 +119,26 @@ def read_review_request_file(
         else:
             request.update(kind=kind, guard_home=guard_home, config_path=config_path, now_monotonic=time.monotonic())
         if capture is not None:
-            request.update(op="finalize_repair_plan", payload=capture())
+            if kind == "inverse_request":
+                from .native_transition_files import transition_context
+
+                request.update(op="finalize_inverse_plan", payload=capture(), review_context=transition_context())
+            else:
+                request.update(op="finalize_repair_plan", payload=capture())
         elif context is not None:
             request.update(op="load_review_plan", payload=context())
-        elif binding is not None:
-            request.update(op="finalize_review_request", payload={"operation_id": binding[0], "subject": binding[1]})
         return request
 
     if capture is not None:
-        if kind != "repair_request" or binding is not None or context is not None:
+        if kind is None or context is not None:
             raise AuthorityRecordRefusedError("invalid")
-        return _review_request_call(_REVIEW_PLAN_FINALIZE, fields, deadline)
+        feature = _INVERSE_FINALIZE if kind == "inverse_request" else _REVIEW_PLAN_FINALIZE
+        return _review_request_call(feature, fields, deadline)
     if context is not None:
-        if kind is None or binding is not None:
+        if kind is None:
             raise AuthorityRecordRefusedError("invalid")
         return _review_request_call(_REVIEW_PLAN_LOAD, fields, deadline)
-    feature = _REVIEW_REQUEST_FILE if binding is None else _REVIEW_REQUEST_FINALIZE
-    return _review_request_call(feature, fields, deadline)
+    return _review_request_call(_REVIEW_REQUEST_FILE, fields, deadline)
 
 
 def create_review_request_file(
@@ -156,7 +158,7 @@ def create_review_request_file(
     def fields() -> dict[str, object]:
         now = time.monotonic()
         return {
-            "op": "create_review_plan" if context else "create_review_request_file",
+            "op": "create_checked_review_plan" if context else "create_review_request_file",
             **({"review_context": context()} if context else {}),
             "path": path,
             "kind": kind,
@@ -168,7 +170,7 @@ def create_review_request_file(
             "payload": {"plan": dict(plan), "subject": subject},
         }
 
-    feature = "codex-hook-review-plan-create-v1" if context else _REVIEW_REQUEST_CREATE
+    feature = "codex-hook-review-plan-create-v2" if context else _REVIEW_REQUEST_CREATE
     return _review_request_call(feature, fields, deadline)
 
 
@@ -202,14 +204,6 @@ def prepare_recovery(
     return plan, operation
 
 
-def verify_captured_repair(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
-    return _review_request_call(
-        "codex-hook-repair-capture-check-v1",
-        lambda: {"op": "verify_captured_repair", "payload": arguments()},
-        deadline,
-    )
-
-
 def bind_repair_verification(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
     """Bind a repair verifier in the launcher that advertised the operation."""
     return _review_request_call(
@@ -226,5 +220,4 @@ __all__ = [
     "create_review_request_file",
     "prepare_recovery",
     "read_review_request_file",
-    "verify_captured_repair",
 ]
