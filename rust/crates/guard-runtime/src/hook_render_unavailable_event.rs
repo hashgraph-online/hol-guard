@@ -210,6 +210,17 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
 const PROJECTION: &str = "structured_outage";
 const DELIVERY: &str = "structured_outage_response";
 
+// The renderer and its packaged fallback admit exactly the same overlays.
+fn outage_documents() -> [(&'static str, Map<String, Value>); 2] {
+    [
+        ("unchanged", Map::new()),
+        (
+            "withhold",
+            crate::hook_direct::pi::outage_overlay("pi", "PostToolUse", None),
+        ),
+    ]
+}
+
 pub(super) fn attach_structured_outage(
     document: &mut Map<String, Value>,
     outage: Map<String, Value>,
@@ -220,7 +231,9 @@ pub(super) fn attach_structured_outage(
         .ok_or(INVALID)?
         .clone();
     if !outage.is_empty()
-        && outage != crate::hook_direct::pi::outage_overlay("pi", "PostToolUse", None)
+        && !outage_documents()
+            .iter()
+            .any(|(_, allowed)| allowed == &outage)
     {
         return Err(INVALID);
     }

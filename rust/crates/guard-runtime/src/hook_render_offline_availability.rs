@@ -180,7 +180,26 @@ fn structured_contract() -> Value {
             )
         },
     );
-    json!({"projection": PROJECTION, "delivery": DELIVERY, "route": route, "overlay": overlay})
+    // Resolve legacy and offline responses here too. An unchecked destination
+    // uses the native outage policy, never a field supplied by the peer.
+    let documents = super::outage_documents();
+    let hosts: Map<String, Value> = pi::PI_HARNESSES
+        .into_iter()
+        .chain(pi::PI_ALIASES.map(|(alias, _)| alias))
+        .map(|host| {
+            let overlay = pi::outage_overlay(host, "PostToolUse", None);
+            let action = documents
+                .iter()
+                .find(|(_, allowed)| allowed == &overlay)
+                .map_or("withhold", |(name, _)| *name);
+            (host.into(), json!(action))
+        })
+        .collect();
+    json!({
+        "projection": PROJECTION, "delivery": DELIVERY, "route": route, "overlay": overlay,
+        "offline": {"PostToolUse": hosts}, "default": "unchanged",
+        "documents": Map::from_iter(documents.map(|(key, doc)| (key.to_owned(), Value::Object(doc))))
+    })
 }
 
 /// Resolve the envelopes before packaging. An offline worker only has the

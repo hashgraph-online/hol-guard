@@ -34,8 +34,7 @@ MEDIATION_FIELD = "structured_content_mediation"
 def withholds_structured_destination(*, harness: str, event_name: str) -> bool:
     """Identify which adapters need the fixed response during a full outage."""
 
-    normalized = canonical_harness(harness)
-    return normalized in offline_availability()["structured"].get(event_name, ())
+    return bool(_offline_overlay(harness, event_name))
 
 
 def withhold_structured_destination(response: dict[str, object]) -> dict[str, object]:
@@ -82,17 +81,16 @@ def structured_outage_overlay(
             "$expired": deadline is not None and monotonic() >= deadline,
         },
     )
-    if action == "unchanged":
-        return {}
-    if action == "withhold":
-        return withhold_structured_destination({})
-    return _offline_overlay(harness, event_name)
+    return _offline_overlay(harness, event_name, action)
 
 
-def _offline_overlay(harness: str, event_name: str) -> dict[str, object]:
-    if withholds_structured_destination(harness=harness, event_name=event_name):
-        return withhold_structured_destination({})
-    return {}
+def _offline_overlay(harness: str, event_name: str, action: str | None = None) -> dict[str, object]:
+    spec = offline_availability()["outage_delivery"]["structured"]
+    documents = spec["documents"]
+    if action not in documents:
+        offline = spec["offline"]
+        action = offline.get(event_name, {}).get(canonical_harness(harness), spec["default"])
+    return deepcopy(documents[action])
 
 
 def deliver_outage(
@@ -116,7 +114,7 @@ def deliver_outage(
     bound = (
         isinstance(delivery, dict)
         and isinstance(projection, dict)
-        and (not projection or _same_field(projection, contract["overlay"]))
+        and any(_same_field(projection, allowed) for allowed in spec["documents"].values())
         and _same_field(delivery, {**response, **projection})
     )
     context = {

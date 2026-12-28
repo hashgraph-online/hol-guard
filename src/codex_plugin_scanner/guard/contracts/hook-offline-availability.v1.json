@@ -1538,6 +1538,20 @@
     "structured": {
       "projection": "structured_outage",
       "delivery": "structured_outage_response",
+      "offline": {
+        "PostToolUse": {"pi": "withhold", "omp": "withhold", "pi-agent": "withhold", "pi-coding-agent": "withhold", "oh-my-pi": "withhold"}
+      },
+      "default": "unchanged",
+      "documents": {
+        "unchanged": {},
+        "withhold": {
+          "structured_content_mediation": {
+            "schema": "guard-structured-content-mediation.v1",
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable"
+          }
+        }
+      },
       "overlay": ["$nonempty", [true], "withhold", ["$empty_object", [true], ["status", ["absent"], "offline", ["$expired", [true], "offline", "unchanged"]], "offline"]],
       "route": ["$probe", [true], ["$original", [true], ["$current", [true], ["$complete", [true], ["$bound", [true], "deliver", "offline"], "overlay"], "overlay"], "overlay"], "base"]
     },

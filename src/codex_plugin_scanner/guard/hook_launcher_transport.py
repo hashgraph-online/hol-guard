@@ -30,6 +30,11 @@ _STOP_POLL_SECONDS: float = _TRANSPORT["poll_ms"] / 1000
 _CREATE_NO_WINDOW = 0x08000000
 
 
+class _LostSession(TypedDict):
+    id: int
+    group: int | None
+
+
 @dataclass(eq=False, slots=True)
 class LaunchTrace:
     """One launch as its client saw it; read again until its child is accounted for."""
@@ -88,7 +93,7 @@ class LaunchTrace:
             return None
         return {"pid": self.child_pid, "marker": self.child_marker}
 
-    def lost_session(self) -> dict[str, object] | None:
+    def lost_session(self) -> _LostSession | None:
         if self._route("session") != "yes" or self.process is None:
             return None
         return {"id": self.process.pid, "group": self.child_pid}
