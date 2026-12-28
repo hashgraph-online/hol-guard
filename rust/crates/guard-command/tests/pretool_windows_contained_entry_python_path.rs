@@ -163,3 +163,65 @@ fn a_folder_or_module_the_sandbox_should_not_load_still_asks() {
     let passed = bench.passed(true, &commands);
     assert!(passed.is_empty(), "{passed:#?}");
 }
+
+#[test]
+fn earlier_programs_and_unread_startup_modules_keep_review() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    std::fs::write(
+        bench.work.join("prep.py"),
+        "open('lib/sums.py', 'w').write('VALUE = 1')\n",
+    )
+    .unwrap();
+    let commands = [
+        "python3 prep.py; PYTHONPATH=lib python3 calc.py",
+        "python3 prep.py && PYTHONPATH=lib python3 calc.py",
+    ];
+    assert!(bench.passed(true, &commands).is_empty());
+
+    let start = bench.work.join("oversized-start");
+    std::fs::create_dir(&start).unwrap();
+    std::fs::write(start.join("sitecustomize.py"), "# fixture\n".repeat(32_768)).unwrap();
+    let command = "PYTHONPATH=oversized-start python3 reads.py";
+    assert!(bench.passed(true, &[command]).is_empty());
+
+    // An unsupported startup format is not a readable source graph.
+    std::fs::remove_file(start.join("sitecustomize.py")).unwrap();
+    std::fs::write(start.join("sitecustomize.pyc"), b"synthetic").unwrap();
+    assert!(bench.passed(true, &[command]).is_empty());
+    std::fs::remove_file(start.join("sitecustomize.pyc")).unwrap();
+    std::fs::write(start.join("sitecustomize.py"), "VALUE = 1\n").unwrap();
+
+    // A regular import can resolve to a format the source graph never reads.
+    let lib = bench.work.join("lib");
+    let import = "PYTHONPATH=lib python3 calc.py";
+    for name in ["sums.pyd", "sums.pyc"] {
+        std::fs::write(lib.join(name), b"synthetic").unwrap();
+        assert!(bench.passed(true, &[import]).is_empty());
+        std::fs::remove_file(lib.join(name)).unwrap();
+    }
+    std::fs::write(
+        bench.work.join("dynamic.py"),
+        "import importlib\nname = 'sums'\nprint(importlib.import_module(name))\n",
+    )
+    .unwrap();
+    assert!(bench
+        .passed(true, &["PYTHONPATH=lib python3 dynamic.py"])
+        .is_empty());
+    let package = lib.join("pkg");
+    std::fs::create_dir(&package).unwrap();
+    std::fs::write(package.join("other.pyd"), b"synthetic").unwrap();
+    assert!(bench.passed(true, &[import]).is_empty());
+    std::fs::remove_file(package.join("other.pyd")).unwrap();
+    let withheld = lib.join("__pycache__");
+    std::fs::create_dir(&withheld).unwrap();
+    std::fs::write(withheld.join("sums.pyc"), b"synthetic").unwrap();
+    assert_eq!(
+        bench.weigh(true, import),
+        ("sandbox-required".into(), WORKSPACE.into())
+    );
+    assert_eq!(
+        bench.weigh(true, command),
+        ("sandbox-required".into(), WORKSPACE.into())
+    );
+}
