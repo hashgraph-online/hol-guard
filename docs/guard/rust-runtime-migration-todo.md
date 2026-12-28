@@ -6,7 +6,7 @@ Status: hook migration in progress. The foundation shipped separately. Track har
 
 Keep implementation, removals, upgrade checks and review fixes in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Batch local checkpoints into one push for hosted verification. Use the final commit for the source inventory, wheel checks, review and merge.
 
-- [ ] In the same push, verify host syntax forwarding, settings refresh with and without an existing owner, and a fresh install and removal with the previous runtime selected. Check preservation of user entries and compare the installed commands with the packaged runtime.
+- [x] At `425292922b` on macOS arm64, verify host syntax forwarding and refresh settings twice with the packaged runtime and with 3.62.0 selected. Each refresh preserved the user hook and exactly four managed routes. A fresh transaction used the packaged renderer. A transaction holding an older owner token stayed with its original resident.
 
 ### Implementation
 
@@ -85,7 +85,9 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] Historical evidence from the deferred discovery prototype (not final combined-migration verification): The installed macOS arm64 wheel at `af1c04b3e4` replayed a pending discovery after a restart and 65,537 clock ticks. Forget revoked a ticket before the first action and again after reobservation. Pruning retained the pending delivery. A changed payload, duplicate, obsolete delivery and unconfirmed policy change left inventory unchanged. After shutdown the native writer had stored both actions from a post-tool request.
 
 - [ ] Verify fresh installs and normal upgrades from 3.62.0 before retiring stored entry points. Audit generated launchers, repair and removal for each supported harness. Include frozen forwarding, legacy grants, relative-home refusal before stdin and reviews for independent risks.
-- [ ] Keep the mixed installation limitation visible. Forcing the 3.62.0 binary to install hooks from the new package failed before all ten repair cases with `codex_hook_hook_probe_missing`. The old binary requires the probe marker retired in #9749. The failed install left the configuration unchanged. Do not count this pairing as verified repair.
+- [x] At `425292922b` on macOS arm64, force the 3.62.0 selection for a fresh install and removal from the 3.63.0 wheel. All five commands and their environment bindings used the packaged runtime. Removal preserved user settings. An upgrade from a matching 3.62.0 installation also passed. These checks do not cover all ten repair cases.
+- [x] At `e6b2fc321a` on macOS arm64, check auto and force modes with the previous binary in the environment. All five installed commands and bindings used the packaged runtime. The parent environment stayed unchanged. The installed wheel matched all 1,271 Guard modules and omitted 31 retired modules.
+- [ ] Verify read-only previews after switching an already running 3.62.0 resident to auto mode. The legacy groups response retained an ignored override even though fresh installation saved the correct commands.
 - [ ] Resolve the mixed-version contained launch. The original 3.62.0 package with its matching runtime passed the clean Vitest run and both policy failures. Forcing 3.62.0 with the new package blocked the original request before either directory check. The source diagnostic reported `native_command_control_authority_not_current` during snapshot publication. Preserve that refusal for mismatched authority.
 - [x] At `7d57ee286f`, both runtime selections passed all five installed removal cases. Both preserved user commands and exact backups for two harnesses, rejected reordered recovery and kept receipts until the original acknowledgement. The current wheel passed 20 repair checks and 12 journal and recovery checks.
 - [ ] Verify interactive CLI confirmation and lifecycle lock handling separately. The installed removal checks exercised the API and CLI dry run. They do not establish successful interactive shutdown.
@@ -102,6 +104,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] Recheck publisher lifetime after the environment projection fix. At `f61aff68f3`, performance and all 72 native replay shards passed. At `8916db89ac` on macOS, removing a variable during collection left the publisher able to recover and stop. The forced older runtime rejected the current authority both with and without the interruption.
 
 ### Review and merge
+
+- [x] At `de35223105`, GitHub reported 310 successful checks, 42 skips and zero unresolved threads. The Windows discovery job passed on rerun without changes. This result predates the resident handoff and saved environment fixes.
 
 - [x] Check `4d73e6a59e` on PR #11095. GitHub reported 310 successful checks, 42 skipped and zero unresolved review threads. The required check, installation and removal, and the three previously failing coverage jobs passed. This result predates the writer and mixed-version changes.
 

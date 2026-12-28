@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -13,6 +14,11 @@ from codex_plugin_scanner.guard import codex_harness_client as adapter
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_resident_client import close_native_residents
 from codex_plugin_scanner.guard.store import GuardStore
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 pytestmark = [
     pytest.mark.skipif(
@@ -54,6 +60,46 @@ def test_installed_launch_preserves_manifest_target(tmp_path: Path, monkeypatch:
                 expected = adapter._legacy_paths(runtime_home, target if linked else config)["manifest_path"]
                 explicit = {**fields, "manifest_path": expected}
                 assert adapter._codex("argv", context, **fields) == adapter._codex("argv", context, **explicit)
+    finally:
+        close_native_residents(guard)
+
+
+def test_auto_mode_does_not_save_an_ignored_binary_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.native_context import bound_context_digest_home
+    from codex_plugin_scanner.guard.native_harness_install_ops import install, uninstall
+    from codex_plugin_scanner.guard.native_owned import owner_request
+    from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+    home, guard = tmp_path / "home", tmp_path / "guard"
+    home.mkdir()
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    monkeypatch.setenv("HOL_GUARD_HOME", str(guard))
+    monkeypatch.setenv("HOL_GUARD_NATIVE", "auto")
+    ignored = str(home / "old-runtime")
+    monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", ignored)
+    packaged = native_runtime_status()
+    assert packaged.manifest and packaged.identity
+    config = home / ".codex" / "config.toml"
+    config.parent.mkdir()
+    config.write_text("[features]\nhooks = true\n", encoding="utf-8")
+    try:
+        context = HarnessContext(home_dir=home, guard_home=guard, workspace_dir=None)
+        with bound_context_digest_home(guard):
+            install("codex", context, owner=owner_request(guard, actor="adapter.codex.adapter_install"))
+            saved = config.read_text(encoding="utf-8")
+            assert ignored not in saved
+            groups = tomllib.loads(saved)["hooks"]
+            for event in ("PreToolUse", "PermissionRequest", "UserPromptSubmit", "PostToolUse", "SessionStart"):
+                (entry,) = groups[event]
+                (handler,) = entry["hooks"]
+                assert handler["env"]["HOL_GUARD_NATIVE_BINARY"] == str(packaged.identity.path)
+                assert str(packaged.identity.path) in handler["command"]
+            uninstall("codex", context, owner=owner_request(guard, actor="adapter.codex.adapter_uninstall"))
+            restored = config.read_text(encoding="utf-8")
+            assert "hooks = true" in restored and "HOL_GUARD_NATIVE_BINARY" not in restored
+        assert os.environ["HOL_GUARD_NATIVE_BINARY"] == ignored
     finally:
         close_native_residents(guard)
 
