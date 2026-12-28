@@ -101,17 +101,17 @@ def test_windows_gauntlet_jobs_run_for_the_release_pull_request_only(job: str) -
         for step in workflow["jobs"]["windows-scripted-gauntlet"]["steps"]
         if step.get("uses", "").startswith("actions/upload-artifact@")
     ]
-    folder = "${{ runner.temp }}/scripted"
-    assert uploads == [[f"{folder}/summary.json", f"{folder}/summary.partial.json"]]
+    folders = ("${{ runner.temp }}/shipped", "${{ runner.temp }}/floor")
+    assert uploads == [[f"{folder}/{name}.json" for folder in folders for name in ("summary", "summary.partial")]]
 
 
 def test_the_windows_gauntlet_runs_every_shard_it_names() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/gauntlet-full-task-runtime.yml").read_text(encoding="utf-8"))
     job = workflow["jobs"]["windows-scripted-gauntlet"]
     shards = job["strategy"]["matrix"]["shard"]
-    step = next(step for step in job["steps"] if "ci.gauntlet scripted" in step.get("run", ""))
+    steps = [step for step in job["steps"] if "ci.gauntlet scripted" in step.get("run", "")]
     assert shards == list(range(len(shards)))
-    assert step["env"]["SHARD"] == f"${{{{ matrix.shard }}}}/{len(shards)}"
+    assert [step["env"]["SHARD"] for step in steps] == [f"${{{{ matrix.shard }}}}/{len(shards)}"] * 2
 
 
 def _cache_write_allowed(ref, event, platform, opt_in, push_ref) -> bool:

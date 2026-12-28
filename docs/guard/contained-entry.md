@@ -352,6 +352,16 @@ program itself ([ADR 0031](adr/0031-windows-workspace-write-box.md)). A shell sc
 `while read` loop and most `$(…)` forms around a program therefore keep their review on Windows, even
 where the same command runs in the sandbox on macOS or Linux.
 
+These forms also keep their review on Windows, with the switch on:
+
+- steps separated only by a line break;
+- a save or `sed -i` after a `cd`;
+- a save whose file name is a variable;
+- a typed Python program after a `cd` that opens a `../` path, or that imports something when another
+  step stands between the `cd` and the program;
+- a `cd` into a tool's own folder in the home directory when that folder is a link, or when another
+  account can change it.
+
 ### What Linux needs
 
 The Linux box is built by bubblewrap and mounts the workspace as an overlay, so a run writes to a

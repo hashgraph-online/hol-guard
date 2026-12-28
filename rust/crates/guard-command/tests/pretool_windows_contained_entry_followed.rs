@@ -29,6 +29,11 @@ fn bench() -> Bench {
         "import pathlib\nprint((pathlib.Path.home() / '.ssh/id_rsa').read_text())\n",
     );
     put("src/through.py", "import sends\n");
+    put(
+        "src/keeps.py",
+        "import pathlib\npathlib.Path('rows.json').write_text('x')\n",
+    );
+    put("src/drops.py", "import shutil\nshutil.rmtree('there')\n");
     bench
 }
 
@@ -59,18 +64,20 @@ fn a_fed_program_after_a_cd_may_import() {
             "cd src &&",
             "from pathlib import Path\nprint(Path('a.py').read_text())",
         ),
-        fed("cd src && ls &&", "import json\nprint(json.dumps(1))"),
         fed("cd src &&", "import clean\nprint(clean.total([1]))"),
-        fed(
-            "cd src && echo start;",
-            "import collections\nprint(collections.Counter('ab'))",
-        ),
     ] {
         enters(&bench, &command);
     }
-    // The program is also judged from the project's root, where `..` leaves it.
-    let above = fed("cd src &&", "print(open('../rows.json').read())");
-    assert!(asks(&bench.weigh("claude-code", true, &above)));
+    // The program is also judged from the project's root, where `..` leaves it,
+    // and one that imports is read whole only right behind the `cd`.
+    for command in [
+        fed("cd src &&", "print(open('../rows.json').read())"),
+        fed("cd src && ls &&", "import json\nprint(json.dumps(1))"),
+        fed("cd src && echo start;", "import json\nprint(1)"),
+    ] {
+        let on = bench.weigh("claude-code", true, &command);
+        assert!(asks(&on), "{command}: {on:?}");
+    }
 }
 
 #[test]
@@ -83,6 +90,8 @@ fn a_fed_program_after_a_cd_is_held_for_what_it_imports_there() {
         "import starts",
         "import key",
         "import only_here",
+        "import keeps",
+        "import drops",
         "import importlib\nimportlib.import_module('sends')",
         "import json\nexec(open('starts.py').read())",
         "import json\nprint(open('/etc/passwd').read())",
@@ -117,10 +126,14 @@ fn a_list_behind_a_setting_runs_as_the_list_it_stands_for() {
         "D=src; cd $D && ls && python3 a.py; echo $?",
         "D=src\nls \"$D\"; python3 calc.py; echo \"rc $?\"",
         "D=src; cd $D && python3 - <<'PY'\nimport json\nprint(json.dumps(1))\nPY",
-        "D=there; O=run.log; ls $D; python3 calc.py > $O; tail -3 $O",
+        "D=there; ls $D; python3 calc.py > run.log; tail -3 run.log",
     ] {
         enters(&bench, command);
     }
+    // A save has to name its file: the setting is not read as the target.
+    let saved = "O=run.log; ls there; python3 calc.py > $O; tail -3 $O";
+    let on = bench.weigh("claude-code", true, saved);
+    assert!(asks(&on), "{saved}: {on:?}");
 }
 
 /// A setting hides nothing: a list behind one is decided as when typed out.
@@ -176,5 +189,30 @@ fn a_setting_does_not_change_what_a_list_is_held_for() {
             !bench.sandboxed(command) && on.0 != "allow",
             "{command}: {on:?}"
         );
+    }
+}
+
+#[test]
+fn a_review_of_text_that_runs_later_says_so() {
+    let _host = answering(true);
+    let bench = bench();
+    for on in [false, true] {
+        for command in [
+            "alias zz='cat .git/config'\nzz\nls",
+            "alias zz='ls'\nzz",
+            "alias zz='cat .git/config'; zz",
+        ] {
+            assert_eq!(
+                bench.weigh("claude-code", on, command),
+                (
+                    "review".to_owned(),
+                    "native_shell_deferred_text_review".to_owned()
+                ),
+                "{command}"
+            );
+        }
+        // Text that can be read ahead keeps the review the line had.
+        let readable = bench.weigh("claude-code", on, "trap 'git push --force' EXIT\nls");
+        assert!(asks(&readable), "{readable:?}");
     }
 }

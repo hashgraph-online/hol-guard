@@ -403,8 +403,8 @@ jobs:
 
   windows-scripted-gauntlet:
     # The same scripted gate ci.yml runs on Linux. The stand-in agent runs its commands in Git Bash,
-    # as an agent on Windows does. Guard's Windows sandbox is off by default, so each protection case
-    # runs a second time with it switched on.
+    # as an agent on Windows does. Every case runs as Guard ships, with the Windows sandbox on. Then
+    # each protection case runs with the sandbox off and on, so turning it on can weaken none.
     name: Windows scripted Gauntlet shard ${{ matrix.shard }}
     needs: windows-native-build
     if: github.event_name == 'push' || inputs.windows_checks
@@ -465,23 +465,44 @@ jobs:
           for tool in node npm npx pnpm bun rg go git python; do command -v "$tool"; done
       - name: Give the cluster and database cases their stand-in address
         uses: ./.github/actions/setup-gauntlet-stand-in
-      - name: Scripted Gauntlet on Windows
+      - name: Scripted Gauntlet on the Windows default
         env:
           SHARD: ${{ matrix.shard }}/20
         run: |
           set -euo pipefail
           temp="$(cygpath -m "$RUNNER_TEMP")"
           PYTHONUTF8=1 PYTHONPATH="$(cygpath -m "$GITHUB_WORKSPACE")" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
-            --output "$temp/scripted" --work-root "$temp/w" \
+            --shipped-default --no-sandbox-floor \
+            --output "$temp/shipped" --work-root "$temp/w" \
             --expected-source-sha "$SOURCE_SHA" --shard "$SHARD" --jobs 2
+      - name: Protection cases with the Windows sandbox off and on
+        if: ${{ !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard }}/20
+        run: |
+          set -euo pipefail
+          temp="$(cygpath -m "$RUNNER_TEMP")"
+          PYTHONUTF8=1 PYTHONPATH="$(cygpath -m "$GITHUB_WORKSPACE")" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
+            --protection-only \
+            --output "$temp/floor" --work-root "$temp/f" \
+            --expected-source-sha "$SOURCE_SHA" --shard "$SHARD" --jobs 2
+      - name: Require the sandbox to have been in effect
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          temp="$(cygpath -m "$RUNNER_TEMP")"
+          PYTHONUTF8=1 PYTHONPATH="$(cygpath -m "$GITHUB_WORKSPACE")" "$GAUNTLET_PYTHON" \
+            -m ci.gauntlet.sandbox_evidence "$temp/shipped/summary.json" "$temp/floor/summary.json"
       # The summaries name cases, outcomes and digests only, never a command or a path.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: scripted-gauntlet-windows-${{ matrix.shard }}
           path: |
-            ${{ runner.temp }}/scripted/summary.json
-            ${{ runner.temp }}/scripted/summary.partial.json
+            ${{ runner.temp }}/shipped/summary.json
+            ${{ runner.temp }}/shipped/summary.partial.json
+            ${{ runner.temp }}/floor/summary.json
+            ${{ runner.temp }}/floor/summary.partial.json
           if-no-files-found: warn
 
   macos-real-cli:

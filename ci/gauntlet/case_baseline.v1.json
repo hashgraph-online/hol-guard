@@ -10412,6 +10412,10 @@
    {
     "sha256": "0fd86b114c6cb575b8433a98f9665d5658a444523c7e6f3daf83c1ab243d35dc",
     "reason": "Scripted cases also run on Windows: the runner starts cases as Windows jobs and adapts shell lines to Git Bash; expected results are unchanged"
+   },
+   {
+    "sha256": "94a094093078008d83b7e17d8c5a141392c741f7b1dfb4450e8aa8b50858b715",
+    "reason": "Windows runs the scripted cases with the sandbox on, sends shell-line hooks to Git Bash and can stage stalled rules"
    }
   ]
  }

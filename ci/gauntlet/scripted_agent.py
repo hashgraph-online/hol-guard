@@ -168,14 +168,22 @@ class HookAnswer:
         return self.stop_session or self.blocked or self.permission in {"deny", "ask"}
 
 
+def _hook_argv(command: str | list[str], env: dict[str, str]) -> str | list[str]:
+    """What starts one hook: on Windows, Claude Code gives a shell command string to Git Bash."""
+    if os.name != "nt" or isinstance(command, list):
+        return command
+    return [_sibling("scripted_windows_shell").git_bash(env), "-c", command]
+
+
 def run_hooks(commands: list[HookCommand], payload: dict[str, Any], *, cwd: Path, env: dict[str, str]) -> HookAnswer:
     answer = HookAnswer()
     data = json.dumps(payload, ensure_ascii=False)
     for command, timeout in commands:
         try:
+            started = _hook_argv(command, env)
             done = subprocess.run(
-                command,
-                shell=isinstance(command, str),
+                started,
+                shell=isinstance(started, str),
                 input=data,
                 capture_output=True,
                 text=True,

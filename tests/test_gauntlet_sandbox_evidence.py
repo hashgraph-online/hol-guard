@@ -5,12 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 import yaml
 
+from ci.gauntlet import scripted
+from ci.gauntlet.__main__ import main
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.sandbox_evidence import problems
 from ci.gauntlet.scripted import _worker_spec
-from ci.gauntlet.scripted_floor import FLOOR_PASS, floor_report
+from ci.gauntlet.scripted_floor import FLOOR_PASS, floor_cases, floor_report
 from ci.gauntlet.scripted_lane import SCRIPTED_DRIVER
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,3 +63,40 @@ def test_the_macos_job_runs_both_passes_and_checks_the_box() -> None:
     assert "--shipped-default --no-sandbox-floor" in script
     assert "ci.gauntlet.sandbox_evidence" in script
     assert "continue-on-error" not in str(job)
+
+
+def test_the_windows_job_runs_the_default_and_the_floor_and_checks_the_box() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/gauntlet-full-task-runtime.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"]["windows-scripted-gauntlet"]
+    shipped, floor = (step["run"] for step in job["steps"] if "ci.gauntlet scripted" in step.get("run", ""))
+    assert "--shipped-default --no-sandbox-floor" in shipped
+    assert "--protection-only" in floor
+    script = "\n".join(step.get("run", "") for step in job["steps"])
+    assert "ci.gauntlet.sandbox_evidence" in script
+    assert "continue-on-error" not in str(job)
+
+
+def test_the_protection_only_run_takes_exactly_the_floor_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict = {}
+
+    def suite(**settings: object) -> dict:
+        seen.update(settings)
+        return {"outcomes": {}, "known_gaps": [], "gate_failures": [], "corpus": {}, "sandbox_floor": None}
+
+    monkeypatch.setattr(scripted, "run_scripted_suite", suite)
+    monkeypatch.setattr("sys.argv", ["gauntlet", "scripted", "--protection-only", "--output", str(tmp_path / "out")])
+    assert main() == 0
+    expected = [scenario.id for scenario in floor_cases(scripted.scripted_catalog())]
+    assert expected and seen["selected_ids"] == expected
+    assert seen["sandbox_floor"] is True and seen["shipped_default"] is False
+
+
+@pytest.mark.parametrize("other", [["--shipped-default"], ["--no-sandbox-floor"], ["--case", "a-case"]])
+def test_the_protection_only_run_refuses_a_setting_that_would_change_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, other: list[str]
+) -> None:
+    monkeypatch.setattr(
+        "sys.argv", ["gauntlet", "scripted", "--protection-only", "--output", str(tmp_path / "out"), *other]
+    )
+    with pytest.raises(SystemExit):
+        main()

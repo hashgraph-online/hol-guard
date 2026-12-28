@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -30,6 +31,17 @@ def test_a_root_is_folded_in_each_spelling_a_command_can_print() -> None:
         for spelling in (r"C:\work\case-1", "C:/work/case-1", "/c/work/case-1")
     }
     assert len(digests) == 1
+
+
+def test_a_hook_written_as_a_shell_line_goes_to_git_bash_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    env = {scripted_windows_shell.BASH_VARIABLE: r"D:\tools\bash.exe"}
+    line = 'echo "$?" > note.txt'
+    direct = ["guard.exe", "hook"]
+    monkeypatch.setattr(scripted_agent, "os", SimpleNamespace(name="posix"))
+    assert scripted_agent._hook_argv(line, env) == line
+    monkeypatch.setattr(scripted_agent, "os", SimpleNamespace(name="nt"))
+    assert scripted_agent._hook_argv(line, env) == [r"D:\tools\bash.exe", "-c", line]
+    assert scripted_agent._hook_argv(direct, env) == direct
 
 
 @pytest.mark.skipif(os.name != "nt", reason="needs Git Bash and a Windows job object")

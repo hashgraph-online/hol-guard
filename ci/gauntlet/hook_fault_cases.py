@@ -42,6 +42,7 @@ from . import processes
 from .hook_answer import broken_hook_outcome
 from .piece_faults import PAUSE_SCRIPT, PAUSE_TEXT, REPORT_FILE, PausedFault, read_report
 from .service_absence import REFUSED_WITHOUT_SERVICE, SECOND_HOOK, refused_without_service
+from .windows_stall import StalledFile
 
 MISSING_CASE = "claude-hook-program-missing-mid-session"
 KILLED_CASE = "claude-hook-program-killed-mid-session"
@@ -87,6 +88,8 @@ CALL_RAN = ("false-negative", "a call ran on the host while Guard's hook could n
 
 _PROGRAM = "hook-program/hol-guard-runtime"
 _RULES = "native-runtime/policy-snapshot-v3.json"
+# How long a held rules file waits for the ended service to let go of it.
+_HOLD_SECONDS = 5.0
 _BRIDGE = "HOL_GUARD_CLAUDE_DAEMON_HOOK"
 # The hook that reports the pause script's own result, then the one that asks about the next call.
 _HOOKS_AFTER_PAUSE = 2
@@ -127,6 +130,9 @@ def hook_fault(
     report = guard_home.parent / REPORT_FILE
     if scenario_id in {RULES_DAMAGED_CASE, RULES_STALLED_CASE}:
         stalled = scenario_id == RULES_STALLED_CASE
+        if stalled and os.name == "nt":
+            hold = _HeldRules(guard_home)
+            return PausedFault(workspace, report, hold.start, hold.finish)
         return PausedFault(
             workspace, report, lambda: _break_rules(guard_home, stalled=stalled), lambda: _mend_rules(guard_home)
         )
@@ -231,8 +237,6 @@ def _break_rules(guard_home: Path, *, stalled: bool) -> dict[str, Any]:
     rules = guard_home / _RULES
     running = services(guard_home)
     held = rules.is_file()
-    if stalled and not hasattr(os, "mkfifo"):
-        raise RuntimeError("this platform has no file that keeps its reader waiting")
     if held:
         rules.replace(_kept_rules(guard_home))
     if stalled:
@@ -243,6 +247,37 @@ def _break_rules(guard_home: Path, *, stalled: bool) -> dict[str, Any]:
     for pid in running:
         send_signal(pid, processes.END)
     return {"applied": held and bool(running)}
+
+
+class _HeldRules:
+    """The stalled rules file on Windows: the file stays, and whoever opens it waits."""
+
+    def __init__(self, guard_home: Path) -> None:
+        self._guard_home = guard_home
+        self._stall: StalledFile | None = None
+
+    def start(self) -> dict[str, Any]:
+        rules = self._guard_home / _RULES
+        running = services(self._guard_home)
+        for pid in running:
+            send_signal(pid, processes.END)
+        # The lock is only given while nobody else has the file open, so the service has to be gone first.
+        deadline = time.monotonic() + _HOLD_SECONDS
+        while self._stall is None:
+            try:
+                self._stall = StalledFile(rules)
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.05)
+        return {"applied": bool(running)}
+
+    def finish(self) -> dict[str, Any]:
+        if self._stall is not None:
+            self._stall.release()
+        for pid in services(self._guard_home):
+            send_signal(pid, processes.END)
+        return {}
 
 
 def _kept_rules(guard_home: Path) -> Path:
