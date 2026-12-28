@@ -21358,6 +21358,69 @@
       "rule_id": "command.blaizio.add"
     },
     {
+      "command": "blaizio add --help widget",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "help-extra-argument",
+      "rule_id": "command.blaizio.add"
+    },
+    {
+      "command": "exec blaizio add --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "help-exec-wrapper",
+      "rule_id": "command.blaizio.add"
+    },
+    {
+      "command": "xargs -n 1 blaizio add --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [],
+      "id": "help-xargs-wrapper",
+      "rule_id": "command.blaizio.add"
+    },
+    {
+      "command": "blaizio rm --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "help-remove-alias",
+      "rule_id": "command.blaizio.remove"
+    },
+    {
+      "command": "blaizio un --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.blaizio"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "help-uninstall-alias",
+      "rule_id": "command.blaizio.uninstall"
+    },
+    {
       "command": "blaizio add --dry-run",
       "disabled_permissions": [],
       "enabled_extensions": [
