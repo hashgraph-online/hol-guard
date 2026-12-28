@@ -1194,6 +1194,13 @@
       "verdict_roles": {"check": ["capability"], "route": [], "evidence": ["host", "windows_reader"]}
     },
     "outcome": ["accept", "reject", "retry_wrapped"],
+    "transitions": {
+        "initial": {"accept": "finish", "retry_wrapped": "original"},
+        "live": {"accept": "finish"},
+        "carry": {"accept": "finish"},
+        "anchor": {"accept": "finish", "retry_wrapped": "anchor"},
+        "anchor_required": {"accept": "anchor", "retry_wrapped": "anchor"}
+    },
     "route": ["workspace", "contained", "plain", "other"],
     "evidence": {
       "chain": ["reject", "sandbox", "boxed", "worktree", "publish"],

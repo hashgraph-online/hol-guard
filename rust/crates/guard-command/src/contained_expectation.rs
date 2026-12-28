@@ -288,6 +288,19 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
     Ok(json!({"outcome": outcome}))
 }
 
+/// Dispatch a checked receipt using the plan's mode. An absent edge refuses
+/// the run. Both callbacks end in "live", so a retry cannot authorize another
+/// retry. A nested tool must satisfy its parent even on a local match.
+pub fn receipt_transitions() -> Value {
+    json!({
+        "initial": {"accept": "finish", "retry_wrapped": "original"},
+        "live": {"accept": "finish"},
+        "carry": {"accept": "finish"},
+        "anchor": {"accept": "finish", "retry_wrapped": "anchor"},
+        "anchor_required": {"accept": "anchor", "retry_wrapped": "anchor"}
+    })
+}
+
 /// Whether a fresh answer lets a helper question such as `node --help` run in
 /// its box, or a Git step run on the host: an outright allow, or the silent
 /// warning a `warn` default puts over an action the evaluator proved safe.

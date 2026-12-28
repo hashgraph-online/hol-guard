@@ -279,6 +279,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "contained-authorization-plan-v1",
     "contained-verification-v1",
     "contained-plan-binding-v1",
+    "contained-wrapper-scope-v1",
     #[cfg(unix)]
     "contained-git-watch-v1",
     "native-contained-run-directory-v1",

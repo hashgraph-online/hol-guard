@@ -189,7 +189,13 @@ def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float 
                 deadline=time.monotonic() + 9.0,
                 selected=selected,
             )
-    if operation in {"contained_expectation", "contained_run_directory", "contained_plan_matches"}:
+    verification = {
+        "contained_expectation": "contained-verification-v1",
+        "contained_run_directory": "contained-verification-v1",
+        "contained_plan_matches": "contained-plan-binding-v1",
+        "contained_wrapper_scope": "contained-wrapper-scope-v1",
+    }
+    if operation in verification:
         from .mdm.runtime_request import runtime_answer
         from .native_runtime import _verified_selection, native_runtime_status
 
@@ -200,7 +206,7 @@ def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float 
             if time.monotonic() >= deadline:
                 return NativeRequestContextFailure("native_request_context_transport_failed")
             options.update(deadline=deadline, selected=status)
-        feature = "contained-plan-binding-v1" if operation == "contained_plan_matches" else "contained-verification-v1"
+        feature = verification[operation]
         if _verified_selection(status) is None:
             return NativeRequestContextFailure("native_request_context_transport_failed")
         if _verified_selection(status, feature) is None:

@@ -179,6 +179,37 @@ def carried_receipt(response: object, issued: Mapping[str, object] | None) -> ob
     return response
 
 
+def wrapper_scope(
+    command: str, core: str, directory: Path, *, workspace: Path, cwd: Path, home: Path | None, route: str
+) -> tuple[Path, str]:
+    from ..native_restricted_pytest import restricted_native
+
+    reply = restricted_native(
+        "contained_wrapper_scope",
+        {
+            "command": command,
+            "core": core,
+            "directory": directory,
+            "workspace": workspace,
+            "cwd": cwd,
+            "home": home,
+            "route": route,
+        },
+        dict,
+    )
+    root, action = reply.get("workspace"), reply.get("action")
+    if (
+        set(reply) != {"workspace", "action"}
+        or not isinstance(root, str)
+        or not Path(root).is_absolute()
+        or "\x00" in root
+        or not isinstance(action, str)
+        or action not in ("workspace", "core", "wrapped")
+    ):
+        raise _reject()
+    return Path(root), action
+
+
 def directory_plan(
     payload: dict[str, object], *, workspace: Path, home: Path | None
 ) -> tuple[Path, bool, dict[str, object], dict[str, object]]:

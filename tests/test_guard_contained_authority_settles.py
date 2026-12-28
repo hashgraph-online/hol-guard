@@ -424,10 +424,7 @@ def test_a_wrapped_retry_stays_in_the_original_project(
         lambda command, **_kwargs: (core, directory, None) if command == original else None,
     )
     monkeypatch.setattr(
-        sink, "nested_project_root", lambda *_args, **_kwargs: directory if project == "nested" else None
-    )
-    monkeypatch.setattr(
-        sink, "sibling_project_root", lambda *_args, **_kwargs: directory if project == "sibling" else None
+        sink, "wrapper_scope", lambda *_args, **_kwargs: (chosen, "wrapped" if project == "same" else "core")
     )
     monkeypatch.setattr(sink, "bounded_output", lambda _output: nullcontext())
     monkeypatch.setattr(sink, "anchored_sibling_root", lambda *_args, **_kwargs: None)

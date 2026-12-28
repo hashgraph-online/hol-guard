@@ -21,6 +21,9 @@ pub(crate) fn verify(bytes: &[u8]) -> Result<Value, String> {
     let request: Verification =
         serde_json::from_slice(bytes).map_err(|_| "Invalid verification request".to_owned())?;
     match request.operation.as_str() {
+        "contained_wrapper_scope" => Ok(crate::contained_run_directory::wrapper_scope(
+            &request.input,
+        )),
         "contained_plan_matches" => Ok(matches_plan(&request.input)),
         "contained_expectation" => {
             guard_command::contained_argv::evaluate("contained_expectation", &request.input)

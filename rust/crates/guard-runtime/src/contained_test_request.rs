@@ -76,6 +76,7 @@ pub(crate) fn authority_plan() -> Value {
         "verification": "Guard could not verify the contained execution receipt. Retry the command or run `hol-guard repair`.",
         "projection": receipt_projection(),
         "outcome": ["accept","reject","retry_wrapped"],
+        "transitions": guard_command::contained_expectation::receipt_transitions(),
         "route": ["workspace","contained","plain","other"],
         "evidence": {
             "chain": ["reject","sandbox","boxed","worktree","publish"],
