@@ -83,7 +83,6 @@ def test_committed_queue_reply_is_bound_and_never_replayed(tmp_path, monkeypatch
 
 
 def test_launch_snapshot_preserves_pending_order_and_returns_only_resolved_rows(tmp_path, monkeypatch):
-    from codex_plugin_scanner.guard.approvals import wait_for_approval_requests
     from codex_plugin_scanner.guard.models import GuardApprovalRequest
     from codex_plugin_scanner.guard.native_runner_authority import native_runner_authority
 
@@ -119,10 +118,10 @@ def test_launch_snapshot_preserves_pending_order_and_returns_only_resolved_rows(
             guard_home=guard,
         )
         assert plan["wait"] is True and plan["snapshot"] is True
-        assert store.poll_launch_approvals(ids) == {
+        assert store.wait_launch_approvals(ids, 0) == {
             "resolved": False,
             "pending_request_ids": ids,
-            "resolved_request_ids": [],
+            "items": [],
         }
         store.resolve_approval_request(
             first,
@@ -131,16 +130,14 @@ def test_launch_snapshot_preserves_pending_order_and_returns_only_resolved_rows(
             reason=None,
             resolved_at="2026-01-01T00:00:01+00:00",
         )
-        result = wait_for_approval_requests(
-            store=store, request_ids=plan["request_ids"], launch_snapshot=plan["snapshot"], timeout_seconds=0
-        )
+        result = store.wait_launch_approvals(plan["request_ids"], 0)
         row = store.get_approval_request(first)
         assert row is not None and row["resolution_action"] == "block"
         assert result == {"resolved": False, "pending_request_ids": [second, *missing], "items": [row]}
-        assert store.poll_launch_approvals([first]) == {
+        assert store.wait_launch_approvals([first], 0) == {
             "resolved": True,
             "pending_request_ids": [],
-            "resolved_request_ids": [first],
+            "items": [row],
         }
     finally:
         close_native_residents(guard)

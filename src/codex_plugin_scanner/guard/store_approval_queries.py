@@ -27,7 +27,6 @@ _RETRYABLE_READS = frozenset(
         "list_approval_requests",
         "oldest_approval_request_created_at",
         "pending_connector_group_rows",
-        "poll_launch_approvals",
     }
 )
 
@@ -144,8 +143,29 @@ class StoreApprovalQueriesMixin:
             },
         )
 
-    def poll_launch_approvals(self, request_ids: list[str]) -> dict[str, Any]:
-        return self._native_approval_read("poll_launch_approvals", {"request_ids": request_ids})
+    def wait_launch_approvals(self, request_ids: list[str], timeout_seconds: int) -> dict[str, Any]:
+        from .mdm.runtime_request import runtime_answer
+
+        snapshot = runtime_answer(
+            "native-launch-approval-wait-v1",
+            "launch-approval-wait",
+            {
+                "guard_home": str(self.guard_home.absolute()),
+                "store_path": str(self.path.absolute()),
+                "request_ids": request_ids,
+                "timeout_seconds": max(timeout_seconds, 0),
+            },
+            output_limit=4 * 1024 * 1024,
+            timeout_seconds=max(timeout_seconds, 0) + 5,
+            allow_bundled_helper=True,
+            bounded_input=True,
+        )
+        if snapshot is None or not isinstance(snapshot.get("resolved_request_ids"), list):
+            raise ApprovalScopeUnavailableError
+        # Settlement rechecks the returned IDs, statuses and decisions.
+        # Never substitute a new poll if a selected row disappeared.
+        rows = [self.get_approval_request(key) for key in snapshot.pop("resolved_request_ids")]
+        return {**snapshot, "items": rows}
 
     def get_approval_request(self, request_id: str, *, derive_scope: bool = True) -> dict[str, object] | None:
         payload = self._native_approval_read(

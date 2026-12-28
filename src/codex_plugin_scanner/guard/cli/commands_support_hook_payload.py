@@ -98,10 +98,8 @@ def _headless_approval_resolver(
                 if not plan["wait"]:
                     payload.update(plan["patch"])
                     return payload
-                result = wait_for_approval_requests(
-                    store=store,
+                result = store.wait_launch_approvals(
                     request_ids=plan["request_ids"],
-                    launch_snapshot=plan.get("snapshot") is True,
                     timeout_seconds=config.approval_wait_timeout_seconds,
                 )
                 # Send only settlement fields, never the full store records.

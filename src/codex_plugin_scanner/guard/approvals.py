@@ -1352,7 +1352,6 @@ def wait_for_approval_requests(
     timeout_seconds: int,
     poll_interval: float = 0.01,
     stop_on_missing: bool = False,
-    launch_snapshot: bool = False,
 ) -> dict[str, object]:
     if not request_ids:
         return {
@@ -1362,14 +1361,6 @@ def wait_for_approval_requests(
             "reason": "no_approval_requests",
         }
     deadline = time.monotonic() + max(timeout_seconds, 0)
-    while launch_snapshot and not stop_on_missing:
-        snapshot = store.poll_launch_approvals(request_ids)
-        if snapshot["resolved"] or time.monotonic() >= deadline:
-            # Settlement rechecks the returned IDs, statuses and decisions.
-            # Never substitute a new poll if a selected row disappeared.
-            rows = [store.get_approval_request(key) for key in snapshot.pop("resolved_request_ids")]
-            return {**snapshot, "items": rows}
-        time.sleep(poll_interval)
     while True:
         items = [store.get_approval_request(request_id) for request_id in request_ids]
         if stop_on_missing:

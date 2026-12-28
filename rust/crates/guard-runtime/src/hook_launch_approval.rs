@@ -3,6 +3,70 @@ use crate::runner_authority_op::{KindResult, ERR_INVALID};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
+pub(crate) const WAIT_FEATURE: &str = "native-launch-approval-wait-v1";
+pub(crate) const WAIT_COMMAND: &str = "launch-approval-wait";
+
+/// Wait outside the resident so that it can service the resolving write.
+/// Each poll drops the snapshot, connection and storage gate before sleeping.
+pub(crate) fn wait(bytes: &[u8]) -> Result<Value, String> {
+    use crate::guard_store_args::Args;
+    use crate::local_store_read::require_store_path;
+    use std::time::{Duration, Instant};
+
+    let request = crate::strict_json::parse(bytes)?;
+    let args = Args(request.as_object().ok_or(ERR_INVALID)?);
+    let seconds = request["timeout_seconds"]
+        .as_u64()
+        .filter(|s| *s <= 600)
+        .ok_or(ERR_INVALID)?;
+    let path = require_store_path(
+        request["store_path"].as_str().ok_or(ERR_INVALID)?,
+        request["guard_home"].as_str().ok_or(ERR_INVALID)?,
+    )
+    .map_err(|_| ERR_INVALID)?;
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    loop {
+        let result = snapshot(
+            &path,
+            &args,
+            deadline.saturating_duration_since(Instant::now()),
+        )
+        .ok_or("launch_approval_store_unavailable")?;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if result["resolved"] == true || remaining.is_zero() {
+            return Ok(result);
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(10)));
+    }
+}
+
+fn snapshot(
+    path: &std::path::Path,
+    args: &crate::guard_store_args::Args<'_>,
+    remaining: std::time::Duration,
+) -> Option<Value> {
+    use crate::hook_evidence_store_gate::hold_storage_gate;
+    use crate::local_store_read::{schema_version, SUPPORTED_SCHEMA_VERSION};
+    use rusqlite::{Connection, OpenFlags};
+
+    let budget = remaining.min(std::time::Duration::from_millis(250));
+    let _gate = hold_storage_gate(path.parent()?, budget).ok()?;
+    let mut connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .ok()?;
+    connection.busy_timeout(budget).ok()?;
+    let transaction = connection.transaction().ok()?;
+    if schema_version(&transaction)
+        .ok()?
+        .is_some_and(|v| v > SUPPORTED_SCHEMA_VERSION)
+    {
+        return None;
+    }
+    crate::guard_store_approval_reads::poll_launch_approvals(&transaction, args).ok()
+}
+
 /// No second authority call is possible when planning or settlement failed.
 /// Supply the refusal with the package and let the transport bind queued IDs.
 pub(crate) fn outage() -> Value {

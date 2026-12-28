@@ -398,7 +398,6 @@ pub(crate) fn dispatch(
         "read_legacy_codex_probe_receipt" => {
             legacy_probe::read_legacy_codex_probe_receipt(connection, args)
         }
-        "poll_launch_approvals" => approval_reads::poll_launch_approvals(connection, args),
         "get_approval_request" => {
             approval_reads::get_approval_request(connection, guard_home, args, owner)
         }
