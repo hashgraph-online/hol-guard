@@ -23,7 +23,6 @@ export async function setupClusterTeam(
   proof: ContextProof | undefined,
   signal: AbortSignal,
 ) {
-  let granted: ContextWorkspaceScope[] | undefined;
   if (!refresh) {
     const result = await requestContextWorkspace(
       "workspace-grant",
@@ -40,18 +39,23 @@ export async function setupClusterTeam(
     );
     if (team.previousThread) {
       if (!Array.isArray(result.scopes)) return "unknown";
-      granted = result.scopes.map(parseContextScope);
+      // Preserve the grant receipt across a failed refresh. The composer
+      // still requires current, admitted projects before enabling Send.
+      const granted: ContextWorkspaceScope[] = result.scopes.map(parseContextScope);
+      if (granted.length !== team.apps.length || !granted.every((s, index) =>
+        s.app === team.apps[index] && s.workspace === path && !s.revoked &&
+        !s.sources.length && s.sharing?.notes.propose)) return "unknown";
+      return granted;
     }
   }
   const scopes = (await listContextWorkspaces(signal)).filter(
     (s) => s.workspace === path && team.apps.includes(s.app),
   );
   if (refresh && !scopes.length) return "review";
-  const confirmed = team.apps.map((id, index) =>
+  const confirmed = team.apps.map((id) =>
     scopes.find(
       (s) =>
         s.app === id &&
-        (!granted || granted[index]?.scope_id === s.scope_id) &&
         !s.revoked &&
         s.network_context_admission &&
         !s.sources.length &&

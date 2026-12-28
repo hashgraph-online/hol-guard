@@ -1,5 +1,5 @@
-import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-CYd8NUMa.js";
+import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
+import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-BXQ1Qphn.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-Dl3rP5wb.js";
 import "./connect-guard-cloud-button-CU7930F7.js";
 import "./app-catalog-QSejsdJy.js";
@@ -416,22 +416,37 @@ function ThreadRecipients({ projects, sessions, recipients, change }) {
     ] })
   ] });
 }
-function ReopenTeam({ thread, network, device, apps, projects, connection, choose, setBusy, focus }) {
-  const [confirm, setConfirm] = reactExports.useState(false);
+function ReopenTeam({ thread, network, device, apps, previous, ready, connection, choose, setBusy, focus }) {
+  const [confirm, setConfirm] = reactExports.useState();
+  const [proofError, setProofError] = reactExports.useState(null);
   const [pending, setPending] = reactExports.useState(false);
   const [failed, setFailed] = reactExports.useState(false);
   const active = reactExports.useRef(null);
   reactExports.useLayoutEffect(() => () => active.current?.abort(), []);
   const folder = thread.folders?.[0];
   const team = thread.participants;
-  if (!folder || thread.folders?.length !== team.length || !thread.folders.every((path) => path === folder) || !team.every((app) => apps.includes(app)) || connection.approval === void 0 || projects.some((p) => p.workspace === folder && team.includes(p.app))) return null;
+  if (!folder || thread.folders?.length !== team.length || !thread.folders.every((path) => path === folder)) return null;
+  const opened = previous?.filter((p) => !!p && p.workspace === folder && !p.sources.length);
+  const available = opened?.length === team.length;
+  const occupied = connection.allProjects.some((p) => p.workspace === folder && team.includes(p.app));
+  const enabled = ready && team.every((app) => apps.includes(app)) && connection.approval !== void 0;
+  if (!pending && !confirm && (!enabled || occupied && !available)) return null;
   const label = "Use this team again";
   const names = team.map(name).join(" → ");
+  function start(path) {
+    if (available && opened) {
+      if (choose(opened)) requestAnimationFrame(focus);
+    } else if (connection.approval?.enabled) {
+      setProofError(null);
+      setConfirm(connection.approval);
+    } else void reopen(path);
+  }
   async function reopen(path, proof) {
-    if (active.current) return;
+    if (active.current || !enabled) return;
     const controller = new AbortController();
     active.current = controller;
     setFailed(false);
+    setProofError(null);
     setPending(true);
     setBusy(true);
     try {
@@ -445,13 +460,19 @@ function ReopenTeam({ thread, network, device, apps, projects, connection, choos
       if (controller.signal.aborted) return;
       if (typeof result === "string" || !choose(result)) throw new Error();
       requestAnimationFrame(focus);
-    } catch {
+      setConfirm(void 0);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (confirm && error instanceof ContextAssistanceApiError && error.code.includes("approval_gate")) {
+        setProofError(error.message);
+        return;
+      }
+      setConfirm(void 0);
       setFailed(true);
     } finally {
       active.current = null;
       setPending(false);
       setBusy(false);
-      setConfirm(false);
       connection.refresh();
     }
   }
@@ -464,22 +485,25 @@ function ReopenTeam({ thread, network, device, apps, projects, connection, choos
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: folder })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Reopen each agent’s own notes. You choose when to send." }),
-    team.some((app) => app === "grok-bot" || app === "muse-cloud") && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Cloud accounts stay disconnected." }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: pending, onClick: () => connection.approval?.enabled ? setConfirm(true) : void reopen(folder), children: pending ? "Opening notes…" : label }),
-    failed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t reopen these notes. Choose the project again in Add an agent." }),
-    confirm && connection.approval && /* @__PURE__ */ jsxRuntimeExports.jsx(
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+      available ? "Use the same reply order." : "Reopen each agent’s own notes.",
+      " You choose when to send."
+    ] }),
+    !available && team.some((app) => app === "grok-bot" || app === "muse-cloud") && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Cloud accounts stay disconnected." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: pending || !enabled, onClick: () => start(folder), children: pending ? "Opening notes…" : label }),
+    failed && !available && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t reopen these notes. Choose the project again in Add an agent." }),
+    confirm && /* @__PURE__ */ jsxRuntimeExports.jsx(
       SettingsSaveProofModal,
       {
         open: true,
         mode: "verify-save",
-        gate: connection.approval,
+        gate: confirm,
         title: label,
         detail: names + " · Project notes · " + folder,
         confirmLabel: label,
         pending,
-        error: null,
-        onCancel: () => setConfirm(false),
+        error: proofError,
+        onCancel: () => setConfirm(void 0),
         onConfirm: (proof) => void reopen(folder, proof)
       }
     )
@@ -557,6 +581,7 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
     setLoaded(false);
   }, [enabled]);
   const [projects, setProjects] = reactExports.useState([]);
+  const [allProjects, setAllProjects] = reactExports.useState([]);
   reactExports.useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -588,6 +613,7 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
           }
         }
         setSessions(ids);
+        setAllProjects(all);
         setProjects(
           all.filter(
             (p) => !p.revoked && p.network_context_admission && p.sharing?.notes.propose && (ids.get(p.scope_id) || nativeSetup && cloud(p))
@@ -617,7 +643,7 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
     sessions,
     open,
     occupied,
-    connection: nativeSetup ? { approval, refresh: () => reload((v) => v + 1) } : void 0
+    connection: nativeSetup ? { approval, allProjects, refresh: () => reload((v) => v + 1) } : void 0
   };
 }
 function OverviewConversation({
@@ -858,8 +884,8 @@ function OverviewConversation({
     ] }),
     apps.length >= 2 && readFailed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking the conversation again…" }),
     composing && (!thread?.next || thread.ended) && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || !!gate || loadingNote, className: "min-w-0 space-y-3", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "text-sm text-slate-600", children: enough ? "Choose who replies, in order" : thread ? "Your next request" : "Draft a request while you add your agents." }),
-      connection && thread && !thread.next && !choices.length && loaded && !failed && rosterReady && !readFailed && !writing && !attachment && /* @__PURE__ */ jsxRuntimeExports.jsx(ReopenTeam, { ...{ thread, network, device, apps, projects, connection, choose, setBusy }, focus: () => composer.current?.focus() }, thread.thread_id),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "text-sm text-slate-600", children: enough ? "Choose who replies, in order" : "Your next request" }),
+      connection && thread && !thread.next && !choices.length && !writing && !attachment && /* @__PURE__ */ jsxRuntimeExports.jsx(ReopenTeam, { ready: loaded && rosterReady && !readFailed, ...{ thread, network, device, apps, previous, connection, choose, setBusy }, focus: () => composer.current?.focus() }, thread.thread_id),
       writing && !localProject && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", children: [
         "The project for this brief is unavailable. Reconnect it or copy your draft before discarding it.",
         /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { className: "w-full", "aria-label": "Unsent brief", value: brief, readOnly: true }),
