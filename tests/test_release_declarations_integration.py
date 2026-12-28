@@ -172,7 +172,7 @@ def _compare_revisions(tmp_path: Path, layout: str) -> None:
             files["skills/drafts/SKILL.md"] = skill.format("Search").replace("name: notes", "name: drafts")
         current, current_paths = snapshot(index)
         now = int(time.time())
-        history = dict(
+        history: dict[str, object] = dict(
             previousRevision=previous,
             currentRevision=current,
             checkedAt=now,
@@ -204,6 +204,7 @@ def _compare_revisions(tmp_path: Path, layout: str) -> None:
             "changedGroups": groups,
         }
         universal = report["universal"]
+        assert isinstance(universal, dict)
         assert universal["drift"]["status"] == "unknown"
         assert universal["evidence"][0]["releaseComparison"]["declarationChanges"] == changes
         assert all(

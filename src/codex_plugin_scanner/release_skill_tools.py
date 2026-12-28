@@ -15,11 +15,12 @@ def _tools(fields: dict[str, object], depth: int, budget: list[int]) -> dict[str
             raise ValueError
         if key in _CATEGORY_KEYS["tools"] or key.lower().endswith("tools"):
             names = value if isinstance(value, list) else [value]
-            if not all(isinstance(name, str) and name.strip() for name in names):
-                raise ValueError
-            budget[0] -= sum(len(name) for name in names)
-            if budget[0] < 0:
-                raise ValueError
+            for name in names:
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError
+                budget[0] -= len(name)
+                if budget[0] < 0:
+                    raise ValueError
             result[key] = names
         elif key == "capabilities":
             if not isinstance(value, dict) or depth >= 4:
