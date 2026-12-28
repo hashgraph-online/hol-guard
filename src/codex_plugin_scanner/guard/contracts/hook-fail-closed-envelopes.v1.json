@@ -212,6 +212,13 @@
       "__guard-bounded-hook": {
         "command": "bounded-hook-bridge", "feature": "bounded-hook-bridge-forward-v1",
         "timeout": "timeout_seconds", "grace_ms": 2000,
+        "retained": {
+          "feature": "bounded-hook-bridge-v1",
+          "source": [["bounded-hook-bridge-v1", null, null]],
+          "frozen": [],
+          "tails": [[], ["#", "HOL_GUARD_MANAGED_ZCODE"]],
+          "requires": [["harness", "muse", "bounded-hook-bridge-muse-v1"]]
+        },
         "source": [[null, "--forward", null]],
         "frozen": [["bounded-hook-bridge-frozen-forward-v1", "--frozen-forward", null], [null, "--forward", "guard_home"]]
       }
@@ -267,9 +274,9 @@
       "lifecycle": "reason"
     },
     "stderr": {
-      "pre_tool": ["$reason", 2],
-      "permission": ["$reason", 2],
-      "prompt": ["$reason", 2],
+      "pre_tool": ["HOL Guard's native runtime is missing, so Guard blocked this hook. Run `hol-guard repair`.", 2],
+      "permission": ["HOL Guard's native runtime is missing, so Guard blocked this hook. Run `hol-guard repair`.", 2],
+      "prompt": ["HOL Guard's native runtime is missing, so Guard blocked this hook. Run `hol-guard repair`.", 2],
       "lifecycle": ["", 0]
     }
   },

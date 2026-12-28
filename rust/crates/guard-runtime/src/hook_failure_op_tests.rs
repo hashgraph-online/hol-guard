@@ -9,7 +9,7 @@ fn frozen_delivery_matches_the_native_bridge_and_stderr_paths() {
     for (event, kind) in super::contract()["events"].as_object().unwrap() {
         assert_eq!(
             projection["stderr"][kind.as_str().unwrap()],
-            json!(super::stderr_failure(event, "$reason")),
+            json!(super::stderr_failure(event, super::RUNTIME_MISSING)),
         );
     }
 }

@@ -42,6 +42,11 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Compare the whole branch with current main. Rebuild after the final removals and verify the installed package, parity, platform results and source inventory together. Earlier results apply only to the named builds.
 - [ ] Push the combined candidate to the existing PR. Batch review fixes, rerun affected checks, verify hosted checks and review threads on the final commit, then verify the merged result.
 
+### Saved launcher compatibility
+
+- [x] At `9676b08fe3`, both runtime selections refused mismatched resident and standalone answers for pre-tool, prompt and post-tool events, then accepted the matching answer. Both preserved a symlinked configuration and skipped removal after a backup failure. The new runtime also passed the lifecycle stop and provisional manifest checks.
+- [ ] Verify the packaged Rust selection rules for the retained positional launcher. Check the exact managed suffix, reject other trailing arguments, refuse frozen positional launches and preserve the existing elapsed time budget. Check the missing-runtime stderr response on both deciding and passive events.
+
 ### Combined build at `6964316fee`
 
 - [x] Verify the installed macOS arm64 build against both runtime selections. All 1,269 Guard modules matched and 30 retired modules were absent. Upgrade, session refresh, uninstall, repair and ordered evidence across two shutdowns passed.

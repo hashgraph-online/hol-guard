@@ -68,13 +68,14 @@ use output::{emit, fail};
 
 pub(crate) const BRIDGE_COMMAND: &str = "bounded-hook-bridge";
 pub(crate) const BRIDGE_FEATURE: &str = "bounded-hook-bridge-v1";
+const MUSE_FEATURE: &str = "bounded-hook-bridge-muse-v1";
 const FORWARD: &str = "--forward";
 const FROZEN_FORWARD: &str = "--frozen-forward";
 const FORWARD_FEATURE: &str = "bounded-hook-bridge-forward-v1";
 const FROZEN_FORWARD_FEATURE: &str = "bounded-hook-bridge-frozen-forward-v1";
 pub(crate) const FEATURES: [&str; 6] = [
     BRIDGE_FEATURE,
-    "bounded-hook-bridge-muse-v1",
+    MUSE_FEATURE,
     FORWARD_FEATURE,
     FROZEN_FORWARD_FEATURE,
     opencode::FEATURE,
@@ -88,6 +89,15 @@ pub(crate) fn stored_commands() -> serde_json::Value {
         (config::FROZEN_COMMAND): {
             "command": BRIDGE_COMMAND, "feature": FORWARD_FEATURE,
             "timeout": "timeout_seconds", "grace_ms": 2000,
+            // Only the older source entry point may pass positional JSON.
+            // Never translate a frozen or OpenCode request to that format.
+            "retained": {
+                "feature": BRIDGE_FEATURE,
+                "source": [[BRIDGE_FEATURE, null, null]],
+                "frozen": [],
+                "tails": [[], ["#", config::MANAGED_MARKER]],
+                "requires": [["harness", "muse", MUSE_FEATURE]]
+            },
             "source": [[null, FORWARD, null]],
             "frozen": [[FROZEN_FORWARD_FEATURE, FROZEN_FORWARD, null], [null, FORWARD, "guard_home"]]
         }

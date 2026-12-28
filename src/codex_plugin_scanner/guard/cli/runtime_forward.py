@@ -42,8 +42,7 @@ def run_stored_command(argv: Sequence[str], *, retained_entry: bool = False) -> 
 
         missing = CLI_FAILURE_DELIVERY["runtime_missing"]
         plan = CLI_FAILURE_DELIVERY["stored_commands"][argv[0]]
-        if retained_entry and argv[0] != "__guard-bounded-hook":
-            return _refuse(missing)
+        entry = plan["retained"] if retained_entry else plan
         for argument in argv:
             argument.encode("utf-8")
         config = json.loads(argv[1])
@@ -55,33 +54,13 @@ def run_stored_command(argv: Sequence[str], *, retained_entry: bool = False) -> 
         if not math.isfinite(timeout) or timeout <= 0:
             return _refuse(missing)
 
-        feature = "bounded-hook-bridge-v1" if retained_entry else plan["feature"]
-        selection = runtime_for_call(feature, deadline_monotonic=started / 1e9 + timeout)
+        selection = runtime_for_call(entry["feature"], deadline_monotonic=started / 1e9 + timeout)
         if selection is None:
             return _refuse(missing)
         identity, features = selection
-        if retained_entry and plan["feature"] not in features:
-            # The 3.62 source launcher carried a positional config, without an
-            # elapsed-time flag. Do not select another runtime or translate a
-            # newer OpenCode wire; only its own advertised positional bridge.
-            if getattr(sys, "frozen", False) or (
-                len(argv) != 2 and tuple(argv[2:]) != ("#", "HOL_GUARD_MANAGED_ZCODE")
-            ):
-                return _refuse(missing)
-            if config.get("harness") == "muse" and "bounded-hook-bridge-muse-v1" not in features:
-                return _refuse(missing)
-            return _forward(
-                identity.path,
-                plan["command"],
-                None,
-                argv[1:],
-                timeout,
-                plan["grace_ms"],
-                started,
-                missing,
-                positional_config=config,
-            )
-        for candidate in plan["frozen" if getattr(sys, "frozen", False) else "source"]:
+        # Use the selected executable's current protocol whenever available.
+        transport = plan if plan["feature"] in features else entry
+        for candidate in transport["frozen" if getattr(sys, "frozen", False) else "source"]:
             if candidate[0] is None or candidate[0] in features:
                 _, flag, absolute = candidate
                 break
@@ -92,7 +71,24 @@ def run_stored_command(argv: Sequence[str], *, retained_entry: bool = False) -> 
             if not isinstance(path, str) or "\0" in path or not Path(path).is_absolute():
                 return _refuse(missing)
 
-        return _forward(identity.path, plan["command"], flag, argv[1:], timeout, plan["grace_ms"], started, missing)
+        positional = None
+        if flag is None:
+            if list(argv[2:]) not in transport["tails"] or any(
+                config.get(key) == value and feature not in features for key, value, feature in transport["requires"]
+            ):
+                return _refuse(missing)
+            positional = (config, plan["timeout"])
+        return _forward(
+            identity.path,
+            plan["command"],
+            flag,
+            argv[1:],
+            timeout,
+            plan["grace_ms"],
+            started,
+            missing,
+            positional_config=positional,
+        )
     except (
         ImportError,
         LookupError,
@@ -250,7 +246,7 @@ def _forward(
     started: int,
     missing: str,
     *,
-    positional_config: dict[str, object] | None = None,
+    positional_config: tuple[dict[str, object], str] | None = None,
 ) -> int:
     sys.stdout.flush()
     elapsed = time.monotonic_ns() - started
@@ -260,11 +256,8 @@ def _forward(
     if positional_config is not None:
         if flag is not None:
             return _refuse(missing)
-        # Historical 3.62 positional wire charged the time spent selecting
-        # the runtime in timeout_seconds, before passing inherited stdin once.
-        budgeted = json.dumps(
-            {**positional_config, "timeout_seconds": remaining}, ensure_ascii=True, separators=(",", ":")
-        )
+        config, field = positional_config
+        budgeted = json.dumps({**config, field: remaining}, ensure_ascii=True, separators=(",", ":"))
         arguments = [budgeted, *argv[1:]]
     elif flag is not None:
         arguments = [flag, str(elapsed), *argv]

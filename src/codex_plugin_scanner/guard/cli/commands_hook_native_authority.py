@@ -85,7 +85,7 @@ def _delivery_deadline(deadline: float | None) -> float | None:
 
 def outage_stderr_failure(event_name: str) -> tuple[str, str, int]:
     message, code = CLI_FAILURE_DELIVERY["stderr"][fail_closed_event_kind(event_name)]
-    return "", message.replace("$reason", CLI_FAILURE_DELIVERY["runtime_missing"]), code
+    return "", message, code
 
 
 def _bridge_hook_output(

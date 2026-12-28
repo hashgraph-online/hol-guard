@@ -149,7 +149,10 @@ pub(crate) fn offline_delivery() -> Value {
     ] {
         let kind = guard_command::hook_responses::fail_closed::event_kind(event);
         reasons.insert(kind.to_owned(), json!(reason_field(kind)));
-        stderr.insert(kind.to_owned(), json!(stderr_failure(event, "$reason")));
+        stderr.insert(
+            kind.to_owned(),
+            json!(stderr_failure(event, RUNTIME_MISSING)),
+        );
     }
     use crate::hook_payload_facts_op::{PASSIVE_EVENTS, PASSIVE_PREFIX};
     let row = |event: &str| {
