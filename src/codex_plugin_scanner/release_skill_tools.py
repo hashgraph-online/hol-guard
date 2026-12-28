@@ -50,6 +50,10 @@ def _tools(fields: dict[str, object], depth: int, budget: list[int]) -> dict[str
                 budget[0] -= 1 + len(str(owner))
                 if budget[0] < 0 or not isinstance(child, dict):
                     raise ValueError
+                # Package coordinates are not part of this per-skill tool hash.
+                # Even incomplete or malformed coordinates can identify a different package.
+                if key == "packages" and any(name in child for name in ("registryType", "identifier", "version")):
+                    raise ValueError
                 # These containers are also network destination declarations.
                 # The scanner recognizes URL-shaped keys inside their mappings.
                 if key in {"servers", "remotes"} and any(

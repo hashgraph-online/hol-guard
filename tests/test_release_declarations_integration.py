@@ -41,6 +41,7 @@ def test_native_skill_tool_ownership() -> None:
         "servers:\n  local:\n    tools",
         "remotes:\n  local:\n    tools",
         "packages:\n  - tools",
+        "packages:\n  local:\n    tools",
         "servers:\n  local:\n    serverTools",
         "remotes:\n  local:\n    remoteTools",
         'capabilities:\n  "vendor:tools"',
@@ -101,6 +102,30 @@ def test_native_skill_tool_ownership() -> None:
         (
             "servers: {remote: {serverTools: [Read]}}",
             "servers: {remote: {serverTools: [Write]}}",
+        ),
+        (
+            "packages: [{registryType: npm, identifier: alpha, tools: [Read]}]",
+            "packages: [{registryType: pypi, identifier: beta, tools: [Read]}]",
+        ),
+        (
+            "packages: [{registryType: npm, identifier: alpha, version: null, tools: [Read]}]",
+            "packages: [{registryType: pypi, identifier: beta, version: 2, tools: [Read]}]",
+        ),
+        (
+            "packages: [{registryType: unknown, identifier: alpha, version: '1.0', tools: [Read]}]",
+            "packages: [{registryType: npm, identifier: null, version: '1.0', tools: [Read]}]",
+        ),
+        (
+            "packages: [{identifier: alpha, tools: [Read]}]",
+            "packages: [{identifier: beta, tools: [Read]}]",
+        ),
+        (
+            "packages: [{version: '1.0', tools: [Read]}]",
+            "packages: [{version: '2.0', tools: [Read]}]",
+        ),
+        (
+            "packages: {local: {registryType: npm, identifier: alpha, tools: [Read]}}",
+            "packages: {local: {registryType: pypi, identifier: beta, tools: [Read]}}",
         ),
         (
             "packages: [{registryType: npm, identifier: alpha, version: '1.0', tools: [Read]}]",
