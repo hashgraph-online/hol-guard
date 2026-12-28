@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-/// A longer value, or one with spaces, is read as it stands.
+/// A longer value, or words without a digit, are read as they stand.
 const MAX_PIECE: usize = 23;
 /// Up to this many values are put together in every order and number. More are paired.
 const EVERY_ORDER: usize = 5;
@@ -55,8 +55,16 @@ impl Pieces {
 
 fn piece(text: &str) -> Option<String> {
     let text = text.trim();
-    let short = (1..=MAX_PIECE).contains(&text.len()) && !text.contains(char::is_whitespace);
-    short.then(|| text.to_owned())
+    let short = |text: &str| (1..=MAX_PIECE).contains(&text.len());
+    if short(text) && !text.contains(char::is_whitespace) {
+        return Some(text.to_owned());
+    }
+    // A page can drop the spaces and marks inside a part of a number, so they do not hide it.
+    if !text.contains(char::is_numeric) {
+        return None;
+    }
+    let bare: String = text.chars().filter(|c| c.is_alphanumeric()).collect();
+    short(&bare).then_some(bare)
 }
 
 /// Every way to join the short values and field names in `values`, one on each line. `None` when
@@ -150,5 +158,20 @@ mod tests {
         assert!(joined(&call).contains(&"90648217".to_owned()));
         assert!(all_read([&call].into_iter()));
         assert!(!all_read([&json!([4, 8, 2, 1, 7, 9])].into_iter()));
+    }
+
+    /// Spaces and marks inside a part do not hide it either, and such a part counts as one.
+    #[test]
+    fn a_part_with_spaces_or_marks_is_still_a_part() {
+        let padded = format!("8 {} 90", "- ".repeat(20));
+        let call = json!({"query": ["2 34", "x", "5 67", "y", padded, "z"]});
+        assert!(joined(&call).contains(&"567890234".to_owned()));
+        assert!(all_read([&call].into_iter()));
+        let many = json!(["1 2", "3 4", "5 6", "7 8", "9 0", "1 3"]);
+        assert!(!all_read([&many].into_iter()));
+        assert_eq!(
+            joined(&json!(["red shoes", "blue hat"])),
+            Vec::<String>::new()
+        );
     }
 }
