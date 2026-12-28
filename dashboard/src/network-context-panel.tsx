@@ -44,9 +44,10 @@ function isReviewable(proposal?: AgentNetworkContextProposal): boolean {
 export type { ContextWorkspaceScope };
 
 const ProjectSetup = lazy(() => import("./network-project-setup"));
-export function NetworkContextPanel({ initialProject, suggestion, setup, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
+export function NetworkContextPanel({ initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
   suggestion?: ApprovedSuggestion;
   setup: () => void;
+  chooseAgent?: () => void;
   initialProject?: ContextWorkspaceScope;
   epoch?: number | null;
   rekeyRequired?: boolean;
@@ -262,8 +263,13 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, proposa
   }
 
   const itemName = confirmingWork ? "request" : "note";
-  let projectHint = "Set up a project in Agents to save shared notes here.";
-  if (workspaces.some((scope) => scope.network_context_workspace_id)) {
+  const needsUpdate = workspaces.some(scope => scope.network_context_workspace_id);
+  const canChoose = chooseAgent && projectStatus === "ready" && !needsUpdate && visible.some(item =>
+    isReviewable(item) && !item.cigar_scope_id && item.package.disclosure_class !== "work-request-v1");
+  let projectHint = canChoose
+    ? "Choose an agent and a folder, then return to Context to save your note."
+    : "Set up a project in Agents to save shared notes here.";
+  if (needsUpdate) {
     projectHint = "Update CIGAR and reopen the project to save shared notes.";
   }
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
@@ -300,6 +306,7 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, proposa
     </div>}
     {hasQuarantine && scopes.length === 0 && (!onlyWork || projectStatus !== "ready") && <div className="flex flex-wrap items-center gap-2">
       <p role="status" className="text-sm text-slate-600">{projectHint}</p>
+      {canChoose && <ActionButton type="button" onClick={chooseAgent} disabled={busy !== null || confirm !== null}>Choose an agent</ActionButton>}
       <ActionButton variant="quiet" onClick={refreshProjects} disabled={projectStatus === "loading"}>Refresh projects</ActionButton>
     </div>}
     {error ? <p role="alert" className="text-sm text-amber-800">{error}</p> : null}
