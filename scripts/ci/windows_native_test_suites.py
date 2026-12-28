@@ -142,7 +142,7 @@ SUITES: dict[str, tuple[Target, ...]] = {
         Target(
             "guard-contained-process",
             ("-p", "guard-contained-process", "--lib"),
-            (("box_layer", "withheld_left", "time_limit", "--nocapture"),),
+            (("box_layer", "publish", "withheld_left", "time_limit", "--nocapture"),),
         ),
         Target("guard-browser-relay", ("-p", "guard-browser-relay", "--lib"), ((),)),
     ),

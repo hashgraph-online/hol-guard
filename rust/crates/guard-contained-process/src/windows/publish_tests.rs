@@ -213,6 +213,29 @@ fn a_protected_file_that_changed_after_the_survey_is_not_touched() {
     }
 }
 
+#[test]
+fn a_file_gives_way_to_a_folder() {
+    let trees = trees();
+    let root = trees.workspace.path();
+    write(root, "dist/part", "old");
+    write(root, "dist/out.js", "old");
+    write(trees.snapshot.path(), "dist/part/deep/a.js", "new");
+    write(trees.snapshot.path(), "dist/out.js", "new");
+    publish(&trees, 100, &|_| false).unwrap();
+    for file in ["dist/part/deep/a.js", "dist/out.js"] {
+        assert_eq!(fs::read_to_string(root.join(file)).unwrap(), "new");
+    }
+
+    // A protected file in the new folder still refuses the whole output.
+    let trees = self::trees();
+    let root = trees.workspace.path();
+    write(root, "dist/part", "old");
+    write(trees.snapshot.path(), "dist/part/deep/AGENTS.md", "new");
+    let error = publish(&trees, 100, &|_| false).unwrap_err();
+    assert_eq!(error.to_string(), crate::PROTECTED_LEFT);
+    assert_eq!(fs::read_to_string(root.join("dist/part")).unwrap(), "old");
+}
+
 fn publish_roots(
     trees: &Trees,
     outputs: &[PathBuf],

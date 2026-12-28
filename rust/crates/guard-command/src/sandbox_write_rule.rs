@@ -1,6 +1,5 @@
 //! Which files below a sandbox root a sandboxed run may not change.
 use crate::{pretool::linked_worktree_dirs, sandbox_write_protected};
-use std::ffi::OsStr;
 use std::path::{Component, Path};
 
 /// [`sandbox_write_protected`] for the paths of the sandbox root `root`. A root
@@ -38,7 +37,9 @@ pub fn sandbox_write_rule(root: &Path) -> fn(&Path) -> bool {
 /// Whether `folder` lies below a `worktrees` folder in a protected one.
 fn kept_by_an_agent(folder: &Path) -> bool {
     folder.ancestors().skip(1).any(|above| {
-        above.file_name() == Some(OsStr::new("worktrees"))
+        above
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("worktrees"))
             && above
                 .parent()
                 .and_then(Path::file_name)
@@ -88,10 +89,16 @@ mod tests {
 
     #[test]
     fn a_worktree_is_a_project_only_when_its_repository_knows_it() {
+        for folder in ["worktrees", "WorkTrees"] {
+            known_only_by_its_repository(folder);
+        }
+    }
+
+    fn known_only_by_its_repository(folder: &str) {
         let above = tempfile::Builder::new().prefix("rule").tempdir().unwrap();
         let above = fs::canonicalize(above.path()).unwrap();
         let app = above.join("app");
-        let worktree = app.join(".claude/worktrees/one");
+        let worktree = app.join(".claude").join(folder).join("one");
         fs::create_dir_all(worktree.join("docs")).unwrap();
         fs::create_dir_all(worktree.join(".vscode")).unwrap();
         // A folder that only has the right name.

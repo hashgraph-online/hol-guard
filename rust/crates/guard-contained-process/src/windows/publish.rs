@@ -136,12 +136,22 @@ impl Publish<'_> {
     /// Weighs everything one output directory would write and remove, without
     /// touching the live side. Whatever this pass refuses, `apply` never sees.
     fn survey(&mut self, relative: &Path) -> io::Result<()> {
+        self.survey_over(relative, true)
+    }
+
+    /// `standing` is false below a live file that a folder replaces: nothing
+    /// is there to compare with, and Windows cannot list a file's children.
+    fn survey_over(&mut self, relative: &Path, standing: bool) -> io::Result<()> {
         let staged: Vec<OsString> = self.staged.entries(relative, self.remaining_entries())?;
-        let live: Vec<OsString> = match self.live.entries(relative, self.max_entries) {
-            Ok(live) => live,
-            // Nothing is there to replace; the whole directory is new.
-            Err(error) if missing(&error) => Vec::new(),
-            Err(error) => return Err(error),
+        let live: Vec<OsString> = if standing {
+            match self.live.entries(relative, self.max_entries) {
+                Ok(live) => live,
+                // Nothing is there to replace; the whole directory is new.
+                Err(error) if missing(&error) => Vec::new(),
+                Err(error) => return Err(error),
+            }
+        } else {
+            Vec::new()
         };
         for name in live.iter().filter(|name| !staged.contains(name)) {
             let child = relative.join(name);
@@ -159,21 +169,24 @@ impl Publish<'_> {
             if linked(&metadata) {
                 return Err(bound_fs::changed());
             }
-            if !self.already_there(&child, &metadata)? {
+            if !(standing && self.already_there(&child, &metadata)?) {
                 refuse_protected(&child, self.protected)?;
             }
             // A folder that gives way to a file, or a file to a folder, is
             // removed first, with everything in it.
-            match self.live.metadata(&child) {
-                Ok(live) if linked(&live) || live.is_dir() != metadata.is_dir() => {
-                    self.survey_removal(&child)?;
+            let mut stands = false;
+            if standing {
+                match self.live.metadata(&child) {
+                    Ok(live) if linked(&live) || live.is_dir() != metadata.is_dir() => {
+                        self.survey_removal(&child)?;
+                    }
+                    Ok(_) => stands = true,
+                    Err(error) if missing(&error) => {}
+                    Err(error) => return Err(error),
                 }
-                Ok(_) => {}
-                Err(error) if missing(&error) => {}
-                Err(error) => return Err(error),
             }
             if metadata.is_dir() {
-                self.survey(&child)?;
+                self.survey_over(&child, stands)?;
             } else if metadata.is_file() {
                 self.charge_bytes(metadata.len())?;
             } else {
