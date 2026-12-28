@@ -160,28 +160,34 @@ fn commits_elsewhere(
             ignore,
         )?
         .is_empty()
-            || unkept(checkout, "--branches", &kept, ignore)?
+            || unkept(checkout, &["--branches"], &kept, ignore)?
         {
             return Some(false);
         }
         if !ask(checkout, &["remote"], ignore)?.is_empty() {
             kept.push("--tags");
         }
+        // A reset leaves commits that only the log of a branch still names,
+        // and a ref can lie outside the branches.
+        if unkept(checkout, &["--all", "--reflog"], &kept, ignore)? {
+            return Some(false);
+        }
     } else {
         kept.extend(["--branches", "--tags"]);
     }
     let detached = ask(checkout, &["symbolic-ref", "--quiet", "HEAD"], ignore).is_none();
-    Some(!(detached && unkept(checkout, "HEAD", &kept, ignore)?))
+    Some(!(detached && unkept(checkout, &["HEAD"], &kept, ignore)?))
 }
 
 /// Whether a commit of `from` is on none of the revisions in `kept`.
 fn unkept(
     checkout: &Path,
-    from: &str,
+    from: &[&str],
     kept: &[&str],
     ignore: &mut IgnoreProbe<'_>,
 ) -> Option<bool> {
-    let mut query = vec!["rev-list", "--ignore-missing", "--max-count=1", from];
+    let mut query = vec!["rev-list", "--ignore-missing", "--max-count=1"];
+    query.extend(from);
     query.extend(kept);
     ask(checkout, &query, ignore).map(|commit| !commit.is_empty())
 }

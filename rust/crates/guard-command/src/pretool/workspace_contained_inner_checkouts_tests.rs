@@ -150,6 +150,25 @@ fn a_checkout_with_work_of_its_own_is_asked_about() {
     bench.put("build/inner/kept.txt", "changed");
     bench.git("build/inner", &["commit", "--quiet", "-am", "two"]);
     assert!(bench.asks("build"));
+
+    // A commit that only the log, or a ref beside the branches, still names.
+    for keep in [None, Some("refs/kept/two")] {
+        let bench = Bench::new();
+        bench.clone("build/inner");
+        bench.put("build/inner/kept.txt", "changed");
+        bench.git("build/inner", &["commit", "--quiet", "-am", "two"]);
+        if let Some(name) = keep {
+            bench.git("build/inner", &["update-ref", name, "HEAD"]);
+        }
+        bench.git("build/inner", &["reset", "--quiet", "--hard", "HEAD~1"]);
+        if keep.is_some() {
+            bench.git(
+                "build/inner",
+                &["reflog", "expire", "--expire=all", "--all"],
+            );
+        }
+        assert!(bench.asks("build"), "{keep:?}");
+    }
 }
 
 /// A linked worktree leaves its branches with the repository it belongs to.
