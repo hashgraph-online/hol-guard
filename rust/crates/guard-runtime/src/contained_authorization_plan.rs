@@ -25,7 +25,9 @@ pub(crate) fn verify(bytes: &[u8]) -> Result<Value, String> {
             &request.input,
         )),
         "contained_plan_matches" => Ok(matches_plan(&request.input)),
-        operation @ ("contained_expectation" | "contained_program") => {
+        operation @ ("contained_expectation"
+        | "contained_program"
+        | "contained_resolved_program") => {
             guard_command::contained_argv::evaluate(operation, &request.input)
                 .ok_or_else(|| "Missing contained verification operation".to_owned())
         }

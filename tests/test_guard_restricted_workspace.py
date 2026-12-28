@@ -94,9 +94,6 @@ def test_a_workspace_receipt_runs_what_the_read_only_parsers_reject(
     def reject(*args: object, **kwargs: object) -> None:
         raise RestrictedPytestError("pytest_restricted_invalid_command", "read-only parser")
 
-    kinds = dict.fromkeys(("inline_eval", "node_test", "vitest", "git", "node_tool", "package_test"), False)
-    if kind is not None:
-        kinds[kind] = True
     ran: list[object] = []
 
     def answer(operation: str, fields: dict[str, object], expected: object) -> object:
@@ -108,13 +105,16 @@ def test_a_workspace_receipt_runs_what_the_read_only_parsers_reject(
         if operation == "contained_target":
             return None
         if operation == "contained_program":
-            return {"core": str(fields["command_text"]).split(), "seconds": None, "classification": kinds}
+            return {
+                "core": str(fields["command_text"]).split(),
+                "seconds": None,
+                "classification": {"runner": kind or "pytest"},
+            }
         if operation == "pytest_command":
             # The command names a script of its own, so no pytest run stands
             # behind it.
             return False
-        assert operation == "contained_kind", operation
-        return kinds
+        pytest.fail(operation)
 
     monkeypatch.setattr(native, "restricted_native", answer)
     for parser in ("prepare_restricted_pytest", "prepare_restricted_inline_eval"):

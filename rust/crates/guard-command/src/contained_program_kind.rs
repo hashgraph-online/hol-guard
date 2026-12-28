@@ -6,7 +6,7 @@
 use serde_json::{json, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     Eval,
     Vitest,
     NodeTest,
@@ -27,21 +27,30 @@ const ROUTES: [(&str, Kind); 6] = [
 
 const FALLBACK: (&str, Kind) = ("pytest", Kind::Pytest);
 
-#[cfg(any(unix, test))]
-pub(crate) fn select(flags: &Value) -> Option<Kind> {
+pub fn select(flags: &Value) -> Option<Kind> {
+    choose(flags, false).map(|(_, kind)| kind)
+}
+
+pub(crate) fn runner(flags: &Value, resolved: bool) -> Option<&'static str> {
+    choose(flags, resolved).map(|(name, _)| name)
+}
+
+// Validate every flag even after choosing a runner. A resolved package
+// script may not send the caller through manifest resolution twice.
+fn choose(flags: &Value, resolved: bool) -> Option<(&'static str, Kind)> {
     if flags.as_object()?.len() != ROUTES.len() {
         return None;
     }
     let mut selected = None;
     for (name, kind) in ROUTES {
-        if flags.get(name)?.as_bool()? {
-            selected.get_or_insert(kind);
+        if flags.get(name)?.as_bool()? && !(resolved && kind == Kind::Package) {
+            selected.get_or_insert((name, kind));
         }
     }
-    Some(selected.unwrap_or(FALLBACK.1))
+    Some(selected.unwrap_or(FALLBACK))
 }
 
-pub(crate) fn plan() -> Value {
+pub fn plan() -> Value {
     json!({
         "order": ROUTES.map(|(name, _)| name),
         "resolved": ROUTES.iter().filter_map(|(name, kind)| (*kind != Kind::Package).then_some(name)).collect::<Vec<_>>(),
@@ -64,7 +73,10 @@ mod tests {
         assert_eq!(select(&flags), Some(Kind::NodeTool));
         flags["package_test"] = json!(true);
         assert_eq!(select(&flags), Some(Kind::Package));
+        assert_eq!(runner(&flags, false), Some("package_test"));
+        assert_eq!(runner(&flags, true), Some("node_tool"));
         flags["node_test"] = json!(0);
+        assert_eq!(runner(&flags, true), None);
         assert_eq!(select(&flags), None);
         flags.as_object_mut().unwrap().remove("node_test");
         assert_eq!(select(&flags), None);

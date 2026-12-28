@@ -7,7 +7,7 @@
 
 use super::*;
 
-pub(crate) use crate::contained_program_kind::Kind;
+pub(crate) use guard_command::contained_program_kind::Kind;
 
 /// The program a read-only run starts, the seconds a system `timeout` in
 /// front of it allows, and its kind.
@@ -171,7 +171,7 @@ pub(crate) fn heredoc_program(command: &str) -> Option<(Carried, Program)> {
 /// The kind of run `core` is, as native authority reads it.
 pub(super) fn kind(core: &[String]) -> Option<Kind> {
     let kinds = native("contained_kind", json!({ "command": core })).ok()?;
-    crate::contained_program_kind::select(&kinds)
+    guard_command::contained_program_kind::select(&kinds)
 }
 
 /// The runner words a package manager's own test script spells, read from

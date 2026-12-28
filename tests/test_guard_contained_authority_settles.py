@@ -258,7 +258,7 @@ def test_only_a_command_that_never_named_pytest_loses_the_planner_error(
             return {
                 "core": str(fields["command_text"]).split(),
                 "seconds": None,
-                "classification": native("contained_kind", {}, dict),
+                "classification": {"runner": "pytest"},
             }
         return {
             "inline_eval": False,
@@ -306,7 +306,7 @@ def test_a_later_contained_receipt_waits_for_the_resident(tmp_path: Path, monkey
             return {
                 "core": str(fields["command_text"]).split(),
                 "seconds": None,
-                "classification": native("contained_kind", {}, dict),
+                "classification": {"runner": "node_test"},
             }
         # The sink asks again for the argv the plan runs; a Node test plan
         # runs the argv it was routed for.

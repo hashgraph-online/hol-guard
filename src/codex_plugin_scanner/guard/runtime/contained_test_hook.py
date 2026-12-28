@@ -14,7 +14,6 @@ from .contained_command_prefix import (
     read_program_kind,
     read_program_preflight,
 )
-from .contained_command_prefix import _split_command_prefix as _split_command_prefix
 from .contained_test_request import (
     PlanBudget,
     _names_pytest,

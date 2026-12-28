@@ -405,7 +405,7 @@ pub(super) fn project() -> Result<Value, String> {
         "job_lease": crate::hook_launch_cli::job_lease_plan(),
         "quarantine": crate::hook_launch_cli::quarantine_plan(),
         "contained_authority": crate::contained_test_request::authority_plan(),
-        "contained_program": crate::contained_program_kind::plan(),
+        "contained_program": guard_command::contained_program_kind::plan(),
         "pre_tool": crate::resident_hook_handoff::delivery_plan(),
         "worker_aliases": worker_aliases,
         "worker_fallback": worker_fallback(&offline, &structured)?,

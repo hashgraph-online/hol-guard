@@ -441,7 +441,6 @@ mod contained_overlay_box;
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod contained_pin_check;
-mod contained_program_kind;
 #[cfg(unix)]
 mod contained_prompt_grants;
 mod contained_quiet_pytest;

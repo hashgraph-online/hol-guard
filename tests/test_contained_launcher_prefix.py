@@ -16,15 +16,11 @@ import pytest
 
 from codex_plugin_scanner.guard import native_restricted_pytest
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
-from codex_plugin_scanner.guard.runtime.contained_command_prefix import (
-    _split_command_prefix,
-    peel_run_prefixes,
-)
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import (
     PYTEST_INVALID_COMMAND_REASON_CODE,
     RestrictedPytestError,
 )
-from tests.restricted_native_clients import KIND_NAMES, contained_expectation_reply
+from tests.restricted_native_clients import contained_expectation_reply
 
 # What native authority reads each run's prefixes down to; the peel itself is
 # tested in `guard-command` (`contained_run_prefix_tests.rs`). A command named
@@ -38,43 +34,21 @@ _PEEL: dict[tuple[str, ...], dict[str, object]] = {
     ("stdbuf", "-oL", "pytest", "-q"): {"core": ["pytest", "-q"]},
     ("exec", "pytest", "-q"): {"core": ["pytest", "-q"]},
 }
-# And how it splits an inert prefix off a command; that reading is tested in
-# `guard-command` (`contained_prefix_tests.rs`), and the same rule applies.
-_SPLIT: dict[tuple[tuple[str, ...], bool], dict[str, object]] = {
-    (("env", "CI=1", "pytest", "-q"), False): {"core_index": 2, "assignments": [["CI", "1"]]},
-    (("/usr/bin/env", "CI=1", "pytest", "-q"), False): {
-        "core_index": 2,
-        "assignments": [["CI", "1"]],
-    },
-    (("command", "pytest", "-q"), False): {"core_index": 1, "assignments": []},
-    (("env", "REPORT_DIR=/tmp/r", "pytest", "-q"), True): {
-        "core_index": 2,
-        "assignments": [],
-        "dropped_data": True,
-    },
-}
 # Every command text the sink handed to the native lexer, in order.
 _WORDS_ASKED: list[str] = []
-_WHOLE: dict[str, object] = {"core_index": 0, "assignments": [], "dropped_data": False}
-_KINDS = dict.fromkeys(sorted(KIND_NAMES), False)
+_CLASSIFICATION = {"runner": "pytest"}
 
 
-def test_contained_planner_uses_native_precedence_without_a_second_reading():
-    flags: dict[str, object] = {**_KINDS, "inline_eval": True, "node_tool": True, "package_test": True}
-    assert sink.read_program_kind([], flags) == "package_test"
-    assert sink.read_program_kind([], flags, resolved=True) == "inline_eval"
-    assert sink.read_program_kind([], {**_KINDS, "node_tool": True, "vitest": True}) == "node_tool"
-    assert sink.read_program_kind([], dict(_KINDS)) == "pytest"
-    with pytest.raises(RestrictedPytestError):
-        sink.read_program_kind([], {**flags, "node_test": 0})
+def test_only_a_single_known_native_runner_is_accepted():
+    assert sink.read_program_kind([], {"runner": "package_test"}) == "package_test"
+    for reply in ({}, {"runner": "unknown"}, {"runner": True}, {"runner": "git", "pytest": True}):
+        with pytest.raises(RestrictedPytestError):
+            sink.read_program_kind([], reply)
 
 
 def _native(operation: str, fields: dict[str, object], expected: object) -> object:
     if operation == "contained_expectation":
         return contained_expectation_reply(fields)
-    if operation == "run_prefix_peel":
-        command: list[str] = fields["command"]  # type: ignore[assignment]
-        return {"core": command, "seconds": None} | _PEEL.get(tuple(command), {})
     if operation == "contained_program":
         # Standing in for the native lexer, whose grammar is tested in
         # `guard-command` (`contained_argv_tests.rs`). It reads a backslash
@@ -83,17 +57,14 @@ def _native(operation: str, fields: dict[str, object], expected: object) -> obje
         text: str = fields["command_text"]  # type: ignore[assignment]
         _WORDS_ASKED.append(text)
         words = shlex.split(text.replace("\\", "\\\\") if os.name == "nt" else text, posix=True)
-        return {"core": words, "seconds": None, "classification": dict(_KINDS)} | _PEEL.get(tuple(words), {})
-    if operation == "command_prefix_split":
-        key = (tuple(fields["command"]), bool(fields["drop_data"]))  # type: ignore[arg-type]
-        return _WHOLE | _SPLIT.get(key, {})
+        return {"core": words, "seconds": None, "classification": dict(_CLASSIFICATION)} | _PEEL.get(tuple(words), {})
     if operation == "pytest_command":
         # The whole grammar lives in `pytest_argv.rs`; every command reaching
         # this file is a launcher prefix in front of a bare `pytest`, so the
         # answer here turns on the program the planners were handed.
         words: list[str] = fields["command"]  # type: ignore[assignment]
         return bool(words) and Path(words[0]).name in {"pytest", "py.test"}
-    return dict(_KINDS) if operation == "contained_kind" else None
+    return None
 
 
 @pytest.fixture(autouse=True)
@@ -102,87 +73,30 @@ def _native_authority(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(native_restricted_pytest, "restricted_native", _native)
 
 
-def test_the_run_stands_behind_the_prefixes_the_parser_peeled() -> None:
-    assert peel_run_prefixes(shlex.split("nice -n 10 timeout 20 pytest -q")) == (["pytest", "-q"], 20)
-    assert peel_run_prefixes(shlex.split("timeout 20 stdbuf -oL pytest -q")) == (["pytest", "-q"], 20)
-    assert peel_run_prefixes(shlex.split("stdbuf -oL env CI=1 pytest -q")) == (["pytest", "-q"], None)
-    # `nohup` writes its own file and `setsid` detaches the run, so the parser
-    # leaves both wrapped and the planners judge the command as written.
-    assert peel_run_prefixes(shlex.split("nohup pytest -q")) == (["nohup", "pytest", "-q"], None)
-
-
-def test_the_parser_names_the_transparent_prefixes_too() -> None:
-    """The sink holds no list of those names either, for the same reason.
-
-    The parser reads `/usr/bin/env` and `/bin/env` as the `env` they name,
-    while the copy the sink held knew only the bare spelling, so
-    `/usr/bin/env CI=1 pytest -q` reached the planners with `/usr/bin/env` as
-    its program. The copy also peeled a bare `env pytest`, which the parser
-    deliberately leaves alone.
-    """
-    assert _split_command_prefix(shlex.split("/usr/bin/env CI=1 pytest -q")) == (["pytest", "-q"], {"CI": "1"})
-    assert _split_command_prefix(shlex.split("env CI=1 pytest -q")) == (["pytest", "-q"], {"CI": "1"})
-    assert _split_command_prefix(shlex.split("command pytest -q")) == (["pytest", "-q"], {})
-    # An `env` carrying no assignment only bypasses shell functions, so it
-    # stays the executable and the planners refuse it.
-    assert _split_command_prefix(shlex.split("env pytest -q")) == (["env", "pytest", "-q"], {})
-
-
-def test_a_setting_the_runner_cannot_carry_leaves_the_prefix_whole() -> None:
-    """The names are the parser's; which settings may travel stays the sink's.
-
-    Native authority reads `env REPORT_DIR=/tmp/r pytest` through to its
-    program, but only an inert assignment is exported to the runner's source
-    environment, so the prefix stays in place and the planners refuse it
-    rather than run the program with a setting nobody filtered.
-    """
-    original = shlex.split("env REPORT_DIR=/tmp/r pytest -q")
-    assert _split_command_prefix(original) == (original, {})
-    # With a contained receipt already drawn, the read-only profile would drop
-    # that setting anyway, so the peel stands.
-    assert _split_command_prefix(original, drop_data=True) == (["pytest", "-q"], {})
-
-
-def test_an_answer_the_sink_cannot_read_leaves_the_command_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unreadable_program_never_reaches_a_runner(monkeypatch: pytest.MonkeyPatch) -> None:
     for answer in (
         {},
-        {"core": "pytest", "seconds": None},
-        {"core": ["pytest", 2], "seconds": None},
-        {"core": ["pytest"], "seconds": "20"},
-        {"core": ["pytest"], "seconds": 20.5},
+        {"core": "pytest", "seconds": None, "classification": _CLASSIFICATION},
+        {"core": ["pytest", 2], "seconds": None, "classification": _CLASSIFICATION},
+        {"core": ["pytest"], "seconds": "20", "classification": _CLASSIFICATION},
+        {"core": ["pytest"], "seconds": 20.5, "classification": _CLASSIFICATION},
+        {"core": ["pytest"], "recheck": [["CI"]]},
+        {"core": ["pytest"], "recheck": [["CI", 1]]},
+        {"core": ["pytest"], "recheck": {"CI": "1"}},
+        {"core": ["pytest"], "recheck": [], "seconds": None},
+        {"core": ["pytest"], "recheck": [], "classification": _CLASSIFICATION},
     ):
         monkeypatch.setattr(native_restricted_pytest, "restricted_native", lambda *_, a=answer: a)
-        assert peel_run_prefixes(["nice", "pytest"]) == (["nice", "pytest"], None), answer
+        with pytest.raises(RestrictedPytestError):
+            sink.read_program_preflight("nice pytest")
 
 
-def test_the_whole_reading_is_one_question_the_parser_answers(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The sink names no launcher, no duration and no prefix, and asks once.
-
-    Holding the names here instead is what drifted: the parser learned to read
-    the shell's `exec`, the copy in the sink did not, and `exec pytest -q`
-    reached the planners with `exec` as its program. Asking prefix by prefix
-    is what that cost — up to eight round trips on the hook's own path for a
-    reading native authority can finish in one.
-    """
-
-    asked: list[object] = []
-
-    def native(operation: str, fields: dict[str, object], expected: object) -> object:
-        if operation == "contained_expectation":
-            return contained_expectation_reply(fields)
-        asked.append((operation, fields["command"]))
-        return _native(operation, fields, expected)
-
-    monkeypatch.setattr(native_restricted_pytest, "restricted_native", native)
-    assert peel_run_prefixes(shlex.split("nice -n 10 timeout 20 pytest -q")) == (["pytest", "-q"], 20)
-    assert peel_run_prefixes(shlex.split("wget https://example.test")) == (
-        ["wget", "https://example.test"],
-        None,
-    )
-    assert asked == [
-        ("run_prefix_peel", ["nice", "-n", "10", "timeout", "20", "pytest", "-q"]),
-        ("run_prefix_peel", ["wget", "https://example.test"]),
-    ]
+def test_each_original_command_needs_one_native_reading() -> None:
+    first = "nice -n 10 timeout 20 pytest -q"
+    second = "wget --version"
+    assert sink.read_program_preflight(first)[:3] == (["pytest", "-q"], None, 20)
+    assert sink.read_program_preflight(second)[:3] == (["wget", "--version"], None, None)
+    assert [first, second] == _WORDS_ASKED
 
 
 def _required() -> dict[str, object]:

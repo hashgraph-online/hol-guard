@@ -671,6 +671,7 @@ pub mod contained_execution;
 pub mod contained_expectation;
 mod contained_git;
 mod contained_inline_target;
+pub mod contained_program_kind;
 pub mod contained_stage_clock;
 
 /// Whether `argv` is a protected Git read the contained planner admits, for

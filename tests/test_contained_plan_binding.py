@@ -28,6 +28,29 @@ def test_program_read_preserves_the_original_receipt_and_clock() -> None:
     assert read_program_kind(core, flags) == "pytest"
 
 
+def test_installed_program_prefixes() -> None:
+    for text, core, settings, clock in (
+        ("nice -n 10 timeout 20 pytest -q", ["pytest", "-q"], None, 20),
+        ("timeout 20 stdbuf -oL pytest -q", ["pytest", "-q"], None, 20),
+        ("stdbuf -oL env CI=1 pytest -q", ["pytest", "-q"], None, None),
+        ("nohup pytest -q", ["nohup", "pytest", "-q"], None, None),
+        ("/usr/bin/env CI=1 pytest -q", ["pytest", "-q"], {"CI": "1"}, None),
+        ("env CI=1 pytest -q", ["pytest", "-q"], {"CI": "1"}, None),
+        ("command pytest -q", ["pytest", "-q"], None, None),
+        ("env pytest -q", ["env", "pytest", "-q"], None, None),
+        ("env REPORT_DIR=reports pytest -q", ["pytest", "-q"], {}, None),
+        ("env CI=1 bun run test", ["bun", "run", "test"], {"CI": "1"}, None),
+    ):
+        assert read_program_preflight(text)[:3] == (core, settings, clock), text
+
+
+def test_package_resolution_cannot_route_back_into_an_alias() -> None:
+    command, _, _, route = read_program_preflight("npm test")
+    assert read_program_kind(command, route) == "package_test"
+    assert read_program_kind(command, resolved=True) == "pytest"
+    assert read_program_kind(["node", "--test", "example.mjs"], resolved=True) == "node_test"
+
+
 def test_wrapper_rechecks_the_live_directory_and_command(tmp_path: Path) -> None:
     workspace = tmp_path.resolve()
     other = workspace / "other"
