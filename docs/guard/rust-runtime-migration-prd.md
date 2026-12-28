@@ -12,7 +12,7 @@ Before launching each widened command, confirm the grant again after backend pre
 
 ### Combined delivery and recovery
 
-Use [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) for the remaining migration and its review fixes. Run focused checks locally as each change lands on the branch. Push the combined changes together for hosted verification. Record the source revision, installed wheel and platform for each result. Repeat affected checks after changes to that candidate.
+Keep the worker, CLI, launcher, control plane, evidence, repair and upgrade changes in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Test local commits together against one installed build before pushing. Batch review fixes on the same branch and repeat affected checks on the resulting commit. Record the revision, wheel, runtime selection and platform in the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion).
 
 Select the Rust owner before starting a settings refresh, install or removal. When an older selection requires the retired probe, a fresh transaction must use the verified packaged runtime. Keep existing locks and leases with their original resident. Never retry a mutation on another runtime after dispatch.
 
@@ -36,8 +36,6 @@ Keep the Git data journal, sandbox profile and settlement on one verified runtim
 
 The contained launcher must ask the live authority about the same command and directories that the runner uses. Rust selects the routed arguments, quotes them, orders the workspace, caller and plan directories and removes duplicates. Only retry a wrapped command after the authority requests it. A missing plan or rejected recheck stops execution.
 
-Use [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) for the entire remaining hook migration. Build one candidate for the worker, evidence writer, repair and installation paths. Run focused checks locally and push the changes together. Repeat hosted verification after a review fix changes the candidate.
-
 Rust prepares and signs the next worker step. Check the signature and the message fields locally before dispatch without launching another process. Accept an omitted step from earlier producers. Reject conflicting steps and claims for another request. A malformed projection must never fall through to raw input. An expired authenticated review returns a null verdict. Verify the 250 ms deadline and settlement without a second review against both runtime selections.
 
 On upgrades, the verified packaged client may project the stored continuation and original hook input before contacting an older resident. The resident still owns the live decision and settlement. A refusal ends the attempt. When a resident needs a policy refresh, its matching publisher must supply the policy. Verify that a fresh client can reconnect without replaying the earlier call or relaxing catalog and trust checks. Test a changed request, a fresh denial and a replay as well as a successful approval.
@@ -53,8 +51,6 @@ Verify approval delivery, outage rendering and contained launches together in th
 Keep retry policy and its installed checks in the same PR as the worker migration. Rust selects the five temporary lane refusals that allow a retry and sets the delay. An uncertain reply, an exhausted wait budget or a different refusal ends the retry loop. The CLI must never replay a request that may already have reached the store.
 
 Deferred separate discovery reliability feature (not activated by the combined migration): keep pending discovery tickets valid across restarts and retention pruning. Evict only settled history. An explicit Forget must revoke pending tickets even before the first action arrives. Verify the ticket and its observation before changing inventory. A refused, superseded or unconfirmed write must leave the observation unchanged. The owner prototype and its checks are preserved for this follow-up; they are not final verification of the smaller migration.
-
-Batch changes to the worker, CLI, control plane, evidence and upgrade paths on [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Run the affected workflows against one installed build before pushing. Collect review fixes locally for the next hosted run on the same branch. Record the commit, runtime and platform in the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion). Close the migration only after removing the remaining Python hook code and verifying the merged build.
 
 The separate durable discovery follow-up must preserve each newer tool revision and proposal timestamp when replaying an older discovery, and an unseen tool in the same batch must still pass the normal policy barrier. The combined hook migration keeps current-main catalog and journal behavior instead. A project change during a contained retry requires a fresh receipt. A cancelled launcher must release its helper before returning control. Removal must recognize the exact saved Windows launcher and preserve locally edited copies.
 
@@ -210,7 +206,7 @@ The canonical remaining work is tracked in `docs/guard/rust-runtime-hardening-to
 
 ## Hook migration completion
 
-Use [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) for all remaining hook work. Keep local commits independently reviewable and submit them together for CI. Recheck the resulting head after review changes. Close the migration only when the source and installed wheel contain no Python hook implementation, including control, transport and evidence paths. Keep the separately deferred discovery reliability work outside this change.
+Close the migration after verifying the merged source and installed wheel contain no Python hook implementation, including control, transport and evidence paths. Keep the separately deferred discovery reliability work outside this change.
 
 Honor the original hook deadline on every transition readback. Rust caps the time for connector setup at one second and transition observations at four seconds. Once the deadline expires, preserve an already bound observation and skip any new helper call. Readback cannot change the decision or approval link.
 

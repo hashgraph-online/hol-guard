@@ -337,8 +337,25 @@ pub(super) fn argv(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
 
 /// The environment each handler runs with: the launcher's pinned package
 /// and native bindings, then the Codex home it reviews.
-fn hook_env(ctx: &Ctx) -> Step<Vec<(String, PyVal)>> {
-    let mut env: Vec<(String, PyVal)> = super::caller::launcher_env(ctx)?
+fn hook_env(ctx: &Ctx, argv: &[String]) -> Step<Vec<(String, PyVal)>> {
+    let mut bindings = super::caller::launcher_env(ctx)?;
+    // An override ignored in auto mode must not become active later when
+    // the child runs in force mode. Pin only the verified bundled bridge.
+    if let [binary, command, _] = argv {
+        let runtime = ctx.caller.get("native_runtime");
+        if command == NATIVE_HOOK_COMMAND
+            && runtime.is_some_and(|r| {
+                r["bundled"] == true && r["path"].as_str() == Some(binary.as_str())
+            })
+        {
+            for (key, value) in &mut bindings {
+                if key == "HOL_GUARD_NATIVE_BINARY" {
+                    value.clone_from(binary);
+                }
+            }
+        }
+    }
+    let mut env: Vec<(String, PyVal)> = bindings
         .into_iter()
         .map(|(name, value)| (name, files::text(value)))
         .collect();
@@ -374,7 +391,7 @@ pub(super) fn groups(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
         Some(wrapped) => hook_render::render(&wrapped, ctx.windows, &names)?,
         None => command.clone(),
     };
-    let env = PyVal::Dict(hook_env(ctx)?);
+    let env = PyVal::Dict(hook_env(ctx, &argv)?);
     let long = fields
         .get("long_timeout")
         .and_then(Value::as_i64)
