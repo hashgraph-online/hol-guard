@@ -6,7 +6,9 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 Finish the hook migration in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Use one branch and one installed candidate for the worker, CLI, launchers, control plane, evidence, repair and upgrades. Batch local changes before starting hosted CI. If review or CI requires fixes, group them on the same branch and repeat the affected checks. Record the revision, wheel, runtime selection and platform in the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion).
 
-Close the migration only after checking both the source tree and the installed wheel for remaining Python hook behavior. Follow indirect imports and commands saved by earlier versions. Verify denial, recovery and removal on the same candidate.
+Review and merge the complete migration as one change. Keep local commits for independent verification and rollback. Run hosted CI once per combined candidate and include any review fixes in the next batch on the same PR.
+
+Close the migration only after checking both the source tree and the installed wheel for remaining Python hook behavior. Follow indirect imports and commands saved by earlier versions. Verify denial, recovery and removal on the same candidate. A green build alone cannot establish that Rust owns every hook path.
 
 Rust selects whether a checked receipt ends the run, requires the original wrapper or requires an anchored command. A nested tool must satisfy the parent directory policy even if its local receipt matched. A retry requires a fresh matching receipt and cannot trigger another retry. Verify these rules with both runtime selections on the combined candidate.
 

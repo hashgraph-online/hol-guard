@@ -26,7 +26,18 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] At `76d8943a91`, integrate the Windows environment changes from `ede304b0ca` in the native CLI contract and its packaged copy. Keep the retired Python environment module out of the build.
 - [x] On macOS arm64, verify the 3.63.0 wheel built at `76d8943a91`. All 1,274 Guard Python modules matched the source and 31 retired modules were absent. Upgrade and removal preserved user settings. Both the current and 3.62.0 selections passed the outage checks. Interrupting the current resident after acknowledgement recovered one activity and cleared the journals in both the primary and pending cases.
 - [x] On that build, the 73 CLI input and sender checks passed on macOS. Windows execution still needs hosted verification.
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `786682b61c`, the 43 remaining Guard Python paths containing `hook` total 11,466 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `6d35cdedf5`, the 43 remaining Guard Python paths containing `hook` total 11,451 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+
+  | Guard paths containing `hook` | Python files | Lines |
+  | --- | ---: | ---: |
+  | Worker, routes and server registry | 12 | 3,535 |
+  | Native adapters and projections | 10 | 3,248 |
+  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,850 |
+  | CLI | 4 | 945 |
+  | Other entry points, containment and removal | 8 | 1,873 |
+
+  Count each path once. The inventory includes compatibility imports and excludes indirect callers whose names omit `hook`. Trace those callers separately.
+
 - [ ] Verify the combined candidate in hosted CI. Check both Windows relay jobs for exactly one read-only inspection each. Keep all review fixes on #11095.
 
 - [x] At `76de23fa18` on macOS arm64, the installed client preserved the block and left a one-time allow available on both 3.62.0 and 3.63.0. The new store rendered the inspection response. The earlier store returned its preview. Live revalidation and exact claim settlement passed on 3.63.0. The earlier store lacks exact claim settlement.
@@ -48,7 +59,9 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 - [x] At `1e433f0044` both runtime selections passed the installed planner checks for quoting, path anchoring, distinct directories, missing plans and recovery. With the matching runtime the nested Vitest project ran, refused invalid workspace and project policies separately, then ran again. The wheel matched 1,271 modules and excluded 31 retired modules.
 - [x] On macOS arm64 at `aaa7701e02`, both runtime selections verified the live wrapper scope for a nested project, a sibling and the same project. Retargeting a directory link or changing the command stopped the run. Restoring the original target passed. The installed TypeScript run rechecked the anchored command from the parent.
-- [ ] Verify the same combined build checks repair and inverse dependencies around exclusive creation. Refuse a stale journal without creating a request. Reopen the exact file after comparing the decoded inverse and verify the older client protocol.
+- [x] At `6d35cdedf5` on macOS arm64, the installed writer checked dependencies before and after exclusive creation. A stale journal prevented request creation. The reader rejected a replaced file, an altered inverse and an expired review. Both runtime selections passed the repair check. The 3.62.0 client passed read-only capture, failed-generation replay refusal and provisional publication checks against the new runtime.
+- [x] On the same build, the installed wheel matched all 1,275 Guard Python modules and excluded 31 retired modules. Fresh install, upgrade from 3.62.0 and uninstall preserved user settings. SessionStart refreshed four managed routes without duplicating the user hook. Both runtime selections refused a changed directory alias and accepted the restored target.
+- [x] Compare the combined changes with `9eea8c1c9b` on main. The trial merge was clean. Hosted checks on the preceding revision `830500c912` reported 310 successes, 42 skips and no unresolved review threads. Repeat on the combined revision before merge.
 - [ ] Verify the complete wrapped retry after a live review. Keep the launcher callback until native execution can consume every live answer.
 - [x] At `0ebbe3ed3f`, the installed client selected the packaged Rust verifier before sending a projection to an older resident. Both runtime selections accepted the expected role, rejected a mismatched role and resolved a nested directory. With its matching publisher, the older resident ran the nested Vitest project and stopped at the next project check after either policy changed. A fresh run succeeded after republication. The previous client at `1e433f0044` rejected the older resident's reply before launch.
 - [x] At `0ebbe3ed3f`, the matching installation passed the nested run, separate workspace and project failures and clean recovery. The installed wheel matched 1,271 Guard modules and excluded 31 retired modules. All 20 repair and 12 journal recovery cases passed. Reopening after upgrade still showed one recovered event.
