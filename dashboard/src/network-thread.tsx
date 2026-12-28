@@ -201,7 +201,7 @@ export default function OverviewConversation({
         setError("Your draft couldn’t be saved. Nothing was sent. Copy your text and reopen the cluster.");
         return;
       }
-      const result = await requestContextWorkspace(
+      const result = await draft.track(requestContextWorkspace(
         "workspace-grant",
         {
           action: "start_cluster_thread",
@@ -216,7 +216,7 @@ export default function OverviewConversation({
           }),
         },
         proof,
-      );
+      ));
       setThread(result.thread as Thread);
       draft.sent(result.draft_revision);
       setAttachment(undefined);

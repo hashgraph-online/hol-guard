@@ -21,8 +21,21 @@ fn read(home: &Path, key: &str) -> Result<Edit, RuntimeError> {
     )
     .map_err(|_| RuntimeError::TransportFailed)?;
     let Some(bytes) = bytes else {
+        let generation = crate::policy_store::read_private_file(
+            &home.join(".cluster-draft-generation"),
+            32,
+            "cluster_generation",
+            home,
+        )
+        .map_err(|_| RuntimeError::TransportFailed)?
+        .unwrap_or_default();
         return Ok(Edit {
-            revision: hex::encode(Sha256::digest(key)),
+            revision: hex::encode(
+                Sha256::new()
+                    .chain_update(key)
+                    .chain_update(generation)
+                    .finalize(),
+            ),
             message: String::new(),
         });
     };

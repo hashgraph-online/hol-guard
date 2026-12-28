@@ -60,24 +60,27 @@ export function useThreadDraft(network: string, device: string, composer: RefObj
       current.current = { revision: revision(data), message: text };
       return current.current.revision;
     });
-    const complete = save.then(() => {}, () => {}).finally(() => {
+    void save.then(() => {
+      if (id === sequence.current) setState(text ? "saved" : "idle");
+    }, () => {
+      if (id === sequence.current) setState("failed");
+    });
+    return track(save);
+  }
+
+  function track<T,>(operation: Promise<T>) {
+    const complete = operation.then(() => {}, () => {}).finally(() => {
       if (saving.get(scope) === complete) saving.delete(scope);
     });
     saving.set(scope, complete);
-    return save;
+    return operation;
   }
 
   function change(text: string) {
     display(text);
     if (!current.current) return;
     setState("saving");
-    const save = flush(text);
-    const id = sequence.current;
-    void save.then(() => {
-      if (id === sequence.current) setState(text ? "saved" : "idle");
-    }, () => {
-      if (id === sequence.current) setState("failed");
-    });
+    void flush(text);
   }
 
   function sent(next: unknown) {
@@ -141,5 +144,5 @@ export function useThreadDraft(network: string, device: string, composer: RefObj
       placeholder="What should they work on together?"
     />}
   </>;
-  return { message, flush, sent, field, recovering: !!offer };
+  return { message, flush, track, sent, field, recovering: !!offer };
 }

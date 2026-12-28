@@ -1,5 +1,5 @@
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gW as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gX as ensureGuardOverlayRoot, l as listContextWorkspaces, gY as contextAgentAvailability, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-CaDefZwy.js";
+import { l as localName, p as projectSessions } from "./network-workspace-BIxhQHbk.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BsbF5fGX.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
@@ -59,25 +59,27 @@ function useThreadDraft(network, device, composer) {
       current.current = { revision: revision(data), message: text };
       return current.current.revision;
     });
-    const complete = save.then(() => {
-    }, () => {
-    }).finally(() => {
-      if (saving.get(scope) === complete) saving.delete(scope);
-    });
-    saving.set(scope, complete);
-    return save;
-  }
-  function change(text) {
-    display(text);
-    if (!current.current) return;
-    setState("saving");
-    const save = flush(text);
-    const id = sequence.current;
     void save.then(() => {
       if (id === sequence.current) setState(text ? "saved" : "idle");
     }, () => {
       if (id === sequence.current) setState("failed");
     });
+    return track(save);
+  }
+  function track(operation) {
+    const complete = operation.then(() => {
+    }, () => {
+    }).finally(() => {
+      if (saving.get(scope) === complete) saving.delete(scope);
+    });
+    saving.set(scope, complete);
+    return operation;
+  }
+  function change(text) {
+    display(text);
+    if (!current.current) return;
+    setState("saving");
+    void flush(text);
   }
   function sent(next) {
     display("");
@@ -140,7 +142,7 @@ function useThreadDraft(network, device, composer) {
       }
     )
   ] });
-  return { message, flush, sent, field, recovering: !!offer };
+  return { message, flush, track, sent, field, recovering: !!offer };
 }
 function useTranscript(network, busy) {
   const [thread, setThread] = reactExports.useState();
@@ -711,7 +713,7 @@ function OverviewConversation({
         setError("Your draft couldn’t be saved. Nothing was sent. Copy your text and reopen the cluster.");
         return;
       }
-      const result = await ask(
+      const result = await draft.track(ask(
         "workspace-grant",
         {
           action: "start_cluster_thread",
@@ -726,7 +728,7 @@ function OverviewConversation({
           })
         },
         proof
-      );
+      ));
       setThread(result.thread);
       draft.sent(result.draft_revision);
       setAttachment(void 0);
