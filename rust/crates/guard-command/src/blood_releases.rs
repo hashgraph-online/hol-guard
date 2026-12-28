@@ -138,12 +138,7 @@ fn address(target: &Target) -> Option<(String, &str, &str)> {
     if field("source_invalid_reason").is_some() || field("source_revision_kind")? != "tag" {
         return None;
     }
-    let url = field("source_url")?;
-    let repo = url
-        .strip_prefix("github:")
-        .or_else(|| url.strip_prefix("https://github.com/"))
-        .or_else(|| url.strip_prefix("git@github.com:"))?;
-    let repo = repo.strip_suffix(".git").unwrap_or(repo);
+    let repo = crate::blood_index::github_repository(field("source_url")?)?;
     let (owner, name) = repo.split_once('/')?;
     let tag = field("requested_specifier")?;
     let words = field("raw_spec")?
@@ -385,6 +380,13 @@ mod tests {
     #[test]
     fn only_explicit_github_tags_are_reportable() {
         let mut target = tagged();
+        for url in [
+            "ssh://git@github.com/Example/Repo.git",
+            "ssh://github.com/Example/Repo",
+        ] {
+            target.insert("source_url".into(), json!(url));
+            assert_eq!(cloud_target(&target), cloud_target(&tagged()));
+        }
         assert_eq!(
             Value::Object(cloud_target(&target).unwrap()),
             json!({"ecosystem":"blood","namespace":"example","name":"repo/Lib","version":"V2"})

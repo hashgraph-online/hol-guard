@@ -149,6 +149,16 @@ pub fn protect_warning(
     (!warnings.is_empty()).then(|| (block, warnings.join(" ")))
 }
 
+pub(crate) fn github_repository(url: &str) -> Option<&str> {
+    let repo = url
+        .strip_prefix("github:")
+        .or_else(|| url.strip_prefix("https://github.com/"))
+        .or_else(|| url.strip_prefix("git@github.com:"))
+        .or_else(|| url.strip_prefix("ssh://git@github.com/"))
+        .or_else(|| url.strip_prefix("ssh://github.com/"))?;
+    Some(repo.strip_suffix(".git").unwrap_or(repo))
+}
+
 /// Findings are local inputs to the existing package review policy.
 pub(crate) fn finding(
     index: &VerifiedIndex<'_>,
@@ -174,15 +184,7 @@ pub(crate) fn finding(
         }
         None
     };
-    let url = field("source_url");
-    let repo = url
-        .strip_prefix("github:")
-        .or_else(|| url.strip_prefix("https://github.com/"))
-        .or_else(|| url.strip_prefix("git@github.com:"))
-        .or_else(|| url.strip_prefix("ssh://git@github.com/"))
-        .or_else(|| url.strip_prefix("ssh://github.com/"))
-        .unwrap_or("");
-    let repo = repo.strip_suffix(".git").unwrap_or(repo);
+    let repo = github_repository(field("source_url")).unwrap_or_default();
     let folder = option("--path").unwrap_or_default();
     // Keep approval material stable throughout the signed validity window.
     let freshness = if now < index.expires_at {
