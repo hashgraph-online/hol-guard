@@ -243,6 +243,14 @@ pub fn evaluate_protect_request_in(
             matched,
         };
     }
+    if request.package_manager.as_deref() == Some("blood") && request.install_kind == "package_update" {
+        return ProtectVerdict {
+            action: "review",
+            reason: "Blood resolves dependencies from manifests again. Review the new sources before updating.".into(),
+            risk_signals,
+            matched,
+        };
+    }
     let review = first_with("review");
     if !risk_signals.is_empty() || review.is_some() {
         let reason = if let Some(index) = review {
