@@ -1,0 +1,85 @@
+//! A saved output replaces only what may be lost, asked right before the run.
+use super::super::super::files_tests::{run_wide, wide};
+use super::super::super::tests::{Act, Bench};
+use super::super::super::*;
+
+const SAVED: [Act<'static>; 2] = [Act::Print("first line"), Act::Print("last")];
+
+#[test]
+fn content_that_came_after_the_plan_starts_nothing() {
+    let bench = Bench::new(true);
+    let Some(tool) = bench.program("tool", &SAVED) else {
+        return;
+    };
+    let text = format!("mkdir -p made && {tool} > run.log; echo done");
+    let planned = wide(&bench, &text);
+    let argv: Vec<String> =
+        serde_json::from_value(planned["value"]["box"]["argv"].clone()).unwrap();
+    bench.put("run.log", "came since");
+    assert!(!bench.asks(&text));
+    let ended = bench.start(&request(&argv[2..]).unwrap());
+    let refusal = ended.result.expect_err(&text);
+    assert!(refusal.again, "{}", refusal.message);
+    assert_eq!((ended.stdout.as_str(), ended.stderr.as_str()), ("", ""));
+    assert_eq!(bench.has("run.log").as_deref(), Some("came since"));
+    assert!(!bench.workspace.path().join("made").exists());
+    assert!(bench.asks(&text));
+    bench.untouched();
+}
+
+/// Git says that `run.log` is disposable and that `kept.log` is not.
+#[test]
+fn an_ignored_file_is_replaced_and_a_tracked_one_is_kept() {
+    let bench = Bench::new(true);
+    let Some(tool) = bench.program("tool", &SAVED) else {
+        return;
+    };
+    bench.put(".gitignore", "run.log\n");
+    let started = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(bench.workspace.path())
+        .status();
+    assert!(started.unwrap().success());
+    for name in ["run.log", "kept.log"] {
+        bench.put(name, "older and longer than the new text");
+    }
+    let home = canonical(Path::new(&std::env::var("USERPROFILE").unwrap())).unwrap();
+    let start = |file: &str| {
+        let mut input = bench.input(&format!("{tool} > {file}; echo done"));
+        input["home"] = json!(home);
+        input["boxed"] = json!(true);
+        let planned = crate::windows_workspace::prepare(&input);
+        let argv = planned["value"]["box"]["argv"].clone();
+        let argv: Vec<String> = serde_json::from_value(argv).unwrap();
+        bench.start(&request(&argv[2..]).unwrap()).result
+    };
+    let ended = start("run.log").map_err(|refusal| refusal.message);
+    assert_eq!(ended, Ok(0));
+    let saved = bench.has("run.log").unwrap().replace("\r\n", "\n");
+    assert_eq!(saved, "first line\nlast\n");
+    assert!(start("kept.log").is_err());
+    let kept = bench.has("kept.log");
+    assert_eq!(kept.as_deref(), Some("older and longer than the new text"));
+}
+
+/// Without a repository to ask, content counts as work. A list that first
+/// removes the file has said that it may go.
+#[test]
+fn a_file_outside_any_repository_is_kept() {
+    let bench = Bench::new(true);
+    let Some(tool) = bench.program("tool", &SAVED) else {
+        return;
+    };
+    bench.put("run.log", "older");
+    let text = format!("{tool} > run.log; echo done");
+    let planned = wide(&bench, &text);
+    let argv: Vec<String> =
+        serde_json::from_value(planned["value"]["box"]["argv"].clone()).unwrap();
+    assert!(bench.start(&request(&argv[2..]).unwrap()).result.is_err());
+    assert_eq!(bench.has("run.log").as_deref(), Some("older"));
+    let text = format!("rm -f run.log; {tool} > run.log; echo done");
+    let (stdout, _, status) = run_wide(&bench, &text);
+    assert_eq!((stdout.as_str(), status), ("done\n", 0), "removed first");
+    let saved = bench.has("run.log").unwrap().replace("\r\n", "\n");
+    assert_eq!(saved, "first line\nlast\n");
+}

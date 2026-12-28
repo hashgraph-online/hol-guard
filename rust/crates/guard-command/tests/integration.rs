@@ -532,6 +532,7 @@ pub mod pretool_windows_contained_entry;
 pub mod pretool_windows_contained_entry_fallbacks;
 pub mod pretool_windows_contained_entry_git_scripts;
 pub mod pretool_windows_contained_entry_python_path;
+pub mod pretool_windows_contained_entry_replaced_files;
 pub mod pretool_windows_contained_entry_saved_lists;
 pub mod pretool_windows_contained_entry_saves;
 pub mod pretool_windows_contained_entry_wide;

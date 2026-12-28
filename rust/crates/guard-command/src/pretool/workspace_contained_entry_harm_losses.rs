@@ -55,7 +55,15 @@ pub(super) fn has_another_name(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|found| found.is_file() && found.nlink() != 1)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub(super) fn has_another_name(path: &Path) -> bool {
+    use guard_runtime_windows_process::regular_file_id;
+    // One that is there and cannot be opened has not shown its names.
+    std::fs::metadata(path).is_ok_and(|found| found.is_file())
+        && !regular_file_id(path, true).is_ok_and(|(_, names)| names == 1)
+}
+
+#[cfg(not(any(unix, windows)))]
 pub(super) fn has_another_name(_path: &Path) -> bool {
     // It cannot be told here, so the review stays.
     true

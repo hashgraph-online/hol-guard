@@ -466,6 +466,9 @@ use mutation::{
 mod redirect;
 #[path = "workspace_contained_entry_remote.rs"]
 mod remote;
+#[cfg(windows)]
+pub use harm::saves::replaceable_saves;
+pub(in crate::pretool) use harm::saves::saves_over_work;
 pub(in crate::pretool) use harm::written_over;
 pub(in crate::pretool) use launch_folder::{
     judge_as_written, judge_written_as, judged_beside_a_write,

@@ -410,19 +410,14 @@ fn run(request: &Request, sinks: &mut output::Sinks<'_>) -> Result<i32, Refusal>
     if plan["box"].is_null() || digest(&plan) != request.digest {
         return Err(changed());
     }
-    let guard_home = Path::new(request.input["guard_home"].as_str().unwrap_or_default());
-    execute(&plan, guard_home, request.timeout, sinks).map_err(|refusal| {
+    execute(&plan, request, sinks).map_err(|refusal| {
         let noted = refusal.again && note(&request.input, refusal.folder);
         refusal.noted(noted)
     })
 }
 
-fn execute(
-    plan: &Value,
-    guard_home: &Path,
-    timeout: u64,
-    sinks: &mut output::Sinks<'_>,
-) -> Result<i32, Refusal> {
+fn execute(plan: &Value, request: &Request, sinks: &mut output::Sinks<'_>) -> Result<i32, Refusal> {
+    let guard_home = Path::new(request.input["guard_home"].as_str().unwrap_or_default());
     let root = PathBuf::from(plan["root"].as_str().ok_or_else(invalid)?);
     let list = plan["steps"].as_array().ok_or_else(invalid)?;
     let journal = journal(guard_home, true).ok_or_else(|| {
@@ -431,7 +426,7 @@ fn execute(
     // Every run is read against the live workspace before anything starts.
     let prepared = runs(list)
         .map(|run| {
-            let arguments = launch(run, timeout).ok_or_else(invalid)?;
+            let arguments = launch(run, request.timeout).ok_or_else(invalid)?;
             box_run::prepare(&arguments).map_err(|error| unavailable(&error.message))
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -453,6 +448,7 @@ fn execute(
         ))
     })?
     .protecting(guard_command::sandbox_write_rule(&root));
+    steps::saves::spare_work(&request.input)?;
     if layer.left_out() > 0 {
         let note = format!(
             "hol-guard: {} links or files with a second name are missing in the sandbox\n",
