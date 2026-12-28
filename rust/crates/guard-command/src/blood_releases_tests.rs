@@ -293,15 +293,15 @@ fn checksum_block_explains_mismatch_without_erasing_signed_warning() {
             .clone(),
     ];
     assert_eq!(
-        checksum_block_message(&reasons, Some("Signed warning.".into())).as_deref(),
+        checksum_message(&reasons, Some("Signed warning.".into())).as_deref(),
         Some("Signed warning. Checksum differs.")
     );
     assert_eq!(
-        checksum_block_message(&reasons, Some("Checksum differs.".into())).as_deref(),
+        checksum_message(&reasons, Some("Checksum differs.".into())).as_deref(),
         Some("Checksum differs.")
     );
     assert_eq!(
-        checksum_block_message(&reasons[..1], Some("Signed warning.".into())).as_deref(),
+        checksum_message(&reasons[..1], Some("Signed warning.".into())).as_deref(),
         Some("Signed warning.")
     );
 }

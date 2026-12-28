@@ -301,11 +301,13 @@ fn blood_source_policy_and_identity() {
 const BLOOD_UPDATE_RESOLUTION_CODE: &str = "blood_update_resolution";
 
 pub fn blood_update_intent(artifact: &GuardArtifact) -> bool {
-    artifact.metadata["package_manager"] == "blood"
-        && artifact.metadata["intent_kind"] == "sync"
-        && artifact.metadata["notes"]
-            .as_array()
-            .is_some_and(|notes| notes.iter().any(|note| note == "blood pkg update"))
+    // Aggregation keeps per-command notes even when an install takes precedence.
+    matches!(
+        artifact.metadata["package_manager"].as_str(),
+        Some("blood" | "multi")
+    ) && artifact.metadata["notes"]
+        .as_array()
+        .is_some_and(|notes| notes.iter().any(|note| note == "blood pkg update"))
 }
 
 /// Refusal-only marker carried by the existing native evaluation wire.

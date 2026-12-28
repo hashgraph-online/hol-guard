@@ -244,12 +244,11 @@ pub(super) fn finalize_evaluation_with_uv_copy(
         reason_message = Some(crate::blood_releases::POLICY_REFRESH_MESSAGE.into());
         reason_code = Some(crate::blood_releases::POLICY_UNAVAILABLE.into());
     }
-    if draft.decision == "block"
+    if matches!(draft.decision.as_str(), "ask" | "block")
         && packages.len() == 1
         && primary_package.get("ecosystem").and_then(Value::as_str) == Some("blood")
     {
-        reason_message =
-            crate::blood_releases::checksum_block_message(&draft.reasons, reason_message);
+        reason_message = crate::blood_releases::checksum_message(&draft.reasons, reason_message);
     }
     let policy_action =
         if draft.decision == "ask" && reason_code.as_deref() == Some("external_tarball_source") {

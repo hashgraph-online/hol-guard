@@ -461,12 +461,9 @@ pub(crate) fn refresh_block_reason(primary: &Target, reasons: &[Target]) -> bool
     })
 }
 
-/// A blocked install must still explain independently observed checksum
+/// A review or block must still explain independently observed checksum
 /// mismatch, even when a signed release warning is the primary explanation.
-pub(crate) fn checksum_block_message(
-    reasons: &[Target],
-    primary: Option<String>,
-) -> Option<String> {
+pub(crate) fn checksum_message(reasons: &[Target], primary: Option<String>) -> Option<String> {
     let mismatch = reasons
         .iter()
         .find(|reason| reason.get("code").and_then(Value::as_str) == Some("blood_hash_mismatch"));

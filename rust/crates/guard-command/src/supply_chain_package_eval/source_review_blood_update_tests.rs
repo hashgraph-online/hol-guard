@@ -64,7 +64,12 @@ fn blood_update_marker_preserves_existing_catalog_findings_and_stronger_decision
     )
     .unwrap();
 
-    for command in ["blood pkg update", "blood pkg update csv"] {
+    for command in [
+        "blood pkg update",
+        "blood pkg update csv",
+        "blood pkg add github:example/lib@v1; blood pkg update",
+        "npm install sample && blood pkg update",
+    ] {
         let intent = parse_package_intent(command, Some(dir), None, None, None).unwrap();
         let artifact = build_package_request_artifact("cli", &intent, "", "workspace");
         assert!(blood_update_intent(&artifact));
