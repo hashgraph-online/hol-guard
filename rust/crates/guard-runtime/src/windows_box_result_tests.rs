@@ -36,6 +36,35 @@ fn a_cd_into_a_folder_a_program_removed_fails() {
     assert_eq!(bench.has("src/one.ts"), None);
 }
 
+/// A printed line does not depend on the folder; a program behind it does.
+#[test]
+fn a_line_is_printed_after_a_cd_that_found_no_folder() {
+    let bench = Bench::new(true);
+    let Some(drops) = bench.program("drops", &[Act::Drop("src")]) else {
+        return;
+    };
+    for (rest, printed) in [
+        (" && cd src || echo bad", "bad\n"),
+        (" && cd src || echo \"rc $?\"", "rc 1\n"),
+        ("; cd src || echo bad; echo done", "bad\ndone\n"),
+        (" && cd src && echo ok || echo bad", "bad\n"),
+    ] {
+        bench.put("src/one.ts", "one");
+        let (stdout, stderr, status) = run_wide(&bench, &format!("{drops}{rest}"));
+        assert_eq!((stdout.as_str(), status), (printed, 0), "{rest}: {stderr}");
+        assert!(stderr.contains("bash: cd: "), "{rest}: {stderr}");
+        assert_eq!(bench.has("src/one.ts"), None, "{rest}");
+    }
+    bench.put("src/one.ts", "one");
+    let list = format!("{drops}; cd src || echo bad; touch made.txt");
+    let outcome = bench.start(&requested(&wide(&bench, &list)));
+    let refusal = outcome.result.unwrap_err();
+    assert_eq!(refusal.reason, NOT_APPLIED, "{refusal:?}");
+    assert_eq!(outcome.stdout, "bad\n");
+    assert_eq!(bench.has("src/one.ts").as_deref(), Some("one"));
+    assert_eq!(bench.has("made.txt"), None);
+}
+
 #[test]
 fn a_line_behind_two_bars_is_printed_only_after_a_failure() {
     let bench = Bench::new(true);

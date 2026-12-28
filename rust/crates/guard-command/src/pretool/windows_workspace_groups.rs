@@ -1,6 +1,6 @@
 //! Tokenized command-list grouping and joins.
 
-use super::{operator, word, Link, Token, MAX_STEPS};
+use super::{fallback, operator, word, Link, Token, MAX_STEPS};
 
 /// Whether every `{` and `}` word the lexer read is a bare word in the
 /// command text. The lexer drops quotes, so `"{"` reads as the group keyword
@@ -178,8 +178,7 @@ pub(super) fn items_joined(tokens: &[Token], fallbacks: bool) -> Option<Vec<Item
     if !groups.is_empty() || (expect && link != Link::Then) || commands == 0 {
         return None;
     }
-    let falls_back = |item: &Item<'_>| matches!(item, Item::Command(Link::Or, _));
-    if found.iter().any(falls_back) && found.iter().any(|item| matches!(item, Item::Close)) {
+    if fallback::beside_a_group(&found) {
         return None;
     }
     (commands <= MAX_STEPS).then_some(found)

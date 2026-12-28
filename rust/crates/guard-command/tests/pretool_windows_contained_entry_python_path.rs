@@ -159,9 +159,44 @@ fn a_folder_or_module_the_sandbox_should_not_load_still_asks() {
         // The module is not the one that was read.
         "cp docs/one.py lib/sums.py; PYTHONPATH=lib python3 calc.py",
         "mv docs/one.py lib/sums.py && PYTHONPATH=lib python3 calc.py",
+        // A program before it may change what it imports.
+        "python3 calc.py; PYTHONPATH=lib python3 calc.py",
+        "PYTHONPATH=lib python3 calc.py && PYTHONPATH=lib python3 calc.py",
     ];
     let passed = bench.passed(true, &commands);
     assert!(passed.is_empty(), "{passed:#?}");
+}
+
+/// Python imports more than the source files the scan reads.
+#[test]
+fn a_folder_with_a_module_that_cannot_be_read_keeps_its_review() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    let command = "PYTHONPATH=lib python3 calc.py";
+    let runs = || bench.weigh(true, command) == ("sandbox-required".into(), WORKSPACE.into());
+    // The private copy leaves this folder out.
+    std::fs::create_dir_all(bench.work.join("lib/__pycache__")).unwrap();
+    std::fs::write(bench.work.join("lib/__pycache__/sums.cpython-312.pyc"), "x").unwrap();
+    assert!(runs());
+
+    std::fs::create_dir_all(bench.work.join("lib/deep/er")).unwrap();
+    let long = format!("X = 1\n{}", "# filler\n".repeat(40_000));
+    // Not UTF-8, which Python reads when the file names its encoding.
+    let coded = b"# coding: latin-1\nNAME = '\xe9'\n";
+    for (name, bytes) in [
+        ("lib/extra.pyd", &b"x"[..]),
+        ("lib/extra.pyc", b"x"),
+        ("lib/extra.PYW", b"x"),
+        ("lib/deep/er/extra.cp312-win_amd64.pyd", b"x"),
+        ("lib/sitecustomize.py", long.as_bytes()),
+        ("lib/usercustomize.py", coded),
+    ] {
+        let path = bench.work.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(bench.weigh(true, command).0, "review", "{name}");
+        std::fs::remove_file(path).unwrap();
+        assert!(runs(), "{name}");
+    }
 }
 
 #[test]
@@ -178,6 +213,11 @@ fn earlier_programs_and_unread_startup_modules_keep_review() {
         "python3 prep.py && PYTHONPATH=lib python3 calc.py",
     ];
     assert!(bench.passed(true, &commands).is_empty());
+    // A reader before it changes nothing.
+    assert_eq!(
+        bench.weigh(true, "head -5 reads.py; PYTHONPATH=lib python3 calc.py"),
+        ("sandbox-required".into(), WORKSPACE.into())
+    );
 
     let start = bench.work.join("oversized-start");
     std::fs::create_dir(&start).unwrap();

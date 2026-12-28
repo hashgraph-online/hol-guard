@@ -30,7 +30,8 @@ pub(super) struct Steps<'a> {
     pub(super) changed: bool,
     /// Whether a program of the list was started.
     pub(super) started: bool,
-    /// Whether a `cd` found no folder. Every later step was planned for it.
+    /// Whether a `cd` found no folder. Every later step was planned for it, and
+    /// only a printed line does not depend on where it runs.
     pub(super) lost: bool,
 }
 
@@ -56,7 +57,7 @@ impl Steps<'_> {
                 Some("first" | "and" | "then" | "or") => {}
                 _ => return Err(invalid()),
             }
-            if self.lost {
+            if self.lost && !matches!(step["kind"].as_str(), Some("print" | "status")) {
                 return Err(failed("A folder the command changed to is not there"));
             }
             let words = || step["text"].as_str().ok_or_else(invalid);

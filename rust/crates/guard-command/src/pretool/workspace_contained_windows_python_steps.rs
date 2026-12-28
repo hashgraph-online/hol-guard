@@ -116,6 +116,12 @@ pub(super) fn windows_set_scripts_keep_review(
         // final launch imports, after the host scan read its original bytes.
         // Only known topology-preserving steps may precede this new route.
         if chain.steps[..index].iter().any(|earlier| {
+            // A reader that saves nothing only prints.
+            if matches!(&earlier.action, Action::Run(run)
+                if matches!(run.program, Program::Reader { .. }) && run.redirect.is_none())
+            {
+                return false;
+            }
             !matches!(
                 earlier.action,
                 Action::Enter { .. }
@@ -163,6 +169,8 @@ pub(super) fn windows_set_scripts_keep_review(
 fn local_import_formats_are_readable(folder: &std::path::Path) -> bool {
     const MAX_ENTRIES: usize = 4096;
     const MAX_DEPTH: usize = 16;
+    // The longest module the source graph reads.
+    const MAX_MODULE_BYTES: u64 = 256 * 1024;
     // The box layer and every script run omit these names, case-insensitively.
     const WITHHELD: [&str; 4] = [".git", "node_modules", "__pycache__", ".venv"];
     let mut pending = vec![(folder.to_path_buf(), 0)];
@@ -218,11 +226,12 @@ fn local_import_formats_are_readable(folder: &std::path::Path) -> bool {
                 }
                 pending.push((path, depth + 1));
             } else if [
-                ".pyc", ".pyo", ".pyd", ".so", ".dll", ".dylib", ".zip", ".egg", ".whl", ".pyz",
-                ".pth",
+                ".pyc", ".pyo", ".pyw", ".pyd", ".so", ".dll", ".dylib", ".zip", ".egg", ".whl",
+                ".pyz", ".pth",
             ]
             .iter()
             .any(|suffix| folded.ends_with(*suffix))
+                || (folded.ends_with(".py") && metadata.len() > MAX_MODULE_BYTES)
             {
                 // The extra local path must not introduce executable formats
                 // the source graph does not read.

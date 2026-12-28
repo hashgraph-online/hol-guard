@@ -31,6 +31,8 @@ mod remove;
 #[path = "windows_workspace_control.rs"]
 mod control;
 
+#[path = "windows_workspace_fallback.rs"]
+mod fallback;
 #[path = "windows_workspace_files.rs"]
 mod files;
 #[path = "windows_workspace_heredoc.rs"]
@@ -310,32 +312,11 @@ pub fn split_boxed(command: &str, workspace: &Path, home: Option<&str>) -> Optio
         let marked = status::marked(command)?;
         split_in(&marked, workspace, home, Reading::Boxed, true).filter(|chain| {
             !status::printed(chain)
-                && !goes_on_after_a_fallback(chain)
-                && !saves_beside_a_fallback(chain)
+                && fallback::readable(chain)
                 && !files::starts_what_it_wrote(chain)
                 && !files::saves_without_folder(chain)
         })
     })
-}
-
-/// Whether a list with a `||` saves a program's output. Nothing binds the
-/// saved file until the run ends, so the list keeps its review.
-fn saves_beside_a_fallback(chain: &Chain) -> bool {
-    chain.steps.iter().any(|step| step.link == Link::Or)
-        && chain
-            .steps
-            .iter()
-            .any(|step| matches!(&step.action, Action::Run(run) if run.redirect.is_some()))
-}
-
-/// Whether a `&&` follows a `||`. In `a || echo b && c` the last step runs
-/// after a failure too, and the proofs over the steps read `&&` as "only when
-/// everything before it succeeded".
-fn goes_on_after_a_fallback(chain: &Chain) -> bool {
-    chain
-        .steps
-        .windows(2)
-        .any(|pair| pair[0].link == Link::Or && pair[1].link == Link::And)
 }
 
 /// [`split`], also reading the Git steps that run outside the sandbox. The

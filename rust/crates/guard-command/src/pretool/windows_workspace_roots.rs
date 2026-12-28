@@ -2,9 +2,9 @@
 
 use super::groups::Item;
 use super::parsing::SAVE_STATUS;
-use super::syntax::{enter, entered, is_git, is_reader, list, printed, reader};
+use super::syntax::{enter, entered, is_git, is_reader, list, reader};
 use super::{
-    files, find, globs, host, npm, package, python_resolved, reader_step, remove, run,
+    fallback, files, find, globs, host, npm, package, python_resolved, reader_step, remove, run,
     sibling_root, status, word, Action, Chain, Link, Reading, Step, Token,
 };
 use std::path::{Path, PathBuf};
@@ -126,13 +126,7 @@ pub(super) fn rooted(
             return None;
         }
         let action = if link == Link::Or {
-            match (first, tokens.len()) {
-                ("true" | ":", 1) => Action::Print {
-                    text: String::new(),
-                },
-                ("echo", _) => printed(tokens, wide)?,
-                _ => return None,
-            }
+            fallback::action(tokens, wide)?
         } else if first == SAVE_STATUS {
             // Only the pre-pass of [`super::parsing::saved_status`] writes this word, and only
             // as a command on its own.
@@ -169,7 +163,7 @@ pub(super) fn rooted(
             runs += 1;
             Action::Files(step)
         } else if first == "echo" {
-            printed(tokens, wide)?
+            fallback::printed(tokens, wide)?
         } else if let Some(directory) = (first == "ls")
             .then(|| list(tokens, &current, root))
             .flatten()

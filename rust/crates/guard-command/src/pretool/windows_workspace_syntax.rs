@@ -1,8 +1,8 @@
 //! Read the individual shell steps and render host commands.
 
 use super::{
-    bare, commands, host_stderr, lex, operator, python_resolved, reader_step, status, within, word,
-    Action, Host, Link, Token,
+    bare, commands, host_stderr, lex, operator, python_resolved, reader_step, within, word, Host,
+    Link, Token,
 };
 use std::path::{Path, PathBuf};
 
@@ -78,15 +78,6 @@ pub(super) fn is_reader(tokens: &[Token]) -> bool {
 
 fn is_host(tokens: &[Token]) -> bool {
     is_git(tokens) || is_reader(tokens)
-}
-
-/// What an `echo` prints. `$?` in it is read when the reading is `wide`.
-pub(super) fn printed(tokens: &[Token], wide: bool) -> Option<Action> {
-    let text = print(tokens)?;
-    Some(match wide.then(|| status::parts(&text)).flatten() {
-        Some(parts) => Action::PrintStatus { parts },
-        None => Action::Print { text },
-    })
 }
 
 /// Characters an `echo` word may hold: nothing a shell expands or globs.
