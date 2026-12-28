@@ -253,6 +253,7 @@ class LaunchGroupsTests(unittest.TestCase):
                     {**request, **({"compact_launches": True} if expected else {})},
                 )
                 self.assertEqual(launch.call_args.kwargs["output_limit"], 4 * 1024 * 1024)
+                self.assertEqual(launch.call_args.kwargs["launcher"], binary)
 
     def test_unsolicited_or_missing_projection_is_refused_without_retry(self) -> None:
         for support, compact_response in ((True, False), (False, True)):

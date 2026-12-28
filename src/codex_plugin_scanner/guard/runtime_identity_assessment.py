@@ -118,6 +118,7 @@ def run_native_identity_command(
         environment=environment,
         timeout_seconds=timeout_seconds,
         output_limit=_OUTPUT_LIMIT_BYTES,
+        launcher=runtime,
     )
     if (
         completed.returncode != 0

@@ -21,6 +21,7 @@ pytestmark = [
     ),
     pytest.mark.usefixtures("native_hook_force"),
     pytest.mark.native_route_unpinned,
+    pytest.mark.native_launcher_unpinned,
 ]
 
 _PREVIOUS_SOURCE = "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"
@@ -61,6 +62,8 @@ def test_installed_launch_projection_preserves_current_and_pinned_prior(tmp_path
     specs = [{"command": command, "launch_dir": str(tmp_path)} for command in commands]
     servers = [_Server("synthetic", f"local-{index}", command) for index, command in enumerate(commands)]
 
+    # Ensure the installed test did not inherit the ordinary built-runtime test double.
+    assert codex_hook_launch_runtime.native_launcher_path.__module__ == codex_hook_launch_runtime.__name__
     real_status = native_runtime.native_runtime_status
     real_launch = codex_hook_launch_runtime.run_isolated_hook_process
     status_calls = []
@@ -93,6 +96,7 @@ def test_installed_launch_projection_preserves_current_and_pinned_prior(tmp_path
         assert probe.launch_projection is None and len(probe.launches) == 3
     assert json.loads(kwargs["input_text"]) == expected
     assert kwargs["output_limit"] == 4 * 1024 * 1024
+    assert kwargs["launcher"] == selected.identity.path
     result = _map_launches(servers, probe)
     assert len(result.candidates) == 1 and len(result.unresolved) == 1 and not result.truncated
     assert result.candidates[0].path == str(dummy)
