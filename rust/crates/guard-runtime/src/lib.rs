@@ -230,6 +230,8 @@ mod claude_code_config;
 mod claude_code_detect;
 #[cfg(all(test, unix))]
 mod claude_code_vectors_tests;
+mod claude_compact_note;
+mod claude_compact_note_hook;
 mod claude_direct_browsers;
 mod claude_guard_question;
 mod claude_hook_bridge;
