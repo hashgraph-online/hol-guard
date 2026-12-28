@@ -9,6 +9,7 @@ use crate::windows_chains::*;
 use guard_command::contained_entry;
 use guard_command::pretool::windows_container::answering;
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
+use guard_contracts::PreToolResultV1;
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -44,6 +45,11 @@ impl Bench {
     }
 
     pub fn weigh(&self, harness: &str, on: bool, command: &str) -> (String, String) {
+        let result = self.judge(harness, on, command);
+        (result.minimum_action, result.reason_code)
+    }
+
+    pub fn judge(&self, harness: &str, on: bool, command: &str) -> PreToolResultV1 {
         let names = on.then(|| "claude-code".to_owned()).into_iter().collect();
         let gate = contained_entry::Gate::new(names).unwrap();
         contained_entry::write(self.guard_home.path(), &gate).unwrap();
@@ -53,7 +59,7 @@ impl Bench {
             home: Some(self.home.to_str().unwrap().to_owned()),
             ..Default::default()
         };
-        let result = evaluate_pre_tool_envelope_with_execution_context(
+        evaluate_pre_tool_envelope_with_execution_context(
             harness,
             "PreToolUse",
             &json!({"tool_name": "Bash", "tool_input": {"command": command}}),
@@ -66,8 +72,7 @@ impl Bench {
                 ..PathContext::default()
             },
             Some(&environment),
-        );
-        (result.minimum_action, result.reason_code)
+        )
     }
 
     pub fn sandboxed(&self, command: &str) -> bool {

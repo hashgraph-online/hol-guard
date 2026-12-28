@@ -2,6 +2,8 @@
 use super::super::super::files_tests::{run_wide, wide};
 use super::super::super::tests::{Act, Bench};
 use super::super::super::*;
+use super::{session, stamped};
+use crate::hook_env_stamp::environment_from;
 
 const SAVED: [Act<'static>; 2] = [Act::Print("first line"), Act::Print("last")];
 
@@ -43,7 +45,10 @@ fn an_ignored_file_is_replaced_and_a_tracked_one_is_kept() {
     for name in ["run.log", "kept.log"] {
         bench.put(name, "older and longer than the new text");
     }
-    let home = canonical(Path::new(&std::env::var("USERPROFILE").unwrap())).unwrap();
+    // The home folder the check itself reads, wherever this session keeps it.
+    let named = session(std::env::vars_os());
+    let home = named.iter().find(|(name, _)| name == "HOME").unwrap();
+    let home = canonical(Path::new(&home.1)).unwrap();
     let start = |file: &str| {
         let mut input = bench.input(&format!("{tool} > {file}; echo done"));
         input["home"] = json!(home);
@@ -82,4 +87,20 @@ fn a_file_outside_any_repository_is_kept() {
     assert_eq!((stdout.as_str(), status), ("done\n", 0), "removed first");
     let saved = bench.has("run.log").unwrap().replace("\r\n", "\n");
     assert_eq!(saved, "first line\nlast\n");
+}
+
+#[test]
+fn the_profile_is_the_home_folder_only_when_none_is_set() {
+    let home = |variables: &[(&str, &str)]| {
+        let given = variables
+            .iter()
+            .map(|(name, value)| ((*name).into(), (*value).into()));
+        let environment = stamped(&environment_from(session(given))).unwrap();
+        (environment.path, environment.home)
+    };
+    let (path, profile) = ("C:\\tools", "C:\\Users\\a");
+    let found = home(&[("Path", path), ("UserProfile", profile)]);
+    assert_eq!(found, (path.to_owned(), Some(profile.to_owned())));
+    let found = home(&[("PATH", path), ("USERPROFILE", profile), ("HOME", "D:\\b")]);
+    assert_eq!(found, (path.to_owned(), Some("D:\\b".to_owned())));
 }

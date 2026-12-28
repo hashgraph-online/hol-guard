@@ -5,14 +5,17 @@
 //! its private copy. The list is judged without the save, with the file it
 //! writes in view, and has to earn that sandbox on its own. A lone
 //! program is not read here: it keeps the decision it has.
+//!
+//! Such a list runs whole on that copy or not at all. The other Windows route
+//! runs each program on the live project and asks nothing about the file again.
 
 use super::redirect_projection::{project_list, saved_list_raw_keeps_review};
-use crate::contained_entry;
+use crate::contained_entry::{self, UNFINISHED_ENTRY_REASON};
 use crate::harness_config_names::saved_file_steers_harness;
 use crate::pretool::windows_workspace::{Action, Chain, FileStep, Program};
 use crate::pretool::workspace_contained::host_triggers::is_host_trigger;
 use crate::pretool::workspace_contained::{entry, mark_contained, REASON};
-use crate::pretool::PathContext;
+use crate::pretool::{PathContext, ENTRY_REASON_TEXT};
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
 use std::path::Path;
@@ -75,6 +78,12 @@ pub(super) fn rejudge(
     }
     let mut result = raw;
     mark_contained(&mut result);
+    // The words name the route: see `contained_expectation::workspace_chain`.
+    result.reason = if judged.reason == UNFINISHED_ENTRY_REASON {
+        judged.reason
+    } else {
+        ENTRY_REASON_TEXT.into()
+    };
     result
 }
 
@@ -99,9 +108,11 @@ fn same_evidence(raw: &PreToolResultV1, judged: &PreToolResultV1) -> bool {
 /// write over is asked when the list enters the sandbox
 /// ([`entry::saves_over_work`]), and again there before anything starts. A note
 /// written by the shell reads as a print once its redirect is gone, and a
-/// moved file may stand where the save goes, so neither is in such a list.
+/// moved file may stand where the save goes, so neither is in such a list. The
+/// screens read the file's name from the folder the list starts in, so no `cd`
+/// comes before the save.
 pub(super) fn saves_last(chain: &Chain) -> bool {
-    let mut saved = false;
+    let (mut saved, mut moved) = (false, false);
     chain.steps.len() > 1
         && chain.steps.iter().all(|step| match &step.action {
             Action::Run(run) => {
@@ -112,6 +123,9 @@ pub(super) fn saves_last(chain: &Chain) -> bool {
                 let Some(file) = &run.redirect else {
                     return true;
                 };
+                if moved {
+                    return false;
+                }
                 saved = true;
                 let inside = file.strip_prefix(&chain.root);
                 inside.is_ok_and(|file| !saved_file_steers_harness(file))
@@ -119,8 +133,11 @@ pub(super) fn saves_last(chain: &Chain) -> bool {
             }
             Action::Files(FileStep::Write { .. } | FileStep::Move { .. }) => false,
             Action::Remove { .. } | Action::Files(_) | Action::Host(_) => !saved,
-            Action::Enter { .. }
-            | Action::Print { .. }
+            Action::Enter { .. } => {
+                moved = true;
+                true
+            }
+            Action::Print { .. }
             | Action::PrintStatus { .. }
             | Action::Fail { .. }
             | Action::SaveStatus

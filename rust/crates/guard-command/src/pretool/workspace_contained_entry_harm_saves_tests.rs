@@ -67,3 +67,22 @@ fn paths_overlap_whatever_the_case_of_their_letters() {
     assert!(overlap("work/out/run.log", "work/OUT"));
     assert!(!overlap("work/out", "work/output"));
 }
+
+/// The sandbox's copy leaves such a file out, so it could not save there.
+#[test]
+fn an_empty_file_with_a_second_name_is_not_saved_over() {
+    let fixture = tempfile::tempdir().unwrap();
+    let home = fixture.path().canonicalize().unwrap();
+    let root = home.join("work");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("test_calc.py"), "print(1)\n").unwrap();
+    std::fs::write(root.join("empty.log"), "").unwrap();
+    let saves = || {
+        let command = "python3 test_calc.py > empty.log; echo done";
+        let chain = split_boxed(command, &root, home.to_str()).unwrap();
+        replaceable_saves(&chain, PathContext::default(), None)
+    };
+    assert_eq!(saves(), Some(BTreeSet::new()));
+    std::fs::hard_link(root.join("empty.log"), root.join("second.log")).unwrap();
+    assert_eq!(saves(), None);
+}

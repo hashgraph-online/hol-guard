@@ -19,7 +19,8 @@ use std::path::{Path, PathBuf};
 ///
 /// A save over an empty file, over none, or over one the list removed itself
 /// loses nothing here; the removal is judged for what it takes. One ignore
-/// query is made at most, so two files to ask about keep the review.
+/// query is made at most, so two files to ask about keep the review. So does a
+/// file with a second name, even an empty one: the sandbox's copy leaves it out.
 pub fn replaceable_saves(
     chain: &Chain,
     context: PathContext<'_>,
@@ -43,6 +44,9 @@ pub fn replaceable_saves(
                 if placed.iter().any(|to| overlap(to, file)) {
                     return None;
                 }
+                if losses::has_another_name(file) {
+                    return None;
+                }
                 if holds_content(file)? && !removals.took(file) {
                     at_risk.insert(file.clone());
                 }
@@ -52,7 +56,8 @@ pub fn replaceable_saves(
     }
     let spared = at_risk.len() < 2
         && at_risk.iter().all(|file| {
-            !losses::has_another_name(file)
+            // A checkout inside the project may ignore what the project tracks.
+            losses::in_the_same_checkout(file, &chain.root)
                 && file
                     .parent()
                     .zip(file.file_name().and_then(|name| name.to_str()))
@@ -94,8 +99,10 @@ fn holds_content(file: &Path) -> Option<bool> {
     }
 }
 
-/// The paths earlier steps of a list removed, as far as a step can count on
-/// it.
+/// The paths earlier steps of a list set out to remove, as far as a step can
+/// count on it. The removal was judged as if it takes all it names, so a save
+/// over a file it failed to take loses nothing more. Names are compared as they
+/// are written: a folder may tell `Run.log` from `run.log`.
 #[derive(Default)]
 struct Removals<'a> {
     taken: Vec<(&'a Path, bool)>,
