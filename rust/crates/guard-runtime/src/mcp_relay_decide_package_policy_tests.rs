@@ -158,6 +158,7 @@ fn resolve_audited(
 #[cfg(unix)]
 #[test]
 fn blood_update_does_not_offer_a_pending_package_claim() {
+    const HARNESS: &str = "guard-cli";
     use crate::package_authority_op::{ResidentEvalDeps, ResidentSupplyChainStore};
     use guard_command::supply_chain_package_eval::evaluate_package_request_artifact;
     let (home, connection) = home("blood-update");
@@ -204,7 +205,7 @@ fn blood_update_does_not_offer_a_pending_package_claim() {
         .unwrap()
     };
     let hash = resolve_call(&prior).artifact_hash;
-    decide_row(
+    super::super::saved::tests::decide_for_harness(
         &connection,
         &Row {
             artifact_id: &request.artifact_id,
@@ -212,6 +213,7 @@ fn blood_update_does_not_offer_a_pending_package_claim() {
             action: "allow",
             ..Row::default()
         },
+        HARNESS,
     );
     let row = resolve_call(&prior).reused_decision.unwrap();
     let native = |data: &Map<String, Value>| {
@@ -232,7 +234,7 @@ fn blood_update_does_not_offer_a_pending_package_claim() {
     let response = native(&current);
     assert_eq!(response["reused"], false);
     assert!(response["claim"].is_null());
-    assert_eq!(response["patch"], json!({}));
+    assert_eq!(response["patch"], json!({"reasons":current["reasons"]}));
     let held = resolve_call(&current);
     assert_eq!(held.evaluation["decision"], "ask");
     assert!(held.evaluation["reasons"]
@@ -243,6 +245,52 @@ fn blood_update_does_not_offer_a_pending_package_claim() {
     assert!(held.reused_decision.is_none());
     assert!(held.claim_disposition.is_none());
     assert!(resolve_call(&prior).reused_decision.is_some());
+
+    // Expiry alone cannot make the earlier policy token speak for this update.
+    let id = row["decision_id"].as_i64().unwrap();
+    connection
+        .execute(
+            "update policy_decisions set
+        expires_at='2099-01-01T00:00:00Z' where decision_id=?1",
+            [id],
+        )
+        .unwrap();
+    super::super::saved::tests::sign_test_policy(&connection, id);
+    let stale = resolve_call(&current);
+    assert!(stale.reused_decision.is_none());
+    assert_ne!(hash, stale.artifact_hash);
+    connection
+        .execute(
+            "update policy_decisions set artifact_hash=?1 where decision_id=?2",
+            rusqlite::params![stale.artifact_hash, id],
+        )
+        .unwrap();
+    super::super::saved::tests::sign_test_policy(&connection, id);
+    let grant = resolve_call(&current);
+    assert_eq!(grant.claim_disposition.as_deref(), Some("consumed"));
+    let pending = grant.reused_decision.unwrap();
+    let bound = binding();
+    let (state, key) = store::lookup_integrity(&bound).unwrap();
+    let evidence =
+        super::super::claim::integrity_evidence(&[pending.as_object().unwrap()], &state, key)
+            .unwrap();
+    assert!(crate::claim_reuse::claim_approval_reuse_decisions(
+        &connection,
+        &[pending],
+        "2026-10-06T00:00:00Z",
+        &evidence,
+        &|_, _| Ok(true)
+    )
+    .unwrap());
+    let remaining: i64 = connection
+        .query_row(
+            "select count(*) from policy_decisions where decision_id=?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(remaining, 0);
+    assert!(resolve_call(&current).reused_decision.is_none());
 }
 
 #[cfg(unix)]

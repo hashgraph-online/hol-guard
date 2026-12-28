@@ -5580,9 +5580,9 @@ fn package_authority_moved(refused: &Value, fresh: &Value) -> bool {
 
 /// A saved approval cannot attest to sources the next update will resolve.
 pub fn unresolved_blood_update(reasons: Option<&Value>) -> bool {
-    reasons.and_then(Value::as_array).is_some_and(|items| {
-        items.iter().any(|r| r["code"] == "blood_update_resolution")
-    })
+    reasons
+        .and_then(Value::as_array)
+        .is_some_and(|items| items.iter().any(|r| r["code"] == "blood_update_resolution"))
 }
 
 /// Result of `_resolve_stored_package_policy_override`.

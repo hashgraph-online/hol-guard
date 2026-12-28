@@ -20,10 +20,20 @@ pub(crate) fn evaluate_package_policy_resolve(
     }
     let resolution = resolve(request)?;
     let mut payload = Map::new();
-    payload.insert(
-        "patch".to_owned(),
-        patch(&request.evaluation, resolution.output),
-    );
+    let mut changes = patch(&request.evaluation, resolution.output);
+    // The native hook requires explicit reasons for an unchanged refusal.
+    if changes == serde_json::json!({})
+        && resolution
+            .decision
+            .as_ref()
+            .is_some_and(|row| row["action"] == "allow")
+        && guard_command::local_supply_chain::unresolved_blood_update(
+            request.evaluation.get("reasons"),
+        )
+    {
+        changes["reasons"] = request.evaluation["reasons"].clone();
+    }
+    payload.insert("patch".to_owned(), changes);
     payload.insert("claim".to_owned(), serde_json::json!(resolution.claim));
     payload.insert(
         "claim_disposition".to_owned(),

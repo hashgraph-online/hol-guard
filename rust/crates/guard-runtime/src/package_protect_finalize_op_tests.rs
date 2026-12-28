@@ -127,6 +127,20 @@ fn applied(vector: &Value, payload: &Value) -> Value {
 }
 
 #[test]
+fn blood_update_finalizer_keeps_review_without_a_consumed_grant() {
+    let mut item = vector("claimed_consumed_durable_allow_claim_ok");
+    let reasons = json!([{"code":"blood_update_resolution"}]);
+    item["base"]["reasons"] = reasons.clone();
+    let req = &mut item["request"];
+    req["evaluation"]["reasons"] = reasons;
+    req["saved_approval_claimed"] = json!(false);
+    req.as_object_mut().unwrap().remove("claim_disposition");
+    let result = applied(&item, &run(&item["request"]).unwrap());
+    assert_ne!(result["policy_action"], "allow");
+    assert_eq!(result["reasons"], item["base"]["reasons"]);
+}
+
+#[test]
 fn recorded_python_vectors_match() {
     let vectors = vectors();
     assert!(vectors.len() >= 140);

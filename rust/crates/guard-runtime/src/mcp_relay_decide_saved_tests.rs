@@ -144,6 +144,14 @@ impl Default for Row<'_> {
 
 /// Insert one row, signed unless it is meant to fail verification.
 pub(in crate::mcp_relay_decide) fn decide_row(connection: &Connection, row: &Row<'_>) {
+    decide_for_harness(connection, row, HARNESS);
+}
+
+pub(in crate::mcp_relay_decide) fn decide_for_harness(
+    connection: &Connection,
+    row: &Row<'_>,
+    harness: &str,
+) {
     connection
         .execute(
             "insert into policy_decisions
@@ -151,7 +159,7 @@ pub(in crate::mcp_relay_decide) fn decide_row(connection: &Connection, row: &Row
               created_at, updated_at)
              values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
             params![
-                HARNESS,
+                harness,
                 row.scope,
                 row.artifact_id,
                 row.action,
@@ -166,6 +174,10 @@ pub(in crate::mcp_relay_decide) fn decide_row(connection: &Connection, row: &Row
         return;
     }
     let id = connection.last_insert_rowid();
+    sign_test_policy(connection, id);
+}
+
+pub(in crate::mcp_relay_decide) fn sign_test_policy(connection: &Connection, id: i64) {
     let row = connection
         .query_row(
             &format!("select {POLICY_LOOKUP_COLUMNS} from policy_decisions where decision_id = ?1"),

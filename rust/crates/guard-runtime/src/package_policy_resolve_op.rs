@@ -252,12 +252,6 @@ fn resolve(request: &PackagePolicyResolveRequestV1) -> Result<Resolution, String
         authority: resolved_authority.clone(),
     };
     let decision = resolved_decision.as_ref().and_then(Value::as_object);
-    // Neither a direct claim nor a pending relay claim may spend this allow.
-    if decision.is_some_and(|row| text_is(row, "action", "allow"))
-        && guard_command::local_supply_chain::unresolved_blood_update(original.get("reasons"))
-    {
-        return Ok(unchanged(current));
-    }
     if decision.is_none() && !ignored_integrity && request.diagnosed_reason.is_none() {
         return Ok(unchanged(current));
     }
@@ -289,6 +283,37 @@ fn resolve(request: &PackagePolicyResolveRequestV1) -> Result<Resolution, String
     let waited_exact_cloud_approval = decision.is_some_and(|row| {
         is_waited_exact_cloud_package_approval(row, approval_request, &request.artifact_id)
     });
+    // Only a one-time grant bound to this update may reach the existing claim
+    // transaction. Stored lookups filter expiry and claims revalidate the row.
+    if guard_command::local_supply_chain::unresolved_blood_update(original.get("reasons"))
+        && decision.is_some_and(|row| {
+            text_is(row, "action", "allow")
+                && !(validation_reason.is_none()
+                    && text_is(row, "artifact_id", &request.artifact_id)
+                    && text_is(row, "artifact_hash", &request.artifact_hash)
+                    && (waited_exact_cloud_approval
+                        || (is_fresh_artifact_approval(row, approval_request)
+                            && non_empty_text(row, "expires_at").is_some()
+                            && non_empty_text(row, "request_id").is_none_or(|id| {
+                                approval_request
+                                    .and_then(Value::as_object)
+                                    .is_some_and(|grant| {
+                                        non_empty_text(grant, "request_id").is_none_or(|v| v == id)
+                                            && text_is(grant, "artifact_type", "package_request")
+                                            && text_is(grant, "status", "resolved")
+                                            && text_is(grant, "resolution_action", "allow")
+                                            && text_is(grant, "artifact_id", &request.artifact_id)
+                                            && text_is(
+                                                grant,
+                                                "artifact_hash",
+                                                &request.artifact_hash,
+                                            )
+                                    })
+                            }))))
+        })
+    {
+        return Ok(unchanged(current));
+    }
     let fresh_local_approval = decision
         .is_some_and(|row| is_fresh_artifact_approval(row, approval_request))
         || legacy_local_approval
