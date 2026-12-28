@@ -267,4 +267,3 @@ pub(super) fn directories_follow_the_plan(steps: &[Step], scope_ends: &[usize]) 
     }
     true
 }
-

@@ -217,4 +217,3 @@ fn saved_status_chain(
     });
     Some(chain)
 }
-

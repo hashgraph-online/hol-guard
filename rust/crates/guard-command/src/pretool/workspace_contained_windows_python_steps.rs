@@ -204,7 +204,9 @@ fn local_import_formats_are_readable(folder: &std::path::Path) -> bool {
             // established by the ordinary file-only startup scan.
             if ["sitecustomize", "usercustomize"].iter().any(|stem| {
                 folded == *stem
-                    || folded.strip_prefix(*stem).is_some_and(|tail| tail.starts_with('.'))
+                    || folded
+                        .strip_prefix(*stem)
+                        .is_some_and(|tail| tail.starts_with('.'))
             }) && !(matches!(name, "sitecustomize.py" | "usercustomize.py")
                 && metadata.is_file())
             {
@@ -216,8 +218,8 @@ fn local_import_formats_are_readable(folder: &std::path::Path) -> bool {
                 }
                 pending.push((path, depth + 1));
             } else if [
-                ".pyc", ".pyo", ".pyd", ".so", ".dll", ".dylib", ".zip", ".egg", ".whl",
-                ".pyz", ".pth",
+                ".pyc", ".pyo", ".pyd", ".so", ".dll", ".dylib", ".zip", ".egg", ".whl", ".pyz",
+                ".pth",
             ]
             .iter()
             .any(|suffix| folded.ends_with(*suffix))

@@ -80,7 +80,6 @@ fn is_host(tokens: &[Token]) -> bool {
     is_git(tokens) || is_reader(tokens)
 }
 
-
 /// What an `echo` prints. `$?` in it is read when the reading is `wide`.
 pub(super) fn printed(tokens: &[Token], wide: bool) -> Option<Action> {
     let text = print(tokens)?;

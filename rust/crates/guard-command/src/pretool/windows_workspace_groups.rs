@@ -219,4 +219,3 @@ pub(super) fn commands(tokens: &[Token]) -> Option<Vec<(Link, &[Token])>> {
         })
         .collect()
 }
-
