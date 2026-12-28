@@ -33,6 +33,7 @@ CONSUMER_HISTORY_FEATURE = "guard-store-consumer-history-v1"
 POLICY_CLAIM_BINDING_FEATURE = "guard-store-policy-claim-binding-v1"
 POLICY_PROJECTION_FEATURE = "guard-store-policy-decision-projection-v1"
 CLOUD_CLI_STATUS_FEATURE = "guard-store-cloud-cli-status-v1"
+WORKSPACE_ASSESSMENT_SUMMARY_FEATURE = "guard-store-workspace-assessment-summary-v1"
 _POLICY_PROJECTION_METHODS = frozenset({"policy_decision_projection_plan", "policy_decision_projection"})
 GUARD_STORE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _REQUEST_SCHEMA = "guard-store-request.v1"
@@ -145,6 +146,30 @@ def _validated_cloud_cli_status(result: object, *, managed: object, now: object)
     return result
 
 
+def _valid_workspace_summary(payload: object, now: object) -> bool:
+    if payload == {"kind": "legacy_projection_required"}:
+        return True
+    if not isinstance(payload, dict) or set(payload) != {"kind", "answer"} or payload["kind"] != "summary":
+        return False
+    answer = payload["answer"]
+    if not isinstance(answer, dict):
+        return False
+    if answer == {"payload": None}:
+        return True
+    body = answer.get("payload")
+    digest = answer.get("digest")
+    return (
+        set(answer) == {"payload", "digest"}
+        and isinstance(digest, str)
+        and re.fullmatch(r"[0-9a-f]{64}", digest) is not None
+        and isinstance(body, dict)
+        and set(body) == {"schemaVersion", "generatedAt", "worktrees"}
+        and body["schemaVersion"] == "guard.workspace-assessment-sync.v1"
+        and body["generatedAt"] == now
+        and isinstance(body["worktrees"], list)
+    )
+
+
 def unavailable_outbox_status(error: NativeGuardStoreUnavailable) -> dict[str, object]:
     """Report the Review outbox as unavailable; never a locally computed answer.
 
@@ -243,6 +268,7 @@ def native_guard_store_call(
     projection = method in _POLICY_PROJECTION_METHODS
     claim_binding = method == "policy_claim_bundle_binding"
     cloud_cli_status = method == "cloud_cli_status"
+    workspace_summary = method == "workspace_assessment_summary"
     # These read-only methods must not mint the master signing key as a
     # side effect of transport preparation. A lost verifier fails the call.
     if projection or claim_binding:
@@ -285,7 +311,22 @@ def native_guard_store_call(
     ):
         raise _unavailable("native_guard_store_policy_projection_unavailable")
     required_feature = POLICY_PROJECTION_FEATURE if projection else GUARD_STORE_FEATURE
-    if claim_binding:
+    if workspace_summary:
+        capabilities = runtime_status.capabilities
+        if (
+            runtime_status.identity is None
+            or not runtime_status.available
+            or not runtime_status.compatible
+            or capabilities is None
+            or GUARD_STORE_FEATURE not in capabilities.features
+        ):
+            raise _unavailable("native_guard_store_unavailable")
+        if WORKSPACE_ASSESSMENT_SUMMARY_FEATURE not in capabilities.features:
+            # The selected old runtime did not accept the new method. No IPC
+            # or new launch has occurred; keep its existing summary route.
+            return {"kind": "legacy_projection_required"}, None
+        required_feature = WORKSPACE_ASSESSMENT_SUMMARY_FEATURE
+    elif claim_binding:
         required_feature = POLICY_CLAIM_BINDING_FEATURE
     elif cloud_cli_status:
         required_feature = CLOUD_CLI_STATUS_FEATURE
@@ -348,6 +389,31 @@ def native_guard_store_call(
     valid_success = (
         status == "ok" and code == "ok" and (generation is None or (type(generation) is int and generation >= 0))
     )
+    if workspace_summary:
+        # The generic mixed-resident isolated-read fallback is disabled for
+        # this method. Only the exact, bound, non-mutating foreign refusal
+        # permits the legacy reads; malformed replies never replay.
+        try:
+            _validate_cloud_cli_status_envelope(response)
+            if generation is not None:
+                raise _unavailable("native_guard_store_response_invalid")
+            if (
+                status == "error"
+                and code == "native_guard_store_invalid"
+                and payload == {"message": "native_guard_store_method_unknown"}
+            ):
+                payload = {"kind": "legacy_projection_required"}
+                valid_success = True
+                status = "ok"
+            elif status == "error":
+                if not _valid_cloud_cli_status_error(code, payload, generation):
+                    raise _unavailable("native_guard_store_response_invalid")
+            elif not valid_success or not _valid_workspace_summary(payload, args.get("now")):
+                raise _unavailable("native_guard_store_response_invalid")
+        except NativeGuardStoreUnavailable as error:
+            if identity is not None:
+                native_record_resident_failure(identity.sha256, guard_home, reason=error.reason)
+            raise
     if cloud_cli_status:
         # A bound envelope alone does not establish a usable cloud-status
         # response. Do not clear resident failures until its DTO is valid.

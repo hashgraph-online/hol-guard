@@ -562,7 +562,7 @@ pub(crate) fn dispatch(
         "maintain_storage" => storage_maintenance::maintain(connection, args),
         "run_storage_housekeeping" => storage_maintenance::housekeeping(connection),
         _ if connect::handles(method) => connect::dispatch(connection, method, args),
-        _ if state_ops::handles(method) => state_ops::dispatch(connection, method, args),
+        _ if state_ops::scopes(method) => state_ops::scoped(connection, method, args, request),
         _ if local_cli_reads::handles(method) => {
             local_cli_reads::dispatch(connection, method, args)
         }
