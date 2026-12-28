@@ -10,7 +10,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
-- [ ] Verify durable command activity admission in the combined wheel. Block both journals, retry with only the pending journal available, restart after an interrupted drain and replay both copies after a store commit. Confirm a single stored activity and empty journals.
+- [x] On macOS arm64, the installed wheel at `310d799984` refused command activity when both journals were blocked. A retry with only the pending journal available succeeded. After resident replacement, replaying both copies of an already committed post produced one stored activity and empty journals. A separate interrupted drain recovered the paired command on writer restart.
 
 - [x] At `9ff465dce2` on macOS arm64, the installed launch client and the preceding 3.63.0 build agreed on partial timeout, delayed allow and block. The Rust snapshot rejected duplicate request IDs and accepted the next valid poll. The installed queue check preserved a blocked row and left missing requests pending.
 - [x] At the same commit, both selected runtimes rejected a short tool ID and accepted opaque IDs. After a refused receipt and restart, the current writer retained five activities and 3.62.0 retained three, matching the earlier build. The upgrade preserved user hooks. All 1,271 Guard modules matched and 31 retired modules were absent.
@@ -70,7 +70,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] At `20d6e76c7a`, the installed macOS wheel passed the 13 live decision cases and both signed continuation cases with the previous runtime selected. Both selections honored a real 250 ms worker deadline, returned a null verdict after expiry, accepted omitted steps and rejected conflicting steps. Warm settlement took under 1 ms. Separate cold library probes took 302 ms and 247 ms. This does not establish a 250 ms cold start.
 - [x] Check saved positional and OpenCode calls through `bounded_cli_hook_bridge.py` on macOS with both runtimes. At `20d6e76c7a` all 1,271 installed Guard modules matched and the 31 retired modules stayed absent. Upgrade, refresh and uninstall preserved the user hook and replaced four stale routes.
 - [ ] Run the Windows owner-loss check with both the stored import and the current lease on both runtimes. Confirm every saved launcher has a replacement before deleting the compatibility imports and repeat the check after retirement.
-- [ ] Make evidence admission durable across refusal, process death and restart. An accepted frame currently lives in the process queue. Post-tool evidence can still be lost.
+- [ ] Verify abrupt process death at acknowledgement for command activity. The installed replay check restored journal snapshots after resident replacement. Trace the remaining receipt and event queues separately before claiming durable admission for all evidence.
 - [x] At `9b736d6fe2` on macOS arm64, the installed wheel matched the Rust offline contract. With both 3.63.0 and 3.62.0, check the queue input, returned row and separate store read. Only the valid reusable package key survived. A missing token, a blank token, a conflicting one-time restriction, a foreign harness and a one-time review each produced a row without the key.
 
 ### Installation and recovery

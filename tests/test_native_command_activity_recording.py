@@ -221,6 +221,8 @@ def _check_post_tool_drain(tmp_path: Path, *, recover: bool) -> None:
 
 
 def test_activity_requires_durable_admission_and_replays_once(native_hook_force: Path, tmp_path: Path) -> None:
+    from scripts.native_slo_session import stop_native_resident
+
     store = GuardStore(tmp_path / "guard", prime_policy_integrity=False, allow_system_keyring=False)
     journal = store.guard_home / "runtime-hook-evidence.jsonl"
     pending = store.guard_home / "runtime-hook-evidence.jsonl.pending.jsonl"
@@ -247,6 +249,8 @@ def test_activity_requires_durable_admission_and_replays_once(native_hook_force:
     with sqlite3.connect(store.path) as db:
         original = db.execute("SELECT activity_id FROM command_activity").fetchall()
     assert len(original) == 1
+    result = stop_native_resident(native_hook_force, store.guard_home, write_diagnostic=False)
+    assert result.diagnostic["status"] == "contained"
     # Simulate interruption after promotion and commit, before either copy was retired.
     for path in (journal, pending):
         path.touch(mode=0o600)
@@ -254,9 +258,15 @@ def test_activity_requires_durable_admission_and_replays_once(native_hook_force:
     restarted = _writer(store)
     try:
         assert restarted.start()
+        deadline = time.monotonic() + 5
+        stats = restarted.stats()
+        while not stats["processed"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+            stats = restarted.stats()
+        assert stats["recovered"] == stats["processed"] == 1
+        assert stats["failures"] == 0
     finally:
         assert restarted.stop(timeout_seconds=5)
-    assert restarted.stats()["failures"] == 0
     with sqlite3.connect(store.path) as db:
         assert db.execute("SELECT activity_id FROM command_activity").fetchall() == original
     for path in (journal, pending):
