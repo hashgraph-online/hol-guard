@@ -9,7 +9,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 ### Implementation
 
 - [x] Move the 11 artifact query definitions, reply types, feature selection and size limits into the packaged Rust contract. The Python client still sends requests and checks the reply binding.
-- [ ] Verify the combined wheel against both residents. Send a live precheck above 256 KiB, verify the response binds to the original request and confirm a fresh policy refusal prevents completion.
+- [x] At `31cd264e29` on macOS arm64, the installed client sent two 160,000-byte envelopes to both 3.63.0 and 3.62.0. Each resident returned the correct approval ID, rejected a different event and refused completion after a fresh denial. A new request returned its own ID and completed after a fresh allow.
 - [x] At `d9a90e10ad` on macOS arm64, the installed removal checks passed with both runtime selections. They covered dry runs, missing confirmation, symlinked configuration, backup failure and store updates.
 
 - [x] At `0797129ce3` on macOS arm64, the installed wheel denied reviews missing evidence with no renderer starts after expiry on both 3.63.0 and 3.62.0. With five seconds remaining both started four processes and still denied the request.
@@ -21,7 +21,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] The matched 3.62.0 package and binary published and republished the workspace on macOS arm64.
 - [ ] Verify successful reopening on the prior runtime. With the 3.62.0 binary forced into the 3.63.0 installation, workspace publication failed. With both zero and three seconds to wait, the incomplete binding produced one attempt and blocked the request with `native_pre_tool_unavailable`.
 
-- [ ] Finish the source and wheel inventory. At `120be076ae`, the ownership check tracks 8,109 lines across 29 Python files for hook control and transport. The overlapping set of 43 Guard Python paths containing `hook` covers 11,855 lines. The combined branch retires 30 modules. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
+- [ ] Finish the source and wheel inventory. At `120be076ae`, the ownership check tracks 8,109 lines across 29 Python files for hook control and transport. At `31cd264e29`, the overlapping set of 43 Guard Python paths containing `hook` covers 11,615 lines. The combined branch retires 30 modules. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
 - [ ] Retire the Python grant transport with the contained launcher. Verify the shared Rust command check on both runtime selections, including publish chains, altered digests, wrong shells and scratch roots. Keep the grant recheck immediately before launch.
@@ -32,7 +32,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Installation and recovery
 
-- [ ] Verify removal with an empty roster and a valid roster without hooks in the combined wheel. At `fedfc8af4e` the empty roster failed verification but preflight returned `nothing_to_remove`. Recheck dashboard confirmation, CLI shutdown and interrupted controller recovery with both runtime selections.
+- [x] At `31cd264e29`, the installed native sweep rejected empty preflight scope and returned a negative post-state check. A valid single-harness scope without hooks returned `nothing_to_remove` and a clean post-state. Dashboard confirmation checks passed on both runtime selections.
+- [ ] Verify CLI shutdown and interrupted controller recovery with both runtime selections.
 
 - [x] At `bad9c7e8dc`, verify that both 3.63.0 and 3.62.0 preserve both discovery records through a clean restart without experimental tables. Both rejected mismatched pre-tool, prompt and post-tool replies and recovered. The installed repair journal passed all 12 cases, including process exit before and after publication. These results precede the retry change.
 
