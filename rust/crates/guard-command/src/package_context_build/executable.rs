@@ -1,6 +1,8 @@
 //! Package-manager executable identity (`executable_material`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+#[cfg(unix)]
+use std::collections::BTreeSet;
 
 use crate::launch_identity_common::sha256_hex;
 use serde_json::Value;
@@ -8,8 +10,11 @@ use serde_json::Value;
 use crate::codex_output_py::PyPath;
 use crate::hook_adapter_value::OValue;
 
-use super::fs::{ContextFiles, Fs, ResolveError, MAX_EXECUTABLE_BYTES};
+#[cfg(unix)]
+use super::fs::ResolveError;
+use super::fs::{ContextFiles, Fs, MAX_EXECUTABLE_BYTES};
 use super::ports::Ports;
+use super::windows_paths::model;
 use super::{object, path_name, text, BuildError, Built};
 
 const LAUNCH_UNAVAILABLE: &str = "package_manager_launch_identity_unavailable";
@@ -25,7 +30,19 @@ pub(super) struct ExecutableInput<'a> {
     pub(super) fallback_path: Option<&'a str>,
 }
 
+impl ExecutableInput<'_> {
+    /// The PATH a bare name is searched in, empty when none is known.
+    fn search_path(&self) -> &str {
+        self.environment
+            .get("PATH")
+            .map(String::as_str)
+            .or(self.fallback_path)
+            .unwrap_or_default()
+    }
+}
+
 /// `os.access(path, X_OK)` plus `exists` and not-a-directory (`shutil._access_check`).
+#[cfg(unix)]
 fn executable_file(fs: &Fs, path: &str) -> Built<bool> {
     // `os.path.exists` and `os.path.isdir` swallow every OSError, so an
     // untraversable PATH entry is skipped instead of failing the build.
@@ -36,6 +53,7 @@ fn executable_file(fs: &Fs, path: &str) -> Built<bool> {
 }
 
 /// `shutil.which(name, path=...)` for a bare command name.
+#[cfg(unix)]
 fn which(fs: &Fs, name: &str, search_path: &str) -> Built<Option<String>> {
     if search_path.is_empty() {
         return Ok(None);
@@ -59,6 +77,7 @@ fn which(fs: &Fs, name: &str, search_path: &str) -> Built<Option<String>> {
     Ok(None)
 }
 
+#[cfg(unix)]
 fn resolve_strict(fs: &Fs, path: &str) -> Built<Option<String>> {
     match fs.resolve(path, true) {
         Ok(resolved) => Ok(Some(resolved)),
@@ -67,6 +86,12 @@ fn resolve_strict(fs: &Fs, path: &str) -> Built<Option<String>> {
     }
 }
 
+#[cfg(windows)]
+fn locate(fs: &Fs, input: &ExecutableInput<'_>, requested: &str) -> Built<Option<String>> {
+    super::executable_windows::locate(fs, input.workspace, requested, input.search_path())
+}
+
+#[cfg(unix)]
 fn locate(fs: &Fs, input: &ExecutableInput<'_>, requested: &str) -> Built<Option<String>> {
     if requested.contains('/') || requested.contains('\\') {
         let expanded = fs.expanduser(requested)?;
@@ -143,12 +168,17 @@ fn portable_identity(
                 ) {
                     continue;
                 }
+                #[cfg(windows)]
+                if super::executable_windows::volatile_field(key) {
+                    continue;
+                }
                 let tracked = matches!(key.as_str(), "path" | "launch_cwd" | "command");
                 if let (true, Value::String(raw)) = (tracked, item) {
-                    let replacement = if PyPath::new(raw).is_absolute() {
-                        canonical_location(raw, workspace, repository_root)
-                    } else {
-                        raw.clone()
+                    let replacement = match model(raw) {
+                        Some(path) if PyPath::new(&path).is_absolute() => {
+                            canonical_location(&path, workspace, repository_root)
+                        }
+                        _ => raw.clone(),
                     };
                     normalized.insert(key, OValue::Str(replacement));
                     continue;
@@ -169,10 +199,14 @@ fn portable_identity(
     })
 }
 
+fn requested_name(requested: &str) -> String {
+    path_name(&model(requested).unwrap_or_else(|| requested.to_owned()))
+}
+
 fn unavailable(manager: &str, requested: &str, status: &str) -> OValue {
     object(vec![
         ("manager", text(manager)),
-        ("requested", text(&path_name(requested))),
+        ("requested", text(&requested_name(requested))),
         ("status", text(status)),
     ])
 }
@@ -216,7 +250,13 @@ pub(super) fn executable_material(
         Err(fatal) => return Err(fatal),
     };
     let location = canonical_location(&candidate, input.workspace, input.repository_root);
-    let search_path = input.environment.get("PATH").map(String::as_str);
+    // Windows names the searched PATH explicitly: without one the identity
+    // would fall back to this process's own.
+    let search_path = if cfg!(windows) {
+        Some(input.search_path())
+    } else {
+        input.environment.get("PATH").map(String::as_str)
+    };
     // Reporting-only options are dropped before the argv is digested. `-q`
     // changes nothing about which bytes the manager installs, so an approval
     // saved for the quiet spelling has to cover the loud one and the other way
@@ -240,10 +280,13 @@ pub(super) fn executable_material(
             && executable.get("sha256").and_then(Value::as_str) == Some(content_digest.as_str())
     });
     if !verified {
-        return Ok((
-            unavailable(manager, requested, LAUNCH_UNAVAILABLE),
-            Some(LAUNCH_UNAVAILABLE),
-        ));
+        let mut material = unavailable(manager, requested, LAUNCH_UNAVAILABLE);
+        // The file was read, so a change to it still changes the context.
+        if let (true, OValue::Map(map)) = (cfg!(windows), &mut material) {
+            map.insert("content_digest", text(&content_digest));
+            map.insert("location", text(&location));
+        }
+        return Ok((material, Some(LAUNCH_UNAVAILABLE)));
     }
     // PATH itself is not bound. `location` and `content_digest` already pin the
     // binary a bare name resolved to, so a different executable earlier in PATH
@@ -257,7 +300,7 @@ pub(super) fn executable_material(
         ),
         ("location", text(&location)),
         ("manager", text(manager)),
-        ("requested", text(&path_name(requested))),
+        ("requested", text(&requested_name(requested))),
     ];
     if !ports.launch_identity_reusable(&identity) {
         material.push(("status", text(LAUNCH_UNAVAILABLE)));

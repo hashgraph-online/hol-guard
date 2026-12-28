@@ -1,6 +1,6 @@
 {
  "schema_version": 1,
- "comment": "Every non-Unix behaviour arm in rust/crates/*/src \u2014 `#[cfg(..)]` attribute or `cfg!(..)` expression \u2014 with the verdict a reviewer gave it. scripts/ci/platform_arm_inventory.py keeps this list honest.",
+ "comment": "Every non-Unix behaviour arm in rust/crates/*/src — `#[cfg(..)]` attribute or `cfg!(..)` expression — with the verdict a reviewer gave it. scripts/ci/platform_arm_inventory.py keeps this list honest.",
  "arms": [
   {
    "file": "rust/crates/guard-command/src/adapters/hook/hook_adapter_paths.rs",
@@ -161,6 +161,14 @@
    "item": "fn single_link_file -- non-Unix block",
    "cfg": "all(not(unix), not(windows))",
    "body": "bf7c0e200453"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "On Unix `~` prefers the client's HOME over its home directory. Windows takes the profile directory the client reports, so HOME is left out here; npm's own HOME lookup is bound separately in configuration_names.rs. tests/package_context_windows.rs builds contexts on the Windows native-tests job.",
+   "file": "rust/crates/guard-command/src/package_context_build/fs.rs",
+   "item": "fn new -- cfg! expression",
+   "cfg": "unix",
+   "body": "9f3366fdb85b"
   },
   {
    "file": "rust/crates/guard-command/src/package_intent_parser/local_files.rs",
@@ -1356,7 +1364,7 @@
   },
   {
    "verdict": "windows-unsupported",
-   "note": "Correct platform difference: non-Unix builds bind 'launch_identity' to launch_identity_stub.rs, which mirrors the Unix module's API and reports launch identity as non-reusable, matching the local_supply_chain handling of package approvals. On Unix the real launch_identity.rs arm is selected and compiled by this crate's host build; the stub is exercised by the Windows producer compile, so both arms are built in CI.",
+   "note": "Correct platform difference: non-Unix builds bind 'launch_identity' to launch_identity_stub.rs, which mirrors the Unix module's API and reports launch identity as non-reusable. The exception is a package manager launch on Windows whose program, Node and script are all bound by launch_identity_windows_entrypoint.rs, proven by tests/package_context_windows.rs. On Unix the real launch_identity.rs arm is selected and compiled by this crate's host build; the stub is exercised by the Windows producer compile, so both arms are built in CI.",
    "file": "rust/crates/guard-command-build/src/lib.rs",
    "item": "pub mod launch_identity",
    "cfg": "not(unix)",
@@ -3219,20 +3227,20 @@
    "body": "d27b2ebbdb53"
   },
   {
+   "verdict": "other-platform",
+   "note": "The reason code the `build` arm for other hosts returns; paired with the arm below.",
    "file": "rust/crates/guard-runtime/src/package_context_build_op.rs",
    "item": "const UNSUPPORTED_PLATFORM: &str",
-   "verdict": "windows-unsupported",
-   "note": "The reason code the non-Unix `build` returns; paired with the arm below.",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "e00cc7e6730b"
   },
   {
+   "verdict": "other-platform",
+   "note": "Only Unix and Windows have a path model for the package context. Windows takes the shared `build` arm; any other host fails closed with this answer.",
    "file": "rust/crates/guard-runtime/src/package_context_build_op.rs",
    "item": "fn build(_request: &PackageContextBuildRequestV1) -> Result<PackageContextBuildContextV1, Failure>",
-   "verdict": "windows-unsupported",
-   "note": "The native path model is POSIX, so a Windows host fails closed with `native_package_context_build_unsupported_platform` rather than guessing at Windows path semantics.",
-   "cfg": "not(unix)",
-   "body": "06e2eeef401b"
+   "cfg": "not(any(unix, windows))",
+   "body": "b57fd8957e41"
   },
   {
    "verdict": "posix-primitive",

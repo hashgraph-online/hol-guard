@@ -6,6 +6,7 @@ use crate::codex_output_py::{py_splitlines, py_strip, PyPath};
 use crate::hook_adapter_value::OValue;
 
 use super::fs::{ContextFiles, Fs, MAX_CONFIG_FILE_BYTES, MAX_GIT_POINTER_BYTES};
+use super::windows_paths::{local_remote, model};
 use super::{object, text, BuildError, Built};
 
 const UNAVAILABLE: &str = "repository_identity_unavailable";
@@ -95,7 +96,11 @@ fn identify(fs: &Fs, files: &mut ContextFiles, marker: &str) -> Built<OValue> {
 /// worktrees still agree, while `../upstream` next to `/a/app` and next to
 /// `/b/app` do not.
 fn remote_identity(raw: &str, base: &str) -> String {
-    let url = py_strip(raw);
+    let local = local_remote(py_strip(raw));
+    let url = local.as_deref().unwrap_or_else(|| py_strip(raw));
+    if local.is_some() && (url.starts_with('/') || url.contains(':')) {
+        return trim_repository_suffix(url).to_owned();
+    }
     if url.starts_with('/') || url.contains("://") || scp_like(url).is_some() {
         return normalized_remote_url(url);
     }
@@ -187,9 +192,10 @@ fn resolve_git_dir(fs: &Fs, files: &mut ContextFiles, marker: &str) -> Built<Str
     if raw.is_empty() {
         return Err(unavailable());
     }
-    let mut candidate = PyPath::new(raw);
+    let raw = model(raw).ok_or_else(unavailable)?;
+    let mut candidate = PyPath::new(&raw);
     if !candidate.is_absolute() {
-        candidate = PyPath::new(marker).parent().join(raw);
+        candidate = PyPath::new(marker).parent().join(&raw);
     }
     existing_directory(fs, &candidate)
 }
@@ -202,10 +208,10 @@ fn resolve_git_common_dir(fs: &Fs, files: &mut ContextFiles, git_dir: &str) -> B
             .map_err(|error| error.into_fatal(git_dir));
     }
     let text = decode(files.read(fs, &marker, MAX_GIT_POINTER_BYTES, false)?)?;
-    let raw = py_strip(&text);
-    let mut candidate = PyPath::new(raw);
+    let raw = model(py_strip(&text)).ok_or_else(unavailable)?;
+    let mut candidate = PyPath::new(&raw);
     if !candidate.is_absolute() {
-        candidate = PyPath::new(git_dir).join(raw);
+        candidate = PyPath::new(git_dir).join(&raw);
     }
     existing_directory(fs, &candidate)
 }

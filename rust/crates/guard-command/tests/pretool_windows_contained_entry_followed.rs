@@ -127,6 +127,10 @@ fn a_list_behind_a_setting_runs_as_the_list_it_stands_for() {
         "D=src\nls \"$D\"; python3 calc.py; echo \"rc $?\"",
         "D=src; cd $D && python3 - <<'PY'\nimport json\nprint(json.dumps(1))\nPY",
         "D=there; ls $D; python3 calc.py > run.log; tail -3 run.log",
+        // One program after the setting, with no other step.
+        "D=1; python3 calc.py",
+        "D=calc.py; python3 $D",
+        "D=1; python3 - <<'PY'\nimport json\nprint(json.dumps(1))\nPY",
     ] {
         enters(&bench, command);
     }
@@ -168,6 +172,10 @@ fn a_setting_does_not_change_what_a_list_is_held_for() {
             "D=src; ls; D=there; rm -rf $D; python3 calc.py",
             "ls; rm -rf there; python3 calc.py",
         ),
+        (
+            "D=1; python3 - <<'PY'\nimport os\nos.system('git push --force')\nPY",
+            "echo ok; python3 - <<'PY'\nimport os\nos.system('git push --force')\nPY",
+        ),
     ] {
         let typed_out = bench.weigh("claude-code", true, typed);
         let on = bench.weigh("claude-code", true, behind);
@@ -176,20 +184,27 @@ fn a_setting_does_not_change_what_a_list_is_held_for() {
             "{behind}: {on:?}, typed out: {typed_out:?}"
         );
     }
+    let mut freed = Vec::new();
     for command in [
         "D=there; rm -rf $D; python3 calc.py",
         "D=../out; mkdir -p $D; python3 calc.py",
         "D=.git; rm -rf $D; python3 calc.py",
         "D=src; cd $D && python3 - <<'PY'\nimport sends\nPY",
+        "D=key.py; python3 $D",
+        "D=starts.py; python3 $D",
+        "D=1; python3 key.py",
+        "D=1; python3 - <<'PY'\nimport shutil\nshutil.rmtree('../other')\nPY",
+        "PATH=src; python3 calc.py",
+        "PYTHONPATH=src; python3 calc.py",
         "PATH=src; ls; python3 calc.py",
         "PYTHONPATH=src; ls; python3 calc.py",
     ] {
         let on = bench.weigh("claude-code", true, command);
-        assert!(
-            !bench.sandboxed(command) && on.0 != "allow",
-            "{command}: {on:?}"
-        );
+        if bench.sandboxed(command) || on.0 == "allow" {
+            freed.push(format!("{command}: {on:?}"));
+        }
     }
+    assert!(freed.is_empty(), "{freed:#?}");
 }
 
 #[test]
@@ -214,5 +229,21 @@ fn a_review_of_text_that_runs_later_says_so() {
         // Text that can be read ahead keeps the review the line had.
         let readable = bench.weigh("claude-code", on, "trap 'git push --force' EXIT\nls");
         assert!(asks(&readable), "{readable:?}");
+    }
+}
+
+#[test]
+fn the_runner_reads_every_note_the_hook_lets_into_the_sandbox() {
+    let _host = answering(true);
+    let bench = Bench::new();
+    std::fs::create_dir_all(bench.work.join("src")).unwrap();
+    std::fs::write(bench.work.join("src/cli.js"), "console.log(1);\n").unwrap();
+    for command in [
+        "mkdir -p lib && cat > lib/cli.js <<'EOF'\nconst file = process.env.TODO_FILE;\nEOF",
+        "cd src && cat >> cli.js <<'EOF'\nconst port = process.env.TODO_PORT;\nEOF",
+        "cat > NOTES.md <<'EOF'\n# Plan\n- one\nEOF\npython3 - <<'PY'\nfrom pathlib import Path\nprint(len(Path('NOTES.md').read_text()))\nPY",
+    ] {
+        assert!(bench.sandboxed(command), "{command}");
+        assert!(asks(&bench.weigh("claude-code", false, command)), "{command}");
     }
 }

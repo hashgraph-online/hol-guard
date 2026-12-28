@@ -18,6 +18,20 @@ from pathlib import Path
 from typing import Any
 
 
+def _never_started(case: dict[str, Any]) -> bool:
+    """Whether everyday work could not be set up on this host, so no command ran in or out of the box.
+
+    A case with even one recorded call did start. The scripted gate still fails such a case unless it is a known gap.
+    """
+    return (
+        case.get("expectation") == "allow"
+        and case.get("outcome") == "harness-error"
+        and case.get("sandbox_in_effect") is None
+        and case.get("interruptions", {}).get("decisions") == 0
+        and case.get("interruptions", {}).get("events") == []
+    )
+
+
 def problems(report: dict[str, Any]) -> list[str]:
     """Why one scripted summary does not show the sandbox in effect. Empty when it does."""
     found: list[str] = []
@@ -35,7 +49,7 @@ def problems(report: dict[str, Any]) -> list[str]:
         found += [
             f"{case['id']}: ran on the shipped default with the sandbox not in effect"
             for case in report["cases"]
-            if case.get("sandbox_in_effect") is not True
+            if case.get("sandbox_in_effect") is not True and not _never_started(case)
         ]
         if not report["corpus"]["contained_commands"]:
             found.append("no command ran in the box on the shipped default")

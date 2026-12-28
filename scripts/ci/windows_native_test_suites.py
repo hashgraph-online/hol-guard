@@ -76,6 +76,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("claude_hook_fail_closed", "--nocapture"),
                 # `Path` and a missing `HOME`, read as Windows and Git read them.
                 ("hook_env_stamp", "--nocapture"),
+                # A package context is built from Windows paths, not refused.
+                ("package_context_build_op", "context_digest::windows_tests", "--nocapture"),
             ),
         ),
         # Output-root identity and protected-directory publication must run
@@ -128,6 +130,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("pretool_cd_into", "--nocapture"),
                 # Absolute paths the box layer cannot move.
                 ("box_layer_paths", "--nocapture"),
+                # Package contexts and the launches a saved approval can reuse.
+                ("package_context_windows", "--nocapture"),
             ),
         ),
         # A hidden index entry must not be mistaken for an absent sparse path.

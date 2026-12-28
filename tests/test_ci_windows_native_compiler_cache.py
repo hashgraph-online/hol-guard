@@ -152,8 +152,8 @@ def test_split_windows_tests_keep_all_calls_and_the_trusted_cache_fallback() -> 
             for arguments in target.runs
             if target is not windows_process or arguments != file_identity_run
         )
-        == 26
+        == 28
     )
-    assert sum(len(target.runs) for target in SUITES["command"]) == 29
-    assert sum(len(target.runs) for target in SUITES["runtime"]) == 17
-    assert sum(len(target.runs) for targets in SUITES.values() for target in targets) == 46
+    assert sum(len(target.runs) for target in SUITES["command"]) == 30
+    assert sum(len(target.runs) for target in SUITES["runtime"]) == 18
+    assert sum(len(target.runs) for targets in SUITES.values() for target in targets) == 48

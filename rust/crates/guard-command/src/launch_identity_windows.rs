@@ -112,7 +112,11 @@ pub(crate) fn executable_identity(
     Ok(Value::Object(identity))
 }
 
-fn resolve(command: &str, search_path: Option<&str>, launch_cwd: &Path) -> Option<PathBuf> {
+pub(crate) fn resolve(
+    command: &str,
+    search_path: Option<&str>,
+    launch_cwd: &Path,
+) -> Option<PathBuf> {
     let candidate = Path::new(command);
     let has_prefix = matches!(candidate.components().next(), Some(Component::Prefix(_)));
     if command.contains(['/', '\\']) || has_prefix {
@@ -142,14 +146,14 @@ fn first_file(base: &Path) -> Option<PathBuf> {
 
 /// The path without the `\\?\` prefix `canonicalize` adds, as Python's
 /// `realpath` reports it and as `cmd.exe` launchers accept it.
-fn plain_path(path: &Path) -> Option<String> {
+pub(crate) fn plain_path(path: &Path) -> Option<String> {
     Some(strip_generated_extended_prefix(
         "",
         path.to_str()?.to_owned(),
     ))
 }
 
-fn content_digest(mut file: &std::fs::File, size: u64) -> Result<String, &'static str> {
+pub(crate) fn content_digest(mut file: &std::fs::File, size: u64) -> Result<String, &'static str> {
     if size > MAX_EXECUTABLE_HASH_BYTES {
         return Err("too_large");
     }

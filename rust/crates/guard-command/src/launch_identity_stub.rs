@@ -3,8 +3,10 @@
 //! The full launch identity implementation relies on POSIX filesystem metadata
 //! and executable semantics. On Windows the launch executable is resolved and
 //! content-bound (`launch_identity_windows.rs`), so a proxy can launch the
-//! verified file and recheck it after spawn. Entrypoints stay unproven, so no
-//! identity is ever reusable here and saved approvals still fail closed.
+//! verified file and recheck it after spawn. Entrypoints stay unproven, so an
+//! identity is not reusable and saved approvals still fail closed. The one
+//! exception is a package manager launch on Windows whose entrypoint the
+//! caller asked to bind (`launch_identity_windows_entrypoint.rs`).
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -144,6 +146,23 @@ pub fn build_runtime_executable_identity(
     identity
 }
 
+/// Bind what a package manager launch runs. Only the package paths call this,
+/// so every other launch keeps its unproven entrypoint.
+#[cfg(windows)]
+pub fn bind_package_manager_entrypoint(
+    identity: &mut Value,
+    search_path: Option<&str>,
+    launch_env: Option<&Value>,
+) {
+    crate::launch_identity_windows_entrypoint::bind(identity, search_path, launch_env);
+}
+
+#[cfg(windows)]
+pub fn runtime_launch_identity_is_reusable(identity: &Value) -> bool {
+    crate::launch_identity_windows_entrypoint::reusable(identity)
+}
+
+#[cfg(not(windows))]
 pub fn runtime_launch_identity_is_reusable(_identity: &Value) -> bool {
     false
 }
@@ -164,6 +183,12 @@ pub fn resolved_runtime_launch_executable(identity: &Value) -> Option<String> {
     Path::new(path).is_absolute().then(|| path.to_string())
 }
 
+#[cfg(windows)]
+pub fn resolved_runtime_launch_argv(identity: &Value, args: &[String]) -> Option<Vec<String>> {
+    crate::launch_identity_windows_entrypoint::launch_argv(identity, args)
+}
+
+#[cfg(not(windows))]
 pub fn resolved_runtime_launch_argv(_identity: &Value, _args: &[String]) -> Option<Vec<String>> {
     None
 }

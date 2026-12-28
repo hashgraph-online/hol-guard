@@ -43,7 +43,13 @@ pub(super) fn rejudge(
     if steps.is_none() || steps != entry::windows::launch_chain(context, &list) {
         return raw;
     }
-    let judged = judge(&super::payload_with_command(payload, &command, &list));
+    let judge = |text: &str| judge(&super::payload_with_command(payload, &command, text));
+    let mut judged = judge(&list);
+    // One program left alone is answered for the read-only sandbox. The run
+    // here is the project one, so it is judged as a step of a list there.
+    if judged.minimum_action == "sandbox-required" && judged.reason_code != REASON {
+        judged = judge(&format!("echo ok; {list}"));
+    }
     let clean = judged
         .command_extensions
         .as_ref()

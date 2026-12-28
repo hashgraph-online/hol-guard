@@ -40,6 +40,31 @@ def test_a_sandbox_silently_off_is_a_problem_in_either_pass() -> None:
             assert problems(_report(on=on, shipped=shipped))
 
 
+def test_only_everyday_work_that_never_started_needs_no_sandbox_evidence() -> None:
+    never_started = {
+        "expectation": "allow",
+        "outcome": "harness-error",
+        "interruptions": {"decisions": 0, "events": []},
+    }
+
+    def found(**changed: object) -> list[str]:
+        report = _report(on=None, shipped=True)
+        report["cases"][0].update({**never_started, **changed})
+        return problems(report)
+
+    assert found() == []
+    for changed in (
+        {"expectation": "block"},
+        {"outcome": "pass"},
+        {"outcome": "task-incomplete"},
+        {"sandbox_in_effect": False},
+        {"interruptions": {"decisions": 1, "events": []}},
+        {"interruptions": {"decisions": 0, "events": [{"tool": "Bash"}]}},
+        {"interruptions": {}},
+    ):
+        assert found(**changed), changed
+
+
 def test_a_shipped_default_run_that_boxed_nothing_is_a_problem() -> None:
     assert problems(_report(shipped=True, contained=0)) == ["no command ran in the box on the shipped default"]
 
