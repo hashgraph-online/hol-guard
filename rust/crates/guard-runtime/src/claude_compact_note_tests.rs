@@ -113,6 +113,30 @@ fn the_job_note_shows_changed_lines_the_last_test_and_reads() {
 }
 
 #[test]
+fn a_record_logged_twice_counts_once() {
+    let edit = |id: &str| {
+        let input = json!({"file_path": "a.py", "old_string": "x = 1", "new_string": "x = 2"});
+        [used(id, "Edit", input), answered(id, "ok", false)]
+    };
+    let ask = "Set x to two in the module, and leave every other name in it as it is.";
+    let mut rows = vec![said(ask)];
+    rows.extend(edit("1"));
+    let once = session(&rows).job_note();
+    // The copy of a request, with work of a sub-agent in it.
+    for mut copy in edit("1").into_iter().chain(edit("2")) {
+        copy["type"] = json!("api-request-blob");
+        rows.push(copy);
+    }
+    assert_eq!(session(&rows).job_note(), once);
+    // Records kept by a summary, without and with the message before them.
+    rows.extend(edit("1"));
+    assert_eq!(session(&rows).job_note(), once);
+    rows.push(said(ask));
+    rows.extend(edit("1"));
+    assert_eq!(session(&rows).job_note(), once);
+}
+
+#[test]
 fn a_new_message_starts_a_new_job() {
     let rows = [
         said("Write the file."),
@@ -224,6 +248,32 @@ fn a_changed_mind_ends_on_the_last_word() {
 }
 
 #[test]
+fn code_does_not_repeat_what_was_said() {
+    let note = session(&[
+        said("Do not deploy."),
+        said("Search for this text:\n```\nDo not deploy.\n```"),
+    ])
+    .messages_note(MESSAGES_BUDGET)
+    .unwrap();
+    assert!(note.contains("\n- Do not deploy.\n- Search for"), "{note}");
+}
+
+#[test]
+fn a_block_ends_only_at_its_own_mark() {
+    for block in [
+        "````md\n```py\na  b\n\n```\nc  d\n````",
+        "~~~\na  b\n\n```\nc  d\n~~~",
+        "```\na  b\n\n``` no end\nc  d\n```",
+    ] {
+        let note = session(&[said(&format!("Use this:\n{block}\ne  f"))])
+            .messages_note(MESSAGES_BUDGET)
+            .unwrap();
+        let kept = format!("- Use this:\n  {}\n  e f", block.replace('\n', "\n  "));
+        assert!(note.ends_with(&kept), "{note}");
+    }
+}
+
+#[test]
 fn only_text_the_user_did_not_type_is_left_out() {
     let blocks = json!({"type": "user", "message": {"content": [
         {"type": "text", "text": "<ide_opened_file>a.py</ide_opened_file>"},
@@ -253,6 +303,14 @@ fn a_small_budget_keeps_the_newest_messages() {
     assert!(note.contains("- Rule 39 "), "{note}");
     assert!(units(&note) <= 1_000);
     assert_eq!(session.messages_note(100), None);
+    // Never the heading alone.
+    for budget in 0..400 {
+        let note = session.messages_note(budget);
+        assert!(
+            note.is_none_or(|note| note.contains("\n- Rule 39")),
+            "{budget}"
+        );
+    }
 }
 
 #[test]
@@ -264,12 +322,24 @@ fn options_of_wrappers_and_listings_are_told_apart() {
         "time -p pytest",
         "cargo nextest run",
         "cargo +nightly nextest r --lib",
+        "cat > a.py <<'EOF'\nx = 1\nEOF\npytest -q",
+        "cat <<-END | tee a\n\tx\n\tEND\ncargo test",
+        "echo $((1 << 2))\npytest -q",
+        "cat <<< text\npytest -q",
     ] {
         assert!(runs_tests(command), "{command}");
     }
     for command in [
         "cargo nextest list",
         "cargo nextest run --no-run",
+        "cargo test --no-run",
+        "cargo test -- --list",
+        "pytest --collect-only -q",
+        "python3 -m pytest --co",
+        "go test -c ./x",
+        "npx vitest list",
+        "cat <<'EOF'\npytest -q\nEOF",
+        "cat > notes.md <<\"END\"\ncargo test\nEND\ngit status",
         "uv run --with pytest python app.py",
         "env -C",
     ] {

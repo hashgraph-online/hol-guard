@@ -22,13 +22,12 @@ const TAIL: u64 = 32 << 20;
 /// The session `event` names, when it was just summed up and lean sessions
 /// are on in the home of the hook `config` describes.
 pub(crate) fn pending(event: &[u8], guard_home: Option<&Path>, config: &str) -> Option<Session> {
-    let transcript = summed_up(event)?;
-    let home = parse_config(config)?.home_dir;
-    let settings = Path::new(&home).join(".claude").join("settings.json");
-    if !is_on(guard_home?, &settings) {
+    let (id, transcript) = summed_up(event)?;
+    let claude = Path::new(&parse_config(config)?.home_dir).join(".claude");
+    if !is_on(guard_home?, &claude.join("settings.json")) {
         return None;
     }
-    session(&transcript, TAIL)
+    session(own(&claude, &id, &transcript)?, TAIL)
 }
 
 /// `output`, the hook's answer, with the notes on `session` after its own
@@ -39,25 +38,53 @@ pub(crate) fn added(output: String, session: Option<&Session>) -> String {
         .unwrap_or(output)
 }
 
-/// The transcript of the session an event says was just summed up.
-fn summed_up(event: &[u8]) -> Option<PathBuf> {
+/// The id and the transcript of the session an event says was just summed up.
+fn summed_up(event: &[u8]) -> Option<(String, PathBuf)> {
     let event: Value = serde_json::from_slice(event).ok()?;
     if event.get("source").and_then(Value::as_str) != Some("compact") {
         return None;
     }
-    Some(PathBuf::from(event.get("transcript_path")?.as_str()?))
+    let text = |key: &str| event.get(key)?.as_str();
+    Some((
+        text("session_id")?.to_owned(),
+        PathBuf::from(text("transcript_path")?),
+    ))
 }
 
-fn session(path: &Path, tail: u64) -> Option<Session> {
+/// Opens `transcript` if it is where Claude Code keeps the session `id` of
+/// this home: `projects/<project>/<id>.jsonl`, with no link leading elsewhere.
+fn own(claude: &Path, id: &str, transcript: &Path) -> Option<File> {
+    let projects = claude.join("projects").canonicalize().ok()?;
+    let found = transcript.canonicalize().ok()?;
+    let expected = transcript.is_absolute()
+        && found.file_name()?.to_str()? == format!("{id}.jsonl")
+        && found.parent()?.parent()? == projects;
+    let file = expected.then(|| open_no_follow(&found).ok())??;
     // A pipe or a device under that name would hold the hook up.
-    let found = std::fs::metadata(path).ok()?;
-    if !path.is_absolute() || !found.is_file() {
-        return None;
+    file.metadata().ok()?.is_file().then_some(file)
+}
+
+fn open_no_follow(path: &Path) -> std::io::Result<File> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
     }
-    let mut file = File::open(path).ok()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    options.open(path)
+}
+
+fn session(mut file: File, tail: u64) -> Option<Session> {
+    let size = file.metadata().ok()?.len();
     // A start inside a line leaves half a record, which does not parse.
-    file.seek(SeekFrom::Start(found.len().saturating_sub(tail)))
-        .ok()?;
+    file.seek(SeekFrom::Start(size.saturating_sub(tail))).ok()?;
     Some(Session::read(BufReader::new(file)))
 }
 

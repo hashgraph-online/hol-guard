@@ -6,6 +6,20 @@ const WRAPPERS: [&str; 19] = [
     "poetry", "sudo", "then", "time", "timeout", "uv", "while",
 ];
 
+/// Options with which a test tool only lists, builds or explains.
+const RUNS_NOTHING: [&str; 10] = [
+    "--co",
+    "--collect-only",
+    "--fixtures",
+    "--help",
+    "--list",
+    "--listTests",
+    "--markers",
+    "--no-run",
+    "--setup-plan",
+    "--version",
+];
+
 /// Whether `command` runs tests. Naming a test tool, as a search does, is
 /// not enough.
 pub(super) fn runs_tests(command: &str) -> bool {
@@ -25,19 +39,26 @@ fn program_runs_tests(words: &[String]) -> bool {
     if is_assignment(program) {
         return program_runs_tests(rest);
     }
+    if rest
+        .iter()
+        .any(|word| RUNS_NOTHING.contains(&word.as_str()))
+    {
+        return false;
+    }
     let first = rest
         .iter()
         .position(|word| !word.starts_with(['-', '+']))
         .map_or(&[][..], |at| &rest[at..]);
     let argument = first.first().map_or("", String::as_str);
     match tool {
-        "pytest" | "unittest" | "vitest" | "jest" => true,
+        "vitest" => argument != "list",
+        "pytest" | "unittest" | "jest" => true,
         "cargo" if argument == "nextest" => {
             let action = first[1..].iter().find(|word| !word.starts_with('-'));
             action.is_some_and(|action| matches!(action.as_str(), "run" | "r"))
-                && !first.iter().any(|word| word == "--no-run")
         }
-        "cargo" | "go" => argument == "test",
+        "go" => argument == "test" && !rest.iter().any(|word| word == "-c" || word == "-list"),
+        "cargo" => argument == "test",
         "npm" | "pnpm" | "yarn" | "bun" => match argument {
             "test" | "vitest" | "jest" => true,
             "run" => first
@@ -110,11 +131,67 @@ fn is_assignment(word: &str) -> bool {
     })
 }
 
-/// The words of each command in a line. Quoted text stays in its word.
+/// A here-document whose text starts on the next line.
+struct HereDocument {
+    end: String,
+    /// `<<-`: tabs may stand before the end mark.
+    tabs: bool,
+}
+
+/// Reads what follows `<<`: the document, unless it is a here-string, and the
+/// rest of the line.
+fn here_document(rest: &str) -> (Option<HereDocument>, &str) {
+    if let Some(rest) = rest.strip_prefix('<') {
+        return (None, rest);
+    }
+    let (tabs, rest) = match rest.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, rest),
+    };
+    let rest = rest.trim_start_matches([' ', '\t']);
+    let quoted = ['\'', '"']
+        .into_iter()
+        .find_map(|quote| rest.strip_prefix(quote)?.split_once(quote));
+    let (end, rest) = quoted.unwrap_or_else(|| {
+        let ends = |c: char| c.is_whitespace() || ";|&()<>".contains(c);
+        rest.split_at(rest.find(ends).unwrap_or(rest.len()))
+    });
+    let end = end.replace('\\', "");
+    (
+        (!end.is_empty()).then_some(HereDocument { end, tabs }),
+        rest,
+    )
+}
+
+/// `text` after the here-documents it starts with. One without an end mark
+/// was something else, such as a shift in arithmetic.
+fn past_here_documents<'a>(mut text: &'a str, documents: &mut Vec<HereDocument>) -> &'a str {
+    for document in documents.drain(..) {
+        let mut size = 0;
+        for line in text.split_inclusive('\n') {
+            size += line.len();
+            let line = line.trim_end_matches(['\r', '\n']);
+            let line = if document.tabs {
+                line.trim_start_matches('\t')
+            } else {
+                line
+            };
+            if line == document.end {
+                text = &text[size..];
+                break;
+            }
+        }
+    }
+    text
+}
+
+/// The words of each command in a line. Quoted text stays in its word, and
+/// the text of a here-document is left out.
 fn simple_commands(line: &str) -> Vec<Vec<String>> {
     let mut commands = vec![Vec::new()];
     let mut word = String::new();
     let mut quote = None;
+    let mut documents = Vec::new();
     let mut characters = line.chars();
     while let Some(character) = characters.next() {
         match (quote, character) {
@@ -125,6 +202,11 @@ fn simple_commands(line: &str) -> Vec<Vec<String>> {
                 word.extend(characters.next().filter(|next| *next != '\n'));
             }
             (Some(_), _) => word.push(character),
+            (None, '<') if characters.as_str().starts_with('<') => {
+                let (document, rest) = here_document(&characters.as_str()[1..]);
+                documents.extend(document);
+                characters = rest.chars();
+            }
             (None, _) if character.is_whitespace() || ";|&()".contains(character) => {
                 let ends = character == '\n' || !character.is_whitespace();
                 if !word.is_empty() {
@@ -134,6 +216,9 @@ fn simple_commands(line: &str) -> Vec<Vec<String>> {
                 }
                 if ends {
                     commands.push(Vec::new());
+                }
+                if character == '\n' {
+                    characters = past_here_documents(characters.as_str(), &mut documents).chars();
                 }
             }
             (None, _) => word.push(character),

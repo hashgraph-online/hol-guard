@@ -198,6 +198,8 @@ fn write(owner: &mut Owner, changes: &[Change]) -> Result<(), OwnedFailure> {
     let fields = json!({"transition": {
         "budget": {"inverse_ms": wait, "hook_ms": wait},
         "package_roots": [],
+        // Settings Guard wrote never come back without their record.
+        "ordered": true,
     }});
     let answer = install_apply::publish(changes, false, fields.as_object().ok_or(INVALID)?)
         .map_err(stopped)?;

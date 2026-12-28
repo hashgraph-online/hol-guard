@@ -43,6 +43,7 @@ const EDITS_HEAD: &str = "These edits are already in the files, so there is no n
 them again:";
 
 struct Edit {
+    id: String,
     path: String,
     /// `None` for a file written whole.
     old: Option<String>,
@@ -92,7 +93,8 @@ impl Session {
     }
 
     fn row(&mut self, row: &Value) {
-        if flag(row, "isSidechain") {
+        // Claude Code also logs a copy of each request it sends.
+        if flag(row, "isSidechain") || !matches!(text(row, "type"), "user" | "assistant") {
             return;
         }
         if let Some(text) = user_text(row) {
@@ -140,7 +142,11 @@ impl Session {
                 });
             }
             _ if failed => {}
-            Call::Edit(edit) => self.edits.push(edit),
+            Call::Edit(edit) => {
+                // The records a summary keeps are logged again after it.
+                self.edits.retain(|made| made.id != edit.id);
+                self.edits.push(edit);
+            }
             Call::Read { path, range } => {
                 let mut ranges = self
                     .reads
@@ -187,6 +193,9 @@ impl Session {
             }
             room -= size;
             lines.push(line);
+        }
+        if lines.is_empty() {
+            return None;
         }
         lines.push(MESSAGES_HEAD.to_owned());
         lines.reverse();
@@ -319,11 +328,13 @@ fn call(block: &Value) -> Option<Call> {
     let path = || text(input, "file_path").to_owned();
     match text(block, "name") {
         "Edit" => Some(Call::Edit(Edit {
+            id: text(block, "id").to_owned(),
             path: path(),
             old: Some(text(input, "old_string").to_owned()),
             new: text(input, "new_string").to_owned(),
         })),
         "Write" => Some(Call::Edit(Edit {
+            id: text(block, "id").to_owned(),
             path: path(),
             old: None,
             new: text(input, "content").to_owned(),

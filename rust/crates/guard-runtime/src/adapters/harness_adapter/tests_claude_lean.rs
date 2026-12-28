@@ -270,6 +270,40 @@ fn a_change_that_stops_halfway_can_still_be_taken_back() {
 }
 
 #[test]
+fn settings_do_not_come_back_without_their_record() {
+    use crate::transition_files::faults::{left, plan, When};
+
+    let home = guarded(json!({}));
+    let before = fs::read(settings(&home)).unwrap();
+    switch(&home, "enable", json!({}));
+    let on = fs::read(settings(&home)).unwrap();
+    // The record is emptied, that write reports a failure, and it cannot be
+    // put back either.
+    plan(RECORD, &[When::After, When::Before]);
+    let answer = switch(&home, "disable", json!({}));
+    assert_eq!(
+        (left(), answer["ok"].as_bool()),
+        (0, Some(false)),
+        "{answer}"
+    );
+    assert_eq!(fs::read(settings(&home)).unwrap(), before);
+    assert_eq!(switch(&home, "status", json!({}))["state"]["state"], "off");
+    // When the record can be put back, so are the settings.
+    switch(&home, "enable", json!({}));
+    plan(RECORD, &[When::After]);
+    let answer = switch(&home, "disable", json!({}));
+    assert_eq!(
+        (left(), answer["ok"].as_bool()),
+        (0, Some(false)),
+        "{answer}"
+    );
+    assert_eq!(fs::read(settings(&home)).unwrap(), on);
+    assert_eq!(switch(&home, "status", json!({}))["state"]["state"], "on");
+    assert_eq!(switch(&home, "disable", json!({}))["ok"], true);
+    assert_eq!(fs::read(settings(&home)).unwrap(), before);
+}
+
+#[test]
 fn a_new_limit_replaces_the_old_one() {
     let home = guarded(json!({"env": {}}));
     let before = fs::read(settings(&home)).unwrap();

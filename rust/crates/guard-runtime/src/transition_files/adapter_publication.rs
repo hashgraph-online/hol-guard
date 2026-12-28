@@ -27,7 +27,7 @@ pub(crate) fn publish_request(
     let answer = publish(
         files,
         flag("removals"),
-        flag("rollback"),
+        flag("rollback").then(|| flag("ordered")),
         &ask,
         &mut mutation_attempted,
     );
@@ -67,7 +67,9 @@ fn write_one(
 fn publish(
     files: &[Value],
     removals: bool,
-    rollback: bool,
+    // Whether to undo a failed publish and, if so, to stop at the first file
+    // that cannot be put back because the earlier ones depend on it.
+    rollback: Option<bool>,
     ask: &Ask,
     mutation_attempted: &mut bool,
 ) -> Value {
@@ -98,7 +100,7 @@ fn publish(
         return json!({ "ok": true, "events": events });
     };
     let mut answer = json!({ "error": fault.to_json() });
-    if rollback {
+    if let Some(ordered) = rollback {
         // The write that failed may already have replaced its file.
         let failed = files.get(written.len()).filter(|_| started);
         if failed
@@ -110,7 +112,13 @@ fn publish(
         for index in written.into_iter().rev() {
             match write_one(&files[index], "after", "before", ask, mutation_attempted) {
                 Ok(records) => events.extend(records),
-                Err(failure) => restore_fault = Some(failure),
+                Err(failure) => {
+                    restore_fault = Some(failure);
+                    let file = std::slice::from_ref(&files[index]);
+                    if ordered && compare(file, "before", false, ask).is_err() {
+                        break;
+                    }
+                }
             }
         }
         if let Some(failure) = restore_fault {

@@ -111,6 +111,8 @@ fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
 
 /// `atomic_write_bytes(path, payload, mode=mode, private=False)`.
 pub(crate) fn managed_write(path: &Path, payload: &[u8], mode: u32) -> Step<Value> {
+    #[cfg(test)]
+    faults::hit(path, faults::When::Before)?;
     let parent = path.parent().ok_or(Fault::Transition("files_invalid"))?;
     fs::create_dir_all(parent)?;
     match fs::symlink_metadata(path) {
@@ -146,6 +148,8 @@ pub(crate) fn managed_write(path: &Path, payload: &[u8], mode: u32) -> Step<Valu
     })();
     let _ = fs::remove_file(&temporary);
     published?;
+    #[cfg(test)]
+    faults::hit(path, faults::When::After)?;
     Ok(mutation("publish", path, before.as_deref(), Some(payload)))
 }
 
@@ -183,3 +187,46 @@ mod posix;
 #[cfg(windows)]
 #[path = "output_windows.rs"]
 mod windows;
+
+/// Failures a test plans for `managed_write` on its own thread.
+#[cfg(test)]
+pub(crate) mod faults {
+    use std::cell::RefCell;
+    use std::path::Path;
+
+    /// Before the file is replaced, or once it has been.
+    #[derive(Clone, Copy, PartialEq)]
+    pub(crate) enum When {
+        Before,
+        After,
+    }
+
+    thread_local! {
+        static PLANNED: RefCell<Vec<(String, When)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// The writes of files named `file` fail in this order.
+    pub(crate) fn plan(file: &str, order: &[When]) {
+        let planned = order.iter().map(|when| (file.to_owned(), *when));
+        PLANNED.with(|list| list.replace(planned.collect()));
+    }
+
+    /// How many planned failures did not happen.
+    pub(crate) fn left() -> usize {
+        PLANNED.with(|list| list.borrow().len())
+    }
+
+    pub(super) fn hit(path: &Path, now: When) -> std::io::Result<()> {
+        PLANNED.with(|list| {
+            let mut list = list.borrow_mut();
+            let due = list
+                .first()
+                .is_some_and(|(file, when)| path.ends_with(file) && *when == now);
+            if due {
+                list.remove(0);
+                return Err(std::io::Error::other("planned failure"));
+            }
+            Ok(())
+        })
+    }
+}

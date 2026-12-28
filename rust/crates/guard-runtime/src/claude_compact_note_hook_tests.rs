@@ -8,6 +8,7 @@ use crate::claude_compact_note::units;
 use crate::claude_session_start::context_output;
 
 const OWN: &str = "Guard is active.";
+const ID: &str = "5f0c";
 
 struct Homes {
     dir: tempfile::TempDir,
@@ -21,7 +22,7 @@ impl Homes {
         let settings = json!({
             "autoCompactWindow": 100_000, "env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "60"},
         });
-        fs::create_dir(homes.dir.path().join(".claude")).unwrap();
+        fs::create_dir_all(homes.project()).unwrap();
         fs::write(homes.settings(), settings.to_string()).unwrap();
         let record = json!({"settings_path": homes.settings(), "window": window, "denied_tools": [], "created": []});
         fs::write(
@@ -36,6 +37,10 @@ impl Homes {
         self.dir.path().join(".claude/settings.json")
     }
 
+    fn project(&self) -> PathBuf {
+        self.dir.path().join(".claude/projects/app")
+    }
+
     fn config(&self) -> String {
         json!({"fallback_command": ["guard"], "home": "/home/dev", "runtime_build": "1",
             "home_dir": self.dir.path(), "daemon_hook_command": ["guard"], "bridge_config": {}})
@@ -43,7 +48,7 @@ impl Homes {
     }
 
     fn context(&self, source: &str, transcript: &Path) -> String {
-        let event = json!({"hook_event_name": "SessionStart", "source": source,
+        let event = json!({"hook_event_name": "SessionStart", "source": source, "session_id": ID,
             "transcript_path": transcript});
         let notes = pending(
             event.to_string().as_bytes(),
@@ -63,7 +68,7 @@ impl Homes {
     }
 
     fn transcript(&self, message: &str) -> PathBuf {
-        let path = self.dir.path().join("session.jsonl");
+        let path = self.project().join(format!("{ID}.jsonl"));
         let row = json!({"type": "user", "message": {"role": "user", "content": message}});
         fs::write(&path, format!("{row}\n")).unwrap();
         path
@@ -91,6 +96,33 @@ fn other_starts_and_unreadable_sessions_keep_the_hooks_own_answer() {
 }
 
 #[test]
+fn only_the_sessions_own_file_in_this_home_is_read() {
+    let homes = Homes::new(100_000);
+    let own = homes.transcript("Never change the parser module.");
+    assert_ne!(homes.context("compact", &own), OWN);
+    let name = own.file_name().unwrap();
+    // Another session of this home, and files outside its projects.
+    let other = homes.project().join("77aa.jsonl");
+    let nested = homes.project().join("deeper").join(name);
+    let outside = homes.dir.path().join(name);
+    let second = Homes::new(100_000);
+    let elsewhere = second.transcript("Another home.");
+    fs::create_dir(nested.parent().unwrap()).unwrap();
+    for file in [&other, &nested, &outside] {
+        fs::copy(&own, file).unwrap();
+    }
+    for file in [&other, &nested, &outside, &elsewhere] {
+        assert_eq!(homes.context("compact", file), OWN, "{}", file.display());
+    }
+    #[cfg(unix)]
+    {
+        fs::remove_file(&own).unwrap();
+        std::os::unix::fs::symlink(&outside, &own).unwrap();
+        assert_eq!(homes.context("compact", &own), OWN);
+    }
+}
+
+#[test]
 fn nothing_is_added_unless_the_users_switch_is_on() {
     // The settings hold a limit Guard did not write.
     let homes = Homes::new(120_000);
@@ -108,7 +140,8 @@ fn the_context_stays_within_what_claude_code_keeps() {
     let mut text = fs::read_to_string(&transcript).unwrap();
     text.push_str(&last.to_string());
     fs::write(&transcript, text).unwrap();
-    let event = json!({"source": "compact", "transcript_path": transcript}).to_string();
+    let event =
+        json!({"source": "compact", "session_id": ID, "transcript_path": transcript}).to_string();
     let notes = pending(event.as_bytes(), Some(homes.dir.path()), &homes.config());
     // A long answer of the hook's own leaves little room.
     let own = "o".repeat(LONGEST_CONTEXT - 600);
@@ -131,7 +164,7 @@ fn only_the_end_of_a_huge_session_is_read() {
     text.push_str(&last);
     fs::write(&transcript, text).unwrap();
     let note = |tail| {
-        session(&transcript, tail)
+        session(fs::File::open(&transcript).unwrap(), tail)
             .unwrap()
             .messages_note(1_000)
             .unwrap()

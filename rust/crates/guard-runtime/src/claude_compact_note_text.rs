@@ -74,7 +74,9 @@ pub(super) fn unrepeated(messages: &[String]) -> Vec<String> {
             }
             text.push_str(&piece.text);
         }
-        said.extend(pieces.into_iter().map(|piece| piece.text));
+        // Code a later message shows does not say it again.
+        let prose = pieces.into_iter().filter(|piece| !piece.code);
+        said.extend(prose.map(|piece| piece.text));
         if !text.is_empty() {
             kept.push(text);
         }
@@ -83,17 +85,35 @@ pub(super) fn unrepeated(messages: &[String]) -> Vec<String> {
     kept
 }
 
+/// The mark and length of a line that starts or ends a fenced block, and
+/// what stands after it.
+fn fence(line: &str) -> Option<(char, usize, &str)> {
+    let line = line.trim_start();
+    let mark = line.chars().next().filter(|mark| "`~".contains(*mark))?;
+    let after = line.trim_start_matches(mark);
+    let length = line.len() - after.len();
+    (length >= 3 && !(mark == '`' && after.contains('`'))).then_some((mark, length, after))
+}
+
 /// Blank lines and repeated spaces are left out of prose, not of code.
 fn pieces(message: &str) -> Vec<Piece> {
     let mut found = Vec::new();
-    let mut fenced = false;
+    let mut open: Option<(char, usize)> = None;
     for line in message.lines() {
-        if line.trim().is_empty() && !fenced {
+        if line.trim().is_empty() && open.is_none() {
             continue;
         }
-        let fence = line.trim_start().starts_with("```");
-        if fence || fenced || line.starts_with([' ', '\t']) {
-            fenced ^= fence;
+        let fence = fence(line);
+        if fence.is_some() || open.is_some() || line.starts_with([' ', '\t']) {
+            open = match (open, fence) {
+                (None, Some((mark, length, _))) => Some((mark, length)),
+                (Some((mark, length)), Some((same, longer, after)))
+                    if same == mark && longer >= length && after.trim().is_empty() =>
+                {
+                    None
+                }
+                (open, _) => open,
+            };
             found.push(Piece {
                 text: line.to_owned(),
                 starts_line: true,
