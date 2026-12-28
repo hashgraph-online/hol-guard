@@ -155,7 +155,21 @@ def test_post_crash_append_isolates_partial_lines(native_hook_force: Path, tmp_p
         assert restarted.start()
     finally:
         assert restarted.stop(timeout_seconds=5)
-    for home in (store, recovered):
+    # Promotion may stop after the primary record sync, before its sidecar.
+    promoted = GuardStore(tmp_path / "promoted", prime_policy_integrity=False, allow_system_keyring=False)
+    pending = journal.name + ".pending.jsonl"
+    for name, line in (
+        (journal.name, activity_lines[1]),
+        (pending, activity_lines[1]),
+        (pending.removesuffix(".jsonl") + ".preview.jsonl", preview_lines[1]),
+    ):
+        destination = promoted.guard_home / name
+        destination.touch(mode=0o600)
+        destination.write_bytes(line + b"\n")
+    promoted_writer = _writer(promoted)
+    assert promoted_writer.start()
+    assert promoted_writer.stop(timeout_seconds=5)
+    for home in (store, recovered, promoted):
         with sqlite3.connect(home.path) as db:
             rows = db.execute("SELECT invocation_preview FROM command_activity_invocation").fetchall()
         assert rows == [("echo example",)]

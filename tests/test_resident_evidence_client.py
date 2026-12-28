@@ -188,6 +188,15 @@ def test_post_tool_submission_leaves_result_interpretation_to_the_resident(
     assert "succeeded" not in request
 
 
+def test_combined_activity_reports_receipt_refusal_without_replay(
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answer = _answer({"queued": True, "receipt_queued": False})
+    _install(monkeypatch, answer)
+    assert not writer._queued({"action": "submit_post_tool_edge_evidence"})
+    assert len(answer.sent) == 1
+
+
 def test_pre_tool_submission_leaves_response_interpretation_to_the_resident(
     writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

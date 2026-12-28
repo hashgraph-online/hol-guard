@@ -118,6 +118,29 @@ def launch_queue(tmp_path, monkeypatch):
         close_native_residents(guard)
 
 
+@pytest.mark.skipif(os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") != "current", reason="current wait helper")
+def test_long_launch_wait_survives_storage_contention(launch_queue):
+    from codex_plugin_scanner.guard.store_storage_gate import hold_storage_gate
+
+    store, enqueue = launch_queue
+    key = enqueue("contended")
+    store.resolve_approval_request(
+        key,
+        resolution_action="block",
+        resolution_scope="artifact",
+        reason=None,
+        resolved_at="2026-01-01T00:00:01+00:00",
+    )
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with hold_storage_gate(store.guard_home, exclusive=True):
+            waiting = pool.submit(store.wait_launch_approvals, [key], 900)
+            time.sleep(0.6)
+            assert not waiting.done()
+        result = waiting.result(timeout=10)
+    assert result["resolved"] is True
+    assert result["items"][0]["resolution_action"] == "block"
+
+
 def test_launch_wait_reads_resident_resolution(launch_queue, monkeypatch):
     from codex_plugin_scanner.guard import native_runtime
 
