@@ -5,6 +5,9 @@ from __future__ import annotations
 import copy
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -16,7 +19,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 pytestmark = [
     pytest.mark.skipif(
         os.environ.get("HOL_GUARD_TEST_USE_INSTALLED") != "1"
-        or os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") != "current",
+        or os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") not in {"current", "previous"},
         reason="requires the installed candidate and its resident",
     ),
     pytest.mark.usefixtures("native_hook_force"),
@@ -24,6 +27,7 @@ pytestmark = [
 ]
 
 
+@pytest.mark.skipif(os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") != "current", reason="current queue reply")
 def test_committed_queue_reply_is_bound_and_never_replayed(tmp_path, monkeypatch):
     home, workspace, guard = tmp_path / "home", tmp_path / "workspace", tmp_path / "guard"
     home.mkdir()
@@ -82,10 +86,9 @@ def test_committed_queue_reply_is_bound_and_never_replayed(tmp_path, monkeypatch
         close_native_residents(guard)
 
 
-def test_launch_snapshot_preserves_pending_order_and_returns_only_resolved_rows(tmp_path, monkeypatch):
+@pytest.fixture
+def launch_queue(tmp_path, monkeypatch):
     from codex_plugin_scanner.guard.models import GuardApprovalRequest
-    from codex_plugin_scanner.guard.native_approval_scope import ApprovalScopeUnavailableError
-    from codex_plugin_scanner.guard.native_runner_authority import native_runner_authority
 
     guard = tmp_path / "guard"
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -110,37 +113,93 @@ def test_launch_snapshot_preserves_pending_order_and_returns_only_resolved_rows(
         return store.add_approval_request(request, "2026-01-01T00:00:00+00:00")
 
     try:
-        first, second = enqueue("first"), enqueue("second")
-        missing = [f"missing-{index}" for index in range(128)]
-        ids = [second, *missing, first]
-        plan = native_runner_authority(
-            "hook_launch_approval",
-            {"request_ids": ids, "complete": True, "json": False, "tier": "native-or-center"},
-            guard_home=guard,
-        )
-        assert plan["wait"] is True and plan["snapshot"] is True
-        assert store.wait_launch_approvals(ids, 0) == {
-            "resolved": False,
-            "pending_request_ids": ids,
-            "items": [],
-        }
+        yield store, enqueue
+    finally:
+        close_native_residents(guard)
+
+
+def test_launch_wait_reads_resident_resolution(launch_queue, monkeypatch):
+    from codex_plugin_scanner.guard import native_runtime
+
+    store, enqueue = launch_queue
+    selected = native_runtime.native_runtime_status()
+    assert selected.identity.path.resolve() == Path(os.environ["HOL_GUARD_NATIVE_BINARY"]).resolve()
+    expected = selected.identity.path
+    if "native-launch-approval-wait-v1" not in selected.capabilities.features:
+        assert os.environ["HOL_GUARD_MCP_RUNTIME_KIND"] == "previous"
+        helper = native_runtime.native_bundled_helper_status(deadline_monotonic=time.monotonic() + 10)
+        assert helper.manifest and helper.compatible and helper.available
+        expected = helper.identity.path
+        assert expected.resolve() != selected.identity.path.resolve()
+
+    key = enqueue("delayed")
+    assert store.wait_launch_approvals([key], 0)["pending_request_ids"] == [key]
+    dispatched = Event()
+    paths = []
+    run = native_runtime._run_native_process
+
+    def observe(path, args, **kwargs):
+        if args == ("launch-approval-wait", "--stdin"):
+            paths.append(path)
+            dispatched.set()
+        return run(path, args, **kwargs)
+
+    monkeypatch.setattr(native_runtime, "_run_native_process", observe)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        waiting = pool.submit(store.wait_launch_approvals, [key], 5)
+        assert dispatched.wait(10)
+        time.sleep(0.15)
+        assert not waiting.done()
         store.resolve_approval_request(
-            first,
-            resolution_action="block",
+            key,
+            resolution_action="allow",
             resolution_scope="artifact",
             reason=None,
             resolved_at="2026-01-01T00:00:01+00:00",
         )
-        result = store.wait_launch_approvals(plan["request_ids"], 0)
-        row = store.get_approval_request(first)
-        assert row is not None and row["resolution_action"] == "block"
-        assert result == {"resolved": False, "pending_request_ids": [second, *missing], "items": [row]}
-        with pytest.raises(ApprovalScopeUnavailableError):
-            store.wait_launch_approvals([first, first], 0)
-        assert store.wait_launch_approvals([first], 0) == {
-            "resolved": True,
-            "pending_request_ids": [],
-            "items": [row],
-        }
-    finally:
-        close_native_residents(guard)
+        result = waiting.result(timeout=10)
+    assert paths == [expected]
+    row = store.get_approval_request(key)
+    assert row is not None and row["resolution_action"] == "allow"
+    assert result == {"resolved": True, "pending_request_ids": [], "items": [row]}
+
+
+@pytest.mark.skipif(os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") != "current", reason="current snapshot plan")
+def test_launch_snapshot_preserves_pending_order_and_returns_only_resolved_rows(launch_queue):
+    from codex_plugin_scanner.guard.native_approval_scope import ApprovalScopeUnavailableError
+    from codex_plugin_scanner.guard.native_runner_authority import native_runner_authority
+
+    store, enqueue = launch_queue
+    guard = store.guard_home
+    first, second = enqueue("first"), enqueue("second")
+    missing = [f"missing-{index}" for index in range(128)]
+    ids = [second, *missing, first]
+    plan = native_runner_authority(
+        "hook_launch_approval",
+        {"request_ids": ids, "complete": True, "json": False, "tier": "native-or-center"},
+        guard_home=guard,
+    )
+    assert plan["wait"] is True and plan["snapshot"] is True
+    assert store.wait_launch_approvals(ids, 0) == {
+        "resolved": False,
+        "pending_request_ids": ids,
+        "items": [],
+    }
+    store.resolve_approval_request(
+        first,
+        resolution_action="block",
+        resolution_scope="artifact",
+        reason=None,
+        resolved_at="2026-01-01T00:00:01+00:00",
+    )
+    result = store.wait_launch_approvals(plan["request_ids"], 0)
+    row = store.get_approval_request(first)
+    assert row is not None and row["resolution_action"] == "block"
+    assert result == {"resolved": False, "pending_request_ids": [second, *missing], "items": [row]}
+    with pytest.raises(ApprovalScopeUnavailableError):
+        store.wait_launch_approvals([first, first], 0)
+    assert store.wait_launch_approvals([first], 0) == {
+        "resolved": True,
+        "pending_request_ids": [],
+        "items": [row],
+    }

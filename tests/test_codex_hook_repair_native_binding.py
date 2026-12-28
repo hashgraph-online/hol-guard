@@ -181,6 +181,7 @@ def test_unpinned_native_identity_is_not_a_valid_repair_plan(native_binding):
     [
         "commit",
         "legacy-commit-cleanup-crash",
+        "legacy-commit-null",
         "wrong-native",
         "tampered-proof",
         "record-cap",
@@ -272,7 +273,7 @@ def test_real_configured_hook_native_protection_commits_repair(
                 monkeypatch.setattr(recovery, "_publication", capped)
             if boundary == "stale-proof":
                 pass
-            elif boundary == "legacy-commit-cleanup-crash":
+            elif boundary in {"legacy-commit-cleanup-crash", "legacy-commit-null"}:
 
                 class CleanupCrash(BaseException):
                     pass
@@ -284,17 +285,27 @@ def test_real_configured_hook_native_protection_commits_repair(
                     # through the separate retirement operation.
                     if op == "commit_repair":
                         assert fields.pop("retire_committed") is True
+                        assert native_publication(op, home, **fields) is None
+                        if boundary == "legacy-commit-cleanup-crash":
+                            raise CleanupCrash
+                        return None
                     return native_publication(op, home, **fields)
 
-                def crash_cleanup(_home):
-                    raise CleanupCrash
+                def unexpected_retirement(_home):
+                    pytest.fail("the client must never retire the journal")
 
                 with monkeypatch.context() as crash_patch:
                     crash_patch.setattr(recovery, "_publication", commit_without_cleanup)
-                    crash_patch.setattr(recovery, "_remove_record", crash_cleanup)
-                    with pytest.raises(CleanupCrash):
-                        repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
-                assert recovery.hook_publication_pending(context.guard_home)
+                    crash_patch.setattr(recovery, "_remove_record", unexpected_retirement)
+                    if boundary == "legacy-commit-cleanup-crash":
+                        with pytest.raises(CleanupCrash):
+                            repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
+                        assert recovery.hook_publication_pending(context.guard_home)
+                    else:
+                        with pytest.raises(CodexHookIntegrityError) as refused:
+                            repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
+                        assert refused.value.reason == "codex_hook_recovery_invalid"
+                        assert not recovery.hook_publication_pending(context.guard_home)
             elif boundary in {"wrong-native", "tampered-proof", "record-cap", "revoked-proof"}:
                 tampered_proof_observed = False
                 if boundary in {"tampered-proof", "revoked-proof"}:

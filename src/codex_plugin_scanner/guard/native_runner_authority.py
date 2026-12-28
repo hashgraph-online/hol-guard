@@ -105,7 +105,8 @@ def native_runner_authority(
         and (
             (kind in _TRANSPORT["snapshot_kinds"] and status.manifest is None)
             or (
-                repair and status.capabilities is not None
+                repair
+                and status.capabilities is not None
                 and publication["feature"] not in status.capabilities.features
             )
         )

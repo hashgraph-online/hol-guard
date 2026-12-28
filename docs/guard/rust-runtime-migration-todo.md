@@ -1,6 +1,6 @@
 # HOL Guard Rust runtime migration TODO
 
-Status: foundation complete. The canonical hardening and rollout backlog is `docs/guard/rust-runtime-hardening-todo.md`.
+Status: hook migration in progress. The foundation shipped separately. Track hardening and rollout in `docs/guard/rust-runtime-hardening-todo.md`.
 
 ## Hook migration completion
 
@@ -13,7 +13,9 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] At `b632ff3915` on macOS arm64, the preceding and current 3.63.0 builds preserved both partitions of a 131-ID launch. The new resident accepted 4,096 IDs, rejected 4,097 and a duplicate, then completed a valid launch decision. Its installed worker used the acknowledged workspace generation and did not repeat a committed review after a lost reply.
 - [x] Check the Rust channel requirements in the ownership gate. The installed wheel matched all 1,271 Guard modules and excluded 31 retired modules. Both runtime selections preserved user hooks on upgrade and removal. The Windows owner-loss check still needs hosted verification.
 - [x] At `a39c89b96d`, the Rust waiter replaced per-request launch polling. On macOS arm64 both 3.63.0 builds handled a delayed allow, a block, a partial queue and a one-second timeout. With 3.62.0 selected, the verified packaged helper returned a pending ID and a blocked row. The helper rejected missing, foreign and symlinked stores, then accepted a valid read.
-- [ ] Verify the combined candidate in hosted CI. Check both Windows relay jobs for exactly one read-only inspection each. The local inventory at `a39c89b96d` still has 43 hook-named Python files and 11,600 lines, including adapters. Keep all remaining removals and review fixes on #11095.
+- [x] At `a8c81585fa`, remove the Python repair fallback that assembled a journal and requested a separate manifest write. Rust owns the claim, inverse, write and retirement. The client checks the replies and cannot repeat the claim on a missing acknowledgement.
+- [ ] Finish the remaining worker, launcher, evidence and control-plane migration on #11095. At `a8c81585fa`, 43 hook-named Python files under Guard contain 11,468 lines, including adapters. Audit indirect callers as well as these files before declaring completion.
+- [ ] Verify the combined candidate in hosted CI. Check both Windows relay jobs for exactly one read-only inspection each. Keep all review fixes on #11095.
 
 - [x] At `76de23fa18` on macOS arm64, the installed client preserved the block and left a one-time allow available on both 3.62.0 and 3.63.0. The new store rendered the inspection response. The earlier store returned its preview. Live revalidation and exact claim settlement passed on 3.63.0. The earlier store lacks exact claim settlement.
 - [x] On the same build, a normal upgrade and removal preserved the user hook and replaced four stale routes without duplicates. The wheel matched 1,271 Guard modules and excluded 31 retired modules. The 43 hook-named Python files still contain 11,611 lines.
@@ -101,7 +103,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] Check `4d73e6a59e` on PR #11095. GitHub reported 310 successful checks, 42 skipped and zero unresolved review threads. The required check, installation and removal, and the three previously failing coverage jobs passed. This result predates the writer and mixed-version changes.
 
 - [x] Keep the migration and review fixes on one branch. The shutdown veto and both packaged contract checks passed at `12cd595290`. On macOS, interrupting a waiting lease propagated cancellation and reaped its child.
-- [ ] Verify the combined candidate reauthorizes a nested project and removes the two exact saved Windows launcher variants. Preserve the existing repair response for older residents without replaying a consumed claim.
+- [ ] Verify the combined candidate reauthorizes a nested project and removes the two exact saved Windows launcher variants. Verify that an earlier client can still use its existing repair protocol without replaying a consumed claim.
 - [ ] Deferred discovery reliability follow-up: verify delayed discovery, clock rollback, cross-writer and direct writes, reservation abandonment, Forget/prune and current/prior durable recovery before enabling new pre-durable discovery retention. Do not mark these new ticket/ordering protections complete on the combined migration. Keep prototype source and historical evidence; the final smaller migration preserves main's counted pre-durable refusal and existing durable store retry/recovery.
 
 - [ ] Compare the whole branch with current main. Rebuild after the final removals and verify the installed package, parity, platform results and source inventory together. Earlier results apply only to the named builds.
@@ -519,14 +521,14 @@ The remaining production paths to verify and retire in this pull request are:
   publisher and passes the observed host context and ACK to Rust. Verify
   that review and execution use the same Rust-normalized payload on upgrade.
 - Rust now calculates the repair deadline and claims the grant together.
-  Exercise both protocols on the combined wheel, including lost answers.
+  Exercise the combined claim on the installed wheel, including lost answers.
   `codex_hook_repair.py` still sequences publication, verification and
   rollback. `hook_removal.py` acknowledges only a confirmed report with the
   full ordered scope. Rust verifies each receipt before retiring the result data. Verify
   both through the installed CLI with the previous resident still selected.
-  For repair, cover the older resident that spends a grant without preparing
-  the inverse. Verify the installed Rust planner reconstructs the inverse
-  once and refuses changed files without a second publication attempt.
+  For repair, select the packaged runtime before claiming if the earlier
+  resident cannot publish. Refuse a null publication reply even when the
+  grant was spent. Preserve changed files and never retry the write.
 
 The semantic call-graph gate follows explicit imports into repository hook
 helpers, including compatibility modules. Verify worker mixins, callback

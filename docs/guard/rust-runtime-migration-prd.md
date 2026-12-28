@@ -84,7 +84,7 @@ Verify receipt linking across a resident restart. When a pre-tool receipt has al
 
 Rust must select the authority repair mode before any approval factor is read. A preview may capture a request, but only a digest-bound replay may apply that request. Keep inverse capture under the publication lock and recheck pending state before preparing either plan.
 
-When an earlier resident has already claimed a repair, the Rust launcher must derive the private write from the authenticated receipt. Recheck the approved subject, configuration, manifest and receipt before issuing the write. Only the resident holding the journal may publish. An unanswered request must never trigger a second claim.
+Only the Rust resident holding the repair claim may prepare the inverse and publish the manifest. Recheck the approved subject, configuration, manifest and receipt before the write. An unanswered request must never trigger a second claim.
 
 Rust determines who recovers an evidence store. Only a resident reporting a keyed failure can take ownership. A delayed response can clear only the acknowledgement its request carried. Never acknowledge a superseded recovery, even when ownership changes while storage I/O is running.
 
@@ -230,7 +230,7 @@ For a foreground interrupt, verify the running image against the bundled runtime
 
 After an interrupted append, keep the next record readable even if the journal or preview ends mid-line. Replay both files into an empty store and check for one matching activity and preview. Test loss before the first durable write separately.
 
-Before forwarding a repair to an older resident, bind the complete inverse and write requests to the Rust plan. Reject extra fields, different file permissions and mismatched publication data.
+Select a runtime that supports the full repair transaction before sending a claim. If the selected resident lacks that capability, use the verified packaged runtime or refuse the request. Never send a client-assembled inverse or a separate file write.
 
 Keep a single merge candidate until all hook work is complete. Include fixes for hosted failures in the next verified batch. Record which installed build each result covers and repeat the package checks after the last source change.
 
@@ -360,9 +360,9 @@ The selected runtime or the manifest-verified bundled helper prepares read-only 
 
 Before signing a missing-manifest request, Rust must compare the captured plan and subject with the current files and authenticated receipt. Create the private file exclusively. On load, reconstruct the plan from the signed request and current dependencies. Check the decoded subject and operation against the reopened file and enforce the original expiry. Exercise creation, refusal after a configuration edit and recovery after restoration on both runtime selections in the same installed CI job.
 
-The resident must calculate the repair deadline and reserve the grant in one operation when supported. Bind the deadline to the owner, subject and grant expiry before comparing files. A missing or invalid answer cannot trigger a second claim. Use the earlier two-call protocol only when the resident lacks the combined operation.
+The resident must calculate the repair deadline and reserve the grant in one operation. Bind the deadline to the owner, subject and grant expiry before comparing files. A missing or invalid answer cannot trigger a second claim.
 
-An older resident can consume the repair grant and return an explicit null result. Only in that case may the bundled Rust helper prepare the inverse from the retained receipt. It must authenticate the receipt, compare the live files and bind the result to the approved subject. The helper cannot spend the grant or write the inverse. Recheck ownership and the pending state before submitting the fields to the resident. If planning fails, leave the manifest untouched.
+Require an authenticated receipt and explicit native apply marker after inverse preparation. Reject null, missing and unexpected publication fields. Apply must acknowledge the write with an explicit null. Only the resident may retire the journal after checking the configured hook proof. Require its retirement acknowledgement and preserve the recovery path if the reply is lost.
 
 When an earlier resident remains selected, the installed Rust helper owns local convergence, POSIX leases, Windows readiness leases and ACK preparation, and read-only hook removal recovery. Verify the helper against the installed package manifest and keep the selected resident unchanged. During a driver outage the worker can reuse an independently verified ACK within the original review budget. On Windows, send the exact prepared ACK bytes through the selected resident and retain the comparison receipts across an unanswered write. The helper compares and deletes an older ACK that has no owner receipt or evidence binding. For an active evidence binding, the helper sequences withdrawal requests and the selected resident settles them. An unanswered mutation ends the sequence.
 

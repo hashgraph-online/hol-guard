@@ -1748,7 +1748,7 @@ jobs:
           HOL_GUARD_MCP_RUNTIME_KIND: previous
         run: |
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
-          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_hook_grant_plan.py tests/test_installed_hook_manifest_launch.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_hook_grant_plan.py tests/test_installed_hook_manifest_launch.py tests/test_installed_hook_queue_reply.py::test_launch_wait_reads_resident_resolution --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py tests/test_contained_plan_binding.py tests/test_native_review_reuse_fail_closed.py::test_read_only_review_renders_without_consuming_a_grant --tb=short
