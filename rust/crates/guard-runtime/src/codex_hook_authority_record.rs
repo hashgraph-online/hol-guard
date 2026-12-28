@@ -207,6 +207,7 @@ fn answer(request: &Request) -> Result<Value, String> {
         "seal" | "seal_review_request" => seal(request)?,
         "open" => open(request)?,
         "review_request_file" => review_file::answer(request)?,
+        "load_review_plan" => review_file::load_plan(request)?,
         "finalize_review_request" => review_file::finalize(request)?,
         "create_review_request_file" => review_file::create(request)?,
         "rebuild_reviewed_inverse" => {

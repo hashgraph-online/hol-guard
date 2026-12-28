@@ -19,7 +19,7 @@ _FEATURE = "native-codex-hook-authority-record-v1"
 _REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
 _REVIEW_REQUEST_FINALIZE = "codex-hook-review-request-finalize-v1"
 _REVIEW_REQUEST_CREATE = "codex-hook-review-request-create-v1"
-_REVIEW_INVERSE_REBUILD = "codex-hook-inverse-request-rebuild-v1"
+_REVIEW_PLAN_LOAD = "codex-hook-review-plan-load-v1"
 _REPAIR_VERIFICATION_BIND = "codex-hook-repair-verification-bind-v1"
 _REPAIR_INVERSE_PLAN = "codex-hook-repair-inverse-plan-v1"
 _REPAIR_WRITE_PLAN = "codex-hook-repair-write-plan-v1"
@@ -105,6 +105,7 @@ def read_review_request_file(
     config_path: str,
     deadline: float,
     binding: tuple[str, str] | None = None,
+    context: Callable[[], dict[str, object]] | None = None,
 ) -> dict[str, object] | None:
     """Open, finalize against a rebuilt plan, or check only the digest for legacy callers."""
 
@@ -118,10 +119,16 @@ def read_review_request_file(
             request["verify_only"] = True
         else:
             request.update(kind=kind, guard_home=guard_home, config_path=config_path, now_monotonic=time.monotonic())
-        if binding is not None:
+        if context is not None:
+            request.update(op="load_review_plan", payload=context())
+        elif binding is not None:
             request.update(op="finalize_review_request", payload={"operation_id": binding[0], "subject": binding[1]})
         return request
 
+    if context is not None:
+        if kind is None or binding is not None:
+            raise AuthorityRecordRefusedError("invalid")
+        return _review_request_call(_REVIEW_PLAN_LOAD, fields, deadline)
     feature = _REVIEW_REQUEST_FILE if binding is None else _REVIEW_REQUEST_FINALIZE
     return _review_request_call(feature, fields, deadline)
 
@@ -154,15 +161,6 @@ def create_review_request_file(
         }
 
     return _review_request_call(_REVIEW_REQUEST_CREATE, fields, deadline)
-
-
-def rebuild_reviewed_inverse(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
-    """Rebuild the reviewed inverse in the launcher that advertised the operation."""
-    return _review_request_call(
-        _REVIEW_INVERSE_REBUILD,
-        lambda: {"op": "rebuild_reviewed_inverse", "inverse_request": arguments()},
-        deadline,
-    )
 
 
 def prepare_recovery(
@@ -235,6 +233,5 @@ __all__ = [
     "plan_repair_write",
     "prepare_recovery",
     "read_review_request_file",
-    "rebuild_reviewed_inverse",
     "verify_captured_repair",
 ]

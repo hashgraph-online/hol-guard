@@ -18,7 +18,6 @@ from .codex_hook_authority_record import (
     AuthorityRecordRefusedError,
     create_review_request_file,
     read_review_request_file,
-    rebuild_reviewed_inverse,
     verify_captured_repair,
 )
 from .codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
@@ -44,32 +43,21 @@ from .runtime_transition import (
 RepairPlan = PreparedCodexHookRepair | PreparedCodexPublicationInverse
 
 
-def _inverse_from_payload(
-    value: object,
-    spec: CodexHookManifestSpec,
-    deadline: float,
-) -> PreparedCodexPublicationInverse:
-    # Reconstruct targets and predecessor bytes from the authenticated live WAL.
-    # Serialized targets and dependencies never independently confer authority.
-    def arguments() -> dict[str, object]:
-        home, parameters = inverse_prepare_context(spec)
-        return {**parameters, **transition_context(), "home": str(home), "payload": value}
-
-    with inverse_recovery_budget(deadline), hook_validation_deadline(deadline):
-        rebuilt = _native_artifact_call(lambda effective: rebuild_reviewed_inverse(arguments, effective), deadline)
-        check_inverse_prepare_scope(spec.guard_home)
-        return inverse_plan_from_rebuilt_payload(rebuilt.get("payload"))
-
-
-def _plan_from_payload(value: object, *, home: Path, config: Path) -> PreparedCodexHookRepair:
+def _plan_from_payload(
+    value: object, *, home: Path, config: Path, verified: dict[str, object] | None = None
+) -> PreparedCodexHookRepair:
     # The native runtime owns every shape, context and file-set check; it
     # answers which file is the manifest change.
-    answer = publication(
-        "repair_request_plan", home, kind="repair", payload=value, guard_home=str(home), config_path=str(config)
-    )
+    answer = verified
+    if answer is None:
+        answer = publication(
+            "repair_request_plan", home, kind="repair", payload=value, guard_home=str(home), config_path=str(config)
+        )
     if not isinstance(answer, dict) or type(answer.get("change")) is not int or not isinstance(value, dict):
         raise TransitionError("authority_repair_request_plan_invalid")
     raw_files = cast(list[dict[str, object]], value["files"])
+    if not 0 <= answer["change"] < len(raw_files):
+        raise TransitionError("authority_repair_request_plan_invalid")
     files = tuple(transition_file(item) for item in raw_files)
     native = cast(dict[str, object], value["native_runtime"])
     plan = PreparedCodexHookRepair(
@@ -116,6 +104,7 @@ def _native_read(
     config: Path,
     deadline: float,
     binding: tuple[str, str] | None = None,
+    context: Callable[[], dict[str, object]] | None = None,
 ) -> dict[str, object]:
     return _native_artifact_call(
         lambda effective: read_review_request_file(
@@ -126,6 +115,7 @@ def _native_read(
             config_path=str(config),
             deadline=effective,
             binding=binding,
+            context=context,
         ),
         deadline,
     )
@@ -203,16 +193,24 @@ def load_codex_hook_repair_request(
     home = guard_home.resolve(strict=False)
     config = config_path.parent.resolve(strict=False) / config_path.name
     kind = "inverse_request" if inverse_spec is not None else "repair_request"
-    answer = _native_read(path, expected_sha256, kind=kind, home=home, config=config, deadline=deadline_monotonic)
-    require_deadline(deadline_monotonic)
-    payload, signed_at = answer.get("payload"), answer.get("signed_at")
-    if not isinstance(payload, dict) or not isinstance(signed_at, str):
-        raise TransitionError("authority_repair_request_runtime_unavailable")
-    plan = (
-        _inverse_from_payload(payload["plan"], inverse_spec, deadline_monotonic)
-        if inverse_spec is not None
-        else _plan_from_payload(payload["plan"], home=home, config=config)
-    )
+
+    def context() -> dict[str, object]:
+        if inverse_spec is None:
+            return transition_context()
+        root, parameters = inverse_prepare_context(inverse_spec)
+        return {**parameters, **transition_context(), "home": str(root)}
+
+    with inverse_recovery_budget(deadline_monotonic), hook_validation_deadline(deadline_monotonic):
+        answer = _native_read(
+            path, expected_sha256, kind=kind, home=home, config=config, deadline=deadline_monotonic, context=context
+        )
+        require_deadline(deadline_monotonic)
+        if inverse_spec is not None:
+            check_inverse_prepare_scope(inverse_spec.guard_home)
+            plan: RepairPlan = inverse_plan_from_rebuilt_payload(answer.get("plan"))
+        else:
+            plan = _plan_from_payload(answer.get("plan"), home=home, config=config, verified=answer)
+    # Rebind the decoded object and reopen the original file after transport.
     binding = (plan.operation_id, plan.subject())
     _compare(plan, deadline_monotonic)
     checked = _native_read(

@@ -57,6 +57,37 @@ pub(super) fn answer(request: &Request) -> Result<Value, String> {
     })
 }
 
+/// Only a signed artifact can supply the plan. Neither the caller nor the
+/// artifact may choose a different installation or grant an operation.
+pub(super) fn load_plan(request: &Request) -> Result<Value, String> {
+    if request.verify_only {
+        return Err(invalid());
+    }
+    let context = request.payload.as_ref().ok_or_else(invalid)?;
+    let opened = answer(request)?;
+    let Some(payload) = opened.get("payload") else {
+        return Ok(opened);
+    };
+    let result = crate::transition_files::check_reviewed_plan(
+        context,
+        request.guard_home.as_deref().ok_or_else(invalid)?,
+        request.config_path.as_deref().ok_or_else(invalid)?,
+        kind(request)? == Kind::InverseRequest,
+        &payload["plan"],
+    );
+    let mut checked = match result {
+        Ok(value) => value,
+        Err(fault) => return Ok(json!({"artifact_error": fault.to_json()})),
+    };
+    if checked["subject"].as_str().is_none()
+        || checked["subject"] != payload["subject"]
+        || checked["payload"]["operation_id"] != opened["signed_at"]
+    {
+        return Ok(json!({"artifact_error": "authority_repair_request_plan_invalid"}));
+    }
+    Ok(json!({"plan": checked["payload"].take(), "change": checked["change"]}))
+}
+
 /// Reopen the exact private file with the current installation key after the
 /// caller compared the live dependencies. A digest-only receipt is insufficient.
 pub(super) fn finalize(request: &Request) -> Result<Value, String> {
