@@ -1,0 +1,111 @@
+"""Exercise real Git object binding, scanner, native comparison and redacted receipts."""
+
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+from codex_plugin_scanner.release_scans import compare_sources
+
+
+def test_compare_release_declarations(tmp_path: Path) -> None:
+    if os.name != "posix":
+        pytest.skip("Source verification requires POSIX")
+    if not runtime_offers("native-scanner-release-declarations-v1"):
+        if os.environ.get("HOL_GUARD_NATIVE_REGRESSION") == "1":
+            pytest.fail("release declaration comparison unavailable")
+        pytest.skip("requires the native release comparison")
+    env = dict(
+        PATH=os.environ["PATH"],
+        GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_AUTHOR_NAME="Fixture",
+        GIT_COMMITTER_NAME="Fixture",
+        GIT_AUTHOR_EMAIL="fixture",
+        GIT_COMMITTER_EMAIL="fixture",
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*args: str) -> bytes:
+        return subprocess.check_output(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=repo, env=env)
+
+    git("init", "-q")
+    files = {
+        ".codex-plugin/plugin.json": '{"name":"garden-notes","version":"1.0.0","tools":["Read"]}',
+        "main.js": "const privateMarker = 1;\n",
+        "package.json": '{"dependencies":{"private-module":"1.0.0"}}',
+    }
+
+    def snapshot(index: int) -> tuple[str, list[Path]]:
+        root = tmp_path / f"export-{index}"
+        root.mkdir()
+        for name, value in files.items():
+            for tree in (root, repo):
+                (tree / name).parent.mkdir(exist_ok=True)
+            (root / name).write_text(value)
+            (repo / name).write_text(value)
+        git("add", ".")
+        git("commit", "-qm", "fixture")
+        commit = tmp_path / f"commit-{index}"
+        commit.write_bytes(git("cat-file", "commit", "HEAD"))
+        return git("rev-parse", "HEAD").decode().strip(), [root, commit]
+
+    previous, paths = snapshot(0)
+    for index, (name, value, groups) in enumerate(
+        [
+            ("README.md", "Notes", []),
+            ("main.js", "const privateMarker = 2;\n", ["scripts"]),
+            ("package.json", '{"dependencies":{"private-module":"1.0.1"}}', ["dependencies"]),
+            (".codex-plugin/plugin.json", files[".codex-plugin/plugin.json"].replace("Read", "Write"), ["tools"]),
+            ("hooks.json", '{"hooks":[]}', ["hooks"]),
+            ("pyproject.toml", '[project]\ndependencies = ["private-module==1"]', ["dependencies"]),
+            ("pyproject.toml", "[project", None),
+        ],
+        1,
+    ):
+        files[name] = value
+        current, current_paths = snapshot(index)
+        now = int(time.time())
+        history = dict(
+            previousRevision=previous,
+            currentRevision=current,
+            checkedAt=now,
+            expiresAt=now + 86400,
+            previousPublishedAt=now - 3600,
+            currentPublishedAt=now - 60,
+            commitsAhead=1,
+            previousArtifactSha256="d" * 64,
+            currentArtifactSha256="e" * 64,
+        )
+        pair = paths + current_paths
+        if index == 2:
+            script = current_paths[0] / name
+            script.write_text("changed after commit")
+            assert compare_sources(history, pair, "garden-notes")["status"] == "unknown"
+            script.write_text(value)
+        report = compare_sources(history, pair, "garden-notes")
+        if groups is None:
+            assert report["status"] == "unknown" and report["reason"] == "incomplete_scan"
+            assert "declarationChanges" not in report
+            continue
+        assert report["status"] == "compared", report.get("reason")
+        if index == 2:
+            assert report["new"] == 0
+        changes = report["declarationChanges"]
+        assert changes == {
+            "schema": "guard.release-declarations.v1",
+            "status": "changes_detected" if groups else "none_detected",
+            "changedGroups": groups,
+        }
+        universal = report["universal"]
+        assert universal["drift"]["status"] == "unknown"
+        assert universal["evidence"][0]["releaseComparison"]["declarationChanges"] == changes
+        assert all(
+            x not in json.dumps(report) for x in (str(tmp_path), "garden-notes", "private-module", "privateMarker")
+        )
+        previous, paths = current, current_paths
