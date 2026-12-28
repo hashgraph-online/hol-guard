@@ -60,7 +60,7 @@ impl PostToolActivity {
                 ));
             }
         };
-        let (queued, reported) = with_writer(home, source, |resident| {
+        let (queued, receipt_queued, reported) = with_writer(home, source, |resident| {
             let receipt_queued = self
                 .receipt
                 .as_ref()
@@ -76,9 +76,15 @@ impl PostToolActivity {
                 )
                 .1
             });
-            (queued, signals(resident))
+            (queued, receipt_queued, signals(resident))
         })
         .map_err(|error| WriterError("writer_unavailable", error.to_string()))?;
-        Ok(queued_payload(queued, reported))
+        let mut payload = queued_payload(queued, reported);
+        // For combined submissions the original queued flag describes only
+        // the activity. A refused receipt must not cause activity replay.
+        if self.receipt.is_some() {
+            payload["receipt_queued"] = Value::Bool(receipt_queued);
+        }
+        Ok(payload)
     }
 }

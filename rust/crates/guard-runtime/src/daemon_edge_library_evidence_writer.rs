@@ -463,7 +463,13 @@ fn reply_outcome(reply: &[u8], request_id: &str, digest: &str) -> Result<Outcome
         return Ok(Outcome::Recover(fatal));
     }
     if fatal.is_null() && reply["payload"]["queued"] == true {
-        return Ok(Outcome::Accepted);
+        // Older writers have no independent receipt status. Never replay
+        // an accepted activity to compensate for a refused receipt.
+        return match reply["payload"].get("receipt_queued") {
+            None | Some(Value::Bool(true)) => Ok(Outcome::Accepted),
+            Some(Value::Bool(false)) => Err("receipt_refused"),
+            Some(_) => Err("invalid_writer_reply"),
+        };
     }
     Ok(Outcome::Complete)
 }

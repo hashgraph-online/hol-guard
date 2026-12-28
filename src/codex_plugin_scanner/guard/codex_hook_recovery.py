@@ -21,7 +21,6 @@ from .native_owned import require_codex_install_owner
 if TYPE_CHECKING:
     from .codex_hook_repair import PendingCodexHookRepair
 
-_PURPOSE = "codex-hook-publication-inverse"
 _MAX_SNAPSHOT = 4 * 1024 * 1024
 
 
@@ -32,29 +31,6 @@ class AuthenticatedHookAuthorityReceipt:
     manifest_bytes: bytes
     receipt_bytes: bytes
     config_bytes: bytes
-
-
-def load_hook_authority_receipt(
-    home: Path,
-    config: Path,
-    *,
-    require_manifest: tuple[bytes | None, str] | None = None,
-) -> AuthenticatedHookAuthorityReceipt:
-    """Read exact retained authority under the caller's validation deadline.
-
-    `require_manifest` names the manifest bytes the receipt must retain and the
-    refusal the runtime raises when it retains others.
-
-    Authentication alone cannot authorize restoration. A repair planner must
-    additionally pin these files/key, validate package and registration, and
-    obtain fresh exact lifecycle approval before publishing anything.
-    """
-    check_hook_validation_deadline()
-    fields: dict[str, object] = {}
-    if require_manifest is not None:
-        fields = {"expect_manifest": _encode(require_manifest[0]), "mismatch": require_manifest[1]}
-    answer = _publication("receipt_load", home, config=_path_text(config), **fields)
-    return decode_hook_authority_receipt(answer)
 
 
 def decode_hook_authority_receipt(answer: object) -> AuthenticatedHookAuthorityReceipt:

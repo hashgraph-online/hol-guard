@@ -170,10 +170,14 @@ def prepare_recovery(
     op: Literal["prepare_repair", "prepare_inverse"], home: Path, **fields: object
 ) -> tuple[dict[str, object], str]:
     """Prepare a read-only review with a runtime-issued operation identity."""
+    from .codex_hook_file_integrity import check_hook_validation_deadline
     from .native_transition_files import PUBLISH_TIMEOUT_SECONDS, _exception, transition_context
     from .runtime_transition import TransitionError
 
+    check_hook_validation_deadline()
+
     def request() -> dict[str, object]:
+        check_hook_validation_deadline()
         return {"op": op, "payload": {**fields, "home": os.path.abspath(home), **transition_context()}}
 
     try:

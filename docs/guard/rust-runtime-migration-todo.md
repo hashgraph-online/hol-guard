@@ -8,6 +8,10 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [x] Remove the standalone Python receipt reader. The source client and native runtime passed 33 receipt and inverse checks on macOS, including deadline expiry, key replacement and invalid signed recovery records.
+- [ ] Verify separate receipt and activity outcomes on the installed writer. Check that a rejected receipt leaves one completed activity and that an older writer remains readable. Include this with the next combined verification run on #11095.
+- [ ] Reconcile the final wheel with the source inventory. After removing the receipt reader, 43 Guard Python paths containing `hook` total 11,589 lines. Include modules outside this filename filter when checking the remaining callers.
+
 - [x] At `ebc81e4f22`, the installed 3.63.0 client ran a workspace shell script with both the 3.62.0 and 3.63.0 policy residents on macOS arm64. Each pairing stopped before execution after a policy change, then ran after restoration. Both preserved existing Git links, quarantined a new link and cleared journal and temporary state. This covers the paired launch. The separate snapshot publication mismatch remains open.
 
 - [x] At `ba230cc376`, Rust checked the live receipt before signing a captured repair and rebuilt the authenticated repair or inverse on load. Both installed runtime selections created and reopened the private request, refused changed configuration and recovered after restoration. An expired review, a replaced file and a manifest outside its receipt were refused.

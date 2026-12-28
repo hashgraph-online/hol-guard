@@ -8,10 +8,12 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import codex_harness_client as adapter
+from codex_plugin_scanner.guard import codex_hook_authority_record as authority
 from codex_plugin_scanner.guard import codex_hook_manifest as manifests
 from codex_plugin_scanner.guard import codex_hook_recovery as recovery
 from codex_plugin_scanner.guard import native_caller
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
+from codex_plugin_scanner.guard.native_transition_files import publication
 from tests import harness_ops_support as harness_support
 from tests.codex_hook_paths_support import hook_authority_receipt_path, hook_manifest_path
 from tests.codex_publication_steps import build_hook_authority_receipt
@@ -22,13 +24,17 @@ from .test_frozen_codex_runtime import frozen_codex_contract  # noqa: F401 -- sh
 from .test_runtime_transition import begin, transition  # noqa: F401 -- shared signed transition fixture
 
 
+def _read_receipt(home: Path, config: Path) -> recovery.AuthenticatedHookAuthorityReceipt:
+    return recovery.decode_hook_authority_receipt(publication("receipt_load", home, config=str(config.absolute())))
+
+
 def test_read_missing_manifest_receipt_is_exact_and_read_only(installed):  # noqa: F811 -- shared pytest fixture
     context, config, manifest = installed
     expected = manifest.read_bytes()
     manifest.unlink()
     receipt_path = hook_authority_receipt_path(context.guard_home, config)
     before = receipt_path.read_bytes(), config.read_bytes()
-    result = recovery.load_hook_authority_receipt(context.guard_home, config)
+    result = _read_receipt(context.guard_home, config)
     assert result.manifest_bytes == expected
     assert result.receipt_bytes == before[0]
     assert result.config_bytes == before[1]
@@ -38,7 +44,7 @@ def test_read_missing_manifest_receipt_is_exact_and_read_only(installed):  # noq
 
 @pytest.mark.parametrize("failure", ["tamper", "config", "symlink", "public", "oversized", "invalid_json", "nested"])
 def test_receipt_refuses_changed_authority_or_config_without_mutation(
-    installed,
+    installed,  # noqa: F811 -- shared pytest fixture
     failure,
 ):
     context, config, manifest = installed
@@ -76,7 +82,7 @@ def test_receipt_refuses_changed_authority_or_config_without_mutation(
 
     before = manifest.read_bytes(), config.read_bytes(), metadata()
     with pytest.raises(CodexHookIntegrityError):
-        recovery.load_hook_authority_receipt(context.guard_home, config)
+        _read_receipt(context.guard_home, config)
     assert (manifest.read_bytes(), config.read_bytes(), metadata()) == before
 
 
@@ -84,7 +90,7 @@ def test_expired_receipt_read_refuses_before_file_access(tmp_path: Path, monkeyp
     def forbidden(*_args, **_kwargs):
         raise AssertionError("expired read accessed an authority file")
 
-    monkeypatch.setattr(recovery, "_publication", forbidden)
+    monkeypatch.setattr(authority, "_review_request_call", forbidden)
     with (
         pytest.raises(CodexHookIntegrityError, match="deadline"),
         hook_validation_deadline(time.monotonic() + 0.1),
@@ -92,13 +98,13 @@ def test_expired_receipt_read_refuses_before_file_access(tmp_path: Path, monkeyp
         # Enter with a live parent budget, then expire it before the actual
         # callee. An already-expired context would refuse before this call.
         time.sleep(0.15)
-        recovery.load_hook_authority_receipt(tmp_path / "absent-home", tmp_path / "config")
+        authority.prepare_recovery("prepare_repair", tmp_path / "absent-home", config=str(tmp_path / "config"))
     assert not (tmp_path / "absent-home").exists()
 
 
 @pytest.mark.parametrize("failure", ["inner_mac", "inner_target", "outer_target"])
 def test_signed_receipt_does_not_authenticate_inconsistent_manifest(
-    installed,
+    installed,  # noqa: F811 -- shared pytest fixture
     failure,
 ):
     from tests.codex_hook_integrity_fixtures import load_hook_secret, sign_hook_manifest
@@ -121,13 +127,13 @@ def test_signed_receipt_does_not_authenticate_inconsistent_manifest(
     receipt = hook_authority_receipt_path(context.guard_home, config)
     receipt.write_bytes(encoded)
     with pytest.raises(CodexHookIntegrityError):
-        recovery.load_hook_authority_receipt(context.guard_home, config)
+        _read_receipt(context.guard_home, config)
     assert manifest.read_bytes() == original
     assert receipt.read_bytes() == encoded
 
 
 def test_replaced_key_refuses_the_receipt_and_preserves_it(
-    installed,
+    installed,  # noqa: F811 -- shared pytest fixture
     tmp_path,
 ):
     from tests.codex_hook_integrity_fixtures import load_hook_secret, load_or_create_hook_secret
@@ -139,14 +145,14 @@ def test_replaced_key_refuses_the_receipt_and_preserves_it(
     hook_secret_path(context.guard_home).write_bytes(hook_secret_path(other_home).read_bytes())
     before = manifest.read_bytes(), config.read_bytes()
     with pytest.raises(CodexHookIntegrityError) as failure:
-        recovery.load_hook_authority_receipt(context.guard_home, config)
+        _read_receipt(context.guard_home, config)
     assert failure.value.reason.startswith("codex_hook_recovery_")
     assert load_hook_secret(context.guard_home) == replacement
     assert (manifest.read_bytes(), config.read_bytes()) == before
 
 
 def test_missing_manifest_repair_preparation_pins_authority_without_publication(
-    installed,
+    installed,  # noqa: F811 -- shared pytest fixture
     tmp_path,
 ):
     context, config, manifest = installed
@@ -169,7 +175,7 @@ def test_missing_manifest_repair_preparation_pins_authority_without_publication(
 
 @pytest.mark.parametrize("failure", ["present", "version", "argv"])
 def test_repair_plan_refuses_changed_or_incompatible_generation(
-    installed,
+    installed,  # noqa: F811 -- shared pytest fixture
     failure,
 ):
     from dataclasses import replace
@@ -204,7 +210,7 @@ def test_prepared_repair_cannot_be_used_after_manifest_replacement(
 
 
 def test_signed_repair_file_inverse_restores_missing_manifest_state(
-    installed,
+    installed,  # noqa: F811 -- shared pytest fixture
     transition,  # noqa: F811 -- shared pytest fixtures
 ):
     from dataclasses import replace

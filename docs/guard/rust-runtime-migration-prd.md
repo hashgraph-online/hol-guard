@@ -12,6 +12,10 @@ Before launching each widened command, confirm the grant again after backend pre
 
 ### Combined delivery and recovery
 
+Verify receipt admission separately from activity admission in the combined candidate. A completed tool can have a valid activity and a refused receipt. Preserve the activity once and report the refusal without logging the payload. An older writer may report only the activity outcome. Queue acceptance alone cannot establish crash recovery.
+
+Use the Rust receipt reader for both repair preparation and generation checks. An expired review must stop before runtime selection and before dispatch if selection consumes the remaining budget.
+
 Keep the Git data journal, sandbox profile and settlement on one verified runtime. If an older policy resident lacks the watch feature, use the package helper with separate temporary state. Keep the durable journal under the original Guard home. Preserve existing links and quarantine newly introduced links. Never repeat a journal operation after an uncertain reply.
 
 The contained launcher must ask the live authority about the same command and directories that the runner uses. Rust selects the routed arguments, quotes them, orders the workspace, caller and plan directories and removes duplicates. Only retry a wrapped command after the authority requests it. A missing plan or rejected recheck stops execution.
