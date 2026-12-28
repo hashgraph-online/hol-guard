@@ -100,7 +100,14 @@ pub(super) fn why(answer: &Map<String, Value>) -> String {
         show(rule.get("action")),
         show(rule.get("source"))
     ));
-    if let Some(Value::Array(facts)) = answer.get("facts") {
+    let held = object(answer.get("held"));
+    if !held.is_empty() {
+        text.push_str("Guard held this step and asked nobody.\n");
+        text.push_str(&format!("  Why: {}\n", show(held.get("why"))));
+        text.push_str(&format!("  To allow it: {}\n", show(held.get("change"))));
+    }
+    let facts = answer.get("facts").and_then(Value::as_array);
+    if let Some(facts) = facts.filter(|facts| !facts.is_empty()) {
         text.push_str("Facts:\n");
         for fact in facts.iter().filter_map(Value::as_object) {
             let value = listed(fact.get("value")).unwrap_or_else(|| show(fact.get("value")));

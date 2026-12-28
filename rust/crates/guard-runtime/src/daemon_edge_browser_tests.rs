@@ -42,6 +42,7 @@ impl Edge {
 
     fn file_grant(&self) -> i64 {
         let store = self.store();
+        crate::browser_notice_state::create_for_test(&store);
         store
             .execute_batch(
                 "create table if not exists policy_decisions (

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare a throwaway Linux runner for scripts/browser_live_fill.py: a certificate for the two
+# Prepare a throwaway Linux or macOS runner for scripts/browser_live_fill.py: a certificate for the two
 # fixture hosts that the machine's Chrome trusts, and an open system keychain.
 #
 # Usage: browser_fill_machine.sh FOLDER
@@ -12,7 +12,10 @@ if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
   exit 2
 fi
 
-sudo apt-get install --yes --no-install-recommends dbus gnome-keyring libglib2.0-bin libsecret-tools openssl
+system=$(uname -s)
+if [[ "$system" == Linux ]]; then
+  sudo apt-get install --yes --no-install-recommends dbus gnome-keyring libglib2.0-bin libsecret-tools openssl
+fi
 umask 077
 mkdir -p "$folder"
 
@@ -28,6 +31,12 @@ openssl x509 -req -days 2 -in "$folder/shop.csr" -extfile "$folder/shop.ext" \
 cat "$folder/shop.key" "$folder/shop.crt" > "$folder/shop.pem"
 # The authority can sign for any host, so its key does not outlive this step.
 rm "$folder/authority.key"
+
+if [[ "$system" == Darwin ]]; then
+  # The machine's own trust settings, because the lane gives every browser a home of its own.
+  sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$folder/authority.crt"
+  exit 0
+fi
 
 # A machine policy, because the lane gives every browser a home of its own.
 sudo mkdir -p /etc/opt/chrome/policies/managed

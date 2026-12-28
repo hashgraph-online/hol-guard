@@ -56,15 +56,19 @@ export function normalizeBrowserRoutes(payload: unknown): BrowserRoutes {
   return { state, headline, routes: payload.routes.map(routeRow) };
 }
 
+const day = (unix: number): string => new Date(unix * 1000).toISOString().slice(0, 10);
+
 /** The state in words. *Protected* names the day Guard last checked a step. */
 export function routeStateLabel(row: BrowserRouteRow): string {
   switch (row.state) {
     case "protected":
       return row.lastAnsweredUnix === null
         ? "Protected"
-        : `Protected, last checked a step on ${new Date(row.lastAnsweredUnix * 1000).toISOString().slice(0, 10)}`;
+        : `Protected, last checked a step on ${day(row.lastAnsweredUnix)}`;
     case "ready":
-      return "Ready, no browser step seen yet";
+      return row.lastAnsweredUnix === null
+        ? "Ready, no browser step seen yet"
+        : `Set up, not checked since. Last checked a step on ${day(row.lastAnsweredUnix)}`;
     case "not_protected":
       return "Not protected";
     case "off":
@@ -99,6 +103,23 @@ export function withRouteStatus(summary: BrowserHeroSummary, read: BrowserRoutes
       title: read.status.headline,
       detail: "Guard does not stop browser steps in these AI tools. Browsers your AI tools use shows which ones.",
     };
+  }
+  if (read.status.state === "none") {
+    // Nothing to protect is not trouble, but the page must not say that Guard watches a browser.
+    return summary.tone === "clear"
+      ? { ...summary, title: read.status.headline, detail: "Guard checks browser steps once an AI tool with a browser is set up." }
+      : summary;
+  }
+  if (read.status.state === "on") {
+    // Green needs a step that Guard answered here. A word in the answer is not enough.
+    const answered = read.status.routes.some((row) => row.state === "protected" && row.lastAnsweredUnix !== null);
+    return answered && summary.tone === "clear" ? { ...summary, title: read.status.headline } : summary;
+  }
+  if (read.status.state === "ready") {
+    // No answer shows that a route works now, so the page must not say what Guard does for one.
+    return summary.tone === "clear"
+      ? { ...summary, title: read.status.headline, detail: "Browsers your AI tools use shows when Guard last checked a step in each one." }
+      : summary;
   }
   if (read.status.state !== "attention" && read.status.state !== "stopped") return summary;
   return {

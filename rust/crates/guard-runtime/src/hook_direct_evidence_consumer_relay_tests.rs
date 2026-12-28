@@ -21,7 +21,7 @@ fn final_flush_waits_for_a_relay_ticket_the_owner_still_holds() {
 
     let queue = fixture.store.direct_evidence();
     assert!(matches!(
-        pending.commit_into(&ticket, queue, Instant::now()),
+        pending.commit_into(&ticket, false, queue, Instant::now()),
         Commit::Committed
     ));
     let complete = request(&fixture, GENERATION, FIRST, true).unwrap();

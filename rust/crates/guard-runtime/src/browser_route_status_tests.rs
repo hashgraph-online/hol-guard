@@ -81,6 +81,11 @@ fn installed(rows: &[(&str, bool)]) -> Facts {
     }
 }
 
+/// A moment after the settings the test just wrote.
+fn soon() -> i64 {
+    chrono::Utc::now().timestamp() + 60
+}
+
 fn answer(harness: &str, driver: &str) -> Answered {
     Answered {
         harness: harness.to_owned(),
@@ -89,8 +94,8 @@ fn answer(harness: &str, driver: &str) -> Answered {
         answered: 3,
         held: 0,
         made_safe: 0,
-        last_unix: 1_750_000_000,
-        version: "9.9.9".to_owned(),
+        last_unix: soon(),
+        version: crate::daemon_edge::package_version().to_owned(),
     }
 }
 
@@ -114,14 +119,72 @@ fn a_route_is_ready_until_guard_answers_it_and_then_protected() {
     facts.answered = Some(vec![answer("claude-code", PANE)]);
     let on = home.status(&facts, true);
     assert_eq!(pane(&on).state, State::Protected);
+    let given = &facts.answered.as_ref().unwrap()[0];
     assert_eq!(
         pane(&on).last,
-        Some((1_750_000_000, "9.9.9".to_owned())),
+        Some((given.last_unix, given.version.clone())),
         "the date and the version come from the answer"
     );
     assert_eq!(on.headline(), "Browser protection is on.");
     // The other built-in browser was never answered, and says so.
     assert!(on.any(State::Ready));
+}
+
+/// An answer from before Guard or the hooks changed, or from long ago, is history. The route keeps
+/// its date and version, and nothing says that protection is on.
+#[test]
+fn an_answer_that_no_longer_speaks_for_the_route_is_only_history() {
+    let home = Home::new().claude_with_guard();
+    let current = answer("claude-code", PANE);
+    let now = chrono::Utc::now().timestamp();
+    let day = 24 * 60 * 60;
+    let other_version = Answered {
+        version: "9.9.9".to_owned(),
+        ..current.clone()
+    };
+    let before_the_hooks = Answered {
+        last_unix: now - 60,
+        ..current.clone()
+    };
+    let mut facts = installed(&[("claude-code", true)]);
+    for old in [other_version, before_the_hooks] {
+        facts.answered = Some(vec![old.clone()]);
+        let status = home.status(&facts, true);
+        assert_eq!(pane(&status).state, State::Ready, "{old:?}");
+        assert_eq!(status.word(), "ready");
+        assert_eq!(pane(&status).last, Some((old.last_unix, old.version)));
+        let text = super::render(&status);
+        assert!(text.starts_with("Browser protection is set up. Guard last checked"));
+        assert!(text.contains("not checked since") && !text.contains("Protected"));
+    }
+
+    // The same hooks, written long ago: only the age of the answer counts now.
+    let settings = home.path().join(".claude/settings.json");
+    let written = std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 24 * 60 * 60);
+    let file = fs::File::options().write(true).open(settings).unwrap();
+    file.set_modified(written).unwrap();
+    for (age, state) in [(6 * day, State::Protected), (8 * day, State::Ready)] {
+        facts.answered = Some(vec![Answered {
+            last_unix: now - age,
+            ..current.clone()
+        }]);
+        assert_eq!(pane(&home.status(&facts, true)).state, state, "{age}");
+    }
+}
+
+/// Cursor keeps its browser connections apart from its hooks, and a new one has answered nothing.
+#[test]
+fn a_changed_cursor_connection_makes_an_answer_history() {
+    let home = Home::new();
+    let folder = home.path().join(".cursor");
+    fs::create_dir_all(&folder).unwrap();
+    let facts = installed(&[("cursor", true)]);
+    let version = crate::daemon_edge::package_version();
+    let now = chrono::Utc::now().timestamp();
+    let proves = || facts.proves(&home.environment(), "cursor", (now - 60, version), now);
+    assert!(proves());
+    fs::write(folder.join("mcp.json"), "{}").unwrap();
+    assert!(!proves());
 }
 
 #[test]

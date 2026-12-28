@@ -38,7 +38,7 @@ use args::{Action, Parsed};
 pub(crate) const COMMAND: &str = "browser";
 
 /// The words that belong to `browser-state`.
-const STATE_COMMANDS: [&str; 7] = [
+const STATE_COMMANDS: [&str; 8] = [
     "status",
     "asks",
     "sites",
@@ -46,6 +46,7 @@ const STATE_COMMANDS: [&str; 7] = [
     "stop",
     "state",
     "forget-device",
+    "weekly-note",
 ];
 
 /// A refusal shown as `code: message`, or as the JSON error object.

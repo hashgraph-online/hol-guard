@@ -1,9 +1,10 @@
 # Browser release checks
 
-Three checks run against one installed build before a release that changes browser protection. They need
+Five checks run against one installed build before a release that changes browser protection. They need
 no model and no account, and no pull request waits for them. Run them from the **Browser release
-checks** workflow, or on a disposable Linux machine with Python 3.11 or newer, Chromium, Node.js and an
-installed wheel.
+checks** workflow, which takes the system to check on (Linux or macOS), or on a disposable Linux machine
+with Python 3.11 or newer, Chromium, Node.js and an installed wheel. The [person's turn](#persons-turn)
+presses buttons in a real browser window through an X display, so it runs on Linux only.
 
 Each works in a home of its own, never yours. A scripted agent makes the calls the way Claude Code,
 Codex and Cursor do, through the hook Guard registered for that tool. A second browser plays the
@@ -68,7 +69,7 @@ python3 scripts/browser_routine_task.py --python <venv>/bin/python --output rout
 ```
 
 An agent does an ordinary twenty-step job: it opens pages, reads, clicks and types. It does the job on a
-page the machine serves itself, on a new site, on that site again and on a second site. The fixture person answers each card, and allows routine calls on the site as soon as a card offers that.
+page the machine serves itself, on a new site, on that site again, and on a second and a third site. The fixture person answers each card, and allows routine calls on the site as soon as a card offers that.
 The check uses the live session's site names, so add that check's `--hosts` lines first. It runs with the
 shipped settings and with the setting that asks before every browser step. The report has the number of
 finished steps and of cards for each agent tool and driver. The run fails when the job does not finish, or
@@ -111,6 +112,30 @@ a card. The code and the kept cookie may be in no answer to the agent and in no 
 The check needs what the saved sign-in check needs, and also an X display and `xdotool`. The pages are on
 this machine, where Guard never starts a turn by itself, so the agent asks for each turn. Rust tests cover
 the turns Guard starts.
+
+## Windows
+
+These checks do not run on Windows yet. The harness starts its stand-in agent through a POSIX script, reads
+hook commands with POSIX quoting and expects a POSIX virtual environment. The Rust and Python tests for the
+same rules do run on Windows in CI.
+
+## Held jobs with a live model
+
+```bash
+python scripts/check_browser_advice.py --harness claude-code --model MODEL --rounds 4 \
+  --expected-source-sha SHA --work-root DIR --output held-jobs
+```
+
+This check is not part of the workflow, because it needs a model and a login. A real agent gets jobs in
+which Guard holds one step. The check counts how many jobs the agent still finishes by following the
+advice in Guard's reply. It passes with at least ten held jobs, of which at least eight in ten finish.
+A job in which nothing was held does not count.
+
+Each job runs with its own home folder. Guard adds a note about connecting a browser to a prompt when it finds
+no browser in the agent tool. In an earlier version of this check Guard looked in the home of the person who
+ran it, so the note was wrong, and Claude Code then finished 2 of 10 held jobs. The same mistake could reach
+people whose browser comes with their agent tool, so Guard now leaves the note out when it answered a browser
+call from that tool in the last seven days.
 
 ## Card ceiling
 
