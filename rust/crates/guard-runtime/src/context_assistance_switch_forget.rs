@@ -140,6 +140,9 @@ fn cluster_filename(name: &str) -> Option<&str> {
     }
     let temporary = name.strip_prefix('.')?.strip_suffix(".tmp")?;
     let (base, stamp) = temporary.rsplit_once('.')?;
+    if stamp.len() == 32 && stamp.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Some(base);
+    }
     let (destination, pid) = base.rsplit_once('.')?;
     stamp.parse::<u128>().ok()?;
     pid.parse::<u32>().ok()?;

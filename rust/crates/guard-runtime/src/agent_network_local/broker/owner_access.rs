@@ -113,7 +113,7 @@ pub(crate) fn draft_owner(home: &Path) -> Option<Option<Binding>> {
             // must never refresh credentials or contact a service.
             let credentials =
                 crate::package_authority_op::read_guard_oauth_credentials(&store).ok()?;
-            let claims = bound_claims(
+            let claims = claims(
                 credentials["access_token"].as_str()?,
                 "local-daemon",
                 credentials["dpop_public_jwk_thumbprint"].as_str()?,

@@ -27,13 +27,15 @@ fn read(home: &Path, key: &str) -> Result<Edit, RuntimeError> {
             "cluster_generation",
             home,
         )
-        .map_err(|_| RuntimeError::TransportFailed)?
-        .unwrap_or_default();
+        .map_err(|_| RuntimeError::TransportFailed)?;
+        if generation.as_ref().is_some_and(|bytes| bytes.len() != 32) {
+            return Err(RuntimeError::StorageRepairRequired);
+        }
         return Ok(Edit {
             revision: hex::encode(
                 Sha256::new()
                     .chain_update(key)
-                    .chain_update(generation)
+                    .chain_update(generation.unwrap_or_default())
                     .finalize(),
             ),
             message: String::new(),
@@ -101,9 +103,31 @@ pub(super) fn round(home: &Path, key: &str) -> Result<Value, RuntimeError> {
 
 // Acceptance and its revision share one atomic write before the first wake.
 // Settle a previous interrupted cleanup before replacing its receipt.
-pub(super) fn save_round(home: &Path, key: &str, record: &Value) -> Result<(), RuntimeError> {
+pub(super) fn save_round(
+    home: &Path,
+    key: &str,
+    record: &Value,
+    initial: bool,
+) -> Result<(), RuntimeError> {
     locked(home, || {
         let prior = round(home, key)?;
+        if initial {
+            if let Some((expected, revision)) = receipt(record) {
+                let network = record["network"]
+                    .as_str()
+                    .ok_or(RuntimeError::ScopeDenied)?;
+                let device = record["device"].as_str().ok_or(RuntimeError::ScopeDenied)?;
+                if scope(home, network, device)? != expected
+                    || receipt(&prior) == Some((expected, revision))
+                {
+                    return Err(RuntimeError::ContextStale);
+                }
+                let current = read(home, expected)?;
+                if current.revision != revision || record["thread"]["message"] != current.message {
+                    return Err(RuntimeError::ContextStale);
+                }
+            }
+        }
         if prior["accepted"] != record["accepted"] {
             if let Some((scope, rev)) = receipt(&prior) {
                 if read(home, scope)?.revision == rev {
@@ -186,10 +210,15 @@ pub(crate) fn access(
     device: &str,
     update: Option<Edit>,
 ) -> Result<Value, RuntimeError> {
-    let key = scope(home, network, device)?;
-    if let Some(edit) = update {
-        return Ok(json!({"revision":replace(home,&key,&edit.revision,&edit.message)?}));
-    }
-    let draft = locked(home, || recover(home, network, &key))?;
-    Ok(json!({"revision":draft.revision, "message":draft.message}))
+    locked(home, || {
+        let key = scope(home, network, device)?;
+        if let Some(edit) = update {
+            if edit.revision != read(home, &key)?.revision {
+                return Err(RuntimeError::ContextStale);
+            }
+            return Ok(json!({"revision":write(home,&key,&edit.message)?}));
+        }
+        let draft = recover(home, network, &key)?;
+        Ok(json!({"revision":draft.revision, "message":draft.message}))
+    })
 }

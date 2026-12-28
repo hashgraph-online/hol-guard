@@ -64,9 +64,14 @@ impl Conversation {
     }
     // Only a dashboard transcript survives restart. Never restore session
     // identifiers, grants or a right to send from disk.
-    fn save(&self, home: &std::path::Path, network: &str) -> Result<(), RuntimeError> {
+    fn save(
+        &self,
+        home: &std::path::Path,
+        network: &str,
+        initial: bool,
+    ) -> Result<(), RuntimeError> {
         let record = json!({"network":network,"device":self.device,"ids":self.ids,"roots":self.roots,"thread":self.dashboard_view(),"accepted":self.accepted});
-        draft::save_round(home, &record_key(network), &record)
+        draft::save_round(home, &record_key(network), &record, initial)
     }
     fn dashboard_view(&self) -> Value {
         let mut view = self.view();
@@ -317,7 +322,7 @@ impl Engine {
                 .threads
                 .get_mut(&network)
                 .ok_or(RuntimeError::ScopeDenied)?;
-            t.save(&self.home, &network)?;
+            t.save(&self.home, &network, true)?;
             t.wake(&self.home, &mut self.agents);
             Ok(json!({"thread":t.dashboard_view()}))
         });
@@ -460,7 +465,7 @@ impl Engine {
                 let requested = t.requested;
                 t.requested = false;
                 t.replies.push(arguments.text);
-                if let Err(error) = t.save(&self.home, &network) {
+                if let Err(error) = t.save(&self.home, &network, false) {
                     t.requested = requested;
                     t.replies.pop();
                     return Err(error);
