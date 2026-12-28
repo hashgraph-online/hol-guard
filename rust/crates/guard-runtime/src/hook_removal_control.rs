@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-control-v1";
+pub(crate) const CHECK_START_FEATURE: &str = "native-hook-removal-check-start-v1";
 pub(crate) const ACTION: &str = "hooks.remove";
 const CONFIRMATION: &str = "remove-guard-hooks";
 pub(crate) const GATE_REQUIRED: &str = "Removing every Guard hook requires the local approval gate. Enable it in Settings > Approval gate, or run `hol-guard hooks remove --all` in a terminal.";
@@ -12,6 +13,12 @@ pub(crate) const GATE_REQUIRED: &str = "Removing every Guard hook requires the l
 #[derive(Deserialize)]
 #[serde(tag = "surface", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Control {
+    CheckStart {
+        harnesses: Vec<String>,
+        now: String,
+        source: String,
+        prepared: Value,
+    },
     Dashboard {
         dry_run: bool,
         confirm: Option<String>,
@@ -21,6 +28,46 @@ pub(super) enum Control {
         status: String,
         stop_daemon: bool,
     },
+}
+
+/// A fresh scan cannot carry previous results or controller transport. Check
+/// the complete scope before asking any adapter to prepare uninstall facts.
+fn check_start(
+    harnesses: &[String],
+    now: &str,
+    source: &str,
+    prepared: &Value,
+) -> Result<Value, String> {
+    let id = prepared["receipt_id"].as_str().ok_or_else(invalid)?;
+    let workflow = &prepared["workflow"];
+    if prepared.as_object().is_none_or(|fields| fields.len() != 2)
+        || !super::controller::valid_receipt_id(id)
+        || workflow.get("entries").is_some()
+        || workflow.get("results").is_some()
+    {
+        return Err(invalid());
+    }
+    let progress = super::progress::Progress::decode(workflow.clone())?;
+    if progress.now != now
+        || progress.source != source
+        || progress
+            .initial_harnesses()?
+            .any(|name| !harnesses.iter().any(|known| known == name))
+    {
+        return Err(invalid());
+    }
+    let targets = workflow["targets"].as_array().ok_or_else(invalid)?;
+    for target in targets {
+        let reasons = target["reasons"].as_array().ok_or_else(invalid)?;
+        if reasons.is_empty()
+            || reasons
+                .iter()
+                .any(|reason| reason == "hook_scan_unavailable")
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(json!({"checked_start": prepared}))
 }
 
 fn complete(dry_run: bool, status: &str) -> bool {
@@ -100,6 +147,12 @@ pub(super) fn answer(request: &Request) -> Result<Value, String> {
         return Err(invalid());
     }
     match request.control.as_ref().ok_or_else(invalid)? {
+        Control::CheckStart {
+            harnesses,
+            now,
+            source,
+            prepared,
+        } => check_start(harnesses, now, source, prepared),
         Control::Dashboard { dry_run, confirm } => Ok(dashboard_reply(
             *dry_run,
             confirm.as_deref() == Some(CONFIRMATION),

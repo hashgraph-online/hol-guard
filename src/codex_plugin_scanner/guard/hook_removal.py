@@ -8,7 +8,6 @@ unrelated handlers. Callers must authorize removal before dispatch.
 from __future__ import annotations
 
 import json
-import re
 import sys
 from contextlib import suppress
 from copy import deepcopy
@@ -22,6 +21,7 @@ from .hook_removal_sweep import (
     _WIRE,
     SweepUnavailableError,
     _roots,
+    checked_targets,
     encode_removal_controller,
     recover_removal_controller,
     removal_plan_request,
@@ -124,8 +124,8 @@ def _unavailable_plans(harnesses: tuple[str, ...], active: set[str]) -> list[Har
     ]
 
 
-def _decode_plan(row: object, harnesses: tuple[str, ...], *, target: bool = False) -> HarnessPlan:
-    fields = _OFFLINE["start"]["target"] if target else _OFFLINE["scan"]["plan"]
+def _decode_plan(row: object, harnesses: tuple[str, ...]) -> HarnessPlan:
+    fields = _OFFLINE["scan"]["plan"]
     if not isinstance(row, dict) or not _matches_variant(row, fields) or row["harness"] not in harnesses:
         raise SweepUnavailableError("native hook removal plan malformed")
     return HarnessPlan(**row)
@@ -189,7 +189,7 @@ def _prepare(context: HarnessContext, store: GuardStore, *, dry_run: bool, now: 
                 return report
         if start is None:
             raise SweepUnavailableError("native hook removal preview malformed")
-        plans = _fresh_targets(answer, harnesses, start)
+        plans = [HarnessPlan(**row) for row in checked_targets(answer, harnesses, start)]
     except SweepUnavailableError:
         if not dry_run:
             unknown = _unavailable_plans(harnesses, active)
@@ -202,27 +202,6 @@ def _prepare(context: HarnessContext, store: GuardStore, *, dry_run: bool, now: 
         return {**_OFFLINE["preview"], "harnesses": [plan.to_dict() for plan in preview]}
 
     return _dispatch(context, plans, answer)
-
-
-def _fresh_targets(answer: dict[str, object], harnesses: tuple[str, ...], start: dict[str, str]) -> list[HarnessPlan]:
-    """Accept only a fresh ledger without prior results or transport fields."""
-    spec = _OFFLINE["start"]
-    if not _matches_variant(answer, spec["fields"]) or not re.fullmatch(spec["receipt"], str(answer["receipt_id"])):
-        raise SweepUnavailableError("native hook removal start malformed")
-    workflow = cast("dict[str, Any]", answer["workflow"])
-    rows = workflow["targets"]
-    if not 0 < len(rows) <= spec["max_targets"] or any(workflow[key] != value for key, value in start.items()):
-        raise SweepUnavailableError("native hook removal start malformed")
-    plans: list[HarnessPlan] = []
-    seen: set[str] = set()
-    seen_rejection = set(spec["reject"])
-    for row in rows:
-        plan = _decode_plan(row, harnesses, target=True)
-        if plan.harness in seen or not plan.reasons or seen_rejection.intersection(plan.reasons):
-            raise SweepUnavailableError("native hook removal scope malformed")
-        seen.add(plan.harness)
-        plans.append(plan)
-    return plans
 
 
 def _failure(plans: list[HarnessPlan], failure: str = "scan") -> dict[str, object]:

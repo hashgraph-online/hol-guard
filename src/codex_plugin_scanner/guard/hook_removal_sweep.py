@@ -17,11 +17,11 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Mapping
-from typing import NamedTuple, cast
+from typing import Any, NamedTuple, cast
 
 from .harness_context import HarnessContext
 from .mdm.runtime_request import runtime_answer, runtime_offers
-from .native_hook_availability import offline_removal
+from .native_hook_availability import _same_field, offline_removal
 
 _OFFLINE = offline_removal()
 _WIRE = _OFFLINE["transport"]
@@ -50,6 +50,18 @@ def _runtime(
     if answer is None:
         raise SweepUnavailableError("native hook sweep unavailable")
     return answer
+
+
+def checked_targets(
+    prepared: dict[str, object], harnesses: tuple[str, ...], start: dict[str, str]
+) -> list[dict[str, Any]]:
+    control = {"surface": "check_start", "prepared": prepared, "harnesses": harnesses, **start}
+    answer = _runtime(
+        {"op": "control", "control": control}, feature=_WIRE["check_start"], timeout_seconds=_READ_SECONDS
+    )
+    if not _same_field(answer.get("checked_start"), prepared):
+        raise SweepUnavailableError("native hook removal start mismatch")
+    return cast("dict[str, list[dict[str, Any]]]", prepared["workflow"])["targets"]
 
 
 def removal_control(**control: object) -> dict[str, object]:

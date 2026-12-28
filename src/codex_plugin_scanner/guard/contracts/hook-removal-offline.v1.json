@@ -86,6 +86,7 @@
       "native-hook-removal-start-v1"
     ],
     "control": "native-hook-removal-control-v1",
+    "check_start": "native-hook-removal-check-start-v1",
     "summary": [
       "native-hook-removal-summary-v1",
       "native-hook-removal-summary-location-v1"
@@ -101,27 +102,6 @@
       "outcome_unconfirmed",
       "reason"
     ]
-  },
-  "start": {
-    "receipt": "[0-9a-f]{32}",
-    "fields": {
-      "receipt_id": "string",
-      "workflow": {
-        "targets": "array",
-        "now": "string",
-        "source": "string",
-        "stamp": "string"
-      }
-    },
-    "target": {
-      "harness": "nonempty",
-      "reasons": "strings",
-      "hook_count": "u64"
-    },
-    "reject": [
-      "hook_scan_unavailable"
-    ],
-    "max_targets": 64
   },
   "presence": {
     "command": "hook-removal-presence",

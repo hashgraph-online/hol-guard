@@ -188,8 +188,7 @@ pub(crate) fn offline_reports() -> Value {
     };
     // A failed scan always contributes an unknown row. A legacy preview
     // may omit the clean bit entirely, but a post-state reply must carry it.
-    let targets = json!({"harness": "nonempty", "reasons": "strings", "hook_count": "u64"});
-    let mut plan = targets.clone();
+    let mut plan = json!({"harness": "nonempty", "reasons": "strings", "hook_count": "u64"});
     plan["files_with_hooks"] = json!("strings");
     json!({
         "schema": "hook-removal-offline.v1",
@@ -201,15 +200,6 @@ pub(crate) fn offline_reports() -> Value {
         },
         "cli": super::super::control::cli_contract(),
         "transport": super::super::controller::transport(),
-        "start": {
-            "receipt": format!("[0-9a-f]{{{}}}", RECEIPT_BYTES * 2),
-            "fields": {"receipt_id": "string", "workflow": {
-                "targets": "array", "now": "string", "source": "string", "stamp": "string"
-            }},
-            "target": targets,
-            "reject": unknown_reasons(false),
-            "max_targets": MAX_HARNESSES
-        },
         "presence": crate::hook_removal_presence::terminal_contract(),
         "preflight": [["nothing_to_remove", "partial"], ["nothing_to_remove", "planned"]],
         "controller": ([false, true].map(|recovery| {

@@ -42,6 +42,7 @@ pub(super) fn transport() -> Value {
         "plan": super::PLAN_FEATURE, "post_state": super::POST_STATE_FEATURE,
         "preflight": [super::PREFLIGHT_FEATURE, super::START_FEATURE],
         "control": super::control::FEATURE,
+        "check_start": super::control::CHECK_START_FEATURE,
         "summary": [super::summary::FEATURE, super::summary::LOCATION_FEATURE],
         "summary_fields": ["status","dry_run","backup_dir","possible_backup_dir",
             "removed_hook_count","reinstall_command","affected_harness_count","outcome_unconfirmed","reason"]
@@ -71,6 +72,13 @@ struct Transport {
     facts: BTreeMap<String, Map<String, Value>>,
 }
 
+pub(super) fn valid_receipt_id(id: &str) -> bool {
+    id.len() == 32
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 impl Controller {
     pub(super) fn answer(&self, operation: &str) -> Result<Value, String> {
         let answer = match operation {
@@ -92,12 +100,7 @@ impl Controller {
         self.workspace.as_deref().map(absolute).transpose()?;
         absolute(&self.guard_home)?;
         let mut harnesses = self.workflow.initial_harnesses()?;
-        if self.receipt_id.len() != 32
-            || !self
-                .receipt_id
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
+        if !valid_receipt_id(&self.receipt_id) {
             return Err(invalid());
         }
         if let Some(transport) = &self.transport {
