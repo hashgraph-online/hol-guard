@@ -2,6 +2,7 @@ import type { ContextAssistanceStatus } from "./context-assistance/types";
 import type { GuardSettings } from "./guard-types";
 import {
   listContextWorkspaces,
+  parseContextScope,
   requestContextWorkspace,
   type ContextProof,
   type ContextAgentSession,
@@ -15,14 +16,15 @@ export function canEnableNotes(status: ContextAssistanceStatus, settings: GuardS
 }
 
 export async function setupClusterTeam(
-  team: { network: string; device: string; apps: string[] },
+  team: { network: string; device: string; apps: string[]; previousThread?: string },
   path: string,
   refresh: boolean,
   proof: ContextProof | undefined,
   signal: AbortSignal,
 ) {
+  let granted: ContextWorkspaceScope[] | undefined;
   if (!refresh) {
-    await requestContextWorkspace(
+    const result = await requestContextWorkspace(
       "workspace-grant",
       {
         action: "grant_cluster_projects",
@@ -30,19 +32,25 @@ export async function setupClusterTeam(
         device_ref: team.device,
         workspace: path,
         apps: team.apps,
+        previous_thread: team.previousThread,
       },
       proof,
       signal,
     );
+    if (team.previousThread) {
+      if (!Array.isArray(result.scopes)) return "unknown";
+      granted = result.scopes.map(parseContextScope);
+    }
   }
   const scopes = (await listContextWorkspaces(signal)).filter(
     (s) => s.workspace === path && team.apps.includes(s.app),
   );
   if (refresh && !scopes.length) return "review";
-  const confirmed = team.apps.map((id) =>
+  const confirmed = team.apps.map((id, index) =>
     scopes.find(
       (s) =>
         s.app === id &&
+        (!granted || granted[index]?.scope_id === s.scope_id) &&
         !s.revoked &&
         s.network_context_admission &&
         !s.sources.length &&

@@ -104,7 +104,7 @@ pub(super) fn record_key(network: &str) -> String {
     format!("cluster_round_v1_{:x}", Sha256::digest(network.as_bytes()))
 }
 
-fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
+pub(super) fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
     let record = draft::transcript(home, &record_key(network))?;
     if record.is_null() {
         return Ok(Value::Null);

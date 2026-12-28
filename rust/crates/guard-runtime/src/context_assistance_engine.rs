@@ -250,7 +250,15 @@ impl Engine {
                 device_ref,
                 workspace,
                 apps,
-            } => self.grant_cluster_projects(runtime, &network_id, &device_ref, workspace, apps),
+                previous_thread,
+            } => self.grant_cluster_projects(
+                runtime,
+                &network_id,
+                &device_ref,
+                workspace,
+                apps,
+                previous_thread.as_deref(),
+            ),
             #[cfg(feature = "agent_network_mls")]
             Request::ClusterDraft { .. } => Err(RuntimeError::ScopeDenied),
             #[cfg(feature = "agent_network_mls")]

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useThreadDraft } from "./network-thread-draft";
+import { ReopenTeam } from "./network-reopen-team";
 import { ThreadRecipients, useConfirmedTeam, type Recipient } from "./network-thread-recipients";
 import { ActionButton } from "./approval-center-primitives";
 import { CloudConnector } from "./network-cloud-connector";
@@ -267,9 +268,7 @@ export default function OverviewConversation({
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Ask your agents"}</h4>
       {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} followUp={followUp} />}
       {error && (
-        <p role="alert">
-          {error} <button onClick={() => refresh((v) => v + 1)}>Refresh</button>
-        </p>
+        <p role="alert">{error} <button onClick={() => refresh((v) => v + 1)}>Refresh</button></p>
       )}
       {apps.length >= 2 && failed && (
         <p role="alert">
@@ -280,6 +279,8 @@ export default function OverviewConversation({
       {composing && (!thread?.next || thread.ended) && (
         <fieldset disabled={busy || !!gate || loadingNote} className="min-w-0 space-y-3">
           <legend className="text-sm text-slate-600">{enough ? "Choose who replies, in order" : "Draft a request while you add your agents."}</legend>
+          {connection && thread && !thread.next && !choices.length && loaded && !failed && rosterReady && !readFailed && !writing && !attachment &&
+            <ReopenTeam key={thread.thread_id} {...{ thread, network, device, apps, projects, connection, choose, setBusy }} focus={() => composer.current?.focus()} />}
           {writing && !localProject && (
             <div role="alert">
               The project for this brief is unavailable. Reconnect it or copy your draft before discarding it.
