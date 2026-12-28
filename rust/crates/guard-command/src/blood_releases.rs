@@ -13,7 +13,7 @@ const DEVICE: &str = "blood-device-v1";
 pub(crate) struct Policy {
     pub report: bool,
     checked: bool,
-    refresh_required: bool,
+    pub(crate) refresh_required: bool,
     days: u64,
     access: bool,
     exceptions: Vec<(String, String)>,
@@ -32,6 +32,20 @@ pub(crate) fn install_policy(
             refresh_required: true,
             ..Default::default()
         })
+}
+
+pub(crate) fn workspace_policy(store: &dyn crate::local_supply_chain::SupplyChainStore) -> Policy {
+    store
+        .get_cloud_workspace_id()
+        .map(|id| {
+            install_policy(
+                &id,
+                store.get_cached_supply_chain_bundle(&id),
+                |key| store.get_sync_payload(key),
+                crate::supply_chain_bundle::now_seconds() as u64,
+            )
+        })
+        .unwrap_or_default()
 }
 
 pub(crate) fn policy(
@@ -265,6 +279,9 @@ pub(crate) fn cloud_target(target: &Target) -> Option<Target> {
     )
 }
 
+pub(crate) const REFRESH: &str =
+    "Guard cannot verify workspace rules. Refresh the policy before installing or updating Blood packages.";
+
 type Warning = (&'static str, String);
 
 pub(crate) fn findings(
@@ -343,11 +360,8 @@ fn release_warning(
         }
     }
     let checked = fresh && row.is_some_and(|r| r.1 & 1 != 0);
-    if policy.refresh_required && !checked {
-        return Some((
-            "blood_unchecked",
-            "Cannot verify workspace policy for this unchecked release. Refresh the policy before installing.".into(),
-        ));
+    if policy.refresh_required {
+        return Some(("blood_policy_unavailable", REFRESH.into()));
     }
     if policy.checked && !checked {
         return Some((
@@ -357,12 +371,6 @@ fn release_warning(
     }
     if review.is_some() {
         return review;
-    }
-    if policy.refresh_required {
-        return Some((
-            "blood_ask",
-            "Refresh workspace policy or review this release. Guard cannot verify the access and age rules.".into(),
-        ));
     }
     let row = row?;
     if policy.access && row.1 & 2 != 0 {
@@ -399,7 +407,7 @@ pub(crate) fn display_reason(reasons: &[Target]) -> Option<&Target> {
         .find(|r| {
             matches!(
                 r.get("code").and_then(Value::as_str),
-                Some("blood_stop" | "blood_unchecked")
+                Some("blood_stop" | "blood_unchecked" | "blood_policy_unavailable")
             )
         })
         .or_else(|| {

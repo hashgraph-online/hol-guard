@@ -336,5 +336,14 @@ fn blood_update_decisions_cover_both_routes() {
             }
         }
     }
+    let connection = Connection::open(db).unwrap();
+    let retained: i64 = connection
+        .query_row(
+            "select count(*) from policy_decisions where decision_id=11",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(retained, 1);
     std::fs::remove_dir_all(home).unwrap();
 }

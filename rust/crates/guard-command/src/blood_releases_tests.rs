@@ -141,22 +141,22 @@ fn local_rules_match_only_the_selected_release() {
         release_warning(None, &tagged(), 100001, &missing)
             .unwrap()
             .0,
-        "blood_unchecked"
+        "blood_policy_unavailable"
     );
     assert_eq!(
         release_warning(None, &tagged(), 100001, &rejected)
             .unwrap()
             .0,
-        "blood_unchecked"
+        "blood_policy_unavailable"
     );
     assert!(!rejected.report);
     assert_eq!(
         evaluate(json!([100000, true, false]), &rejected, 100001),
-        Some("blood_ask")
+        Some("blood_policy_unavailable")
     );
     assert_eq!(
         evaluate(json!([100000, true, true]), &rejected, 100001),
-        Some("blood_ask")
+        Some("blood_policy_unavailable")
     );
     policy.checked = false;
     assert_eq!(evaluate(json!([100000, true, true]), &policy, 100001), None);

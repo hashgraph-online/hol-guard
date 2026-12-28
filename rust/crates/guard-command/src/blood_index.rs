@@ -104,6 +104,9 @@ pub fn protect_warning(
             ))
         })
         .unwrap_or_default();
+    if policy.refresh_required {
+        return Some((true, crate::blood_releases::REFRESH.into()));
+    }
     let mut warnings = Vec::new();
     let mut block = false;
     for mut value in targets {

@@ -393,3 +393,31 @@ fn a_postclaim_forward_the_relay_cannot_bind_to_its_archives_is_blocked_instead(
     assert_eq!(answer.policy_action, "block");
     assert_eq!(answer.evidence.last(), append().last());
 }
+
+#[cfg(unix)]
+pub(in crate::mcp_relay_decide) fn check_update_claim(
+    artifact: &GuardArtifact,
+    grant: &PackagePolicy,
+    after: &PackagePolicy,
+) {
+    use super::super::{package_postclaim, package_route::Decided};
+    let caller = resolved(Some("guard-approval-context:v1:tool"));
+    let leg = claim_leg(&caller.decision, grant);
+    let held = super::claimed(&leg, &caller, artifact).unwrap();
+    assert_eq!(rows(&held), vec![pending(grant).unwrap()]);
+    let context = tool_context(&held, &caller).unwrap();
+    let facts = package_facts(&held, artifact, after, &caller.decision).unwrap();
+    assert!(!facts.facts.has_pending);
+    assert!(facts.package_claim_authorizes_review);
+    assert_eq!(facts.digest, facts.expected_digest);
+    // Spending a review grant cannot waive an explicit reapproval requirement.
+    assert_eq!(facts.facts.policy_action, "require-reapproval");
+    let route =
+        package_postclaim::postclaim(&caller.decision, context, true, || Ok(facts)).unwrap();
+    assert_eq!(
+        route.decided,
+        Decided::Package(PackageRoute::QueuePackage {
+            policy_action: "require-reapproval".to_owned()
+        })
+    );
+}

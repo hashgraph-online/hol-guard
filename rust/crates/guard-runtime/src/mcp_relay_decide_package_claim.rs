@@ -218,4 +218,4 @@ pub(super) fn settled(
 
 #[cfg(test)]
 #[path = "mcp_relay_decide_package_claim_tests.rs"]
-mod tests;
+pub(super) mod tests;

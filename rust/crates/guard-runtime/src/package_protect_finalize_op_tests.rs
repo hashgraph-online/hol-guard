@@ -227,3 +227,40 @@ fn no_rebuilt_intent_rejects_the_saved_approval_without_artifact_facts() {
     let reasons = vector["expected"]["reasons"].as_array().unwrap();
     assert_eq!(reasons[0]["code"], json!("approval_reuse_identity_changed"));
 }
+
+#[cfg(unix)]
+pub(crate) fn check_update_finalizer(
+    id: &str,
+    digest: &str,
+    current: &Map<String, Value>,
+    disposition: &str,
+) {
+    let mut item = vector("claimed_consumed_durable_allow_claim_ok");
+    item["base"] = Value::Object(current.clone());
+    let req = &mut item["request"];
+    req["current_action"] = current["policy_action"].clone();
+    req["initial_artifact_id"] = json!(id);
+    req["current_artifact_id"] = json!(id);
+    req["initial_artifact_hash"] = json!(digest);
+    req["current_artifact_hash"] = json!(digest);
+    req["evaluation"] = Value::Object(
+        EVALUATION_KEYS
+            .iter()
+            .map(|k| ((*k).to_owned(), current[*k].clone()))
+            .collect(),
+    );
+    req["stored_policy"] = stored_policy(req, None);
+    req["claim_disposition"] = json!(disposition);
+    let result = applied(&item, &run(&item["request"]).unwrap());
+    assert_eq!(result["policy_action"], "allow");
+    item["request"]["saved_approval_claimed"] = json!(false);
+    item["request"]
+        .as_object_mut()
+        .unwrap()
+        .remove("claim_disposition");
+    let retry = applied(&item, &run(&item["request"]).unwrap());
+    assert_ne!(retry["policy_action"], "allow");
+    assert!(guard_command::local_supply_chain::unresolved_blood_update(
+        retry.get("reasons")
+    ));
+}

@@ -256,4 +256,4 @@ pub(crate) fn evaluate_package_protect_finalize(
 
 #[cfg(test)]
 #[path = "package_protect_finalize_op_tests.rs"]
-mod tests;
+pub(crate) mod tests;

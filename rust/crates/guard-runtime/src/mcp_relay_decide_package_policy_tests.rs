@@ -268,7 +268,7 @@ fn blood_update_does_not_offer_a_pending_package_claim() {
     super::super::saved::tests::sign_test_policy(&connection, id);
     let grant = resolve_call(&current);
     assert_eq!(grant.claim_disposition.as_deref(), Some("consumed"));
-    let pending = grant.reused_decision.unwrap();
+    let pending = grant.reused_decision.clone().unwrap();
     let bound = binding();
     let (state, key) = store::lookup_integrity(&bound).unwrap();
     let evidence =
@@ -290,7 +290,19 @@ fn blood_update_does_not_offer_a_pending_package_claim() {
         )
         .unwrap();
     assert_eq!(remaining, 0);
-    assert!(resolve_call(&current).reused_decision.is_none());
+    let after = resolve_call(&current);
+    assert!(after.reused_decision.is_none());
+    assert_eq!(after.evaluation["decision"], "ask");
+    assert!(guard_command::local_supply_chain::unresolved_blood_update(
+        after.evaluation.get("reasons")
+    ));
+    super::super::package_claim::tests::check_update_claim(&request, &grant, &after);
+    crate::package_protect_finalize_op::tests::check_update_finalizer(
+        &request.artifact_id,
+        &after.artifact_hash,
+        &current,
+        grant.claim_disposition.as_deref().unwrap(),
+    );
 }
 
 #[cfg(unix)]

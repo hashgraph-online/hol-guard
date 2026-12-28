@@ -412,17 +412,17 @@ pub(super) fn apply_blood_findings(
         let keys = store.get_sync_payload("supply_chain_bundle_keyring")?;
         crate::blood_index::verify(raw, &keys, &workspace, now, true)
     });
-    let policy = store
-        .get_cloud_workspace_id()
-        .map(|id| {
-            crate::blood_releases::install_policy(
-                &id,
-                store.get_cached_supply_chain_bundle(&id),
-                |key| store.get_sync_payload(key),
-                now,
-            )
-        })
-        .unwrap_or_default();
+    let policy = crate::blood_releases::workspace_policy(store);
+    if policy.refresh_required {
+        let reason = serde_json::json!({
+            "code": "blood_policy_unavailable", "message": crate::blood_releases::REFRESH,
+            "severity": "high"
+        });
+        result
+            .reasons
+            .insert(0, reason.as_object().unwrap().clone());
+        return super::review_triggers::refinalize(deps, artifact, result, "block".into());
+    }
     let mut required = "ask";
     let mut changed = false;
     for target in super::targets::targets_from_artifact(artifact) {
