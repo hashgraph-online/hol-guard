@@ -46,7 +46,7 @@ fn provider_cell(value: ValueRef<'_>) -> StoreResult<String> {
 
 /// Exact v9 provider fingerprint over the historical SQL ordering. Pure
 /// read: no grant, marker or digest row is written by this prerequisite.
-fn provider_digest(
+pub(super) fn provider_digest(
     connection: &Connection,
     cli_id: &SqlValue,
     identity: &SqlValue,
@@ -181,7 +181,7 @@ fn tool_digest(tool: &PyVal) -> Option<String> {
 /// snapshot or duplicate accepted tool name means the historical rebuild
 /// leaves no rows. Lossless parser errors beyond the supported Python
 /// recursion/digit semantics are a transaction hold, never name coercion.
-fn tool_plan(raw: ValueRef<'_>) -> StoreResult<Vec<(String, String)>> {
+pub(super) fn tool_plan(raw: ValueRef<'_>) -> StoreResult<Vec<(String, String)>> {
     let ValueRef::Text(bytes) = raw else {
         return Ok(Vec::new());
     };

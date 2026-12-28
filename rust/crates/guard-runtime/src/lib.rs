@@ -1612,11 +1612,15 @@ mod sqlite_store_auxiliary_schema;
 #[cfg(test)]
 mod sqlite_store_command_activity_schema;
 #[cfg(test)]
+mod sqlite_store_complete_schema_engine;
+#[cfg(test)]
 mod sqlite_store_general_schema;
 #[cfg(test)]
 mod sqlite_store_local_cli_legacy_oracle;
 #[cfg(test)]
 mod sqlite_store_local_cli_regroup;
+#[cfg(test)]
+mod sqlite_store_local_cli_schema;
 #[cfg(test)]
 mod sqlite_store_maintenance_schema;
 mod sqlite_store_probe;

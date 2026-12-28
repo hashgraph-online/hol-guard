@@ -15,11 +15,11 @@ mod sql;
 /// foreign_keys ON SQLite would cascade-delete those copies. Match the
 /// historical connection semantics only for the dedicated bootstrap
 /// transaction, before BEGIN. Do not change normal resident connections.
-fn foreign_keys(connection: &Connection) -> rusqlite::Result<bool> {
+pub(super) fn foreign_keys(connection: &Connection) -> rusqlite::Result<bool> {
     connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))
 }
 
-fn set_foreign_keys(connection: &Connection, enabled: bool) -> rusqlite::Result<()> {
+pub(super) fn set_foreign_keys(connection: &Connection, enabled: bool) -> rusqlite::Result<()> {
     connection.pragma_update(None, "foreign_keys", enabled)?;
     if foreign_keys(connection)? != enabled {
         return Err(rusqlite::Error::InvalidQuery);
