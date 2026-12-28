@@ -394,6 +394,12 @@ fn a_postclaim_forward_the_relay_cannot_bind_to_its_archives_is_blocked_instead(
     assert_eq!(answer.evidence.last(), append().last());
 }
 
+#[path = "mcp_relay_decide_blood_claim_tests.rs"]
+mod blood;
+
+#[path = "mcp_relay_decide_blood_claim_transaction_tests.rs"]
+mod blood_transactions;
+
 #[cfg(unix)]
 pub(in crate::mcp_relay_decide) fn check_update_claim(
     artifact: &GuardArtifact,
@@ -410,14 +416,17 @@ pub(in crate::mcp_relay_decide) fn check_update_claim(
     assert!(!facts.facts.has_pending);
     assert!(facts.package_claim_authorizes_review);
     assert_eq!(facts.digest, facts.expected_digest);
-    // Spending a review grant cannot waive an explicit reapproval requirement.
-    assert_eq!(facts.facts.policy_action, "require-reapproval");
+    // An exact one-shot grant was consumed by the caller's actual transaction.
+    // A fresh no-row Review does not grant a persistent allow.
+    assert_eq!(facts.facts.policy_action, "review");
+    assert!(super::consumed_blood_update(&held, artifact, after));
     let route =
-        package_postclaim::postclaim(&caller.decision, context, true, || Ok(facts)).unwrap();
-    assert_eq!(
-        route.decided,
-        Decided::Package(PackageRoute::QueuePackage {
-            policy_action: "require-reapproval".to_owned()
+        package_postclaim::postclaim_with_consumed_blood(&caller.decision, context, true, || {
+            Ok((facts, super::consumed_blood_update(&held, artifact, after)))
         })
-    );
+        .unwrap();
+    assert!(matches!(
+        route.decided,
+        Decided::Package(PackageRoute::Forward { .. })
+    ));
 }

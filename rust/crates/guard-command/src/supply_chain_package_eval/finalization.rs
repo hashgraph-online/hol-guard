@@ -238,6 +238,13 @@ pub(super) fn finalize_evaluation_with_uv_copy(
             reason_code = optional_string(restrictive_reason.get("code"));
         }
     }
+    if draft.decision == "block"
+        && packages.len() == 1
+        && primary_package.get("ecosystem").and_then(Value::as_str) == Some("blood")
+    {
+        reason_message =
+            crate::blood_releases::checksum_block_message(&draft.reasons, reason_message);
+    }
     let policy_action =
         if draft.decision == "ask" && reason_code.as_deref() == Some("external_tarball_source") {
             GuardAction::Review

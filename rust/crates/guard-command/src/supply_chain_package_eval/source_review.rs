@@ -298,22 +298,44 @@ fn blood_source_policy_and_identity() {
     request("../lib", "a");
 }
 
+const BLOOD_UPDATE_RESOLUTION_CODE: &str = "blood_update_resolution";
+
+pub fn blood_update_intent(artifact: &GuardArtifact) -> bool {
+    artifact.metadata["package_manager"] == "blood"
+        && artifact.metadata["intent_kind"] == "sync"
+        && artifact.metadata["notes"]
+            .as_array()
+            .is_some_and(|notes| notes.iter().any(|note| note == "blood pkg update"))
+}
+
+/// Refusal-only marker carried by the existing native evaluation wire.
+pub fn blood_update_requires_fresh_approval(evaluation: &Value) -> bool {
+    evaluation
+        .get("reasons")
+        .and_then(Value::as_array)
+        .is_some_and(|reasons| blood_update_reasons_require_fresh_approval(reasons))
+}
+
+pub fn blood_update_reasons_require_fresh_approval(reasons: &[Value]) -> bool {
+    reasons.iter().any(|reason| {
+        reason.get("code").and_then(Value::as_str) == Some(BLOOD_UPDATE_RESOLUTION_CODE)
+    })
+}
+
 // A lock describes the previous install. An update resolves manifests again.
 // Require review even if the previous selection was allowed or cached.
 pub(super) fn blood_update_review(
     artifact: &GuardArtifact,
     result: &mut PackageEvalResult,
 ) -> bool {
-    if artifact.metadata["package_manager"] != "blood"
-        || !artifact.metadata["notes"]
-            .as_array()
-            .is_some_and(|notes| notes.iter().any(|note| note == "blood pkg update"))
-        || result
-            .reasons
-            .iter()
-            .any(|r| r.get("code").and_then(Value::as_str) == Some("blood_update_resolution"))
-    {
+    if !blood_update_intent(artifact) {
         return false;
+    }
+    let needs_review = decision_rank(&result.decision) < decision_rank("ask");
+    if result.reasons.iter().any(|reason| {
+        reason.get("code").and_then(Value::as_str) == Some(BLOOD_UPDATE_RESOLUTION_CODE)
+    }) {
+        return needs_review;
     }
     let mut target = Map::new();
     target.insert("ecosystem".into(), Value::String("blood".into()));
@@ -324,73 +346,20 @@ pub(super) fn blood_update_review(
     let package = heuristic_package_result(
         &target,
         "ask",
-        "blood_update_resolution",
+        BLOOD_UPDATE_RESOLUTION_CODE,
         "Blood resolves dependencies from manifests again. Guard cannot confirm the new sources before this update.",
         "high",
     );
     result.reasons.extend(dict_items(package.get("reasons")));
-    if decision_rank(&result.decision) >= decision_rank("ask") {
-        return false;
+    if needs_review {
+        result.packages.push(package);
     }
-    result.packages.push(package);
-    true
+    needs_review
 }
 
-#[test]
-fn blood_updates_require_a_new_resolution() {
-    use crate::package_intent_common::build_package_request_artifact;
-    use crate::package_intent_parser::parse_package_intent;
-    let root = tempfile::TempDir::new().unwrap();
-    let dir = root.path();
-    for lock in [
-        "",
-        "Lock {",
-        r#"Lock {
-  deps: [
-    LockedDep {
-      name: "csv"
-      url: "https://github.com/example/csv.git"
-      version: "1.0.0"
-      ref: "refs/tags/v1.0.0"
-      commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-      hash: "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-      deps: []
-      caps: []
-    }
-  ]
-}"#,
-    ] {
-        std::fs::write(dir.join("package.lock"), lock).unwrap();
-        for repo in ["example", "replacement"] {
-            let text = format!(
-                r#"Package {{ name: "app", version: "1.0.0", deps: [Dep {{ name: "csv", source: .Git {{ url: "https://github.com/{repo}/csv.git", tag: "v1.0.0" }} }}] }}"#
-            );
-            std::fs::write(dir.join("package.blood"), text).unwrap();
-            for cmd in ["blood pkg update", "blood pkg update csv"] {
-                let intent = parse_package_intent(cmd, Some(dir), None, None, None).unwrap();
-                let artifact = build_package_request_artifact("cli", &intent, "", "workspace");
-                for enforcement in ["bundle", "cloud", "free_local"] {
-                    let mut result = PackageEvalResult {
-                        enforcement: enforcement.into(),
-                        cache_status: "hit".into(),
-                        decision: "allow".into(),
-                        ..Default::default()
-                    };
-                    assert!(blood_update_review(&artifact, &mut result));
-                    for decision in ["ask", "block"] {
-                        let mut held = PackageEvalResult {
-                            decision: decision.into(),
-                            ..Default::default()
-                        };
-                        assert!(!blood_update_review(&artifact, &mut held));
-                        assert_eq!(held.decision, decision);
-                        assert_eq!(held.reasons[0]["code"], "blood_update_resolution");
-                    }
-                }
-            }
-        }
-    }
-}
+#[cfg(test)]
+#[path = "source_review_blood_update_tests.rs"]
+mod blood_update_tests;
 
 pub(super) fn apply_blood_findings(
     deps: &SupplyChainEvalDeps<'_>,
@@ -412,17 +381,7 @@ pub(super) fn apply_blood_findings(
         let keys = store.get_sync_payload("supply_chain_bundle_keyring")?;
         crate::blood_index::verify(raw, &keys, &workspace, now, true)
     });
-    let policy = crate::blood_releases::workspace_policy(store);
-    if policy.refresh_required {
-        let reason = serde_json::json!({
-            "code": "blood_policy_unavailable", "message": crate::blood_releases::REFRESH,
-            "severity": "high"
-        });
-        result
-            .reasons
-            .insert(0, reason.as_object().unwrap().clone());
-        return super::review_triggers::refinalize(deps, artifact, result, "block".into());
-    }
+    let policy = crate::blood_releases::workspace_policy(store, now);
     let mut required = "ask";
     let mut changed = false;
     for target in super::targets::targets_from_artifact(artifact) {
@@ -446,7 +405,10 @@ pub(super) fn apply_blood_findings(
             } else {
                 format!("Blood index: {name}: {message}")
             };
-            let action = if matches!(code, "blood_unchecked" | "blood_stop") {
+            let action = if matches!(
+                code,
+                "blood_unchecked" | "blood_stop" | "blood_policy_unavailable"
+            ) {
                 required = "block";
                 "block"
             } else {
@@ -486,6 +448,21 @@ pub(super) fn apply_blood_findings(
             }
             changed = true;
         }
+    }
+    if blood_update_intent(artifact) && policy.requires_refresh() && required != "block" {
+        let mut target = Map::new();
+        target.insert("ecosystem".into(), json!("blood"));
+        target.insert("package_name".into(), json!("workspace dependencies"));
+        let package = heuristic_package_result(
+            &target,
+            "block",
+            crate::blood_releases::POLICY_UNAVAILABLE,
+            crate::blood_releases::POLICY_REFRESH_MESSAGE,
+            "high",
+        );
+        result.packages.push(package);
+        required = "block";
+        changed = true;
     }
     if !changed {
         return result;

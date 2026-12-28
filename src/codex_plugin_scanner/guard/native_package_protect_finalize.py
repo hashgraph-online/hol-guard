@@ -27,7 +27,12 @@ from .native_package_evaluation_compose import (
     apply_package_evaluation_patch,
     native_unavailable_block_evaluation,
 )
-from .native_package_policy_resolve import _hydrate
+from .native_package_policy_resolve import (
+    _BLOOD_FRESH_FEATURE,
+    _blood_fresh_review_required,
+    _blood_update_artifact,
+    _hydrate,
+)
 from .runtime.package_execution_policy import is_execution_permitted
 
 _FINALIZE_FEATURE = "package-protect-finalize-v1"
@@ -85,7 +90,11 @@ def _call(request: dict[str, object], guard_home: Path) -> dict[str, Any] | None
         request=request,
         guard_home=guard_home,
         timeout_seconds=2.0,
-        required_features=(_FINALIZE_FEATURE,),
+        required_features=(
+            (_FINALIZE_FEATURE, _BLOOD_FRESH_FEATURE)
+            if _blood_fresh_review_required(request.get("evaluation"))
+            else (_FINALIZE_FEATURE,)
+        ),
     )
     if response is None:
         return None
@@ -119,8 +128,13 @@ def native_finalize_package_protect(
 
     rebuilt = current.evaluation if current is not None and claim_failure is None else claim_failure
     base = initial.evaluation if current is None else rebuilt
+    view = _evaluation_view(base, fields=_EVALUATION_FIELDS)
+    if (
+        _blood_update_artifact(initial.artifact) or (current is not None and _blood_update_artifact(current.artifact))
+    ) and not _blood_fresh_review_required(view):
+        return native_unavailable_block_evaluation(base)
     request: dict[str, object] = {
-        "evaluation": _evaluation_view(base, fields=_EVALUATION_FIELDS),
+        "evaluation": view,
         "initial_artifact_id": initial.artifact.artifact_id,
         "initial_artifact_hash": initial.artifact_hash,
         "observe_mode": bool(current is not None and current.observe_mode),
@@ -139,6 +153,13 @@ def native_finalize_package_protect(
     patch = _call(request, guard_home)
     if patch is None:
         return native_unavailable_block_evaluation(base)
+    if (
+        _blood_fresh_review_required(view)
+        and saved_approval_claimed
+        and claim_disposition != "consumed"
+        and is_execution_permitted(patch.get("policy_action", base.policy_action))
+    ):
+        raise NativePackageProtectFinalizeError("Native Blood update reused a retained approval")
     _check_reply(
         base,
         patch,

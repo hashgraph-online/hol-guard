@@ -162,6 +162,7 @@ fn evaluate(
         if let Some((block, warning)) = guard_command::blood_index::protect_warning(
             read,
             bundle,
+            parsed.install_kind == "package_update",
             parsed.targets.iter().map(ProtectTarget::to_value),
         ) {
             let warning = format!("Blood index: {warning}");

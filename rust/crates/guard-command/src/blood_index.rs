@@ -83,6 +83,7 @@ pub fn verify<'a>(
 pub fn protect_warning(
     read: impl Fn(&str) -> Option<Value>,
     bundle: impl Fn(&str) -> Option<Value>,
+    resolves_dependencies: bool,
     targets: impl Iterator<Item = Value>,
 ) -> Option<(bool, String)> {
     let raw = read(CACHE_KEY);
@@ -95,7 +96,9 @@ pub fn protect_warning(
     });
     let policy = read("oauth_local_credentials")
         .and_then(|scope| {
-            let id = scope["workspace_id"].as_str()?;
+            let id = scope["workspace_id"]
+                .as_str()
+                .filter(|id| !id.trim().is_empty())?;
             Some(crate::blood_releases::install_policy(
                 id,
                 bundle(id),
@@ -104,9 +107,6 @@ pub fn protect_warning(
             ))
         })
         .unwrap_or_default();
-    if policy.refresh_required {
-        return Some((true, crate::blood_releases::REFRESH.into()));
-    }
     let mut warnings = Vec::new();
     let mut block = false;
     for mut value in targets {
@@ -131,7 +131,10 @@ pub fn protect_warning(
         let target = value.as_object()?;
         for (code, reason) in crate::blood_releases::findings(index.as_ref(), target, now, &policy)
         {
-            let stop = matches!(code, "blood_unchecked" | "blood_stop");
+            let stop = matches!(
+                code,
+                "blood_unchecked" | "blood_stop" | "blood_policy_unavailable"
+            );
             if stop && !block {
                 warnings.clear();
             }
@@ -144,6 +147,11 @@ pub fn protect_warning(
                 value["package_name"].as_str().unwrap_or("Blood")
             ));
         }
+    }
+    if resolves_dependencies && policy.requires_refresh() && !block {
+        warnings.clear();
+        warnings.push(crate::blood_releases::POLICY_REFRESH_MESSAGE.to_owned());
+        block = true;
     }
     (!warnings.is_empty()).then(|| (block, warnings.join(" ")))
 }
@@ -340,6 +348,32 @@ fn more_access(before: &Value, after: &Value) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn missing_workspace_policy_holds_only_relevant_blood_targets() {
+        let read = |key: &str| {
+            (key == "oauth_local_credentials").then(|| json!({"workspace_id": "synthetic"}))
+        };
+        let blood = json!({
+            "ecosystem": "blood",
+            "package_name": "widgets",
+            "source_url": "github:example-org/widgets",
+            "raw_spec": "github:example-org/widgets --tag v2",
+            "version": "v2",
+        });
+        let unrelated = json!({"ecosystem":"npm","package_name":"widgets"});
+        let local = json!({
+            "ecosystem":"blood","package_name":"widgets","source_url":"file:local"
+        });
+        let held = protect_warning(read, |_| None, false, [blood.clone()].into_iter()).unwrap();
+        assert!(held.0);
+        assert!(held
+            .1
+            .contains("Refresh the authenticated workspace policy"));
+        let unconfigured = protect_warning(|_| None, |_| None, false, [blood].into_iter()).unwrap();
+        assert!(!unconfigured.0);
+        assert!(protect_warning(read, |_| None, false, [unrelated, local].into_iter()).is_none());
+    }
 
     #[test]
     fn local_blood_findings_bind_revision_folder_checksum_and_access() {

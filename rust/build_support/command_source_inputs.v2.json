@@ -282,6 +282,7 @@
       "src/listing_schemas/v2.json",
       "src/listing_schemas/v3.json",
       "src/local_supply_chain.rs",
+      "src/local_supply_chain_stored_policy.rs",
       "src/mcp_decision.rs",
       "src/mcp_package_sources.rs",
       "src/mcp_tool_policy.rs",

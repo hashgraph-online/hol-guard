@@ -193,3 +193,115 @@ fn local_rules_match_only_the_selected_release() {
     );
     assert!(!preferences(&[], 100001).report);
 }
+
+#[test]
+fn workspace_policy_loss_holds_relevant_blood_releases_until_authenticated() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/supply-chain-bundle-producer-vector.v1.json"
+    ))
+    .unwrap();
+    let raw = &fixture["response"];
+    let workspace = raw["bundle"]["workspaceId"].as_str().unwrap();
+    let version = raw["bundle"]["bundleVersion"].as_str().unwrap();
+    let now = fixture["verify_at_epoch_seconds"].as_u64().unwrap();
+    let check = |bundle: Option<Value>, version: &str, now: u64| {
+        install_policy(
+            workspace,
+            bundle,
+            |key| match key {
+                "supply_chain_bundle_keyring" => Some(json!({
+                    "workspace_id": workspace, "keys": raw["verificationKeys"]
+                })),
+                "supply_chain_bundle_entitlement" => Some(json!({
+                    "workspace_id": workspace, "bundle_version": version
+                })),
+                _ => None,
+            },
+            now,
+        )
+    };
+    let codes = |policy: &Policy| {
+        findings(None, &tagged(), now, policy)
+            .into_iter()
+            .map(|w| w.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(codes(&Policy::default()), ["blood_unknown"]);
+    // The independent producer-signed bundle has no checked-release rule.
+    let valid = check(Some(raw.clone()), version, now);
+    assert!(!valid.refresh_required);
+    assert_eq!(codes(&valid), ["blood_unknown"]);
+    for invalid in [
+        check(None, version, now),
+        check(Some(raw.clone()), version, now + 30 * 86400),
+        check(Some(raw.clone()), "9999999999999-newer", now),
+    ] {
+        assert!(invalid.refresh_required);
+        assert_eq!(
+            codes(&invalid),
+            ["blood_unknown", "blood_policy_unavailable"]
+        );
+    }
+    // Independently signed synthetic checked policy goes through the same real
+    // signature, keyring, expiry and entitlement verifier, not a mock policy.
+    let checked_fixture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/blood-checked-policy-producer-vector.v1.json"
+    ))
+    .unwrap();
+    let checked_raw = &checked_fixture["response"];
+    let checked = |version: &str, now| {
+        install_policy(
+            workspace,
+            Some(checked_raw.clone()),
+            |key| match key {
+                "supply_chain_bundle_keyring" => Some(json!({
+                    "workspace_id": workspace, "keys": checked_raw["verificationKeys"]
+                })),
+                "supply_chain_bundle_entitlement" => Some(json!({
+                    "workspace_id": workspace, "bundle_version": version
+                })),
+                _ => None,
+            },
+            now,
+        )
+    };
+    let current = checked(version, now);
+    assert!(current.checked && !current.refresh_required);
+    assert_eq!(codes(&current), ["blood_unknown", "blood_unchecked"]);
+    for invalid in [
+        checked(version, now + 30 * 86400),
+        checked("9999999999999-newer", now),
+    ] {
+        assert!(invalid.refresh_required && !invalid.checked);
+        assert_eq!(
+            codes(&invalid),
+            ["blood_unknown", "blood_policy_unavailable"]
+        );
+    }
+}
+
+#[test]
+fn checksum_block_explains_mismatch_without_erasing_signed_warning() {
+    let reasons = vec![
+        json!({"code":"blood_ask","message":"Signed warning."})
+            .as_object()
+            .unwrap()
+            .clone(),
+        json!({"code":"blood_hash_mismatch","message":"Checksum differs."})
+            .as_object()
+            .unwrap()
+            .clone(),
+    ];
+    assert_eq!(
+        checksum_block_message(&reasons, Some("Signed warning.".into())).as_deref(),
+        Some("Signed warning. Checksum differs.")
+    );
+    assert_eq!(
+        checksum_block_message(&reasons, Some("Checksum differs.".into())).as_deref(),
+        Some("Checksum differs.")
+    );
+    assert_eq!(
+        checksum_block_message(&reasons[..1], Some("Signed warning.".into())).as_deref(),
+        Some("Signed warning.")
+    );
+}

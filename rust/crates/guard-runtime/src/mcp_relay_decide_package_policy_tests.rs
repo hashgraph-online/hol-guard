@@ -234,7 +234,7 @@ fn blood_update_does_not_offer_a_pending_package_claim() {
     let response = native(&current);
     assert_eq!(response["reused"], false);
     assert!(response["claim"].is_null());
-    assert_eq!(response["patch"], json!({"reasons":current["reasons"]}));
+    assert_eq!(response["patch"]["policy_action"], "require-reapproval");
     let held = resolve_call(&current);
     assert_eq!(held.evaluation["decision"], "ask");
     assert!(held.evaluation["reasons"]
@@ -478,3 +478,7 @@ fn a_malformed_credential_payload_defers() {
     sync_state(&connection, "oauth_local_credentials", "{not json");
     assert_eq!(resolve(&home, &evaluation()).err(), Some(RESOLVE_FAILED));
 }
+
+#[cfg(unix)]
+#[path = "mcp_relay_decide_blood_policy_tests.rs"]
+mod blood_policy_tests;

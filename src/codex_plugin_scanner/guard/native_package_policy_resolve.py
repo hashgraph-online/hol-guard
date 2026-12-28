@@ -22,6 +22,7 @@ from .native_package_approval_hash import _evaluation_view, _transport
 from .native_package_evaluation_compose import NativePackageEvaluationComposeError, apply_package_evaluation_patch
 
 _RESOLVE_FEATURE = "package-policy-resolve-v1"
+_BLOOD_FRESH_FEATURE = "package-blood-fresh-review-v1"
 _CLAIM_KINDS = frozenset({"daemon", "exact_cloud", "legacy_local", "store"})
 _DISPOSITIONS = frozenset({"consumed", "retained"})
 _SAVED_ACTIONS = frozenset({"allow", "block"})
@@ -239,6 +240,29 @@ def _stale_policy_bundle_family(request: Mapping[str, object]) -> bool:
         return False
 
 
+def _blood_fresh_review_required(view: object) -> bool:
+    """The native marker can only restrict reuse; it never grants approval."""
+    if not isinstance(view, Mapping):
+        return False
+    reasons = view.get("reasons")
+    return isinstance(reasons, (list, tuple)) and any(
+        isinstance(reason, Mapping) and reason.get("code") == "blood_update_resolution" for reason in reasons
+    )
+
+
+def _blood_update_artifact(artifact: Any) -> bool:
+    metadata = getattr(artifact, "metadata", None)
+    if not isinstance(metadata, Mapping):
+        return False
+    notes = metadata.get("notes")
+    return (
+        metadata.get("package_manager") == "blood"
+        and metadata.get("intent_kind") == "sync"
+        and isinstance(notes, (list, tuple))
+        and "blood pkg update" in notes
+    )
+
+
 def _call(
     request: dict[str, object],
     guard_home: Path,
@@ -250,7 +274,7 @@ def _call(
         dict(request),
         guard_home,
         operation="package_policy_resolve",
-        feature=_RESOLVE_FEATURE,
+        feature=(_BLOOD_FRESH_FEATURE if _blood_fresh_review_required(request.get("evaluation")) else _RESOLVE_FEATURE),
         error=NativePackagePolicyResolveError,
     )
     patch = payload.get("patch")
@@ -270,6 +294,12 @@ def _call(
     ):
         raise _invalid()
     if claim is not None and not claim_saved_approval:
+        raise _invalid()
+    if (
+        _blood_fresh_review_required(request.get("evaluation"))
+        and reused
+        and (disposition != "consumed" or (claim_saved_approval and claim is None))
+    ):
         raise _invalid()
     if request.get("claim_succeeded") is False and reused:
         raise _invalid()
@@ -312,6 +342,11 @@ def native_resolve_stored_package_policy(
     waited_request_ids: tuple[str, ...] = (),
 ) -> tuple[Any, str | None, dict[str, object] | None]:
     """Return the resolved evaluation, claim disposition and the reused saved decision."""
+
+    if _blood_update_artifact(artifact) and not _blood_fresh_review_required(
+        _evaluation_view(evaluation, fields=("reasons",))
+    ):
+        raise NativePackagePolicyResolveError("Native Blood update review marker unavailable")
 
     def hydrate() -> dict[str, object]:
         return _hydrate(

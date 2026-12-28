@@ -41,6 +41,10 @@ mod cache_authority_tests;
 #[path = "supply_chain_cloud_message_tests.rs"]
 mod cloud_message_tests;
 
+#[cfg(not(windows))]
+#[path = "supply_chain_cloud_blood_report_tests.rs"]
+mod blood_report_tests;
+
 type Seen = Arc<Mutex<Vec<(String, Value)>>>;
 
 struct CloudServer {
@@ -279,6 +283,9 @@ fn evaluate_case(vectors: &Value, case: &Value) -> Result<(Value, Vec<(String, V
         // Offline cache tests must not need a TCP server to establish a current
         // synthetic session. Any unexpected egress is still rejected by drive.
         request.sync_auth_context_override = Some(case["auth_context_override"].clone());
+    }
+    if case["test_refresh_outage"] == true {
+        request.sync_auth_context_override.as_mut().unwrap()["test_refresh_outage"] = json!(true);
     }
     if !case["entitlement"].is_null() {
         request.package_entitlement_override = Some(case["entitlement"].clone());

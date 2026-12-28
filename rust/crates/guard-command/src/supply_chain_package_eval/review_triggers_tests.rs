@@ -357,3 +357,19 @@ fn an_opt_in_trigger_raises_every_quieter_package() {
                 == Some(PACKAGE_INSTALL_CODE))
     );
 }
+
+#[test]
+fn fixed_blood_release_reviews_preserve_the_independent_checksum_setting() {
+    for warning in ["blood_access", "blood_recent", "blood_expired"] {
+        for (setting, expected) in [("block", "block"), ("allow", "ask")] {
+            let mut result = result_with(vec![package("ask", &["blood_hash_mismatch", warning])]);
+            resolve_packages(
+                &triggers("balanced", &[(PACKAGE_LOCKFILE_DRIFT, setting)]),
+                &mut result,
+                false,
+            );
+            assert_eq!(decision_of(&result.packages[0]), expected, "{warning}");
+            assert_eq!(package_reasons(&result.packages[0]).len(), 2);
+        }
+    }
+}

@@ -1,5 +1,7 @@
 //! Which saved package approvals may satisfy a `require-reapproval` request.
 
+use guard_command::effect_decision::GuardAction;
+use guard_contracts::PackagePolicyResolveRequestV1;
 use serde_json::{Map, Value};
 
 use super::{field_or_null, has_token, is_int, non_empty_text, text_is, LOCAL_HARNESS};
@@ -100,6 +102,58 @@ pub(super) fn is_legacy_package_local_approval(
             && field_or_null(row, "artifact_id") == field_or_null(decision, "artifact_id")
             && field_or_null(row, "artifact_hash") == field_or_null(decision, "artifact_hash")
     })
+}
+
+/// A legacy local row is consumed only by its special local claim; the
+/// generic daemon and batch claims retain reusable package local-once rows.
+pub(super) fn consuming_blood_approval(
+    decision: Option<&Map<String, Value>>,
+    request: &PackagePolicyResolveRequestV1,
+    fresh_artifact: bool,
+    legacy_local: bool,
+    waited_exact_cloud: bool,
+    special_one_shot_claims: bool,
+    daemon_authority: bool,
+) -> bool {
+    let Some(row) = decision else {
+        return false;
+    };
+    let special =
+        special_one_shot_claims && (waited_exact_cloud || (legacy_local && !daemon_authority));
+    if !text_is(row, "action", "allow")
+        || !update_once(row, request.approval_request.as_ref(), request, special)
+    {
+        return false;
+    }
+    special
+        || (fresh_artifact
+            && crate::approval_proof_op::claim_disposition(row)
+                .is_some_and(|d| d.as_str() == "consumed"))
+}
+
+/// A fresh unresolved request still uses its ordinary Review. Only actual
+/// saved/rejected authority needs the stronger reapproval floor.
+pub(super) fn blood_review_floor(
+    request: &PackagePolicyResolveRequestV1,
+    effective: GuardAction,
+) -> GuardAction {
+    let floor = if request.decision.is_some()
+        || request.ignored_integrity
+        || request.diagnosed_reason.is_some()
+        || request.diagnosed_stored_hash.is_some()
+        || request.daemon_authority
+        || request.approval_request.is_some()
+        || request.claim_succeeded.is_some()
+    {
+        GuardAction::RequireReapproval
+    } else {
+        GuardAction::Review
+    };
+    if effective.severity() < floor.severity() {
+        floor
+    } else {
+        effective
+    }
 }
 
 pub(super) fn update_once(

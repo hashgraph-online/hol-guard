@@ -1393,6 +1393,14 @@ impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
     ) -> EvalResult<Map<String, Value>> {
         use guard_command::guard_sync_transport as gst;
         if let Some(override_ctx) = &self.auth_context_override {
+            #[cfg(test)]
+            if force_refresh && override_ctx.get("test_refresh_outage") == Some(&Value::Bool(true))
+            {
+                return Err(EvalError::Internal(format!(
+                    "{} Synthetic refresh connection closed.",
+                    gst::OAUTH_REFRESH_UNREACHABLE
+                )));
+            }
             if override_ctx.get("error").and_then(Value::as_str) == Some("authorization_expired") {
                 return Err(EvalError::Validation(
                     "guard sync authorization expired (test override)".into(),

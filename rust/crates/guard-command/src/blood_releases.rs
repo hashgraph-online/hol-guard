@@ -8,41 +8,55 @@ use sha2::{Digest, Sha256};
 
 type Target = Map<String, Value>;
 const DEVICE: &str = "blood-device-v1";
+pub(crate) const POLICY_UNAVAILABLE: &str = "blood_policy_unavailable";
+pub(crate) const POLICY_REFRESH_MESSAGE: &str =
+    "Refresh the authenticated workspace policy before installing this Blood release.";
 
 #[derive(Default)]
 pub(crate) struct Policy {
     pub report: bool,
     checked: bool,
-    pub(crate) refresh_required: bool,
+    refresh_required: bool,
     days: u64,
     access: bool,
     exceptions: Vec<(String, String)>,
 }
 
-// Callers use the default only when there is no connected workspace.
-// A rejected bundle cannot authorize exceptions or reporting.
+impl Policy {
+    pub(crate) fn requires_refresh(&self) -> bool {
+        self.refresh_required
+    }
+}
+
+// This function is called only for a configured workspace. Missing or
+// rejected policy cannot authorize exceptions, reporting or an install.
 pub(crate) fn install_policy(
     workspace: &str,
     raw: Option<Value>,
     read: impl Fn(&str) -> Option<Value>,
     now: u64,
 ) -> Policy {
-    raw.and_then(|raw| policy(workspace, &raw, read, now))
+    raw.as_ref()
+        .and_then(|raw| policy(workspace, raw, read, now))
         .unwrap_or_else(|| Policy {
             refresh_required: true,
             ..Default::default()
         })
 }
 
-pub(crate) fn workspace_policy(store: &dyn crate::local_supply_chain::SupplyChainStore) -> Policy {
+pub(crate) fn workspace_policy(
+    store: &dyn crate::local_supply_chain::SupplyChainStore,
+    now: u64,
+) -> Policy {
     store
         .get_cloud_workspace_id()
+        .filter(|id| !id.trim().is_empty())
         .map(|id| {
             install_policy(
                 &id,
                 store.get_cached_supply_chain_bundle(&id),
                 |key| store.get_sync_payload(key),
-                crate::supply_chain_bundle::now_seconds() as u64,
+                now,
             )
         })
         .unwrap_or_default()
@@ -279,9 +293,6 @@ pub(crate) fn cloud_target(target: &Target) -> Option<Target> {
     )
 }
 
-pub(crate) const REFRESH: &str =
-    "Guard cannot verify workspace rules. Refresh the policy before installing or updating Blood packages.";
-
 type Warning = (&'static str, String);
 
 pub(crate) fn findings(
@@ -361,7 +372,7 @@ fn release_warning(
     }
     let checked = fresh && row.is_some_and(|r| r.1 & 1 != 0);
     if policy.refresh_required {
-        return Some(("blood_policy_unavailable", REFRESH.into()));
+        return Some((POLICY_UNAVAILABLE, POLICY_REFRESH_MESSAGE.into()));
     }
     if policy.checked && !checked {
         return Some((
@@ -419,6 +430,29 @@ pub(crate) fn display_reason(reasons: &[Target]) -> Option<&Target> {
             })
         })
         .or(Some(first))
+}
+
+/// A blocked install must still explain independently observed checksum
+/// mismatch, even when a signed release warning is the primary explanation.
+pub(crate) fn checksum_block_message(
+    reasons: &[Target],
+    primary: Option<String>,
+) -> Option<String> {
+    let mismatch = reasons
+        .iter()
+        .find(|reason| reason.get("code").and_then(Value::as_str) == Some("blood_hash_mismatch"));
+    let Some(message) = mismatch
+        .and_then(|reason| reason.get("message"))
+        .and_then(Value::as_str)
+        .filter(|message| !message.is_empty())
+    else {
+        return primary;
+    };
+    match primary {
+        Some(primary) if primary != message => Some(format!("{primary} {message}")),
+        Some(primary) => Some(primary),
+        None => Some(message.to_owned()),
+    }
 }
 
 #[cfg(test)]

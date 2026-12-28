@@ -242,13 +242,23 @@ fn after_claim(
         workspace,
         policy,
     } = reresolved;
-    let postclaimed = package_postclaim::postclaim(
+    let postclaimed = package_postclaim::postclaim_with_consumed_blood(
         &fresh.decision,
         package_claim::tool_context(&context.claimed, &fresh)?,
         // The package request the gate still reads resolves to the artifact
         // just rebuilt from it.
         true,
-        || package_claim::package_facts(&context.claimed, &artifact, &policy, &fresh.decision),
+        || {
+            Ok((
+                package_claim::package_facts(
+                    &context.claimed,
+                    &artifact,
+                    &policy,
+                    &fresh.decision,
+                )?,
+                package_claim::consumed_blood_update(&context.claimed, &artifact, &policy),
+            ))
+        },
     )?;
     let queue_binding = package_lane::QueueBinding {
         blocked_request_mode: context.admitted.blocked_request_mode(),

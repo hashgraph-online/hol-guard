@@ -1,10 +1,9 @@
 use std::cell::OnceCell;
 
-use super::cloud_failures::{CloudOutcome, LocalCloudFallbackReason};
+use super::cloud_failures::{refresh_outage_as_validation, CloudOutcome, LocalCloudFallbackReason};
 use super::*;
 
 const INVALID_PAYLOAD: &str = "Guard Cloud sync returned an invalid response payload.";
-
 pub(super) enum PostFailure {
     Http(u16, Option<String>),
     Os(EvalError),
@@ -71,7 +70,6 @@ struct CloudContext<'a> {
     entitlement: OnceCell<Map<String, Value>>,
     budget: SyncBudget,
 }
-
 impl CloudContext<'_> {
     fn fail_closed_decision(&self) -> &str {
         self.fail_closed
@@ -194,7 +192,7 @@ impl CloudContext<'_> {
     }
 
     fn auth_resolution_failure(&self, error: &EvalError) -> CloudOutcome {
-        let outage = super::cloud_failures::refresh_outage_as_validation(error);
+        let outage = refresh_outage_as_validation(error);
         if outage.is_some() && self.optional_report() {
             return (None, None);
         }
@@ -276,12 +274,18 @@ impl CloudContext<'_> {
         if status != 401 {
             return Fetched::Status(status, edge_block);
         }
-        let Ok(fresh) = self
+        let fresh = match self
             .deps
             .guard_sync
             .resolve_guard_sync_auth_context(self.store, false, true)
-        else {
-            return Fetched::Status(status, edge_block);
+        {
+            Ok(fresh) => fresh,
+            Err(error)
+                if refresh_outage_as_validation(&error).is_some() && self.optional_report() =>
+            {
+                return Fetched::Done(Box::new((None, None)))
+            }
+            Err(_) => return Fetched::Status(status, edge_block),
         };
         match self.post(&Value::Object(fresh), url, data) {
             Ok(payload) => Fetched::Payload(payload),
