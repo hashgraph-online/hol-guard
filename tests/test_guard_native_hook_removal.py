@@ -89,6 +89,40 @@ def test_removal_rechecks_the_exact_grant_before_touching_settings(
     assert USER_COMMAND in settings.read_text(encoding="utf-8")
 
 
+def test_installed_removal_checks_the_fresh_ledger_before_uninstall(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.hook_removal_sweep import SweepUnavailableError, checked_targets, removal_preflight
+
+    context = _context(tmp_path)
+    config = context.home_dir / ".claude" / "settings.json"
+    config.parent.mkdir()
+    config.write_text(json.dumps(_claude_settings()))
+    original = config.read_bytes()
+    roster = ("claude-code",)
+    start = {"source": "default", "now": "2026-12-17T00:00:00+00:00"}
+    prepared = removal_preflight(context, roster, set(roster), dry_run=False, start=start)
+    rows = checked_targets(prepared, roster, start)
+    assert [row["harness"] for row in rows] == list(roster)
+    workflow = prepared["workflow"]
+    assert isinstance(workflow, dict)
+    for fields in (
+        {"entries": []},
+        {"results": []},
+        {"source": "other"},
+        {"now": "2026-12-16T00:00:00+00:00"},
+        {"targets": rows * 2},
+        {"targets": [{**rows[0], "harness": "cursor"}]},
+        {"targets": [{**rows[0], "reasons": ["hook_scan_unavailable"]}]},
+        {"targets": [{**rows[0], "hook_count": True}]},
+    ):
+        with pytest.raises(SweepUnavailableError):
+            checked_targets({**prepared, "workflow": {**workflow, **fields}}, roster, start)
+    with pytest.raises(SweepUnavailableError):
+        checked_targets({**prepared, "receipt_id": ""}, roster, start)
+    assert checked_targets(prepared, roster, start) == rows
+    assert config.read_bytes() == original
+    assert not (context.guard_home / "hook-removal-receipts").exists()
+
+
 def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(tmp_path: Path) -> None:
     from codex_plugin_scanner.guard.hook_removal_sweep import removal_route
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
