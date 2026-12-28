@@ -84,6 +84,7 @@ def test_committed_queue_reply_is_bound_and_never_replayed(tmp_path, monkeypatch
 
 def test_launch_snapshot_preserves_pending_order_and_returns_only_resolved_rows(tmp_path, monkeypatch):
     from codex_plugin_scanner.guard.models import GuardApprovalRequest
+    from codex_plugin_scanner.guard.native_approval_scope import ApprovalScopeUnavailableError
     from codex_plugin_scanner.guard.native_runner_authority import native_runner_authority
 
     guard = tmp_path / "guard"
@@ -134,6 +135,8 @@ def test_launch_snapshot_preserves_pending_order_and_returns_only_resolved_rows(
         row = store.get_approval_request(first)
         assert row is not None and row["resolution_action"] == "block"
         assert result == {"resolved": False, "pending_request_ids": [second, *missing], "items": [row]}
+        with pytest.raises(ApprovalScopeUnavailableError):
+            store.wait_launch_approvals([first, first], 0)
         assert store.wait_launch_approvals([first], 0) == {
             "resolved": True,
             "pending_request_ids": [],

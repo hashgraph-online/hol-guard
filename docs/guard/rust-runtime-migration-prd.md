@@ -12,7 +12,9 @@ Before launching each widened command, confirm the grant again after backend pre
 
 ### Combined delivery and recovery
 
-Read launch approval statuses in one Rust snapshot per poll. Query 128 keys at a time within that snapshot and preserve request order up to the resident limit of 4,096 IDs. Reject oversized requests. Keep missing requests pending. Fetch selected rows at settlement and check their identities, statuses and actions before resuming. A resident that predates the snapshot operation must still support the original read sequence.
+Wait for launch approvals in a separate Rust process. This keeps the resident available to resolve requests. When an older runtime lacks the command, select the verified packaged helper before dispatch. Never repeat a refused wait.
+
+Read launch approval statuses in one read-only snapshot per poll. Query 128 keys at a time and preserve request order up to the resident limit of 4,096 IDs. Release the connection and storage gate before sleeping. Reject oversized requests. Keep missing requests pending. Fetch selected rows at settlement and check their identities, statuses and actions before resuming.
 
 Use the packaged Rust contract to select structured output, local review, containment and queue delivery. A worker can request queue delivery only when a tool call has a containment sink and the resident supports the envelope, handoff and queue features. Check these conditions in the same PR as the installed worker and approval flows.
 
