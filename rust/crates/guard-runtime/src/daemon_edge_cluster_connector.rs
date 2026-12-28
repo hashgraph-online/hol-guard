@@ -111,14 +111,18 @@ pub(super) fn setup(
                         == Some(&ids)
             };
             let mut held = None;
-            let mut ask = |message: Value| {
+            let mut ask = |message: Value, deadline: Option<Instant>| {
                 if held.is_none() {
                     held = crate::context_assistance_client::state_dir(&home)
                         .and_then(|dir| HeldLease::acquire(&dir).ok());
                 }
                 let beginning = message["action"] == "begin";
-                let result =
-                    crate::context_assistance_client::agent(&home, message, held.as_ref())?;
+                let result = crate::context_assistance_client::agent_until(
+                    &home,
+                    message,
+                    held.as_ref(),
+                    deadline,
+                )?;
                 if beginning {
                     if let Ok(mut session) = worker.session.lock() {
                         *session = result["session_id"].as_str().map(str::to_owned);
@@ -180,7 +184,7 @@ pub(super) fn setup(
                     Err(_) => break,
                 }
             }
-            session.close(&mut ask);
+            session.close(&mut |message| ask(message, None));
         })
         .ok()?;
     links.push(link);
@@ -240,7 +244,7 @@ fn respond(socket: &mut TcpStream, status: &str, answer: Option<Value>) {
 fn rpc(
     request: Value,
     session: &mut context_mcp::Session<'_>,
-    ask: &mut context_mcp::Ask<'_>,
+    request_agent: &mut dyn FnMut(Value, Option<Instant>) -> Result<Value, String>,
     app: &str,
     scope: &str,
     current: &dyn Fn() -> bool,
@@ -262,7 +266,9 @@ fn rpc(
         }
         Some("ping") => json!({}),
         Some("tools/list") => {
-            let mut list = context_mcp::answer(&json!({"op":"catalog"}), session, ask);
+            let mut list = context_mcp::answer(&json!({"op":"catalog"}), session, &mut |msg| {
+                request_agent(msg, None)
+            });
             let tools = list["tools"].as_array_mut()?;
             tools.retain(|t| t["name"].as_str().is_some_and(available));
             for tool in tools.iter_mut() {
@@ -308,11 +314,17 @@ fn rpc(
             // The connector serializes requests. Keep a passive watch short
             // so a provider can still check its connection while idle.
             let deadline = Instant::now() + Duration::from_secs(if notify { 3 } else { 20 });
+            let mut ask = |message| request_agent(message, notify.then_some(deadline));
+            let waiting_result =
+                || json!({"content":[{"type":"text","text":"{\"waiting\":true}"}]});
             loop {
+                if notify && Instant::now() >= deadline {
+                    break waiting_result();
+                }
                 let status = context_mcp::answer(
                     &json!({"op":"call","name":"get_context_status","arguments":{}}),
                     session,
-                    ask,
+                    &mut ask,
                 );
                 let envelope: Value = serde_json::from_str(status["text"].as_str()?).ok()?;
                 // Dashboard Send and two simultaneous waiters can briefly
@@ -325,7 +337,10 @@ fn rpc(
                             || code.ends_with("_unavailable")
                             || code.ends_with("_deadline_exceeded"))
                     {
-                        std::thread::sleep(Duration::from_millis(500));
+                        std::thread::sleep(
+                            Duration::from_millis(500)
+                                .min(deadline.saturating_duration_since(Instant::now())),
+                        );
                         if current() {
                             continue;
                         }
@@ -344,12 +359,15 @@ fn rpc(
                     && (authorized || data["phase"] == "pending")
                 {
                     if Instant::now() >= deadline {
-                        break json!({"content":[{"type":"text","text":"{\"waiting\":true}"}]});
+                        break waiting_result();
                     }
                     // A notifier being online does not mean the agent is ready.
                     link.waiting
                         .store(authorized && !notify, std::sync::atomic::Ordering::Release);
-                    std::thread::sleep(Duration::from_millis(800));
+                    std::thread::sleep(
+                        Duration::from_millis(800)
+                            .min(deadline.saturating_duration_since(Instant::now())),
+                    );
                     if !current() {
                         return Some(error());
                     }
@@ -386,7 +404,7 @@ fn rpc(
                         context_mcp::answer(
                             &json!({"op":"call","name":name,"arguments":arguments}),
                             session,
-                            ask,
+                            &mut ask,
                         )
                     } else {
                         return Some(error());
