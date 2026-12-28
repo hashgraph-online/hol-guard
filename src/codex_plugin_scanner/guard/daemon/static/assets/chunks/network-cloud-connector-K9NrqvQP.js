@@ -232,9 +232,9 @@ function CloudConnector({
           name,
           " to check Guard for work. When it requests access, you can review it here."
         ] }) : discovery === "initializing" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          "The connector reached Guard. Check ",
+          "The connector reached Guard. Finish setup in ",
           name,
-          " for a permission request to finish setup."
+          ", then ask it to check Guard for work."
         ] }) : link ? /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: "Waiting for the connector. Use the details below in your trusted connector settings." }) : /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: "Waiting for the connector. If you lost the setup details, stop this connection and create a new one." }) }),
         link && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { open: !discovery || discovery === "waiting", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-2", children: "Connection details" }),

@@ -278,7 +278,7 @@ export function CloudConnector({
           ) : discovery === "tools_requested" ? (
             <>Ask {name} to check Guard for work. When it requests access, you can review it here.</>
           ) : discovery === "initializing" ? (
-            <>The connector reached Guard. Check {name} for a permission request to finish setup.</>
+            <>The connector reached Guard. Finish setup in {name}, then ask it to check Guard for work.</>
           ) : link ? (
             <>Waiting for the connector. Use the details below in your trusted connector settings.</>
           ) : (
