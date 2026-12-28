@@ -38,7 +38,6 @@ fn malformed_hidden_index_records_and_uncertain_metadata_keep_review() {
     assert!(marked_work(b"S present\0", |_| Ok(())));
 }
 
-
 #[test]
 fn a_missing_checkout_is_not_a_sparse_omission_but_a_missing_leaf_is() {
     let fixture = tempfile::tempdir().unwrap();
@@ -99,7 +98,11 @@ fn a_hidden_path_beneath_a_junction_is_not_a_sparse_omission() {
         .unwrap();
     assert!(status.success());
     use std::os::windows::fs::MetadataExt;
-    let is_reparse = std::fs::symlink_metadata(&junction).unwrap().file_attributes() & 0x400 != 0;
+    let is_reparse = std::fs::symlink_metadata(&junction)
+        .unwrap()
+        .file_attributes()
+        & 0x400
+        != 0;
     let review = marked_work(b"S junction/omitted\0", |name| {
         index_path_metadata(&root, name)
     });

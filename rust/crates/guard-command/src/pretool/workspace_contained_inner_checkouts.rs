@@ -216,15 +216,14 @@ fn changed(checkout: &Path, ignore: &mut IgnoreProbe<'_>) -> Option<bool> {
     // Status does not look at a file the index marks as assumed unchanged
     // (a small letter) or left out of the worktree (`S`).
     let marks = ask(checkout, &["ls-files", "-v", "-z"], ignore)?;
-    Some(marked_work(&marks, |name| index_path_metadata(checkout, name)))
+    Some(marked_work(&marks, |name| {
+        index_path_metadata(checkout, name)
+    }))
 }
 
 /// A malformed hidden index entry cannot prove that the worktree is empty.
 /// Preserve the sparse-checkout omission only when the path is known absent.
-fn marked_work(
-    marks: &[u8],
-    mut inspect: impl FnMut(&Path) -> std::io::Result<()>,
-) -> bool {
+fn marked_work(marks: &[u8], mut inspect: impl FnMut(&Path) -> std::io::Result<()>) -> bool {
     if marks.is_empty() {
         return false;
     }

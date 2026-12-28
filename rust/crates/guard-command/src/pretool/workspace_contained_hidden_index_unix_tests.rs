@@ -1,7 +1,7 @@
 //! Hidden index entries cannot prove absence with malformed names or uncertain metadata.
 
-use super::Bench;
 use super::super::{index_path_metadata, marked_work};
+use super::Bench;
 
 #[cfg(target_os = "linux")]
 #[test]
