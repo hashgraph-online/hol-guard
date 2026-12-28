@@ -53,7 +53,13 @@ function CloudConnector({
   if (typeof proof === "object") actionTitle = "Connect " + name;
   function showConnection({ status: result, session }) {
     setRetrying(false);
-    setDiscovery(result.session_id && !session ? "unconfirmed" : result.discovery);
+    if (session?.phase === "authorized" && session.scope_id !== scope.scope_id) {
+      setDiscovery("wrong_project");
+    } else if (result.session_id && session?.phase !== "pending" && session?.phase !== "authorized") {
+      setDiscovery("unconfirmed");
+    } else {
+      setDiscovery(result.discovery);
+    }
     setWaiting(result.waiting === true);
     setOpen(result.state === "open");
     setPending(result.state === "open" && session?.phase === "pending" ? session.session_id : void 0);
@@ -105,6 +111,7 @@ function CloudConnector({
     try {
       if (typeof action === "object") {
         await authorizeContextAgentSession(action.session, scope.scope_id, credentials);
+        setDiscovery("unconfirmed");
         setPending(void 0);
         onChange?.();
         return;
@@ -170,6 +177,23 @@ function CloudConnector({
       setMessage("Clipboard unavailable. Allow clipboard access in this browser and try again.");
     }
   }
+  function setupMessage() {
+    switch (discovery) {
+      case "wrong_project":
+        return `${name} connected to a different project. Disconnect it and choose this project when reconnecting.`;
+      case "setup_failed":
+        return `Guard couldn’t start a connection for ${name}. Disconnect it and try again. Your draft stays here.`;
+      case "unconfirmed":
+        return `Checking project access. If this continues, disconnect ${name} and try again. Your draft stays here.`;
+      case "tools_requested":
+        return `Ask ${name} to check Guard for work. When it requests access, you can review it here.`;
+      case "initializing":
+        return `The connector reached Guard. Finish setup in ${name}, then ask it to check Guard for work.`;
+      default:
+        if (link) return "Waiting for the connector. Use the details below in your trusted connector settings.";
+        return "Waiting for the connector. If you lost the setup details, stop this connection and create a new one.";
+    }
+  }
   const confirm = proof && /* @__PURE__ */ jsxRuntimeExports.jsx(
     SettingsSaveProofModal,
     {
@@ -223,19 +247,7 @@ function CloudConnector({
             name
           ] })
         ] }),
-        snapshot !== null && !retrying && open && !pending && !paired && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: discovery === "unconfirmed" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          "Checking project access. If this continues, disconnect ",
-          name,
-          " and try again. Your draft stays here."
-        ] }) : discovery === "tools_requested" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          "Ask ",
-          name,
-          " to check Guard for work. When it requests access, you can review it here."
-        ] }) : discovery === "initializing" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          "The connector reached Guard. Finish setup in ",
-          name,
-          ", then ask it to check Guard for work."
-        ] }) : link ? /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: "Waiting for the connector. Use the details below in your trusted connector settings." }) : /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: "Waiting for the connector. If you lost the setup details, stop this connection and create a new one." }) }),
+        snapshot !== null && !retrying && open && !pending && !paired && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: setupMessage() }),
         link && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { open: !discovery || discovery === "waiting", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-2", children: "Connection details" }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("ol", { className: "list-decimal space-y-3 pl-5", children: [

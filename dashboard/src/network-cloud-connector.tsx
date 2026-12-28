@@ -36,7 +36,7 @@ export async function connectorStatus(
     state: "open" | "closed";
     session_id?: string;
     waiting?: boolean;
-    discovery?: "waiting" | "initializing" | "tools_requested";
+    discovery?: "waiting" | "initializing" | "tools_requested" | "setup_failed";
   };
 }
 
@@ -79,7 +79,7 @@ export function CloudConnector({
   const [pending, setPending] = useState<string>();
   const [paired, setPaired] = useState(false);
   const [waiting, setWaiting] = useState(false);
-  const [discovery, setDiscovery] = useState<ChatSnapshot["status"]["discovery"] | "unconfirmed">();
+  const [discovery, setDiscovery] = useState<ChatSnapshot["status"]["discovery"] | "unconfirmed" | "wrong_project">();
   const [retrying, setRetrying] = useState(false);
   const [message, setMessage] = useState("");
   // A pending session or a one-time connector token belongs to this panel.
@@ -95,7 +95,13 @@ export function CloudConnector({
   if (typeof proof === "object") actionTitle = "Connect " + name;
   function showConnection({ status: result, session }: ChatSnapshot) {
     setRetrying(false);
-    setDiscovery(result.session_id && !session ? "unconfirmed" : result.discovery);
+    if (session?.phase === "authorized" && session.scope_id !== scope.scope_id) {
+      setDiscovery("wrong_project");
+    } else if (result.session_id && session?.phase !== "pending" && session?.phase !== "authorized") {
+      setDiscovery("unconfirmed");
+    } else {
+      setDiscovery(result.discovery);
+    }
     setWaiting(result.waiting === true);
     setOpen(result.state === "open");
     setPending(result.state === "open" && session?.phase === "pending" ? session.session_id : undefined);
@@ -150,6 +156,7 @@ export function CloudConnector({
     try {
       if (typeof action === "object") {
         await authorizeContextAgentSession(action.session, scope.scope_id, credentials);
+        setDiscovery("unconfirmed");
         setPending(undefined);
         onChange?.();
         return;
@@ -220,6 +227,23 @@ export function CloudConnector({
       setMessage("Clipboard unavailable. Allow clipboard access in this browser and try again.");
     }
   }
+  function setupMessage() {
+    switch (discovery) {
+      case "wrong_project":
+        return `${name} connected to a different project. Disconnect it and choose this project when reconnecting.`;
+      case "setup_failed":
+        return `Guard couldn’t start a connection for ${name}. Disconnect it and try again. Your draft stays here.`;
+      case "unconfirmed":
+        return `Checking project access. If this continues, disconnect ${name} and try again. Your draft stays here.`;
+      case "tools_requested":
+        return `Ask ${name} to check Guard for work. When it requests access, you can review it here.`;
+      case "initializing":
+        return `The connector reached Guard. Finish setup in ${name}, then ask it to check Guard for work.`;
+      default:
+        if (link) return "Waiting for the connector. Use the details below in your trusted connector settings.";
+        return "Waiting for the connector. If you lost the setup details, stop this connection and create a new one.";
+    }
+  }
   const confirm = proof && (
     <SettingsSaveProofModal
       open
@@ -272,19 +296,7 @@ export function CloudConnector({
         </div>
       )}
       {snapshot !== null && !retrying && open && !pending && !paired && (
-        <p role="status">
-          {discovery === "unconfirmed" ? (
-            <>Checking project access. If this continues, disconnect {name} and try again. Your draft stays here.</>
-          ) : discovery === "tools_requested" ? (
-            <>Ask {name} to check Guard for work. When it requests access, you can review it here.</>
-          ) : discovery === "initializing" ? (
-            <>The connector reached Guard. Finish setup in {name}, then ask it to check Guard for work.</>
-          ) : link ? (
-            <>Waiting for the connector. Use the details below in your trusted connector settings.</>
-          ) : (
-            <>Waiting for the connector. If you lost the setup details, stop this connection and create a new one.</>
-          )}
-        </p>
+        <p role="status">{setupMessage()}</p>
       )}
       {link && (
         <details open={!discovery || discovery === "waiting"}>
