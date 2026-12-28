@@ -79,18 +79,8 @@ fn persist(home: &Path, key: &str, value: &Value, limit: u64) -> Result<(), Runt
     let bytes = store
         .seal_authenticated_bytes(&value.to_string())
         .map_err(|_| RuntimeError::TransportFailed)?;
-    if crate::policy_store::persist_private_bytes(&path, &bytes, limit, "cluster_record", home)
-        .is_err()
-    {
-        // Directory sync can fail after replacement. While still locked, check
-        // whether this exact sealed write is already visible to recovery.
-        let saved = crate::policy_store::read_private_file(&path, limit, "cluster_record", home)
-            .map_err(|_| RuntimeError::TransportFailed)?;
-        if saved.as_deref() != Some(bytes.as_slice()) {
-            return Err(RuntimeError::TransportFailed);
-        }
-    }
-    Ok(())
+    crate::policy_store::persist_private_bytes(&path, &bytes, limit, "cluster_record", home)
+        .map_err(|_| RuntimeError::TransportFailed)
 }
 
 pub(super) fn round(home: &Path, key: &str) -> Result<Value, RuntimeError> {
@@ -145,7 +135,26 @@ pub(super) fn save_round(
                 }
             }
         }
-        persist(home, key, record, 512 * 1024)
+        let result = persist(home, key, record, 512 * 1024);
+        if let (true, Err(_), Some((scope, revision))) = (initial, &result, receipt(record)) {
+            // Replacement can precede a failed directory sync. Never wake on
+            // failure. Restore the previous transcript before recovery can
+            // mistake the unconfirmed receipt for a successful send.
+            let restored = match round(home, key) {
+                Ok(current) if current == *record => persist(home, key, &prior, 512 * 1024).is_ok(),
+                Ok(current) => current == prior,
+                Err(_) => false,
+            };
+            if !restored {
+                // If the transcript cannot be restored, detach the unsent
+                // text from its old receipt without overwriting a newer edit.
+                let draft = read(home, scope)?;
+                if draft.revision == revision {
+                    write(home, scope, &draft.message)?;
+                }
+            }
+        }
+        result
     })
 }
 
