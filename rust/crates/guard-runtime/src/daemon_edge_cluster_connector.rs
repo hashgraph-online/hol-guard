@@ -151,9 +151,7 @@ pub(super) fn setup(
                         if !current() {
                             break;
                         }
-                        if !valid_setup_call(&request, &worker)
-                            || (app == "grok-bot" && !same_chat(&request, &mut conversation))
-                        {
+                        if app == "grok-bot" && !same_chat(&request, &mut conversation) {
                             respond(&mut socket, "403 Forbidden", None);
                             continue;
                         }
@@ -195,21 +193,15 @@ pub(super) fn setup(
     Some((200, result))
 }
 
-// Check before binding a conversation. Only an explicit status request
-// may start a session, even when another tool checks status internally.
-fn valid_setup_call(request: &Value, link: &Link) -> bool {
-    if request["method"] != "tools/call" {
-        return true;
-    }
+// Check before binding a conversation or starting a project access request.
+fn setup_request(request: &Value) -> bool {
     let params = &request["params"];
-    if params["name"] == "get_context_status" {
-        return request["jsonrpc"] == "2.0"
-            && (request["id"].is_string() || request["id"].is_i64() || request["id"].is_u64())
-            && params
-                .get("arguments")
-                .is_none_or(|args| args.as_object().is_some_and(Map::is_empty));
-    }
-    link.session.lock().is_ok_and(|session| session.is_some())
+    params["name"] == "get_context_status"
+        && request["jsonrpc"] == "2.0"
+        && (request["id"].is_string() || request["id"].is_i64() || request["id"].is_u64())
+        && params
+            .get("arguments")
+            .is_none_or(|args| args.as_object().is_some_and(Map::is_empty))
 }
 
 // Grok shares a connector between chats. Its trace ID limits accidental
@@ -227,6 +219,9 @@ fn same_chat(request: &Value, conversation: &mut Option<String>) -> bool {
     };
     if let Some(bound) = conversation {
         return bound == chat;
+    }
+    if !setup_request(request) {
+        return false;
     }
     *conversation = Some(chat.to_owned());
     true
@@ -317,6 +312,13 @@ fn rpc(
         }
         Some("tools/call") => {
             let p = &request["params"];
+            // Other tools also check status internally. They must never
+            // initiate an access request on behalf of the caller.
+            if !setup_request(&request)
+                && (p["name"] == "get_context_status" || link.session.lock().ok()?.is_none())
+            {
+                return Some(error());
+            }
             let waiting = p["name"] == "wait_for_cluster_turn";
             let notify = waiting && p["arguments"]["notification_only"] == true;
             if waiting
