@@ -411,7 +411,7 @@ def test_action_runner_creates_pr_comment_for_pull_request_event(monkeypatch, tm
     assert "## ✅ Scan passed · HOL Guard" in captured["body"]
     assert "Score change from supplied baseline" not in captured["body"]
     assert "Adjustment to raw score" not in captured["body"]
-    assert "Checks completed" in captured["body"]
+    assert "Max severity | Coverage" in captured["body"]
     assert "- Confidence: `" in captured["body"]
     assert "- Evidence freshness: `fresh`" in captured["body"]
     assert "Age at scan: `" in captured["body"]

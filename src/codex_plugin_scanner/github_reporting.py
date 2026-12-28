@@ -221,10 +221,12 @@ def build_scan_pr_comment_body(
         severity_label = severity.value if severity is not None else "none"
         passed = policy_pass and not requirements
         selected = ordered[:limit]
+        first_fix = next((finding for finding in ordered if finding.remediation), None)
     else:
         severity_label = ("none", "info", "low", "medium", "high", "critical")[projection.severity]
         passed = projection.passed
         selected = tuple(ordered[index] for index, _ in projection.rows)
+        first_fix = ordered[projection.first_remediation] if projection.first_remediation is not None else None
     quality = build_scan_quality_signals(
         replace(result, findings=ordered),
         raw_score=raw_score,
@@ -242,13 +244,10 @@ def build_scan_pr_comment_body(
             minimum_score=minimum_score,
             severity=severity_label,
             coverage=quality.check_coverage_percent,
-            first=selected[0] if selected else None,
+            first=first_fix or (selected[0] if selected else None),
         ),
         *(["", release_line] if release_line else []),
         *render_findings_section(selected, len(ordered), detailed=style == "detailed"),
-        "",
-        "<details>",
-        f"<summary>📊 Score breakdown · {quality.points_covered}/{quality.points_available} points</summary>",
         "",
         *render_breakdown(result),
         *([f"- Adjustment to raw score: `{quality.score_delta:+d}` points"] if quality.score_delta else []),

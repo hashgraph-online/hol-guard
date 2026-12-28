@@ -56,7 +56,7 @@ def render_overview(
         "",
         guidance,
         "",
-        "| Score | Findings | Highest severity | Checks completed |",
+        "| Score | Findings | Max severity | Coverage |",
         "| --- | ---: | --- | ---: |",
         f"| **{result.score}/100** ({result.grade}) | **{count}** | {severity.capitalize()} | {coverage}% |",
     ]
@@ -96,16 +96,21 @@ def render_findings_section(findings: tuple[Finding, ...], total: int, *, detail
 
 def render_breakdown(result: ScanResult) -> list[str]:
     lines = []
+    total = maximum = 0
     for category in result.categories:
-        checks = [check for check in category.checks if check.applicable]
+        checks = category.checks
         if not checks:
             continue
-        earned = sum(min(c.max_points, max(0, c.points)) for c in checks if c.completed)
+        earned = sum(c.points for c in checks)
         available = sum(c.max_points for c in checks)
-        incomplete = sum(not c.completed for c in checks)
-        status = f"{incomplete} incomplete" if incomplete else "All checks ran"
+        total += earned
+        maximum += available
+        incomplete = sum(c.applicable and not c.completed for c in checks)
+        status = f"{incomplete} incomplete" if incomplete else "Complete"
         icon = "✅" if earned == available and not incomplete else "⚠️"
         lines.append(f"| {icon} {_text(category.name, 80)} | {earned}/{available} | {status} |")
-    if not lines:
-        return []
-    return ["| Category | Points | Checks |", "| --- | ---: | --- |", *lines, ""]
+    points = f" · {total}/{maximum} points" if maximum else ""
+    header = ["<details>", f"<summary>📊 Score breakdown{points}</summary>", ""]
+    if lines:
+        header.extend(["| Category | Points | Checks |", "| --- | ---: | --- |", *lines, ""])
+    return header
