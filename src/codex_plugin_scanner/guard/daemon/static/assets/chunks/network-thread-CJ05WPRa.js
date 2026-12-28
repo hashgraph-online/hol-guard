@@ -1,6 +1,6 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, S as SettingsSaveProofModal, G as fetchSettings, l as listContextWorkspaces, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-Q08JZo87.js";
-import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-B43sq-F4.js";
+import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, gX as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gY as ensureGuardOverlayRoot, l as listContextWorkspaces, gZ as contextAgentAvailability, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
+import { l as localName, p as projectSessions } from "./network-workspace-HVVtt8pL.js";
+import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-CXhKGP_G.js";
 import "./connect-guard-cloud-button-BpgV8CQU.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
@@ -53,29 +53,22 @@ function Transcript({
   stop,
   followUp
 }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 whitespace-pre-wrap break-words", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: "You" }),
-      " ",
-      thread.message
-    ] }),
-    thread.note && /* @__PURE__ */ jsxRuntimeExports.jsxs("blockquote", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { children: [
-        "Note from ",
-        name(thread.note.from)
+  const complete = !thread.next && thread.replies.length > 0;
+  const replies = thread.replies.map((reply, index) => {
+    const folder = thread.folders?.[index];
+    const last = complete && index === thread.replies.length - 1;
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm font-semibold", children: [
+        last && "Answer from ",
+        name(reply.app)
       ] }),
-      " ",
-      thread.note.text
-    ] }),
-    thread.replies.map((r, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: name(r.app) }),
-        " ",
-        r.text
-      ] }),
-      thread.folders?.[i] && /* @__PURE__ */ jsxRuntimeExports.jsx(SaveReply, { network, thread: thread.thread_id, folder: thread.folders[i], followUp, ...r })
-    ] }, thread.thread_id + r.app)),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "whitespace-pre-wrap leading-relaxed", children: reply.text }),
+      folder && /* @__PURE__ */ jsxRuntimeExports.jsx(SaveReply, { network, thread: thread.thread_id, folder, followUp, last, ...reply })
+    ] }, thread.thread_id + reply.app);
+  });
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3 [overflow-wrap:anywhere]", children: [
+    complete && replies.at(-1),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "text-sm", children: [
       !thread.next && "Everyone replied",
       thread.next && thread.ended && "Conversation ended before " + name(thread.next) + " replied.",
       thread.next && !thread.ended && !thread.requested && "Waiting for " + name(thread.next),
@@ -89,7 +82,26 @@ function Transcript({
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => void stop(), children: "Stop waiting" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs", children: "Stops future pickups and replies. Work already started may continue." })
-    ] })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { open: !complete, className: "border-t border-brand-dark/10", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-3 font-medium text-blue-700", children: complete ? "See how they answered" : "See request and replies" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-4 border-l-2 border-brand-dark/10 pl-3", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "whitespace-pre-wrap", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: "You" }),
+          " ",
+          thread.message
+        ] }),
+        thread.note && /* @__PURE__ */ jsxRuntimeExports.jsxs("blockquote", { className: "whitespace-pre-wrap", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { children: [
+            "Note from ",
+            name(thread.note.from)
+          ] }),
+          " ",
+          thread.note.text
+        ] }),
+        complete ? replies.slice(0, -1) : replies
+      ] })
+    ] }, thread.thread_id)
   ] });
 }
 function SaveReply({
@@ -98,19 +110,24 @@ function SaveReply({
   app,
   text,
   folder,
+  last,
   followUp
 }) {
   const [gate, setGate] = reactExports.useState();
   const [state, setState] = reactExports.useState("idle");
+  const [checking, setChecking] = reactExports.useState(false);
+  const [needsSave, setNeedsSave] = reactExports.useState(false);
   const title = "Save to " + name(app) + "’s memory";
   async function save(proof) {
-    if (state === "saving") return;
+    if (checking || state === "saving") return;
     setState("saving");
     try {
       if (!proof) {
         const config = (await fetchSettings()).settings.approval_gate;
         if (config?.enabled) {
-          setGate(config);
+          const host = ensureGuardOverlayRoot();
+          if (!host) throw new Error();
+          setGate({ config, host });
           setState("idle");
           return;
         }
@@ -127,6 +144,7 @@ function SaveReply({
         proof
       );
       if (result.saved !== true) throw new Error();
+      setNeedsSave(false);
       setState("saved");
     } catch {
       setState("failed");
@@ -136,12 +154,15 @@ function SaveReply({
   }
   if (new TextEncoder().encode(replyNote(app, text)).length > 4096)
     return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "This reply is too long to save as one note." });
-  const reuse = followUp && fitsSharedNote(app, replyNote(app, text)) && /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "outline", disabled: state === "saving" || !!gate, onClick: () => followUp(app, text), children: [
-    "Follow up on ",
-    name(app),
-    "’s reply"
-  ] });
-  if (state === "saved") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+  const reuse = followUp && fitsSharedNote(app, replyNote(app, text)) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: checking || state === "saving" || !!gate, onClick: async () => {
+    setChecking(true);
+    try {
+      setNeedsSave(await followUp(app, text) === "unsaved");
+    } finally {
+      setChecking(false);
+    }
+  }, children: last ? "Follow up" : `Follow up on ${name(app)}’s reply` });
+  if (state === "saved" && !needsSave) return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
       "Saved to ",
       name(app),
@@ -150,31 +171,37 @@ function SaveReply({
     reuse
   ] });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+    reuse,
+    needsSave && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Save this answer to use it in your next request." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { open: needsSave, onToggle: (event) => {
+      if (!event.currentTarget.open) setNeedsSave(false);
+    }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-2 font-medium text-blue-700", children: title }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
         "Open the project notes for ",
         /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: folder }),
         " and save this reply. Other chats with access to this project can read it. No files will be added."
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: state === "saving" || !!gate, onClick: () => void save(), children: state === "saving" ? "Saving…" : "Save reply" })
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: checking || state === "saving" || !!gate, onClick: () => void save(), children: state === "saving" ? "Saving…" : "Save reply" })
     ] }),
-    reuse,
     state === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t save this reply. Check access to the original project and try again." }),
-    gate && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      SettingsSaveProofModal,
-      {
-        open: true,
-        mode: "verify-save",
-        gate,
-        title,
-        detail: "Other chats with access to this project can read the saved reply.",
-        confirmLabel: "Save reply",
-        pending: state === "saving",
-        error: null,
-        onCancel: () => setGate(void 0),
-        onConfirm: (credentials) => void save(credentials)
-      }
+    gate && reactDomExports.createPortal(
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        SettingsSaveProofModal,
+        {
+          open: true,
+          mode: "verify-save",
+          gate: gate.config,
+          title,
+          detail: "Other chats with access to this project can read the saved reply.",
+          confirmLabel: "Save reply",
+          pending: state === "saving",
+          error: null,
+          onCancel: () => setGate(void 0),
+          onConfirm: (credentials) => void save(credentials)
+        }
+      ),
+      gate.host
     )
   ] });
 }
@@ -313,6 +340,8 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
   const [failed, setFailed] = reactExports.useState(false);
   const [revision, reload] = reactExports.useState(0);
   const [approval, setApproval] = reactExports.useState();
+  const [open, setOpen] = reactExports.useState(/* @__PURE__ */ new Map());
+  const [occupied, setOccupied] = reactExports.useState(0);
   const [sessions, setSessions] = reactExports.useState(/* @__PURE__ */ new Map());
   const [loaded, setLoaded] = reactExports.useState(false);
   reactExports.useLayoutEffect(() => {
@@ -332,18 +361,20 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
       try {
         const [all, active, settings] = await Promise.all([
           listContextWorkspaces(signal),
-          listContextAgentSessions(signal),
+          contextAgentAvailability(signal),
           nativeSetup ? fetchSettings() : void 0
         ]);
         if (signal.aborted || current !== request) return;
         setLoaded(true);
         setApproval(settings?.settings.approval_gate ?? null);
         setFailed(false);
-        const { ids, next } = projectSessions(active, started);
+        const { ids, next } = projectSessions(active.sessions, started);
+        setOpen(new Map(ids));
+        setOccupied(active.occupied);
         timer = window.setTimeout(refresh, next);
         for (const project of all) {
           const fresh = canStart && project.app === "codex" || canStartOmp && project.app === "omp";
-          if (fresh && (project.app === "omp" || !ids.has(project.scope_id))) {
+          if (fresh) {
             ids.set(project.scope_id, `start:${project.app}`);
           }
         }
@@ -375,6 +406,8 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
     failed,
     retry: () => reload((v) => v + 1),
     sessions,
+    open,
+    occupied,
     connection: nativeSetup ? { approval, refresh: () => reload((v) => v + 1) } : void 0
   };
 }
@@ -388,10 +421,17 @@ function OverviewConversation({
   rosterReady,
   team
 }) {
-  const { projects: all, sessions, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
+  const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
   const [choices, setChoices] = reactExports.useState([]);
   const order = choices.map((p) => p.scope_id);
+  const codex = choices.find((p) => p.app === "codex")?.scope_id;
+  const [terminal, setTerminal] = reactExports.useState();
+  reactExports.useLayoutEffect(() => setTerminal(void 0), [codex]);
+  const sessions = new Map(defaults);
+  const available = codex && open.get(codex);
+  const expired = !!terminal && terminal !== available;
+  if (codex && terminal) sessions.set(codex, expired ? "" : terminal);
   const fresh = choices.filter((p) => sessions.get(p.scope_id) === `start:${p.app}`);
   const [message, setMessage] = reactExports.useState("");
   const composer = reactExports.useRef(null);
@@ -419,14 +459,15 @@ function OverviewConversation({
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
   const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !writing && !readFailed && thread !== void 0;
-  const valid = readyToConnect && rosterReady && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !loadingNote && (!attachment || !!source);
+  const full = occupied + fresh.length > 8;
+  const valid = readyToConnect && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !loadingNote && (!attachment || !!source);
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map(
     (app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i])
   );
-  const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length && !loadingNote && !writing && !attachment && !message && !brief && previous && previous.length >= 2 && previous.every((p) => p !== void 0) ? (app, text) => {
+  const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length && !loadingNote && !writing && !attachment && !message && !brief && previous && previous.length >= 2 && previous.every((p) => p !== void 0) ? async (app, text) => {
     const source2 = previous.find((p) => p.app === app);
-    if (source2) void attach(source2, { reply: { projects: previous, text } });
+    if (source2) return attach(source2, { reply: { projects: previous, text } });
   } : void 0;
   async function attach(project, { draft, proof, reply } = {}) {
     setLoadingNote(true);
@@ -471,6 +512,7 @@ function OverviewConversation({
       })).reverse();
       const expected = reply ? replyNote(project.app, reply.text) : draft;
       const chosen = expected ? choices2.find((note) => note.text === expected) : choices2[0];
+      if (!chosen && reply) return "unsaved";
       if (!chosen) throw new Error();
       if (reply) {
         setChoices(reply.projects);
@@ -482,7 +524,7 @@ function OverviewConversation({
       setBrief("");
       setWriting(false);
     } catch {
-      if (reply) setNoteError("Save that reply in its original project first, then try again.");
+      if (reply) setNoteError("Couldn’t check saved replies. Try again.");
       else if (draft) setNoteError("Guard couldn’t confirm the saved brief. Your draft is still here.");
       else setNoteError("No current approved note is available. Check the project’s notes and refresh.");
     } finally {
@@ -548,7 +590,10 @@ function OverviewConversation({
       setNoteError("");
       setChoices([]);
     } catch (cause) {
-      if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
+      if (cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_resource_limit")) {
+        retry();
+        setError("Guard is at capacity. Wait for an agent to finish or close a session, then try again.");
+      } else if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
         setNoteError("The saved notes changed. Remove the note and choose it again. Your draft is still here.");
       } else {
         setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
@@ -636,6 +681,17 @@ function OverviewConversation({
           placeholder: "What should they work on together?"
         }
       ),
+      canStart && codex && (available || terminal) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2 text-sm", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            type: "checkbox",
+            checked: !!terminal,
+            onChange: (event) => setTerminal(event.target.checked ? available : void 0)
+          }
+        ),
+        expired ? "That terminal closed or changed. Uncheck to start Codex instead." : "Use my open Codex terminal. It needs to check for messages to reply."
+      ] }),
       tooLong && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Shorten your request before sending." }),
       localProject && !attachment && (!writing ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setWriting(true), children: "Write a brief" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-lg bg-slate-50 p-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
@@ -753,10 +809,19 @@ function OverviewConversation({
             name(p.app),
             " to check in"
           ] }) }, p.scope_id)),
+          full && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+            "Close ",
+            occupied + fresh.length - 8 === 1 ? "one agent session" : "two agent sessions",
+            " to start another request.",
+            " ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "underline", onClick: retry, children: "Check again" })
+          ] }),
           fresh.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm", children: [
             "Guard starts ",
             fresh.map((p) => name(p.app)).join(" and "),
-            " for this request only. Your plan’s limits apply."
+            " for this request only. ",
+            fresh.some((p) => p.app === "codex") && "Codex uses the default login. ",
+            "Your plan’s limits apply."
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm", children: [
             choices.map((p) => name(p.app)).join(" → "),

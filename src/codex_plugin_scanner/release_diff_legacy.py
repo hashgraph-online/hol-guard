@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from .artifact_graph import ArtifactGraphUnavailableError, public_capability_groups
 from .capability_snapshot import valid_snapshot
+from .task_coverage import project_task_comparison
 
 SCHEMA_VERSION = "release-diff.v1"
 
@@ -323,7 +324,7 @@ def build_release_diff(
         or current_artifact.get("sourceRevision") != baseline_artifact.get("sourceRevision")
         or current_artifact.get("packageDigest") != baseline_artifact.get("packageDigest")
     )
-    return {
+    reply: dict[str, object] = {
         "schemaVersion": SCHEMA_VERSION,
         "status": "changed" if changes else "unknown" if projection_unavailable else "unchanged",
         **({"reason": "capability_projection_unavailable"} if projection_unavailable else {}),
@@ -355,3 +356,4 @@ def build_release_diff(
             "removed": removed_capabilities,
         },
     }
+    return project_task_comparison(reply, current, baseline)

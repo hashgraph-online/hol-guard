@@ -235,6 +235,17 @@ up to 2,048 files and a 4 MiB encoded request. Executable files, symlinks,
 binary content or changed files can prevent verification. The source
 snapshot digest and the downloaded archive digest cover different bytes.
 
+Check `history.sourceComparison.declarationChanges.changedGroups` even
+when the finding counts match. For example, a new install script can
+change the scripts group without triggering a rule. The comparison uses
+package declarations, common script files, npm and Python manifest fields,
+hook files and lockfiles. A lockfile edit alone does not prove a dependency
+changed. Paths, values and per-group hashes stay local.
+
+`none_detected` covers only these static inputs. Unsupported forms and
+redacted values can hide changes. If the comparison cannot run, the status
+is `unavailable`. Neither outcome establishes runtime behavior or adds points.
+
 Read `history.sourceComparison` for counts of new, retained and previously
 observed findings, including the number of new high or critical findings.
 The scanner compares rule, source, category, path and severity, counting

@@ -76,6 +76,34 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("claude_hook_fail_closed", "--nocapture"),
             ),
         ),
+        # Output-root identity and protected-directory publication must run
+        # on Windows, where this crate's native copy-back is compiled.
+        Target(
+            "guard-contained-process",
+            ("-p", "guard-contained-process", "--lib"),
+            (
+                (
+                    "--exact",
+                    "windows::publish::tests::a_missing_protected_output_root_is_not_created_even_when_empty",
+                ),
+                (
+                    "--exact",
+                    "windows::publish::tests::a_protected_ancestor_of_an_output_root_is_not_created",
+                ),
+                (
+                    "--exact",
+                    "windows::publish::tests::an_existing_protected_output_root_can_keep_ordinary_children",
+                ),
+                (
+                    "--exact",
+                    "windows::publish::tests::a_protected_output_root_removed_after_the_survey_is_not_recreated",
+                ),
+                (
+                    "--exact",
+                    "windows::publish::tests::protected_output_root_stays_bound_until_apply_finishes",
+                ),
+            ),
+        ),
     ),
     "command": (
         Target(
@@ -114,7 +142,7 @@ SUITES: dict[str, tuple[Target, ...]] = {
         Target(
             "guard-contained-process",
             ("-p", "guard-contained-process", "--lib"),
-            (("box_layer", "withheld_left", "time_limit", "--nocapture"),),
+            (("box_layer", "publish", "withheld_left", "time_limit", "--nocapture"),),
         ),
         Target("guard-browser-relay", ("-p", "guard-browser-relay", "--lib"), ((),)),
     ),

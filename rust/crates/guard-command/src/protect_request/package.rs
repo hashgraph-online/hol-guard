@@ -2,6 +2,63 @@
 
 use super::*;
 
+// The protect protocol supplies only the directory where the command runs.
+// Stop discovery at the repository boundary, even for nested checkouts.
+fn blood_root(cwd: &std::path::Path) -> Option<std::path::PathBuf> {
+    let dir = cwd.canonicalize().ok()?;
+    let mut package = None;
+    for parent in dir.ancestors() {
+        let marker = |file: &str| {
+            parent
+                .join(file)
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file())
+        };
+        if marker("workspace.blood") {
+            return Some(parent.to_owned());
+        }
+        if package.is_none() && marker("package.blood") {
+            package = Some(parent.to_owned());
+        }
+        if parent.join(".git").symlink_metadata().is_ok() {
+            break;
+        }
+    }
+    package.or(Some(dir))
+}
+
+pub(super) fn parse_blood_request(
+    command: &[String],
+    cwd: Option<&std::path::Path>,
+) -> Result<ProtectRequest, ProtectParseError> {
+    let root = cwd.and_then(blood_root);
+    let Some(intent) = crate::package_intent_parser::blood::parse(command, cwd, root.as_deref())
+    else {
+        return Ok(parse_custom(command));
+    };
+    let mut request = package_manager_request(command, "blood", &[])?;
+    match intent.notes.first().map(String::as_str) {
+        Some("blood pkg remove") => request.install_kind = "package_remove".into(),
+        Some("blood pkg update") => request.install_kind = "package_update".into(),
+        _ => {}
+    }
+    if !intent.targets.is_empty() {
+        request.targets.clear();
+        for dep in intent.targets {
+            let name = dep.package_name.as_deref().unwrap_or("blood");
+            let mut package = package_target("blood", name)?;
+            package.raw_spec = Some(dep.raw_spec);
+            package.version = dep.requested_specifier;
+            package.source_url = dep.source_url;
+            package.source_invalid_reason = dep.source_invalid_reason;
+            package.package_url =
+                build_package_url("blood", Some(name), package.version.as_deref());
+            request.targets.push(package);
+        }
+    }
+    Ok(request)
+}
+
 pub(super) fn remaining_positionals(args: &[String]) -> Vec<String> {
     let mut positionals = Vec::new();
     let mut index = 0;

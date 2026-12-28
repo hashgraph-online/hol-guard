@@ -951,6 +951,7 @@ fn capture(
             ));
         }
     }
+    let protected = guard_command::sandbox_write_rule(&launch.workspace);
     let build = launch
         .build
         .as_ref()
@@ -962,11 +963,13 @@ fn capture(
             outputs: &build.outputs,
             max_output_entries: MAX_ENTRIES,
             max_output_bytes: MAX_BYTES,
+            protected,
             workspace_writes: launch.workspace_writes.then_some(
                 guard_contained_process::WorkspaceWrites {
                     max_entries: MAX_ENTRIES,
                     max_bytes: MAX_BYTES,
                     refuse_withheld,
+                    protected,
                 },
             ),
             // A workspace Python run starts an interpreter that needs the
@@ -1004,7 +1007,7 @@ fn capture(
     guard_contained_process::run_readonly_snapshot_noted(run, started).map_err(|failure| {
         error(
             UNAVAILABLE,
-            &format!("Protected evaluation could not run; execution was not completed: {failure}"),
+            &crate::windows_box::refusal::program_failure(&failure.to_string()),
         )
     })
 }

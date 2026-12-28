@@ -28,6 +28,7 @@ pub mod attestation_verify;
 mod attestation_verify_tests;
 pub mod bash_approval;
 pub mod benign_request_api;
+pub mod blood_index;
 pub mod box_layer_paths;
 pub mod browser_action_project;
 pub(crate) mod browser_action_target;
@@ -282,7 +283,9 @@ mod github_workflow_lineage_tests;
 pub mod github_workflow_operations;
 pub mod harness_attribution;
 mod harness_config_names;
-pub use harness_config_names::{saved_file_steers_harness, steers_harness};
+pub use harness_config_names::{
+    sandbox_write_protected, saved_file_steers_harness, steers_harness,
+};
 pub mod harness_identity;
 mod home_path_text;
 #[cfg(test)]
@@ -388,8 +391,10 @@ pub mod runtime_artifact_identity;
 #[cfg(test)]
 mod runtime_artifact_identity_tests;
 mod runtime_read_paths;
+mod sandbox_write_rule;
 pub mod secret_path_probe;
 pub mod secret_path_walk;
+pub use sandbox_write_rule::sandbox_write_rule;
 mod sed_substitution;
 pub mod sensitive_request;
 mod sfrs_agent_guidance;
