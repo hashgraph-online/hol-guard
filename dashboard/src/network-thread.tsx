@@ -79,7 +79,7 @@ export default function OverviewConversation({
     previous && previous.length >= 2 && previous.every((p) => p !== undefined)
     ? async (app: string, text: string) => {
         const source = previous.find((p) => p.app === app);
-        return source ? attach(source, { reply: { projects: previous, text } }) : "failed" as const;
+        if (source) return attach(source, { reply: { projects: previous, text } });
       }
     : undefined;
   async function attach(
@@ -150,8 +150,8 @@ export default function OverviewConversation({
       setBrief("");
       setWriting(false);
     } catch {
-      if (reply) return "failed" as const;
-      if (draft) setNoteError("Guard couldn’t confirm the saved brief. Your draft is still here.");
+      if (reply) setNoteError("Couldn’t check saved replies. Try again.");
+      else if (draft) setNoteError("Guard couldn’t confirm the saved brief. Your draft is still here.");
       else setNoteError("No current approved note is available. Check the project’s notes and refresh.");
     } finally {
       if (proof) setBriefGate(undefined);

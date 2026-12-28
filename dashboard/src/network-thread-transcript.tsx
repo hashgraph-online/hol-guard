@@ -60,7 +60,7 @@ export const name = (app: string) => localName(app, harnessDisplayName(app));
 export const replyNote = (app: string, text: string) => `Cluster reply from ${app}\n${text}`;
 export const fitsSharedNote = (app: string, text: string) =>
   new TextEncoder().encode(`Shared by ${app}\n${text}`).length <= 4096;
-type FollowUp = (app: string, text: string) => Promise<"unsaved" | "failed" | undefined>;
+type FollowUp = (app: string, text: string) => Promise<"unsaved" | undefined>;
 
 export function Transcript({
   thread,
@@ -109,7 +109,7 @@ export function Transcript({
           <p className="text-xs">Stops future pickups and replies. Work already started may continue.</p>
         </div>
       )}
-      <details key={thread.thread_id} className="border-t border-brand-dark/10">
+      <details key={thread.thread_id} open={!complete} className="border-t border-brand-dark/10">
         <summary className="cursor-pointer py-3 font-medium text-blue-700">
           {complete ? "See how they answered" : "See request and replies"}
         </summary>
@@ -146,8 +146,7 @@ function SaveReply({
 }) {
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig>();
   const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
-  const [issue, setIssue] = useState<"unsaved" | "failed">();
-  const needsSave = issue === "unsaved";
+  const [needsSave, setNeedsSave] = useState(false);
   const title = "Save to " + name(app) + "’s memory";
   async function save(proof?: SettingsSaveProofCredentials) {
     if (state === "saving") return;
@@ -173,7 +172,7 @@ function SaveReply({
         proof,
       );
       if (result.saved !== true) throw new Error();
-      setIssue(undefined);
+      setNeedsSave(false);
       setState("saved");
     } catch {
       setState("failed");
@@ -184,11 +183,14 @@ function SaveReply({
   if (new TextEncoder().encode(replyNote(app, text)).length > 4096)
     return <p>This reply is too long to save as one note.</p>;
   const reuse = followUp && fitsSharedNote(app, replyNote(app, text)) && (
-    <ActionButton variant="outline" disabled={state === "saving" || !!gate} onClick={async () => setIssue(await followUp(app, text))}>
+    <ActionButton variant="outline" disabled={state === "saving" || !!gate} onClick={async () => {
+      setNeedsSave(false);
+      setNeedsSave((await followUp(app, text)) === "unsaved");
+    }}>
       {last ? "Follow up" : `Follow up on ${name(app)}’s reply`}
     </ActionButton>
   );
-  if (state === "saved" && !issue) return (
+  if (state === "saved" && !needsSave) return (
     <div className="flex flex-wrap items-center gap-2">
       <p role="status">Saved to {name(app)}’s memory</p>
       {reuse}
@@ -197,9 +199,8 @@ function SaveReply({
   return (
     <>
       {reuse}
-      {issue === "failed" && <p role="alert">Couldn’t check saved replies. Try again.</p>}
       {needsSave && <p role="status">Save this answer to use it in your next request.</p>}
-      <details open={needsSave}>
+      <details open={needsSave} onToggle={(event) => { if (!event.currentTarget.open) setNeedsSave(false); }}>
         <summary className="cursor-pointer py-2 font-medium text-blue-700">{title}</summary>
         <p>
           Open the project notes for <bdi className="break-all">{folder}</bdi> and save this reply. Other
