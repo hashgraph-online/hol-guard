@@ -11,6 +11,10 @@ import functools
 import importlib.metadata
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .native_runtime_values import NativeRuntimeStatus
 
 #: Set once a frozen Guard installs its launch contract
 #: (``install_frozen_codex_runtime``): it is then its own interpreter.
@@ -44,7 +48,11 @@ def _native_runtime() -> dict[str, object] | None:
     relays through: its path, size, digest and features, or None."""
     from .native_runtime import native_runtime_status
 
-    status = native_runtime_status()
+    return runtime_facts(native_runtime_status())
+
+
+def runtime_facts(status: NativeRuntimeStatus) -> dict[str, object] | None:
+    """Serialize the verified identity of the runtime selected for this call."""
     identity = status.identity
     if not status.available or not status.compatible or identity is None or status.capabilities is None:
         return None

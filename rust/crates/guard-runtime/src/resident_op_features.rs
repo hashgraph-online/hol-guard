@@ -8,6 +8,32 @@ pub(crate) const REPAIR_PUBLICATION: &str = "codex-repair-publication-v1";
 pub(crate) const OWNED_REFRESH: &str = "claude-owned-refresh-v1";
 pub(crate) const NATIVE_INSTALL: &str = "codex-native-hook-install-v1";
 
+// The client and the resident must agree on who can open a transaction.
+// An owner token or a directory lease always stays with the issuing process.
+pub(crate) const FRESH_OWNERS: [[&str; 5]; 3] = [
+    [
+        "harness_adapter",
+        "claude-code",
+        "claude_refresh_owned",
+        OWNED_REFRESH,
+        "native_refresh_owner_unavailable",
+    ],
+    [
+        "harness_adapter",
+        "codex",
+        "adapter_install",
+        NATIVE_INSTALL,
+        "native_install_owner_unavailable",
+    ],
+    [
+        "harness_adapter",
+        "codex",
+        "adapter_uninstall",
+        NATIVE_INSTALL,
+        "native_install_owner_unavailable",
+    ],
+];
+
 pub(crate) const CURSOR_BRIDGE_FEATURES: [&str; 4] = [
     crate::cursor_hook_bridge::BRIDGE_FEATURE,
     crate::cursor_hook_bridge::FROZEN_BRIDGE_FEATURE,

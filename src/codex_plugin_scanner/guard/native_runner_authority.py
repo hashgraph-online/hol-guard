@@ -96,6 +96,7 @@ def native_runner_authority(
     }
     status = None if use_bounded_probe else _native_runtime_status_memo()
     publication = _TRANSPORT["repair_publication"]
+    fields = dict(args)
     required, failure = None, "native_repair_publication_unavailable"
     if kind == "transition_files" and args.get("op") in publication["operations"]:
         required = publication["feature"]
@@ -124,12 +125,31 @@ def native_runner_authority(
         deadline_monotonic = limit if deadline_monotonic is None else min(limit, deadline_monotonic)
         helper = native_bundled_helper_status(deadline_monotonic=min(deadline_monotonic, now + _TIMEOUT_SECONDS))
         if helper.manifest is not None and helper.compatible and helper.available:
+            if required and kind == "harness_adapter":
+                from .native_caller import runtime_facts
+
+                # The renderer must see its own verified path and features.
+                # Never mutate the caller's environment or rebind a stale identity.
+                context = fields.get("context")
+                if not isinstance(context, dict) or not isinstance(context.get("env"), dict):
+                    raise NativeRunnerAuthorityError(failure)
+                caller = context.get("caller")
+                facts = runtime_facts(helper)
+                if (
+                    facts is None
+                    or not isinstance(caller, dict)
+                    or caller.get("native_runtime") != runtime_facts(status)
+                ):
+                    raise NativeRunnerAuthorityError(failure)
+                env = dict(context["env"])
+                if "HOL_GUARD_NATIVE_BINARY" in env:
+                    env["HOL_GUARD_NATIVE_BINARY"] = facts["path"]
+                fields["context"] = {**context, "caller": {**caller, "native_runtime": facts}, "env": env}
             status = helper
     # Select before claiming. A missing or changed owner may never cause a
     # second claim, a separate journal write or a client-side retirement.
     if required and (status is None or status.capabilities is None or required not in status.capabilities.features):
         raise NativeRunnerAuthorityError(failure)
-    fields = dict(args)
     if (
         "windows" not in fields
         and (kind == "codex_hook_owners" or (kind == "transition_files" and fields.get("op") == "publication_observe"))

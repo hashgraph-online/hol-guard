@@ -189,11 +189,24 @@ pub(super) fn requires_own_runtime(payload: &[u8]) -> bool {
                 args["op"] == "owned_begin" && args["actor"] == "bootstrap.install"
             }
             Some("runner_authority") if request["kind"] == "harness_adapter" => {
-                renders_pi_extension(&request["args"])
+                let args = &request["args"];
+                renders_pi_extension(args) || fresh_hook_owner(args)
             }
             _ => false,
         }
     })
+}
+
+// A packaged client can discover a previous resident still serving this home.
+// Require the ordinary handoff before dispatch, respecting any live lease veto.
+fn fresh_hook_owner(args: &serde_json::Value) -> bool {
+    args.get("owner").is_none()
+        && args["held_dirs"].as_array().is_some_and(Vec::is_empty)
+        && crate::resident_op_features::FRESH_OWNERS
+            .iter()
+            .any(|[kind, harness, op, ..]| {
+                *kind == "harness_adapter" && args["harness"] == *harness && args["op"] == *op
+            })
 }
 
 // A previous resident can both certify its own stale extension and write it

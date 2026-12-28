@@ -287,14 +287,7 @@ fn resident_transport() -> Value {
         "snapshot_kinds": crate::runner_authority_op::SNAPSHOT_KINDS,
         // Never move an existing process-bound token or directory lease.
         // A fresh install must understand manifests without the retired probe.
-        "fresh_owners": [
-            ["harness_adapter", "claude-code", "claude_refresh_owned",
-                crate::resident_op_features::OWNED_REFRESH, "native_refresh_owner_unavailable"],
-            ["harness_adapter", "codex", "adapter_install",
-                crate::resident_op_features::NATIVE_INSTALL, "native_install_owner_unavailable"],
-            ["harness_adapter", "codex", "adapter_uninstall",
-                crate::resident_op_features::NATIVE_INSTALL, "native_install_owner_unavailable"]
-        ],
+        "fresh_owners": crate::resident_op_features::FRESH_OWNERS,
         "repair_publication": {
             "feature": crate::resident_op_features::REPAIR_PUBLICATION,
             "operations": [
