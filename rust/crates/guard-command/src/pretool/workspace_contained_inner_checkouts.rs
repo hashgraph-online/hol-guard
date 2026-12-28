@@ -145,9 +145,10 @@ fn commits_elsewhere(
     if PAUSED.iter().any(|name| own.join(name).exists()) || changed(checkout, ignore)? {
         return Some(false);
     }
-    // Tags and fetched commits came from somewhere else, unless the checkout
-    // has no remote: then its tags are its own.
-    let fetched = fetched(&own);
+    // What a fetch or the clone brought in came from somewhere else. A tag
+    // says nothing about that: one made here looks like one that was fetched.
+    let mut fetched = fetched(&own);
+    fetched.extend(cloned(&own));
     let mut kept = vec!["--not", "--remotes"];
     kept.extend(fetched.iter().map(String::as_str));
     // A linked worktree or a submodule keeps its branches and stash in a
@@ -163,9 +164,6 @@ fn commits_elsewhere(
             || unkept(checkout, &["--branches"], &kept, ignore)?
         {
             return Some(false);
-        }
-        if !ask(checkout, &["remote"], ignore)?.is_empty() {
-            kept.push("--tags");
         }
         // A reset leaves commits that only the log of a branch still names,
         // and a ref can lie outside the branches.
@@ -316,10 +314,32 @@ fn fetched(git: &Path) -> Vec<String> {
     }
     text.lines()
         .filter_map(|line| line.split('\t').next())
-        .filter(|id| matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit()))
+        .filter(|id| object_id(id))
         .take(FETCHED)
         .map(str::to_owned)
         .collect()
+}
+
+/// The commit a clone started from, as the first line of the log says. A clone
+/// of one release has no remote branch that names it.
+fn cloned(git: &Path) -> Option<String> {
+    let mut text = Vec::new();
+    std::fs::File::open(git.join("logs/HEAD"))
+        .ok()?
+        .take(FETCHED_BYTES)
+        .read_to_end(&mut text)
+        .ok()?;
+    let line = text.split(|byte| *byte == b'\n').next()?;
+    let line = std::str::from_utf8(line).ok()?;
+    let (entry, message) = line.split_once('\t')?;
+    let mut ids = entry.split(' ');
+    let (before, id) = (ids.next()?, ids.next()?);
+    (message.starts_with("clone: from ") && before.bytes().all(|b| b == b'0') && object_id(id))
+        .then(|| id.to_owned())
+}
+
+fn object_id(id: &str) -> bool {
+    matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn ask(checkout: &Path, query: &[&str], ignore: &mut IgnoreProbe<'_>) -> Option<Vec<u8>> {

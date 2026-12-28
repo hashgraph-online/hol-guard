@@ -257,8 +257,8 @@ fn a_repository_kept_in_the_removed_folder_goes_with_it() {
     assert!(bench.asks("build"));
 }
 
-/// A tag on commits that were never pushed keeps them only while the
-/// repository is there. One a clone was made from came from its remote.
+/// A tag is no proof that a commit is anywhere else. The one a clone was made
+/// from is, as its log says.
 #[test]
 fn a_tag_of_its_own_does_not_keep_a_commit() {
     let bench = Bench::new();
@@ -285,6 +285,20 @@ fn a_tag_of_its_own_does_not_keep_a_commit() {
         &[&clone[..], &[source.as_str(), "build/release"]].concat(),
     );
     assert!(!bench.asks("build"));
+
+    // A commit made after that is only here, tagged or not.
+    for logged in [true, false] {
+        let bench = Bench::new();
+        bench.clone("build/inner");
+        bench.git("build/inner", &["checkout", "--quiet", "--detach"]);
+        bench.put("build/inner/kept.txt", "changed");
+        bench.git("build/inner", &["commit", "--quiet", "-am", "two"]);
+        bench.git("build/inner", &["tag", "mine"]);
+        if !logged {
+            std::fs::remove_dir_all(bench.repo.join("build/inner/.git/logs")).unwrap();
+        }
+        assert!(bench.asks("build"), "{logged}");
+    }
 }
 
 /// Status says nothing about a file the index marks as unchanged or absent.
