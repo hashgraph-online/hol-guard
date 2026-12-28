@@ -34,7 +34,7 @@ impl Bench {
         std::fs::write(path, text).unwrap();
     }
 
-    fn git(&self, folder: &str, arguments: &[&str]) {
+    fn git(&self, folder: &str, arguments: &[impl AsRef<std::ffi::OsStr>]) {
         let identity = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
         assert!(std::process::Command::new("git")
             .current_dir(self.repo.join(folder))
@@ -443,3 +443,6 @@ fn a_checkout_beside_many_files_is_found() {
     }
     assert!(bench.asks("build"));
 }
+
+#[path = "workspace_contained_hidden_index_unix_tests.rs"]
+mod hidden_index_unix_tests;

@@ -216,14 +216,96 @@ fn changed(checkout: &Path, ignore: &mut IgnoreProbe<'_>) -> Option<bool> {
     // Status does not look at a file the index marks as assumed unchanged
     // (a small letter) or left out of the worktree (`S`).
     let marks = ask(checkout, &["ls-files", "-v", "-z"], ignore)?;
-    Some(marks.split(|byte| *byte == 0).any(|entry| {
-        let Some((mark, name)) = entry.split_first() else {
-            return false;
+    Some(marked_work(&marks, |name| index_path_metadata(checkout, name)))
+}
+
+/// A malformed hidden index entry cannot prove that the worktree is empty.
+/// Preserve the sparse-checkout omission only when the path is known absent.
+fn marked_work(
+    marks: &[u8],
+    mut inspect: impl FnMut(&Path) -> std::io::Result<()>,
+) -> bool {
+    if marks.is_empty() {
+        return false;
+    }
+    let Some(marks) = marks.strip_suffix(b"\0") else {
+        return true;
+    };
+    if marks.split(|byte| *byte == 0).any(|entry| entry.is_empty()) {
+        return true;
+    }
+    marks.split(|byte| *byte == 0).any(|entry| {
+        let Some((&mark, name)) = entry.split_first() else {
+            return true;
         };
-        (mark.is_ascii_lowercase() || *mark == b'S')
-            && std::str::from_utf8(name)
-                .is_ok_and(|name| checkout.join(&name[1..]).symlink_metadata().is_ok())
-    }))
+        let Some(name) = name.strip_prefix(b" ") else {
+            return true;
+        };
+        if !mark.is_ascii_alphabetic() || name.is_empty() {
+            return true;
+        }
+        if !mark.is_ascii_lowercase() && mark != b'S' {
+            return false;
+        }
+        let Ok(name) = std::str::from_utf8(name) else {
+            return true;
+        };
+        let relative = Path::new(name);
+        if name.split('/').any(|part| matches!(part, "" | "." | ".."))
+            || !relative
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
+            || (cfg!(windows) && name.contains('\\'))
+        {
+            return true;
+        }
+        if mark != b'S' {
+            return true;
+        }
+        match inspect(relative) {
+            Ok(()) => true,
+            Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+        }
+    })
+}
+
+/// Do not follow an index-hidden path through a symlink or reparse directory.
+/// A missing component is an omission; other errors are not an absence proof.
+fn index_path_metadata(checkout: &Path, relative: &Path) -> std::io::Result<()> {
+    let base = checkout
+        .symlink_metadata()
+        .map_err(|_| std::io::Error::other("unproven index checkout"))?;
+    if !index_parent_is_directory(&base) {
+        return Err(std::io::Error::other("unproven index checkout"));
+    }
+    let mut path = checkout.to_path_buf();
+    let mut components = relative.components().peekable();
+    while let Some(part) = components.next() {
+        let std::path::Component::Normal(name) = part else {
+            return Err(std::io::Error::other("invalid index path"));
+        };
+        path.push(name);
+        let metadata = path.symlink_metadata()?;
+        if components.peek().is_some() && !index_parent_is_directory(&metadata) {
+            return Err(std::io::Error::other("unproven index parent"));
+        }
+    }
+    Ok(())
+}
+
+fn index_parent_is_directory(metadata: &std::fs::Metadata) -> bool {
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT includes junctions.
+        if metadata.file_attributes() & 0x400 != 0 {
+            return false;
+        }
+    }
+    true
 }
 
 /// The commits the last fetch brought in.
@@ -248,3 +330,7 @@ fn ask(checkout: &Path, query: &[&str], ignore: &mut IgnoreProbe<'_>) -> Option<
 #[cfg(test)]
 #[path = "workspace_contained_inner_checkouts_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workspace_contained_hidden_index_tests.rs"]
+mod hidden_index_tests;
