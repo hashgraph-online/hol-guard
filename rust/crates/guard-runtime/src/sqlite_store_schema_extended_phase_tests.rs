@@ -1,7 +1,7 @@
 //! Ordered integration test over every implemented schema phase.
-//! Extension control and local CLI validation/rebuild are deliberately
-//! absent; even a complete schema_migrations marker set cannot authorize
-//! declaring the schema current without those distinct contracts.
+//! The original tests deliberately omit extension control and local CLI.
+//! Extension bootstrap is additionally exercised in its original position;
+//! local CLI validation/rebuild remains absent and prevents current proof.
 use rusqlite::Connection;
 
 use crate::guard_store_db::{StoreError, StoreResult};
@@ -19,6 +19,14 @@ const NOW: &str = "2025-01-02T00:00:00+00:00";
 fn implemented_phases(
     connection: Connection,
     fail_after_finalize: bool,
+) -> StoreResult<(Connection, Option<i64>)> {
+    with_extension(connection, fail_after_finalize, false)
+}
+
+fn with_extension(
+    connection: Connection,
+    fail_after_finalize: bool,
+    include_extension: bool,
 ) -> StoreResult<(Connection, Option<i64>)> {
     let initial_changes = connection.total_changes();
     let (connection, generation) =
@@ -38,8 +46,11 @@ fn implemented_phases(
             auxiliary::resume(transaction)?;
             activity::migrate(transaction, &mut clock)?;
             auxiliary::evidence(transaction)?;
-            // Extension control and local CLI authority migrations are deliberately
-            // not simulated by these test-only structural phases.
+            if include_extension {
+                let _compatible =
+                    crate::extension_control_authority_op::bootstrap_schema(transaction)?;
+            }
+            // Local CLI authority migration remains unimplemented here.
             structural::bash(transaction, &clock())?;
             structural::workspace_assessment(transaction, &clock())?;
             structural::workspace_fixes(transaction, &clock())?;
@@ -136,4 +147,43 @@ fn implemented_structural_phases_decline_late_incompatible_shadow_and_rollback()
             .unwrap(),
         "historic"
     );
+}
+
+#[test]
+fn extension_bootstrap_in_original_order_does_not_create_cli_marker_or_activate_packs() {
+    let (connection, wake) =
+        with_extension(Connection::open_in_memory().unwrap(), false, true).unwrap();
+    assert_eq!(wake, Some(0));
+    assert_eq!(
+        connection
+            .query_row(
+                "select version from extension_control_schema_migration",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+        4
+    );
+    assert_eq!(
+        connection
+            .query_row(
+                "select epoch from extension_control_authority_epoch",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0
+    );
+    for absent in [
+        "local_cli_schema_migration",
+        "extension_command_pack_activation",
+    ] {
+        assert!(!connection
+            .prepare("select 1 from sqlite_schema where name=?")
+            .unwrap()
+            .exists([absent])
+            .unwrap());
+    }
+    let (_, repeat) = with_extension(connection, false, true).unwrap();
+    assert_eq!(repeat, None);
 }

@@ -68,6 +68,8 @@ mod tests;
 mod view;
 mod writes;
 
+#[cfg(test)]
+pub(crate) use schema::bootstrap_schema;
 pub(crate) use schema::{compatible_marker, FIRST_PACK_SCHEMA_VERSION};
 
 use std::cell::RefCell;
