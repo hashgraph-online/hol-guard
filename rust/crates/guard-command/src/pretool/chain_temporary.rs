@@ -17,7 +17,7 @@ mod readers;
 use readers::gh_only_reads;
 #[path = "chain_workspace_files.rs"]
 mod workspace_files;
-pub(super) use readers::{gh_read, git_read, temporary_peers};
+pub(super) use readers::{gh_read, git_read, peers_beside_directory_makes, temporary_peers};
 pub(super) use workspace_files::{lone_file_step, only_reads};
 
 use crate::{CanonicalCommandV1, CommandSegmentV1};
@@ -287,6 +287,7 @@ pub(super) fn absent_reads_bounded(
 ) -> bool {
     model.segments.len() == 1
         || temporary_peers(model)
+        || peers_beside_directory_makes(model)
         || plain_chain(model, &["awk", "mkdir", "rm", "sed"])
         || fetch_then_read(model)
         || directory_hops_bounded(model, context)

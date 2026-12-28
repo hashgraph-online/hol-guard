@@ -27,7 +27,8 @@ use std::path::{Path, PathBuf};
 /// before the chain runs, so only Git commands that never write the work tree
 /// may join: a `git pull`, `git checkout` or `git worktree add` could check
 /// out a tracked link such as `notes -> ~/.ssh` that a later `mkdir -p
-/// notes/keys` would follow. Copies keep the plain peers.
+/// notes/keys` would follow. A GitHub read, or a step that otherwise only
+/// reads, may stand beside them. Copies keep the plain peers.
 pub(in crate::pretool) fn mkdir_chain(model: &CanonicalCommandV1) -> bool {
     let named = |name: &str| {
         model
@@ -38,8 +39,14 @@ pub(in crate::pretool) fn mkdir_chain(model: &CanonicalCommandV1) -> bool {
     model.segments.len() > 1
         && (super::plain_chain(model, &["mkdir"])
             || (!named("cp")
-                && super::plain_chain(model, &["mkdir", "git"])
-                && model.segments.iter().all(leaves_work_tree)))
+                && super::plain_segments(model, |segment, executable| match executable {
+                    "mkdir" => true,
+                    "git" => leaves_work_tree(segment),
+                    "find" => {
+                        crate::pretool::find_reads::expression_writes_nothing(&segment.arguments)
+                    }
+                    _ => super::workspace_files::only_reads(segment),
+                })))
         && named("mkdir")
 }
 

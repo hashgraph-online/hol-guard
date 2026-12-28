@@ -63,21 +63,18 @@ pub(super) fn plan_note_beside_directory_makes(
 /// already, or that is still missing, and the chain can put no link on the
 /// way to one: `mkdir -p /tmp/run && echo hi > /tmp/run/a.txt`.
 ///
-/// `mkdir` only makes real directories. `cp` stays out, since a copied tree
-/// may hold links. Every step still needs its own proof.
+/// `mkdir` only makes real directories, and a step that prints makes nothing,
+/// so a Git or GitHub read may be saved there too. `cp` stays out, since a
+/// copied tree may hold links. Every step still needs its own proof.
 pub(super) fn files_in_made_folders(
     model: &crate::CanonicalCommandV1,
     targets: &[String],
     context: PathContext<'_>,
 ) -> bool {
-    use crate::pretool::chain_temporary::{plain_chain, temporary_file_target};
+    use crate::pretool::chain_temporary::{peers_beside_directory_makes, temporary_file_target};
     use crate::pretool::safe_writes::temporary_directories::new_temporary_file;
     !targets.is_empty()
-        && plain_chain(model, &["mkdir"])
-        && !model
-            .segments
-            .iter()
-            .any(|segment| segment.executable.as_deref() == Some("cp"))
+        && peers_beside_directory_makes(model)
         && targets.iter().all(|target| {
             new_temporary_file(target, context)
                 || (bounded_write(target, context)
