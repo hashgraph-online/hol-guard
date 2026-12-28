@@ -46,7 +46,7 @@ def _pi_execution_environment(
     end = source.index("  let serializedPayload = '';", start)
     prelude = "".join(
         f"process.env.{name} = {json.dumps(value)};\n" if value is not None else f"delete process.env.{name};\n"
-        for name, value in (("HOME", home), ("CARGO_HOME", cargo_home), ("APPDATA", appdata))
+        for name, value in (("HOME", home), ("USERPROFILE", home), ("CARGO_HOME", cargo_home), ("APPDATA", appdata))
     )
     script = tmp_path / "pi-environment.mjs"
     script.write_text(

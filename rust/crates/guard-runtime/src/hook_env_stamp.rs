@@ -10,7 +10,7 @@
 //! range the two can no longer be told apart, and the stamp is refused
 //! rather than guessed.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -87,10 +87,10 @@ fn harness_variables(
     variables: impl IntoIterator<Item = (OsString, OsString)>,
 ) -> impl Iterator<Item = (OsString, OsString)> {
     variables.into_iter().filter(|(name, _)| {
-        name.as_os_str() != OsStr::new(HOOK_HANDED_OFF_ENV)
-            && !HARNESS_BOOKKEEPING_ENV
-                .iter()
-                .any(|bookkeeping| name.as_os_str() == OsStr::new(bookkeeping))
+        !HARNESS_BOOKKEEPING_ENV
+            .iter()
+            .chain([&HOOK_HANDED_OFF_ENV])
+            .any(|dropped| same_name(name, dropped, cfg!(windows)))
     })
 }
 
@@ -491,7 +491,7 @@ pub(crate) fn write_string(text: &str, ensure_ascii: bool, unmap: bool, out: &mu
 
 #[path = "hook_env_stamp_windows.rs"]
 mod windows;
-use windows::{kept_name, scanned_home, shared_home};
+use windows::{kept_name, same_name, scanned_home, shared_home};
 
 #[cfg(all(test, unix))]
 #[path = "hook_env_stamp_tests.rs"]

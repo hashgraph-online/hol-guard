@@ -4,6 +4,8 @@
 //! are started with `Path`. Few of them have `HOME`; each program then works
 //! out the home folder itself.
 
+use std::ffi::OsStr;
+
 /// `name` as the stamp keeps it. Python's hook also reads upper-case names.
 pub(super) fn kept_name(name: String, windows: bool) -> String {
     if windows {
@@ -11,6 +13,11 @@ pub(super) fn kept_name(name: String, windows: bool) -> String {
     } else {
         name
     }
+}
+
+/// Whether `name` is the variable `wanted`, spelled the way the system allows.
+pub(super) fn same_name(name: &OsStr, wanted: &str, windows: bool) -> bool {
+    name == wanted || (windows && name.eq_ignore_ascii_case(wanted))
 }
 
 /// The home folder every program of this session uses: `HOME`; on Windows
@@ -38,7 +45,8 @@ pub(super) fn shared_home<'a>(
 
 /// `home`, when it is the folder whose Cargo and Go settings Guard reads. On
 /// Windows that is the profile, else the home drive and path, never `HOME`.
-/// Settings at the default place below another `HOME` have not been read.
+/// Settings at the default place below another `HOME` have not been read, and
+/// without a profile or home drive no folder is known to be the one read.
 pub(super) fn scanned_home<'a>(
     home: Option<&'a str>,
     variable: impl Fn(&str) -> Option<&'a str>,
@@ -55,14 +63,14 @@ pub(super) fn scanned_home<'a>(
         let folder = folder.replace('\\', "/").to_ascii_lowercase();
         folder.trim_end_matches('/').to_owned()
     };
-    home.filter(|home| !windows || read.is_empty() || folded(&read) == folded(home))
+    home.filter(|home| !windows || (!read.is_empty() && folded(&read) == folded(home)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::{collect_hook_execution_environment, dumps, environment_from};
-    use super::{kept_name, scanned_home, shared_home};
-    use std::ffi::OsString;
+    use super::{kept_name, same_name, scanned_home, shared_home};
+    use std::ffi::{OsStr, OsString};
 
     fn home(variables: &[(&str, &str)], windows: bool) -> Option<String> {
         shared_home(
@@ -82,6 +90,32 @@ mod tests {
         assert_eq!(kept_name("Path".into(), true), "PATH");
         assert_eq!(kept_name("Git_Dir".into(), true), "GIT_DIR");
         assert_eq!(kept_name("Path".into(), false), "Path");
+        let given = OsStr::new("cursor_Transcript_path");
+        assert!(same_name(given, "CURSOR_TRANSCRIPT_PATH", true));
+        assert!(!same_name(given, "CURSOR_TRANSCRIPT_PATH", false));
+    }
+
+    #[test]
+    fn harness_bookkeeping_is_left_out_in_any_spelling_windows_accepts() {
+        let names = |bookkeeping: &str| {
+            let session = [("PATH", "tools"), (bookkeeping, "transcript")];
+            let environment = environment_from(
+                session.map(|(name, value)| (OsString::from(name), OsString::from(value))),
+            );
+            let mut text = String::new();
+            dumps(
+                &collect_hook_execution_environment(&environment),
+                true,
+                false,
+                &mut text,
+            );
+            let stamp: serde_json::Value = serde_json::from_str(&text).unwrap();
+            stamp["environment_names"].clone()
+        };
+        assert_eq!(names("CURSOR_TRANSCRIPT_PATH"), serde_json::json!(["PATH"]));
+        let spelled = names("cursor_transcript_path");
+        let kept = spelled.as_array().unwrap().len();
+        assert_eq!(kept, if cfg!(windows) { 1 } else { 2 });
     }
 
     #[test]
@@ -131,6 +165,9 @@ mod tests {
             marks(&[own[0], own[1], home, drive[0], drive[1]]),
             [false; 2]
         );
+        // Nothing says which folder Guard reads.
+        assert_eq!(marks(&[own[0], own[1], home]), [false; 2]);
+        assert_eq!(scanned_home(Some("/"), |_| None, true), None);
         assert_eq!(scanned_home(Some("/a"), |_| Some("/b"), false), Some("/a"));
     }
 
