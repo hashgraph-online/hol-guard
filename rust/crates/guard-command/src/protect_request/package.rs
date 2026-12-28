@@ -50,6 +50,7 @@ pub(super) fn parse_blood_request(
             package.raw_spec = Some(dep.raw_spec);
             package.version = dep.requested_specifier;
             package.source_url = dep.source_url;
+            package.source_invalid_reason = dep.source_invalid_reason;
             package.package_url =
                 build_package_url("blood", Some(name), package.version.as_deref());
             request.targets.push(package);

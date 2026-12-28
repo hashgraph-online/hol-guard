@@ -8,6 +8,20 @@ use serde_json::{json, Value};
 use super::*;
 
 #[test]
+fn blood_protect_checks_typed_sources() {
+    for (source, expected) in [
+        ("github:example-org/lib@v1", "review"),
+        ("ssh://example.org/lib.git", "review"),
+        ("../lib", "review"),
+        ("github:example-org/$name", "block"),
+    ] {
+        let args = ["blood", "pkg", "add", source].map(String::from);
+        let request = parse_protect_command(&args).unwrap();
+        assert_eq!(evaluate_protect_request(&request, &[]).action, expected);
+    }
+}
+
+#[test]
 fn blood_package_protect_uses_package_operands() {
     for args in [
         "add github:example-org/lib@v1 --caps Fs",

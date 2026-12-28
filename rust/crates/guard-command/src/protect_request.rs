@@ -51,6 +51,7 @@ pub struct ProtectTarget {
     pub raw_spec: Option<String>,
     pub version: Option<String>,
     pub source_url: Option<String>,
+    pub source_invalid_reason: Option<String>,
     pub harness: Option<String>,
 }
 
@@ -161,6 +162,7 @@ fn target(
         raw_spec,
         version,
         source_url,
+        source_invalid_reason: None,
         harness: harness.map(str::to_owned),
     }
 }

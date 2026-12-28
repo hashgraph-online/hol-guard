@@ -136,7 +136,8 @@ pub(super) fn request_risk_signals(request: &ProtectRequest, cwd: Option<&Path>)
             continue;
         }
         let spec = target.raw_spec.as_deref().unwrap_or("");
-        if starts_with_url(spec)
+        if (target.ecosystem == "blood" && target.source_url.is_some())
+            || starts_with_url(spec)
             || spec.starts_with("./")
             || spec.starts_with("../")
             || spec.starts_with('/')
@@ -212,6 +213,18 @@ pub fn evaluate_protect_request_in(
                     advisory_headline(row(index))
                 ),
             },
+            risk_signals,
+            matched,
+        };
+    }
+    if request
+        .targets
+        .iter()
+        .any(|target| target.ecosystem == "blood" && target.source_invalid_reason.is_some())
+    {
+        return ProtectVerdict {
+            action: "block",
+            reason: "Guard could not identify the Blood package. Specify a literal source and package name.".into(),
             risk_signals,
             matched,
         };

@@ -77,6 +77,16 @@ pub(crate) fn parse(
     };
     // Blood's lock format is a project input, not an npm or Cargo lock.
     // Keep it in the manifest fingerprint and evaluate its entries directly.
+    let mut targets = targets;
+    if *verb == "add" {
+        // Bind the source spelling and every pin without retaining URL credentials.
+        let mut digest = Sha256::new();
+        for word in tokens {
+            digest.update((word.len() as u64).to_be_bytes());
+            digest.update(word.as_bytes());
+        }
+        targets[0].source_identity = Some(format!("blood:{:x}", digest.finalize()));
+    }
     Some(build_intent(
         "blood",
         kind,

@@ -39,7 +39,16 @@ pub(super) fn cloud_evaluation_targets(
     artifact: &GuardArtifact,
     workspace_dir: Option<&Path>,
 ) -> Vec<Map<String, Value>> {
+    if artifact.metadata["package_manager"] == "blood" {
+        return Vec::new();
+    }
     let explicit = targets_from_artifact(artifact);
+    if explicit
+        .iter()
+        .any(|target| target.get("ecosystem").and_then(Value::as_str) == Some("blood"))
+    {
+        return Vec::new();
+    }
     if !explicit.is_empty() {
         return explicit;
     }
@@ -196,6 +205,7 @@ pub(super) fn targets_from_artifact(artifact: &GuardArtifact) -> Vec<Map<String,
                 "source_invalid_reason".to_string(),
                 json!(item_map.get("source_invalid_reason")),
             );
+            let identity = optional_string(item_map.get("source_identity"));
             if source_url.is_some() {
                 let kind = optional_string(item_map.get("source_revision_kind"))
                     .unwrap_or_else(|| "default".into());
@@ -204,11 +214,13 @@ pub(super) fn targets_from_artifact(artifact: &GuardArtifact) -> Vec<Map<String,
                 target.insert("version".to_string(), Value::Null);
                 target.insert(
                     "source_identity".to_string(),
-                    json!(format!(
+                    json!(identity.unwrap_or_else(|| format!(
                         "blood:{kind}:{}",
                         sha256_hex(raw_spec.as_deref().unwrap_or_default().as_bytes())
-                    )),
+                    ))),
                 );
+            } else if let Some(identity) = identity {
+                target.insert("source_identity".into(), json!(identity));
             }
             if source_url
                 .as_deref()
