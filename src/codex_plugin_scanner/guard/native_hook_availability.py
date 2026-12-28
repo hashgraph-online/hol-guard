@@ -101,9 +101,9 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
             cached = _RUNTIME_AVAILABILITY_CACHE.get(cache_key)
         if cached is not None:
             return dict(cached)
-    # Event-only binaries accept the request but omit the worker route.
-    # Require the route capability so the verified helper can supply it.
-    route_features = (offline_availability()["worker_route_feature"],) if _WORKER_ROUTE_REQUEST in request else ()
+    # Event-only binaries silently ignore both harness overrides and worker
+    # routes. Require the verified routing helper for every non-event query.
+    route_features = (offline_availability()["worker_route_feature"],) if cache_key is None else ()
     answer = runtime_answer(
         _OUTAGE["facts_feature"],
         _OUTAGE["facts_command"],
