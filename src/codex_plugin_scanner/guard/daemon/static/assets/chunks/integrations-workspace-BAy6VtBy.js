@@ -140,6 +140,9 @@ function withRouteStatus(summary, read) {
     const answered = read.status.routes.some((row) => row.state === "protected" && row.lastAnsweredUnix !== null);
     return answered && summary.tone === "clear" ? { ...summary, title: read.status.headline } : summary;
   }
+  if (read.status.state === "ready") {
+    return summary.tone === "clear" ? { ...summary, title: read.status.headline, detail: "Browsers your AI tools use shows when Guard last checked a step in each one." } : summary;
+  }
   if (read.status.state !== "attention" && read.status.state !== "stopped") return summary;
   return {
     ...summary,
