@@ -174,6 +174,61 @@ fn read_level(level: &[PathBuf], bounds: Bounds<'_>) -> Result<Seen, Incomplete>
     })
 }
 
+/// A different spelling may be a distinct directory, even on Windows.
+/// Only a matching no-follow filesystem identity is a marker alias.
+fn case_variant_is_marker(folder: &Path, variant: &Path) -> Result<bool, Incomplete> {
+    if !checked_marker(folder)? {
+        return Ok(false);
+    }
+    marker_alias(&folder.join(".git"), variant).map_err(|_| Incomplete::Metadata)
+}
+
+#[cfg(unix)]
+fn marker_alias(literal: &Path, variant: &Path) -> std::io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let literal = literal.symlink_metadata()?;
+    let variant = variant.symlink_metadata()?;
+    if literal.ino() == 0 || variant.ino() == 0 {
+        return Err(std::io::ErrorKind::Unsupported.into());
+    }
+    Ok(literal.dev() == variant.dev() && literal.ino() == variant.ino())
+}
+
+#[cfg(windows)]
+fn open_marker_leaf(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    // Data/list access participates in Windows share checking; attributes
+    // alone do not. No bytes are read. Open the leaf itself without delete
+    // sharing, including a directory or a reparse point.
+    std::fs::OpenOptions::new()
+        .access_mode(0x81) // FILE_READ_ATTRIBUTES | FILE_READ_DATA / FILE_LIST_DIRECTORY
+        .share_mode(0x3) // FILE_SHARE_READ | FILE_SHARE_WRITE
+        .custom_flags(0x0220_0000) // BACKUP_SEMANTICS | OPEN_REPARSE_POINT
+        .open(path)
+}
+
+#[cfg(windows)]
+fn marker_alias(literal: &Path, variant: &Path) -> std::io::Result<bool> {
+    use guard_runtime_windows_process::exact_handle_file_id;
+
+    // Hold both leaf handles while comparing the complete identities. This
+    // does not pin parent paths or the subsequent removal.
+    let literal_file = open_marker_leaf(literal)?;
+    let variant_file = open_marker_leaf(variant)?;
+    let literal = exact_handle_file_id(&literal_file)?;
+    let variant = exact_handle_file_id(&variant_file)?;
+    if !literal.has_nonzero_identity() || !variant.has_nonzero_identity() {
+        return Err(std::io::ErrorKind::Unsupported.into());
+    }
+    Ok(literal == variant)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn marker_alias(_literal: &Path, _variant: &Path) -> std::io::Result<bool> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 fn read_folders(folders: &[PathBuf], bounds: Bounds<'_>) -> Result<Seen, Incomplete> {
     let mut seen = Seen::default();
     for folder in folders {
@@ -191,7 +246,10 @@ fn read_folders(folders: &[PathBuf], bounds: Bounds<'_>) -> Result<Seen, Incompl
                 return Err(Incomplete::TimeLimit);
             }
             let name = entry.file_name();
-            if name == ".git" || (name.eq_ignore_ascii_case(".git") && checked_marker(folder)?) {
+            if name == ".git"
+                || (name.eq_ignore_ascii_case(".git")
+                    && case_variant_is_marker(folder, &entry.path())?)
+            {
                 checkout = true;
                 continue;
             }
@@ -211,4 +269,133 @@ fn read_folders(folders: &[PathBuf], bounds: Bounds<'_>) -> Result<Seen, Incompl
         }
     }
     Ok(seen)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{below_with_limits, case_variant_is_marker, marker_alias, Incomplete};
+
+    #[test]
+    fn marker_identity_distinguishes_missing_and_different_objects() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let root = temp.path();
+        let variant = root.join("variant");
+        std::fs::create_dir(&variant).unwrap();
+        assert_eq!(case_variant_is_marker(root, &variant), Ok(false));
+        let marker = root.join(".git");
+        std::fs::create_dir(&marker).unwrap();
+        assert!(marker_alias(&marker, &marker).unwrap());
+        assert!(!marker_alias(&marker, &variant).unwrap());
+        assert_eq!(
+            marker_alias(&marker, &root.join("missing"))
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::NotFound
+        );
+        assert_eq!(
+            case_variant_is_marker(root, &root.join("missing")),
+            Err(Incomplete::Metadata)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn marker_identity_does_not_follow_a_symlink() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let marker = temp.path().join(".git");
+        let link = temp.path().join("link");
+        std::fs::create_dir(&marker).unwrap();
+        std::os::unix::fs::symlink(&marker, &link).unwrap();
+        assert!(!marker_alias(&marker, &link).unwrap());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn marker_leaf_handles_deny_rename_until_released() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let marker = temp.path().join(".git");
+        let renamed = temp.path().join("renamed");
+        std::fs::create_dir(&marker).unwrap();
+        let first = super::open_marker_leaf(&marker).unwrap();
+        let second = super::open_marker_leaf(&marker).unwrap();
+        let error = std::fs::rename(&marker, &renamed).unwrap_err();
+        // Windows filesystems report either access-denied or sharing violation.
+        assert!(matches!(error.raw_os_error(), Some(5 | 32)));
+        assert!(marker.is_dir() && !renamed.exists());
+        drop(first);
+        let error = std::fs::rename(&marker, &renamed).unwrap_err();
+        assert!(matches!(error.raw_os_error(), Some(5 | 32)));
+        drop(second);
+        std::fs::rename(&marker, &renamed).unwrap();
+        assert!(!marker.exists() && renamed.is_dir());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn marker_identity_does_not_follow_a_junction() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let marker = temp.path().join(".git");
+        let junction = temp.path().join("junction");
+        std::fs::create_dir(&marker).unwrap();
+        assert!(std::process::Command::new("cmd.exe")
+            .args(["/D", "/C", "mklink", "/J"])
+            .arg(&junction)
+            .arg(&marker)
+            .output()
+            .unwrap()
+            .status
+            .success());
+        let same = marker_alias(&marker, &junction);
+        // Unlink the synthetic junction before dropping the fixture.
+        std::fs::remove_dir(&junction).unwrap();
+        assert!(!same.unwrap());
+    }
+
+    #[test]
+    fn case_variant_marker_follows_disk_identity() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let root = temp.path();
+        std::fs::create_dir(root.join(".GIT")).unwrap();
+        let expected = if root.join(".git").exists() {
+            vec![root.to_path_buf()]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(below_with_limits(root, 2, 16, 2), Ok(expected));
+    }
+
+    #[test]
+    fn distinct_case_variant_directory_is_searched_within_limits() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let root = temp.path();
+        std::fs::create_dir(root.join(".git")).unwrap();
+        let variant = root.join(".GIT");
+        if variant.exists() {
+            // On a case-insensitive directory, the variant is not another
+            // directory; the real marker must still be skipped.
+            assert_eq!(
+                below_with_limits(root, 0, 1, 1),
+                Ok(vec![root.to_path_buf()])
+            );
+            return;
+        }
+        let nested = variant.join("nested");
+        std::fs::create_dir_all(nested.join(".git")).unwrap();
+        assert_eq!(
+            below_with_limits(root, 2, 4, 2),
+            Ok(vec![root.to_path_buf(), nested])
+        );
+        assert_eq!(
+            below_with_limits(root, 2, 4, 1),
+            Err(Incomplete::CheckoutLimit)
+        );
+        assert_eq!(
+            below_with_limits(root, 0, 4, 2),
+            Err(Incomplete::DepthLimit)
+        );
+        assert_eq!(
+            below_with_limits(root, 2, 3, 2),
+            Err(Incomplete::EntryLimit)
+        );
+    }
 }

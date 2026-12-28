@@ -177,6 +177,32 @@ SUITES: dict[str, tuple[Target, ...]] = {
                     "pretool::workspace_contained::removal::tests::"
                     "only_missing_metadata_proves_a_removal_target_absent",
                 ),
+                # Case-variant marker identity, nofollow and bounded traversal.
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::search::tests::"
+                    "marker_identity_distinguishes_missing_and_different_objects",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::search::tests::"
+                    "marker_identity_does_not_follow_a_junction",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::search::tests::"
+                    "marker_leaf_handles_deny_rename_until_released",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::search::tests::"
+                    "case_variant_marker_follows_disk_identity",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::search::tests::"
+                    "distinct_case_variant_directory_is_searched_within_limits",
+                ),
             ),
         ),
         # Restricted test launch budget and pipe merge, private desktop probe, and
@@ -188,6 +214,7 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("restricted_output_launch", "--nocapture"),
                 ("private_desktop", "--nocapture"),
                 ("created_directory",),
+                ("--exact", "windows::bound_open::tests::missing_volume_or_file_id_is_not_an_alias_identity"),
             ),
         ),
         # Box layer: undo record, copy-back and restore; a run's time limit.

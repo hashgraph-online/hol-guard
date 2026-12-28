@@ -36,6 +36,7 @@ def test_every_original_windows_selection_still_runs() -> None:
     hidden_index = "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
     inventory = "pretool::workspace_contained::removal::inner_checkouts::inventory_limits_tests::"
     removal = "pretool::workspace_contained::removal::tests::"
+    marker_search = "pretool::workspace_contained::removal::inner_checkouts::search::tests::"
     journal = "agent_network_local::journal::tests::"
     posture = "hook_watch_posture::tests::"
     vault = "encrypted_secret_store::"
@@ -148,9 +149,33 @@ def test_every_original_windows_selection_still_runs() -> None:
                 command_unit,
                 ("--exact", f"{removal}only_missing_metadata_proves_a_removal_target_absent"),
             ),
+            (
+                command_unit,
+                ("--exact", f"{marker_search}marker_identity_distinguishes_missing_and_different_objects"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{marker_search}marker_identity_does_not_follow_a_junction"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{marker_search}marker_leaf_handles_deny_rename_until_released"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{marker_search}case_variant_marker_follows_disk_identity"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{marker_search}distinct_case_variant_directory_is_searched_within_limits"),
+            ),
             (("-p", "guard-runtime-windows-process", "--lib"), ("restricted_output_launch", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("private_desktop", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("created_directory",)),
+            (
+                ("-p", "guard-runtime-windows-process", "--lib"),
+                ("--exact", "windows::bound_open::tests::missing_volume_or_file_id_is_not_an_alias_identity"),
+            ),
             (("-p", "guard-undo-journal", "--lib"), ("write_ahead", "--nocapture")),
             (
                 ("-p", "guard-contained-process", "--lib"),
