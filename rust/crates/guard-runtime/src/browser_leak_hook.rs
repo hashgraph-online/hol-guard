@@ -319,10 +319,17 @@ pub(crate) fn note_verdict(
     let runs = envelope.recording_only
         || ActionFloor::parse(&result.minimum_action)
             .is_some_and(|floor| floor < ActionFloor::Review);
-    if event_name != PRE_TOOL_USE || !runs {
+    if event_name != PRE_TOOL_USE {
         return;
     }
     let payload = &envelope.raw_payload;
+    if !runs {
+        let asked = session_key(harness, payload).zip(DriverCall::read(harness, payload));
+        if let Some((key, driver)) = asked {
+            with_session(&key, |session| session.pages_of(&driver).asked(&driver));
+        }
+        return;
+    }
     if let (Some(key), Some(call)) = (session_key(harness, payload), Call::read(harness, payload)) {
         with_session(&key, |session| {
             if let Some(product) = ProductCall::read(harness, payload) {

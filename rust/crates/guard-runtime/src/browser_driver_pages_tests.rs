@@ -218,6 +218,21 @@ fn a_page_that_moved_away_asks_again() {
 }
 
 #[test]
+fn a_step_the_person_was_asked_about_may_have_changed_the_tabs() {
+    // Cursor asks about every step on tabs. Its answer says nothing about the tab in front.
+    for input in [
+        json!({"action": "select", "index": 1}),
+        json!({"action": "new"}),
+        json!({"action": "close"}),
+    ] {
+        let desk = Desk::new("cursor").opened();
+        assert!(!desk.quiet("browser_tabs", input.clone()), "{input}");
+        assert!(!desk.looks(), "{input}");
+        assert!(desk.opened().looks(), "{input}: a new open is known again");
+    }
+}
+
+#[test]
 fn text_a_page_wrote_opens_nothing() {
     for harness in TOOLS {
         let desk = Desk::new(harness);

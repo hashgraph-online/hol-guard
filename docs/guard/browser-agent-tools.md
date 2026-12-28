@@ -123,7 +123,7 @@ agent opened need none either.
 
 A page is known only when the address that was opened and the page the server names are on the same site.
 After a click, typing, a key or any other step that can move the page, Guard asks again until the server
-has named the page once more. Clicks, typing and scripts that do more than read keep their question, on a
+has named the page once more. A step the person was asked about counts as one that may have run. Clicks, typing and scripts that do more than read keep their question, on a
 local page too. So does everything when the server is started with a settings file, attaches to a browser
 that is already running, or runs under a name Guard does not know. Other public drivers are not covered.
 

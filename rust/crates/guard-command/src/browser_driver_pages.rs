@@ -87,6 +87,19 @@ impl DriverPages {
         }
     }
 
+    /// A person is asked about `call`. They may let it run, and its answer may never reach Guard.
+    pub fn asked(&mut self, call: &DriverCall) {
+        match call.step {
+            DriverStep::Open(_) | DriverStep::Other => self.doubt(),
+            // The tabs may have changed, and nobody says which one is in front.
+            DriverStep::New | DriverStep::Select(_) | DriverStep::Close => {
+                self.pages = vec![Page::Unknown];
+                self.front = None;
+            }
+            DriverStep::Look | DriverStep::Still | DriverStep::List => {}
+        }
+    }
+
     /// `call` ran, and the driver says it ended on `page`.
     pub fn answered(&mut self, call: &DriverCall, page: Option<&str>) {
         let page = page.filter(|_| call.reports);
