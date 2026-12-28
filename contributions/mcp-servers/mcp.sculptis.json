@@ -56,8 +56,8 @@
     "https://www.npmjs.com/package/sculptis"
   ],
   "saferAlternatives": [
-    "Pin a release you have checked in your MCP client, such as sculptis@0.1.15, instead of @latest. Guard reviews tool calls only after the server has started.",
-    "To check the Windows program, compare the SHA-256 of build/sculptis.exe in the npm package with sculptis.exe in the GitHub release of the same version.",
+    "Pin an independently verified release in your MCP client instead of @latest. Guard reviews tool calls only after the server has started.",
+    "On Windows, verify native build provenance or reproduce the executable before running it. Matching the npm and GitHub release SHA-256 hashes confirms that both distribute the same file. It does not establish that the file was built from the tagged source.",
     "Use mcp --local in a dedicated project folder. That limit is Sculptis's own, not a Guard sandbox; for firm containment, run the server in a sandbox of your own.",
     "Check the out, path and paths arguments before approving a call: an existing file at that path can be replaced."
   ]
