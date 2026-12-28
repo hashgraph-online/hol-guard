@@ -1,14 +1,17 @@
 use super::*;
-use crate::sqlite_store_receipt_schema::with_schema_transaction;
+use crate::sqlite_store_general_schema as general;
+use crate::sqlite_store_receipt_schema::{self as receipt, with_schema_transaction};
 
 fn setup() -> Connection {
     let connection = Connection::open_in_memory().unwrap();
-    connection
-        .execute(
-            "create table schema_migrations(version integer primary key, applied_at text not null)",
-            [],
-        )
-        .unwrap();
+    // The production order declares guard_events before workflow triggers.
+    // Use the actual predecessor schema, not an incomplete fixture table.
+    let (connection, ()) = with_schema_transaction(connection, |transaction| {
+        general::before_receipts(transaction)?;
+        receipt::base(transaction)?;
+        general::after_receipts(transaction)
+    })
+    .unwrap();
     connection
 }
 
