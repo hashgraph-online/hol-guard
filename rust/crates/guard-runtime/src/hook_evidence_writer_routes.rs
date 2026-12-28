@@ -229,6 +229,7 @@ fn writer_profiles() -> Value {
 
 pub(super) fn project() -> Value {
     json!({
+        "library": crate::daemon_edge::evidence_protocol(),
         "post_event": "PostToolUse",
         "facts": {
             "pre": ["receipt", "activity", "settled"],

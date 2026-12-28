@@ -10,7 +10,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import cast
 
-from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+from .contracts.evidence import EVIDENCE_DELIVERY
 from .native_execution import _matches_variant
 from .native_hook_availability import projected_route
 from .resident_evidence_drain_transport import _decode_batch, _DrainHost

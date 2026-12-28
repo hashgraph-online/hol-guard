@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Protocol
 
-from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+from .contracts.evidence import EVIDENCE_DELIVERY
 from .native_execution import _matches_variant
 
 _WIRE = EVIDENCE_DELIVERY["wire"]

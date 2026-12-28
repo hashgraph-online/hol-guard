@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 from .catalog_delivery import lifecycle
-from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+from .contracts.evidence import EVIDENCE_DELIVERY
 from .native_command_control_authority_io import hold_command_control_authority_lock
 from .native_policy_publisher_transitions import LANE_REVIEW, publisher_transitions, view_transition
 from .native_policy_snapshot_codec import _strict_json_loads_v3

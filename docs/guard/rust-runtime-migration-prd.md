@@ -28,6 +28,8 @@ Before launching each widened command, confirm the grant again after backend pre
 
 ### Combined delivery and recovery
 
+Use the Rust daemon's list of evidence-producing calls, frame version, queue capacity and refusal code in the installed library. Earlier daemons must still be able to send complete submissions. A refused frame must withhold its paired decision without delaying unrelated replies.
+
 Before Rust acknowledges a command activity, sync the record to a private journal. If neither journal is writable, return a retryable refusal. Replay must preserve the original activity identity and timestamp even when the process stops after the store commit but before journal cleanup. Keep command previews separate from both journals.
 
 Rust must choose the final response after a worker callback. An exact denial takes precedence over an unavailable containment rewrite. A failed lookup must withhold the command even if a response accompanies the failure. Only the original edge response or its custom rule can reuse the recorded activity.

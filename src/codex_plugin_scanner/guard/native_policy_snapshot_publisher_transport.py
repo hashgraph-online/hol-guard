@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, cast
 
-from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+from .contracts.evidence import EVIDENCE_DELIVERY
 from .mdm.runtime_request import runtime_answer
 from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _strict_json_loads_v3, _valid_digest_v3
 from .native_policy_snapshot_constants import (

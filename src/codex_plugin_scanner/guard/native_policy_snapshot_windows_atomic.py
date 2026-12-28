@@ -389,7 +389,7 @@ def retire_windows_evidence_ack(
 ) -> None:
     """Send both existing receipts to the selected resident without replaying a lost operation."""
 
-    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+    from .contracts.evidence import EVIDENCE_DELIVERY
     from .mdm.runtime_request import runtime_offers
     from .native_policy_snapshot_windows_resident import resident_private_state_answer
     from .native_stdio import driver_path, exchange

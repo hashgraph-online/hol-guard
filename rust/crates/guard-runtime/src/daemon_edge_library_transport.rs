@@ -156,11 +156,8 @@ fn request_head(id: u64, expires_in: Duration) -> Vec<u8> {
 /// The rest of a call line: the call and its arguments.
 pub(super) fn call_body(name: &str, args: &Value) -> Option<Vec<u8>> {
     let mut body = Vec::new();
-    if matches!(
-        name,
-        "hook.review" | "hook.codex_live_decision" | "hook.codex_live_prepared"
-    ) {
-        body.extend_from_slice(b"\"accept_edge_facts\":\"fields-v1\",");
+    if super::EVIDENCE_CALLS.contains(&name) {
+        body.extend_from_slice(super::EDGE_HEADER.as_bytes());
     }
     body.extend_from_slice(b"\"call\":");
     serde_json::to_writer(&mut body, name).ok()?;

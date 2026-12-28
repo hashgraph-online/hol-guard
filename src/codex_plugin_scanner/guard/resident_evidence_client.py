@@ -22,7 +22,7 @@ from threading import Lock
 from typing import TYPE_CHECKING, Any, Final
 from uuid import uuid4
 
-from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+from .contracts.evidence import EVIDENCE_DELIVERY
 from .native_context import _canonical_request_sha256, ensure_resident_prerequisite
 from .native_execution import _resident_request
 from .native_guard_store import _raise_for_code

@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Final
 
+from .contracts.evidence import EVIDENCE_DELIVERY
 from .hook_server_registry import SERVERS, SERVERS_LOCK
 from .library_call_deadline import AFTER_LIBRARY_REPLY
 from .native_resident_client_pool import background_resident_lane, background_resident_requests
@@ -25,8 +26,6 @@ HOOK_EVIDENCE_EFFECTS: ContextVar[tuple[list[dict[str, object]], bool] | None] =
 
 def worker_fields(phase: str, /, **facts: object) -> dict[str, object]:
     """Serialize host facts in the order the native reader consumes them."""
-    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
-
     layout = EVIDENCE_DELIVERY["writer"]["worker_fields"][phase]
     for name, (source, key) in layout.get("links", {}).items():
         record = facts[source]
@@ -68,8 +67,6 @@ def dispatch_hook_evidence(method: str, fields: Mapping[str, object], submit: Ca
 
 
 def writer_methods() -> Mapping[str, str]:
-    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
-
     return EVIDENCE_DELIVERY["writer"]["dispatch"]
 
 

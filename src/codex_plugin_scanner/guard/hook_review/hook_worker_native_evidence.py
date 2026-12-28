@@ -8,6 +8,7 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING
 
+from ..contracts.evidence import EVIDENCE_DELIVERY
 from ..native_hook_availability import (
     offline_availability,
     projected_route,
@@ -21,7 +22,7 @@ from ..native_hook_render import (
 from ..native_resident_client import native_resident_client_failure_code
 from ..resident_evidence_dispatch import dispatch_writer, frame_edge_facts, worker_fields
 from ..resident_evidence_edge import writer_steps
-from .hook_fail_closed import EVIDENCE_DELIVERY, fail_closed_response
+from .hook_fail_closed import fail_closed_response
 from .hook_worker_unavailable import deliver_outage, render_outage
 
 if TYPE_CHECKING:

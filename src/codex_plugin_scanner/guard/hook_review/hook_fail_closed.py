@@ -13,6 +13,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
+from ..contracts.evidence import EVIDENCE_DELIVERY as EVIDENCE_DELIVERY
 from ..native_hook_availability import (
     canonical_harness,
     offline_availability,
@@ -53,9 +54,6 @@ def _load_contract() -> dict[str, Any]:
 
 
 _CONTRACT: Final = _load_contract()
-EVIDENCE_DELIVERY: Final[dict[str, Any]] = json.loads(
-    ENVELOPES_CONTRACT_PATH.with_name("hook-evidence-delivery.v1.json").read_text(encoding="utf-8")
-)
 PAUSE_DELIVERY: Final[dict[str, Any]] = _CONTRACT["review_pause_delivery"]
 OFFLINE_AVAILABILITY: Final[dict[str, Any]] = offline_availability()
 _DECISION = OFFLINE_AVAILABILITY["resident_transport"]["decision"]

@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from .contracts.evidence import EVIDENCE_DELIVERY
+
 if TYPE_CHECKING:
     from typing import TypedDict
 
@@ -53,21 +55,15 @@ class PostToolEvidenceAttempt:
 
 def evidence_plan(event: str) -> _EvidencePlan:
     """Read one native plan for dispatch, immediate writes and the deferred claim."""
-    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
-
     rows = EVIDENCE_DELIVERY["worker"]
     return rows.get(event, rows["*"])
 
 
 def attempt_plan() -> dict[str, Any]:
-    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
-
     return EVIDENCE_DELIVERY["attempt"]
 
 
 def activity_response(response: Mapping[str, object]) -> dict[str, object]:
-    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
-
     return {key: response[key] for key in EVIDENCE_DELIVERY["writer"]["response"] if key in response}
 
 
@@ -84,8 +80,6 @@ def post_tool_edge_request_too_large(
 
 
 def writer_profile(runtime: NativeRuntimeStatus | None) -> Mapping[str, Any]:
-    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
-
     profiles = EVIDENCE_DELIVERY["writer"]["profiles"]
     features = frozenset(runtime.capabilities.features) if runtime and runtime.capabilities is not None else frozenset()
     flags = [name in features for name in profiles["flags"]]
@@ -94,8 +88,6 @@ def writer_profile(runtime: NativeRuntimeStatus | None) -> Mapping[str, Any]:
 
 def writer_steps(phase: str, fields: Mapping[str, object], routes: Mapping[str, Any] | None = None) -> list[str]:
     """Use the packaged writer order even when only split submissions are available."""
-    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
-
     plan = EVIDENCE_DELIVERY["writer"]
     receipt, activity, flag = plan["facts"]["post" if phase == "fallback" else phase]
     value = fields.get(flag, False)
@@ -112,7 +104,6 @@ def submit_writer_frames(
     groups: Mapping[str, Mapping[str, object]],
     runtime: NativeRuntimeStatus | None = None,
 ) -> bool:
-    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
     from .resident_evidence_client import (
         ResidentEvidenceUnavailableError,
         _BoundWriterRefusalError,
@@ -193,7 +184,6 @@ def submit_post_tool_edge_evidence(
     receipt: Mapping[str, object] | None,
     discovery_recorded: bool = False,
 ) -> bool:
-    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
     from .resident_evidence_client import native_runtime_status
 
     fields = {"receipt": receipt, "payload": payload, "discovery_recorded": discovery_recorded}

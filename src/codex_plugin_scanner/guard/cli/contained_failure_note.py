@@ -8,7 +8,7 @@ import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from ..hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+from ..contracts.evidence import EVIDENCE_DELIVERY
 
 if TYPE_CHECKING:
     from ..store import GuardStore

@@ -246,6 +246,14 @@
     }
   },
   "writer": {
+    "library": {
+      "calls": ["hook.review", "hook.codex_live_decision", "hook.codex_live_prepared"],
+      "facts": "fields-v1",
+      "dispatch": "hook.dispatch_evidence",
+      "frame_limit": 8400896,
+      "pending": 1024,
+      "refusal": "evidence_not_admitted"
+    },
     "post_event": "PostToolUse",
     "facts": {
       "pre": ["receipt", "activity", "settled"],
