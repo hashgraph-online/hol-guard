@@ -65,6 +65,23 @@ fn a_line_is_printed_after_a_cd_that_found_no_folder() {
     assert_eq!(bench.has("made.txt"), None);
 }
 
+/// A file that took the folder's name does not show that the folder is gone.
+#[test]
+fn a_cd_that_finds_something_else_refuses_the_list() {
+    let bench = Bench::new(true);
+    let Some(tool) = bench.program("swaps", &[Act::Drop("src"), Act::Write("src", "file")]) else {
+        return;
+    };
+    for rest in ["&& cd src || echo bad", "; cd src; echo done", "&& cd src"] {
+        bench.put("src/one.ts", "one");
+        let outcome = bench.start(&requested(&wide(&bench, &format!("{tool} {rest}"))));
+        let refusal = outcome.result.unwrap_err();
+        assert_eq!(refusal.reason, NOT_APPLIED, "{rest}: {refusal:?}");
+        assert_eq!(outcome.stdout, "", "{rest}");
+        assert_eq!(bench.has("src/one.ts").as_deref(), Some("one"), "{rest}");
+    }
+}
+
 #[test]
 fn a_line_behind_two_bars_is_printed_only_after_a_failure() {
     let bench = Bench::new(true);

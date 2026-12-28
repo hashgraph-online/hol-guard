@@ -33,6 +33,17 @@ impl Root {
     }
 }
 
+/// What a `cd` finds in the layer. See [`Layer::folder`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Folder {
+    There,
+    /// A step removed it, or it is not in the live workspace either.
+    Gone,
+    /// The copy was made without it, something else has its name, or it could
+    /// not be looked up.
+    Unsure,
+}
+
 /// Private copies of a run's writable roots. Dropping it deletes them. A
 /// process that ends without dropping it leaves them for the next
 /// [`Layer::stage`] to delete.
@@ -113,6 +124,31 @@ impl Layer {
         self.roots
             .iter()
             .find_map(|root| Some(root.copy.join(below(live, &root.live)?)))
+    }
+
+    /// Whether the folder at a live path is in the layer. One that is missing
+    /// is only called gone when the copy held it at first or the live
+    /// workspace has nothing there.
+    pub fn folder(&self, live: &Path) -> Folder {
+        let Some((root, relative)) = self
+            .roots
+            .iter()
+            .find_map(|root| Some((root, below(live, &root.live)?)))
+        else {
+            return Folder::Unsure;
+        };
+        let missing = |path: &Path| {
+            path.symlink_metadata()
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        };
+        let copy = root.copy.join(&relative);
+        if copy.is_dir() {
+            Folder::There
+        } else if missing(&copy) && (root.before.holds_directory(&relative) || missing(live)) {
+            Folder::Gone
+        } else {
+            Folder::Unsure
+        }
     }
 
     /// How many links and files with a second name the copies are without.

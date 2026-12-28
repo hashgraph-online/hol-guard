@@ -7,7 +7,7 @@ use super::output::{print, Filter, Sinks};
 use super::{failed, invalid, unavailable, Refusal};
 use crate::windows_readonly::box_run::{Ended, Prepared, Unran, Withholding, READS_A_PROGRAM};
 use guard_command::saved_file_steers_harness;
-use guard_contained_process::box_layer::Layer;
+use guard_contained_process::box_layer::{Folder, Layer};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::io;
@@ -135,10 +135,18 @@ impl Steps<'_> {
     fn enter(&mut self, step: &Value, sinks: &mut Sinks<'_>) -> Result<i32, Refusal> {
         let live = path(step, "directory")?;
         let folder = shown(&live).replace('\\', "/");
-        if !self.layer.inside(&live).is_some_and(|copy| copy.is_dir()) {
-            self.lost = true;
-            sinks.err(format!("bash: cd: {folder}: No such file or directory\n").as_bytes());
-            return Ok(1);
+        match self.layer.folder(&live) {
+            Folder::There => {}
+            Folder::Gone => {
+                self.lost = true;
+                sinks.err(format!("bash: cd: {folder}: No such file or directory\n").as_bytes());
+                return Ok(1);
+            }
+            Folder::Unsure => {
+                return Err(failed(
+                    "Guard could not tell whether a folder the command changes to is there",
+                ))
+            }
         }
         if step["announce"] == true {
             sinks.out(format!("{folder}\n").as_bytes());
