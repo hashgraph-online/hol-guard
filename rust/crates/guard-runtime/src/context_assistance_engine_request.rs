@@ -11,6 +11,7 @@ pub(crate) enum Request {
         device_ref: String,
         workspace: PathBuf,
         apps: Vec<String>,
+        previous_thread: Option<String>,
     },
     #[cfg(feature = "agent_network_mls")]
     ClusterDraft {

@@ -96,6 +96,7 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
   const [loaded, setLoaded] = useState(false);
   useLayoutEffect(() => { setLoaded(false); }, [enabled]);
   const [projects, setProjects] = useState<ContextWorkspaceScope[]>([]);
+  const [allProjects, setAllProjects] = useState<ContextWorkspaceScope[]>([]);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -128,6 +129,7 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
           }
         }
         setSessions(ids);
+        setAllProjects(all);
         setProjects(
           all.filter(
             (p) =>
@@ -160,6 +162,6 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
     failed,
     retry: () => reload((v) => v + 1),
     sessions, open, occupied,
-    connection: nativeSetup ? { approval, refresh: () => reload((v) => v + 1) } : undefined,
+    connection: nativeSetup ? { approval, allProjects, refresh: () => reload((v) => v + 1) } : undefined,
   };
 }

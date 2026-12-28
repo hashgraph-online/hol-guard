@@ -5,6 +5,9 @@ import { name } from "./network-thread-transcript";
 
 export type Recipient = Pick<ContextWorkspaceScope, "app" | "scope_id">;
 
+export const folderName = (path: string) =>
+  path.split(path.startsWith("/") ? "/" : /[\\/]/).filter(Boolean).pop() || path;
+
 export function useConfirmedTeam(team: Recipient[] | undefined, choose: (team: Recipient[]) => boolean) {
   const applied = useRef<Recipient[] | undefined>(undefined);
   useLayoutEffect(() => {
@@ -23,8 +26,6 @@ export function ThreadRecipients({ projects, sessions, recipients, change }: {
   const rank = (app: string) => position(app) < 0 ? recipients.length : position(app);
   const team = ["grok-bot", "muse-cloud", "codex"].flatMap((app) => projects.filter((p) => p.app === app));
   const folders = [...new Set(projects.map((p) => p.workspace))];
-  const folderName = (path: string) =>
-    path.split(path.startsWith("/") ? "/" : /[\\/]/).filter(Boolean).pop() || path;
   function projectLabel(path: string) {
     const label = folderName(path);
     return folders.some((other) => other !== path && folderName(other) === label) ? path : label;
