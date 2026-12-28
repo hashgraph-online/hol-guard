@@ -16,8 +16,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] At `43bb42dffe`, hosted CI passed the compiler manifest and runner checks. Both Windows runtime selections passed all 20 installed checks, including one read-only grant inspection per job. A native review outage affected one shard. The same commit passed on retry with 310 successful checks and 42 skips.
 - [x] At the same commit, the macOS arm64 wheel matched 1,275 modules and omitted 31 retired modules. Upgrade and removal preserved user settings. Both abrupt exits recovered one activity and cleared the journals.
 - [x] On macOS arm64 at `1c9daa4cea`, both runtime selections projected the group before the output filter. The current wheel passed 155 installed wrapper checks. A separate oversized input exposed a difference between the resident and the packaged helper.
-- [ ] Verify a normal wrapper, an oversized request and a second normal wrapper with both runtime selections. Confirm the helper preserves the canonical size limit across upgrades.
-- [ ] Verify the combined Rust wrapper step on grouped commands, output filters and nested directories with both runtime selections. Repeat the inventory and hosted checks after the remaining removals.
+- [x] On macOS arm64 at `ff9e40918e`, the installed wheel accepted a normal wrapper, refused a 256 KiB argument and accepted the next normal wrapper with either runtime selected. The current selection passed 155 wrapper checks. Each selection passed 20 installed checks with one skip.
+- [x] The same wheel projected the group before applying its output filter. With both the current runtime and automatic selection with 3.62.0 configured, a nested TypeScript command stopped on invalid parent policy and ran after recovery. The inventory matched 1,275 modules and excluded 31 retired modules.
 
 - [x] On macOS arm64 at `30db6a3a78`, hold an exclusive SQLite lock for 900 milliseconds during an installed launch wait. After release, Rust returned the existing block. A separate storage gate check also returned the block.
 - [x] At `786682b61c` on macOS arm64, both workspace filenames capped 601 seconds at 600 and retained zero. The previous build accepted 601. A direct request for 900 seconds returned the existing block after lock contention. Recovery preserved the committed pair after a crash before cleanup.
@@ -35,7 +35,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] At `76d8943a91`, integrate the Windows environment changes from `ede304b0ca` in the native CLI contract and its packaged copy. Keep the retired Python environment module out of the build.
 - [x] On macOS arm64, verify the 3.63.0 wheel built at `76d8943a91`. All 1,274 Guard Python modules matched the source and 31 retired modules were absent. Upgrade and removal preserved user settings. Both the current and 3.62.0 selections passed the outage checks. Interrupting the current resident after acknowledgement recovered one activity and cleared the journals in both the primary and pending cases.
 - [x] On that build, the 73 CLI input and sender checks passed on macOS. Windows execution still needs hosted verification.
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `131d4b32f3`, the 43 remaining Guard Python paths containing `hook` total 11,432 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `ff9e40918e`, the 43 remaining Guard Python paths containing `hook` total 11,434 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
@@ -43,7 +43,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
   | Native adapters and projections | 10 | 3,248 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,850 |
   | CLI | 4 | 945 |
-  | Other entry points, containment and removal | 8 | 1,854 |
+  | Other entry points, containment and removal | 8 | 1,856 |
 
   Count each path once. The inventory includes compatibility imports and excludes indirect callers whose names omit `hook`. Trace those callers separately.
 
