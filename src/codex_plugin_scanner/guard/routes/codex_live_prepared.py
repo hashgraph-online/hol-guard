@@ -22,12 +22,12 @@ def decode_prepared(store: GuardStore, args: Mapping[str, Any]) -> tuple[str, di
                 "payload": {"message": args.get("message"), "signature": args.get("signature")},
             },
             deadline=LIBRARY_CALL_DEADLINE.get(),
-            helper_feature="codex-live-prepared-open-v1",
+            helper_feature="codex-live-prepared-open-v2",
         )
     except AuthorityRecordRefusedError as error:
         raise LibraryCallError("invalid_arguments") from error
     route, decoded = result.get("route"), result.get("args")
-    if route not in ("notify", "probe", "raw", "projected") or not isinstance(decoded, dict):
+    if route not in ("notify", "probe", "review") or not isinstance(decoded, dict):
         raise LibraryCallError("invalid_arguments")
     return route, decoded
 

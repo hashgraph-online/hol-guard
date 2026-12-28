@@ -12,7 +12,7 @@ Use [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) for th
 
 Keep the preparation and verification of live approval continuations in Rust. Authenticate the exact message with the private daemon credential before reading its fields. Reject a changed home, invalid notification, mismatched worker route or expired review before dispatch. A malformed projected request must never be retried as raw input. Verify these cases alongside repair and evidence delivery on the same installed build.
 
-On upgrades, the verified packaged client may project the stored continuation and original hook input before contacting an older resident. The resident still owns the live decision and settlement. A refusal ends the attempt. Test a changed request, a fresh denial and a replay as well as a successful approval.
+On upgrades, the verified packaged client may project the stored continuation and original hook input before contacting an older resident. The resident still owns the live decision and settlement. A refusal ends the attempt. When a resident needs a policy refresh, its matching publisher must supply the policy. Verify that a fresh client can reconnect without replaying the earlier call or relaxing catalog and trust checks. Test a changed request, a fresh denial and a replay as well as a successful approval.
 
 If a selected writer cannot accept a contained failure, persist the report with the verified packaged runtime. Confirm that the next compatible writer recovers it exactly once and preserves the cause when the writer reopens.
 

@@ -9,7 +9,7 @@ use sha2::Sha256;
 use super::{FRESH_REVIEW_BUDGET_MS, FRESH_REVIEW_EVENT};
 use crate::daemon_policy_authority::load_guard_daemon_auth_token;
 
-pub(crate) const FEATURE: &str = "codex-live-prepared-open-v1";
+pub(crate) const FEATURE: &str = "codex-live-prepared-open-v2";
 pub(super) const DOMAIN: &[u8] = b"hol-guard:codex-live-prepared:v1\0";
 
 pub(crate) fn open(home: &str, args: &Map<String, Value>) -> Option<Value> {
@@ -46,6 +46,7 @@ pub(crate) fn open(home: &str, args: &Map<String, Value>) -> Option<Value> {
     validate_effects(&decoded)?;
     let payload = decoded["payload"].as_object()?;
     // A malformed projection must never fall through to raw input parsing.
+    let projected_input = payload.contains_key("projected_hook_payload");
     if let Some(projected) = payload.get("projected_hook_payload") {
         let budget = payload.get("review_budget_ms")?.as_u64()?;
         if !projected.is_array()
@@ -57,11 +58,54 @@ pub(crate) fn open(home: &str, args: &Map<String, Value>) -> Option<Value> {
         {
             return None;
         }
-        return Some(json!({"route": "projected", "args": decoded}));
+    } else {
+        decoded["original"]["hook_input"] =
+            Value::String(payload.get("hook_input")?.as_str()?.to_owned());
     }
-    decoded["original"]["hook_input"] =
-        Value::String(payload.get("hook_input")?.as_str()?.to_owned());
-    Some(json!({"route": "raw", "args": decoded}))
+    // Never forward a caller-supplied plan, even on the legacy route.
+    decoded["review_step"] = review_step(&decoded, projected_input)?;
+    Some(json!({"route": "review", "args": decoded}))
+}
+
+fn review_step(message: &Value, projected_input: bool) -> Option<Value> {
+    let Some(review) = message.get("projected_review") else {
+        return Some(json!({"action": "precheck"}));
+    };
+    if review.is_null() {
+        return Some(json!({"action": "skip"}));
+    }
+    let workspace = review.get("workspace")?;
+    let claim = review.get("claimed_saved_allow_hash")?;
+    let id = review.get("claimed_approval_request_id")?;
+    if !(workspace.is_null() || workspace.is_string())
+        || !(id.is_null() || id == &message["request_id"])
+        || !(claim.is_null() || (claim.as_str().is_some_and(|s| !s.is_empty()) && !id.is_null()))
+    {
+        return None;
+    }
+    let payload = &message["payload"];
+    let Some(wire) = crate::hook_adapter_op::codex_live_input::review_wire(payload) else {
+        return Some(json!({"action": "skip"}));
+    };
+    // A signed verdict is for settlement or admission only. Never run a
+    // second review when the first worker refused or returned no answer.
+    let action = if message.get("fresh_review").is_some() {
+        "settle"
+    } else {
+        "review"
+    };
+    Some(json!({
+        "action": action,
+        "hook_payload": wire,
+        "workspace": workspace,
+        "claimed_saved_allow_hash": claim,
+        "claimed_approval_request_id": id,
+        "event_name": projected_input.then_some(FRESH_REVIEW_EVENT),
+        "worker_route": projected_input.then_some(crate::hook_worker_route::DEFAULT),
+        "review_budget_ms": if projected_input { payload["review_budget_ms"].as_u64()? } else { FRESH_REVIEW_BUDGET_MS },
+        "workspace_policy_observed": projected_input && payload["workspace_policy_observed"] == true,
+        "store_permissions_repaired": projected_input && payload["store_permissions_repaired"] == true,
+    }))
 }
 
 fn validate_effects(decoded: &Value) -> Option<()> {

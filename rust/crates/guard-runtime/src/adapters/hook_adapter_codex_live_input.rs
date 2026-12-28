@@ -195,6 +195,21 @@ fn project(adapter: Option<&ActionEnvelopeQueryV1>, input: &str) -> Result<Value
     Ok(json!({"hook_payload": OValue::Map(payload).to_wire()}))
 }
 
+/// Use the same ordered input decoder as the store precheck.
+pub(crate) fn review_wire(payload: &Value) -> Option<Value> {
+    if let Some(wire) = payload.get("projected_hook_payload") {
+        ordered_map(wire).ok()?;
+        return Some(wire.clone());
+    }
+    let input = payload.get("hook_input")?.as_str()?;
+    if input.len() > MAX_STORE_INPUT_BYTES {
+        return None;
+    }
+    let wire = OValue::Map(decode(input).ok()??).to_wire();
+    ordered_map(&wire).ok()?;
+    Some(wire)
+}
+
 fn ordered(value: PyVal, depth: usize) -> Option<OValue> {
     let child_depth = depth.checked_sub(1)?;
     Some(match value {

@@ -286,10 +286,8 @@ def _codex_live_decision(
     home_dir: Path = server.home_dir
 
     prepared_by_edge = prepared_route is not None
-    projected_hook_payload = prepared_route == "projected"
-    budget_ms = (
-        payload["review_budget_ms"] if projected_hook_payload else WORKSPACE_STEPS["protocol"]["live"]["budget_ms"]
-    )
+    step = args["review_step"] if prepared_by_edge else {}
+    budget_ms = step.get("review_budget_ms", WORKSPACE_STEPS["protocol"]["live"]["budget_ms"])
     review_budget = budget_ms / 1000
     if prepared_by_edge:
         if not isinstance(home_dir, Path) or args.get("home_dir") != str(home_dir):
@@ -301,7 +299,7 @@ def _codex_live_decision(
             store,
             args.get("outbox_generation"),
             args.get("failure"),
-            permissions_repaired=projected_hook_payload and payload.get("store_permissions_repaired") is True,
+            permissions_repaired=step.get("store_permissions_repaired") is True,
         )
     else:
         now = datetime.now(timezone.utc).isoformat()
@@ -319,7 +317,7 @@ def _codex_live_decision(
         nonlocal reviewed_payload, reviewed_workspace
         now_monotonic = time.monotonic()
         review_deadline = now_monotonic + review_budget
-        if projected_hook_payload:
+        if step.get("worker_route") is not None:
             # The daemon's resident-call budget already covers queueing. Keep
             # the payload budget as a cap for older daemons and direct calls.
             caller_deadline = LIBRARY_CALL_DEADLINE.get()
@@ -335,34 +333,28 @@ def _codex_live_decision(
             guard_home=store.guard_home,
             workspace=workspace,
             deadline=review_deadline,
-            event_name=payload["event_name"] if projected_hook_payload else None,
-            worker_route=payload["worker_route"] if projected_hook_payload else None,
+            event_name=step.get("event_name"),
+            worker_route=step.get("worker_route"),
             claim_saved_approval=False,
             claimed_saved_allow_hash=claimed_hash,
             claimed_approval_request_id=claimed_request_id,
-            workspace_policy_observed=projected_hook_payload and payload.get("workspace_policy_observed") is True,
+            workspace_policy_observed=step.get("workspace_policy_observed") is True,
         )
         reviewed_payload = dict(hook_payload)
         reviewed_workspace = workspace
         return result
 
-    if prepared_by_edge and "projected_review" in args:
-        from ..codex_live_decision_revalidation import _project_input, _unpack_native_input
+    if prepared_by_edge and step["action"] != "precheck":
+        from ..codex_live_decision_revalidation import _unpack_native_input
 
         reviewed_response = None
-        projected = args["projected_review"]
-        if isinstance(projected, dict):
+        if step["action"] in ("review", "settle"):
             try:
-                if projected_hook_payload:
-                    hook_payload, _ = _unpack_native_input(
-                        {"precheck": {}, "hook_payload": payload["projected_hook_payload"]}
-                    )
-                else:
-                    hook_payload, _ = _project_input(payload["hook_input"], guard_home=store.guard_home)
+                hook_payload, _ = _unpack_native_input({"precheck": {}, "hook_payload": step["hook_payload"]})
                 if hook_payload is not None:
-                    workspace = projected["workspace"]
+                    workspace = step["workspace"]
                     workspace_path = Path(workspace) if workspace else None
-                    if "fresh_review" in args:
+                    if step["action"] == "settle":
                         # The Rust edge already ran the worker for this signed input.
                         reviewed_payload = hook_payload
                         reviewed_workspace = workspace_path
@@ -371,8 +363,8 @@ def _codex_live_decision(
                         answer = review(
                             hook_payload,
                             workspace_path,
-                            projected["claimed_saved_allow_hash"],
-                            projected["claimed_approval_request_id"],
+                            step["claimed_saved_allow_hash"],
+                            step["claimed_approval_request_id"],
                         )
                     if isinstance(answer, Mapping):
                         reviewed_response = dict(answer)

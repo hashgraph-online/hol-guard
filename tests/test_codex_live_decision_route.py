@@ -133,6 +133,16 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
         authenticated({"store_effects": True, "outbox_generation": True}),
         authenticated({"store_effects": True, "failure": "unknown"}),
         authenticated({**args, "original": {"home_dir": "different"}}),
+        authenticated(
+            {
+                **args,
+                "projected_review": {
+                    "workspace": None,
+                    "claimed_saved_allow_hash": "claim",
+                    "claimed_approval_request_id": "other-request",
+                },
+            }
+        ),
     ):
         with pytest.raises(LibraryCallError, match="invalid_arguments"):
             hook_calls.codex_live_prepared(store, malformed)
@@ -181,6 +191,7 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
         {
             **args,
             "payload": review_payload,
+            "review_step": {"action": "skip"},
             "prepared": {"authority_resolved": False},
             "review_only": True,
         }
