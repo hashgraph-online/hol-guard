@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-control-v1";
 pub(crate) const CHECK_START_FEATURE: &str = "native-hook-removal-check-start-v1";
+pub(crate) const CHECK_REPORT_FEATURE: &str = "native-hook-removal-check-report-v1";
 pub(crate) const ACTION: &str = "hooks.remove";
 const CONFIRMATION: &str = "remove-guard-hooks";
 pub(crate) const GATE_REQUIRED: &str = "Removing every Guard hook requires the local approval gate. Enable it in Settings > Approval gate, or run `hol-guard hooks remove --all` in a terminal.";
@@ -13,6 +14,11 @@ pub(crate) const GATE_REQUIRED: &str = "Removing every Guard hook requires the l
 #[derive(Deserialize)]
 #[serde(tag = "surface", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Control {
+    CheckReport {
+        harnesses: Vec<String>,
+        recovery: bool,
+        report: Value,
+    },
     CheckStart {
         harnesses: Vec<String>,
         now: String,
@@ -147,6 +153,21 @@ pub(super) fn answer(request: &Request) -> Result<Value, String> {
         return Err(invalid());
     }
     match request.control.as_ref().ok_or_else(invalid)? {
+        Control::CheckReport {
+            harnesses,
+            recovery,
+            report,
+        } => {
+            // Check only delivery facts. Never accept an acknowledgement from
+            // an uncertain report, even if an older launcher attached one.
+            let acknowledge = super::controller::validate_delivery(
+                &json!({"report": report}),
+                harnesses.iter().map(String::as_str),
+                *recovery,
+            )?;
+            Ok(json!({"checked_report": report, "harnesses": harnesses,
+                      "recovery": recovery, "acknowledge": acknowledge}))
+        }
         Control::CheckStart {
             harnesses,
             now,

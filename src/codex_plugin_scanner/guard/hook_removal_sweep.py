@@ -64,6 +64,33 @@ def checked_targets(
     return cast("dict[str, list[dict[str, Any]]]", prepared["workflow"])["targets"]
 
 
+def check_report(report: dict[str, Any], harnesses: list[str], recovery: bool) -> bool:
+    """Send only delivery facts, without backup data or a retirement token."""
+    rows = report.get("harnesses")
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise SweepUnavailableError("native removal controller report malformed")
+    facts = {
+        "status": report.get("status"),
+        "outcome_unconfirmed": report.get("outcome_unconfirmed", False),
+        "harnesses": [
+            {"harness": row.get("harness"), **({"adapter_failure": True} if "adapter_failure" in row else {})}
+            for row in rows
+        ],
+    }
+    control = {"surface": "check_report", "report": facts, "harnesses": harnesses, "recovery": recovery}
+    try:
+        reply = _runtime(
+            {"op": "control", "control": control}, feature=_WIRE["check_report"], timeout_seconds=_READ_SECONDS
+        )
+    except SweepUnavailableError as error:
+        raise SweepUnavailableError("native removal controller scope mismatch") from error
+    ack = reply.get("acknowledge")
+    expected = {"checked_report": facts, "harnesses": harnesses, "recovery": recovery, "acknowledge": ack}
+    if not isinstance(ack, bool) or not _same_field(reply, expected):
+        raise SweepUnavailableError("native removal controller scope mismatch")
+    return ack
+
+
 def removal_control(**control: object) -> dict[str, object]:
     """Send only removal control fields, never proof material or the report."""
     return _runtime(

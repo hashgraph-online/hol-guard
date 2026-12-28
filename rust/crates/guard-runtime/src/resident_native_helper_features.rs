@@ -151,6 +151,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_removal_sweep::PREFLIGHT_FEATURE,
     crate::hook_removal_sweep::START_FEATURE,
     crate::hook_removal_sweep::control::CHECK_START_FEATURE,
+    crate::hook_removal_sweep::control::CHECK_REPORT_FEATURE,
     crate::hook_removal_sweep::REPORT_FEATURE,
     crate::hook_removal_sweep::summary::FEATURE,
     crate::hook_removal_sweep::summary::LOCATION_FEATURE,

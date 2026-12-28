@@ -14,7 +14,7 @@ use super::{absolute, invalid};
 
 #[path = "hook_removal_controller_report.rs"]
 mod report;
-pub(super) use report::delivery_contract;
+pub(super) use report::validate_delivery;
 use report::{display_report, display_unconfirmed_report};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-controller-v1";
@@ -43,6 +43,7 @@ pub(super) fn transport() -> Value {
         "preflight": [super::PREFLIGHT_FEATURE, super::START_FEATURE],
         "control": super::control::FEATURE,
         "check_start": super::control::CHECK_START_FEATURE,
+        "check_report": super::control::CHECK_REPORT_FEATURE,
         "summary": [super::summary::FEATURE, super::summary::LOCATION_FEATURE],
         "summary_fields": ["status","dry_run","backup_dir","possible_backup_dir",
             "removed_hook_count","reinstall_command","affected_harness_count","outcome_unconfirmed","reason"]

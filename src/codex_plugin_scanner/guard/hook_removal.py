@@ -21,6 +21,7 @@ from .hook_removal_sweep import (
     _WIRE,
     SweepUnavailableError,
     _roots,
+    check_report,
     checked_targets,
     encode_removal_controller,
     recover_removal_controller,
@@ -275,23 +276,7 @@ def _validated_report(
     report = answer.get("report")
     if not isinstance(report, dict):
         raise SweepUnavailableError("native removal controller report malformed")
-    uncertain = report.get("outcome_unconfirmed", False)
-    status = report.get("status")
-    if not isinstance(uncertain, bool) or not isinstance(status, str):
-        raise SweepUnavailableError("native removal controller report malformed")
-    delivery = _OFFLINE["controller"][int(recovery)][int(uncertain)].get(status)
-    if not isinstance(delivery, dict):
-        raise SweepUnavailableError("native removal controller report malformed")
-    rows = report.get("harnesses")
-    if not isinstance(rows, list) or any(
-        not isinstance(row, dict) or not isinstance(row.get("harness"), str) or "adapter_failure" in row for row in rows
-    ):
-        raise SweepUnavailableError("native removal controller report malformed")
-    names = [row["harness"] for row in rows]
-    expected = [plan.harness for plan in plans]
-    if names != (expected[: len(names)] if delivery["prefix"] else expected):
-        raise SweepUnavailableError("native removal controller scope mismatch")
-    binding = answer.get("acknowledgement") if delivery["ack"] else None
+    binding = answer.get("acknowledgement") if check_report(report, [p.harness for p in plans], recovery) else None
     return report, binding if isinstance(binding, str) else None
 
 

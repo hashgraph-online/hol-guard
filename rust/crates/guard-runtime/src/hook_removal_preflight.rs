@@ -202,9 +202,6 @@ pub(crate) fn offline_reports() -> Value {
         "transport": super::super::controller::transport(),
         "presence": crate::hook_removal_presence::terminal_contract(),
         "preflight": [["nothing_to_remove", "partial"], ["nothing_to_remove", "planned"]],
-        "controller": ([false, true].map(|recovery| {
-            [false, true].map(|uncertain| super::super::controller::delivery_contract(recovery, uncertain))
-        })),
         "unknown_reasons": [unknown_reasons(false), unknown_reasons(true)],
         "preview": {
             "dry_run": true, "status": "planned", "removed_hook_count": 0,
