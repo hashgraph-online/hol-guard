@@ -179,6 +179,7 @@ pub(crate) fn fetch_blood_index(etag: Option<&str>) -> Result<Option<Value>, Syn
                 .map_err(|_| SyncError::Failed("Invalid Blood index response".into()))
         }
         Ok((304, _)) if etag.is_some() => Ok(None),
+        Err(SyncFetchError::Http(failure)) if failure.status == 304 && etag.is_some() => Ok(None),
         _ => Err(SyncError::Failed("Blood index download failed".into())),
     }
 }

@@ -65,7 +65,7 @@ pub(crate) fn parse(
         ("remove", 1) | ("update", 0..=1) => "sync",
         _ => return None,
     };
-    let files = Project::find(cwd, workspace, *verb == "update");
+    let mut files = Project::find(cwd, workspace, *verb == "update");
     let mut targets = match (*verb, specs.first()) {
         ("add", Some(spec)) => vec![add_target(
             spec,
@@ -108,7 +108,8 @@ pub(crate) fn parse(
     if *verb != "remove" {
         let installed = files.installed_hashes();
         for target in &mut targets {
-            if let Some(Some(hash)) = target.package_name.as_ref().and_then(|n| installed.get(n)) {
+            if let Some(hash) = target.package_name.as_ref().and_then(|n| installed.get(n)) {
+                let hash = hash.as_deref().unwrap_or("unknown");
                 target.raw_spec.push_str(&format!(" --installed {hash}"));
             }
             if *verb == "update" {
@@ -138,6 +139,18 @@ pub(crate) fn parse(
         &files.paths,
         &[format!("blood pkg {verb}")],
     ))
+}
+
+fn quote_value(value: &str) -> String {
+    if !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._/-+".contains(&b))
+    {
+        value.to_owned()
+    } else {
+        format!("'{}'", value.replace('\'', "'\\''"))
+    }
 }
 
 fn valid_hash(value: &str) -> bool {
@@ -215,20 +228,12 @@ fn add_target(
     if let Some((selector, value)) = revision.or(pinned) {
         target.requested_specifier = Some(value.to_owned());
         target.source_revision_kind = Some(selector.to_owned());
-        target.raw_spec = format!("{clean} --{selector} {value}");
+        target.raw_spec = format!("{clean} --{selector} {}", quote_value(value));
     }
     if let Some(folder) = path {
-        target.raw_spec.push_str(" --path ");
-        if folder
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b))
-        {
-            target.raw_spec.push_str(folder);
-        } else {
-            target
-                .raw_spec
-                .push_str(&format!("'{}'", folder.replace('\'', "'\\''")));
-        }
+        target
+            .raw_spec
+            .push_str(&format!(" --path {}", quote_value(folder)));
     }
     if target.package_name.is_none()
         || (remote
@@ -348,6 +353,7 @@ impl Project {
         };
         let text = without_comments(&text);
         let Some(list) = MEMBERS.captures(&text) else {
+            self.incomplete = true;
             return;
         };
         for (i, entry) in MEMBER.captures_iter(&list[1]).enumerate() {
@@ -357,11 +363,13 @@ impl Project {
             }
             let path = parent.join(&entry[1]).join("package.blood");
             let Some(relative) = path.strip_prefix(root).ok().and_then(Path::to_str) else {
+                self.incomplete = true;
                 continue;
             };
             let Some(member) =
                 resolve_path_within_workspace(root, relative).filter(|p| p.is_file())
             else {
+                self.incomplete = true;
                 continue;
             };
             if !self.manifests.contains(&member) {
@@ -373,7 +381,7 @@ impl Project {
 
     // Blood's generated Git entries pin a tag or commit even during pkg update.
     // Only recognize the literal spelling written by pkg add. Never evaluate the file.
-    fn manifest_pins(&self) -> Vec<PackageIntentTarget> {
+    fn manifest_pins(&mut self) -> Vec<PackageIntentTarget> {
         static PIN: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(
             r#"\bDep\s*\{\s*name:\s*"([A-Za-z0-9_.-]+)",\s*source:\s*\.Git\s*\{\s*url:\s*"(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",\s*(tag|rev):\s*"([A-Za-z0-9_.+-]+)"(?:,\s*hash:\s*"(blake3:[0-9a-f]{64})")?(?:,\s*path:\s*"([A-Za-z0-9_./ -]+)")?\s*\}"#
@@ -382,6 +390,7 @@ impl Project {
         let mut pins = Vec::new();
         for file in &self.manifests {
             let Some(text) = read_bounded(file, 262144) else {
+                self.incomplete = true;
                 continue;
             };
             let literal = without_comments(&text);
