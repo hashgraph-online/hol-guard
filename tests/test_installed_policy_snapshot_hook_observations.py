@@ -402,3 +402,62 @@ def test_installed_retained_bounded_hook_entrypoints(tmp_path: Path) -> None:
     from tests.installed_retained_bounded_hook_support import check_retained_bounded_hook_entrypoints
 
     check_retained_bounded_hook_entrypoints(tmp_path)
+
+
+def test_contained_failure_survives_writer_upgrade_once(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.cli.contained_failure_note import record_contained_failure
+    from codex_plugin_scanner.guard.native_runtime import native_bundled_helper_status
+    from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceClient
+
+    home = tmp_path.resolve() / "failure"
+    bundled = native_bundled_helper_status(deadline_monotonic=time.monotonic() + 10)
+    assert bundled.compatible and bundled.identity and bundled.manifest
+    selected = native_runtime_status()
+    assert selected.identity
+    assert selected.identity.path.resolve() == Path(os.environ["HOL_GUARD_NATIVE_BINARY"]).resolve()
+    store = GuardStore(home)
+    writer = ResidentEvidenceClient(store=store)
+    try:
+        assert writer.start()
+        record_contained_failure(
+            store,
+            harness="omp",
+            receipt={"required_execution_profile": "pytest-v1"},
+            reason_code="upgrade_check",
+            exit_code=126,
+            payload=None,
+            diagnosis={"cause": "resident_not_ready"},
+        )
+        assert native_runtime_status().identity == selected.identity
+        assert writer.stop(timeout_seconds=5)
+    finally:
+        close_native_residents(home)
+
+    # Open the same store twice in fresh processes. The first writer must
+    # collect any saved event and the second must not record it again.
+    reopen = """
+import json, sqlite3, sys
+from pathlib import Path
+from codex_plugin_scanner.guard.native_resident_client import close_native_residents
+from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceClient
+from codex_plugin_scanner.guard.store import GuardStore
+home = Path(sys.argv[1])
+writer = ResidentEvidenceClient(store=GuardStore(home))
+try:
+    assert writer.start()
+    assert writer.stop(timeout_seconds=5)
+    with sqlite3.connect((home / "guard.db").as_uri() + "?mode=ro", uri=True) as db:
+        row, = db.execute("select payload_json from guard_events where event_name='contained_run_failed'")
+        event = json.loads(row[0])
+        assert event["reason_code"] == "upgrade_check" and event["cause"] == "resident_not_ready"
+finally:
+    close_native_residents(home)
+"""
+    for _ in range(2):
+        subprocess.run(
+            [sys.executable, "-I", "-c", reopen, str(home)],
+            env={**os.environ, "HOL_GUARD_HOME": str(home), "HOL_GUARD_NATIVE_BINARY": str(bundled.identity.path)},
+            cwd=tmp_path,
+            timeout=45,
+            check=True,
+        )

@@ -66,6 +66,10 @@ def record_contained_failure(
             _WRITER["features"]["receipt"],
             _REPORT["command"],
             RequestWithFeatures(build),
+            # Select the reporter before dispatch. A bundled reporter can
+            # spool a missed event without replacing the running writer.
+            extra_features=(_FEATURE,),
+            allow_bundled_helper=True,
             output_limit=_REPORT["output_limit"],
             deadline=deadline,
             on_dispatch=mark_dispatched,
