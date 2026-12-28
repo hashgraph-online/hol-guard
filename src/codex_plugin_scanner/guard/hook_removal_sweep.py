@@ -92,8 +92,7 @@ def removal_plans(context: HarnessContext, harnesses: tuple[str, ...], active: s
     rows = answer.get("plans")
     if not isinstance(rows, list):
         raise SweepUnavailableError("native hook removal plan malformed")
-    clean = answer.get("clean")
-    if "clean" in answer and (not isinstance(clean, bool) or clean != (bool(harnesses) and not rows)):
+    if "clean" in answer and answer["clean"] is not _OFFLINE["scan"]["clean"][bool(harnesses)][bool(rows)]:
         raise SweepUnavailableError("native hook removal verification malformed")
     return rows
 
@@ -105,7 +104,7 @@ def removal_scan(context: HarnessContext, harnesses: tuple[str, ...], active: se
     if (
         set(answer) != {"remaining_harnesses", "clean"}
         or not isinstance(rows, list)
-        or answer["clean"] is not (bool(harnesses) and not rows)
+        or answer["clean"] is not _OFFLINE["scan"]["clean"][bool(harnesses)][bool(rows)]
     ):
         raise SweepUnavailableError("native hook removal verification malformed")
     return answer

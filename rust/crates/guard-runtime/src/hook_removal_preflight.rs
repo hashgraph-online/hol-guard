@@ -63,7 +63,7 @@ fn scan(request: &PlanRequest) -> Result<(Vec<PlanRow<'_>>, bool), String> {
 pub(super) fn post_state(request: &PlanRequest) -> Result<Value, String> {
     let (rows, unavailable) = scan(request)?;
     Ok(json!({
-        "clean": !request.harnesses.is_empty() && !unavailable && rows.is_empty(),
+        "clean": super::scan_clean(!request.harnesses.is_empty(), !rows.is_empty(), unavailable),
         "remaining_harnesses": rows,
     }))
 }
@@ -73,6 +73,11 @@ pub(crate) fn answer(
     dry_run: bool,
     start: Option<&Start>,
 ) -> Result<Value, String> {
+    // No roster is not a completed scan. Reporting nothing_to_remove
+    // here would also authorize shutdown after a missing inventory.
+    if request.harnesses.is_empty() {
+        return Err(invalid());
+    }
     let (rows, unavailable) = scan(request)?;
     if unavailable && !dry_run {
         return Ok(json!({ "report": incomplete_report(&rows) }));
@@ -191,8 +196,19 @@ pub(crate) fn offline_reports() -> Value {
             "row": {"adapter_uninstall": "skipped", "backup_error": detail},
         })
     };
+    // A failed scan always contributes an unknown row. A legacy preview
+    // may omit the clean bit entirely, but a post-state reply must carry it.
+    let targets = json!({"harness": "nonempty", "reasons": "strings", "hook_count": "u64"});
+    let mut plan = targets.clone();
+    plan["files_with_hooks"] = json!("strings");
     json!({
         "schema": "hook-removal-offline.v1",
+        "scan": {
+            "plan": plan,
+            "clean": ([false, true].map(|scope| {
+                [false, true].map(|rows| super::scan_clean(scope, rows, false))
+            })),
+        },
         "cli": super::super::control::cli_contract(),
         "transport": super::super::controller::transport(),
         "start": {
@@ -200,7 +216,7 @@ pub(crate) fn offline_reports() -> Value {
             "fields": {"receipt_id": "string", "workflow": {
                 "targets": "array", "now": "string", "source": "string", "stamp": "string"
             }},
-            "target": {"harness": "nonempty", "reasons": "strings", "hook_count": "u64"},
+            "target": targets,
             "reject": unknown_reasons(false),
             "max_targets": MAX_HARNESSES
         },

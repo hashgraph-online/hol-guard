@@ -182,6 +182,8 @@ Keep launch settlement and worker failures in the combined migration PR. If the 
 
 Dashboard removal requires a grant for the same action, scope and subject as the CLI. Rust rejects a disabled gate during issuance and requires a new code when an authenticator is configured. A missing grant from an earlier resident leaves settings untouched. The terminal confirmation path is available only through the CLI.
 
+Use the same Rust removal rules for the live controller and packaged response checks. A scan needs a nonempty roster before it can report that no hooks remain. Bind dashboard replies to confirmation and preview mode. A partial report, missing reply or mismatched shutdown instruction must leave the daemon running.
+
 Use one Rust rule for CLI state directories in the sandbox and installed launcher. After the second receipt, verify both the complete grant and the state path against the original plan. Reject a redirected home or a newly linked state directory before launching. A run with no grant at either receipt needs no extra helper process.
 
 Require every tool event alias, including `pre_tool_call`, to negotiate the same execution context, local rule and review evidence capabilities as its canonical event. Reject replies naming another event. If the resident could have written post-tool evidence, preserve uncertainty across fallback.

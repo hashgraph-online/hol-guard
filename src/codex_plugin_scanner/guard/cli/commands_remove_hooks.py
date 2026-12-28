@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, TextIO
 from ..approval_gate import ApprovalGateError, public_config, validate_grant
 from ..hook_removal import confirm_hook_removal, format_removal_summary, remove_all_guard_hooks
 from ..hook_removal_sweep import _OFFLINE, removal_control
+from ..native_resident_wire import _matches_variant
 from .approval_gate_prompt import print_approval_gate_error
 from .commands_lifecycle_gate import LifecycleGateRequirement, lifecycle_authority_home
 
@@ -72,13 +73,11 @@ def run_hook_removal(
     except (OSError, RuntimeError, ValueError):
         # Preserve the original report. Never repeat a write to recover its exit status.
         disposition = {}
-    shutdown = _CLI["shutdown"][int(dry_run)][int(stop_requested)]
-    success = (
-        report.get("status") in _CLI["completed"][int(dry_run)]
-        and disposition.get("success") is True
-        and disposition.get("stop_daemon") is shutdown
-    )
-    if success and shutdown:
+    status = report.get("status")
+    accepted = _CLI["accepted"][int(dry_run)][int(stop_requested)]
+    expected = accepted.get(status) if isinstance(status, str) else None
+    success = expected is not None and _matches_variant(disposition, expected)
+    if success and disposition["stop_daemon"]:
         from ..daemon_stop import DaemonStopUnconfirmedError, stop_guard_daemon
 
         try:

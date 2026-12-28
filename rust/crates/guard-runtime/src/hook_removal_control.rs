@@ -34,6 +34,21 @@ fn shutdown_requested(dry_run: bool, stop: bool) -> bool {
     !dry_run && stop
 }
 
+fn cli_reply(dry_run: bool, status: &str, stop: bool) -> Value {
+    let success = complete(dry_run, status);
+    json!({"success": success, "stop_daemon": success && shutdown_requested(dry_run, stop)})
+}
+
+fn dashboard_reply(dry_run: bool, confirmed: bool) -> Value {
+    // Confirmation only admits a request to the fresh proof challenge.
+    let action = match (dry_run, confirmed) {
+        (true, _) => "preview",
+        (false, true) => "require_proof",
+        (false, false) => "confirmation_required",
+    };
+    json!({"action": action})
+}
+
 /// Keep parser construction independent of the resident. A launcher must
 /// also bind a successful disposition to the actual report before shutdown.
 pub(crate) fn cli_contract() -> Value {
@@ -59,13 +74,20 @@ pub(crate) fn cli_contract() -> Value {
             ],
             "output": "--json"
         },
-        "completed": ([false, true].map(|dry| {
-            ["nothing_to_remove", "planned", "removed"]
-                .into_iter()
-                .filter(|status| complete(dry, status))
-                .collect::<Vec<_>>()
+        "dashboard": ([false, true].map(|dry| {
+            [false, true].map(|confirmed| dashboard_reply(dry, confirmed))
         })),
-        "shutdown": ([false, true].map(|dry| [false, true].map(|stop| shutdown_requested(dry, stop)))),
+        "accepted": ([false, true].map(|dry| {
+            [false, true].map(|stop| {
+                let mut accepted = json!({});
+                for status in ["nothing_to_remove", "planned", "removed"] {
+                    if complete(dry, status) {
+                        accepted[status] = cli_reply(dry, status, stop);
+                    }
+                }
+                accepted
+            })
+        })),
     })
 }
 
@@ -78,28 +100,15 @@ pub(super) fn answer(request: &Request) -> Result<Value, String> {
         return Err(invalid());
     }
     match request.control.as_ref().ok_or_else(invalid)? {
-        Control::Dashboard { dry_run, confirm } => {
-            // Confirmation only admits a request to the fresh proof challenge.
-            let action = if *dry_run {
-                "preview"
-            } else if confirm.as_deref() == Some(CONFIRMATION) {
-                "require_proof"
-            } else {
-                "confirmation_required"
-            };
-            Ok(json!({"action": action}))
-        }
+        Control::Dashboard { dry_run, confirm } => Ok(dashboard_reply(
+            *dry_run,
+            confirm.as_deref() == Some(CONFIRMATION),
+        )),
         Control::Cli {
             dry_run,
             status,
             stop_daemon,
-        } => {
-            let complete = complete(*dry_run, status);
-            Ok(json!({
-                "success": complete,
-                "stop_daemon": complete && shutdown_requested(*dry_run, *stop_daemon),
-            }))
-        }
+        } => Ok(cli_reply(*dry_run, status, *stop_daemon)),
     }
 }
 

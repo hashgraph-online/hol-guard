@@ -1,5 +1,14 @@
 {
   "schema": "hook-removal-offline.v1",
+  "scan": {
+    "plan": {
+      "harness": "nonempty",
+      "reasons": "strings",
+      "hook_count": "u64",
+      "files_with_hooks": "strings"
+    },
+    "clean": [[false, false], [true, false]]
+  },
   "cli": {
     "gate": {
       "action": "hooks.remove",
@@ -22,8 +31,20 @@
       ],
       "output": "--json"
     },
-    "completed": [["nothing_to_remove", "removed"], ["nothing_to_remove", "planned"]],
-    "shutdown": [[false, true], [false, false]]
+    "dashboard": [
+      [{"action": "confirmation_required"}, {"action": "require_proof"}],
+      [{"action": "preview"}, {"action": "preview"}]
+    ],
+    "accepted": [
+      [
+        {"nothing_to_remove": {"success": true, "stop_daemon": false}, "removed": {"success": true, "stop_daemon": false}},
+        {"nothing_to_remove": {"success": true, "stop_daemon": true}, "removed": {"success": true, "stop_daemon": true}}
+      ],
+      [
+        {"nothing_to_remove": {"success": true, "stop_daemon": false}, "planned": {"success": true, "stop_daemon": false}},
+        {"nothing_to_remove": {"success": true, "stop_daemon": false}, "planned": {"success": true, "stop_daemon": false}}
+      ]
+    ]
   },
   "transport": {
     "command": "hook-removal-sweep",

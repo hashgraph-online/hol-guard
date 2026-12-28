@@ -28,6 +28,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Installation and recovery
 
+- [ ] Verify removal with an empty roster and a valid roster without hooks in the combined wheel. At `fedfc8af4e` the empty roster failed verification but preflight returned `nothing_to_remove`. Recheck dashboard confirmation, CLI shutdown and interrupted controller recovery with both runtime selections.
+
 - [x] At `bad9c7e8dc`, verify that both 3.63.0 and 3.62.0 preserve both discovery records through a clean restart without experimental tables. Both rejected mismatched pre-tool, prompt and post-tool replies and recovered. The installed repair journal passed all 12 cases, including process exit before and after publication. These results precede the retry change.
 
 - [x] Historical evidence from the deferred discovery prototype (not final combined-migration verification): The installed macOS arm64 wheel at `af1c04b3e4` replayed a pending discovery after a restart and 65,537 clock ticks. Forget revoked a ticket before the first action and again after reobservation. Pruning retained the pending delivery. A changed payload, duplicate, obsolete delivery and unconfirmed policy change left inventory unchanged. After shutdown the native writer had stored both actions from a post-tool request.

@@ -148,11 +148,15 @@ def removal_request(
         )
     except (OSError, RuntimeError, ValueError):
         decision = {}
-    if decision == {"action": "preview"} and dry_run:
+    confirmed = isinstance(confirm, str) and confirm == REMOVE_CONFIRMATION
+    expected = _OFFLINE["cli"]["dashboard"][int(dry_run)][int(confirmed)]
+    if decision != expected:
+        raise ApprovalGateError("hook_removal_unavailable", "Guard could not verify the removal request.", status=503)
+    if decision == {"action": "preview"}:
         return remove_all_guard_hooks(context=context, store=store, dry_run=True)
     if decision == {"action": "confirmation_required"}:
         raise RemovalConfirmationError(REMOVE_CONFIRMATION)
-    if dry_run or decision != {"action": "require_proof"}:
+    if decision != {"action": "require_proof"}:
         raise ApprovalGateError("hook_removal_unavailable", "Guard could not verify the removal request.", status=503)
     _require_proof(guard_home, payload, action=REMOVE_ACTION)
     report = remove_all_guard_hooks(context=context, store=store, dry_run=False)

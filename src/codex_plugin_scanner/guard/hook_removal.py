@@ -66,8 +66,7 @@ def removal_post_state(context: HarnessContext, store: GuardStore) -> dict[str, 
     try:
         report = removal_scan(context, harnesses, active)
         for row in cast("list[object]", report["remaining_harnesses"]):
-            if _decode_plan(row, harnesses).to_dict() != row:
-                raise SweepUnavailableError("native hook removal verification malformed")
+            _decode_plan(row, harnesses)
         return report
     except SweepUnavailableError:
         return {"remaining_harnesses": [p.to_dict() for p in _unavailable_plans(harnesses, active)], "clean": False}
@@ -126,25 +125,10 @@ def _unavailable_plans(harnesses: tuple[str, ...], active: set[str]) -> list[Har
 
 
 def _decode_plan(row: object, harnesses: tuple[str, ...], *, target: bool = False) -> HarnessPlan:
-    if not isinstance(row, dict):
+    fields = _OFFLINE["start"]["target"] if target else _OFFLINE["scan"]["plan"]
+    if not isinstance(row, dict) or not _matches_variant(row, fields) or row["harness"] not in harnesses:
         raise SweepUnavailableError("native hook removal plan malformed")
-    harness = row.get("harness")
-    reasons = row.get("reasons")
-    files = [] if target else row.get("files_with_hooks")
-    count = row.get("hook_count")
-    if (
-        not isinstance(harness, str)
-        or harness not in harnesses
-        or not isinstance(reasons, list)
-        or not all(isinstance(reason, str) for reason in reasons)
-        or not isinstance(files, list)
-        or not all(isinstance(file, str) for file in files)
-        or isinstance(count, bool)
-        or not isinstance(count, int)
-        or count < 0
-    ):
-        raise SweepUnavailableError("native hook removal plan malformed")
-    return HarnessPlan(harness, cast("list[str]", reasons), cast("list[str]", files), count)
+    return HarnessPlan(**row)
 
 
 def _error_text(error: BaseException) -> str:
@@ -199,7 +183,7 @@ def _prepare(context: HarnessContext, store: GuardStore, *, dry_run: bool, now: 
     try:
         answer = removal_preflight(context, harnesses, active, dry_run=dry_run, start=start)
         report = answer.get("report")
-        if set(answer) == {"report"} and isinstance(report, dict) and report.get("dry_run") is dry_run:
+        if harnesses and set(answer) == {"report"} and isinstance(report, dict) and report.get("dry_run") is dry_run:
             statuses = _OFFLINE["preflight"][int(dry_run)]
             if report.get("status") in statuses and isinstance(report.get("harnesses"), list):
                 return report
@@ -233,8 +217,6 @@ def _fresh_targets(answer: dict[str, object], harnesses: tuple[str, ...], start:
     seen: set[str] = set()
     seen_rejection = set(spec["reject"])
     for row in rows:
-        if not isinstance(row, dict) or not _matches_variant(row, spec["target"]):
-            raise SweepUnavailableError("native hook removal target malformed")
         plan = _decode_plan(row, harnesses, target=True)
         if plan.harness in seen or not plan.reasons or seen_rejection.intersection(plan.reasons):
             raise SweepUnavailableError("native hook removal scope malformed")
