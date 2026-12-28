@@ -99,16 +99,17 @@ def render_breakdown(result: ScanResult) -> list[str]:
     total = maximum = 0
     for category in result.categories:
         checks = category.checks
-        if not checks:
-            continue
         earned = sum(c.points for c in checks)
         available = sum(c.max_points for c in checks)
+        if not earned and not available and not any(c.applicable for c in checks):
+            continue
         total += earned
         maximum += available
         incomplete = sum(c.applicable and not c.completed for c in checks)
         status = f"{incomplete} incomplete" if incomplete else "Complete"
         icon = "✅" if earned == available and not incomplete else "⚠️"
-        lines.append(f"| {icon} {_text(category.name, 80)} | {earned}/{available} | {status} |")
+        points_label = f"{earned}/{available}" if available else "Unscored"
+        lines.append(f"| {icon} {_text(category.name, 80)} | {points_label} | {status} |")
     points = f" · {total}/{maximum} points" if maximum else ""
     header = ["<details>", f"<summary>📊 Score breakdown{points}</summary>", ""]
     if lines:
