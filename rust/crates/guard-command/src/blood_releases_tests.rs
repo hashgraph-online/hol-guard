@@ -146,7 +146,11 @@ fn local_rules_match_only_the_selected_release() {
     assert!(!rejected.report);
     assert_eq!(
         evaluate(json!([100000, true, false]), &rejected, 100001),
-        None
+        Some("blood_ask")
+    );
+    assert_eq!(
+        evaluate(json!([100000, true, true]), &rejected, 100001),
+        Some("blood_ask")
     );
     policy.checked = false;
     assert_eq!(evaluate(json!([100000, true, true]), &policy, 100001), None);

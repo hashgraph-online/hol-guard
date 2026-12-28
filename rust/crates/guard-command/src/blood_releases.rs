@@ -360,6 +360,12 @@ fn release_warning(
     if review.is_some() {
         return review;
     }
+    if policy.refresh_required {
+        return Some((
+            "blood_ask",
+            "Refresh workspace policy or review this release. Guard cannot verify the access and age rules.".into(),
+        ));
+    }
     let row = row?;
     if policy.access && row.1 & 2 != 0 {
         return Some((
