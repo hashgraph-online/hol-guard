@@ -121,13 +121,17 @@ pub fn evaluate_package_request_artifact(
                 triggers.as_ref(),
                 &mut result,
             );
-            Ok(connected_driver::apply_connected_drivers(
+            let mut result = connected_driver::apply_connected_drivers(
                 deps,
                 store,
                 artifact,
                 workspace_dir,
                 result,
-            ))
+            );
+            if super::source_review::blood_update_review(artifact, &mut result) {
+                result = super::review_triggers::refinalize(deps, artifact, result, "ask".into());
+            }
+            Ok(result)
         }
         (None, Some(error)) => Err(error),
         (None, None) => Err(EvalError::Internal(

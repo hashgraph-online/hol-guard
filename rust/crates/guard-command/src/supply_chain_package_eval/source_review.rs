@@ -297,3 +297,84 @@ fn blood_source_policy_and_identity() {
     }
     request("../lib", "a");
 }
+
+// A lock describes the previous install. An update resolves manifests again.
+// Require review even if the previous selection was allowed or cached.
+pub(super) fn blood_update_review(
+    artifact: &GuardArtifact,
+    result: &mut PackageEvalResult,
+) -> bool {
+    if artifact.metadata["package_manager"] != "blood"
+        || !artifact.metadata["notes"]
+            .as_array()
+            .is_some_and(|notes| notes.iter().any(|note| note == "blood pkg update"))
+        || decision_rank(&result.decision) >= decision_rank("ask")
+    {
+        return false;
+    }
+    let mut target = Map::new();
+    target.insert("ecosystem".into(), Value::String("blood".into()));
+    target.insert(
+        "package_name".into(),
+        Value::String("workspace dependencies".into()),
+    );
+    let package = heuristic_package_result(
+        &target,
+        "ask",
+        "blood_update_resolution",
+        "Blood resolves dependencies from manifests again. Guard cannot confirm the new sources before this update.",
+        "high",
+    );
+    result.reasons.extend(dict_items(package.get("reasons")));
+    result.packages.push(package);
+    true
+}
+
+#[test]
+fn blood_updates_require_a_new_resolution() {
+    use crate::package_intent_common::build_package_request_artifact;
+    use crate::package_intent_parser::parse_package_intent;
+    let root = tempfile::TempDir::new().unwrap();
+    let dir = root.path();
+    for lock in [
+        "",
+        "Lock {",
+        r#"Lock {
+  deps: [
+    LockedDep {
+      name: "csv"
+      url: "https://github.com/example/csv.git"
+      version: "1.0.0"
+      ref: "refs/tags/v1.0.0"
+      commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      hash: "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      deps: []
+      caps: []
+    }
+  ]
+}"#,
+    ] {
+        std::fs::write(dir.join("package.lock"), lock).unwrap();
+        for repo in ["example", "replacement"] {
+            let text = format!(
+                r#"Package {{ name: "app", version: "1.0.0", deps: [Dep {{ name: "csv", source: .Git {{ url: "https://github.com/{repo}/csv.git", tag: "v1.0.0" }} }}] }}"#
+            );
+            std::fs::write(dir.join("package.blood"), text).unwrap();
+            for cmd in ["blood pkg update", "blood pkg update csv"] {
+                let intent = parse_package_intent(cmd, Some(dir), None, None, None).unwrap();
+                let artifact = build_package_request_artifact("cli", &intent, "", "workspace");
+                for enforcement in ["bundle", "cloud", "free_local"] {
+                    let mut result = PackageEvalResult {
+                        enforcement: enforcement.into(),
+                        cache_status: "hit".into(),
+                        decision: "allow".into(),
+                        ..Default::default()
+                    };
+                    assert!(blood_update_review(&artifact, &mut result));
+                    result.decision = "block".into();
+                    assert!(!blood_update_review(&artifact, &mut result));
+                }
+            }
+        }
+    }
+}

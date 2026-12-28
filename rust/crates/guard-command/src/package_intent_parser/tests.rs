@@ -59,15 +59,27 @@ fn blood_package_workspace_inputs_and_sources() {
     .unwrap();
     std::fs::write(
         dir.join("package.lock"),
-        r#"Lock { deps: [LockedDep { name: "csv" } LockedDep { name: "db-lib" }] }"#,
+        r#"Lock {
+  deps: [
+    LockedDep {
+      name: "csv"
+      url: "https://github.com/example/csv.git"
+      version: "1.0.0"
+      ref: "refs/tags/v1.0.0"
+      commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      hash: "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      deps: []
+      caps: []
+    }
+  ]
+}"#,
     )
     .unwrap();
     let parse = |cmd| parse_package_intent(cmd, Some(dir), None, None, None).unwrap();
     let update = parse("cd app/src && blood pkg update");
     assert_eq!(update.manifest_paths.len(), 3);
     assert!(update.lockfile_paths.is_empty());
-    assert_eq!(update.targets.len(), 2);
-    assert_eq!(update.targets[1].package_name.as_deref(), Some("db-lib"));
+    assert!(update.targets.is_empty());
     for command in [
         r#"blood pkg update "$(cat name)" "#,
         "blood pkg remove $NAME",

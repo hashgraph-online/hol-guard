@@ -51,7 +51,7 @@ fn blood_package_protect_uses_package_operands() {
 }
 
 #[test]
-fn blood_package_protect_discovers_workspace_lock() {
+fn blood_package_protect_does_not_infer_updates_from_lock() {
     let root = tempfile::TempDir::new().unwrap();
     let dir = root.path();
     let nested = dir.join("app/src");
@@ -66,7 +66,7 @@ fn blood_package_protect_discovers_workspace_lock() {
     let command = ["blood".into(), "pkg".into(), "update".into()];
     for cwd in [dir, nested.as_path()] {
         let request = parse_protect_command_in(&command, Some(cwd)).unwrap();
-        assert_eq!(request.targets[0].package_name.as_deref(), Some("csv"));
+        assert_ne!(request.targets[0].package_name.as_deref(), Some("csv"));
     }
     std::fs::create_dir(dir.join("app/.git")).unwrap();
     let request = parse_protect_command_in(&command, Some(&nested)).unwrap();

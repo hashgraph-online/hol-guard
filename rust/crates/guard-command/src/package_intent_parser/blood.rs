@@ -73,7 +73,8 @@ pub(crate) fn parse(
             }
             vec![target]
         }
-        _ => files.dependencies(),
+        // An update resolves the manifests again. The old lock is only an input.
+        _ => Vec::new(),
     };
     // Blood's lock format is a project input, not an npm or Cargo lock.
     // Keep it in the manifest fingerprint and evaluate its entries directly.
@@ -210,7 +211,6 @@ fn local_name(source: &str, dir: Option<&Path>, workspace: Option<&Path>) -> Opt
 struct Project {
     paths: Vec<String>,
     package_dir: Option<PathBuf>,
-    lock: Option<PathBuf>,
 }
 
 impl Project {
@@ -235,7 +235,7 @@ impl Project {
                 let Some(relative) = relative.to_str() else {
                     continue;
                 };
-                let Some(file) =
+                let Some(_file) =
                     resolve_path_within_workspace(&root, relative).filter(|p| p.is_file())
                 else {
                     continue;
@@ -243,7 +243,7 @@ impl Project {
                 match filename {
                     "package.blood" => result.package_dir = Some(parent.to_owned()),
                     "workspace.blood" => found_workspace = true,
-                    _ => result.lock = Some(file),
+                    _ => {}
                 }
                 result.paths.push(relative.to_owned());
             }
@@ -252,21 +252,5 @@ impl Project {
             }
         }
         result
-    }
-
-    fn dependencies(&self) -> Vec<PackageIntentTarget> {
-        static NAME: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r#"\bLockedDep\s*\{\s*name\s*:\s*"([A-Za-z0-9_.-]+)""#).unwrap()
-        });
-        let Some(text) = self
-            .lock
-            .as_deref()
-            .and_then(|p| read_bounded(p, 4 * 1024 * 1024))
-        else {
-            return Vec::new();
-        };
-        NAME.captures_iter(&text)
-            .map(|caps| version_target("blood", &caps[1], None))
-            .collect()
     }
 }
