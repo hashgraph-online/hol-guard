@@ -480,6 +480,7 @@ mod workspace_contained_xargs_sed_tests;
 mod worktree_add;
 mod worktree_maintenance;
 mod worktree_writes;
+pub(crate) use worktree_writes::linked_worktree_dirs;
 mod wrangler_reads;
 mod yaml_query_reads;
 

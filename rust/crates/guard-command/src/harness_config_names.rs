@@ -126,31 +126,6 @@ pub fn sandbox_write_protected(relative: &std::path::Path) -> bool {
             .any(|pair| named(pair[0], &[".github"]) && named(pair[1], &["workflows"]))
 }
 
-/// [`sandbox_write_protected`] for the paths of the sandbox root `root`. A root
-/// that is itself such a folder, or lies in one, is loaded as a whole, and a
-/// path below it no longer shows that, so nothing in it may change. Agents keep
-/// their linked worktrees in `<their folder>/worktrees`; those are ordinary
-/// projects, so only what follows the last such pair counts.
-pub fn sandbox_write_rule(root: &std::path::Path) -> fn(&std::path::Path) -> bool {
-    let parts: Vec<_> = root
-        .components()
-        .filter_map(|part| match part {
-            std::path::Component::Normal(name) => Some(name),
-            _ => None,
-        })
-        .collect();
-    let pair = |names: &[&std::ffi::OsStr]| {
-        names[0].to_str().is_some_and(directory_name) && names[1].eq_ignore_ascii_case("worktrees")
-    };
-    let start = parts.windows(2).rposition(pair).map_or(0, |at| at + 2);
-    let below: std::path::PathBuf = parts[start..].iter().collect();
-    if sandbox_write_protected(&below) {
-        |_| true
-    } else {
-        sandbox_write_protected
-    }
-}
-
 /// True when a write to `canonical` (the resolved target) or to `supplied`
 /// (the spelling the caller used) lands on harness configuration inside
 /// `workspace`. Both count: a link such as `AGENTS.md -> docs/rules.md`
@@ -245,26 +220,6 @@ mod tests {
             let denied = patterns.iter().any(|pattern| pattern.is_match(&text));
             assert_eq!(denied, expected, "{path}");
             assert_eq!(sandbox_write_protected(Path::new(path)), expected, "{path}");
-        }
-    }
-
-    #[test]
-    fn a_sandbox_root_in_a_protected_folder_is_protected_whole() {
-        use std::path::Path;
-        for (root, whole) in [
-            ("/w/app/.vscode", true),
-            ("/w/app/.claude/skills/one", true),
-            ("/w/app/.github/workflows", true),
-            ("/w/app/.claude/worktrees/one/.vscode", true),
-            ("/w/app/.claude/worktrees/one", false),
-            ("/w/.codex/worktrees/a1/app", false),
-            // The repository an organization keeps under this name.
-            ("/w/.github", false),
-            ("/w/app", false),
-        ] {
-            let rule = sandbox_write_rule(Path::new(root));
-            assert_eq!(rule(Path::new("tasks.json")), whole, "{root}");
-            assert!(rule(Path::new("AGENTS.md")), "{root}");
         }
     }
 

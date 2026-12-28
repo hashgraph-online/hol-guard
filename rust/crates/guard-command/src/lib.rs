@@ -280,7 +280,7 @@ pub mod github_workflow_operations;
 pub mod harness_attribution;
 mod harness_config_names;
 pub use harness_config_names::{
-    sandbox_write_protected, sandbox_write_rule, saved_file_steers_harness, steers_harness,
+    sandbox_write_protected, saved_file_steers_harness, steers_harness,
 };
 pub mod harness_identity;
 mod home_path_text;
@@ -387,8 +387,10 @@ pub mod runtime_artifact_identity;
 #[cfg(test)]
 mod runtime_artifact_identity_tests;
 mod runtime_read_paths;
+mod sandbox_write_rule;
 pub mod secret_path_probe;
 pub mod secret_path_walk;
+pub use sandbox_write_rule::sandbox_write_rule;
 mod sed_substitution;
 pub mod sensitive_request;
 mod sfrs_agent_guidance;
