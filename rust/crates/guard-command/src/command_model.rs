@@ -46,16 +46,44 @@ pub struct CommandSegment {
 /// Bash runs the last pipeline command in the parent only without job control.
 #[derive(Default)]
 pub struct PipelineOptions {
+    parent_shell: bool,
+    pub uncertain: bool,
     lastpipe: bool,
     monitor: bool,
 }
 
 impl PipelineOptions {
-    pub fn last_in_parent(&self) -> bool {
-        self.lastpipe && !self.monitor
+    pub fn for_shell(shell: &str) -> Self {
+        Self {
+            parent_shell: matches!(shell, "zsh" | "ksh" | "ksh93" | "fish"),
+            ..Self::default()
+        }
     }
 
-    pub fn update(&mut self, executable: &str, args: &[String]) {
+    pub fn last_in_parent(&self) -> bool {
+        self.parent_shell || (self.lastpipe && !self.monitor)
+    }
+
+    pub fn conditional(chars: &[char], start: usize) -> bool {
+        let mut before = chars[..start.min(chars.len())]
+            .iter()
+            .rev()
+            .skip_while(|c| c.is_whitespace());
+        matches!(
+            (before.next(), before.next()),
+            (Some('&'), Some('&')) | (Some('|'), Some('|'))
+        )
+    }
+
+    pub fn observe(&mut self, executable: &str, args: &[String], conditional: bool) {
+        if conditional && matches!(executable, "set" | "shopt") {
+            self.uncertain = true;
+        } else {
+            self.update(executable, args);
+        }
+    }
+
+    pub(crate) fn update(&mut self, executable: &str, args: &[String]) {
         if executable == "shopt" {
             let flags: String = args
                 .iter()
@@ -84,6 +112,8 @@ impl PipelineOptions {
                 match flag {
                     'm' => self.monitor = enable,
                     'o' if options.next() == Some("monitor") => self.monitor = enable,
+                    'O' if options.next() == Some("lastpipe") => self.lastpipe = enable,
+                    'c' => return,
                     _ => {}
                 }
             }

@@ -25,7 +25,9 @@ pub struct LaunchRisk {
     pub privileged: bool,
 }
 
-const SHELLS: &[&str] = &["ash", "bash", "dash", "fish", "ksh", "mksh", "sh", "zsh"];
+const SHELLS: &[&str] = &[
+    "ash", "bash", "dash", "fish", "ksh", "ksh93", "mksh", "sh", "zsh",
+];
 const PRIVILEGE_VALUE_OPTIONS: &[&str] = &[
     "-C", "-D", "-U", "-g", "-h", "-p", "-r", "-t", "-u", "--chdir", "--group", "--user",
 ];
@@ -47,7 +49,7 @@ pub fn screen_argv(argv: &[String]) -> LaunchRisk {
 /// The risk of running `script` with `sh -c`.
 pub fn screen_script(script: &str) -> LaunchRisk {
     let mut screen = Screen::default();
-    screen.script(script);
+    screen.script(script, &[]);
     screen.risk
 }
 
@@ -72,12 +74,12 @@ impl Screen {
             }
         }
         if let Some(script) = shell_script(&argv) {
-            self.script(script);
+            self.script(script, &argv);
         }
         argv
     }
 
-    fn script(&mut self, script: &str) {
+    fn script(&mut self, script: &str, shell: &[String]) {
         if self.scripts >= MAX_SCRIPTS {
             return;
         }
@@ -127,7 +129,12 @@ impl Screen {
         };
         let mut downloads = std::collections::BTreeSet::new();
         let mut cwd = std::path::PathBuf::new();
-        let mut pipeline = crate::command_model::PipelineOptions::default();
+        let mut alternate = None;
+        let interpreter = shell.first().map_or("sh", |exe| program(exe));
+        let mut pipeline = crate::command_model::PipelineOptions::for_shell(interpreter);
+        if interpreter == "bash" {
+            pipeline.update("set", &shell[1..]);
+        }
         let mut commands = commands.into_iter().peekable();
         while let Some(command) = commands.next() {
             let text: String = chars[command.start..command.end].iter().collect();
@@ -145,36 +152,54 @@ impl Screen {
                 let argv = self.argv(&words);
                 if let Some((exe, args)) = argv.split_first() {
                     let name = program(exe);
-                    let parent = (command.pipeline_index == 0 || pipeline.last_in_parent())
+                    let mut tail = chars[command.end..]
+                        .iter()
+                        .skip_while(|c| c.is_whitespace());
+                    let background = tail.next() == Some(&'&') && tail.next() != Some(&'&');
+                    let parent = !background
+                        && (command.pipeline_index == 0
+                            || pipeline.last_in_parent()
+                            || pipeline.uncertain)
                         && commands
                             .peek()
                             .is_none_or(|next| next.group_index != command.group_index);
+                    let conditional =
+                        crate::command_model::PipelineOptions::conditional(&chars, command.start);
                     if parent {
-                        pipeline.update(name, args);
+                        pipeline.observe(name, args, conditional);
                     }
                     if name == "cd" {
                         if !parent {
                             continue;
                         }
                         if let [dir] = args {
+                            alternate = if conditional
+                                || (command.pipeline_index != 0 && pipeline.uncertain)
+                            {
+                                Some(cwd.clone())
+                            } else {
+                                alternate.as_deref().map(|base| download_path(base, dir))
+                            };
                             cwd = download_path(&cwd, dir);
                         } else {
                             downloads.clear();
                             cwd.clear();
+                            alternate = None;
                         }
                         continue;
                     }
                     let target = if SHELLS.contains(&name) {
                         shell_file(args)
                     } else if matches!(name, "python" | "python3" | "node" | "ruby") {
-                        args.iter()
-                            .find(|w| !w.starts_with('-'))
-                            .map(String::as_str)
+                        interpreter_file(name, args)
                     } else {
                         exe.contains('/').then_some(exe.as_str())
                     };
                     if let Some(path) = target {
-                        self.risk.remote_code |= downloads.contains(&download_path(&cwd, path));
+                        self.risk.remote_code |= downloads.contains(&download_path(&cwd, path))
+                            || alternate
+                                .as_deref()
+                                .is_some_and(|base| downloads.contains(&download_path(base, path)));
                     }
                     if matches!(name, "curl" | "wget")
                         && args.iter().any(|w| {
@@ -185,9 +210,15 @@ impl Screen {
                             })
                         })
                     {
+                        let mut record = |file: &str| {
+                            downloads.insert(download_path(&cwd, file));
+                            if let Some(base) = &alternate {
+                                downloads.insert(download_path(base, file));
+                            }
+                        };
                         for redirect in redirects {
                             if matches!(redirect.operator.as_str(), ">" | "1>" | ">>" | "1>>") {
-                                downloads.insert(download_path(&cwd, &redirect.target));
+                                record(&redirect.target);
                             }
                         }
                         let flags = if name == "curl" {
@@ -204,7 +235,7 @@ impl Screen {
                                     .or_else(|| arg.strip_prefix(flags[0]))
                             };
                             if let Some(file) = path.filter(|p| !p.is_empty() && *p != "-") {
-                                downloads.insert(download_path(&cwd, file));
+                                record(file);
                             }
                         }
                     }
@@ -212,6 +243,37 @@ impl Screen {
             }
         }
     }
+}
+
+fn interpreter_file<'a>(name: &str, args: &'a [String]) -> Option<&'a str> {
+    let mut words = args.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        match (name, word) {
+            (_, "--") => return words.next(),
+            (_, "-") => return None,
+            ("python" | "python3", "-W" | "-X" | "--check-hash-based-pycs")
+            | (
+                "node",
+                "-r"
+                | "--require"
+                | "--import"
+                | "--loader"
+                | "--experimental-loader"
+                | "--conditions"
+                | "-C"
+                | "--env-file",
+            )
+            | ("ruby", "-I" | "-r" | "-E" | "-C" | "-F") => {
+                words.next()?;
+            }
+            ("python" | "python3", w) if w.starts_with("-c") || w.starts_with("-m") => return None,
+            ("node", "-e" | "--eval" | "-p" | "--print" | "-c" | "--check")
+            | ("ruby", "-e" | "-c") => return None,
+            (_, w) if !w.starts_with('-') => return Some(w),
+            _ => {}
+        }
+    }
+    None
 }
 
 fn shell_file(args: &[String]) -> Option<&str> {

@@ -176,7 +176,9 @@ fn workflow(text: &str) -> Option<serde_json::Value> {
             Value::Array(items) => items.push(node),
             Value::Object(map) => {
                 if let Some(k) = key.take() {
-                    map.insert(k, node);
+                    if map.insert(k, node).is_some() {
+                        return None;
+                    }
                 } else {
                     *key = Some(node.as_str()?.to_owned());
                 }
@@ -246,16 +248,21 @@ fn publishing(doc: &serde_json::Value) -> Publishing {
                 .map(str::trim)
             {
                 if !release && (cmd.contains("publish") || cmd.contains("release")) {
-                    let chars: Vec<_> = cmd.chars().collect();
-                    release =
-                        crate::parser_segments::split_pipelines_including_background(cmd, false)
-                            .map(|parts| {
-                                parts.iter().any(|p| {
-                                    let command: String = chars[p.start..p.end].iter().collect();
-                                    RUN_PUBLISH.is_match(command.trim_start())
-                                })
-                            })
-                            .unwrap_or_else(|_| RUN_PUBLISH.is_match(cmd));
+                    let mut chars: Vec<_> = cmd.chars().collect();
+                    for redirect in crate::command_structure::extract_command_redirects(cmd, &[]) {
+                        chars[redirect.start..redirect.end].fill(' ');
+                    }
+                    let masked = chars.iter().collect::<String>();
+                    release = crate::parser_segments::split_pipelines_including_background(
+                        &masked, false,
+                    )
+                    .map(|parts| {
+                        parts.iter().any(|p| {
+                            let command: String = chars[p.start..p.end].iter().collect();
+                            RUN_PUBLISH.is_match(command.trim_start())
+                        })
+                    })
+                    .unwrap_or_else(|_| RUN_PUBLISH.is_match(masked.trim_start()));
                 }
                 result.environment |=
                     OUTSIDE_TEXT.is_match(cmd) && ENV.is_match(cmd) && !cmd.starts_with('#');

@@ -130,7 +130,9 @@ pub(super) fn check(
     );
     let mut known_context = super::Known::default();
     let mut directory = cwd.to_path_buf();
-    let mut pipeline = guard_command::command_model::PipelineOptions::default();
+    let mut pipeline = guard_command::command_model::PipelineOptions::for_shell(
+        model.wrapper_chain.last().map_or("sh", String::as_str),
+    );
     let mut uncertain = false;
     let mut incomplete = false;
     let mut launches = Vec::new();
@@ -166,31 +168,24 @@ pub(super) fn check(
                 ));
             }
         }
-        let parent = (segment.pipeline_index == 0 || pipeline.last_in_parent())
-            && model
-                .segments
-                .get(index + 1)
-                .is_none_or(|next| next.execution_context != segment.execution_context);
+        let parent =
+            (segment.pipeline_index == 0 || pipeline.last_in_parent() || pipeline.uncertain)
+                && model
+                    .segments
+                    .get(index + 1)
+                    .is_none_or(|next| next.execution_context != segment.execution_context);
         if !parent {
             continue;
         }
-        pipeline.update(
+        let conditional =
+            guard_command::command_model::PipelineOptions::conditional(&chars, segment.start);
+        pipeline.observe(
             segment.executable.as_deref().unwrap_or_default(),
             &segment.arguments,
+            conditional,
         );
         match segment.executable.as_deref() {
-            Some("cd")
-                if matches!(
-                    chars[..segment.start.min(chars.len())]
-                        .iter()
-                        .rev()
-                        .skip_while(|c| c.is_whitespace())
-                        .take(2)
-                        .collect::<String>()
-                        .as_str(),
-                    "&&" | "||"
-                ) =>
-            {
+            Some("cd") if conditional || (pipeline.uncertain && segment.pipeline_index != 0) => {
                 uncertain = true
             }
             Some("cd") => match segment.arguments.as_slice() {
