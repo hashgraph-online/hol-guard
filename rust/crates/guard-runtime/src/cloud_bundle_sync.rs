@@ -453,8 +453,6 @@ pub(crate) fn bundle_refresh(store: &BundleStore) -> Value {
     let status = payload["status"].as_str().unwrap_or_default().to_owned();
     let _ = store.set_payload(DAEMON_KEY, &payload, &refreshed_at);
     let _ = sync_network_best_effort(store);
-    if status == "synced" {
-        let _ = brokered(|| sync_blood_index(store));
-    }
+    let _ = brokered(|| sync_blood_index(store));
     json!({"ok": status == "synced", "status": status})
 }

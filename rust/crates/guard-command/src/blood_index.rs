@@ -12,6 +12,7 @@ pub const INDEX_URL: &str = "https://hol.org/api/v1/blood/packages/index.json?si
 
 pub struct VerifiedIndex<'a> {
     pub issued_at: u64,
+    pub expires_at: u64,
     pub packages: &'a [Value],
 }
 
@@ -70,6 +71,7 @@ pub fn verify<'a>(
     RingRsaPssVerify.verify(&der, &bytes, &signature).ok()?;
     Some(VerifiedIndex {
         issued_at,
+        expires_at: expires,
         packages: payload["index"]["packages"].as_array()?,
     })
 }
@@ -132,19 +134,28 @@ pub(crate) fn finding(
 ) -> Option<(&'static str, String)> {
     let field = |key: &str| target.get(key).and_then(Value::as_str).unwrap_or_default();
     let raw = field("raw_spec");
-    let words: Vec<_> = raw.split_ascii_whitespace().collect();
+    let tokens = crate::shell_tokens(raw, false).unwrap_or_default();
+    let words: Vec<_> = tokens.iter().map(String::as_str).collect();
     let option = |key: &str| words.windows(2).find(|w| w[0] == key).map(|w| w[1]);
     let url = field("source_url");
     let repo = url
         .strip_prefix("github:")
         .or_else(|| url.strip_prefix("https://github.com/"))
         .or_else(|| url.strip_prefix("git@github.com:"))
+        .or_else(|| url.strip_prefix("ssh://git@github.com/"))
+        .or_else(|| url.strip_prefix("ssh://github.com/"))
         .unwrap_or("");
     let repo = repo.strip_suffix(".git").unwrap_or(repo);
     let folder = option("--path").unwrap_or_default();
-    let age = now.saturating_sub(index.issued_at);
-    let warn =
-        |code, message: &str| Some((code, format!("{message} Index age: {} min.", age / 60)));
+    // Keep approval material stable throughout the signed validity window.
+    let freshness = if now < index.expires_at {
+        "current, under 24 hours old"
+    } else if now.saturating_sub(index.issued_at) < 86400 {
+        "expired, under 24 hours old"
+    } else {
+        "expired, 1–7 days old"
+    };
+    let warn = |code, message: &str| Some((code, format!("{message} Index {freshness}.")));
     let unknown = || warn("blood_unknown", "No matching checked Blood version.");
     if !field("source_invalid_reason").is_empty() || field("package_name") == "<unresolved>" {
         return unknown();
@@ -223,7 +234,7 @@ pub(crate) fn finding(
             "This command does not pin the Blood checksum.",
         );
     }
-    if age >= 86400 || !version["command"].is_string() || version["state"] != "clear" {
+    if now >= index.expires_at || !version["command"].is_string() || version["state"] != "clear" {
         return warn(
             "blood_review",
             "Review this Blood version before installation.",
@@ -273,6 +284,7 @@ mod tests {
             let target = json!({"source_url":"github:example-org/widgets","requested_specifier":"v2","raw_spec":raw});
             let index = VerifiedIndex {
                 issued_at: 10,
+                expires_at: 3600,
                 packages: data,
             };
             finding(&index, target.as_object().unwrap(), 100).map(|v| v.0)
@@ -281,6 +293,7 @@ mod tests {
         let pinned = json!({"source_url":"github:example-org/widgets","requested_specifier":"v1","source_revision_kind":"tag","raw_spec":"--path lib --installed a --hash a --update"});
         let index = VerifiedIndex {
             issued_at: 10,
+            expires_at: 3600,
             packages: &packages,
         };
         assert_eq!(

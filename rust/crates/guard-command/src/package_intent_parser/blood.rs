@@ -82,11 +82,13 @@ pub(crate) fn parse(
             targets[0].raw_spec.push_str(&format!(" --hash {hash}"));
         }
     } else if *verb == "update" {
-        let mut pins = files.manifest_pins();
-        if specs.is_empty() {
-            targets = pins.into_values().flatten().collect();
-        } else if let Some(pin) = pins.remove(specs[0]).flatten() {
-            targets[0] = pin;
+        let pins = files.manifest_pins();
+        let matches: Vec<_> = pins
+            .into_iter()
+            .filter(|p| specs.is_empty() || p.package_name.as_deref() == Some(specs[0]))
+            .collect();
+        if !matches.is_empty() {
+            targets = matches;
         }
     }
     // Only use the previous lock for access comparisons, never as provenance.
@@ -204,11 +206,20 @@ fn add_target(
     }
     if let Some(folder) = path {
         target.raw_spec.push_str(" --path ");
-        target.raw_spec.push_str(folder);
+        if folder
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b))
+        {
+            target.raw_spec.push_str(folder);
+        } else {
+            target
+                .raw_spec
+                .push_str(&format!("'{}'", folder.replace('\'', "'\\''")));
+        }
     }
     if target.package_name.is_none()
         || (remote
-            && [Some(spec), path, target.requested_specifier.as_deref()]
+            && [Some(spec), target.requested_specifier.as_deref()]
                 .into_iter()
                 .flatten()
                 .any(|s| s.contains(char::is_whitespace)))
@@ -330,40 +341,40 @@ impl Project {
 
     // Blood's generated Git entries pin a tag or commit even during pkg update.
     // Only recognize the literal spelling written by pkg add. Never evaluate the file.
-    fn manifest_pins(&self) -> BTreeMap<String, Option<PackageIntentTarget>> {
+    fn manifest_pins(&self) -> Vec<PackageIntentTarget> {
+        static COMMENTS: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"(?s)"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?(?:\*/|\z)"#).unwrap()
+        });
         static PIN: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(
-            r#"\bDep\s*\{\s*name:\s*"([A-Za-z0-9_.-]+)",\s*source:\s*\.Git\s*\{\s*url:\s*"(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",\s*(tag|rev):\s*"([A-Za-z0-9_.+-]+)"(?:,\s*hash:\s*"(blake3:[0-9a-f]{64})")?(?:,\s*path:\s*"([A-Za-z0-9_./-]+)")?\s*\}"#
+            r#"\bDep\s*\{\s*name:\s*"([A-Za-z0-9_.-]+)",\s*source:\s*\.Git\s*\{\s*url:\s*"(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)",\s*(tag|rev):\s*"([A-Za-z0-9_.+-]+)"(?:,\s*hash:\s*"(blake3:[0-9a-f]{64})")?(?:,\s*path:\s*"([A-Za-z0-9_./ -]+)")?\s*\}"#
         ).unwrap()
         });
-        let mut pins = BTreeMap::new();
+        let mut pins = Vec::new();
         for file in &self.manifests {
             let Some(text) = read_bounded(file, 262144) else {
                 continue;
             };
-            if text.contains("/*") || text.contains("*/") {
-                continue;
-            }
-            for line in text.lines() {
-                if line.replace("https://", "").contains("//") {
-                    continue;
+            let literal = COMMENTS.replace_all(&text, |caps: &regex::Captures<'_>| {
+                if caps[0].starts_with('/') {
+                    " ".to_owned()
+                } else {
+                    caps[0].to_owned()
                 }
-                for caps in PIN.captures_iter(line) {
-                    let mut pin = add_target(
-                        &caps[2],
-                        Some(&caps[1]),
-                        caps.get(6).map(|v| v.as_str()),
-                        Some((&caps[3], &caps[4])),
-                        None,
-                        None,
-                    );
-                    if let Some(hash) = caps.get(5) {
-                        pin.raw_spec.push_str(&format!(" --hash {}", hash.as_str()));
-                    }
-                    pins.entry(caps[1].to_owned())
-                        .and_modify(|p| *p = None)
-                        .or_insert(Some(pin));
+            });
+            for caps in PIN.captures_iter(&literal) {
+                let mut pin = add_target(
+                    &caps[2],
+                    Some(&caps[1]),
+                    caps.get(6).map(|v| v.as_str()),
+                    Some((&caps[3], &caps[4])),
+                    None,
+                    None,
+                );
+                if let Some(hash) = caps.get(5) {
+                    pin.raw_spec.push_str(&format!(" --hash {}", hash.as_str()));
                 }
+                pins.push(pin);
             }
         }
         pins

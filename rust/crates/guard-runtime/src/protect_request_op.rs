@@ -154,6 +154,8 @@ fn evaluate(
                 read,
                 parsed.targets.iter().map(ProtectTarget::to_value),
             ) {
+                let warning = format!("Blood index: {warning}");
+                verdict.risk_signals.push(warning.clone());
                 verdict.reason = format!("{warning} {}", verdict.reason);
             }
         }

@@ -78,8 +78,15 @@ pub fn merge_cached_advisory(
     append_missing(&mut merged_advisories, cached.matched_advisories);
     append_missing(&mut risk_signals, cached.risk_signals);
 
+    let mut blood_warning = false;
+    for signal in cached.risk_signals.iter().filter_map(Value::as_str) {
+        if signal.starts_with("Blood index: ") && !merged_reason.contains(signal) {
+            merged_reason = format!("{signal} {merged_reason}");
+            blood_warning = true;
+        }
+    }
     let action_changed = merged_action != package_action;
-    if !action_changed && merged_advisories == original_advisories {
+    if !blood_warning && !action_changed && merged_advisories == original_advisories {
         return Ok(None);
     }
     let merged_action = merged_action.to_owned();
