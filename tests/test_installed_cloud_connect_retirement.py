@@ -14,6 +14,7 @@ import pytest
 import codex_plugin_scanner
 from codex_plugin_scanner.guard.cloud_control import server_control_connect_state as state
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
+from codex_plugin_scanner.guard.runtime import runner, sync_retry_delay
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.cloud_connect_retirement_support import assert_native_cloud_connect_views
 
@@ -36,8 +37,12 @@ def _selected_identity(kind: str):
             "codex_plugin_scanner/guard/cloud_control/server_control_connect_state.py"
         )
         bundled = json.loads(archive.read("codex_plugin_scanner/_native/runtime-manifest.json"))
+        assert "tests/support/cloud_transport_error_oracles.py" not in archive.namelist()
     assert not hasattr(state, "_default_guard_cloud_connect_flow")
     assert not hasattr(state, "_resolve_guard_cloud_connect_flow")
+    for name in ("_is_guard_cloud_unreachable_error", "_is_network_outage_error", "_is_timeout_error"):
+        assert not hasattr(runner, name)
+    assert not hasattr(sync_retry_delay, "parse_retry_after_header")
 
     status = native_runtime_status()
     assert status.available and status.compatible and status.identity and status.capabilities

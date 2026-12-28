@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import io
 import json
 import socket
@@ -17,10 +18,14 @@ from codex_plugin_scanner.guard.runtime import runner_native_sync
 from codex_plugin_scanner.guard.runtime.runner import (
     GuardSyncNotAvailableError,
     _check_plan_restriction_403,
-    _cloud_edge_block_from_http_error,
     _guard_cloud_http_error_details,
     _refresh_guard_oauth_access_token_once,
     _sync_http_error_message,
+)
+from tests.support.cloud_transport_error_oracles import (
+    _cloud_edge_block_from_http_error,
+    _is_guard_cloud_unreachable_error,
+    _is_timeout_error,
 )
 
 
@@ -315,3 +320,26 @@ def test_an_unread_http_error_claims_no_verdict_the_runtime_never_gave(monkeypat
         False,
         "HTTP Error 403: Forbidden",
     )
+
+
+def test_legacy_transport_oracle_distinguishes_outage_and_tls_failure() -> None:
+    for error in (
+        TimeoutError(),
+        ConnectionRefusedError(),
+        socket.gaierror(),
+        OSError(errno.ENETUNREACH, "network unavailable"),
+        urllib.error.URLError("request timed out"),
+    ):
+        assert _is_guard_cloud_unreachable_error(error)
+    for error in (ssl.SSLCertVerificationError(), OSError(errno.EACCES, "permission denied")):
+        assert not _is_guard_cloud_unreachable_error(error)
+        assert not _is_timeout_error(error)
+
+
+def test_legacy_transport_oracle_finds_nested_proxy_failure_without_looping() -> None:
+    wrapped = urllib.error.URLError("managed_proxy_request_failed")
+    wrapped.__cause__ = RuntimeError("proxy transport")
+    wrapped.__cause__.__context__ = wrapped
+    assert not _is_guard_cloud_unreachable_error(wrapped)
+    wrapped.__cause__.__cause__ = ConnectionResetError()
+    assert _is_guard_cloud_unreachable_error(wrapped)
