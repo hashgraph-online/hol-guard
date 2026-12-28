@@ -15,7 +15,7 @@ from .consumer_mode import _contract_for_scan
 _LIMIT = 4 * 1024 * 1024
 
 
-def _read(name: str, budget: int, parent: int | None = None) -> tuple[bytes, bool]:
+def _read(name: str, budget: int, parent: int | None = None, *, static_export: bool = False) -> tuple[bytes, bool]:
     metadata = os.stat(name, dir_fd=parent, follow_symlinks=False)
     if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > budget:
         raise ValueError
@@ -24,7 +24,7 @@ def _read(name: str, budget: int, parent: int | None = None) -> tuple[bytes, boo
         opened = os.fstat(handle.fileno())
         if not os.path.samestat(metadata, opened) or not stat.S_ISREG(opened.st_mode):
             raise ValueError
-        if parent is not None and opened.st_mode & 0o011 and not opened.st_mode & stat.S_IXUSR:
+        if parent is not None and not static_export and opened.st_mode & 0o111:
             raise ValueError
         data = handle.read(budget + 1)
         if len(data) != opened.st_size or len(data) > budget:
@@ -44,7 +44,7 @@ def _frame(path: str, data: bytes, executable: bool) -> tuple[str, str]:
     return (":X:" if executable else ":b:") + path, data.hex()
 
 
-def _files(root: Path) -> tuple[tuple[str, bytes, bool], ...]:
+def _files(root: Path, *, static_export: bool = False) -> tuple[tuple[str, bytes, bool], ...]:
     files: list[tuple[str, bytes, bool]] = []
     budget = _LIMIT
     entries = 0
@@ -69,7 +69,7 @@ def _files(root: Path) -> tuple[tuple[str, bytes, bool], ...]:
                         if len(files) >= 2048:
                             raise ValueError
                         budget -= len(path) + 2
-                        data, executable = _read(entry.name, budget, fd)
+                        data, executable = _read(entry.name, budget, fd, static_export=static_export)
                         budget -= len(data)
                         files.append((path, data, executable))
         finally:
@@ -79,15 +79,19 @@ def _files(root: Path) -> tuple[tuple[str, bytes, bool], ...]:
     return tuple(files)
 
 
+def _source(commit: Path, files: tuple[tuple[str, bytes, bool], ...]) -> ReleaseSource:
+    commit_bytes, _ = _read(str(commit), 65536)
+    return ReleaseSource(commit_bytes.decode("utf-8"), tuple(_frame(*entry) for entry in files))
+
+
 def measured_scan(
     target: Path, revision: str, commit: Path, options: ScanOptions, *, checkout_name: str | None = None
 ) -> tuple[ScanResult, PackageMeasurement, str]:
     """Scan the verified copy, never the mutable working tree or its Git metadata."""
     if os.name != "posix" or len(revision) not in (40, 64):
         raise ValueError
-    files = _files(target)
-    commit_bytes, _ = _read(str(commit), 65536)
-    source = ReleaseSource(commit_bytes.decode("utf-8"), tuple(_frame(*entry) for entry in files))
+    files = _files(target, static_export=checkout_name is not None)
+    source = _source(commit, files)
     measurement = _measure(source, revision, static_export=checkout_name is not None)
     if measurement is None:
         raise ValueError

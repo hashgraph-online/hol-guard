@@ -47,9 +47,13 @@ def skill_tools(snapshot: str) -> str | None:
     parts = iter(snapshot.removesuffix("\0").split("\0"))
     declarations = {}
     for path, body in zip(parts, parts, strict=True):
-        path = path.removeprefix(":x:")
+        binary = path.startswith((":b:", ":X:"))
+        if binary or path.startswith(":x:"):
+            path = path[3:]
         if path.rsplit("/", 1)[-1] != "SKILL.md":
             continue
+        if binary:
+            body = bytes.fromhex(body).decode("utf-8")
         fields = parse_skill_metadata(body, verify=True)
         if fields is None:
             raise ValueError
