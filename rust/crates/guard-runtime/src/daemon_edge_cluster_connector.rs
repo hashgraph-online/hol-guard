@@ -220,10 +220,10 @@ fn same_chat(request: &Value, conversation: &mut Option<String>) -> bool {
     if let Some(bound) = conversation {
         return bound == chat;
     }
-    if !setup_request(request) {
-        return false;
+    // Leave the chat unbound on early calls so rpc can explain setup.
+    if setup_request(request) {
+        *conversation = Some(chat.to_owned());
     }
-    *conversation = Some(chat.to_owned());
     true
 }
 
@@ -286,7 +286,7 @@ fn rpc(
             tools.retain(|t| t["name"].as_str().is_some_and(available));
             for tool in tools.iter_mut() {
                 if tool["name"] == "get_context_status" {
-                    tool["description"] = json!("Call first to request project access in Guard. While pending, wait for the owner to connect you. Once authorized, check for your assigned thread before reading it.");
+                    tool["description"] = json!("Call first to request project access in Guard. While pending, show the owner the exact ID of this session to compare in Guard and wait for approval. Once authorized, check for your assigned thread before reading it.");
                     tool["annotations"]["read_only"] = json!(false);
                 }
                 if tool["name"] == "read_cluster_thread" {
@@ -312,13 +312,6 @@ fn rpc(
         }
         Some("tools/call") => {
             let p = &request["params"];
-            // Other tools also check status internally. They must never
-            // initiate an access request on behalf of the caller.
-            if !setup_request(&request)
-                && (p["name"] == "get_context_status" || link.session.lock().ok()?.is_none())
-            {
-                return Some(error());
-            }
             let waiting = p["name"] == "wait_for_cluster_turn";
             let notify = waiting && p["arguments"]["notification_only"] == true;
             if waiting
@@ -335,6 +328,17 @@ fn rpc(
             } else {
                 return Some(error());
             };
+            // Other tools also check status internally. They must never
+            // initiate an access request on behalf of the caller.
+            if name == "get_context_status" {
+                if !setup_request(&request) {
+                    return Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,
+                        "message":"Call get_context_status with an empty arguments object and a valid JSON-RPC 2.0 request ID."}}));
+                }
+            } else if link.session.lock().ok()?.is_none() {
+                return Some(json!({"jsonrpc":"2.0","id":id,"result":{"isError":true,
+                    "content":[{"type":"text","text":"Call get_context_status first to request project access in Guard."}]}}));
+            }
             // The connector serializes requests. Keep a passive watch short
             // so a provider can still check its connection while idle.
             let deadline = Instant::now() + Duration::from_secs(if notify { 3 } else { 20 });
