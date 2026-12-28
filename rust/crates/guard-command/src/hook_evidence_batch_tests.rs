@@ -310,9 +310,10 @@ pub(super) fn record_discovery(
         .map(|action| action.description.as_str())
         .unwrap_or("");
     let first_store_attempt = description == "retry-store"
-        && !store.calls().iter().any(|call| {
-            matches!(call, StoreCall::McpDiscovery(name, _) if name == description)
-        });
+        && !store
+            .calls()
+            .iter()
+            .any(|call| matches!(call, StoreCall::McpDiscovery(name, _) if name == description));
     store.push(StoreCall::McpDiscovery(
         description.to_owned(),
         seen_at.to_owned(),
@@ -382,7 +383,12 @@ fn discovery_append_refusal_keeps_the_existing_drop_and_durable_store_retry() {
     let names: Vec<&str> = calls.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(
         names,
-        ["first-discovery", "later-discovery", "retry-store", "retry-store"]
+        [
+            "first-discovery",
+            "later-discovery",
+            "retry-store",
+            "retry-store"
+        ]
     );
     let appends = journal.discovery_attempts.lock().unwrap();
     assert_eq!(appends.len(), 4);
@@ -399,7 +405,11 @@ fn discovery_append_refusal_keeps_the_existing_drop_and_durable_store_retry() {
     let settled = journal.settled.lock().unwrap();
     assert!(!settled.iter().flatten().any(|id| id == &refused.2));
     assert_eq!(
-        settled.iter().flatten().filter(|id| *id == &retried.2).count(),
+        settled
+            .iter()
+            .flatten()
+            .filter(|id| *id == &retried.2)
+            .count(),
         1
     );
     assert!(journal.journal.records().is_empty());
