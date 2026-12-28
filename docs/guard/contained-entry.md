@@ -2,7 +2,7 @@
 
 Contained entry sends a local command Guard cannot prove safe into the workspace sandbox as issued,
 instead of asking you about it. It is part of the [silent sandbox program](silent-sandbox-prd.md)
-(PR 3, GSB-T030 to GSB-T040). It is **on by default** for Claude Code and Codex on macOS, Linux and Windows, and for Oh My Pi on macOS
+(PR 3, GSB-T030 to GSB-T040). It is **on by default** for Claude Code on macOS, Linux and Windows, for Codex on macOS and Windows, and for Oh My Pi on macOS
 (see [Which harnesses have it on](#which-harnesses-have-it-on)), and off everywhere else until you turn
 it on. You turn it on or off per harness, and a harness you turned off stays off.
 
@@ -430,8 +430,8 @@ writes for test runners is wider than the distribution's, so leave that part out
 ### Which harnesses have it on
 
 `DEFAULT_ON_PAIRS` (`contained_entry`) lists the pairs that have contained entry on when you have not
-chosen: Claude Code, Codex and Oh My Pi (both of its names) on macOS, and Claude Code and Codex on
-Linux and Windows. A fresh install and an existing
+chosen: Claude Code, Codex and Oh My Pi (both of its names) on macOS, Claude Code and
+Codex on Windows, and Claude Code on Linux. A fresh install and an existing
 install with no saved setting are treated the same. A harness you turned off stays off, and a damaged
 setting is off for every harness. Older builds did not always record a turn-off, so a setting they
 saved turns on only the harnesses it names, and a Guard home where they removed the setting stays off
@@ -442,7 +442,7 @@ for every harness. `entry off` records itself even before anything else created 
 | Pi, Grok, Qoder, ZCode | the hook route exists, but no live lane has run a contained call through it |
 | Cursor | only the `preToolUse` shell route can rewrite a call |
 | Devin, OpenCode | their hooks cannot name contained entry |
-| Oh My Pi on Linux | no live lane has run a contained call through it there |
+| Codex and Oh My Pi on Linux | no live lane has run a contained call through it there |
 | Every other harness on Windows | no route takes its calls to the Windows sandbox |
 
 Codex runs its own sandbox by default. That sandbox does not withhold credential files and Guard's box

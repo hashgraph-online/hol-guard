@@ -213,7 +213,7 @@ fn a_harness_cannot_be_both_on_and_declined() {
     assert_eq!(effective(home.path()), Gate::new(BTreeSet::new()));
 }
 
-/// Exactly four macOS pairs, two Linux pairs and two Windows pairs are on by
+/// Exactly four macOS pairs, one Linux pair and two Windows pairs are on by
 /// default; every other harness and platform pair is off.
 #[test]
 fn only_the_listed_pairs_are_on_by_default() {
@@ -221,7 +221,7 @@ fn only_the_listed_pairs_are_on_by_default() {
     let listed = |harness: &str, platform: HarnessPlatform| match platform {
         HarnessPlatform::Macos => ["claude-code", "codex", "oh-my-pi", "omp"].contains(&harness),
         HarnessPlatform::Windows => ["claude-code", "codex"].contains(&harness),
-        HarnessPlatform::Linux => ["claude-code", "codex"].contains(&harness),
+        HarnessPlatform::Linux => harness == "claude-code",
     };
     for harness in HARNESSES {
         for platform in [
@@ -238,7 +238,7 @@ fn only_the_listed_pairs_are_on_by_default() {
         let here = host_platform().is_some_and(|platform| listed(harness, platform));
         assert_eq!(on_by_default(harness), here, "{harness}");
     }
-    assert_eq!(DEFAULT_ON_PAIRS.len(), 8);
+    assert_eq!(DEFAULT_ON_PAIRS.len(), 7);
 }
 
 /// Fresh and upgraded installs have no gate file, a user's off stays off, and
@@ -248,9 +248,8 @@ fn a_missing_gate_is_the_default_and_nothing_else_is() {
     let home = tempfile::tempdir().unwrap();
     let mac = cfg!(target_os = "macos");
     let listed = mac || cfg!(any(windows, target_os = "linux"));
-    for harness in ["claude-code", "codex"] {
-        assert_eq!(enabled(Some(home.path()), harness), listed, "{harness}");
-    }
+    assert_eq!(enabled(Some(home.path()), "claude-code"), listed);
+    assert_eq!(enabled(Some(home.path()), "codex"), mac || cfg!(windows));
     for harness in ["oh-my-pi", "omp"] {
         assert_eq!(enabled(Some(home.path()), harness), mac, "{harness}");
     }

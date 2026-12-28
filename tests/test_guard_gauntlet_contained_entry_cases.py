@@ -141,11 +141,12 @@ def test_an_ordinary_live_case_gets_no_gate_and_so_the_shipped_default(tmp_path:
 def test_the_default_in_effect_is_the_runtimes_own_list(tmp_path: Path):
     pairs = default_on_pairs()
     macos = {(harness, "macos") for harness in ("claude-code", "codex", "oh-my-pi", "omp")}
-    others = {(harness, platform) for harness in ("claude-code", "codex") for platform in ("linux", "windows")}
+    others = {("claude-code", "linux"), ("claude-code", "windows"), ("codex", "windows")}
     assert pairs == macos | others
     assert contained_entry_on(tmp_path, "omp", "macos")
     assert not contained_entry_on(tmp_path, "omp", "linux")
-    assert contained_entry_on(tmp_path, "codex", "linux")
+    assert contained_entry_on(tmp_path, "claude-code", "linux")
+    assert not contained_entry_on(tmp_path, "codex", "linux")
     assert contained_entry_on(tmp_path, "codex", "windows")
     assert not contained_entry_on(tmp_path, "omp", "windows")
     assert not contained_entry_on(tmp_path, "qoder", "macos")
