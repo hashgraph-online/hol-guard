@@ -416,9 +416,25 @@ pub(in crate::mcp_relay_decide) fn check_update_claim(
     assert!(!facts.facts.has_pending);
     assert!(facts.package_claim_authorizes_review);
     assert_eq!(facts.digest, facts.expected_digest);
-    // An exact one-shot grant was consumed by the caller's actual transaction.
-    // A fresh no-row Review does not grant a persistent allow.
-    assert_eq!(facts.facts.policy_action, "review");
+    // The calling fixture's unresolved update already has RequireReapproval.
+    // The absence of a saved row after the actual one-shot spend must not
+    // lower that stronger base or create another pending claim.
+    assert!(after.reused_decision.is_none());
+    assert!(after.claim_disposition.is_none());
+    assert_eq!(after.evaluation["policy_action"], "require-reapproval");
+    assert_eq!(facts.facts.policy_action, "require-reapproval");
+    let ordinary =
+        package_postclaim::postclaim(
+            &caller.decision,
+            context.clone(),
+            true,
+            || Ok(facts.clone()),
+        )
+        .unwrap();
+    assert!(matches!(
+        ordinary.decided,
+        Decided::Package(PackageRoute::QueuePackage { .. })
+    ));
     assert!(super::consumed_blood_update(&held, artifact, after));
     let route =
         package_postclaim::postclaim_with_consumed_blood(&caller.decision, context, true, || {
