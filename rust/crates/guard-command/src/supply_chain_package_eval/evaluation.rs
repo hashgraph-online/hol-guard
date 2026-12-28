@@ -108,6 +108,7 @@ pub fn evaluate_package_request_artifact(
             {
                 result = super::review_triggers::refinalize(deps, artifact, result, "ask".into());
             }
+            let result = super::source_review::apply_blood_findings(deps, artifact, store, result);
             let triggers = ReviewTriggers::load(deps, store, artifact, workspace_dir);
             let result = match triggers.as_ref() {
                 Some(triggers) => apply_review_triggers(deps, artifact, triggers, result),

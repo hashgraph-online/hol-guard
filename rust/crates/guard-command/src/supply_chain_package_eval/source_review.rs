@@ -378,3 +378,98 @@ fn blood_updates_require_a_new_resolution() {
         }
     }
 }
+
+pub(super) fn apply_blood_findings(
+    deps: &SupplyChainEvalDeps<'_>,
+    artifact: &GuardArtifact,
+    store: &dyn SupplyChainStore,
+    mut result: PackageEvalResult,
+) -> PackageEvalResult {
+    if artifact.metadata["package_manager"] != "blood"
+        || artifact.metadata["notes"]
+            .as_array()
+            .is_some_and(|notes| notes.iter().any(|note| note == "blood pkg remove"))
+    {
+        return result;
+    }
+    let raw = store.get_sync_payload(crate::blood_index::CACHE_KEY);
+    let now = crate::supply_chain_bundle::now_seconds() as u64;
+    let index = raw.as_ref().and_then(|raw| {
+        let workspace = store.get_cloud_workspace_id()?;
+        let keys = store.get_sync_payload("supply_chain_bundle_keyring")?;
+        crate::blood_index::verify(raw, &keys, &workspace, now, true)
+    });
+    let mut changed = false;
+    for target in super::targets::targets_from_artifact(artifact) {
+        if target.get("ecosystem").and_then(Value::as_str) != Some("blood")
+            || target
+                .get("source_url")
+                .and_then(Value::as_str)
+                .is_some_and(|url| url.starts_with("file:"))
+        {
+            continue;
+        }
+        let finding = match index.as_ref() {
+            Some(index) => crate::blood_index::finding(index, &target, now),
+            None => Some((
+                "blood_unknown",
+                "No verified Blood index is available for this version.".to_owned(),
+            )),
+        };
+        let Some((code, message)) = finding else {
+            continue;
+        };
+        let name = target
+            .get("package_name")
+            .and_then(Value::as_str)
+            .unwrap_or("Blood");
+        let message = if code == "blood_unknown" && index.is_none() {
+            format!("Blood index: {message}")
+        } else {
+            format!("Blood index: {name}: {message}")
+        };
+        let package = heuristic_package_result(&target, "ask", code, &message, "high");
+        result.reasons.extend(dict_items(package.get("reasons")));
+        let existing = result.packages.iter_mut().find(|entry| {
+            entry.get("direct") == Some(&Value::Bool(true))
+                && [
+                    "ecosystem",
+                    "name",
+                    "namespace",
+                    "requestedVersion",
+                    "sourceIdentity",
+                ]
+                .iter()
+                .all(|key| entry.get(*key) == package.get(*key))
+        });
+        if let Some(entry) = existing {
+            let mut reasons = dict_items(package.get("reasons"));
+            reasons.extend(dict_items(entry.get("reasons")));
+            entry.insert(
+                "reasons".into(),
+                Value::Array(reasons.into_iter().map(Value::Object).collect()),
+            );
+            if decision_rank(
+                entry
+                    .get("decision")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            ) < decision_rank("ask")
+            {
+                entry.insert("decision".into(), Value::String("ask".into()));
+            }
+        } else {
+            result.packages.push(package);
+        }
+        changed = true;
+    }
+    if !changed {
+        return result;
+    }
+    let decision = if decision_rank(&result.decision) > decision_rank("ask") {
+        result.decision.clone()
+    } else {
+        "ask".to_owned()
+    };
+    super::review_triggers::refinalize(deps, artifact, result, decision)
+}

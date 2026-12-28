@@ -35,12 +35,20 @@ pub(super) const OWN_PACKAGE_RELEASE_FIELD: &str = "ownPackageRelease";
 fn trigger_key(code: &str) -> Option<&'static str> {
     Some(match code {
         "no_cached_match"
+        | "blood_unknown"
+        | "blood_unknown_installed"
         | "unidentified_package"
         | "bun_lockfile_binary_fallback"
         | "lockfile_parse_incomplete"
         | LIFECYCLE_SCRIPTS_ENABLED_CODE => PACKAGE_UNKNOWN,
         "manifest_lockfile_unsynced" => PACKAGE_LOCKFILE_DRIFT,
-        "git_dependency_source"
+        "blood_hash_mismatch" | "blood_no_checksum" | "blood_missing_hash" => {
+            PACKAGE_LOCKFILE_DRIFT
+        }
+        "blood_unavailable"
+        | "blood_access_increase"
+        | "blood_review"
+        | "git_dependency_source"
         | "external_tarball_source"
         | "local_path_dependency_source"
         | "go_replace_local_source"

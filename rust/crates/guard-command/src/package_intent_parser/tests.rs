@@ -51,7 +51,11 @@ fn blood_package_workspace_inputs_and_sources() {
     std::fs::create_dir_all(dir.join("app/src")).unwrap();
     std::fs::create_dir(dir.join("widgets")).unwrap();
     std::fs::write(dir.join("app/package.blood"), "Package {}").unwrap();
-    std::fs::write(dir.join("workspace.blood"), "Workspace {}").unwrap();
+    std::fs::write(
+        dir.join("workspace.blood"),
+        r#"Workspace { members: ["app", "widgets"] }"#,
+    )
+    .unwrap();
     std::fs::write(
         dir.join("widgets/package.blood"),
         r#"Package { name: "ui.widgets" }"#,
@@ -77,9 +81,37 @@ fn blood_package_workspace_inputs_and_sources() {
     .unwrap();
     let parse = |cmd| parse_package_intent(cmd, Some(dir), None, None, None).unwrap();
     let update = parse("cd app/src && blood pkg update");
-    assert_eq!(update.manifest_paths.len(), 3);
+    assert_eq!(update.manifest_paths.len(), 4);
+    assert_eq!(parse("blood pkg update").manifest_paths.len(), 4);
     assert!(update.lockfile_paths.is_empty());
     assert!(update.targets.is_empty());
+    std::fs::write(
+        dir.join("app/package.blood"),
+        r#"Dep { name: "csv", source: .Git { url: "https://github.com/example/csv", tag: "releases/v2" } }
+           Dep { name: "unsupported", source: .Git { url: "other" } }"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("package.lock"), [0xff]).unwrap();
+    let incomplete = parse("blood pkg update");
+    assert!(incomplete.targets[0]
+        .raw_spec
+        .contains("--incomplete-workspace"));
+    assert!(incomplete.targets[1].raw_spec.contains("releases/v2"));
+    assert!(incomplete.targets[1]
+        .raw_spec
+        .contains("--installed unknown"));
+    for malformed in ["Lock {", "Lock { deps: [garbage] }"] {
+        std::fs::write(dir.join("package.lock"), malformed).unwrap();
+        assert!(parse("blood pkg update").targets[1]
+            .raw_spec
+            .contains("--installed unknown"));
+    }
+    std::fs::write(dir.join("package.lock"), "Lock { deps: [] }").unwrap();
+    assert!(!parse("blood pkg update").targets[1]
+        .raw_spec
+        .contains("--installed"));
+    std::fs::remove_file(dir.join("package.lock")).unwrap();
+    std::fs::write(dir.join("app/package.blood"), "Package {}").unwrap();
     for command in [
         r#"blood pkg update "$(cat name)" "#,
         "blood pkg remove $NAME",

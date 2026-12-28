@@ -8,6 +8,46 @@ use serde_json::{json, Value};
 use super::*;
 
 #[test]
+fn thorn_protect_reviews_the_recipe_and_child() {
+    let inner = ["thorn", "install", "ripgrep"].map(String::from);
+    let target = parse_protect_command(&inner).unwrap().targets[0]
+        .artifact_id
+        .clone();
+    let deny = json!({"artifact_id":target, "severity":"critical", "action":"block"});
+    let line = "thorn run node -- ".repeat(5) + "thorn install ripgrep";
+    let wrapped: Vec<_> = line.split_whitespace().map(String::from).collect();
+    let parsed = parse_protect_command(&wrapped).unwrap();
+    assert_eq!(evaluate_protect_request(&parsed, &[deny]).action, "block");
+    let nested = "thorn run node -- ".repeat(33) + "node --version";
+    let args: Vec<_> = nested.split_whitespace().map(String::from).collect();
+    let verdict = evaluate_protect_request(&parse_protect_command(&args).unwrap(), &[]);
+    assert_eq!(verdict.action, "block");
+    assert!(verdict.reason.contains("nesting"));
+    for (line, action, message) in [
+        ("thorn install ripgrep", "allow", ""),
+        ("thorn run node -- node --version", "allow", ""),
+        ("thorn run node -- cat .env", "review", ""),
+        ("thorn restore ./cache digest", "review", "cache"),
+        (
+            "thorn run github.com/example/widget@main -- node --version",
+            "review",
+            "branch",
+        ),
+    ] {
+        let args: Vec<_> = line.split_whitespace().map(String::from).collect();
+        let verdict = evaluate_protect_request(&parse_protect_command(&args).unwrap(), &[]);
+        assert_eq!(verdict.action, action, "{line}");
+        assert!(verdict.reason.contains(message), "{line}");
+        let parsed = parse_protect_command(&args).unwrap();
+        let advisory = json!({"artifact_id": parsed.targets[0].artifact_id,"severity":"critical","action":"block"});
+        assert_eq!(
+            evaluate_protect_request(&parsed, &[advisory]).action,
+            "block"
+        );
+    }
+}
+
+#[test]
 fn blood_protect_checks_typed_sources() {
     for (source, expected) in [
         ("github:example-org/lib@v1", "review"),

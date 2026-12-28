@@ -96,7 +96,10 @@ enum Verdict {
 
 fn command_verdict(raw_command_text: &str, inputs: &ToolActionInputs) -> Verdict {
     let (cwd, home_dir, ctx) = (inputs.cwd, inputs.home_dir, inputs.ctx);
-    if assess_shell_reads(raw_command_text, cwd, home_dir).requires_review() {
+    if crate::shell_command_wrappers::thorn::review_command(raw_command_text, cwd, home_dir)
+        .is_some()
+        || assess_shell_reads(raw_command_text, cwd, home_dir).requires_review()
+    {
         return Verdict::Refuse;
     }
     if !interpreters_are_trusted(raw_command_text, inputs) {

@@ -473,3 +473,28 @@ fn a_run_without_the_base_packages_says_so_when_it_fails() {
     assert!(text.contains("own_module"), "{text}");
     assert!(launch.python.unwrap().failure_note(1).is_some());
 }
+
+#[test]
+fn a_run_that_changes_a_protected_file_keeps_none_of_its_changes() {
+    let (_profile, profile) = folder();
+    let Some(python) = installed(&profile.join("Python312")) else {
+        return;
+    };
+    let (_workspace, workspace) = folder();
+    write(&workspace.join("AGENTS.md"), b"rules");
+    let read = |name: &str| std::fs::read(workspace.join(name)).unwrap();
+    let run = |script: &str| {
+        let command = [python.to_str().unwrap(), "-c", script];
+        let launch = launched(crate::windows_workspace::PROFILE, &workspace, &command);
+        let unset = || std::cell::Cell::new(false);
+        capture(&launch, false, false, &unset(), &unset()).map(|output| output.exit_code)
+    };
+    let error = run("open('a.txt', 'w').close(); open('AGENTS.md', 'w').close()").unwrap_err();
+    assert!(error
+        .message
+        .ends_with(guard_contained_process::PROTECTED_LEFT));
+    assert_eq!(read("AGENTS.md"), b"rules");
+    assert!(!workspace.join("a.txt").exists());
+    run("open('b.txt', 'w').write(open('AGENTS.md').read())").unwrap();
+    assert_eq!(read("b.txt"), b"rules");
+}
