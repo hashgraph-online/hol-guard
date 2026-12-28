@@ -118,6 +118,41 @@ def test_installed_unbound_flush_requires_a_resident_reply(tmp_path: Path) -> No
         close_native_residents(home)
 
 
+def test_installed_read_only_outage_ignores_oversized_tool_input(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.hook_review.hook_worker_unavailable import render_outage
+    from codex_plugin_scanner.guard.native_hook_availability import standalone_unavailable_event
+    from codex_plugin_scanner.guard.native_hook_render import native_unavailable_event_response
+    from codex_plugin_scanner.guard.native_policy_snapshot_windows_key import provision_native_policy_verifier_key
+
+    home = tmp_path.resolve() / "outage"
+    GuardStore(home, prime_policy_integrity=False, allow_system_keyring=False)
+    provision_native_policy_verifier_key(home, bytes(range(32)))
+    payload = {"event": " ", "hook_event_name": "post_toolcall", "tool_input": {"output": "x" * (4 * 1024 * 1024)}}
+    try:
+        resident = native_unavailable_event_response(payload, "codex", guard_home=home)
+        standalone = standalone_unavailable_event(payload, "codex", deadline=None)
+        assert resident and standalone
+        assert resident["event_name"] == standalone["event_name"] == "PostToolUse"
+        assert resident["response"] == standalone["response"]
+        assert resident["activity_recorded"] is False
+        if os.environ["HOL_GUARD_MCP_RUNTIME_KIND"] == "current":
+            assert resident["post_tool_activity_pending"] is True
+        else:
+            assert "post_tool_activity_pending" not in resident
+        # A mismatched identity must stop even if its response was lost.
+        del resident["response"]
+        mismatch = render_outage(
+            expected_event="PreToolUse",
+            resident=lambda: resident,
+            standalone=lambda: standalone_unavailable_event({"event": "PreToolUse"}, "codex", deadline=None),
+        )
+        assert mismatch == {}
+        retry = render_outage(expected_event="PostToolUse", resident=lambda: resident, standalone=lambda: standalone)
+        assert retry == standalone
+    finally:
+        close_native_residents(home)
+
+
 def test_installed_standalone_watch_is_bound_to_pre_tool() -> None:
     from codex_plugin_scanner.guard.hook_review.hook_worker_unavailable import render_outage
     from codex_plugin_scanner.guard.native_hook_availability import offline_availability, standalone_unavailable_event

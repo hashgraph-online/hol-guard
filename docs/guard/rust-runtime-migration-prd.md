@@ -6,7 +6,9 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 Finish the hook migration in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Use one branch and one installed candidate for the worker, CLI, launchers, control plane, evidence, repair and upgrades. Batch local changes before starting hosted CI. If review or CI requires fixes, group them on the same branch and repeat the affected checks. Record the revision, wheel, runtime selection and platform in the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion).
 
-Review and merge the complete migration as one change. Keep local commits for independent verification and rollback. Run hosted CI once per combined candidate and include any review fixes in the next batch on the same PR. The checklist groups open work before the verification history. Evidence from an earlier build applies only to that build.
+Review and merge the complete migration as one change. Keep intermediate commits local for verification and rollback. Start hosted CI once the combined build passes its local checks. A review fix belongs in the next combined push. Evidence from an earlier build applies only to that build.
+
+Both outage renderers must use the same Rust list of event fields for read-only requests. Tool contents must stay out of those requests, even if the full payload fits the transport. Preserve the original payload for activity writes. If a reply identifies another event, stop even when its response is missing. If the expected event lacks a response, try the next read-only renderer.
 
 For repair, Rust must derive the approval subject and proof generation from the same checked plan. Compare the files before and after publication. Only the published generation with a pinned executable and workspace can enter configured-hook observation. Recheck the live grant around each comparison. Keep the inverse available until the configured hook produces valid proof.
 

@@ -8,15 +8,15 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `f165c6b912`, the 43 remaining Guard Python paths containing `hook` total 11,468 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `4c45046258`, the 43 remaining Guard Python paths containing `hook` total 11,462 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
   | Worker, routes and server registry | 12 | 3,534 |
-  | Native adapters and projections | 10 | 3,248 |
+  | Native adapters and projections | 10 | 3,240 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,882 |
   | CLI | 4 | 945 |
-  | Other entry points, containment and removal | 8 | 1,859 |
+  | Other entry points, containment and removal | 8 | 1,861 |
 
   Count each path once. The inventory includes compatibility imports and excludes indirect callers whose names omit `hook`. Trace those callers separately.
 
@@ -56,6 +56,12 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Verify delayed discovery, clock rollback, cross-writer and direct writes, reservation abandonment, Forget/prune and current/prior durable recovery before enabling new pre-durable discovery retention. Do not mark these new ticket/ordering protections complete on the combined migration. Keep prototype source and historical evidence; the final smaller migration preserves main's counted pre-durable refusal and existing durable store retry/recovery.
 
 ## Verification history
+
+### Read-only outage requests at `4c45046258`
+
+The earlier macOS arm64 wheel at `f165c6b912` returned no resident answer for a post-tool event carrying 4 MiB of output. The rebuilt 3.63.0 wheel returned the same response through the resident and standalone renderers with both 3.63.0 and 3.62.0 selected. Neither recorded activity. The current resident marked activity pending. The earlier resident omitted that field.
+
+After removing the response from the captured reply, the worker stopped on a different event and accepted the standalone reply for the original event. The installed Rust projection matched the packaged outage contract. These checks cover the read-only request and reply path. They do not establish final writer admission or retire the worker.
 
 - [x] At `425292922b` on macOS arm64, verify host syntax forwarding and refresh settings twice with the packaged runtime and with 3.62.0 selected. Each refresh preserved the user hook and exactly four managed routes. A fresh transaction used the packaged renderer. A transaction holding an older owner token stayed with its original resident.
 
