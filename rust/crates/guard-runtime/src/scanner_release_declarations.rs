@@ -21,6 +21,35 @@ struct Input {
 #[derive(Default)]
 struct Groups(BTreeMap<&'static str, BTreeSet<[u8; 32]>>);
 
+// Look only at root mapping keys. Streaming decodes YAML escapes without expanding
+// aliases or constructing values from a header the guarded loader declined.
+fn has_tool_key(header: &str) -> bool {
+    use saphyr_parser::{Event, Parser};
+    let mut depth = 0usize;
+    let mut key = true;
+    for next in Parser::new_from_str(header).take(crate::hermes_yaml::MAX_NODES) {
+        let Ok((event, _)) = next else { break };
+        match event {
+            Event::MappingStart(..) | Event::SequenceStart(..) => {
+                if depth == 1 {
+                    key = !key;
+                }
+                depth += 1;
+                if depth > crate::hermes_yaml::MAX_DEPTH {
+                    break;
+                }
+            }
+            Event::MappingEnd | Event::SequenceEnd => depth = depth.saturating_sub(1),
+            Event::Scalar(ref value, ..) if depth == 1 && key && value == "allowed-tools" => {
+                return true;
+            }
+            Event::Scalar(..) | Event::Alias(_) if depth == 1 => key = !key,
+            _ => {}
+        }
+    }
+    false
+}
+
 impl Groups {
     fn add(&mut self, group: &'static str, path: &str, key: &str, body: &str) {
         let mut hash = Sha256::new();
@@ -170,7 +199,7 @@ impl Groups {
                 let Ok(Some(entries)) = crate::hermes_inspect::parse_yaml_mapping(&header) else {
                     // An alias can refer anywhere in the header. Keep the bounded parser's
                     // refusal and bind just the header to this skill, never its prose.
-                    let group = if header.contains("allowed-tools") {
+                    let group = if has_tool_key(&header) {
                         "tools"
                     } else {
                         "other"

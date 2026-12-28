@@ -70,6 +70,7 @@ def _compare_revisions(tmp_path: Path, layout: str) -> None:
 
     skill = "---\nname: notes\ndescription: Take notes\nallowed-tools: >-\n  Read\n  {}\n---\nTake notes.\n"
     alias = "---\nname: alias\ndescription: Example\nallowed-tools: &t Read\nmetadata:\n  copy: *t\n---\nNotes\n"
+    alias = alias.replace("allowed-tools", r'"allowed\x2Dtools"')
     if layout == "embedded":
         files["skills/alias/SKILL.md"] = alias
         files["skills/notes/SKILL.md"] = skill.format("Search")
