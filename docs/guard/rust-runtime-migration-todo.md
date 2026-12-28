@@ -9,7 +9,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 ### Implementation
 
 - [x] Compare the combined branch at `7d08a6a656` with `main` at `3f0cf7fdf5`. A local trial merge was clean. Guard has 43 Python paths containing `hook` on the branch and 67 on main. The branch deletes 31 Guard Python modules in total, including modules outside that filename filter.
-- [ ] Run the installed approval, replay, captured repair, inverse recovery and writer upgrade checks on the same candidate. Record each runtime selection separately. Keep the PR open until the source audit, installation checks and review are complete.
+- [x] At `9b8ab7b4f8` on macOS arm64, seven installed approval and replay cases passed with each of 3.63.0 and 3.62.0. The current runtime passed 20 capture and inverse cases and 12 journal recovery cases. A contained report saved under 3.62.0 produced one event after upgrade to 3.63.0 and still one after reopening.
+- [ ] Exercise the Rust continuation verifier from `fcd652e535` with both runtime selections. Include tampered signatures, invalid store notifications, bound worker input, refusal after expiry and successful replay. Repeat the combined checks after the final removals and before merging this PR.
 
 - [x] Move the 11 artifact query definitions, reply types, feature selection and size limits into the packaged Rust contract. The Python client still sends requests and checks the reply binding.
 - [x] At `31cd264e29` on macOS arm64, the installed client sent two 160,000-byte envelopes to both 3.63.0 and 3.62.0. Each resident returned the correct approval ID, rejected a different event and refused completion after a fresh denial. A new request returned its own ID and completed after a fresh allow.
@@ -40,7 +41,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Verify foreground CLI shutdown with both runtime selections. A dry run left the daemon running as expected. The account gate refused the write before shutdown.
 - [x] On macOS arm64 at `5743b9589e`, verify the installed 3.62.0 to 3.63.0 upgrade, session refresh and removal. All 1,271 installed Guard Python modules matched source and 31 deleted modules were absent. The 20 captured repair and inverse cases passed with the current runtime.
 - [x] Report a contained failure with 3.62.0 selected. The installed writer saved it with zero recorded events. The 3.63.0 writer recovered one event with the original cause. Reopening the writer still showed one.
-- [ ] Repeat live approval and replay on the final wheel. At `5743b9589e`, all seven cases passed with 3.63.0. The previous runtime rejected four fresh reviews because it lacked the claimed selection operation. With the two compatibility modules overlaid, all seven passed on 3.62.0. These cases exercise the store and revalidation with a fixed edge result.
+- [x] Move the read-only approval lookup for 3.62.0 into the packaged Rust routing contract. The installed checks at `9b8ab7b4f8` used the unmodified wheel and exercised the store and revalidation with a fixed edge result.
 
 - [x] At `bad9c7e8dc`, verify that both 3.63.0 and 3.62.0 preserve both discovery records through a clean restart without experimental tables. Both rejected mismatched pre-tool, prompt and post-tool replies and recovered. The installed repair journal passed all 12 cases, including process exit before and after publication. These results precede the retry change.
 

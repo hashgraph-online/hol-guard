@@ -10,6 +10,8 @@ Keep one combined delivery branch through removal and review. Before launching e
 
 Use [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) for the entire remaining hook migration. Build one candidate for the worker, evidence writer, repair and installation paths. Run focused checks locally and push the changes together. Repeat hosted verification after a review fix changes the candidate.
 
+Keep the preparation and verification of live approval continuations in Rust. Authenticate the exact message with the private daemon credential before reading its fields. Reject a changed home, invalid notification, mismatched worker route or expired review before dispatch. A malformed projected request must never be retried as raw input. Verify these cases alongside repair and evidence delivery on the same installed build.
+
 On upgrades, the verified packaged client may project the stored continuation and original hook input before contacting an older resident. The resident still owns the live decision and settlement. A refusal ends the attempt. Test a changed request, a fresh denial and a replay as well as a successful approval.
 
 If a selected writer cannot accept a contained failure, persist the report with the verified packaged runtime. Confirm that the next compatible writer recovers it exactly once and preserves the cause when the writer reopens.
