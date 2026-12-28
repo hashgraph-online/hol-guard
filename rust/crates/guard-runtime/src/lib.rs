@@ -1613,6 +1613,8 @@ mod sqlite_store_probe;
 #[cfg(test)]
 mod sqlite_store_receipt_schema;
 mod sqlite_store_salvage;
+#[cfg(test)]
+mod sqlite_store_schema_phase_tests;
 #[cfg(unix)]
 mod state_directory_lock;
 mod storage_retention;

@@ -31,29 +31,29 @@ fn set_foreign_keys(connection: &Connection, enabled: bool) -> rusqlite::Result<
 /// rollback, begin/commit failure, restoration failure or unwind drops it,
 /// so an unverified FK-OFF connection cannot escape into ordinary store work.
 /// Return the connection only after commit, autocommit and exact FK restore.
-pub(super) fn with_schema_transaction<T>(
+pub(super) fn with_schema_transaction<T, E: From<rusqlite::Error>>(
     mut connection: Connection,
-    run: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
-) -> rusqlite::Result<(Connection, T)> {
+    run: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+) -> Result<(Connection, T), E> {
     if !connection.is_autocommit() {
-        return Err(rusqlite::Error::InvalidQuery);
+        return Err(rusqlite::Error::InvalidQuery.into());
     }
     let prior = foreign_keys(&connection)?;
     set_foreign_keys(&connection, false)?;
     let outcome = match connection.transaction_with_behavior(TransactionBehavior::Immediate) {
         Ok(transaction) => match run(&transaction) {
-            Ok(value) => transaction.commit().map(|()| value),
+            Ok(value) => transaction.commit().map(|()| value).map_err(E::from),
             Err(error) => match transaction.rollback() {
                 Ok(()) => Err(error),
-                Err(rollback_error) => Err(rollback_error),
+                Err(rollback_error) => Err(rollback_error.into()),
             },
         },
-        Err(error) => Err(error),
+        Err(error) => Err(error.into()),
     };
     // A pragma assignment in an active transaction silently does nothing.
     // Do not return this connection even if querying its old mode agrees.
     if !connection.is_autocommit() {
-        return Err(rusqlite::Error::InvalidQuery);
+        return Err(rusqlite::Error::InvalidQuery.into());
     }
     set_foreign_keys(&connection, prior)?;
     outcome.map(|value| (connection, value))

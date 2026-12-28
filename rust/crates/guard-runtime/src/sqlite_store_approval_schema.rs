@@ -5,15 +5,20 @@
 //! or approval action is created here. The complete initializer owns the
 //! dedicated transaction and places each phase in its original order.
 
-use rusqlite::{Connection, Transaction};
+use rusqlite::{types::Value as SqlValue, Connection, Transaction};
 use serde_json::{json, Value};
 
-use crate::guard_store_db::{exec, query_all, query_one, Row, StoreError, StoreResult};
+#[cfg(test)]
+use crate::guard_store_db::query_all;
+use crate::guard_store_db::{query_one, Row, StoreError, StoreResult};
 use crate::guard_store_json::{dumps_sorted, py_strip};
 use crate::guard_store_outbox_append::{payload_json, uuid4_hex};
 use crate::guard_store_outbox_decode::{EVENT_SCHEMA_NAME, EVENT_SCHEMA_VERSION, SNAPSHOT_COLUMNS};
+#[cfg(test)]
 use crate::guard_store_outbox_identity::payload_digest;
 
+#[path = "sqlite_store_approval_schema_legacy_values.rs"]
+mod raw;
 #[path = "sqlite_store_approval_schema_sql.rs"]
 mod sql;
 #[path = "sqlite_store_approval_schema_triggers.rs"]
@@ -161,6 +166,7 @@ fn field<'a>(row: &'a Row, name: &str) -> StoreResult<&'a Value> {
     row.get(name).ok_or_else(invalid)
 }
 
+#[cfg(test)]
 fn string<'a>(row: &'a Row, name: &str) -> StoreResult<&'a str> {
     field(row, name)?.as_str().ok_or_else(invalid)
 }
@@ -169,10 +175,8 @@ fn integer(row: &Row, name: &str) -> StoreResult<i64> {
     field(row, name)?.as_i64().ok_or_else(invalid)
 }
 
-/// Historical identity fields have TEXT affinity. Null and exact strings
-/// retain their stored bytes. An out-of-contract BLOB/nontext field cannot
-/// receive a guessed delivery binding or a digest over a Rust-only spelling.
-/// Keep the original database transaction unmodified on that failure.
+// Normal TEXT/null digest helpers remain test oracles for well-formed rows.
+#[cfg(test)]
 fn identity(row: &Row) -> StoreResult<[Value; 5]> {
     let mut values = [
         Value::Null,
@@ -182,15 +186,12 @@ fn identity(row: &Row) -> StoreResult<[Value; 5]> {
         Value::Null,
     ];
     for (value, name) in values.iter_mut().zip(BINDING) {
-        let raw = field(row, name)?;
-        if !raw.is_null() && !raw.is_string() {
-            return Err(invalid());
-        }
-        *value = raw.clone();
+        *value = field(row, name)?.clone();
     }
     Ok(values)
 }
 
+#[cfg(test)]
 fn digest(payload: &str, binding: &[Value; 5]) -> String {
     payload_digest(
         payload,
@@ -204,17 +205,15 @@ fn digest(payload: &str, binding: &[Value; 5]) -> String {
     )
 }
 
-fn ready(binding: &[Value; 5]) -> bool {
-    binding.iter().all(|value| {
-        value
-            .as_str()
-            .is_some_and(|text| !py_strip(text).is_empty())
-    })
+fn ready(binding: &[SqlValue; 5]) -> bool {
+    binding
+        .iter()
+        .all(|value| matches!(value, SqlValue::Text(text) if !py_strip(text).is_empty()))
 }
 
-/// The old v25 upgrade re-hashes all retained events against the exact stored
-/// binding unless that specific marker already exists. Sequence columns
-/// still repair even when the marker is present.
+/// The old v25 upgrade re-hashes all retained events against the exact
+/// stored binding unless that specific marker already exists. Preserve raw
+/// SQLite types for historical malformed rows without reassigning them.
 fn upgrade_outbox(connection: &Connection) -> StoreResult<()> {
     for name in BINDING {
         ensure_column(
@@ -227,44 +226,43 @@ fn upgrade_outbox(connection: &Connection) -> StoreResult<()> {
     if table_exists(connection, "schema_migrations")? && applied(connection, OUTBOX_MIGRATION)? {
         return Ok(());
     }
-    for row in query_all(
+    for row in raw::query_raw(
         connection,
         "select stream_sequence, payload_json, oauth_source, oauth_subject_hash, \
          workspace_id, machine_id, machine_installation_id from guard_review_outbox_events",
-        &[],
     )? {
-        let binding = identity(&row)?;
-        let payload = string(&row, "payload_json")?;
-        let sequence = integer(&row, "stream_sequence")?;
-        exec(
-            connection,
-            "update guard_review_outbox_events set payload_hash = ? where stream_sequence = ?",
-            &[
-                Value::from(digest(payload, &binding)),
-                Value::from(sequence),
-            ],
-        )?;
+        rehash_raw(connection, &row)?;
     }
     Ok(())
 }
 
-fn marker_payload(row: &Row) -> StoreResult<String> {
+fn rehash_raw(connection: &Connection, row: &raw::RawRow) -> StoreResult<()> {
+    let binding = raw::identity(row, BINDING)?;
+    let digest = raw::digest(raw::field(row, "payload_json")?, &binding)?;
+    connection.execute(
+        "update guard_review_outbox_events set payload_hash = ? where stream_sequence = ?",
+        rusqlite::params![digest, raw::integer(row, "stream_sequence")?],
+    )?;
+    Ok(())
+}
+
+fn marker_payload(row: &raw::RawRow) -> StoreResult<String> {
     dumps_sorted(&json!({
         "schema": EVENT_SCHEMA_NAME,
-        "localRequestId": string(row,"local_request_id")?,
+        "localRequestId": raw::scalar_text(raw::field(row,"local_request_id")?)?,
         "eventType": MIGRATED_EVENT,
-        "occurredAt": string(row,"changed_at")?,
-        "retiredSequence": integer(row,"sequence")?,
+        "occurredAt": raw::scalar_text(raw::field(row,"changed_at")?)?,
+        "retiredSequence": raw::integer(row,"sequence")?,
     }))
     .ok_or_else(invalid)
 }
 
 fn retired_payload(
     connection: &Connection,
-    row: &Row,
+    row: &raw::RawRow,
     snapshot_complete: bool,
 ) -> StoreResult<(String, Option<&'static str>)> {
-    let request_id = string(row, "local_request_id")?;
+    let request_id = raw::field(row, "local_request_id")?;
     let exists = connection
         .prepare("select 1 from approval_requests where request_id=?")?
         .exists([request_id])?;
@@ -280,29 +278,28 @@ fn retired_payload(
             Some("retired_request_snapshot_incomplete"),
         ));
     }
-    // Select only the exact canonical snapshot columns. Python SELECT * then
-    // selected these keys; an unrelated extra column is not payload evidence.
+    // Existing Python would fail JSON serialization for a snapshot BLOB;
+    // do not invent a redacted substitute or turn a snapshot error into a grant.
     let request = query_one(
         connection,
         &format!(
             "select {} from approval_requests where request_id=?",
             SNAPSHOT_COLUMNS.join(", ")
         ),
-        &[Value::from(request_id)],
+        &[raw::json_scalar(request_id)?],
     )?
     .ok_or_else(invalid)?;
-    let payload = payload_json(&request, MIGRATED_EVENT, string(row, "changed_at")?, false)?;
-    let source_quarantine = (field(&request, "oauth_source")? != field(row, "oauth_source")?)
-        .then_some("retired_request_source_ambiguous");
-    Ok((payload, source_quarantine))
-}
-
-fn optional_text(row: &Row, name: &str) -> StoreResult<Value> {
-    let value = field(row, name)?;
-    if !value.is_null() && !value.is_string() {
-        return Err(invalid());
-    }
-    Ok(value.clone())
+    let occurred_at = raw::scalar_text(raw::field(row, "changed_at")?)?;
+    let payload = payload_json(&request, MIGRATED_EVENT, &occurred_at, false)?;
+    let source = raw::field(row, "oauth_source")?;
+    let source_matches = match source {
+        SqlValue::Blob(_) => false,
+        _ => &raw::json_scalar(source)? == field(&request, "oauth_source")?,
+    };
+    Ok((
+        payload,
+        (!source_matches).then_some("retired_request_source_ambiguous"),
+    ))
 }
 
 fn migrate_retired(connection: &Connection, now: &str) -> StoreResult<()> {
@@ -317,43 +314,48 @@ fn migrate_retired(connection: &Connection, now: &str) -> StoreResult<()> {
         for name in SNAPSHOT_COLUMNS {
             snapshot_complete &= has_column(connection, "approval_requests", name)?;
         }
-        for row in query_all(connection, sql::RETIRED_ROWS, &[])? {
+        for row in raw::query_raw(connection, sql::RETIRED_ROWS)? {
             let (payload, source_quarantine) =
                 retired_payload(connection, &row, snapshot_complete)?;
-            let binding = identity(&row)?;
+            let binding = raw::identity(&row, BINDING)?;
             let quarantine_reason = source_quarantine
                 .or_else(|| (!ready(&binding)).then_some("retired_identity_incomplete"));
-            let reason = quarantine_reason.map_or(Value::Null, Value::from);
+            let reason = quarantine_reason
+                .map_or(SqlValue::Null, |reason| SqlValue::Text(reason.to_owned()));
             let status = if quarantine_reason.is_none() {
                 "ready"
             } else {
                 "quarantined"
             };
-            let request_id = Value::from(string(&row, "local_request_id")?);
-            let sequence = Value::from(integer(&row, "sequence")?);
-            let changed_at = Value::from(string(&row, "changed_at")?);
-            let payload_hash = digest(&payload, &binding);
+            let request_id = raw::field(&row, "local_request_id")?.clone();
+            let sequence = SqlValue::Integer(raw::integer(&row, "sequence")?);
+            let changed_at = raw::field(&row, "changed_at")?.clone();
+            let payload = SqlValue::Text(payload);
+            let payload_hash = raw::digest(&payload, &binding)?;
             let mut event = vec![
-                Value::from(uuid4_hex()?),
+                SqlValue::Text(uuid4_hex()?),
                 request_id.clone(),
                 sequence.clone(),
-                Value::from(EVENT_SCHEMA_VERSION),
-                Value::from(payload),
-                Value::from(payload_hash),
+                SqlValue::Integer(EVENT_SCHEMA_VERSION),
+                payload,
+                SqlValue::Text(payload_hash),
                 changed_at.clone(),
             ];
             event.extend(binding.iter().cloned());
             event.extend([
-                Value::from(status),
+                SqlValue::Text(status.to_owned()),
                 reason,
-                Value::from(integer(&row, "attempt_count")?),
-                optional_text(&row, "next_attempt_at")?,
-                optional_text(&row, "last_error")?,
+                raw::field(&row, "attempt_count")?.clone(),
+                raw::field(&row, "next_attempt_at")?.clone(),
+                raw::field(&row, "last_error")?.clone(),
             ]);
-            exec(connection, sql::RETIRED_EVENT, &event)?;
+            connection.execute(sql::RETIRED_EVENT, rusqlite::params_from_iter(event))?;
             let mut sequence_values = vec![request_id, sequence, changed_at];
             sequence_values.extend(binding);
-            exec(connection, sql::RETIRED_SEQUENCE, &sequence_values)?;
+            connection.execute(
+                sql::RETIRED_SEQUENCE,
+                rusqlite::params_from_iter(sequence_values),
+            )?;
         }
         connection.execute("drop table guard_live_request_outbox", [])?;
     }
@@ -403,20 +405,21 @@ pub(super) fn reopen_wait_timeout(transaction: &Transaction<'_>) -> StoreResult<
     Ok(())
 }
 
-/// Finalize only empty trigger-written payload digests, after every migration
-/// phase (including late reopen) and before the dedicated transaction commits.
-/// The existing native finalizer owns the digest, but refuses malformed values
-/// here rather than guessing a replacement binding.
+/// Finalize trigger-written hashes after every phase, before commit. Legacy
+/// malformed empty-hash rows require their original Python scalar spellings;
+/// rehash only that subset first. The unmodified ordinary native finalizer
+/// then handles the remaining TEXT/null rows. Neither operation rebinds rows.
 pub(super) fn finalize(transaction: &Transaction<'_>) -> StoreResult<i64> {
     preflight(transaction)?;
-    for row in query_all(transaction,
-        "select payload_json, oauth_source, oauth_subject_hash, workspace_id, machine_id, machine_installation_id \
-         from guard_review_outbox_events where payload_hash = ''",&[])? {
-        let _ = string(&row,"payload_json")?;
-        let _ = identity(&row)?;
+    for row in raw::query_raw(transaction,
+        "select stream_sequence,payload_json,oauth_source,oauth_subject_hash,workspace_id,machine_id,machine_installation_id \
+         from guard_review_outbox_events where payload_hash = '' and (\
+         typeof(payload_json) != 'text' or typeof(oauth_source) not in ('text','null') \
+         or typeof(oauth_subject_hash) not in ('text','null') or typeof(workspace_id) not in ('text','null') \
+         or typeof(machine_id) not in ('text','null') or typeof(machine_installation_id) not in ('text','null'))")? {
+        rehash_raw(transaction,&row)?;
     }
     crate::guard_store_op::finalize_payload_hashes(transaction)?;
-    // Catch overflow caused by trigger increments inside this transaction.
     preflight(transaction)?;
     crate::guard_store_op::outbox_generation(transaction)
 }

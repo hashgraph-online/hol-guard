@@ -71,7 +71,10 @@ fn fresh_receipt_schema_is_idempotent_and_tracks_dirty_authority() {
     prerequisites(&connection);
     for now in [NOW, "later"] {
         (connection, ()) =
-            with_schema_transaction(connection, |transaction| all(transaction, now)).unwrap();
+            with_schema_transaction::<_, rusqlite::Error>(connection, |transaction| {
+                all(transaction, now)
+            })
+            .unwrap();
     }
     assert_eq!(markers(&connection), [5, 6, 16, 26, 28, 29]);
     let pending: String = connection
@@ -142,7 +145,10 @@ fn historical_receipts_with_fk_mode(prior: bool) {
         )
         .unwrap();
     let (connection, ()) =
-        with_schema_transaction(connection, |transaction| all(transaction, NOW)).unwrap();
+        with_schema_transaction::<_, rusqlite::Error>(connection, |transaction| {
+            all(transaction, NOW)
+        })
+        .unwrap();
     assert_eq!(foreign_keys(&connection).unwrap(), prior);
     let received: (i64, String, Option<String>, Option<String>) = connection
         .query_row(
@@ -271,7 +277,13 @@ fn late_failure_rolls_back_receipt_table_and_markers_then_retry_succeeds() {
         .unwrap();
     set_foreign_keys(&connection, true).unwrap();
     set_foreign_keys(&keeper, true).unwrap();
-    assert!(with_schema_transaction(connection, |transaction| all(transaction, NOW)).is_err());
+    assert!(
+        with_schema_transaction::<_, rusqlite::Error>(connection, |transaction| all(
+            transaction,
+            NOW
+        ))
+        .is_err()
+    );
     assert!(foreign_keys(&keeper).unwrap());
     legacy_unchanged(&keeper);
     keeper
@@ -281,7 +293,8 @@ fn late_failure_rolls_back_receipt_table_and_markers_then_retry_succeeds() {
         )
         .unwrap();
     let (keeper, ()) =
-        with_schema_transaction(keeper, |transaction| all(transaction, NOW)).unwrap();
+        with_schema_transaction::<_, rusqlite::Error>(keeper, |transaction| all(transaction, NOW))
+            .unwrap();
     assert!(foreign_keys(&keeper).unwrap());
     assert_eq!(markers(&keeper), [5, 6, 16, 26, 28, 29]);
 }
@@ -294,7 +307,7 @@ fn unwind_drops_owned_bootstrap_connection_and_rolls_back() {
     set_foreign_keys(&connection, true).unwrap();
     set_foreign_keys(&keeper, true).unwrap();
     let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-        let _ = with_schema_transaction::<()>(connection, |transaction| {
+        let _ = with_schema_transaction::<(), rusqlite::Error>(connection, |transaction| {
             all(transaction, NOW)?;
             panic!("synthetic failure after schema changes");
         });
@@ -303,7 +316,8 @@ fn unwind_drops_owned_bootstrap_connection_and_rolls_back() {
     assert!(foreign_keys(&keeper).unwrap());
     legacy_unchanged(&keeper);
     let (keeper, ()) =
-        with_schema_transaction(keeper, |transaction| all(transaction, NOW)).unwrap();
+        with_schema_transaction::<_, rusqlite::Error>(keeper, |transaction| all(transaction, NOW))
+            .unwrap();
     assert!(foreign_keys(&keeper).unwrap());
     assert_eq!(markers(&keeper), [5, 6, 16, 26, 28, 29]);
 }
@@ -313,7 +327,10 @@ fn warn_rollup_rebuild_preserves_existing_aggregate_until_resident_replays() {
     let connection = Connection::open_in_memory().unwrap();
     prerequisites(&connection);
     let (connection, ()) =
-        with_schema_transaction(connection, |transaction| all(transaction, NOW)).unwrap();
+        with_schema_transaction::<_, rusqlite::Error>(connection, |transaction| {
+            all(transaction, NOW)
+        })
+        .unwrap();
     connection
         .execute_batch(
             "insert into receipt_aggregate_totals (totals_key,total,allowed,reviewed)
@@ -322,10 +339,11 @@ fn warn_rollup_rebuild_preserves_existing_aggregate_until_resident_replays() {
          delete from sync_state where state_key='receipt_rollups_rebuild_pending';",
         )
         .unwrap();
-    let (connection, ()) = with_schema_transaction(connection, |transaction| {
-        rollups(transaction, &mut || "upgrade".to_owned())
-    })
-    .unwrap();
+    let (connection, ()) =
+        with_schema_transaction::<_, rusqlite::Error>(connection, |transaction| {
+            rollups(transaction, &mut || "upgrade".to_owned())
+        })
+        .unwrap();
     let totals: (i64,i64,i64) = connection.query_row(
         "select total, allowed, reviewed from receipt_aggregate_totals where totals_key='global'",
         [], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?))
@@ -368,7 +386,10 @@ fn bootstrap_refuses_to_change_fk_mode_inside_existing_transaction() {
     connection
         .execute_batch("begin immediate; create table uncommitted (id integer)")
         .unwrap();
-    assert!(with_schema_transaction::<()>(connection, |_| panic!("must not dispatch")).is_err());
+    assert!(
+        with_schema_transaction::<(), rusqlite::Error>(connection, |_| panic!("must not dispatch"))
+            .is_err()
+    );
     assert!(foreign_keys(&keeper).unwrap());
     assert!(!keeper
         .prepare("select 1 from sqlite_schema where name='uncommitted'")
@@ -381,24 +402,25 @@ fn bootstrap_refuses_to_change_fk_mode_inside_existing_transaction() {
 fn existing_v6_pending_payload_and_historical_clock_are_preserved() {
     let connection = Connection::open_in_memory().unwrap();
     prerequisites(&connection);
-    let (connection, ()) = with_schema_transaction(connection, |transaction| {
-        base(transaction)?;
-        native_base(transaction)?;
-        binding(transaction, "binding")?;
-        let mut ticks = [
-            "v5-marker",
-            "v6-request",
-            "v6-marker",
-            "v16-request",
-            "v16-marker",
-        ]
-        .into_iter();
-        let mut clock = || ticks.next().unwrap().to_owned();
-        migrate_receipts(transaction, &mut clock)?;
-        rollups(transaction, &mut clock)?;
-        Ok(())
-    })
-    .unwrap();
+    let (connection, ()) =
+        with_schema_transaction::<_, rusqlite::Error>(connection, |transaction| {
+            base(transaction)?;
+            native_base(transaction)?;
+            binding(transaction, "binding")?;
+            let mut ticks = [
+                "v5-marker",
+                "v6-request",
+                "v6-marker",
+                "v16-request",
+                "v16-marker",
+            ]
+            .into_iter();
+            let mut clock = || ticks.next().unwrap().to_owned();
+            migrate_receipts(transaction, &mut clock)?;
+            rollups(transaction, &mut clock)?;
+            Ok(())
+        })
+        .unwrap();
     let recorded: Vec<(i64, String)> = connection.prepare(
         "select version,applied_at from schema_migrations where version in (5,6,16,28) order by version"
     ).unwrap().query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().collect::<Result<_,_>>().unwrap();
@@ -426,11 +448,12 @@ fn existing_v6_pending_payload_and_historical_clock_are_preserved() {
          where state_key='receipt_rollups_rebuild_pending';",
         )
         .unwrap();
-    let (connection, ()) = with_schema_transaction(connection, |transaction| {
-        let mut ticks = ["new-request", "new-marker"].into_iter();
-        rollups(transaction, &mut || ticks.next().unwrap().to_owned())
-    })
-    .unwrap();
+    let (connection, ()) =
+        with_schema_transaction::<_, rusqlite::Error>(connection, |transaction| {
+            let mut ticks = ["new-request", "new-marker"].into_iter();
+            rollups(transaction, &mut || ticks.next().unwrap().to_owned())
+        })
+        .unwrap();
     let pending: (String, String) = connection.query_row(
         "select payload_json,updated_at from sync_state where state_key='receipt_rollups_rebuild_pending'",
         [], |row| Ok((row.get(0)?, row.get(1)?)),
