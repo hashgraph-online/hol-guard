@@ -140,13 +140,20 @@ fn cluster_filename(name: &str) -> Option<&str> {
     }
     let temporary = name.strip_prefix('.')?.strip_suffix(".tmp")?;
     let (base, stamp) = temporary.rsplit_once('.')?;
-    if stamp.len() == 32 && stamp.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Some(base);
+    if let Some((destination, pid)) = base.rsplit_once('.') {
+        if pid.bytes().all(|b| b.is_ascii_digit())
+            && pid.parse::<u32>().is_ok()
+            && stamp.bytes().all(|b| b.is_ascii_digit())
+            && stamp.parse::<u128>().is_ok()
+        {
+            return Some(destination);
+        }
     }
-    let (destination, pid) = base.rsplit_once('.')?;
-    stamp.parse::<u128>().ok()?;
-    pid.parse::<u32>().ok()?;
-    Some(destination)
+    (stamp.len() == 32
+        && stamp
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')))
+    .then_some(base)
 }
 
 fn data_error(code: String) -> RuntimeError {

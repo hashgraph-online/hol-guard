@@ -212,13 +212,13 @@ pub(crate) fn access(
 ) -> Result<Value, RuntimeError> {
     locked(home, || {
         let key = scope(home, network, device)?;
+        let draft = recover(home, network, &key)?;
         if let Some(edit) = update {
-            if edit.revision != read(home, &key)?.revision {
+            if edit.revision != draft.revision {
                 return Err(RuntimeError::ContextStale);
             }
             return Ok(json!({"revision":write(home,&key,&edit.message)?}));
         }
-        let draft = recover(home, network, &key)?;
         Ok(json!({"revision":draft.revision, "message":draft.message}))
     })
 }
