@@ -107,6 +107,8 @@ pub mod contained_package_test;
 pub mod contained_path_classes;
 #[path = "../../guard-command/src/contained_prefix.rs"]
 mod contained_prefix;
+#[path = "../../guard-command/src/contained_program_kind.rs"]
+pub mod contained_program_kind;
 #[cfg(unix)]
 #[path = "../../guard-command/src/contained_prompt_reads.rs"]
 pub mod contained_prompt_reads;
