@@ -414,8 +414,6 @@ def test_a_linux_plan_with_another_shell_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: list[str]
 ) -> None:
     monkeypatch.setattr(workspace_sink, "_host_backend", lambda: "linux-bubblewrap")
-    monkeypatch.setattr(workspace_sink, "grant_script_roots", lambda *args: [])
-    monkeypatch.setattr(workspace_sink, "read_grants_valid", lambda *args, **kwargs: True)
     root = tmp_path.resolve()
     for shell in ("/bin/bash", "/usr/bin/bash"):
         good = plan(root, **{**LINUX, "command": [shell, "--posix", "-c", COMMAND]})

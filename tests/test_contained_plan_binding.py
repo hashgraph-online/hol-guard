@@ -12,6 +12,10 @@ from codex_plugin_scanner.guard.native_restricted_pytest import contained_plan_m
 from codex_plugin_scanner.guard.runtime.contained_test_request import PlanBudget, authorization_plan
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
 
+# Capability selection and dispatch must see the same real runtime. The default
+# route fixture pins only the transport after the capability lookup.
+pytestmark = [pytest.mark.native_route_unpinned, pytest.mark.usefixtures("native_hook_force")]
+
 
 def test_wrapped_tool_cannot_drop_the_parent_check(tmp_path: Path) -> None:
     child = tmp_path / "project"
@@ -61,8 +65,6 @@ def test_live_runner_requires_the_original_command_and_every_directory(tmp_path:
     assert contained_plan_matches(request, reply)
 
 
-@pytest.mark.native_route_unpinned
-@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.skipif(os.getenv("HOL_GUARD_TEST_USE_INSTALLED") != "1", reason="requires installed runtime")
 @pytest.mark.parametrize("late", ["planner", "verifier", None])
 def test_installed_plan_deadline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, late: str | None) -> None:

@@ -8,6 +8,9 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [x] At `ba230cc376`, Rust checked the live receipt before signing a captured repair and rebuilt the authenticated repair or inverse on load. Both installed runtime selections created and reopened the private request, refused changed configuration and recovered after restoration. An expired review, a replaced file and a manifest outside its receipt were refused.
+- [x] On the same macOS arm64 build, the installed CLI verified the repair before retiring its inverse. Journal recovery preserved one event after reopening. The normal upgrade from 3.62.0 and uninstall preserved user configuration. The wheel matched 1,271 Guard modules with 31 retired. The branch still has 43 Python paths containing `hook` under Guard.
+
 - [x] At `32a253ba84` the installed planner and verifier shared one deadline across capabilities. Late replies stopped the next launch on both runtime selections. The current resident verified the request directly and the previous runtime used the packaged verifier.
 - [x] At `c8f87a5bbb` the installed client rechecked the parent policy after the child accepted a wrapped TypeScript command. On macOS both runtime selections ran the clean command, refused changed policy in either directory, then ran again after recovery. The previous runtime used its matching publisher. A separate check changed the parent policy after the child accepted the planned compiler command.
 
