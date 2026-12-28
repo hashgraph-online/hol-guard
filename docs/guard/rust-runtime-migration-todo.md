@@ -45,7 +45,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 ### Saved launcher compatibility
 
 - [x] At `9676b08fe3`, both runtime selections refused mismatched resident and standalone answers for pre-tool, prompt and post-tool events, then accepted the matching answer. Both preserved a symlinked configuration and skipped removal after a backup failure. The new runtime also passed the lifecycle stop and provisional manifest checks.
-- [ ] Verify the packaged Rust selection rules for the retained positional launcher. Check the exact managed suffix, reject other trailing arguments, refuse frozen positional launches and preserve the existing elapsed time budget. Check the missing-runtime stderr response on both deciding and passive events.
+- [x] At `35e2283a3f`, the installed launcher accepted the managed suffix, rejected three altered tails and refused frozen positional launches. It deducted elapsed time and returned the expected missing-runtime message on deciding and passive events.
+- [ ] Verify discovery order across process restarts and writes by 3.62.0 in the same database. Exercise a delayed stale retry and a newer retry after clock rollback.
 
 ### Combined build at `6964316fee`
 

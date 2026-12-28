@@ -98,6 +98,8 @@ pub trait EvidenceStoreApi {
         evidence: &Map<String, Value>,
         invocation_preview: Option<&str>,
     ) -> Result<bool, io::Error>;
+    /// Allocate an order that survives writer replacement before queue admission.
+    fn reserve_composio_discovery(&self) -> Result<String, io::Error>;
     /// `store.record_composio_discovery(source, actions, *, seen_at=,
     /// proposals=)` — `Err` = persistence failure.
     fn record_composio_discovery(
@@ -999,8 +1001,6 @@ pub struct RuntimeHookEvidenceWriterStats {
 /// Mutable queue state guarded by [`RuntimeHookEvidenceWriter::_condition`].
 #[derive(Default)]
 struct EvidenceState {
-    discovery_writer: Option<u128>,
-    discovery_sequence: u64,
     /// `_records: deque` — pending journal/appends.
     records: VecDeque<EvidenceRecord>,
     appending: usize,

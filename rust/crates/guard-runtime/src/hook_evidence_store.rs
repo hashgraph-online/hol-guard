@@ -379,6 +379,18 @@ impl EvidenceStoreApi for NativeEvidenceStore {
         )
     }
 
+    fn reserve_composio_discovery(&self) -> Result<String, io::Error> {
+        let ticket = self.call(
+            "hook-evidence-discovery-order",
+            "reserve_composio_discovery",
+            Map::new(),
+        )?;
+        ticket
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| io::Error::other("invalid discovery ticket"))
+    }
+
     fn record_composio_discovery(
         &self,
         source: &ObservedMcpTool,

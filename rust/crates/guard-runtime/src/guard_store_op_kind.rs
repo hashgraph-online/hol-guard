@@ -432,6 +432,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "find_local_mcp_observation" => Kind::Read,
         "ensure_local_mcp_observation"
         | "reconcile_remote_mcp_declarations"
+        | "reserve_composio_discovery"
         | "record_composio_discovery" => Kind::Write,
         _ if connect::is_state_read(method) => Kind::Read,
         _ if connect::handles(method) => Kind::Write,

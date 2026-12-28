@@ -23,22 +23,7 @@ impl EvidenceRecord {
 }
 
 impl EvidenceState {
-    pub(super) fn discovery_id(&mut self) -> Option<String> {
-        let writer = match self.discovery_writer {
-            Some(writer) => writer,
-            None => {
-                let mut bytes = [0; 16];
-                getrandom::fill(&mut bytes).ok()?;
-                let writer = u128::from_be_bytes(bytes);
-                self.discovery_writer = Some(writer);
-                writer
-            }
-        };
-        self.discovery_sequence = self.discovery_sequence.checked_add(1)?;
-        Some(format!("d1.{writer:032x}.{:016x}", self.discovery_sequence))
-    }
-
-    // The writer releases the queue lock for disk I/O. Reserve room for
+    // Release the queue lock for disk I/O. Reserve room for
     // unjournaled activities until we know which ones must return to it.
     pub(super) fn has_room(
         &self,

@@ -173,13 +173,18 @@ fn stale_subsets_keep_new_slugs_and_distinct_proposals_without_refreshing_old_on
     );
 }
 
+fn reserve(fixture: &Fixture) -> Value {
+    let reply = fixture.run(&json!({"method":"reserve_composio_discovery","wire_args":{}}));
+    assert_eq!(reply["status"], "ok", "{reply}");
+    reply["payload"].clone()
+}
+
 #[test]
-fn prior_writer_cannot_replay_over_replacement_or_legacy_rows() {
+fn store_tickets_survive_restart_and_legacy_parent_upserts() {
     const SLUG: &str = "SLACK_SEARCH_MESSAGES";
     let fixture = Fixture::new("composio-discovery-restart");
     let mut delayed = dated_step(&fixture, "2026-09-27T12:03:00Z", "old", false);
-    delayed["wire_args"]["discovery_id"] =
-        json!("d1.11111111111111111111111111111111.0000000000000009");
+    delayed["wire_args"]["discovery_id"] = reserve(&fixture);
     delayed["wire_args"]["barrier_closed"] = json!(false);
     assert_eq!(
         fixture.run(&delayed)["payload"],
@@ -188,8 +193,7 @@ fn prior_writer_cannot_replay_over_replacement_or_legacy_rows() {
     delayed["wire_args"]["retrying_discovery"] = json!(true);
     delayed["wire_args"]["barrier_closed"] = json!(true);
     let mut fresh = dated_step(&fixture, "2026-09-27T12:02:00Z", "replacement", false);
-    fresh["wire_args"]["discovery_id"] =
-        json!("d1.22222222222222222222222222222222.0000000000000001");
+    fresh["wire_args"]["discovery_id"] = reserve(&fixture);
     fresh["wire_args"]["retrying_discovery"] = json!(false);
     fresh["wire_args"]["actions"][0]["input_schema"] =
         json!({"type":"object","required":["fresh"]});
@@ -200,20 +204,56 @@ fn prior_writer_cannot_replay_over_replacement_or_legacy_rows() {
     let row = catalog_row(&fixture, SLUG);
     let digest = authority(&fixture);
     assert_eq!(row["updated_at"], "2026-09-27T12:02:00Z");
-    for legacy in [false, true] {
-        if legacy {
-            Connection::open(fixture.home.join("guard.db"))
-                .unwrap()
-                .execute("delete from local_mcp_discovery_order", [])
-                .unwrap();
-        }
-        assert_eq!(
-            fixture.run(&delayed)["payload"],
-            json!({"authority_changed":false})
-        );
-        assert_eq!(catalog_row(&fixture, SLUG), row);
-        assert_eq!(authority(&fixture), digest);
-    }
+    assert_eq!(
+        fixture.run(&delayed)["payload"],
+        json!({"authority_changed":false})
+    );
+    assert_eq!(catalog_row(&fixture, SLUG), row);
+    assert_eq!(authority(&fixture), digest);
+
+    // Reserve a newer delivery, then let an older executable change the
+    // action without touching any of the clock tables itself.
+    delayed["wire_args"]["discovery_id"] = reserve(&fixture);
+    Connection::open(fixture.home.join("guard.db"))
+        .unwrap()
+        .execute(
+            "update local_mcp_provider_action set toolkit = 'legacy', revision = revision + 1",
+            [],
+        )
+        .unwrap();
+    let legacy = catalog_row(&fixture, SLUG);
+    assert_eq!(legacy["toolkit"], "legacy");
+    assert_eq!(
+        fixture.run(&delayed)["payload"],
+        json!({"authority_changed":false})
+    );
+    assert_eq!(catalog_row(&fixture, SLUG), legacy);
+
+    delayed["wire_args"]["discovery_id"] = json!("legacy-no-ticket");
+    assert_eq!(
+        fixture.run(&delayed)["payload"]["message"],
+        "provider discovery order unavailable"
+    );
+    assert_eq!(catalog_row(&fixture, SLUG), legacy);
+
+    // A genuinely later retry must go through the barrier and apply even
+    // when its wall clock is earlier than the legacy update.
+    delayed["wire_args"]["discovery_id"] = reserve(&fixture);
+    delayed["wire_args"]["seen_at"] = json!("2026-09-27T12:00:00Z");
+    delayed["wire_args"]["barrier_closed"] = json!(false);
+    assert_eq!(
+        fixture.run(&delayed)["payload"],
+        json!({"need_barrier":true})
+    );
+    delayed["wire_args"]["barrier_closed"] = json!(true);
+    assert_eq!(
+        fixture.run(&delayed)["payload"],
+        json!({"authority_changed":true})
+    );
+    assert_eq!(
+        catalog_row(&fixture, SLUG)["updated_at"],
+        "2026-09-27T12:00:00Z"
+    );
 }
 
 #[test]

@@ -20,6 +20,9 @@ use crate::guard_store_json::dumps_sorted;
 use crate::guard_store_local_cli::parse_utc;
 use crate::guard_store_local_mcp_observation::later_timestamp;
 
+#[path = "guard_store_composio_clock.rs"]
+pub(crate) mod clock;
+
 /// `_MAX_ACTIONS` / `_MAX_BYTES`.
 const MAX_ACTIONS: i64 = 10_000;
 const MAX_BYTES: i64 = 2_000_000;
@@ -134,19 +137,7 @@ pub(crate) fn record_composio_discovery(
         args.str("server_command")?,
     )?;
 
-    // Keep admission order separate from observation time. One row per
-    // catalog action survives journal recovery without changing its schema.
-    exec(
-        connection,
-        "create table if not exists local_mcp_discovery_order (
-        cli_id text not null, identity_hash text not null, provider text not null,
-        tool_slug text not null, writer text not null, sequence text not null,
-        primary key (cli_id, identity_hash, provider, tool_slug),
-        foreign key (cli_id, identity_hash, provider, tool_slug)
-        references local_mcp_provider_action(cli_id, identity_hash, provider, tool_slug)
-        on delete cascade) without rowid",
-        &[],
-    )?;
+    clock::ensure(connection)?;
     let mut prepared = Vec::with_capacity(actions.len());
     let mut authority_changed = false;
     // Python reads a slug's stored row inside the same loop that writes it, so
@@ -163,18 +154,23 @@ pub(crate) fn record_composio_discovery(
             None => {
                 let stored =
                     previous_revision(connection, cli_id, identity_hash, action.tool_slug)?;
-                // Within a writer, compare acceptance order even if wall time
-                // ran backwards. Across generations or legacy writes a retry
-                // cannot prove it is newer, even with a later wall timestamp.
-                if stored.as_ref().is_some_and(|stored| {
-                    parse_utc(&stored.updated_at).is_none_or(|updated| match admission {
-                        Some((writer, order)) if writer == stored.writer => {
-                            order <= stored.sequence.as_str()
+                if let Some(previous) = &stored {
+                    let Some(updated) = parse_utc(&previous.updated_at) else {
+                        continue;
+                    };
+                    if let Some((_, order)) =
+                        admission.filter(|(epoch, _)| *epoch == previous.writer)
+                    {
+                        if order <= previous.sequence.as_str() {
+                            continue;
                         }
-                        _ => retrying || (!fresh && seen < updated),
-                    })
-                }) {
-                    continue;
+                    } else if retrying && args.raw("discovery_id").is_some() {
+                        // A journal from another database or a pre-clock writer
+                        // cannot prove its order. Refuse the transaction explicitly.
+                        return value_error("provider discovery order unavailable");
+                    } else if retrying || (!fresh && seen < updated) {
+                        continue;
+                    }
                 }
                 stored
             }
@@ -238,22 +234,16 @@ pub(crate) fn record_composio_discovery(
                 updated_at,
             ],
         )?;
-        let (writer, sequence) = admission.unwrap_or_default();
-        exec(
-            connection,
-            "insert into local_mcp_discovery_order
-            (cli_id, identity_hash, provider, tool_slug, writer, sequence)
-            values (?, ?, 'composio', ?, ?, ?)
-            on conflict(cli_id, identity_hash, provider, tool_slug) do update set
-            writer = excluded.writer, sequence = excluded.sequence",
-            &[
-                json!(cli_id),
-                json!(identity_hash),
-                json!(action.tool_slug),
-                json!(writer),
-                json!(sequence),
-            ],
-        )?;
+        // A legacy upsert keeps the trigger's stamp. A ticketed delivery
+        // restores its original admission order inside the same transaction.
+        if let Some((writer, sequence)) = admission {
+            exec(
+                connection,
+                "update local_mcp_discovery_order set writer = ?, sequence = ?
+                 where cli_id = ? and identity_hash = ? and provider = 'composio' and tool_slug = ?",
+                &[json!(writer), json!(sequence), json!(cli_id), json!(identity_hash), json!(action.tool_slug)],
+            )?;
+        }
     }
     require_capacity(connection, cli_id, identity_hash)?;
     if authority_changed {
