@@ -345,6 +345,10 @@ use orchestration::evaluate_package_request_artifact_uncached;
 #[path = "supply_chain_package_eval/source_review.rs"]
 mod source_review;
 use source_review::evaluate_non_registry_sources;
+pub use source_review::{
+    blood_update_intent, blood_update_reasons_require_fresh_approval,
+    blood_update_requires_fresh_approval,
+};
 #[path = "supply_chain_package_eval/guard_free_target.rs"]
 mod guard_free_target;
 #[path = "supply_chain_package_eval/review_triggers.rs"]

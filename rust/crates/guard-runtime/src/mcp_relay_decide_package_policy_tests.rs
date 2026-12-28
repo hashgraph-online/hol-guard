@@ -157,6 +157,161 @@ fn resolve_audited(
 
 #[cfg(unix)]
 #[test]
+fn blood_update_does_not_offer_a_pending_package_claim() {
+    const HARNESS: &str = "guard-cli";
+    use crate::package_authority_op::{ResidentEvalDeps, ResidentSupplyChainStore};
+    use guard_command::supply_chain_package_eval::evaluate_package_request_artifact;
+    let (home, connection) = home("blood-update");
+    let db = home.join("guard.db");
+    let holder = ResidentEvalDeps::new(&db, &home);
+    let store = ResidentSupplyChainStore::new(&db, &home);
+    let _offline = crate::supply_chain_egress::deny_egress().unwrap();
+    std::fs::write(home.join("package.blood"), r#"Package { name: "app", version: "1.0.0", deps: [Dep { name: "csv", source: .Git { url: "https://github.com/example/csv.git", tag: "v1.0.0" } }] }"#).unwrap();
+    let intent = parse_package_intent("blood pkg update", Some(&home), None, None, None).unwrap();
+    let request = build_package_request_artifact(HARNESS, &intent, "project.json", "project");
+    let result = evaluate_package_request_artifact(
+        &request,
+        &store,
+        &holder.as_deps(),
+        Some(&home),
+        None,
+        false,
+        false,
+    )
+    .unwrap();
+    let mut prior = result.to_dict().as_object().unwrap().clone();
+    assert_eq!(prior["decision"], "ask");
+    let current = prior.clone();
+    prior.insert("reasons".into(), json!([{"code":"package_request"}]));
+    let resolve_call = |data: &Map<String, Value>| {
+        let reader = store::open(&home).unwrap().unwrap();
+        let saved = store::saved(&reader, &binding(), home.to_str().unwrap(), HARNESS)
+            .unwrap()
+            .unwrap();
+        let cwd = process_cwd(&home);
+        package_policy(
+            &saved,
+            &view(),
+            &request,
+            data,
+            "sha256:control",
+            home.to_str().unwrap(),
+            &ProcessFacts {
+                environment: &environment(),
+                cwd: &cwd,
+                home: &cwd,
+            },
+        )
+        .unwrap()
+    };
+    let hash = resolve_call(&prior).artifact_hash;
+    super::super::saved::tests::decide_for_harness(
+        &connection,
+        &Row {
+            artifact_id: &request.artifact_id,
+            artifact_hash: Some(&hash),
+            action: "allow",
+            ..Row::default()
+        },
+        HARNESS,
+    );
+    let row = resolve_call(&prior).reused_decision.unwrap();
+    let native = |data: &Map<String, Value>| {
+        let wire = json!({
+            "schema":guard_contracts::PACKAGE_AUTHORITY_REQUEST_SCHEMA,
+            "request_id":"update", "guard_home":home, "workspace_dir":home,
+            "decision":row, "artifact_hash":hash, "artifact_id":request.artifact_id,
+            "harness":HARNESS, "claim_saved_approval":true, "ignored_integrity":false,
+            "daemon_authority":false, "evaluation":view_of(data, &RESOLVE_EVALUATION_FIELDS).unwrap()
+        });
+        let bytes = crate::package_policy_resolve_op::evaluate_package_policy_resolve(
+            &serde_json::from_value(wire).unwrap(),
+        )
+        .unwrap();
+        serde_json::from_slice::<Value>(&bytes).unwrap()["payload"].clone()
+    };
+    assert_eq!(native(&prior)["claim"], "store");
+    let response = native(&current);
+    assert_eq!(response["reused"], false);
+    assert!(response["claim"].is_null());
+    assert_eq!(
+        response["patch"]
+            .get("policy_action")
+            .unwrap_or(&current["policy_action"]),
+        "require-reapproval"
+    );
+    let held = resolve_call(&current);
+    assert_eq!(held.evaluation["decision"], "ask");
+    assert!(held.evaluation["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["code"] == "blood_update_resolution"));
+    assert!(held.reused_decision.is_none());
+    assert!(held.claim_disposition.is_none());
+    assert!(resolve_call(&prior).reused_decision.is_some());
+
+    // Expiry alone cannot make the earlier policy token speak for this update.
+    let id = row["decision_id"].as_i64().unwrap();
+    connection
+        .execute(
+            "update policy_decisions set
+        expires_at='2099-01-01T00:00:00Z' where decision_id=?1",
+            [id],
+        )
+        .unwrap();
+    super::super::saved::tests::sign_test_policy(&connection, id);
+    let stale = resolve_call(&current);
+    assert!(stale.reused_decision.is_none());
+    assert_ne!(hash, stale.artifact_hash);
+    connection
+        .execute(
+            "update policy_decisions set artifact_hash=?1 where decision_id=?2",
+            rusqlite::params![stale.artifact_hash, id],
+        )
+        .unwrap();
+    super::super::saved::tests::sign_test_policy(&connection, id);
+    let grant = resolve_call(&current);
+    assert_eq!(grant.claim_disposition.as_deref(), Some("consumed"));
+    let pending = grant.reused_decision.clone().unwrap();
+    let bound = binding();
+    let (state, key) = store::lookup_integrity(&bound).unwrap();
+    let evidence =
+        super::super::claim::integrity_evidence(&[pending.as_object().unwrap()], &state, key)
+            .unwrap();
+    assert!(crate::claim_reuse::claim_approval_reuse_decisions(
+        &connection,
+        &[pending],
+        "2026-10-06T00:00:00Z",
+        &evidence,
+        &|_, _| Ok(true)
+    )
+    .unwrap());
+    let remaining: i64 = connection
+        .query_row(
+            "select count(*) from policy_decisions where decision_id=?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(remaining, 0);
+    let after = resolve_call(&current);
+    assert!(after.reused_decision.is_none());
+    assert_eq!(after.evaluation["decision"], "ask");
+    assert!(guard_command::local_supply_chain::unresolved_blood_update(
+        after.evaluation.get("reasons")
+    ));
+    super::super::package_claim::tests::check_update_claim(&request, &grant, &after);
+    crate::package_protect_finalize_op::tests::check_update_finalizer(
+        &request.artifact_id,
+        &after.artifact_hash,
+        &current,
+        grant.claim_disposition.as_deref().unwrap(),
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_saved_allow_for_the_bound_identity_is_reported_as_reused() {
     let (home, connection) = home("pkg-policy-allow");
 
@@ -328,3 +483,7 @@ fn a_malformed_credential_payload_defers() {
     sync_state(&connection, "oauth_local_credentials", "{not json");
     assert_eq!(resolve(&home, &evaluation()).err(), Some(RESOLVE_FAILED));
 }
+
+#[cfg(unix)]
+#[path = "mcp_relay_decide_blood_policy_tests.rs"]
+mod blood_policy_tests;

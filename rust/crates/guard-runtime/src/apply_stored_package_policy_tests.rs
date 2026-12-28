@@ -262,6 +262,7 @@ fn blood_update_decisions_cover_both_routes() {
 
     let home = temp_home("blood");
     seed_store(&home);
+    seed_saved_allow(&home);
     let db = home.join("guard.db");
     let store = ResidentSupplyChainStore::new(&db, &home);
     let holder = ResidentEvalDeps::new(&db, &home);
@@ -317,8 +318,81 @@ fn blood_update_decisions_cover_both_routes() {
                 )
                 .unwrap();
                 assert_eq!(result.decision, resident, "{cmd}");
+                assert!(result.reasons.iter().any(|reason| {
+                    reason.get("code").and_then(Value::as_str) == Some("blood_update_resolution")
+                }));
+                if cmd != "blood pkg update $NAME" {
+                    let mut saved = request_for(&home);
+                    saved.claim_saved_approval = true;
+                    saved.evaluation = result.to_dict();
+                    let bytes = evaluate_apply_stored_package_policy(&saved).unwrap();
+                    let applied: ApplyStoredPackagePolicyResultV1 =
+                        serde_json::from_slice(&bytes).unwrap();
+                    let payload = applied.payload.unwrap();
+                    assert_eq!(payload["decision"], resident);
+                    assert!(payload["reasons"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|reason| { reason["code"] == "blood_update_resolution" }));
+                }
             }
         }
     }
+    let connection = Connection::open(db).unwrap();
+    let retained: i64 = connection
+        .query_row(
+            "select count(*) from policy_decisions where decision_id=11",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(retained, 1);
+    drop(connection);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn blood_resolution_legacy_claim_rejects_the_retained_saved_row() {
+    let home = temp_home("blood-retained");
+    seed_store(&home);
+    seed_saved_allow(&home);
+    let mut request = request_for(&home);
+    request.claim_saved_approval = true;
+    request.artifact["metadata"] = json!({
+        "package_manager": "blood", "intent_kind": "sync", "notes": ["blood pkg update"]
+    });
+    request.evaluation["decision"] = json!("ask");
+    request.evaluation["policy_action"] = json!("require-reapproval");
+    request.evaluation["reasons"] = json!([{
+        "code": "blood_update_resolution",
+        "message": "Review the new resolution.",
+        "severity": "high",
+        "source": "guard-local"
+    }]);
+    let bytes = evaluate_apply_stored_package_policy(&request).unwrap();
+    let result: ApplyStoredPackagePolicyResultV1 = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(result.status, "ok");
+    let payload = result.payload.unwrap();
+    assert_eq!(payload["policy_action"], json!("require-reapproval"));
+    assert!(payload.get("saved_approval_applied").is_none());
+    let conn = Connection::open(home.join("guard.db")).unwrap();
+    let revision: i64 = conn
+        .query_row(
+            "select revision from guard_approval_authority_revision where singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(revision, 5);
+    let count: i64 = conn
+        .query_row(
+            "select count(*) from policy_decisions where decision_id=11",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
+    drop(conn);
     std::fs::remove_dir_all(home).unwrap();
 }

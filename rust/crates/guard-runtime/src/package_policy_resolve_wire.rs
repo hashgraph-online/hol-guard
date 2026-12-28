@@ -18,7 +18,7 @@ pub(crate) fn evaluate_package_policy_resolve(
     if malformed(request) {
         return Err(invalid());
     }
-    let resolution = resolve(request)?;
+    let resolution = resolve(request, true)?;
     let mut payload = Map::new();
     payload.insert(
         "patch".to_owned(),
