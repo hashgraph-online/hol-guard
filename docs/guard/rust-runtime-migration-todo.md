@@ -9,8 +9,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 ### Implementation
 
 - [x] Remove the standalone Python receipt reader. The source client and native runtime passed 33 receipt and inverse checks on macOS, including deadline expiry, key replacement and invalid signed recovery records.
-- [ ] Verify separate receipt and activity outcomes on the installed writer. Check that a rejected receipt leaves one completed activity and that an older writer remains readable. Include this with the next combined verification run on #11095.
-- [ ] Reconcile the final wheel with the source inventory. After removing the receipt reader, 43 Guard Python paths containing `hook` total 11,589 lines. Include modules outside this filename filter when checking the remaining callers.
+- [x] At `aca26ab6d7` on macOS arm64, the installed 3.63.0 writer refused the receipt, accepted the activity and retained one failed execution after restart. The 3.62.0 split protocol stopped at receipt refusal and stored no activity. Neither path retried the rejected receipt.
+- [x] On that build, upgrade and removal preserved user hooks. The wheel matched all 1,271 tracked Guard Python modules and omitted 31 retired modules. The 43 paths containing `hook` total 11,589 lines. Include workspace helper shutdown in the runtime count because it now runs during hook processing.
 
 - [x] At `ebc81e4f22`, the installed 3.63.0 client ran a workspace shell script with both the 3.62.0 and 3.63.0 policy residents on macOS arm64. Each pairing stopped before execution after a policy change, then ran after restoration. Both preserved existing Git links, quarantined a new link and cleared journal and temporary state. This covers the paired launch. The separate snapshot publication mismatch remains open.
 

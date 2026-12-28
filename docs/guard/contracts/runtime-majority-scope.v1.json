@@ -1413,13 +1413,11 @@
         "category": "install_config",
         "path": "src/codex_plugin_scanner/guard/native_resident_client.py",
         "symbols": [
-          "stop_native_resident",
-          "retire_native_resident_for_update",
-          "close_native_residents"
+          "retire_native_resident_for_update"
         ],
         "entry_points": [],
-        "reason": "Retiring the native resident before an update and closing residents after desktop qualification are lifecycle steps run by hol-guard update and the qualification command. Request-time resident calls in this module stay counted.",
-        "evidence": "rg -l 'retire_native_resident_for_update|close_native_residents' src -g '*.py' lists only cli/update_commands.py and cli/desktop_qualification.py outside native_resident_client.py; neither is in the runtime import closure.",
+        "reason": "Only update retirement is exclusive to lifecycle commands. The contained workspace closes its temporary helper after Git checks, so close_native_residents and stop_native_resident count as runtime code.",
+        "evidence": "rg -l 'retire_native_resident_for_update' src -g '*.py' lists cli/update_retirement.py and cli/desktop_converge.py outside native_resident_client.py. The workspace helper in runtime/restricted_workspace_git_links.py uses close_native_residents.",
         "root_function": true
       },
       {
