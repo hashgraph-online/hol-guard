@@ -8,15 +8,15 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `df693be600`, the 43 remaining Guard Python paths containing `hook` total 11,502 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `6b2ccb1c71`, the 43 remaining Guard Python paths containing `hook` total 11,505 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
-  | Worker, routes and server registry | 12 | 3,541 |
+  | Worker, routes and server registry | 12 | 3,539 |
   | Native adapters and projections | 10 | 3,240 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,882 |
   | CLI | 4 | 945 |
-  | Other entry points, containment and removal | 8 | 1,894 |
+  | Other entry points, containment and removal | 8 | 1,899 |
 
   Count each path once. The inventory includes compatibility imports and excludes indirect callers whose names omit `hook`. Trace those callers separately.
 
@@ -58,6 +58,12 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 ## Verification history
 
 ### Combined verification
+
+The installed macOS arm64 wheel at `6b2ccb1c71` matched 1,276 Guard modules and excluded 31 retired modules. Its packaged outage contract matched the runtime export. For seven harness names and four events, all 28 expired responses matched the standalone renderer. The same-store upgrade passed again. All 31 installed verification commands exited successfully, with version-specific skips. The current daemon exited with status 0 after the interrupt. The previous daemon stopped on the signal with status -2.
+
+The hosted run at `5ddfc37411` caught stale platform inventory entries and a missing integer type for reaped process identifiers. At `6b2ccb1c71`, the local audit accepted all 516 platform entries and the changed adapters passed type checking. Verify both jobs on the next combined push.
+
+On macOS arm64, a 3.62.0 worker created a review in a fresh store. The installed 3.63.0 worker at `df693be600` reopened that store with the older binary configured and automatically selected the bundled runtime. The next three reviews produced a wait and resume record for a live process, neither record for a stale process and both records for another live process. This check covers the worker queue. Stored launchers and interactive shutdown remain open.
 
 The hosted run at `ec4dc7a15e` completed with 310 successful checks, 42 skipped and no unresolved review threads. That run predates the launcher and approval changes. Both Windows discovery jobs exercised process retirement and read-only grant inspection.
 
