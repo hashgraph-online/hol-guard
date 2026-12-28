@@ -258,7 +258,7 @@ def authorization_plan(
         or not isinstance(directories, list)
         or not 1 <= len(directories) <= 3
         or not isinstance(mode, str)
-        or mode not in ("live", "carry", "anchor")
+        or mode not in ("live", "carry", "anchor", "anchor_required")
         or (operation != "runner" and mode != "live")
     ):
         raise _reject()

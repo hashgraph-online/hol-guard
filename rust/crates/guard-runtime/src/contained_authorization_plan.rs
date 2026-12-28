@@ -52,6 +52,8 @@ struct Request {
     workspace: Option<String>,
     cwd: Option<String>,
     plan: Option<String>,
+    #[serde(default)]
+    wrapped: bool,
 }
 
 impl Request {
@@ -120,8 +122,17 @@ impl Request {
                         "caller" => {}
                         _ => return None,
                     }
+                    // A peeled node command may resolve its tool from the parent.
+                    // Recheck that policy even when the child accepted the plan.
+                    let mut receipt = rule["receipt"].as_str()?;
+                    if receipt == "anchor"
+                        && self.wrapped
+                        && self.cwd.as_deref()? != self.workspace.as_deref()?
+                    {
+                        receipt = "anchor_required";
+                    }
                     return Some(
-                        json!({"command": join(&argv), "directories": directories, "receipt": rule["receipt"].as_str()?}),
+                        json!({"command": join(&argv), "directories": directories, "receipt": receipt}),
                     );
                 }
             }

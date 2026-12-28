@@ -413,6 +413,7 @@ def run_authorized_contained_test(
         "profile": plan_profile,
         "workspace": str(workspace),
         "cwd": str(cwd),
+        "wrapped": wrapped is not None,
         "plan": str(plan_cwd) if isinstance(plan_cwd, Path) else None,
     }
 
@@ -425,14 +426,17 @@ def run_authorized_contained_test(
             if mode == "carry":
                 response = carried_receipt(response, issued)
             outcome = check(response, role)
-            if outcome == "retry_wrapped" and mode == "anchor" and wrapped is not None:
-                issued_input = wrapped.get("tool_input")
-                if isinstance(issued_input, dict):
-                    anchored, _, _ = authorization_plan("anchor", argv, budget=budget, **context)
-                    response = settled_authority(
-                        authorize, {**wrapped, "tool_input": {**issued_input, "command": anchored}}
-                    )
-                    outcome = check(response, role)
+            if (mode == "anchor_required" and outcome in ("accept", "retry_wrapped")) or (
+                mode == "anchor" and outcome == "retry_wrapped" and wrapped is not None
+            ):
+                issued_input = wrapped.get("tool_input") if wrapped is not None else None
+                if wrapped is None or not isinstance(issued_input, dict):
+                    raise _reject()
+                anchored, _, _ = authorization_plan("anchor", argv, budget=budget, **context)
+                response = settled_authority(
+                    authorize, {**wrapped, "tool_input": {**issued_input, "command": anchored}}
+                )
+                outcome = check(response, role)
             if outcome != "accept":
                 raise _reject(response)
             budget.remaining_deadline()

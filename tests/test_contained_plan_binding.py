@@ -13,6 +13,30 @@ from codex_plugin_scanner.guard.runtime.contained_test_request import PlanBudget
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
 
 
+def test_wrapped_tool_cannot_drop_the_parent_check(tmp_path: Path) -> None:
+    child = tmp_path / "project"
+    child.mkdir()
+    config = child / "tsconfig.json"
+    config.write_text("{}", encoding="utf-8")
+    argv = ("node", "tsc", "-p", config.name)
+    context = {
+        "kind": "node_tool",
+        "profile": "node-tool-readonly-v1",
+        "workspace": str(tmp_path),
+        "cwd": str(child),
+        "plan": str(child),
+        "wrapped": True,
+    }
+    command, directories, mode = authorization_plan("runner", argv, **context)
+    assert mode == "anchor_required"
+    request = {"operation": "runner", "command": argv, **context}
+    reply = {"command": command, "directories": directories, "receipt": "anchor"}
+    assert not contained_plan_matches(request, reply)
+    anchored, _, _ = authorization_plan("anchor", argv, **context)
+    assert str(config) in anchored
+    assert authorization_plan("runner", argv, **{**context, "wrapped": False})[2] == "anchor"
+
+
 def test_live_runner_requires_the_original_command_and_every_directory(tmp_path: Path) -> None:
     caller = tmp_path / "caller"
     project = caller / "nested project"

@@ -8,6 +8,9 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [x] At `32a253ba84` the installed planner and verifier shared one deadline across capabilities. Late replies stopped the next launch on both runtime selections. The current resident verified the request directly and the previous runtime used the packaged verifier.
+- [ ] Recheck the parent policy for a wrapped TypeScript command after the child accepts it. On `32a253ba84` the command still ran after the parent policy became invalid. Verify refusal in either directory and recovery in the same installation.
+
 - [x] At `1e433f0044` both runtime selections passed the installed planner checks for quoting, path anchoring, distinct directories, missing plans and recovery. With the matching runtime the nested Vitest project ran, refused invalid workspace and project policies separately, then ran again. The wheel matched 1,271 modules and excluded 31 retired modules.
 - [ ] Verify the complete wrapped retry after a live review. Keep the launcher callback until native execution can consume every live answer.
 - [x] At `0ebbe3ed3f`, the installed client selected the packaged Rust verifier before sending a projection to an older resident. Both runtime selections accepted the expected role, rejected a mismatched role and resolved a nested directory. With its matching publisher, the older resident ran the nested Vitest project and stopped at the next project check after either policy changed. A fresh run succeeded after republication. The previous client at `1e433f0044` rejected the older resident's reply before launch.
