@@ -44,6 +44,27 @@ pub struct CommandSegment {
 }
 
 impl CommandSegment {
+    /// Resolve an explicit env invocation without using the parent process environment.
+    pub fn env_launch(
+        &self,
+        cwd: &std::path::Path,
+    ) -> Option<(Vec<String>, std::path::PathBuf, bool)> {
+        let (first, args) = self.tokens.split_first()?;
+        if std::path::Path::new(first).file_name()? != "env" {
+            return None;
+        }
+        let parsed = crate::env_wrapper::parse_env_wrapper(args, None, Some(cwd));
+        if !parsed.complete {
+            return None;
+        }
+        let delta = parsed.environment_delta;
+        let inherit = !delta.clear
+            && parsed.option_effects.search_path.is_none()
+            && !delta.unset_names.iter().any(|n| n == "PATH")
+            && !delta.assignments.iter().any(|(n, _)| n == "PATH");
+        Some((parsed.executable_argv, parsed.effective_cwd?, inherit))
+    }
+
     pub fn to_dict(&self) -> Value {
         json!({
             "text": self.text,

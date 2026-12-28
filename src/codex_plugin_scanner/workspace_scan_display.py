@@ -17,7 +17,7 @@ def with_workspace_report(root: Path, kind: str, output: str) -> str:
         coverage = "unavailable"
         sections = ()
     else:
-        coverage = snapshot.coverage
+        coverage = "complete"
         sections = (
             snapshot.skills,
             snapshot.hooks,

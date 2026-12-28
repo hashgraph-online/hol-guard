@@ -110,53 +110,102 @@ static COMMIT_SHA: LazyLock<Regex> =
 static PUBLISH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)\b(?:packages|contents|id-token)["']?\s*:\s*["']?write\b"#).expect("publish")
 });
-static PUBLIC_EVENT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:on:\s*\[?\s*|[ \t]+-?\s*)(?:pull_request_target|issue_comment|issues|pull_request_review_comment)\b").expect("external trigger")
-});
 static OUTSIDE_TEXT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\$\{\{\s*github\.event\.(?:issue|comment|pull_request|review)\.(?:title|body|head\.ref)\b").expect("external text")
 });
 
-fn release_cache(lines: &[&str]) -> bool {
-    let mut job_indent = None;
-    let mut cache = false;
-    let mut publish = false;
+#[derive(Default)]
+struct Publishing {
+    shared: bool,
+    environment: bool,
+    public: bool,
+    write: bool,
+}
+
+fn publishing(lines: &[&str]) -> Publishing {
+    static RUN_PUBLISH: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(?:npm\s+publish|cargo\s+publish|gh\s+release\s+(?:create|upload))\b")
+            .expect("release command")
+    });
+    static ENV: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#">>\s*["']?\$(?:GITHUB_ENV|\{GITHUB_ENV\})["']?(?:\s|$)"#)
+            .expect("environment destination")
+    });
+    let mut result = Publishing::default();
+    let mut parents: Vec<(usize, &str)> = Vec::new();
+    let (mut cache, mut release) = (false, false);
     for line in lines {
         let text = line.trim();
         if text.is_empty() {
             continue;
         }
         let indent = line.len() - line.trim_start().len();
-        if indent == 0 {
-            job_indent = text.starts_with("jobs:").then_some(0);
-            continue;
+        while parents.last().is_some_and(|(level, _)| *level >= indent) {
+            parents.pop();
         }
-        let Some(level) = &mut job_indent else {
-            continue;
-        };
-        if *level == 0 || indent <= *level {
-            *level = indent;
+        let top = parents.first().map(|p| p.1);
+        let parent = parents.last().map(|p| p.1);
+        let entry = text.strip_prefix("- ").unwrap_or(text);
+        let (raw, value) = entry.split_once(':').unwrap_or((entry, ""));
+        let key = raw.trim().trim_matches(['\'', '"']);
+        let value = value.trim();
+        if (top.is_none() && key == "on") || (parent == Some("on") && parents.len() == 1) {
+            let events = if top.is_none() { value } else { key };
+            result.public |= events.split([',', '[', ']', '{', '}']).any(|event| {
+                matches!(
+                    event
+                        .split(':')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .trim_matches(['\'', '"']),
+                    "pull_request_target"
+                        | "issue_comment"
+                        | "issues"
+                        | "pull_request_review_comment"
+                )
+            });
+        }
+        let job = top == Some("jobs") && parents.len() == 2;
+        if key == "permissions" && (top.is_none() || job) {
+            result.write |=
+                value.trim_matches(['\'', '"']) == "write-all" || PUBLISH.is_match(value);
+        } else if parent == Some("permissions")
+            && (parents.len() == 1 || (parents.len() == 3 && top == Some("jobs")))
+        {
+            result.write |= PUBLISH.is_match(text);
+        }
+        if top == Some("jobs") && parents.len() == 1 {
             cache = false;
-            publish = false;
+            release = false;
         }
-        cache |= USES.captures(line).is_some_and(|c| {
-            c[1].starts_with("actions/cache@") || c[1].starts_with("actions/cache/restore@")
-        });
-        publish |= [
-            "npm publish",
-            "cargo publish",
-            "gh release create",
-            "gh release upload",
-            "pypa/gh-action-pypi-publish@",
-            "softprops/action-gh-release@",
-        ]
-        .iter()
-        .any(|s| text.contains(s));
-        if cache && publish {
-            return true;
+        let step = top == Some("jobs") && parents.get(2).is_some_and(|p| p.1 == "steps");
+        if step && parent != Some("run") && key == "uses" {
+            let action = value.trim_start_matches(['\'', '"']);
+            cache |= action.starts_with("actions/cache@")
+                || action.starts_with("actions/cache/restore@");
+            release |= action.starts_with("pypa/gh-action-pypi-publish@")
+                || action.starts_with("softprops/action-gh-release@");
+        }
+        if step && (key == "run" || parent == Some("run")) {
+            let cmd = if parent == Some("run") {
+                text
+            } else {
+                value.trim_matches(['\'', '"'])
+            };
+            release |= RUN_PUBLISH.is_match(cmd);
+            result.environment |=
+                OUTSIDE_TEXT.is_match(cmd) && ENV.is_match(cmd) && !cmd.starts_with('#');
+        }
+        result.shared |= cache && release;
+        if parent != Some("run")
+            && (value.is_empty() || value.starts_with(['|', '>']))
+            && entry.contains(':')
+        {
+            parents.push((indent, key));
         }
     }
-    false
+    result
 }
 
 /// The rules a workflow's `text` matches, in rule order and each at most once.
@@ -170,6 +219,7 @@ pub fn detect_ci_workflow_risk(text: &str) -> Vec<CiWorkflowRule> {
         GH_PR_CHECKOUT.is_match(line)
             || (CHECKOUT_TARGET.is_match(line) && UNTRUSTED_REF.is_match(line))
     });
+    let publishing = publishing(&lines);
     let write_all = outside_action_inputs(&lines).any(|line| WRITE_ALL.is_match(line));
     let untrusted_checkout = any(&PRIVILEGED_TRIGGER) && any(&CHECKOUT) && checks_out_head;
     let unpinned = lines
@@ -181,7 +231,7 @@ pub fn detect_ci_workflow_risk(text: &str) -> Vec<CiWorkflowRule> {
         (write_all, WRITE_ALL_PERMISSIONS),
         (unpinned, UNPINNED_ACTION),
         (
-            release_cache(&lines),
+            publishing.shared,
             CiWorkflowRule {
                 id: "ci.workflow.release-cache",
                 category: "supply_chain",
@@ -194,9 +244,7 @@ pub fn detect_ci_workflow_risk(text: &str) -> Vec<CiWorkflowRule> {
             },
         ),
         (
-            lines.iter().any(|line| {
-                line.contains("GITHUB_ENV") && line.contains(">>") && OUTSIDE_TEXT.is_match(line)
-            }),
+            publishing.environment,
             CiWorkflowRule {
                 id: "ci.workflow.external-environment",
                 title: "Outside text can change the environment of later steps",
@@ -208,8 +256,7 @@ pub fn detect_ci_workflow_risk(text: &str) -> Vec<CiWorkflowRule> {
             },
         ),
         (
-            any(&PUBLIC_EVENT)
-                && (write_all || outside_action_inputs(&lines).any(|line| PUBLISH.is_match(line))),
+            publishing.public && publishing.write,
             CiWorkflowRule {
                 id: "ci.workflow.public-publish",
                 title: "An outside event can start a workflow with write permissions",

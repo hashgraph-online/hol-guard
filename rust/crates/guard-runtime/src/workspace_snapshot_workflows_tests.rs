@@ -75,6 +75,7 @@ fn a_privileged_workflow_that_runs_pull_request_code_is_reported_without_its_tex
     assert_eq!(
         found(&workflows),
         [
+            (path.clone(), "ci.workflow.public-publish".to_owned()),
             (path.clone(), "ci.workflow.unpinned-action".to_owned()),
             (path.clone(), "ci.workflow.untrusted-checkout".to_owned()),
             (path, "ci.workflow.write-all-permissions".to_owned()),
@@ -84,7 +85,7 @@ fn a_privileged_workflow_that_runs_pull_request_code_is_reported_without_its_tex
     for quoted in ["actions/checkout", "head.sha", "npm ci", "@v4"] {
         assert!(!text.contains(quoted), "{quoted}");
     }
-    let finding = &workflows["findings"][1];
+    let finding = &workflows["findings"][2];
     assert_eq!(finding["severity"], "high");
     assert_eq!(finding["category"], "execution");
     assert_eq!(finding["finding_id"].as_str().unwrap().len(), 32);
@@ -213,7 +214,7 @@ fn findings_are_stable_and_one_per_rule_and_workflow() {
         .iter()
         .map(|finding| finding["finding_id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids.len(), 6);
+    assert_eq!(ids.len(), 8);
 }
 
 #[test]

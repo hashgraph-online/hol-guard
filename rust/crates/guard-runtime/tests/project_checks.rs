@@ -44,8 +44,23 @@ fn project_and_command_contracts() {
     .unwrap();
     std::fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
     std::fs::write(root.path().join(".github/workflows/release.yml"),
-        "on: issue_comment\npermissions:\n  contents: write\njobs:\n  build:\n    steps:\n      - uses: actions/cache@v4\n      - run: echo \"${{ github.event.comment.body }}\" >> \"$GITHUB_ENV\"\n      - run: npm publish\n"
+        "on: [push, issue_comment]\npermissions:\n  contents: write\njobs:\n  build:\n    steps:\n      - uses: actions/cache@v4\n      - run: echo \"${{ github.event.comment.body }}\" >> \"$GITHUB_ENV\"\n      - run: npm publish\n"
     ).unwrap();
+    std::fs::write(
+        root.path().join(".github/workflows/read.yml"),
+        r#"on: push
+permissions: read-all
+jobs:
+  issues:
+    steps:
+      - uses: actions/cache@v4
+      - name: Verify npm publish configuration
+        run: |
+          echo 'contents: write'
+          echo "${{ github.event.comment.body }}" >> GITHUB_ENV.txt
+"#,
+    )
+    .unwrap();
     let folder = ask(
         "workspace-snapshot",
         json!({
@@ -99,6 +114,12 @@ fn project_and_command_contracts() {
             "{rule}"
         );
     }
+    assert!(!result["workflows"]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["path"] == ".github/workflows/read.yml"
+            && item["rule_id"] != "ci.workflow.unpinned-action"));
     let answer = ask(
         "pre-tool",
         json!({

@@ -120,17 +120,6 @@ pub(crate) fn apply_to_envelope(
         return result;
     };
     let source_info = &envelope.source;
-    let result = if command.contains("blood") {
-        blood_project::check(
-            envelope,
-            &command,
-            result,
-            &action,
-            snapshot.mode == "observe",
-        )
-    } else {
-        result
-    };
     let launches = runtime_launches(
         &command,
         source_info.cwd.as_deref().map(Path::new),
@@ -140,16 +129,19 @@ pub(crate) fn apply_to_envelope(
             .as_ref()
             .map(|environment| environment.path.as_str()),
     );
-    if launches.is_empty() {
-        return result;
-    }
-    let Some(advisories) = source::advisories(Path::new(&envelope.source.guard_home)) else {
-        return result;
-    };
-    let finding = launches.iter().find_map(|path| affected(path, &advisories));
-    match finding {
-        Some(finding) => raise(result, &finding, &action, snapshot.mode == "observe"),
+    let observe = snapshot.mode == "observe";
+    let finding = (!launches.is_empty())
+        .then(|| source::advisories(Path::new(&source_info.guard_home)))
+        .flatten()
+        .and_then(|advisories| launches.iter().find_map(|path| affected(path, &advisories)));
+    let result = match finding {
+        Some(finding) => raise(result, &finding, &action, observe),
         None => result,
+    };
+    if command.contains("blood") {
+        blood_project::check(envelope, &command, result, &action, observe)
+    } else {
+        result
     }
 }
 

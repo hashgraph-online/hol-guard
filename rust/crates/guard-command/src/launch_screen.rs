@@ -58,7 +58,7 @@ struct Screen {
 }
 
 impl Screen {
-    fn argv(&mut self, argv: &[String]) {
+    fn argv(&mut self, argv: &[String]) -> Vec<String> {
         let mut argv = after_assignments(argv).to_vec();
         for _ in 0..MAX_WRAPPERS {
             if let Some(next) = after_env(&argv) {
@@ -74,6 +74,7 @@ impl Screen {
         if let Some(script) = shell_script(&argv) {
             self.script(script);
         }
+        argv
     }
 
     fn script(&mut self, script: &str) {
@@ -102,20 +103,48 @@ impl Screen {
         // segments, so each command is split from the raw script, as the
         // pipeline screen does.
         let preserve_backslash = cfg!(windows);
-        let Ok(commands) = split_pipelines_including_background(script, preserve_backslash) else {
-            return;
-        };
         let chars: Vec<char> = script.chars().collect();
+        let commands = match split_pipelines_including_background(script, preserve_backslash) {
+            Ok(commands) => commands,
+            Err("command_redirect_not_yet_supported") => {
+                // Only for locating segment boundaries. Keep offsets into the
+                // original script so each launch sees its own output path.
+                let mut masked = chars.clone();
+                for redirect in crate::command_structure::extract_command_redirects(script, &[]) {
+                    if matches!(redirect.operator.as_str(), ">" | "1>" | ">>" | "1>>") {
+                        masked[redirect.start..redirect.end].fill('_');
+                    }
+                }
+                let Ok(commands) = split_pipelines_including_background(
+                    &masked.iter().collect::<String>(),
+                    preserve_backslash,
+                ) else {
+                    return;
+                };
+                commands
+            }
+            Err(_) => return,
+        };
         let mut downloads = std::collections::BTreeSet::new();
+        let mut cwd = std::path::PathBuf::new();
         for command in commands {
             let text: String = chars[command.start..command.end].iter().collect();
             if let Ok(words) = shell_tokens(&text, preserve_backslash) {
-                let argv = after_assignments(&words);
+                let argv = self.argv(&words);
                 if let Some((exe, args)) = argv.split_first() {
                     let name = program(exe);
-                    let target = if SHELLS.contains(&name)
-                        || matches!(name, "python" | "python3" | "node" | "ruby")
-                    {
+                    if name == "cd" {
+                        if let [dir] = args {
+                            cwd = download_path(&cwd, dir);
+                        } else {
+                            downloads.clear();
+                            cwd.clear();
+                        }
+                        continue;
+                    }
+                    let target = if SHELLS.contains(&name) {
+                        shell_file(args)
+                    } else if matches!(name, "python" | "python3" | "node" | "ruby") {
                         args.iter()
                             .find(|w| !w.starts_with('-'))
                             .map(String::as_str)
@@ -123,8 +152,7 @@ impl Screen {
                         exe.contains('/').then_some(exe.as_str())
                     };
                     if let Some(path) = target {
-                        self.risk.remote_code |=
-                            downloads.contains(path.strip_prefix("./").unwrap_or(path));
+                        self.risk.remote_code |= downloads.contains(&download_path(&cwd, path));
                     }
                     if matches!(name, "curl" | "wget")
                         && args.iter().any(|w| {
@@ -135,24 +163,76 @@ impl Screen {
                             })
                         })
                     {
+                        for redirect in
+                            crate::command_structure::extract_command_redirects(&text, &[])
+                        {
+                            if matches!(redirect.operator.as_str(), ">" | "1>" | ">>" | "1>>") {
+                                downloads.insert(download_path(&cwd, &redirect.target));
+                            }
+                        }
                         let flags = if name == "curl" {
                             ["-o", "--output"]
                         } else {
                             ["-O", "--output-document"]
                         };
-                        for pair in args.windows(2) {
-                            if flags.contains(&pair[0].as_str()) && pair[1] != "-" {
-                                downloads.insert(
-                                    pair[1].strip_prefix("./").unwrap_or(&pair[1]).to_owned(),
-                                );
+                        for (i, arg) in args.iter().enumerate() {
+                            let path = if flags.contains(&arg.as_str()) {
+                                args.get(i + 1).map(String::as_str)
+                            } else {
+                                arg.strip_prefix(flags[1])
+                                    .and_then(|s| s.strip_prefix('='))
+                                    .or_else(|| arg.strip_prefix(flags[0]))
+                            };
+                            if let Some(file) = path.filter(|p| !p.is_empty() && *p != "-") {
+                                downloads.insert(download_path(&cwd, file));
                             }
                         }
                     }
                 }
-                self.argv(&words);
             }
         }
     }
+}
+
+fn shell_file(args: &[String]) -> Option<&str> {
+    let mut words = args.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        if word == "--" {
+            return words.next();
+        }
+        if SHELL_VALUE_OPTIONS.contains(&word) {
+            let value = words.next()?;
+            if word == "-o" && value == "noexec" {
+                return None;
+            }
+        } else if matches!(word, "--command" | "--noexec") || word.starts_with("--command=") {
+            return None;
+        } else if word.starts_with("--") || word.starts_with('+') {
+            continue;
+        } else if let Some(flags) = word.strip_prefix('-') {
+            if flags.is_empty() || flags.contains(['c', 's', 'n']) {
+                return None;
+            }
+        } else {
+            return Some(word);
+        }
+    }
+    None
+}
+
+fn download_path(cwd: &std::path::Path, file: &str) -> std::path::PathBuf {
+    let mut path = cwd.to_owned();
+    for part in std::path::Path::new(file).components() {
+        use std::path::Component;
+        match part {
+            Component::CurDir => (),
+            Component::ParentDir if path.file_name().is_some() => {
+                path.pop();
+            }
+            _ => path.push(part),
+        }
+    }
+    path
 }
 
 fn shell_request(script: &str) -> CommandModelRequestV1 {

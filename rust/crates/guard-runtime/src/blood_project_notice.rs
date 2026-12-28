@@ -113,84 +113,145 @@ pub(super) fn check(
         "guard-shell",
         true,
     );
-    let Some((exe, _)) = model
-        .segments
-        .first()
-        .and_then(launched)
-        .filter(|(exe, args)| {
-            matches!(
+    let mut known_context = super::Known::default();
+    let mut directory = Some(cwd.to_path_buf());
+    let mut launches = Vec::new();
+    for segment in &model.segments {
+        let env = directory.as_deref().and_then(|dir| segment.env_launch(dir));
+        let launch = match &env {
+            Some((argv, _, _)) => argv.split_first().map(|(exe, args)| (exe.as_str(), args)),
+            None => launched(segment),
+        };
+        if let Some((exe, args)) = launch {
+            if matches!(
                 Path::new(exe).file_name().and_then(OsStr::to_str),
                 Some("blood" | "blood.exe")
             ) && matches!(
                 args.first().map(String::as_str),
                 Some("check" | "test" | "run" | "build")
-            )
-        })
-    else {
+            ) {
+                if let Some(dir) = directory.as_ref() {
+                    launches.push((
+                        exe.to_owned(),
+                        env.as_ref().map_or(dir, |(_, dir, _)| dir).clone(),
+                        known_context.path
+                            && !segment.path_overridden
+                            && env.as_ref().is_none_or(|(_, _, inherit)| *inherit),
+                    ));
+                    if launches.len() >= super::MAX_LAUNCHES {
+                        break;
+                    }
+                }
+            }
+        }
+        match segment.executable.as_deref() {
+            Some("cd") => {
+                directory = match segment.arguments.as_slice() {
+                    [path] if !path.starts_with('-') && !path.contains(['$', '~']) => {
+                        let target = Path::new(path);
+                        if target.is_absolute() {
+                            Some(target.to_owned())
+                        } else {
+                            directory.map(|d| d.join(target))
+                        }
+                    }
+                    _ => None,
+                }
+            }
+            Some("pushd" | "popd" | "source" | "." | "eval") => directory = None,
+            _ => (),
+        }
+        known_context = known_context.after(segment);
+    }
+    if launches.is_empty() {
         return result;
-    };
-    let Some(root) = DirHandle::open_root(cwd) else {
-        return result;
-    };
+    }
     let Some(data) = notices(Path::new(&source.guard_home)) else {
         return result;
     };
     let Some(rows) = data.as_array() else {
         return result;
     };
-    let known = |shape| rows.iter().any(|r| r["shape"].as_str() == Some(shape));
-    let package = manifest(&root).unwrap_or_default();
-    static LINKER: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r#"(?m)^\s*(?:[^/\n]*?\b)?(?:ld_flags|linker|link_args|link_flags)\s*:[^}\n]*"[^"\n]*(?:\./|@(?:loader_path|rpath)|[a-zA-Z0-9_-]+/|\.o"|\.a")"#).expect("link flag")
-    });
-    let problem = if known("link inside the package store") && store_link(&root) {
-        Some("a link in the package store")
-    } else if known("project-relative linker file") && LINKER.is_match(&package) {
-        Some("a project file in its linker settings")
-    } else if known("bundled standard library")
-        && root
-            .stat(OsStr::new("std"))
-            .is_some_and(|node| node.kind == Kind::Directory)
-    {
-        Some("a bundled standard library")
-    } else {
-        None
-    };
-    if let Some(shape) = problem {
-        return raise_notice(result,format!("This Blood project has {shape}. Check it against the published compiler notices before running the command."),action,observe);
-    }
-    static PIN: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r#"(?m)^\s*[^/\n]*?\btoolchain\s*:\s*"v?(\d+\.\d+\.\d+)""#).expect("pin")
-    });
-    let selected = PIN
-        .captures(&package)
-        .and_then(|cap| version(&cap[1]))
-        .or_else(|| {
-            let path = super::resolve(
-                exe,
-                Some(cwd),
-                source
-                    .execution_environment
-                    .as_ref()
-                    .map(|e| e.path.as_str()),
-            )?;
-            let resolved = path.canonicalize().ok()?;
-            let dir = resolved.parent()?;
-            if dir.parent()?.file_name()? != "toolchains" {
-                return None;
-            }
-            version(dir.file_name()?.to_str()?)
+    let mut problem = None;
+    let mut old = None;
+    for (exe, dir, path_known) in launches {
+        let cwd = dir.as_path();
+        let Some(root) = DirHandle::open_root(cwd) else {
+            continue;
+        };
+        let known = |shape| rows.iter().any(|r| r["shape"].as_str() == Some(shape));
+        let package = manifest(&root).unwrap_or_default();
+        static LINKER: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(r#"(?m)^[^/\n]*?\b(?:ld_flags|linker|link_args|link_flags)\s*:\s*(?:\[[^\]]*?)?"(?:-L|-Wl,-rpath,)?(?:\./|@(?:loader_path|rpath)|[a-zA-Z0-9_-]+/|[\w.-]+\.(?:o|a)")"#).expect("link flag")
         });
-    if let Some(v) = selected {
-        if rows.iter().any(|row| {
-            row["affected"]
-                .as_str()
-                .and_then(|s| s.strip_prefix("<= "))
-                .and_then(version)
-                .is_some_and(|last| v <= last)
-        }) {
-            return hint(result, v);
+        problem = problem.or_else(|| {
+            if known("link inside the package store") && store_link(&root) {
+                Some("a link in the package store")
+            } else if known("project-relative linker file") && LINKER.is_match(&package) {
+                Some("a project file in its linker settings")
+            } else if known("bundled standard library")
+                && root
+                    .stat(OsStr::new("std"))
+                    .is_some_and(|node| node.kind == Kind::Directory)
+            {
+                Some("a bundled standard library")
+            } else {
+                None
+            }
+        });
+        static PIN: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(r#"(?m)^\s*[^/\n]*?\btoolchain\s*:\s*"v?(\d+\.\d+\.\d+)""#)
+                .expect("pin")
+        });
+        let selected = PIN
+            .captures(&package)
+            .and_then(|cap| version(&cap[1]))
+            .or_else(|| {
+                let path = super::resolve(
+                    &exe,
+                    Some(cwd),
+                    source
+                        .execution_environment
+                        .as_ref()
+                        .filter(|_| path_known)
+                        .map(|e| e.path.as_str()),
+                )?;
+                let resolved = path.canonicalize().ok()?;
+                let dir = resolved.parent()?;
+                if dir.parent()?.file_name()? != "toolchains" {
+                    return None;
+                }
+                version(dir.file_name()?.to_str()?)
+            });
+        if let Some(v) = selected {
+            if rows.iter().any(|row| {
+                row["affected"]
+                    .as_str()
+                    .and_then(|s| s.strip_prefix("<= "))
+                    .and_then(version)
+                    .is_some_and(|last| v <= last)
+            }) {
+                old = Some(v);
+            }
         }
+    }
+    let mut result = result;
+    if let Some(shape) = problem {
+        let message=format!("This Blood project has {shape}. Check it against the published compiler notices before running the command.");
+        let prior = result.reason.clone();
+        result = raise_notice(result, message.clone(), action, observe);
+        if !result.reason.contains(&message) {
+            result.reason = format!("{message} {}", result.reason);
+        }
+        if !prior.is_empty() && !result.reason.contains(&prior) {
+            result.reason.push_str(&format!(" {prior}"));
+        }
+        if result.minimum_action == "review" && result.reason_code == super::FINDING {
+            result.reason_code = super::FINDING_WITH_REVIEW.into();
+        }
+    }
+    if let Some(v) = old {
+        return hint(result, v);
     }
     result
 }
