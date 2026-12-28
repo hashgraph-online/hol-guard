@@ -424,6 +424,12 @@
   },
   "resident_transport": {
     "snapshot_kinds": ["continuation_correlation", "continuation_validate_snapshot"],
+    "refresh": {
+        "kind": "harness_adapter",
+        "harness": "claude-code",
+        "operation": "claude_refresh_owned",
+        "feature": "claude-owned-refresh-v1"
+    },
     "repair_publication": {
         "feature": "codex-repair-publication-v1",
         "operations": [

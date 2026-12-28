@@ -285,6 +285,12 @@ fn resident_transport() -> Value {
         "render": render_transport(),
         "edge": crate::resident_hook_edge_envelope::transport(),
         "snapshot_kinds": crate::runner_authority_op::SNAPSHOT_KINDS,
+        "refresh": {
+            "kind": "harness_adapter",
+            "harness": "claude-code",
+            "operation": "claude_refresh_owned",
+            "feature": crate::resident_op_features::OWNED_REFRESH
+        },
         "repair_publication": {
             "feature": crate::resident_op_features::REPAIR_PUBLICATION,
             "operations": [

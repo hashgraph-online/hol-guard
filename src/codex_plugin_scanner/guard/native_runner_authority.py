@@ -97,6 +97,15 @@ def native_runner_authority(
     status = None if use_bounded_probe else _native_runtime_status_memo()
     publication = _TRANSPORT["repair_publication"]
     repair = kind == "transition_files" and args.get("op") in publication["operations"]
+    refresh = _TRANSPORT["refresh"]
+    fresh_refresh = (
+        kind == refresh["kind"]
+        and args.get("op") == refresh["operation"]
+        and args.get("harness") == refresh["harness"]
+        and "owner" not in args
+        and args.get("held_dirs") == []
+    )
+    required = refresh["feature"] if fresh_refresh else publication["feature"] if repair else None
     if (
         status is not None
         and status.available
@@ -104,11 +113,7 @@ def native_runner_authority(
         and status.identity is not None
         and (
             (kind in _TRANSPORT["snapshot_kinds"] and status.manifest is None)
-            or (
-                repair
-                and status.capabilities is not None
-                and publication["feature"] not in status.capabilities.features
-            )
+            or (required and status.capabilities is not None and required not in status.capabilities.features)
         )
     ):
         # Select the packaged client before dispatch. Never retry a refusal.
@@ -122,10 +127,10 @@ def native_runner_authority(
             status = helper
     # Select before claiming. A missing or changed owner may never cause a
     # second claim, a separate journal write or a client-side retirement.
-    if repair and (
-        status is None or status.capabilities is None or publication["feature"] not in status.capabilities.features
-    ):
-        raise NativeRunnerAuthorityError("native_repair_publication_unavailable")
+    if required and (status is None or status.capabilities is None or required not in status.capabilities.features):
+        raise NativeRunnerAuthorityError(
+            "native_repair_publication_unavailable" if repair else "native_refresh_owner_unavailable"
+        )
     fields = dict(args)
     if (
         "windows" not in fields

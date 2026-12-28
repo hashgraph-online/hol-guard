@@ -80,7 +80,8 @@ def _refresh_owned(context: HarnessContext) -> None:
     reentrant = "owner" in request or bool(request["held_dirs"])
     deadline = time.monotonic() + _ENTRY["refresh_ms"] / 1000
     resident_home = _resolve_digest_home(None)
-    if supports_claude_owned_refresh(resident_home, deadline_monotonic=deadline, reentrant=reentrant):
+    supported = supports_claude_owned_refresh(resident_home, deadline_monotonic=deadline, reentrant=reentrant)
+    if supported or not reentrant:
         request.setdefault("deadline_ms", _ENTRY["refresh_ms"])
         answer = run_op(
             _HARNESS,
@@ -99,6 +100,7 @@ def _refresh_owned(context: HarnessContext) -> None:
         ):
             raise ValueError("Claude owned refresh answer is malformed")
         return
+    # Existing tokens belong to the previous resident and cannot cross processes.
     assert_transition_mutation_allowed(context.guard_home)
     with codex_install_transaction(
         context.guard_home,

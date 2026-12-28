@@ -5,6 +5,7 @@
 
 pub(crate) const ADAPTER_RESTART_WAIT: &str = "hook-adapter-restart-wait-v1";
 pub(crate) const REPAIR_PUBLICATION: &str = "codex-repair-publication-v1";
+pub(crate) const OWNED_REFRESH: &str = "claude-owned-refresh-v1";
 
 pub(crate) const CURSOR_BRIDGE_FEATURES: [&str; 4] = [
     crate::cursor_hook_bridge::BRIDGE_FEATURE,
@@ -57,6 +58,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::hook_worker_route::CONTINUATION_FEATURE,
     "codex-repair-authorize-claim-v1",
     REPAIR_PUBLICATION,
+    OWNED_REFRESH,
     crate::hook_protection_admission_op::FEATURE,
     crate::hook_policy_fence_window_op::POST_TOOL_REVIEW_REFRESH_FEATURE,
     crate::hook_direct_counters::VIA_DAEMON_FEATURE,
