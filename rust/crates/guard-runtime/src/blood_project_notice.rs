@@ -133,7 +133,11 @@ pub(super) fn check(
     let mut uncertain = false;
     let mut incomplete = false;
     let mut launches = Vec::new();
-    for segment in &model.segments {
+    let chars: Vec<_> = model.normalized_text.chars().collect();
+    for (index, segment) in model.segments.iter().enumerate() {
+        if model.syntax_only_heredoc(segment) {
+            continue;
+        }
         let env = segment.env_launch(&directory);
         let launch = match &env {
             Some((argv, _, _)) => argv.split_first().map(|(exe, args)| (exe.as_str(), args)),
@@ -162,6 +166,28 @@ pub(super) fn check(
             }
         }
         match segment.executable.as_deref() {
+            Some("cd")
+                if segment.pipeline_index > 0
+                    || model.segments.get(index + 1).is_some_and(|next| {
+                        next.execution_context == segment.execution_context
+                    }) =>
+            {
+                ()
+            }
+            Some("cd")
+                if matches!(
+                    chars[..segment.start.min(chars.len())]
+                        .iter()
+                        .rev()
+                        .skip_while(|c| c.is_whitespace())
+                        .take(2)
+                        .collect::<String>()
+                        .as_str(),
+                    "&&" | "||"
+                ) =>
+            {
+                uncertain = true
+            }
             Some("cd") => match segment.arguments.as_slice() {
                 [path] => match cd_target(&directory, home, path) {
                     Some(next) => {

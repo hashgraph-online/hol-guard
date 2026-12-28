@@ -122,6 +122,34 @@ pub struct CanonicalCommand {
 }
 
 impl CanonicalCommand {
+    /// Skip only the script body. An expanding heredoc can still run substitutions.
+    pub fn syntax_only_heredoc(&self, segment: &CommandSegment) -> bool {
+        let Some(context) = segment.execution_context.strip_prefix("heredoc:") else {
+            return false;
+        };
+        let Some((index, group)) = context.split_once(':') else {
+            return false;
+        };
+        let (Ok(index), Ok(_)) = (index.parse::<usize>(), group.parse::<usize>()) else {
+            return false;
+        };
+        let Some(doc) = extract_heredocs(&self.normalized_text)
+            .into_iter()
+            .nth(index)
+        else {
+            return false;
+        };
+        self.segments
+            .iter()
+            .find(|s| s.start <= doc.operator_start && doc.operator_start <= s.end)
+            .is_some_and(|owner| {
+                let mut args = owner.arguments.clone();
+                args.push("stdin.sh".to_owned());
+                crate::parser_wrappers::syntax_check_script(owner.executable.as_deref(), &args)
+                    .is_some()
+            })
+    }
+
     pub fn path_overridden(&self) -> bool {
         self.segments.iter().any(|s| s.path_overridden)
     }

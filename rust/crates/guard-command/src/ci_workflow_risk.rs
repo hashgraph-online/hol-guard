@@ -140,7 +140,9 @@ fn publishing(lines: &[&str]) -> Publishing {
             continue;
         }
         let indent = line.len() - line.trim_start().len();
-        while parents.last().is_some_and(|(level, _)| *level >= indent) {
+        while parents.last().is_some_and(|(level, key)| {
+            *level > indent || (*level == indent && !(*key == "steps" && text.starts_with("- ")))
+        }) {
             parents.pop();
         }
         let top = parents.first().map(|p| p.1);
@@ -149,6 +151,7 @@ fn publishing(lines: &[&str]) -> Publishing {
         let (raw, value) = entry.split_once(':').unwrap_or((entry, ""));
         let key = raw.trim().trim_matches(['\'', '"']);
         let value = value.trim();
+        let value = if value.starts_with('#') { "" } else { value };
         if (top.is_none() && key == "on") || (parent == Some("on") && parents.len() == 1) {
             let events = if top.is_none() { value } else { key };
             result.public |= events.split([',', '[', ']', '{', '}']).any(|event| {
@@ -193,7 +196,17 @@ fn publishing(lines: &[&str]) -> Publishing {
             } else {
                 value.trim_matches(['\'', '"'])
             };
-            release |= RUN_PUBLISH.is_match(cmd);
+            if !release && (cmd.contains("publish") || cmd.contains("release")) {
+                let chars: Vec<_> = cmd.chars().collect();
+                release = crate::parser_segments::split_pipelines_including_background(cmd, false)
+                    .map(|parts| {
+                        parts.iter().any(|p| {
+                            let command: String = chars[p.start..p.end].iter().collect();
+                            RUN_PUBLISH.is_match(command.trim_start())
+                        })
+                    })
+                    .unwrap_or_else(|_| RUN_PUBLISH.is_match(cmd));
+            }
             result.environment |=
                 OUTSIDE_TEXT.is_match(cmd) && ENV.is_match(cmd) && !cmd.starts_with('#');
         }

@@ -127,13 +127,21 @@ impl Screen {
         };
         let mut downloads = std::collections::BTreeSet::new();
         let mut cwd = std::path::PathBuf::new();
-        for command in commands {
+        let mut commands = commands.into_iter().peekable();
+        while let Some(command) = commands.next() {
             let text: String = chars[command.start..command.end].iter().collect();
             if let Ok(words) = shell_tokens(&text, preserve_backslash) {
                 let argv = self.argv(&words);
                 if let Some((exe, args)) = argv.split_first() {
                     let name = program(exe);
                     if name == "cd" {
+                        if command.pipeline_index > 0
+                            || commands
+                                .peek()
+                                .is_some_and(|next| next.group_index == command.group_index)
+                        {
+                            continue;
+                        }
                         if let [dir] = args {
                             cwd = download_path(&cwd, dir);
                         } else {
