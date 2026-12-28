@@ -26,11 +26,18 @@ fn a_script_below_home_is_written_out_wherever_it_runs() {
         "bash H/tools/build.sh one two".into(),
         "H/tools/build < notes.md".into(),
         "bash -eu -o pipefail H/tools/build.sh".into(),
+        "bash -O extglob H/tools/build.sh".into(),
+        "bash -euo pipefail H/tools/build.sh".into(),
+        "node -r ./setup.cjs H/tools/build.mjs".into(),
         "python3 -W ignore H/tools/check.py".into(),
+        "python3 -O H/tools/check.py".into(),
         "python3 H/tools/check.py docs/HOME.md MY_HOME".into(),
         "python3 H/tools/check.py \"about ~5 rows\"".into(),
         "git diff HEAD~1 | python3 H/tools/check.py".into(),
         "export MODE=\"a b\"; python3 H/tools/check.py".into(),
+        "printf \"%s\\n\" -verbose && python3 H/tools/check.py".into(),
+        "printf '%s ' -v name; python3 H/tools/check.py".into(),
+        "printf -- '-v'; python3 H/tools/check.py".into(),
         format!("python3 H/{SCRIPT} H/notes.md < H/other.md"),
     ] {
         let full = spelled(&command, &format!("{HOME}/"));
@@ -84,7 +91,22 @@ fn text_that_may_read_home_differently_is_left_alone() {
         "export HO\"ME\"=/srv/other; python3 ~/tools/check.py",
         "export HO\\ME=/srv/other; python3 ~/tools/check.py",
         "unset HOME; python3 ~/tools/check.py",
+        // The path may be split into several words.
+        "IFS=/; python3 $HOME/tools/check.py",
+        "IFS=/; python3 /srv/people/ada/tools/check.py $HOME/notes.md",
+        "I\"FS\"=/; python3 $HOME/tools/check.py",
+        // The name, the option or the program may be quoted or worked out.
         "printf -v HO\"ME\" /srv/other; python3 ~/tools/check.py",
+        "printf \"-v\" HO\"ME\" /srv/other; python3 ~/tools/check.py",
+        "printf '-v' \"${n}ME\" /srv/other; python3 ~/tools/check.py",
+        "printf -\"v\" \"${n}ME\" /srv/other; python3 ~/tools/check.py",
+        "printf -v\"${n}ME\" /srv/other; python3 ~/tools/check.py",
+        "printf $o \"${n}ME\" /srv/other; python3 ~/tools/check.py",
+        "print\"f\" -v \"${n}ME\" /srv/other; python3 ~/tools/check.py",
+        "MODE=fast printf -v \"${n}ME\" /srv/other; python3 ~/tools/check.py",
+        "MODE=fast eval \"$setup\"; python3 ~/tools/check.py",
+        "\"eval\" \"$setup\"; python3 ~/tools/check.py",
+        "$run \"${n}ME=/srv/other\"; python3 ~/tools/check.py",
         "python3 ~/tools/check.py ${HOME:-/srv/other}",
         "python3 ~/tools/check.py ~1/notes.md",
         "python3 ~/tools/check.py \"$(cat ~1/notes.md)\"",
@@ -109,6 +131,13 @@ fn text_that_may_read_home_differently_is_left_alone() {
     ] {
         assert_eq!(in_full(command, HOME), None, "{command}");
     }
+    // A separator set for one reader splits no word that starts with `~`.
+    assert_eq!(
+        in_full("IFS= read -r x < a.md; python3 ~/tools/check.py", HOME),
+        Some(format!(
+            "IFS= read -r x < a.md; python3 {HOME}/tools/check.py"
+        ))
+    );
     assert_eq!(in_full("python3 ~/tools/check.py", "/srv/a b"), None);
     assert_eq!(in_full("python3 ~/tools/check.py", "people/ada"), None);
 }
@@ -126,6 +155,12 @@ fn a_program_whose_output_becomes_part_of_a_command_is_left_alone() {
         "ls > $(~/bin/report)",
         "python3 ~/tools/check.py $(~/bin/report)",
         "export MODE=$(~/bin/report); python3 ~/tools/check.py",
+        "python3 ~/tools/check.py \"$(MODE=fast ~/bin/report)\"",
+        "python3 ~/tools/check.py \"$(timeout 5 ~/bin/report)\"",
+        "python3 ~/tools/check.py <<< \"$(~/bin/report)\"",
+        "cat <<< \"$(~/bin/report)\"",
+        "cat <<< $(~/bin/report)",
+        "cat <<< \"$(/srv/people/ada/bin/report)\"; python3 ~/tools/check.py",
     ] {
         assert_eq!(in_full(command, HOME), None, "{command}");
     }
