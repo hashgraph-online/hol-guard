@@ -10,6 +10,7 @@
 //! one to the sandbox. The launch checks run outside a call and are not
 //! limited here.
 
+use super::super::removal::inner_checkouts::search;
 use super::TIMED_OUT_REVIEW;
 use crate::pretool::post_merge_hook::memo;
 use guard_contracts::PreToolResultV1;
@@ -64,6 +65,7 @@ pub(in crate::pretool) fn open_call() -> CallScope {
     let outermost = LEFT.with(Cell::get).is_none();
     if outermost {
         LEFT.with(|left| left.set(Some(CALL_BUDGET)));
+        search::call_began();
     }
     CallScope { outermost }
 }
@@ -72,6 +74,7 @@ impl Drop for CallScope {
     fn drop(&mut self) {
         if self.outermost {
             LEFT.with(|left| left.set(None));
+            search::call_ended();
         }
     }
 }

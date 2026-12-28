@@ -364,7 +364,7 @@ pub(super) fn loses_work(
     })
 }
 
-fn metadata_error_keeps_review(error: &std::io::Error) -> bool {
+pub(super) fn metadata_error_keeps_review(error: &std::io::Error) -> bool {
     error.kind() != std::io::ErrorKind::NotFound
 }
 

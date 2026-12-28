@@ -64,3 +64,38 @@ fn a_metadata_error_is_not_an_empty_inventory_but_a_file_is() {
     std::fs::write(&file, b"synthetic").unwrap();
     assert_eq!(below_with_limits(&file, 0, 0, 0), Ok(Vec::new()));
 }
+
+#[test]
+fn a_checkout_deep_in_a_wide_folder_is_found() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path();
+    for number in 0..200 {
+        std::fs::create_dir_all(root.join(format!("{number}/a/b/c/d/e/f"))).unwrap();
+    }
+    assert_eq!(super::search::below(root), Ok(Vec::new()));
+    let deep = root.join("150/a/b/c/d/e/f");
+    std::fs::write(deep.join(".git"), b"synthetic marker").unwrap();
+    assert_eq!(super::search::below(root), Ok(vec![deep]));
+}
+
+#[test]
+fn a_search_out_of_time_is_not_a_complete_one() {
+    let fixture = tempfile::tempdir().unwrap();
+    let now = std::time::Instant::now();
+    assert_eq!(
+        super::search::search(fixture.path(), 4, 10, 12, now),
+        Err(Incomplete::TimeLimit)
+    );
+}
+
+#[test]
+fn one_call_searches_a_folder_once() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path();
+    super::search::call_began();
+    assert_eq!(super::search::below(root), Ok(Vec::new()));
+    std::fs::write(root.join(".git"), b"synthetic marker").unwrap();
+    assert_eq!(super::search::below(root), Ok(Vec::new()));
+    super::search::call_ended();
+    assert_eq!(super::search::below(root), Ok(vec![root.to_path_buf()]));
+}

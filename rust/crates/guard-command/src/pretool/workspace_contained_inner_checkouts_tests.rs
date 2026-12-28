@@ -1,7 +1,7 @@
 #![cfg(unix)]
 
 use super::super::ignore_probe::IgnoreProbe;
-use super::lose_work;
+use super::{lose_work, search::CHECKOUTS};
 use crate::pretool::PathContext;
 use std::path::PathBuf;
 
@@ -254,6 +254,38 @@ fn a_repository_kept_in_the_removed_folder_goes_with_it() {
     );
     bench.git("build/tree", &["add", "kept.txt"]);
     bench.git("build/tree", &["commit", "--quiet", "-m", "one"]);
+    assert!(bench.asks("build"));
+}
+
+/// A clone of one release names its source alone, so that has to stay.
+#[test]
+fn a_release_cloned_from_the_removed_folder_goes_with_it() {
+    let bench = Bench::new();
+    bench.checkout("../source");
+    bench.git("../source", &["tag", "v1"]);
+    let mirror = bench.repo.join("build/source.git");
+    let copy = ["clone", "--quiet", "--bare", "../source"];
+    bench.git("", &[&copy[..], &[mirror.to_str().unwrap()]].concat());
+    let source = format!("file://{}", mirror.display());
+    let clone = ["clone", "--quiet", "--depth", "1", "--branch", "v1"];
+    bench.git(
+        "",
+        &[&clone[..], &[source.as_str(), "build/release"]].concat(),
+    );
+    assert!(bench.asks("build"));
+    assert!(!bench.asks("build/release"));
+    std::fs::rename(&mirror, bench.repo.join("moved.git")).unwrap();
+    assert!(bench.asks("build/release"));
+}
+
+#[test]
+fn more_checkouts_than_are_asked_keep_the_review() {
+    let bench = Bench::new();
+    for number in 0..CHECKOUTS {
+        bench.clone(&format!("build/checkouts/{number}"));
+    }
+    assert!(!bench.asks("build"));
+    bench.clone("build/checkouts/more");
     assert!(bench.asks("build"));
 }
 

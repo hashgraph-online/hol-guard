@@ -401,8 +401,8 @@ fn loses_folder(folder: &Path, operand: &str, root: &Path, place: Place<'_>) -> 
         return true;
     }
     let path: PathBuf = folder.join(operand);
-    if std::fs::symlink_metadata(&path).is_err() {
-        return false;
+    if let Err(error) = std::fs::symlink_metadata(&path) {
+        return removal::metadata_error_keeps_review(&error);
     }
     removal::resolved(&path)
         .as_deref()

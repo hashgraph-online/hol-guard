@@ -10,16 +10,10 @@
 //! bring back, so only a checkout with work of its own counts.
 
 use super::ignore_probe::{lists, IgnoreProbe};
+use search::{below, checked_marker};
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-/// How far below the removed folder a checkout is looked for, and how many
-/// entries the search reads. An exhausted or incomplete walk cannot prove
-/// that the outer Git's answer covers the removed tree.
-const DEPTH: usize = 4;
-const ENTRIES: usize = 16_384;
-/// How many checkouts are asked. More cannot be verified within this walk.
-const CHECKOUTS: usize = 12;
 /// How much of the record of the last fetch is read.
 const FETCHED: usize = 256;
 const FETCHED_BYTES: u64 = 64 * 1024;
@@ -86,113 +80,6 @@ fn ignored_by(owner: &Path, path: &Path, ignore: &mut IgnoreProbe<'_>) -> bool {
             || ask(owner, &others, ignore).is_some_and(|visible| visible.is_empty()))
 }
 
-/// A traversal that could not enumerate the entire bounded tree.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Incomplete {
-    Metadata,
-    ReadDirectory,
-    DepthLimit,
-    EntryLimit,
-    CheckoutLimit,
-}
-
-fn checked_marker(folder: &Path) -> Result<bool, Incomplete> {
-    match folder.join(".git").symlink_metadata() {
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(_) => Err(Incomplete::Metadata),
-    }
-}
-
-fn record_checkout(
-    found: &mut Vec<PathBuf>,
-    folder: &Path,
-    limit: usize,
-) -> Result<(), Incomplete> {
-    if found.iter().any(|entry| entry == folder) {
-        return Ok(());
-    }
-    if found.len() >= limit {
-        return Err(Incomplete::CheckoutLimit);
-    }
-    found.push(folder.to_path_buf());
-    Ok(())
-}
-
-/// The checkouts at and below `folder`, also one inside another, without
-/// following a link: a removal takes the link alone. A partial traversal
-/// is never returned as though it were a complete checkout list.
-fn below(folder: &Path) -> Result<Vec<PathBuf>, Incomplete> {
-    below_with_limits(folder, DEPTH, ENTRIES, CHECKOUTS)
-}
-
-fn below_with_limits(
-    folder: &Path,
-    depth_limit: usize,
-    entry_limit: usize,
-    checkout_limit: usize,
-) -> Result<Vec<PathBuf>, Incomplete> {
-    let metadata = folder
-        .symlink_metadata()
-        .map_err(|_| Incomplete::Metadata)?;
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        return Ok(Vec::new());
-    }
-    if !index_parent_is_directory(&metadata) {
-        return Err(Incomplete::Metadata);
-    }
-    let mut found = Vec::new();
-    let (mut level, mut read) = (vec![folder.to_path_buf()], 0);
-    // At the depth boundary inspect the directory itself and its entries:
-    // leaf-only output is complete; another directory would exceed the bound.
-    for depth in 0..=depth_limit {
-        let mut next = Vec::new();
-        for folder in level {
-            let metadata = folder
-                .symlink_metadata()
-                .map_err(|_| Incomplete::Metadata)?;
-            if !index_parent_is_directory(&metadata) {
-                return Err(Incomplete::Metadata);
-            }
-            if checked_marker(&folder)? {
-                record_checkout(&mut found, &folder, checkout_limit)?;
-            }
-            let entries = std::fs::read_dir(&folder).map_err(|_| Incomplete::ReadDirectory)?;
-            for entry in entries {
-                let entry = entry.map_err(|_| Incomplete::ReadDirectory)?;
-                if read >= entry_limit {
-                    return Err(Incomplete::EntryLimit);
-                }
-                read += 1;
-                if entry.file_name() == ".git" {
-                    // Also notice a marker that appeared after the metadata check.
-                    record_checkout(&mut found, &folder, checkout_limit)?;
-                    continue;
-                }
-                let metadata = entry
-                    .path()
-                    .symlink_metadata()
-                    .map_err(|_| Incomplete::Metadata)?;
-                if metadata.file_type().is_symlink() || !metadata.is_dir() {
-                    continue;
-                }
-                if !index_parent_is_directory(&metadata) {
-                    return Err(Incomplete::Metadata);
-                }
-                if depth == depth_limit {
-                    return Err(Incomplete::DepthLimit);
-                }
-                next.push(entry.path());
-            }
-        }
-        if next.is_empty() {
-            return Ok(found);
-        }
-        level = next;
-    }
-    Err(Incomplete::DepthLimit)
-}
-
 /// What Git keeps in its folder while an operation waits to be continued.
 const PAUSED: [&str; 7] = [
     "BISECT_LOG",
@@ -236,13 +123,13 @@ fn commits_elsewhere(
     }
     // What a fetch or the clone brought in came from somewhere else. A tag
     // says nothing about that: one made here looks like one that was fetched.
+    let removed = std::fs::canonicalize(removed).ok()?;
     let mut fetched = fetched(&own);
-    fetched.extend(cloned(&own));
+    fetched.extend(cloned(&own, &removed));
     let mut kept = vec!["--not", "--remotes"];
     kept.extend(fetched.iter().map(String::as_str));
     // A linked worktree or a submodule keeps its branches and stash in a
     // repository that may well stay.
-    let removed = std::fs::canonicalize(removed).ok()?;
     if common.starts_with(removed) {
         if !ask(
             checkout,
@@ -410,8 +297,9 @@ fn fetched(git: &Path) -> Vec<String> {
 }
 
 /// The commit a clone started from, as the first line of the log says. A clone
-/// of one release has no remote branch that names it.
-fn cloned(git: &Path) -> Option<String> {
+/// of one release has no remote branch that names it. A source on this disk
+/// has to be there still, and outside `removed`.
+fn cloned(git: &Path, removed: &Path) -> Option<String> {
     let mut text = Vec::new();
     std::fs::File::open(git.join("logs/HEAD"))
         .ok()?
@@ -423,8 +311,24 @@ fn cloned(git: &Path) -> Option<String> {
     let (entry, message) = line.split_once('\t')?;
     let mut ids = entry.split(' ');
     let (before, id) = (ids.next()?, ids.next()?);
-    (message.starts_with("clone: from ") && before.bytes().all(|b| b == b'0') && object_id(id))
+    let source = message.strip_prefix("clone: from ")?;
+    (before.bytes().all(|b| b == b'0') && object_id(id) && outlives(source, removed))
         .then(|| id.to_owned())
+}
+
+/// Whether what `source` names is still there once `removed` is gone.
+fn outlives(source: &str, removed: &Path) -> bool {
+    let file = source.strip_prefix("file://");
+    if file.is_none() && !source.starts_with(['/', '\\']) && !Path::new(source).is_absolute() {
+        return true;
+    }
+    let path = file.unwrap_or(source);
+    // `file:///C:/source` names a drive.
+    let path = path
+        .strip_prefix('/')
+        .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
+        .unwrap_or(path);
+    std::fs::canonicalize(path).is_ok_and(|source| !source.starts_with(removed))
 }
 
 fn object_id(id: &str) -> bool {
@@ -434,6 +338,11 @@ fn object_id(id: &str) -> bool {
 fn ask(checkout: &Path, query: &[&str], ignore: &mut IgnoreProbe<'_>) -> Option<Vec<u8>> {
     ignore.checkout_output(checkout, query)
 }
+
+#[path = "workspace_contained_checkout_search.rs"]
+pub(in crate::pretool) mod search;
+#[cfg(test)]
+use search::{below_with_limits, Incomplete};
 
 #[cfg(test)]
 #[path = "workspace_contained_inner_checkouts_tests.rs"]
