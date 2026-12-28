@@ -55,6 +55,13 @@ fn write_one(
     ask: &Ask,
     mutation_attempted: &mut bool,
 ) -> Step<Vec<Value>> {
+    #[cfg(test)]
+    {
+        let object = change
+            .as_object()
+            .ok_or(Fault::Transition("files_invalid"))?;
+        super::faults::before_compare(&super::change_path(object)?)?;
+    }
     compare(std::slice::from_ref(change), from, false, ask)?;
     let object = change
         .as_object()
@@ -113,6 +120,16 @@ fn publish(
                     written.clear();
                 }
                 Err(_) => {}
+            }
+        } else if ordered && !written.is_empty() {
+            // A pre-write refusal did not mutate this file. Earlier writes
+            // depend on it, so restore them only if it is still at before.
+            // Matching after alone cannot prove that our writer owns it.
+            if let Some(file) = files.get(written.len()) {
+                if let Err(unknown) = compare(std::slice::from_ref(file), "before", false, ask) {
+                    restore_fault = Some(unknown);
+                    written.clear();
+                }
             }
         }
         for index in written.into_iter().rev() {

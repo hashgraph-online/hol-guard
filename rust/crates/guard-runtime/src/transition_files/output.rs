@@ -201,6 +201,8 @@ pub(crate) mod faults {
         Before,
         After,
         Changed,
+        BeforeCompareChanged,
+        BeforeCompareAfter,
     }
 
     thread_local! {
@@ -216,6 +218,22 @@ pub(crate) mod faults {
     /// How many planned failures did not happen.
     pub(crate) fn left() -> usize {
         PLANNED.with(|list| list.borrow().len())
+    }
+
+    /// Put another writer's bytes in place after preflight and before the
+    /// real per-file comparison. This does not inject a comparison failure.
+    pub(crate) fn before_compare(path: &Path) -> std::io::Result<()> {
+        PLANNED.with(|list| {
+            let mut list = list.borrow_mut();
+            let bytes: &[u8] = match list.first() {
+                Some((file, When::BeforeCompareChanged)) if path.ends_with(file) => b"changed",
+                Some((file, When::BeforeCompareAfter)) if path.ends_with(file) => b"b",
+                _ => return Ok(()),
+            };
+            std::fs::write(path, bytes)?;
+            list.remove(0);
+            Ok(())
+        })
     }
 
     pub(super) fn hit(path: &Path, now: When) -> std::io::Result<()> {
