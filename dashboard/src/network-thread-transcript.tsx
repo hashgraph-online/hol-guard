@@ -148,10 +148,11 @@ function SaveReply({
 }) {
   const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; host: HTMLElement }>();
   const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+  const [checking, setChecking] = useState(false);
   const [needsSave, setNeedsSave] = useState(false);
   const title = "Save to " + name(app) + "’s memory";
   async function save(proof?: SettingsSaveProofCredentials) {
-    if (state === "saving") return;
+    if (checking || state === "saving") return;
     setState("saving");
     try {
       if (!proof) {
@@ -187,9 +188,13 @@ function SaveReply({
   if (new TextEncoder().encode(replyNote(app, text)).length > 4096)
     return <p>This reply is too long to save as one note.</p>;
   const reuse = followUp && fitsSharedNote(app, replyNote(app, text)) && (
-    <ActionButton variant="outline" disabled={state === "saving" || !!gate} onClick={async () => {
-      setNeedsSave(false);
-      setNeedsSave((await followUp(app, text)) === "unsaved");
+    <ActionButton variant="outline" disabled={checking || state === "saving" || !!gate} onClick={async () => {
+      setChecking(true);
+      try {
+        setNeedsSave((await followUp(app, text)) === "unsaved");
+      } finally {
+        setChecking(false);
+      }
     }}>
       {last ? "Follow up" : `Follow up on ${name(app)}’s reply`}
     </ActionButton>
@@ -210,7 +215,7 @@ function SaveReply({
           Open the project notes for <bdi className="break-all">{folder}</bdi> and save this reply. Other
           chats with access to this project can read it. No files will be added.
         </p>
-        <ActionButton variant="outline" disabled={state === "saving" || !!gate} onClick={() => void save()}>
+        <ActionButton variant="outline" disabled={checking || state === "saving" || !!gate} onClick={() => void save()}>
           {state === "saving" ? "Saving…" : "Save reply"}
         </ActionButton>
       </details>

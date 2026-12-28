@@ -1,5 +1,5 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, gW as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gX as ensureGuardOverlayRoot, l as listContextWorkspaces, gY as contextAgentAvailability, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-Dg615HCP.js";
+import { l as localName, p as projectSessions } from "./network-workspace-D-aVeJsE.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BsbF5fGX.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
@@ -115,10 +115,11 @@ function SaveReply({
 }) {
   const [gate, setGate] = reactExports.useState();
   const [state, setState] = reactExports.useState("idle");
+  const [checking, setChecking] = reactExports.useState(false);
   const [needsSave, setNeedsSave] = reactExports.useState(false);
   const title = "Save to " + name(app) + "’s memory";
   async function save(proof) {
-    if (state === "saving") return;
+    if (checking || state === "saving") return;
     setState("saving");
     try {
       if (!proof) {
@@ -153,9 +154,13 @@ function SaveReply({
   }
   if (new TextEncoder().encode(replyNote(app, text)).length > 4096)
     return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "This reply is too long to save as one note." });
-  const reuse = followUp && fitsSharedNote(app, replyNote(app, text)) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: state === "saving" || !!gate, onClick: async () => {
-    setNeedsSave(false);
-    setNeedsSave(await followUp(app, text) === "unsaved");
+  const reuse = followUp && fitsSharedNote(app, replyNote(app, text)) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: checking || state === "saving" || !!gate, onClick: async () => {
+    setChecking(true);
+    try {
+      setNeedsSave(await followUp(app, text) === "unsaved");
+    } finally {
+      setChecking(false);
+    }
   }, children: last ? "Follow up" : `Follow up on ${name(app)}’s reply` });
   if (state === "saved" && !needsSave) return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
@@ -177,7 +182,7 @@ function SaveReply({
         /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: folder }),
         " and save this reply. Other chats with access to this project can read it. No files will be added."
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: state === "saving" || !!gate, onClick: () => void save(), children: state === "saving" ? "Saving…" : "Save reply" })
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: checking || state === "saving" || !!gate, onClick: () => void save(), children: state === "saving" ? "Saving…" : "Save reply" })
     ] }),
     state === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t save this reply. Check access to the original project and try again." }),
     gate && reactDomExports.createPortal(
