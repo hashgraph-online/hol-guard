@@ -47,7 +47,7 @@ enum Failure {
     RolledBack(Cause),
     RollbackUncertain {
         cause: Cause,
-        cleanup: rusqlite::Error,
+        cleanup: Box<rusqlite::Error>,
     },
     CommitUncertain(rusqlite::Error),
     CommittedNeedsReadback(rusqlite::Error),
@@ -119,7 +119,10 @@ fn owned(
         Err(cause) => {
             return match transaction.rollback() {
                 Ok(()) => Err(Failure::RolledBack(cause)),
-                Err(cleanup) => Err(Failure::RollbackUncertain { cause, cleanup }),
+                Err(cleanup) => Err(Failure::RollbackUncertain {
+                    cause,
+                    cleanup: Box::new(cleanup),
+                }),
             }
         }
     };
@@ -157,3 +160,7 @@ fn bootstrap(
 #[cfg(test)]
 #[path = "sqlite_store_complete_schema_engine_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sqlite_store_complete_schema_recovery_parity_tests.rs"]
+mod recovery_parity_tests;
