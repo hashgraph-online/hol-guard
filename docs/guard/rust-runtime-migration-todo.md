@@ -19,7 +19,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Installation and recovery
 
-- [x] The installed macOS arm64 wheel at `af1c04b3e4` replayed a pending discovery after a restart and 65,537 clock ticks. Forget revoked a ticket before the first action and again after reobservation. Pruning retained the pending delivery. A changed payload, duplicate, obsolete delivery and unconfirmed policy change left inventory unchanged. After shutdown the native writer had stored both actions from a post-tool request.
+- [x] Historical evidence from the deferred discovery prototype (not final combined-migration verification): The installed macOS arm64 wheel at `af1c04b3e4` replayed a pending discovery after a restart and 65,537 clock ticks. Forget revoked a ticket before the first action and again after reobservation. Pruning retained the pending delivery. A changed payload, duplicate, obsolete delivery and unconfirmed policy change left inventory unchanged. After shutdown the native writer had stored both actions from a post-tool request.
 
 - [ ] Verify fresh installs and normal upgrades from 3.62.0 before retiring stored entry points. Audit generated launchers, repair and removal for each supported harness. Include frozen forwarding, legacy grants, relative-home refusal before stdin and reviews for independent risks.
 - [ ] Keep the mixed installation limitation visible. Forcing the 3.62.0 binary to install hooks from the new package failed before all ten repair cases with `codex_hook_hook_probe_missing`. The old binary requires the probe marker retired in #9749. The failed install left the configuration unchanged. Do not count this pairing as verified repair.
@@ -39,7 +39,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 ### Review and merge
 
 - [x] Keep the migration and review fixes on one branch. The shutdown veto and both packaged contract checks passed at `12cd595290`. On macOS, interrupting a waiting lease propagated cancellation and reaped its child.
-- [ ] Verify the same candidate handles delayed discovery without regressing the catalog, reauthorizes a nested project, and removes the two exact saved Windows launcher variants. Preserve the existing repair response for older residents without replaying a consumed claim.
+- [ ] Verify the combined candidate reauthorizes a nested project and removes the two exact saved Windows launcher variants. Preserve the existing repair response for older residents without replaying a consumed claim.
+- [ ] Deferred discovery reliability follow-up: verify delayed discovery, clock rollback, cross-writer and direct writes, reservation abandonment, Forget/prune and current/prior durable recovery before enabling new pre-durable discovery retention. Do not mark these new ticket/ordering protections complete on the combined migration. Keep prototype source and historical evidence; the final smaller migration preserves main's counted pre-durable refusal and existing durable store retry/recovery.
 
 - [ ] Compare the whole branch with current main. Rebuild after the final removals and verify the installed package, parity, platform results and source inventory together. Earlier results apply only to the named builds.
 - [ ] Push the combined candidate to the existing PR. Batch review fixes, rerun affected checks, verify hosted checks and review threads on the final commit, then verify the merged result.
@@ -47,11 +48,11 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 ### Saved launcher compatibility
 
 - [x] At `262a01bb9e` on macOS arm64, both runtime selections retained an already bound observation after expiry and launched no readback helper. With time remaining, both restored the transition and connector setup without changing the denial or approval ID.
-- [x] The local `6f3c4c6d9a` wheel on macOS arm64 upgraded a table without a foreign key and replaced a stale trigger. It refused an altered record, a foreign epoch, a future tick, a divergent database copy and replay after deletion. Fresh discovery succeeded after deletion. The same database preserved ordering through a 3.62.0 write and a restart. The wheel matched 1,269 modules and excluded 30 retired modules.
+- [x] Historical evidence from the deferred discovery prototype (not final combined-migration verification): The local `6f3c4c6d9a` wheel on macOS arm64 upgraded a table without a foreign key and replaced a stale trigger. It refused an altered record, a foreign epoch, a future tick, a divergent database copy and replay after deletion. Fresh discovery succeeded after deletion. The same database preserved ordering through a 3.62.0 write and a restart. The wheel matched 1,269 modules and excluded 30 retired modules.
 
 - [x] At `9676b08fe3`, both runtime selections refused mismatched resident and standalone answers for pre-tool, prompt and post-tool events, then accepted the matching answer. Both preserved a symlinked configuration and skipped removal after a backup failure. The new runtime also passed the lifecycle stop and provisional manifest checks.
 - [x] At `35e2283a3f`, the installed launcher accepted the managed suffix, rejected three altered tails and refused frozen positional launches. It deducted elapsed time and returned the expected missing-runtime message on deciding and passive events.
-- [x] At `8a0c946a95` on macOS arm64, the installed candidate preserved newer catalog state across restarts and an update by 3.62.0 in the same database. A later retry after clock rollback required the policy barrier, applied once and kept the original observation time. The installed wheel matched 1,269 modules and excluded 30 retired modules. Six requests stayed ordered through two shutdowns.
+- [x] Historical evidence from the deferred discovery prototype (not final combined-migration verification): At `8a0c946a95` on macOS arm64, the installed candidate preserved newer catalog state across restarts and an update by 3.62.0 in the same database. A later retry after clock rollback required the policy barrier, applied once and kept the original observation time. The installed wheel matched 1,269 modules and excluded 30 retired modules. Six requests stayed ordered through two shutdowns.
 
 ### Combined build at `6964316fee`
 

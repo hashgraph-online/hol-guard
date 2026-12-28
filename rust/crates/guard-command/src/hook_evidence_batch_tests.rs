@@ -304,18 +304,20 @@ pub(super) fn record_discovery(
     store: &StubStore,
     actions: &[ComposioActionSchema],
     seen_at: &str,
-    retrying: bool,
 ) -> Result<(), io::Error> {
     let description = actions
         .first()
         .map(|action| action.description.as_str())
         .unwrap_or("");
+    let first_store_attempt = description == "retry-store"
+        && !store.calls().iter().any(|call| {
+            matches!(call, StoreCall::McpDiscovery(name, _) if name == description)
+        });
     store.push(StoreCall::McpDiscovery(
         description.to_owned(),
         seen_at.to_owned(),
-        retrying,
     ));
-    if description == "retry-store" && !retrying {
+    if first_store_attempt {
         return Err(io::Error::new(
             io::ErrorKind::TimedOut,
             "injected discovery wait",
@@ -324,12 +326,12 @@ pub(super) fn record_discovery(
     Ok(())
 }
 
-fn discovery_calls(store: &StubStore) -> Vec<(String, String, bool)> {
+fn discovery_calls(store: &StubStore) -> Vec<(String, String)> {
     store
         .calls()
         .into_iter()
         .filter_map(|call| match call {
-            StoreCall::McpDiscovery(name, stamp, retrying) => Some((name, stamp, retrying)),
+            StoreCall::McpDiscovery(name, stamp) => Some((name, stamp)),
             _ => None,
         })
         .collect()
@@ -337,7 +339,7 @@ fn discovery_calls(store: &StubStore) -> Vec<(String, String, bool)> {
 
 #[cfg(unix)]
 #[test]
-fn discovery_append_and_store_retries_keep_the_original_timestamp_and_retry_provenance() {
+fn discovery_append_refusal_keeps_the_existing_drop_and_durable_store_retry() {
     let gate = Gate::new();
     let journal = BatchJournal::new(true, None);
     let store = StubStore::gated(queue_home(), Arc::clone(&gate));
@@ -359,7 +361,7 @@ fn discovery_append_and_store_retries_keep_the_original_timestamp_and_retry_prov
     gate.wait_for_entry();
     for name in [
         "first-discovery",
-        "retry-append",
+        "refused-append",
         "later-discovery",
         "retry-store",
     ] {
@@ -375,42 +377,43 @@ fn discovery_append_and_store_retries_keep_the_original_timestamp_and_retry_prov
     gate.release();
     assert!(writer.stop(DRAIN_BUDGET_SECONDS));
     let calls = discovery_calls(&store);
-    let names: Vec<(&str, bool)> = calls
-        .iter()
-        .map(|(name, _, retrying)| (name.as_str(), *retrying))
-        .collect();
+    // A refused pre-durable discovery never reaches the store, matching
+    // current main. A durable store retry still inherits its original stamp.
+    let names: Vec<&str> = calls.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(
         names,
-        [
-            ("first-discovery", false),
-            ("later-discovery", false),
-            ("retry-store", false),
-            ("retry-append", true),
-            ("retry-store", true),
-        ]
+        ["first-discovery", "later-discovery", "retry-store", "retry-store"]
     );
     let appends = journal.discovery_attempts.lock().unwrap();
-    let delayed: Vec<&str> = appends
+    assert_eq!(appends.len(), 4);
+    let refused = appends
         .iter()
-        .filter(|(name, _, _)| name == "retry-append")
-        .map(|(_, stamp, _)| stamp.as_str())
-        .collect();
-    assert_eq!(appends.len(), 5);
-    assert!(appends[..4].windows(2).all(|pair| pair[0].2 < pair[1].2));
-    assert_eq!(appends[1].2, appends[4].2);
-    assert_eq!(delayed.len(), 2);
-    assert_eq!(delayed[0], delayed[1]);
-    assert_eq!(calls[3].1, delayed[0]);
-    assert_eq!(calls[2].1, calls[4].1);
+        .find(|(name, _, _)| name == "refused-append")
+        .unwrap();
+    let retried = appends
+        .iter()
+        .find(|(name, _, _)| name == "retry-store")
+        .unwrap();
+    assert_eq!(calls[2].1, retried.1);
+    assert_eq!(calls[2].1, calls[3].1);
+    let settled = journal.settled.lock().unwrap();
+    assert!(!settled.iter().flatten().any(|id| id == &refused.2));
+    assert_eq!(
+        settled.iter().flatten().filter(|id| *id == &retried.2).count(),
+        1
+    );
     assert!(journal.journal.records().is_empty());
     let stats = writer.stats();
-    assert_eq!(stats.processed, 5);
+    assert_eq!(stats.accepted, 5);
+    assert_eq!(stats.processed, 4);
     assert_eq!(stats.durable_pending, 0);
-    assert_eq!(stats.dropped, 0);
+    assert_eq!(stats.dropped, 1);
+    assert_eq!(stats.failures, 2);
+    assert!(stats.degraded);
 }
 
 #[test]
-fn recovered_discovery_is_ambiguous_even_when_its_old_journal_has_no_retry_field() {
+fn recovered_discovery_from_a_legacy_journal_keeps_its_original_timestamp() {
     let stamp = "2026-09-27T12:00:00.123456+00:00";
     let record = discovery_record("recovered", stamp);
     let raw: Map<String, Value> = serde_json::from_slice(&record.serialized()).unwrap();
@@ -433,7 +436,7 @@ fn recovered_discovery_is_ambiguous_even_when_its_old_journal_has_no_retry_field
     assert!(writer.stop(DRAIN_BUDGET_SECONDS));
     assert_eq!(
         discovery_calls(&store),
-        vec![("recovered".to_owned(), stamp.to_owned(), true)]
+        vec![("recovered".to_owned(), stamp.to_owned())]
     );
     assert!(journal.records().is_empty());
     let stats = writer.stats();

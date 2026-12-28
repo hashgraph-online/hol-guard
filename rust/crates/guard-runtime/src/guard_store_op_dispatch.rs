@@ -327,7 +327,6 @@ pub(crate) fn dispatch(
         "reconcile_remote_mcp_declarations" => {
             local_mcp_declarations::reconcile_remote_declarations(connection, args)
         }
-        "reserve_composio_discovery" => composio_catalog::clock::reserve(connection, args),
         "record_composio_discovery" => {
             composio_catalog::record_composio_discovery(connection, args)
         }

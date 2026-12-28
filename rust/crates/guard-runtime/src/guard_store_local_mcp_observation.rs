@@ -417,7 +417,7 @@ fn ensure_record(connection: &Connection, args: &Args) -> StoreResult<Value> {
     if legacy_deny && row.get("identity_hash").and_then(Value::as_str) == Some(identity_hash) {
         carry_legacy_denial(connection, &target, identity_hash, seen_at)?;
     }
-    let refreshed_at = if replayed || args.flag("preserve_seen_at")? {
+    let refreshed_at = if replayed {
         let stored = query_one(
             connection,
             "select last_seen_at from local_cli_observation where cli_id = ?",

@@ -4,26 +4,14 @@ use super::*;
 
 impl EvidenceRecord {
     pub(super) fn retry_append(&self) -> bool {
-        matches!(self, Self::CommandActivity(_) | Self::McpDiscovery(_))
-    }
-
-    // This flag is not journal data. A recovered discovery is ambiguous too,
-    // so it is marked when the next writer admits it.
-    pub(super) fn mark_discovery_retry(&mut self) {
-        if let Self::McpDiscovery(record) = self {
-            record.attempts = record.attempts.saturating_add(1);
-        }
-    }
-
-    pub(super) fn discovery_retry(&self) -> Self {
-        let mut record = self.clone();
-        record.mark_discovery_retry();
-        record
+        // Discovery append retry requires durable catalog ordering. Until
+        // then, preserve its existing counted pre-durable refusal path.
+        matches!(self, Self::CommandActivity(_))
     }
 }
 
 impl EvidenceState {
-    // Release the queue lock for disk I/O. Reserve room for
+    // The writer releases the queue lock for disk I/O. Reserve room for
     // unjournaled activities until we know which ones must return to it.
     pub(super) fn has_room(
         &self,
@@ -47,7 +35,7 @@ impl EvidenceState {
         *attempts = attempts.saturating_add(1);
         self.retry_at.insert(id, now + retry_backoff(*attempts));
         self.queued_bytes += record.payload_bytes();
-        self.records.push_back(record.discovery_retry());
+        self.records.push_back(record.clone());
         true
     }
 }

@@ -334,71 +334,6 @@ impl NativeEvidenceStore {
     }
 }
 
-fn discovery_fields(
-    source: &ObservedMcpTool,
-    actions: &[ComposioActionSchema],
-    seen_at: &str,
-    proposals: &[ComposioWorkflowProposal],
-) -> Map<String, Value> {
-    // The journal stores actions by slug. Recovery can change map order.
-    let mut actions: Vec<_> = actions.iter().collect();
-    actions.sort_by(|a, b| a.tool_slug.cmp(&b.tool_slug));
-    let mut args = Map::new();
-    args.insert(
-        "identity_hash".to_owned(),
-        Value::String(source.server.identity_hash.clone()),
-    );
-    args.insert(
-        "server_command".to_owned(),
-        match &source.server.command {
-            Some(command) => Value::String(command.clone()),
-            None => Value::Null,
-        },
-    );
-    args.insert(
-        "source_tool".to_owned(),
-        Value::String(source.qualified_name.clone()),
-    );
-    args.insert("seen_at".to_owned(), Value::String(seen_at.to_owned()));
-    args.insert(
-        "actions".to_owned(),
-        Value::Array(
-            actions
-                .iter()
-                .map(|action| {
-                    json!({
-                        "toolkit": action.toolkit,
-                        "tool_slug": action.tool_slug,
-                        "description": action.description,
-                        "input_schema": Value::Object(action.input_schema.clone()),
-                        "full_schema": action.full_schema,
-                    })
-                })
-                .collect(),
-        ),
-    );
-    args.insert(
-        "proposals".to_owned(),
-        Value::Array(
-            proposals
-                .iter()
-                .map(|proposal| {
-                    json!({
-                        "primary": proposal.primary,
-                        "supporting": proposal.supporting,
-                        "guidance_present": proposal.guidance_present,
-                    })
-                })
-                .collect(),
-        ),
-    );
-    args.insert(
-        "observation".to_owned(),
-        Value::Object(observation_fields(source, seen_at)),
-    );
-    args
-}
-
 impl EvidenceStoreApi for NativeEvidenceStore {
     fn guard_home(&self) -> PathBuf {
         self.guard_home.clone()
@@ -444,39 +379,64 @@ impl EvidenceStoreApi for NativeEvidenceStore {
         )
     }
 
-    fn reserve_composio_discovery(
-        &self,
-        source: &ObservedMcpTool,
-        actions: &[ComposioActionSchema],
-        seen_at: &str,
-        proposals: &[ComposioWorkflowProposal],
-    ) -> Result<String, io::Error> {
-        let ticket = self.call(
-            "hook-evidence-discovery-order",
-            "reserve_composio_discovery",
-            discovery_fields(source, actions, seen_at, proposals),
-        )?;
-        ticket
-            .as_str()
-            .map(str::to_owned)
-            .ok_or_else(|| io::Error::other("invalid discovery ticket"))
-    }
-
     fn record_composio_discovery(
         &self,
         source: &ObservedMcpTool,
         actions: &[ComposioActionSchema],
         seen_at: &str,
         proposals: &[ComposioWorkflowProposal],
-        retrying: bool,
-        record_id: &str,
     ) -> Result<(), io::Error> {
-        if crate::guard_store_local_cli::parse_utc(&Value::from(seen_at)).is_none() {
-            return Err(io::Error::other("invalid provider discovery timestamp"));
-        }
-        let mut args = discovery_fields(source, actions, seen_at, proposals);
-        args.insert("retrying_discovery".to_owned(), Value::Bool(retrying));
-        args.insert("discovery_id".to_owned(), Value::from(record_id));
+        let cli_id = self.ensure_local_mcp_observation(source, seen_at)?;
+        let mut args = Map::new();
+        args.insert("cli_id".to_owned(), Value::String(cli_id));
+        args.insert(
+            "identity_hash".to_owned(),
+            Value::String(source.server.identity_hash.clone()),
+        );
+        args.insert(
+            "server_command".to_owned(),
+            match &source.server.command {
+                Some(command) => Value::String(command.clone()),
+                None => Value::Null,
+            },
+        );
+        args.insert(
+            "source_tool".to_owned(),
+            Value::String(source.qualified_name.clone()),
+        );
+        args.insert("seen_at".to_owned(), Value::String(seen_at.to_owned()));
+        args.insert(
+            "actions".to_owned(),
+            Value::Array(
+                actions
+                    .iter()
+                    .map(|action| {
+                        json!({
+                            "toolkit": action.toolkit,
+                            "tool_slug": action.tool_slug,
+                            "description": action.description,
+                            "input_schema": Value::Object(action.input_schema.clone()),
+                            "full_schema": action.full_schema,
+                        })
+                    })
+                    .collect(),
+            ),
+        );
+        args.insert(
+            "proposals".to_owned(),
+            Value::Array(
+                proposals
+                    .iter()
+                    .map(|proposal| {
+                        json!({
+                            "primary": proposal.primary,
+                            "supporting": proposal.supporting,
+                            "guidance_present": proposal.guidance_present,
+                        })
+                    })
+                    .collect(),
+            ),
+        );
         let answer = self.call(
             "hook-evidence-composio-discovery",
             "record_composio_discovery",
@@ -601,53 +561,87 @@ impl EvidenceStoreApi for NativeEvidenceStore {
     }
 }
 
-// Keep observation and catalog delivery in the same verified transaction.
-fn observation_fields(source: &ObservedMcpTool, seen_at: &str) -> Map<String, Value> {
-    let identity = &source.identity;
-    let mut args = Map::new();
-    args.insert("cli_id".to_owned(), Value::String(identity.cli_id.clone()));
-    args.insert(
-        "identity_hash".to_owned(),
-        Value::String(identity.identity_hash.clone()),
-    );
-    args.insert("kind".to_owned(), Value::String(identity.kind.clone()));
-    args.insert("name".to_owned(), Value::String(identity.name.clone()));
-    args.insert(
-        "interpreter_name".to_owned(),
-        match &identity.interpreter_name {
-            Some(name) => Value::String(name.clone()),
-            None => Value::Null,
-        },
-    );
-    args.insert(
-        "example_label".to_owned(),
-        Value::String(identity.example_label.clone()),
-    );
-    args.insert("seen_at".to_owned(), Value::String(seen_at.to_owned()));
-    args.insert(
-        "server_identity_hash".to_owned(),
-        Value::String(source.server.identity_hash.clone()),
-    );
-    args.insert(
-        "server_command".to_owned(),
-        match &source.server.command {
-            Some(command) => Value::String(command.clone()),
-            None => Value::Null,
-        },
-    );
-    args.insert(
-        "server_args_hash".to_owned(),
-        Value::String(source.server.args_hash.clone()),
-    );
-    args.insert(
-        "source_label".to_owned(),
-        Value::String(format!(
-            "{} · observed provider metadata",
-            python_title(&source.harness)
-        )),
-    );
-    args.insert("connection_identity_hash".to_owned(), Value::Null);
-    args
+impl NativeEvidenceStore {
+    /// `store_local_mcp.ensure_local_mcp_observation` — the connection grant
+    /// the catalog write is held against, bound before any metadata is
+    /// written. It carries its own barrier retry: adopting a legacy denial
+    /// moves policy authority too.
+    fn ensure_local_mcp_observation(
+        &self,
+        source: &ObservedMcpTool,
+        seen_at: &str,
+    ) -> Result<String, io::Error> {
+        let identity = &source.identity;
+        let mut args = Map::new();
+        args.insert("cli_id".to_owned(), Value::String(identity.cli_id.clone()));
+        args.insert(
+            "identity_hash".to_owned(),
+            Value::String(identity.identity_hash.clone()),
+        );
+        args.insert("kind".to_owned(), Value::String(identity.kind.clone()));
+        args.insert("name".to_owned(), Value::String(identity.name.clone()));
+        args.insert(
+            "interpreter_name".to_owned(),
+            match &identity.interpreter_name {
+                Some(name) => Value::String(name.clone()),
+                None => Value::Null,
+            },
+        );
+        args.insert(
+            "example_label".to_owned(),
+            Value::String(identity.example_label.clone()),
+        );
+        args.insert("seen_at".to_owned(), Value::String(seen_at.to_owned()));
+        args.insert(
+            "server_identity_hash".to_owned(),
+            Value::String(source.server.identity_hash.clone()),
+        );
+        args.insert(
+            "server_command".to_owned(),
+            match &source.server.command {
+                Some(command) => Value::String(command.clone()),
+                None => Value::Null,
+            },
+        );
+        args.insert(
+            "server_args_hash".to_owned(),
+            Value::String(source.server.args_hash.clone()),
+        );
+        args.insert(
+            "source_label".to_owned(),
+            Value::String(format!(
+                "{} · observed provider metadata",
+                python_title(&source.harness)
+            )),
+        );
+        args.insert("connection_identity_hash".to_owned(), Value::Null);
+        args.insert("replayed".to_owned(), Value::Bool(false));
+        args.insert("replay_now".to_owned(), Value::Null);
+        args.insert("clock".to_owned(), Value::String(utc_now_iso()));
+        let mut answer = self.call(
+            "hook-evidence-mcp-observation",
+            "ensure_local_mcp_observation",
+            args.clone(),
+        )?;
+        if needs_barrier(&answer) {
+            let _barrier = PolicyBarrier::close(self.barrier.as_ref(), &self.guard_home);
+            args.insert("barrier_closed".to_owned(), Value::Bool(true));
+            answer = self.call(
+                "hook-evidence-mcp-observation-barrier",
+                "ensure_local_mcp_observation",
+                args,
+            )?;
+        }
+        match answer.get("cli_id") {
+            Some(Value::String(cli_id)) => Ok(cli_id.clone()),
+            // `LocalCliReplaySkippedError` cannot happen here — this call
+            // never replays — so every other answer is the store returning a
+            // shape its own contract rules out.
+            _ => Err(io::Error::other(
+                "ensure_local_mcp_observation: native_local_mcp_observation_invalid",
+            )),
+        }
+    }
 }
 
 #[cfg(test)]

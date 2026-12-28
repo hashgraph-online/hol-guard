@@ -17,11 +17,6 @@ use sha2::{Digest, Sha256};
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, int, query_all, query_one, text, value_error, StoreResult};
 use crate::guard_store_json::dumps_sorted;
-use crate::guard_store_local_cli::parse_utc;
-use crate::guard_store_local_mcp_observation::later_timestamp;
-
-#[path = "guard_store_composio_clock.rs"]
-pub(crate) mod clock;
 
 /// `_MAX_ACTIONS` / `_MAX_BYTES`.
 const MAX_ACTIONS: i64 = 10_000;
@@ -117,100 +112,9 @@ pub(crate) fn record_composio_discovery(
     connection: &Connection,
     args: &Args<'_>,
 ) -> StoreResult<Value> {
-    clock::ensure(connection)?;
-    let ticket = clock::verify(connection, args)?;
-    if matches!(ticket, Some((_, _, true))) {
-        return Ok(json!({"authority_changed":false}));
-    }
-    let admission = ticket
-        .as_ref()
-        .map(|(epoch, tick, _)| (epoch.as_str(), tick.as_str()));
-    let result = if let Some(fields) = args.raw("observation") {
-        if admission.is_none() {
-            return value_error("provider discovery order unavailable");
-        }
-        // A barrier probe and a superseded delivery must leave no observation
-        // behind. Errors roll back the enclosing store write as usual.
-        connection.execute_batch("savepoint discovery_observation")?;
-        let result = deliver_observed(connection, args, fields, admission)?;
-        if result["need_barrier"] == true || result["obsolete"] == true {
-            connection.execute_batch("rollback to discovery_observation")?;
-        }
-        connection.execute_batch("release discovery_observation")?;
-        result
-    } else {
-        write_catalog(connection, args, args.str("cli_id")?, admission)?
-    };
-    if result["need_barrier"] == true {
-        return Ok(result);
-    }
-    if let Some(id) = args.opt_str("discovery_id")? {
-        exec(
-            connection,
-            "update local_mcp_discovery_ticket set settled = 1 where ticket = ?",
-            &[json!(id)],
-        )?;
-    }
-    if result["obsolete"] == true {
-        return Ok(json!({"authority_changed":false}));
-    }
-    Ok(result)
-}
-
-fn deliver_observed(
-    connection: &Connection,
-    args: &Args<'_>,
-    fields: &Value,
-    admission: Option<(&str, &str)>,
-) -> StoreResult<Value> {
-    let Some(mut observation) = fields.as_object().cloned() else {
-        return value_error("invalid provider observation");
-    };
-    let identity = args.str("identity_hash")?;
-    if fields["identity_hash"] != identity
-        || fields["server_identity_hash"] != identity
-        || fields["server_command"] != args.str("server_command")?
-        || fields["seen_at"] != args.str("seen_at")?
-    {
-        return value_error("provider metadata connection changed");
-    }
-    observation.insert("replayed".into(), json!(true));
-    observation.insert(
-        "clock".into(),
-        json!(guard_command::local_supply_chain::utc_now_iso()),
-    );
-    observation.insert("barrier_closed".into(), json!(args.flag("barrier_closed")?));
-    let answer = crate::guard_store_local_mcp_observation::ensure_observation(
-        connection,
-        &Args(&observation),
-    )?;
-    if answer["replay_skipped"] == true {
-        return Ok(json!({"obsolete":true}));
-    }
-    if answer["need_barrier"] == true {
-        return Ok(answer);
-    }
-    let Some(cli_id) = answer["cli_id"].as_str() else {
-        return value_error("invalid provider observation");
-    };
-    write_catalog(connection, args, cli_id, admission)
-}
-
-fn write_catalog(
-    connection: &Connection,
-    args: &Args<'_>,
-    cli_id: &str,
-    admission: Option<(&str, &str)>,
-) -> StoreResult<Value> {
+    let cli_id = args.str("cli_id")?;
     let identity_hash = args.str("identity_hash")?;
     let seen_at = args.str("seen_at")?;
-    let Some(seen) = parse_utc(&Value::from(seen_at)) else {
-        return value_error("invalid provider discovery timestamp");
-    };
-    let retrying = args.flag("retrying_discovery")?;
-    // Only a first delivery from the writer explicitly supplies false.
-    // Older callers omit the flag and must still prove timestamp order.
-    let fresh = args.raw("retrying_discovery") == Some(&Value::Bool(false));
     let source_tool = args.str("source_tool")?;
     let actions = actions(args, "actions")?;
     require_matching_observation(
@@ -230,30 +134,9 @@ fn write_catalog(
     let mut staged: HashMap<&str, StoredAction> = HashMap::new();
     for action in &actions {
         let authority_hash = action.authority_hash()?;
-        let schema_text = action.schema_text()?;
         let previous = match staged.get(action.tool_slug) {
             Some(staged) => Some(staged.clone()),
-            None => {
-                let stored =
-                    previous_revision(connection, cli_id, identity_hash, action.tool_slug)?;
-                if let Some(previous) = &stored {
-                    let Some(updated) = parse_utc(&previous.updated_at) else {
-                        continue;
-                    };
-                    if let Some((_, order)) =
-                        admission.filter(|(epoch, _)| *epoch == previous.writer)
-                    {
-                        if order <= previous.sequence.as_str() {
-                            continue;
-                        }
-                    } else if admission.is_some() {
-                        return value_error("provider discovery order unavailable");
-                    } else if retrying || (!fresh && seen < updated) {
-                        continue;
-                    }
-                }
-                stored
-            }
+            None => previous_revision(connection, cli_id, identity_hash, action.tool_slug)?,
         };
         let revision = match &previous {
             None => 1,
@@ -265,11 +148,6 @@ fn write_catalog(
                     )
             }
         };
-        let updated_at = if admission.is_some() {
-            Value::from(seen_at)
-        } else {
-            later_timestamp(previous.as_ref().map(|row| &row.updated_at), seen_at)
-        };
         authority_changed |= previous.is_none_or(|previous| previous.revision != revision);
         staged.insert(
             action.tool_slug,
@@ -277,21 +155,15 @@ fn write_catalog(
                 revision,
                 authority_hash: authority_hash.clone(),
                 full_schema: action.full_schema,
-                updated_at: updated_at.clone(),
-                writer: String::new(),
-                sequence: String::new(),
             },
         );
-        prepared.push((action, schema_text, authority_hash, revision, updated_at));
-    }
-    if admission.is_some() && !actions.is_empty() && prepared.is_empty() {
-        return Ok(json!({"obsolete":true}));
+        prepared.push((action, action.schema_text()?, authority_hash, revision));
     }
     if authority_changed && !args.flag("barrier_closed")? {
         return Ok(json!({ "need_barrier": true }));
     }
 
-    for (action, schema_text, authority_hash, revision, updated_at) in prepared {
+    for (action, schema_text, authority_hash, revision) in prepared {
         exec(
             connection,
             "insert into local_mcp_provider_action \
@@ -314,19 +186,9 @@ fn write_catalog(
                 Value::from(i64::from(action.full_schema)),
                 Value::from(source_tool),
                 Value::from(revision),
-                updated_at,
+                Value::from(seen_at),
             ],
         )?;
-        // A legacy upsert keeps the trigger's stamp. A ticketed delivery
-        // restores its original admission order inside the same transaction.
-        if let Some((writer, sequence)) = admission {
-            exec(
-                connection,
-                "update local_mcp_discovery_order set writer = ?, sequence = ?
-                 where cli_id = ? and identity_hash = ? and provider = 'composio' and tool_slug = ?",
-                &[json!(writer), json!(sequence), json!(cli_id), json!(identity_hash), json!(action.tool_slug)],
-            )?;
-        }
     }
     require_capacity(connection, cli_id, identity_hash)?;
     if authority_changed {
@@ -361,12 +223,9 @@ fn require_matching_observation(
 
 #[derive(Clone)]
 struct StoredAction {
-    writer: String,
-    sequence: String,
     revision: i64,
     authority_hash: String,
     full_schema: bool,
-    updated_at: Value,
 }
 
 fn previous_revision(
@@ -377,9 +236,7 @@ fn previous_revision(
 ) -> StoreResult<Option<StoredAction>> {
     let row = query_one(
         connection,
-        "select revision, authority_hash, full_schema, updated_at, writer, sequence
-         from local_mcp_provider_action left join local_mcp_discovery_order
-         using (cli_id, identity_hash, provider, tool_slug)
+        "select revision, authority_hash, full_schema from local_mcp_provider_action \
          where cli_id = ? and identity_hash = ? and provider = 'composio' and tool_slug = ?",
         &[
             Value::from(cli_id),
@@ -388,12 +245,9 @@ fn previous_revision(
         ],
     )?;
     Ok(row.map(|row| StoredAction {
-        writer: text(&row, "writer").to_owned(),
-        sequence: text(&row, "sequence").to_owned(),
         revision: int(&row, "revision"),
         authority_hash: text(&row, "authority_hash").to_owned(),
         full_schema: int(&row, "full_schema") != 0,
-        updated_at: row.get("updated_at").cloned().unwrap_or(Value::Null),
     }))
 }
 
@@ -492,20 +346,6 @@ fn write_workflow_proposals(
         // The id is the proposal's content under this connection, so the same
         // advice seen again refreshes `seen_at` rather than adding a row.
         let proposal_id = hex_sha256(format!("{identity_hash}\n{serialized}").as_bytes());
-        let previous = query_one(
-            connection,
-            "select seen_at from local_mcp_workflow_proposal \
-             where cli_id = ? and identity_hash = ? and proposal_id = ?",
-            &[
-                Value::from(cli_id),
-                Value::from(identity_hash),
-                Value::from(proposal_id.as_str()),
-            ],
-        )?;
-        let refreshed_at = later_timestamp(
-            previous.as_ref().and_then(|row| row.get("seen_at")),
-            seen_at,
-        );
         exec(
             connection,
             "insert into local_mcp_workflow_proposal values (?, ?, ?, ?, ?) \
@@ -515,7 +355,7 @@ fn write_workflow_proposals(
                 Value::from(identity_hash),
                 Value::from(proposal_id),
                 Value::from(serialized),
-                refreshed_at,
+                Value::from(seen_at),
             ],
         )?;
     }

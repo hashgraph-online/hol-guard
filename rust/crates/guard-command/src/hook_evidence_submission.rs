@@ -202,37 +202,29 @@ impl RuntimeHookEvidenceWriter {
             .composio
             .composio_workflow_proposals(tool_name, &tool_response)
             .unwrap_or_default();
-        // Never wait for storage while holding the shared admission lock.
-        // Ticket order survives a refused append, a restart and clock rollback.
-        let occurred_at = utc_now_iso();
-        let ticket = {
-            let _guard = self.deps.sqlite_timeout.sqlite_timeout_override(
-                NonZeroU32::new((self.sqlite_timeout_seconds * 1000.0).ceil().max(1.0) as u32)
-                    .unwrap_or(NonZeroU32::MIN),
-            );
-            self.store
-                .reserve_composio_discovery(&source, &actions, &occurred_at, &proposals)
-        };
-        let Ok(record_id) = ticket else {
-            self.lock_state().degraded = true;
-            return EvidenceSubmission::Retryable;
-        };
-        let mut record = McpDiscoveryRecord {
-            record_id,
+        let record = EvidenceRecord::McpDiscovery(McpDiscoveryRecord {
+            record_id: uuid4_hex(),
             // The record carries the canonical names the lookup resolved, not
             // the caller's spelling: replay re-runs that same lookup and drops
             // a record whose stored harness does not match what it returns.
             harness: source.harness.clone(),
             tool_name: source.qualified_name.clone(),
-            occurred_at,
+            occurred_at: utc_now_iso(),
             actions,
             proposals,
             payload_bytes: 0,
             attempts: 0,
+        });
+        let record = match &record {
+            EvidenceRecord::McpDiscovery(inner) => {
+                EvidenceRecord::McpDiscovery(McpDiscoveryRecord {
+                    payload_bytes: inner.serialized().len(),
+                    ..inner.clone()
+                })
+            }
+            _ => unreachable!(),
         };
-        record.payload_bytes = record.serialized().len();
         let mut state = self.lock_state();
-        let record = EvidenceRecord::McpDiscovery(record);
         if record.payload_bytes() > self.max_bytes {
             state.dropped += 1;
             state.degraded = true;
