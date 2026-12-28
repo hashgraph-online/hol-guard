@@ -31,9 +31,10 @@ function matchesNetwork(binding: unknown, networkId: string): binding is AgentNe
 
 class DraftError extends Error {}
 
-export function NetworkContextComposer({ replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
+export function NetworkContextComposer({ canLeaveRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
   fromApp?: { scope: ContextWorkspaceScope; suggestion: ApprovedSuggestion };
   setupProject?: (choose: (scope: ContextWorkspaceScope) => void) => ReactNode;
+  canLeaveRef?: Ref<() => boolean>;
   replyRef?: Ref<(target: AgentNetworkContextRecipient) => boolean>;
   epoch?: number | null;
   rekeyRequired?: boolean;
@@ -100,7 +101,10 @@ export function NetworkContextComposer({ replyRef, fromApp, networkId, epoch, re
     });
     return () => controller.abort();
   }, [importing]);
-  useNetworkDraft(busy || !!text || (!!work && !(envelope && state)));
+  const hasDraft = !!text || (!!work && !(envelope && state));
+  useNetworkDraft(busy || hasDraft);
+  useImperativeHandle(canLeaveRef, () => () => !busy && !confirm &&
+    (!hasDraft || window.confirm("Discard your unsent draft and choose an agent?")), [busy, confirm, hasDraft]);
   const title = useRef<HTMLHeadingElement>(null);
   const previousReceipt = useRef(receipt);
   useLayoutEffect(() => {
