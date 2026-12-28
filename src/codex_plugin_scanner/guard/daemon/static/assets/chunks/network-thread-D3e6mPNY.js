@@ -1,5 +1,5 @@
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-6BS57tFk.js";
+import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-CT1KJOxo.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-Dl3rP5wb.js";
 import "./connect-guard-cloud-button-CU7930F7.js";
 import "./app-catalog-QSejsdJy.js";
@@ -500,9 +500,10 @@ function ReopenTeam({ thread, network, device, apps, previous, ready, connection
         mode: "verify-save",
         gate: confirm,
         title: label,
-        detail: names + " · Project notes · " + folder,
+        detail: names + " · Project notes · " + folder + (enabled ? "" : "\nChecking team availability…"),
         confirmLabel: label,
         pending,
+        submissionBlocked: !enabled,
         error: proofError,
         onCancel: () => setConfirm(void 0),
         onConfirm: (proof) => void reopen(folder, proof)

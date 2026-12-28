@@ -94,7 +94,8 @@ export function ReopenTeam({ thread, network, device, apps, previous, ready, con
       </ActionButton>
       {failed && !available && <p role="alert">Couldn’t reopen these notes. Choose the project again in Add an agent.</p>}
       {confirm && <SettingsSaveProofModal open mode="verify-save" gate={confirm}
-        title={label} detail={names + " · Project notes · " + folder} confirmLabel={label} pending={pending} error={proofError}
+        title={label} detail={names + " · Project notes · " + folder + (enabled ? "" : "\nChecking team availability…")}
+        confirmLabel={label} pending={pending} submissionBlocked={!enabled} error={proofError}
         onCancel={() => setConfirm(undefined)} onConfirm={(proof) => void reopen(folder, proof)} />}
     </div>
   );
