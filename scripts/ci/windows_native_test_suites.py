@@ -98,6 +98,34 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("box_layer_paths", "--nocapture"),
             ),
         ),
+        # A hidden index entry must not be mistaken for an absent sparse path.
+        # Each exact selection fails independently if a platform test is missing.
+        Target(
+            "guard-command-hidden-index",
+            ("-p", "guard-command", "--lib"),
+            (
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
+                    "malformed_hidden_index_records_and_uncertain_metadata_keep_review",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
+                    "a_missing_checkout_is_not_a_sparse_omission_but_a_missing_leaf_is",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
+                    "windows_hidden_paths_reject_drive_unc_and_backslash_spellings",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
+                    "a_hidden_path_beneath_a_junction_is_not_a_sparse_omission",
+                ),
+            ),
+        ),
         # Restricted test launch budget and pipe merge, private desktop probe, and
         # first use of a new private directory by several callers at once.
         Target(

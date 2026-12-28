@@ -30,6 +30,8 @@ def test_every_original_windows_selection_still_runs() -> None:
     }
     runtime = ("-p", "hol-guard-runtime", "--lib")
     integration = ("-p", "guard-command", "--test", "integration")
+    command_unit = ("-p", "guard-command", "--lib")
+    hidden_index = "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
     journal = "agent_network_local::journal::tests::"
     posture = "hook_watch_posture::tests::"
     vault = "encrypted_secret_store::"
@@ -101,6 +103,22 @@ def test_every_original_windows_selection_still_runs() -> None:
             (integration, ("pretool_windows_user_python_base", "--nocapture")),
             (integration, ("pretool_windows_contained_entry", "--nocapture")),
             (integration, ("box_layer_paths", "--nocapture")),
+            (
+                command_unit,
+                ("--exact", f"{hidden_index}malformed_hidden_index_records_and_uncertain_metadata_keep_review"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{hidden_index}a_missing_checkout_is_not_a_sparse_omission_but_a_missing_leaf_is"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{hidden_index}windows_hidden_paths_reject_drive_unc_and_backslash_spellings"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{hidden_index}a_hidden_path_beneath_a_junction_is_not_a_sparse_omission"),
+            ),
             (("-p", "guard-runtime-windows-process", "--lib"), ("restricted_output_launch", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("private_desktop", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("created_directory",)),
