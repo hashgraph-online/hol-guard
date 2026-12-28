@@ -6,7 +6,9 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 Finish the hook migration in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Use one branch and one installed candidate for the worker, CLI, launchers, control plane, evidence, repair and upgrades. Batch local changes before starting hosted CI. If review or CI requires fixes, group them on the same branch and repeat the affected checks. Record the revision, wheel, runtime selection and platform in the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion).
 
-Review and merge the complete migration as one change. Keep local commits for independent verification and rollback. Run hosted CI once per combined candidate and include any review fixes in the next batch on the same PR.
+Review and merge the complete migration as one change. Keep local commits for independent verification and rollback. Run hosted CI once per combined candidate and include any review fixes in the next batch on the same PR. The checklist groups open work before the verification history. Evidence from an earlier build applies only to that build.
+
+For repair, Rust must derive the approval subject and proof generation from the same checked plan. Compare the files before and after publication. Only the published generation with a pinned executable and workspace can enter configured-hook observation. Recheck the live grant around each comparison. Keep the inverse available until the configured hook produces valid proof.
 
 Close the migration only after checking both the source tree and the installed wheel for remaining Python hook behavior. Follow indirect imports and commands saved by earlier versions. Verify denial, recovery and removal on the same candidate. A green build alone cannot establish that Rust owns every hook path.
 

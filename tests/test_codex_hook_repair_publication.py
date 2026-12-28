@@ -57,7 +57,14 @@ def test_provisional_manifest_only_and_ordinary_commit_refused(prepared_repair):
     before = [_unchanged_identity(path) for path in preserved]
     with codex_install_transaction(context.guard_home, config, actor=CODEX_AUTHORITY_REPAIR_ACTION) as owner:
         authorization = _authorize(prepared, owner)
+        with pytest.raises(TransitionError, match="authority_repair_authorization_invalid"):
+            prepared.compare("before", prepared.subject() + "-changed", authorization.deadline_monotonic)
+        assert not manifest.exists()
         pending = repair.publish_codex_hook_repair(authorization)
+        pending.compare("after")
+        with pytest.raises(TransitionError, match="authority_repair_native_binding_missing"):
+            repair.verify_and_commit_codex_hook_repair(pending)
+        assert hook_publication_pending(context.guard_home)
         pending.compare("after")
         with pytest.raises(CodexHookIntegrityError) as wrong_record:
             replace(pending, config_bytes=b"another snapshot").compare("after")
