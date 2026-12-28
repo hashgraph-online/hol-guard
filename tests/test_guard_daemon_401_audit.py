@@ -14,6 +14,7 @@ from codex_plugin_scanner.guard.models import GuardApprovalRequest
 from codex_plugin_scanner.guard.store import GuardStore
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.parametrize(
     ("method", "request_id", "route", "body", "recovery"),
     [
