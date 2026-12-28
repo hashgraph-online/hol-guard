@@ -9,11 +9,13 @@ Rust renders the same strings from the shared vectors.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
 
 from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE
+from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 from tests.native_connector_oracles import assert_native_configured_identity_matches_oracle, connector_setup_reason
 
 _TESTDATA = Path(__file__).resolve().parents[1] / "rust" / "crates" / "guard-runtime" / "testdata"
@@ -60,6 +62,22 @@ def test_a_local_tool_no_approval_can_release_stays_a_plain_block() -> None:
     assert text.endswith(SAFE_ALTERNATIVE_GUIDANCE)
 
 
-@pytest.mark.usefixtures("native_hook_force")
-def test_native_configured_identity_matches_the_retired_python_oracle(tmp_path: Path) -> None:
+def test_native_configured_identity_matches_the_retired_python_oracle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    override = os.environ.get("HOL_GUARD_NATIVE_BINARY")
+    expected = Path(override).expanduser().resolve(strict=True) if override else None
+    if expected is not None:
+        assert expected.is_file()
+        monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+        monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(expected))
+    else:
+        monkeypatch.setenv("HOL_GUARD_NATIVE", "auto")
+    status = native_runtime_status()
+    assert status.available and status.compatible and status.identity is not None
+    if expected is not None:
+        assert status.identity.path.resolve() == expected
+    else:
+        # Auto admits only the version-matched bundled runtime and its manifest.
+        assert status.manifest is not None
     assert_native_configured_identity_matches_oracle(tmp_path)
