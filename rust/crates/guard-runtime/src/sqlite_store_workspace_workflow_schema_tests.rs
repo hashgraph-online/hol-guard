@@ -118,23 +118,40 @@ fn bash_shape_and_workspace_case_sensitive_verification_index_fail_closed() {
 #[test]
 fn workflow_retired_index_removed_without_accepting_extra_owned_objects() {
     let mut connection = setup();
+    let index = |connection: &Connection| -> (String, String) {
+        connection
+            .query_row(
+                "select tbl_name, sql from sqlite_schema where name='idx_guard_workflow_receipt_event'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    };
     let transaction = connection.transaction().unwrap();
     workflow(&transaction, "first").unwrap();
     transaction.commit().unwrap();
-    // An arbitrary old index under the exact retired name is reaped on
-    // every ensure; no other unauthorized workflow-owned index is accepted.
+    let canonical = index(&connection);
+    assert_eq!(canonical.0, "guard_workflow_capability_receipts");
+    // The historical drop runs before the current declaration re-creates the
+    // canonical index. Replace it with a wrong index under that exact name.
+    // No other unauthorized workflow-owned index is accepted.
     connection
         .execute_batch(
             "create table fixture(value text);
+         drop index idx_guard_workflow_receipt_event;
          create index idx_guard_workflow_receipt_event on fixture(value);
          create index idx_guard_workflow_extra on fixture(value)",
         )
         .unwrap();
+    let wrong = index(&connection);
+    assert_eq!(wrong.0, "fixture");
+    assert_ne!(wrong, canonical);
     let transaction = connection.transaction().unwrap();
     assert!(workflow(&transaction, "repeat").is_err());
     transaction.rollback().unwrap();
+    assert_eq!(index(&connection), wrong);
     assert!(connection
-        .prepare("select 1 from sqlite_schema where name='idx_guard_workflow_receipt_event'")
+        .prepare("select 1 from sqlite_schema where name='idx_guard_workflow_extra'")
         .unwrap()
         .exists([])
         .unwrap());
@@ -144,8 +161,9 @@ fn workflow_retired_index_removed_without_accepting_extra_owned_objects() {
     let transaction = connection.transaction().unwrap();
     workflow(&transaction, "repeat").unwrap();
     transaction.commit().unwrap();
+    assert_eq!(index(&connection), canonical);
     assert!(!connection
-        .prepare("select 1 from sqlite_schema where name='idx_guard_workflow_receipt_event'")
+        .prepare("select 1 from sqlite_schema where name='idx_guard_workflow_extra'")
         .unwrap()
         .exists([])
         .unwrap());
