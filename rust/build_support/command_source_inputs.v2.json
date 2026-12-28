@@ -165,6 +165,7 @@
       "src/contained_prompt_reads.rs",
       "src/contained_session_tmp.rs",
       "src/contained_prefix.rs",
+      "src/contained_program_kind.rs",
       "src/contained_run_prefix.rs",
       "src/contained_runner/common.rs",
       "src/contained_runner/contract.rs",

@@ -47,7 +47,8 @@ def test_installed_program_prefixes() -> None:
 def test_package_resolution_cannot_route_back_into_an_alias() -> None:
     command, _, _, route = read_program_preflight("npm test")
     assert read_program_kind(command, route) == "package_test"
-    assert read_program_kind(command, resolved=True) == "pytest"
+    # npm matches both routes. After manifest resolution only the tool remains.
+    assert read_program_kind(command, resolved=True) == "node_tool"
     assert read_program_kind(["node", "--test", "example.mjs"], resolved=True) == "node_test"
 
 

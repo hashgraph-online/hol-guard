@@ -164,18 +164,18 @@ def test_a_silent_runtime_is_reported_as_silent_not_as_a_refusal(
     from codex_plugin_scanner.guard.runtime import contained_authority
 
     monkeypatch.setattr(contained_authority.time, "sleep", lambda _seconds: None)
-    monkeypatch.setattr(
-        native_restricted_pytest,
-        "restricted_native",
-        lambda *_args, **_kwargs: {
-            "inline_eval": False,
-            "node_test": False,
-            "vitest": False,
-            "git": False,
-            "node_tool": False,
-            "package_test": False,
-        },
-    )
+
+    def native(operation: str, fields: dict[str, object], _expected: object) -> object:
+        if operation == "contained_program":
+            assert fields["command_text"] == "ls src"
+            return {"core": ["ls", "src"], "seconds": None, "classification": {"runner": "pytest"}}
+        if operation == "pytest_command":
+            return False
+        if operation == "contained_expectation":
+            return contained_expectation_reply(fields)
+        return None
+
+    monkeypatch.setattr(native_restricted_pytest, "restricted_native", native)
     monkeypatch.setattr(sink, "prepare_restricted_pytest", _not_a_pytest)
     silent = {**UNAVAILABLE, "reason_code": "native_pre_tool_unavailable"}
     with pytest.raises(RestrictedPytestError) as failure:

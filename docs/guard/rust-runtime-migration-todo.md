@@ -12,7 +12,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 - [x] At `ae23184718` on macOS arm64, invalidate the parent policy after the nested TypeScript command passes its local check. Both `CI=1` and `REPORT_DIR=reports` stopped before execution. The clean retry succeeded. Automatic selection with 3.62.0 configured also passed. Forcing 3.62.0 blocked the original request before the local check.
 - [x] At the same revision, the installed 3.63.0 wheel matched 1,275 Guard Python modules and omitted 31 retired modules. Each abrupt resident exit recovered one activity and cleared the journals.
-- [ ] Verify the combined runner selection with both runtime selections. Include command prefixes, invalid classifications, package aliases and a resolved Node test. Retain the hosted Windows checks on #11095.
+- [x] On macOS arm64, the wheel built from `3816c3430f` passed ten prefix cases and package routing on both runtime selections. The corrected check expects `npm test` to select the package route first and the Node tool after resolution. A resolved Node test selected its own runner. The installed suite passed 19 cases and skipped one on each selection.
+- [ ] Verify the corrected compiler input manifest and runner checks in hosted CI, including both Windows jobs. Recheck the final wheel after the remaining removals.
 
 - [x] On macOS arm64 at `30db6a3a78`, hold an exclusive SQLite lock for 900 milliseconds during an installed launch wait. After release, Rust returned the existing block. A separate storage gate check also returned the block.
 - [x] At `786682b61c` on macOS arm64, both workspace filenames capped 601 seconds at 600 and retained zero. The previous build accepted 601. A direct request for 900 seconds returned the existing block after lock contention. Recovery preserved the committed pair after a crash before cleanup.
