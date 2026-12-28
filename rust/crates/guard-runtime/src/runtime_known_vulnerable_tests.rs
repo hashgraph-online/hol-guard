@@ -39,6 +39,7 @@ fn blood_nested_project_directory() {
     let root = tempfile::tempdir().unwrap();
     let sub = root.path().join("subproject");
     std::fs::create_dir(&sub).unwrap();
+    assert!(super::blood_project::cd_target(root.path(), root.path(), "$PWD/$SUBDIR").is_none());
     for path in ["$PWD/subproject", "${PWD}//subproject", "subproject"] {
         let target = super::blood_project::cd_target(root.path(), root.path(), path).unwrap();
         assert_eq!(target, sub);

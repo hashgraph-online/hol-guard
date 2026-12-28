@@ -131,6 +131,7 @@ pub(super) fn check(
     let mut known_context = super::Known::default();
     let mut directory = cwd.to_path_buf();
     let mut uncertain = false;
+    let mut incomplete = false;
     let mut launches = Vec::new();
     for segment in &model.segments {
         let env = segment.env_launch(&directory);
@@ -147,20 +148,17 @@ pub(super) fn check(
                 Some("check" | "test" | "run" | "build")
             ) {
                 let dir = env.as_ref().map_or(&directory, |(_, dir, _)| dir);
+                if uncertain || launches.len() >= super::MAX_LAUNCHES {
+                    incomplete = true;
+                    break;
+                }
                 launches.push((
                     exe.to_owned(),
                     dir.clone(),
                     known_context.path
-                        && !uncertain
                         && !segment.path_overridden
                         && env.as_ref().is_none_or(|(_, _, inherit)| *inherit),
                 ));
-                if uncertain && dir != cwd && launches.len() < super::MAX_LAUNCHES {
-                    launches.push((exe.to_owned(), cwd.to_path_buf(), false));
-                }
-                if launches.len() >= super::MAX_LAUNCHES {
-                    break;
-                }
             }
         }
         match segment.executable.as_deref() {
@@ -182,7 +180,7 @@ pub(super) fn check(
         }
         known_context = known_context.after(segment);
     }
-    if launches.is_empty() {
+    if launches.is_empty() && !incomplete {
         return result;
     }
     let Some(data) = notices(Path::new(&source.guard_home)) else {
@@ -193,12 +191,13 @@ pub(super) fn check(
     };
     let mut problem = None;
     let mut old = None;
+    let known = |shape| rows.iter().any(|r| r["shape"].as_str() == Some(shape));
     for (exe, dir, path_known) in launches {
         let cwd = dir.as_path();
         let Some(root) = DirHandle::open_root(cwd) else {
+            incomplete = true;
             continue;
         };
-        let known = |shape| rows.iter().any(|r| r["shape"].as_str() == Some(shape));
         let package = manifest(&root).unwrap_or_default();
         static LINKER: LazyLock<regex::Regex> = LazyLock::new(|| {
             regex::Regex::new(r#"(?m)^[^/\n]*?\b(?:ld_flags|linker|link_args|link_flags)\s*:\s*(?:\[[^\]]*?)?"(?:-L|-Wl,-rpath,)?(?:\./|@(?:loader_path|rpath)|[a-zA-Z0-9_-]+/|[\w.-]+\.(?:o|a)")"#).expect("link flag")
@@ -255,8 +254,13 @@ pub(super) fn check(
         }
     }
     let mut result = result;
-    if let Some(shape) = problem {
-        let message=format!("This Blood project has {shape}. Check it against the published compiler notices before running the command.");
+    let message = match problem {
+        Some(shape) => Some(format!("This Blood project has {shape}. Check it against the published compiler notices before running the command.")),
+        None if incomplete && (known("link inside the package store") || known("project-relative linker file") || known("bundled standard library")) =>
+            Some("Guard could not determine the Blood project directory to check the published compiler notices. Run the command from the project directory.".to_owned()),
+        None => None,
+    };
+    if let Some(message) = message {
         let prior = result.reason.clone();
         result = raise_notice(result, message.clone(), action, observe);
         if !result.reason.contains(&message) {
