@@ -240,7 +240,11 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
                     new,
                     inspection_presentation=attachment,
                 )
-                expected = ["rich" if rich_available else "plain"] if current and not as_json else []
+                expected = []
+                if current and not as_json and rich_available:
+                    expected = ["rich"]
+                elif current and not as_json:
+                    expected = ["plain"]
                 assert rendered == expected
                 assert old.getvalue() == new.getvalue()
                 assert DISPLAY_PLAN_FIELD not in new.getvalue() and DISPLAY_OFFER_FIELD not in new.getvalue()
@@ -310,8 +314,12 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
                 headers={"Content-Type": "application/json", "X-Guard-Token": auth},
                 method="POST",
             )
+            # The first native readiness call can consume the full 60-second
+            # server budget. Allow the response to reach this fixture without
+            # extending the separate five-second inspection offer below.
+            readiness_timeout = 70.0
             if current:
-                with urllib.request.urlopen(incoming, timeout=30) as answer:
+                with urllib.request.urlopen(incoming, timeout=readiness_timeout) as answer:
                     assert answer.status == 200
                     readiness = json.load(answer)
                 assert isinstance(readiness, dict)
@@ -324,7 +332,10 @@ def test_installed_inspection_display_uses_the_existing_selected_replies(
                 # The exact older compiled catalog cannot acknowledge this
                 # current installed package's policy. Require its real refusal
                 # rather than treating a protected control view as publication.
-                with pytest.raises(urllib.error.HTTPError) as refused, urllib.request.urlopen(incoming, timeout=30):
+                with (
+                    pytest.raises(urllib.error.HTTPError) as refused,
+                    urllib.request.urlopen(incoming, timeout=readiness_timeout),
+                ):
                     pass
                 with refused.value as response:
                     assert response.code == 503
