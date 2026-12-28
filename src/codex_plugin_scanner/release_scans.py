@@ -14,6 +14,7 @@ from .guard.mdm.runtime_request import runtime_answer
 from .guard.schemas.release_scan import measured_scan
 from .models import ScanOptions, ScanResult
 from .policy import build_rule_inventory, evaluate_policy
+from .release_skill_tools import skill_tools
 from .rules import list_rule_specs
 from .score_registry import ReleaseFacts
 from .suppressions import compute_effective_score
@@ -52,6 +53,12 @@ def _fingerprints(source: dict[str, object]) -> dict[str, str] | None:
         for key, value in groups.items()
     ):
         return None
+    try:
+        tools = skill_tools(cast(str, source["snapshot"]))
+    except (ValueError, RecursionError):
+        return None
+    if tools:
+        groups["tools"] = json_hash([groups.get("tools"), tools])
     return groups
 
 

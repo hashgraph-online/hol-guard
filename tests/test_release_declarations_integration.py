@@ -1,5 +1,6 @@
 """Exercise real Git object binding, scanner, native comparison and redacted receipts."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -9,7 +10,42 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
-from codex_plugin_scanner.release_scans import compare_sources
+from codex_plugin_scanner.release_scans import _changes, compare_sources
+
+
+def test_native_skill_tool_ownership() -> None:
+    if not runtime_offers("native-scanner-release-declarations-v1"):
+        if os.environ.get("HOL_GUARD_NATIVE_REGRESSION") == "1":
+            pytest.fail("release declaration comparison unavailable")
+        pytest.skip("requires the native release comparison")
+
+    def measured(left: str, right: str) -> dict[str, object]:
+        snapshot = "".join(
+            f"skills/{name}/SKILL.md\0---\nname: {name}\ndescription: Example\n{fields}\n---\nNotes\0"
+            for name, fields in (("alpha", left), ("beta", right))
+        )
+        return {
+            "snapshot": snapshot,
+            "digest": hashlib.sha256(snapshot.encode()).hexdigest(),
+            "packages": [("root", [])],
+        }
+
+    for key in (
+        "tools",
+        "tool",
+        "toolNames",
+        "tool_names",
+        "customTools",
+        "capabilities:\n  tools",
+        "mcpServers:\n  local:\n    tools",
+    ):
+        read, write = f"{key}: [Read]", f"{key}: [Write]"
+        before = measured(read, write)
+        assert _changes([before, measured(write, read)])["changedGroups"] == ["tools"]
+        assert _changes([before, before])["status"] == "none_detected"
+    for invalid in ("tools: [null]", "tools: Read\ntools: Write", "capabilities: broken", "tools: &a [*a]"):
+        bad = measured(invalid, "tools: Read")
+        assert _changes([bad, bad])["status"] == "unavailable"
 
 
 def test_compare_release_declarations(tmp_path: Path) -> None:
