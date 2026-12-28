@@ -37,7 +37,11 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         );
     }
     let Some(wait) = args.get("result") else {
-        return Ok(json!({"wait":true, "request_ids":ids}));
+        return Ok(json!({
+            "wait": true,
+            "snapshot": ids.len() <= crate::guard_store_approval_reads::LAUNCH_POLL_LIMIT,
+            "request_ids": ids
+        }));
     };
     let pending = wait["pending_request_ids"].as_array().ok_or(ERR_INVALID)?;
     let items = wait["items"].as_array().ok_or(ERR_INVALID)?;

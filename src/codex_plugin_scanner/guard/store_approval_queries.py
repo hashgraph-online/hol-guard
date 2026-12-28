@@ -27,6 +27,7 @@ _RETRYABLE_READS = frozenset(
         "list_approval_requests",
         "oldest_approval_request_created_at",
         "pending_connector_group_rows",
+        "poll_launch_approvals",
     }
 )
 
@@ -142,6 +143,9 @@ class StoreApprovalQueriesMixin:
                 "exclude_watch_only": exclude_watch_only,
             },
         )
+
+    def poll_launch_approvals(self, request_ids: list[str]) -> dict[str, Any]:
+        return self._native_approval_read("poll_launch_approvals", {"request_ids": request_ids})
 
     def get_approval_request(self, request_id: str, *, derive_scope: bool = True) -> dict[str, object] | None:
         payload = self._native_approval_read(

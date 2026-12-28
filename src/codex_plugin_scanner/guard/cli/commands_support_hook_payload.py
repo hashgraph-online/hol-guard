@@ -13,6 +13,7 @@ from copy import deepcopy
 from typing import TYPE_CHECKING
 
 from ..approvals import approval_prompt_plan
+from ..native_approval_scope import ApprovalScopeUnavailableError
 from ..native_hook_availability import offline_availability
 from ..native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from ..native_hook_render import native_posture_granted
@@ -100,6 +101,7 @@ def _headless_approval_resolver(
                 result = wait_for_approval_requests(
                     store=store,
                     request_ids=plan["request_ids"],
+                    launch_snapshot=plan.get("snapshot") is True,
                     timeout_seconds=config.approval_wait_timeout_seconds,
                 )
                 # Send only settlement fields, never the full store records.
@@ -116,7 +118,7 @@ def _headless_approval_resolver(
                 decision = native_runner_authority(
                     "hook_launch_approval", {**request, "result": settlement}, guard_home=context.guard_home,
                 )
-            except NativeRunnerAuthorityError:
+            except (NativeRunnerAuthorityError, ApprovalScopeUnavailableError, sqlite3.Error, OSError):
                 outage = offline_availability()["launch_approval_outage"]
                 patch = deepcopy(outage["patch"])
                 patch["approval_wait"]["pending_request_ids"] = [

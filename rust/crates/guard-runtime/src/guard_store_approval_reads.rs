@@ -28,6 +28,45 @@ const SUPERSEDED_PREFIX: &str = "superseded_by_fresh_review:";
 const PAGE_ROWS: i64 = 128;
 pub(crate) const PAGE_BYTES: usize = 1536 * 1024;
 
+pub(crate) const LAUNCH_POLL_LIMIT: usize = PAGE_ROWS as usize;
+
+/// Read all statuses in one snapshot. Keep missing requests pending and
+/// leave the approval details in the store until the caller stops waiting.
+pub(crate) fn poll_launch_approvals(
+    connection: &Connection,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    use crate::guard_store_db::StoreError;
+    use rusqlite::OptionalExtension;
+
+    let invalid = StoreError::Invalid("native_guard_store_args_invalid");
+    let ids = args.strings("request_ids")?.unwrap_or_default();
+    if ids.is_empty() || ids.len() > LAUNCH_POLL_LIMIT {
+        return Err(invalid);
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut pending = Vec::new();
+    let mut resolved = Vec::new();
+    let mut query =
+        connection.prepare_cached("select status from approval_requests where request_id = ?")?;
+    for id in ids {
+        if id.trim().is_empty() || !seen.insert(id) {
+            return Err(invalid);
+        }
+        let status: Option<String> = query.query_row([id], |row| row.get(0)).optional()?;
+        if status.as_deref() == Some("resolved") {
+            resolved.push(id);
+        } else {
+            pending.push(id);
+        }
+    }
+    Ok(json!({
+        "resolved": pending.is_empty(),
+        "pending_request_ids": pending,
+        "resolved_request_ids": resolved
+    }))
+}
+
 /// `get_approval_request(request_id, derive_scope=...)`.
 pub(crate) fn get_approval_request(
     connection: &Connection,

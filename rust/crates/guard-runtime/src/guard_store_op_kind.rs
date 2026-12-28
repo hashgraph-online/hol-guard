@@ -251,7 +251,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         // The hook table and then the prompt table, read from one view.
         "get_native_decision_receipt" | "read_validated_native_decision_receipt" => Kind::Snapshot,
         // One consistent view of the request and the allow issued for it.
-        "peek_waited_exact_cloud_package_allow" => Kind::Snapshot,
+        "peek_waited_exact_cloud_package_allow" | "poll_launch_approvals" => Kind::Snapshot,
         "consume_waited_exact_cloud_package_allow" => Kind::Write,
         "workflow_capability_commit" => Kind::Write,
         // The native schema chain (BP-T040): every step in one write
