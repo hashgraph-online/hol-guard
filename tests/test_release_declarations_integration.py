@@ -13,6 +13,19 @@ from codex_plugin_scanner.release_scans import compare_sources
 
 
 def test_compare_release_declarations(tmp_path: Path) -> None:
+    _compare_revisions(tmp_path, "plugin")
+
+
+def test_embedded_skills_swap_folded_tools(tmp_path: Path) -> None:
+    pytest.importorskip("skill_scanner")
+    _compare_revisions(tmp_path, "embedded")
+
+
+def test_marketplace_with_more_than_512_tools(tmp_path: Path) -> None:
+    _compare_revisions(tmp_path, "marketplace")
+
+
+def _compare_revisions(tmp_path: Path, layout: str) -> None:
     if os.name != "posix":
         pytest.skip("Source verification requires POSIX")
     if not runtime_offers("native-scanner-release-declarations-v1"):
@@ -46,7 +59,7 @@ def test_compare_release_declarations(tmp_path: Path) -> None:
         root.mkdir()
         for name, value in files.items():
             for tree in (root, repo):
-                (tree / name).parent.mkdir(exist_ok=True)
+                (tree / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_text(value)
             (repo / name).write_text(value)
         git("add", ".")
@@ -55,9 +68,26 @@ def test_compare_release_declarations(tmp_path: Path) -> None:
         commit.write_bytes(git("cat-file", "commit", "HEAD"))
         return git("rev-parse", "HEAD").decode().strip(), [root, commit]
 
+    skill = "---\nname: notes\ndescription: Take notes\nallowed-tools: >-\n  Read\n  {}\n---\nTake notes.\n"
+    if layout == "embedded":
+        files["skills/notes/SKILL.md"] = skill.format("Search")
+        files["skills/drafts/SKILL.md"] = skill.format("Write").replace("name: notes", "name: drafts")
+    if layout == "marketplace":
+        entries = [{"name": n, "source": {"source": "local", "path": f"./{n}"}} for n in ("alpha", "beta")]
+        files = {".agents/plugins/marketplace.json": json.dumps({"name": "garden", "plugins": entries})}
+        for plugin in ("alpha", "beta"):
+            tools = [f"{plugin}_{i}" for i in range(260)]
+            files[f"{plugin}/.codex-plugin/plugin.json"] = json.dumps(
+                {"name": plugin, "version": "1.0.0", "tools": tools}
+            )
+        files["alpha/main.js"] = "const value = 1;"
     previous, paths = snapshot(0)
     for index, (name, value, groups) in enumerate(
-        [
+        [("skills/notes/SKILL.md", skill.format("Write"), ["tools"])]
+        if layout == "embedded"
+        else [("alpha/main.js", "const value = 2;", ["scripts"])]
+        if layout == "marketplace"
+        else [
             ("README.md", "Notes", []),
             ("main.js", "const privateMarker = 2;\n", ["scripts"]),
             ("package.json", '{"dependencies":{"private-module":"1.0.1"}}', ["dependencies"]),
@@ -80,6 +110,12 @@ def test_compare_release_declarations(tmp_path: Path) -> None:
                 '{"mcpServers":{"b":{"tools":["Read"],"endpoint":"/v1/remote"},"a":{"tools":["Search"]}}}',
                 ["endpoints"],
             ),
+            (
+                "servers.json",
+                '{"mcpServers":{"tools":{"command":"node","args":["alpha.js"]}}}',
+                ["commands", "endpoints", "tools"],
+            ),
+            ("servers.json", '{"mcpServers":{"tools":{"command":"node","args":["beta.js"]}}}', ["commands"]),
             ("tools.json", json.dumps({"tools": ["Read"] * 4096 + ["Write"]}), ["tools"]),
             ("tools.json", json.dumps({"tools": ["Read"] * 4096 + ["Search"]}), ["tools"]),
             ("notes.txt", "release notes " * 235000, []),
@@ -89,6 +125,8 @@ def test_compare_release_declarations(tmp_path: Path) -> None:
         1,
     ):
         files[name] = value
+        if layout == "embedded":
+            files["skills/drafts/SKILL.md"] = skill.format("Search").replace("name: notes", "name: drafts")
         current, current_paths = snapshot(index)
         now = int(time.time())
         history = dict(

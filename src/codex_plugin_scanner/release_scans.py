@@ -85,7 +85,9 @@ def _scan(
     while pending:
         scan = pending.pop()
         pending.extend(scan.plugin_results)
-        if scan.declared_capabilities:
+        # Repository labels are a capped union of the entries visited below.
+        # Keep leaf-only declarations, including embedded skills and MCP servers.
+        if scan.declared_capabilities and not scan.plugin_results and len(scan.packages) <= 1:
             declarations.add((json_hash(["scan", relative(scan.plugin_dir)]), scan.declared_capabilities))
         skipped += len(scan.skipped_targets)
         for package in scan.packages:

@@ -35,7 +35,7 @@ impl Groups {
     }
 
     // Keep each field bound to its parent, including the server that owns a tool.
-    fn manifest(&mut self, path: &str, value: &Value, owner: [u8; 32]) {
+    fn manifest(&mut self, path: &str, value: &Value, owner: [u8; 32], server_map: bool) {
         match value {
             Value::Object(entries) => {
                 for (key, child) in entries {
@@ -45,6 +45,10 @@ impl Groups {
                         .chain_update(key)
                         .finalize()
                         .into();
+                    if server_map {
+                        self.manifest(path, child, id, false);
+                        continue;
+                    }
                     let group = match key.as_str() {
                         "tools" | "tool" | "tool_names" | "toolNames" | "allowed-tools" => "tools",
                         "oauthScopes" | "oauth_scopes" | "scopes" | "permissions"
@@ -55,7 +59,9 @@ impl Groups {
                         "command" | "commands" | "entrypoint" | "args" | "bin" => "commands",
                         "hooks" | "hook" => "hooks",
                         _ => {
-                            self.manifest(path, child, id);
+                            let servers = matches!(key.as_str(), "mcpServers" | "servers")
+                                && child.is_object();
+                            self.manifest(path, child, id, servers);
                             continue;
                         }
                     };
@@ -69,7 +75,7 @@ impl Groups {
                         .chain_update(b"i")
                         .chain_update((index as u64).to_be_bytes())
                         .finalize();
-                    self.manifest(path, child, id.into());
+                    self.manifest(path, child, id.into(), false);
                 }
             }
             _ => {}
@@ -143,19 +149,28 @@ impl Groups {
             }
             _ if name.ends_with(".json") => {
                 let doc: Value = serde_json::from_str(body).ok()?;
-                self.manifest(path, &doc, [0; 32]);
+                self.manifest(path, &doc, [0; 32], false);
             }
             "SKILL.md" => {
-                let text = body.replace("\r\n", "\n");
-                if let Some(header) = text
-                    .strip_prefix("---\n")
-                    .and_then(|s| s.split_once("\n---").map(|(h, _)| h))
-                {
-                    for line in header
-                        .lines()
-                        .filter(|line| line.trim_start().starts_with("allowed-tools:"))
-                    {
-                        self.add("tools", path, "", line);
+                // The aggregate tool set can stay the same when two skills swap permissions.
+                // Bind the entire YAML value (including folded scalars) to its own skill.
+                let mut lines = body.lines();
+                if lines.next()?.trim_end_matches([' ', '\t']) != "---" {
+                    return None;
+                }
+                let mut header = String::new();
+                loop {
+                    let line = lines.next()?;
+                    if line.trim_end_matches([' ', '\t']) == "---" {
+                        break;
+                    }
+                    header.push_str(line);
+                    header.push('\n');
+                }
+                let entries = crate::hermes_inspect::parse_yaml_mapping(&header).ok()??;
+                for (key, value) in entries {
+                    if key == "allowed-tools" {
+                        self.add("tools", path, &key, &value.canonical_key());
                     }
                 }
             }
