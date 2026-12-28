@@ -281,7 +281,16 @@
       }
     },
     "recovery": ["$identified", [true], ["recovery_owner", ["resident"], ["$keyed", [true], "delegate", "recover"], "recover"], "retain"],
-    "activity": ["post_ack", "post"],
+    "fallback": [
+      [[false, false, false], []],
+      [[false, false, true], []],
+      [[false, true, false], ["post"]],
+      [[false, true, true], []],
+      [[true, false, false], ["receipt"]],
+      [[true, false, true], ["receipt"]],
+      [[true, true, false], ["receipt", "post"]],
+      [[true, true, true], ["receipt"]]
+    ],
     "dispatch": {
       "pre": "submit_hook_edge_evidence",
       "post": "submit_post_tool_edge_evidence",
@@ -401,14 +410,86 @@
     "profiles": {
       "flags": ["post-tool-evidence-ack-v1", "hook-post-tool-discovery-handoff-v1", "hook-post-tool-single-evidence-route-v1"],
       "rows": [
-        [[false, false, false], ["edge", "final", "receipt", "pre", "pair", "post", "v2"]],
-        [[false, false, true], ["edge", "final", "receipt", "pre", "pair", "post", "single"]],
-        [[false, true, false], ["edge", "final", "receipt", "pre", "pair", "post", "v2"]],
-        [[false, true, true], ["edge", "final", "receipt", "pre", "pair", "post", "single"]],
-        [[true, false, false], ["edge", "final", "receipt", "pre", "pair", "ack", "post_ack", "remaining", "v2"]],
-        [[true, false, true], ["edge", "final", "receipt", "pre", "pair", "ack", "post_ack", "remaining", "single"]],
-        [[true, true, false], ["edge", "final", "receipt", "pre", "pair", "ack", "post_ack", "resume", "v2"]],
-        [[true, true, true], ["edge", "final", "receipt", "pre", "pair", "ack", "post_ack", "resume", "single"]]
+        [[false, false, false], {"activity": ["post"], "post": [
+          [[false, false, false], []],
+          [[false, false, true], []],
+          [[false, true, false], ["post"]],
+          [[false, true, true], []],
+          [[true, false, false], ["v2", "receipt"]],
+          [[true, false, true], ["v2", "receipt"]],
+          [[true, true, false], ["pair", "receipt", "post"]],
+          [[true, true, true], ["receipt"]]
+        ]}],
+        [[false, false, true], {"activity": ["post"], "post": [
+          [[false, false, false], []],
+          [[false, false, true], []],
+          [[false, true, false], ["single", "post"]],
+          [[false, true, true], []],
+          [[true, false, false], ["single", "receipt"]],
+          [[true, false, true], ["single", "receipt"]],
+          [[true, true, false], ["pair", "receipt", "post"]],
+          [[true, true, true], ["receipt"]]
+        ]}],
+        [[false, true, false], {"activity": ["post"], "post": [
+          [[false, false, false], []],
+          [[false, false, true], []],
+          [[false, true, false], ["post"]],
+          [[false, true, true], []],
+          [[true, false, false], ["v2", "receipt"]],
+          [[true, false, true], ["v2", "receipt"]],
+          [[true, true, false], ["pair", "receipt", "post"]],
+          [[true, true, true], ["receipt"]]
+        ]}],
+        [[false, true, true], {"activity": ["post"], "post": [
+          [[false, false, false], []],
+          [[false, false, true], []],
+          [[false, true, false], ["single", "post"]],
+          [[false, true, true], []],
+          [[true, false, false], ["single", "receipt"]],
+          [[true, false, true], ["single", "receipt"]],
+          [[true, true, false], ["pair", "receipt", "post"]],
+          [[true, true, true], ["receipt"]]
+        ]}],
+        [[true, false, false], {"activity": ["post_ack"], "post": [
+          [[false, false, false], []],
+          [[false, false, true], []],
+          [[false, true, false], ["ack", "post_ack"]],
+          [[false, true, true], ["remaining"]],
+          [[true, false, false], ["ack", "v2", "receipt"]],
+          [[true, false, true], ["ack", "v2", "receipt"]],
+          [[true, true, false], ["ack", "pair", "receipt", "post_ack"]],
+          [[true, true, true], ["remaining", "receipt"]]
+        ]}],
+        [[true, false, true], {"activity": ["post_ack"], "post": [
+          [[false, false, false], []],
+          [[false, false, true], []],
+          [[false, true, false], ["ack", "single", "post_ack"]],
+          [[false, true, true], ["remaining"]],
+          [[true, false, false], ["ack", "single", "receipt"]],
+          [[true, false, true], ["ack", "single", "receipt"]],
+          [[true, true, false], ["ack", "pair", "receipt", "post_ack"]],
+          [[true, true, true], ["remaining", "receipt"]]
+        ]}],
+        [[true, true, false], {"activity": ["post_ack"], "post": [
+          [[false, false, false], []],
+          [[false, false, true], []],
+          [[false, true, false], ["ack", "post_ack"]],
+          [[false, true, true], ["resume"]],
+          [[true, false, false], ["ack", "v2", "receipt"]],
+          [[true, false, true], ["ack", "v2", "receipt"]],
+          [[true, true, false], ["ack", "pair", "receipt", "post_ack"]],
+          [[true, true, true], ["resume", "receipt"]]
+        ]}],
+        [[true, true, true], {"activity": ["post_ack"], "post": [
+          [[false, false, false], []],
+          [[false, false, true], []],
+          [[false, true, false], ["ack", "single", "post_ack"]],
+          [[false, true, true], ["resume"]],
+          [[true, false, false], ["ack", "single", "receipt"]],
+          [[true, false, true], ["ack", "single", "receipt"]],
+          [[true, true, false], ["ack", "pair", "receipt", "post_ack"]],
+          [[true, true, true], ["resume", "receipt"]]
+        ]}]
       ]
     },
     "advance": {

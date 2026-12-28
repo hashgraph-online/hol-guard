@@ -82,17 +82,27 @@ def post_tool_edge_request_too_large(
     return len(json.dumps(envelope).encode("utf-8")) > max_request_bytes
 
 
-def writer_steps(phase: str, fields: Mapping[str, object]) -> list[str]:
+def writer_profile(runtime: NativeRuntimeStatus | None) -> Mapping[str, Any]:
+    from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+
+    profiles = EVIDENCE_DELIVERY["writer"]["profiles"]
+    features = frozenset(runtime.capabilities.features) if runtime and runtime.capabilities is not None else frozenset()
+    flags = [name in features for name in profiles["flags"]]
+    return next(routes for mask, routes in profiles["rows"] if mask == flags)
+
+
+def writer_steps(phase: str, fields: Mapping[str, object], routes: Mapping[str, Any] | None = None) -> list[str]:
     """Use the packaged writer order even when only split submissions are available."""
     from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
 
     plan = EVIDENCE_DELIVERY["writer"]
-    receipt, activity, flag = plan["facts"][phase]
+    receipt, activity, flag = plan["facts"]["post" if phase == "fallback" else phase]
     value = fields.get(flag, False)
     if not isinstance(value, bool):
         raise TypeError(f"Expected a boolean for {flag}.")
     facts = [fields[receipt] is not None, fields[activity] is not None, value]
-    return next(steps for flags, steps in plan[phase] if flags == facts)
+    table = plan if routes is None else routes
+    return next(steps for flags, steps in table[phase] if flags == facts)
 
 
 def submit_writer_frames(
@@ -109,15 +119,9 @@ def submit_writer_frames(
     )
 
     plan = EVIDENCE_DELIVERY["writer"]
-    features = frozenset(runtime.capabilities.features) if runtime and runtime.capabilities is not None else frozenset()
-    profiles = plan["profiles"]
-    flags = [name in features for name in profiles["flags"]]
-    eligible = next(names for mask, names in profiles["rows"] if mask == flags)
     advance = plan["advance"]
     queued = False
     for step in steps:
-        if step not in eligible:
-            continue
         feature = plan["features"][step]
         action, names = plan["frames"][step]
         frame = {"action": action}
@@ -191,9 +195,11 @@ def submit_post_tool_edge_evidence(
     from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
     from .resident_evidence_client import native_runtime_status
 
-    steps = writer_steps("post", {"receipt": receipt, "payload": payload, "discovery_recorded": discovery_recorded})
-    if not steps:
+    fields = {"receipt": receipt, "payload": payload, "discovery_recorded": discovery_recorded}
+    if not writer_steps("post", fields):
         return False
+    runtime = native_runtime_status()
+    steps = writer_steps("post", fields, writer_profile(runtime))
     event = EVIDENCE_DELIVERY["writer"]["post_event"]
     groups = {
         "activity": {} if payload is None else {"harness": harness, "event": event, "payload": dict(payload)},
@@ -203,5 +209,5 @@ def submit_post_tool_edge_evidence(
         client,
         steps,
         groups,
-        native_runtime_status(),
+        runtime,
     )

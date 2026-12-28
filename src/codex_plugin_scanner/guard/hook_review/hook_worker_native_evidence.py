@@ -101,12 +101,11 @@ def submit_post_tool_edge(
     )
     if frame_edge_facts("post", fields):
         return
-    steps = writer_steps("post", fields)
-    if not steps:
+    if not writer_steps("post", fields):
         return
     if dispatch_writer(host.activity_writer, "post", fields):
         return
-    for step in steps:
+    for step in writer_steps("fallback", fields):
         if step == "receipt":
             submit_edge_receipt(host, receipt, recorded=receipt_recorded)
         elif step == "post":

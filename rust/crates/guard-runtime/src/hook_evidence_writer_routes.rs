@@ -66,7 +66,7 @@ fn post(receipt: bool, activity: bool, discovered: bool) -> Vec<&'static str> {
     steps
 }
 
-fn rows(plan: fn(bool, bool, bool) -> Vec<&'static str>) -> Vec<Value> {
+fn rows(plan: impl Fn(bool, bool, bool) -> Vec<&'static str>) -> Vec<Value> {
     (0..8)
         .map(|index| {
             let [a, b, c] = [index & 4 != 0, index & 2 != 0, index & 1 != 0];
@@ -197,11 +197,11 @@ fn worker_fields() -> Value {
 // The resident advertises these independently during an upgrade. Resolve all
 // combinations here, before the client can attempt the first write.
 fn writer_profiles() -> Value {
-    let mut rows = Vec::new();
+    let mut profiles = Vec::new();
     for ack in [false, true] {
         for resume in [false, true] {
             for single in [false, true] {
-                let mut steps = vec!["edge", "final", "receipt", "pre", "pair"];
+                let mut steps = vec!["receipt", "pair"];
                 if ack {
                     steps.extend([
                         "ack",
@@ -212,11 +212,19 @@ fn writer_profiles() -> Value {
                     steps.push("post");
                 }
                 steps.push(if single { "single" } else { "v2" });
-                rows.push(json!([[ack, resume, single], steps]));
+                let routes = rows(|receipt, activity, discovered| {
+                    let mut route = post(receipt, activity, discovered);
+                    route.retain(|step| steps.contains(step));
+                    route
+                });
+                profiles.push(json!([[ack, resume, single], {
+                    "post": routes,
+                    "activity": [if ack { ACTIVITY[0] } else { ACTIVITY[1] }]
+                }]));
             }
         }
     }
-    json!({"flags": [ACK, RESUME, SINGLE], "rows": rows})
+    json!({"flags": [ACK, RESUME, SINGLE], "rows": profiles})
 }
 
 pub(super) fn project() -> Value {
@@ -229,7 +237,11 @@ pub(super) fn project() -> Value {
         "worker_fields": worker_fields(),
         "recovery": recovery_plan(),
         "transport": transport(),
-        "activity": ACTIVITY,
+        "fallback": rows(|receipt, activity, discovered| {
+            let mut route = post(receipt, activity, discovered);
+            route.retain(|step| matches!(*step, "receipt" | "post"));
+            route
+        }),
         "dispatch": {"pre": SUBMIT_EDGE, "post": SUBMIT_POST_EDGE, "activity": SUBMIT_ACTIVITY},
         "frames": frames(),
         "pre": rows(pre),

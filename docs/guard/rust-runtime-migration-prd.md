@@ -12,6 +12,8 @@ Before launching each widened command, confirm the grant again after backend pre
 
 ### Combined delivery and recovery
 
+Bind each removal report to the original ordered harnesses before returning an acknowledgement. Recovery may show an ordered prefix. Even a complete recovered list cannot retire receipts.
+
 Keep inspection and spending separate throughout a live review. The Rust store must honor an existing block, render a containment denial when required and leave an approval available for the caller that owns the claim. Reject conflicting inspection and spend instructions before choosing a write transaction. Never substitute another inbox approval when the exact claim is unavailable.
 
 Verify receipt admission separately from activity admission in the combined candidate. A completed tool can have a valid activity and a refused receipt. Preserve the activity once and report the refusal without logging the payload. An older writer may report only the activity outcome. Queue acceptance alone cannot establish crash recovery.

@@ -263,13 +263,14 @@ class ResidentEvidenceClient:
     def submit_post_tool_activity(self, *, harness: str, event: str, payload: Mapping[str, object]) -> bool:
         """Hand the event and its evidence to the same writer as direct hooks."""
 
-        from .resident_evidence_edge import submit_writer_frames
+        from .resident_evidence_edge import submit_writer_frames, writer_profile
 
+        runtime = native_runtime_status()
         return submit_writer_frames(
             self,
-            EVIDENCE_DELIVERY["writer"]["activity"],
+            writer_profile(runtime)["activity"],
             {"activity": {"harness": harness, "event": event, "payload": dict(payload)}},
-            native_runtime_status(),
+            runtime,
         )
 
     def submit_post_tool_edge_evidence(
