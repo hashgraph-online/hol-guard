@@ -149,11 +149,14 @@ pub(super) fn check(
                 directory = match segment.arguments.as_slice() {
                     [path] if !path.starts_with('-') && !path.contains(['$', '~']) => {
                         let target = Path::new(path);
-                        if target.is_absolute() {
+                        let next = if target.is_absolute() {
                             Some(target.to_owned())
                         } else {
-                            directory.map(|d| d.join(target))
-                        }
+                            directory.as_ref().map(|d| d.join(target))
+                        };
+                        // A failed cd leaves the shell in the preceding directory.
+                        next.filter(|dir| DirHandle::open_root(dir).is_some())
+                            .or(directory)
                     }
                     _ => None,
                 }
