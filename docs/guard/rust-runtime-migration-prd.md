@@ -10,6 +10,8 @@ Review and merge the complete migration as one change. Keep intermediate commits
 
 Both outage renderers must use the same Rust list of event fields for read-only requests. Tool contents must stay out of those requests, even if the full payload fits the transport. Preserve the original payload for activity writes. If a reply identifies another event, stop even when its response is missing. If the expected event lacks a response, try the next read-only renderer.
 
+When a caller is interrupted after the request could have started a child, apply the Rust containment result before propagating the interruption. Closing the output pipe alone cannot prove that the child exited. If an older launcher cannot confirm cleanup, the installed Rust helper may inspect the reaped launcher's session without sending signals. Require the matching package and build, an empty session and the original launch identity. Keep the next launch blocked while any of those facts remain uncertain.
+
 For repair, Rust must derive the approval subject and proof generation from the same checked plan. Compare the files before and after publication. Only the published generation with a pinned executable and workspace can enter configured-hook observation. Recheck the live grant around each comparison. Keep the inverse available until the configured hook produces valid proof.
 
 Close the migration only after checking both the source tree and the installed wheel for remaining Python hook behavior. Follow indirect imports and commands saved by earlier versions. Verify denial, recovery and removal on the same candidate. A green build alone cannot establish that Rust owns every hook path.

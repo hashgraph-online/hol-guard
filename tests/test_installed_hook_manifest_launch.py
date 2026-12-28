@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -29,6 +30,49 @@ pytestmark = [
     pytest.mark.native_route_unpinned,
     pytest.mark.native_mcp_relay,
 ]
+
+
+@pytest.mark.native_launcher_unpinned
+@pytest.mark.skipif(os.name != "posix", reason="Windows uses job handles")
+def test_installed_reaped_launcher_waits_for_last_member(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.hook_launcher_transport import inspect_reaped_sessions
+
+    # The launcher exits first. Its child must survive the inspection and
+    # finish its own work before the next launch can clear the session.
+    worker = """
+import pathlib, time
+root = pathlib.Path.cwd()
+(root / "ready").touch()
+end = time.monotonic() + 20
+while not (root / "release").exists() and time.monotonic() < end:
+    time.sleep(0.02)
+(root / "finished").touch()
+"""
+    parent = f"import subprocess, sys; subprocess.Popen([sys.executable, '-I', '-c', {worker!r}])"
+    with subprocess.Popen(
+        [sys.executable, "-I", "-c", parent],
+        cwd=tmp_path,
+        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ) as leader:
+        assert leader.wait(timeout=5) == 0
+        deadline = time.monotonic() + 10
+        try:
+            while not (tmp_path / "ready").exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert (tmp_path / "ready").exists()
+            assert inspect_reaped_sessions([leader.pid], deadline) == {"ended_sessions": []}
+        finally:
+            (tmp_path / "release").touch()
+        while time.monotonic() < deadline:
+            if inspect_reaped_sessions([leader.pid], deadline) == {"ended_sessions": [leader.pid]}:
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("the empty session stayed quarantined")
+        assert (tmp_path / "finished").exists()
 
 
 def test_installed_launch_preserves_manifest_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

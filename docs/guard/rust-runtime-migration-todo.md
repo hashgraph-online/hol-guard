@@ -8,7 +8,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `4c45046258`, the 43 remaining Guard Python paths containing `hook` total 11,462 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `d38c5db6b8`, the 43 remaining Guard Python paths containing `hook` total 11,495 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
@@ -16,7 +16,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
   | Native adapters and projections | 10 | 3,240 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,882 |
   | CLI | 4 | 945 |
-  | Other entry points, containment and removal | 8 | 1,861 |
+  | Other entry points, containment and removal | 8 | 1,894 |
 
   Count each path once. The inventory includes compatibility imports and excludes indirect callers whose names omit `hook`. Trace those callers separately.
 
@@ -56,6 +56,12 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Verify delayed discovery, clock rollback, cross-writer and direct writes, reservation abandonment, Forget/prune and current/prior durable recovery before enabling new pre-durable discovery retention. Do not mark these new ticket/ordering protections complete on the combined migration. Keep prototype source and historical evidence; the final smaller migration preserves main's counted pre-durable refusal and existing durable store retry/recovery.
 
 ## Verification history
+
+### Launcher interruption at `d38c5db6b8`
+
+The earlier macOS arm64 wheel at `4c45046258` lost track of a child when the caller was interrupted and its launcher died. On the rebuilt 3.63.0 wheel, both 3.63.0 and 3.62.0 retained one unresolved launch after launcher loss and allowed a new command after cleanup. An interruption with a clean launcher reply left no unresolved launch.
+
+With real launcher selection, the bundled Rust inspector withheld confirmation while a child still occupied the session. The child finished on its own and the inspector then confirmed the empty session. This check covers POSIX sessions. Windows job handles require separate verification.
 
 ### Read-only outage requests at `4c45046258`
 
