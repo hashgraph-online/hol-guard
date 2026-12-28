@@ -135,11 +135,11 @@ def _map_launches(servers: Sequence[_Server], probe: RuntimeProbe) -> RuntimeCan
             )
             for observation, group in zip(probe.observations, projection.groups, strict=True)
         )
-        unresolved = tuple(
+        compact_unresolved = tuple(
             UnresolvedLaunch(servers[index].harness, servers[index].name, servers[index].command, lookup)
             for index, lookup in projection.unresolved
         )
-        return RuntimeCandidates(candidates, unresolved, probe.candidate_limit_reached)
+        return RuntimeCandidates(candidates, compact_unresolved, probe.candidate_limit_reached)
     if len(probe.launches) != len(servers):
         raise RuntimeIdentityError("runtime_identity_probe_failed")
     found: dict[str, list[tuple[str, str, str]]] = {}

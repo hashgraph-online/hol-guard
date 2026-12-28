@@ -128,7 +128,7 @@ class LaunchGroupsTests(unittest.TestCase):
             {"artifact_id": "forged"},
         ]:
             observations = [{**_OBSERVATIONS[0], **changed}, _OBSERVATIONS[1]]
-            with self.subTest(observation=changed), self.assertRaises(RuntimeIdentityError):
+            with self.subTest(observation_case=ascii(changed)), self.assertRaises(RuntimeIdentityError):
                 parse_launch_projection(_PROJECTED, observations, _LOCATIONS, True)
         for changed in [
             {"location_id": "path:wrong"},
