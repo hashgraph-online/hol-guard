@@ -350,8 +350,8 @@ pub(super) fn loses_work(
                     return true;
                 }
                 let path = directory.join(operand);
-                if std::fs::symlink_metadata(&path).is_err() {
-                    return false;
+                if let Err(error) = std::fs::symlink_metadata(&path) {
+                    return metadata_error_keeps_review(&error);
                 }
                 resolved(&path)
                     .as_deref()
@@ -362,6 +362,10 @@ pub(super) fn loses_work(
             })
         })
     })
+}
+
+fn metadata_error_keeps_review(error: &std::io::Error) -> bool {
+    error.kind() != std::io::ErrorKind::NotFound
 }
 
 /// Where the entry really sits, so a `cd` through a link, a `..` step, or a

@@ -124,6 +124,31 @@ SUITES: dict[str, tuple[Target, ...]] = {
                     "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
                     "a_hidden_path_beneath_a_junction_is_not_a_sparse_omission",
                 ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::inventory_limits_tests::"
+                    "leaf_only_output_at_the_depth_boundary_is_complete",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::inventory_limits_tests::"
+                    "entry_limit_is_incomplete_only_when_an_entry_remains",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::inventory_limits_tests::"
+                    "exact_checkout_limit_does_not_discard_remaining_ordinary_entries",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::inner_checkouts::inventory_limits_tests::"
+                    "a_metadata_error_is_not_an_empty_inventory_but_a_file_is",
+                ),
+                (
+                    "--exact",
+                    "pretool::workspace_contained::removal::tests::"
+                    "only_missing_metadata_proves_a_removal_target_absent",
+                ),
             ),
         ),
         # Restricted test launch budget and pipe merge, private desktop probe, and

@@ -32,6 +32,8 @@ def test_every_original_windows_selection_still_runs() -> None:
     integration = ("-p", "guard-command", "--test", "integration")
     command_unit = ("-p", "guard-command", "--lib")
     hidden_index = "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
+    inventory = "pretool::workspace_contained::removal::inner_checkouts::inventory_limits_tests::"
+    removal = "pretool::workspace_contained::removal::tests::"
     journal = "agent_network_local::journal::tests::"
     posture = "hook_watch_posture::tests::"
     vault = "encrypted_secret_store::"
@@ -118,6 +120,26 @@ def test_every_original_windows_selection_still_runs() -> None:
             (
                 command_unit,
                 ("--exact", f"{hidden_index}a_hidden_path_beneath_a_junction_is_not_a_sparse_omission"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{inventory}leaf_only_output_at_the_depth_boundary_is_complete"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{inventory}entry_limit_is_incomplete_only_when_an_entry_remains"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{inventory}exact_checkout_limit_does_not_discard_remaining_ordinary_entries"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{inventory}a_metadata_error_is_not_an_empty_inventory_but_a_file_is"),
+            ),
+            (
+                command_unit,
+                ("--exact", f"{removal}only_missing_metadata_proves_a_removal_target_absent"),
             ),
             (("-p", "guard-runtime-windows-process", "--lib"), ("restricted_output_launch", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("private_desktop", "--nocapture")),

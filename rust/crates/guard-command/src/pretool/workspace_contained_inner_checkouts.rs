@@ -9,17 +9,16 @@
 //! `.terraform/modules`, `_deps`). Those hold nothing that a fetch does not
 //! bring back, so only a checkout with work of its own counts.
 
-use super::super::super::contained_wrapper::checkout_marker;
 use super::ignore_probe::{lists, IgnoreProbe};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// How far below the removed folder a checkout is looked for, and how many
-/// entries the search reads. A tree that is larger keeps the answer the outer
-/// Git gave: `node_modules` is removed every day.
+/// entries the search reads. An exhausted or incomplete walk cannot prove
+/// that the outer Git's answer covers the removed tree.
 const DEPTH: usize = 4;
 const ENTRIES: usize = 16_384;
-/// How many checkouts are asked. More of them is a dependency folder.
+/// How many checkouts are asked. More cannot be verified within this walk.
 const CHECKOUTS: usize = 12;
 /// How much of the record of the last fetch is read.
 const FETCHED: usize = 256;
@@ -28,15 +27,35 @@ const FETCHED_BYTES: u64 = 64 * 1024;
 /// Whether removing `path`, which lies below `root`, takes work that a
 /// checkout other than the one at `root` holds.
 pub(in super::super) fn lose_work(path: &Path, root: &Path, ignore: &mut IgnoreProbe<'_>) -> bool {
-    let owner = path
+    if !path.starts_with(root) {
+        return true;
+    }
+    let Ok(checkouts) = below(path) else {
+        // A partial inventory cannot authorize the outer ignored-path result.
+        return true;
+    };
+    let mut owner = None;
+    for folder in path
         .ancestors()
         .skip(1)
         .take_while(|folder| *folder != root)
-        .find(|folder| checkout_marker(folder));
+    {
+        let Ok(metadata) = folder.symlink_metadata() else {
+            return true;
+        };
+        if !index_parent_is_directory(&metadata) {
+            return true;
+        }
+        match checked_marker(folder) {
+            Ok(true) if owner.is_none() => owner = Some(folder),
+            Ok(_) => {}
+            Err(_) => return true,
+        }
+    }
     if owner.is_some_and(|owner| !ignored_by(owner, path, ignore)) {
         return true;
     }
-    below(path)
+    checkouts
         .iter()
         .any(|checkout| holds_work(checkout, path, ignore))
 }
@@ -67,41 +86,111 @@ fn ignored_by(owner: &Path, path: &Path, ignore: &mut IgnoreProbe<'_>) -> bool {
             || ask(owner, &others, ignore).is_some_and(|visible| visible.is_empty()))
 }
 
-/// The checkouts at and below `folder`, also one inside another, without
-/// following a link: a removal takes the link alone.
-fn below(folder: &Path) -> Vec<PathBuf> {
-    if folder.is_symlink() {
-        return Vec::new();
+/// A traversal that could not enumerate the entire bounded tree.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Incomplete {
+    Metadata,
+    ReadDirectory,
+    DepthLimit,
+    EntryLimit,
+    CheckoutLimit,
+}
+
+fn checked_marker(folder: &Path) -> Result<bool, Incomplete> {
+    match folder.join(".git").symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(_) => Err(Incomplete::Metadata),
     }
-    let mut found: Vec<PathBuf> = checkout_marker(folder)
-        .then(|| folder.to_path_buf())
-        .into_iter()
-        .collect();
+}
+
+fn record_checkout(
+    found: &mut Vec<PathBuf>,
+    folder: &Path,
+    limit: usize,
+) -> Result<(), Incomplete> {
+    if found.iter().any(|entry| entry == folder) {
+        return Ok(());
+    }
+    if found.len() >= limit {
+        return Err(Incomplete::CheckoutLimit);
+    }
+    found.push(folder.to_path_buf());
+    Ok(())
+}
+
+/// The checkouts at and below `folder`, also one inside another, without
+/// following a link: a removal takes the link alone. A partial traversal
+/// is never returned as though it were a complete checkout list.
+fn below(folder: &Path) -> Result<Vec<PathBuf>, Incomplete> {
+    below_with_limits(folder, DEPTH, ENTRIES, CHECKOUTS)
+}
+
+fn below_with_limits(
+    folder: &Path,
+    depth_limit: usize,
+    entry_limit: usize,
+    checkout_limit: usize,
+) -> Result<Vec<PathBuf>, Incomplete> {
+    let metadata = folder
+        .symlink_metadata()
+        .map_err(|_| Incomplete::Metadata)?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Ok(Vec::new());
+    }
+    if !index_parent_is_directory(&metadata) {
+        return Err(Incomplete::Metadata);
+    }
+    let mut found = Vec::new();
     let (mut level, mut read) = (vec![folder.to_path_buf()], 0);
-    for _ in 0..DEPTH {
+    // At the depth boundary inspect the directory itself and its entries:
+    // leaf-only output is complete; another directory would exceed the bound.
+    for depth in 0..=depth_limit {
         let mut next = Vec::new();
         for folder in level {
-            let Ok(entries) = std::fs::read_dir(&folder) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                read += 1;
-                if read > ENTRIES || found.len() == CHECKOUTS {
-                    return found;
-                }
-                let folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
-                if folder && entry.file_name() != ".git" {
-                    let folder = entry.path();
-                    if checkout_marker(&folder) {
-                        found.push(folder.clone());
-                    }
-                    next.push(folder);
-                }
+            let metadata = folder
+                .symlink_metadata()
+                .map_err(|_| Incomplete::Metadata)?;
+            if !index_parent_is_directory(&metadata) {
+                return Err(Incomplete::Metadata);
             }
+            if checked_marker(&folder)? {
+                record_checkout(&mut found, &folder, checkout_limit)?;
+            }
+            let entries = std::fs::read_dir(&folder).map_err(|_| Incomplete::ReadDirectory)?;
+            for entry in entries {
+                let entry = entry.map_err(|_| Incomplete::ReadDirectory)?;
+                if read >= entry_limit {
+                    return Err(Incomplete::EntryLimit);
+                }
+                read += 1;
+                if entry.file_name() == ".git" {
+                    // Also notice a marker that appeared after the metadata check.
+                    record_checkout(&mut found, &folder, checkout_limit)?;
+                    continue;
+                }
+                let metadata = entry
+                    .path()
+                    .symlink_metadata()
+                    .map_err(|_| Incomplete::Metadata)?;
+                if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                    continue;
+                }
+                if !index_parent_is_directory(&metadata) {
+                    return Err(Incomplete::Metadata);
+                }
+                if depth == depth_limit {
+                    return Err(Incomplete::DepthLimit);
+                }
+                next.push(entry.path());
+            }
+        }
+        if next.is_empty() {
+            return Ok(found);
         }
         level = next;
     }
-    found
+    Err(Incomplete::DepthLimit)
 }
 
 /// What Git keeps in its folder while an operation waits to be continued.
@@ -353,3 +442,7 @@ mod tests;
 #[cfg(test)]
 #[path = "workspace_contained_hidden_index_tests.rs"]
 mod hidden_index_tests;
+
+#[cfg(test)]
+#[path = "workspace_contained_inventory_limits_tests.rs"]
+mod inventory_limits_tests;

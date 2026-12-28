@@ -116,11 +116,19 @@ def test_split_windows_tests_keep_all_calls_and_the_trusted_cache_fallback() -> 
     hidden_index = next(target for target in SUITES["command"] if target.name == "guard-command-hidden-index")
     assert hidden_index.build == ("-p", "guard-command", "--lib")
     prefix = "pretool::workspace_contained::removal::inner_checkouts::hidden_index_tests::"
+    inventory_prefix = "pretool::workspace_contained::removal::inner_checkouts::inventory_limits_tests::"
+    removal_prefix = "pretool::workspace_contained::removal::tests::"
     assert hidden_index.runs == (
         ("--exact", f"{prefix}malformed_hidden_index_records_and_uncertain_metadata_keep_review"),
         ("--exact", f"{prefix}a_missing_checkout_is_not_a_sparse_omission_but_a_missing_leaf_is"),
         ("--exact", f"{prefix}windows_hidden_paths_reject_drive_unc_and_backslash_spellings"),
         ("--exact", f"{prefix}a_hidden_path_beneath_a_junction_is_not_a_sparse_omission"),
+        ("--exact", f"{inventory_prefix}leaf_only_output_at_the_depth_boundary_is_complete"),
+        ("--exact", f"{inventory_prefix}entry_limit_is_incomplete_only_when_an_entry_remains"),
+        ("--exact", f"{inventory_prefix}exact_checkout_limit_does_not_discard_remaining_ordinary_entries"),
+        ("--exact", f"{inventory_prefix}a_metadata_error_is_not_an_empty_inventory_but_a_file_is"),
+        ("--exact", f"{removal_prefix}only_missing_metadata_proves_a_removal_target_absent"),
     )
     original_targets = [target for targets in SUITES.values() for target in targets if target is not hidden_index]
     assert sum(len(target.runs) for target in original_targets) == 24
+    assert sum(len(target.runs) for targets in SUITES.values() for target in targets) == 33
