@@ -66,6 +66,7 @@ fn record(connection: &Connection, version: i64, now: &str) -> rusqlite::Result<
 
 /// Python executes a PRAGMA even when it yields a result row (e.g.
 /// analysis_limit), then discards the cursor. Do not treat that as an error.
+#[cfg(test)]
 fn pragma(connection: &Connection, sql: &str) -> rusqlite::Result<()> {
     let mut statement = connection.prepare(sql)?;
     let mut rows = statement.query([])?;
@@ -76,6 +77,7 @@ fn pragma(connection: &Connection, sql: &str) -> rusqlite::Result<()> {
 /// Match CPython sqlite3.OperationalError for the existing optional
 /// statistics refresh only. Corruption, constraint errors, type errors and
 /// all other unexpected failures must still abort the transaction.
+#[cfg(test)]
 fn operational(error: &rusqlite::Error) -> bool {
     use rusqlite::ffi;
     let rusqlite::Error::SqliteFailure(error, _) = error else {
@@ -99,6 +101,7 @@ fn operational(error: &rusqlite::Error) -> bool {
     )
 }
 
+#[cfg(test)]
 fn suppress_operational(result: rusqlite::Result<()>) -> rusqlite::Result<()> {
     match result {
         Err(error) if operational(&error) => Ok(()),
@@ -107,6 +110,7 @@ fn suppress_operational(result: rusqlite::Result<()>) -> rusqlite::Result<()> {
 }
 
 /// Historical try/except/finally order, including reset after any outcome.
+#[cfg(test)]
 fn refresh_with(mut run: impl FnMut(&str) -> rusqlite::Result<()>) -> rusqlite::Result<()> {
     let result = run("pragma analysis_limit = 400").and_then(|()| run("pragma optimize(0x10002)"));
     let result = match result {
@@ -117,6 +121,7 @@ fn refresh_with(mut run: impl FnMut(&str) -> rusqlite::Result<()>) -> rusqlite::
     result
 }
 
+#[cfg(test)]
 fn refresh_planner_stats(connection: &Connection) -> rusqlite::Result<()> {
     refresh_with(|sql| pragma(connection, sql))
 }
@@ -154,6 +159,7 @@ fn migrate_with_refresh(
 
 /// Historical live/legacy initializer semantics: optimizer refreshes are
 /// preserved exactly, including SQLite's internal statistics tables.
+#[cfg(test)]
 pub(super) fn migrate(
     transaction: &Transaction<'_>,
     now: &mut impl FnMut() -> String,

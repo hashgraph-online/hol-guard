@@ -70,7 +70,7 @@ mod writes;
 
 #[cfg(test)]
 pub(crate) use schema::bootstrap_schema;
-pub(crate) use schema::{compatible_marker, FIRST_PACK_SCHEMA_VERSION};
+pub(crate) use schema::{bootstrap_fresh_schema, compatible_marker, FIRST_PACK_SCHEMA_VERSION};
 
 use std::cell::RefCell;
 

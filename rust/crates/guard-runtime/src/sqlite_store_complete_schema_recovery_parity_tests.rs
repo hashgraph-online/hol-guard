@@ -5,7 +5,7 @@ use super::*;
 use rusqlite::types::Value as SqlValue;
 use std::collections::BTreeMap;
 
-const GENERATED: &str = include!("../data/sqlite-recovery-schema/include.rs");
+pub(super) const GENERATED: &str = include!("../data/sqlite-recovery-schema/include.rs");
 const NOW: &str = "2025-01-02T00:00:00+00:00";
 
 /// SQL lexical comparison for the static SQLite-owned schema. Ignore
@@ -189,7 +189,11 @@ fn settings(db: &Connection) {
     assert!(db.is_autocommit());
 }
 
-fn assert_equivalent(generated: &Connection, native: &Connection, historical_stats: bool) {
+pub(super) fn assert_equivalent(
+    generated: &Connection,
+    native: &Connection,
+    historical_stats: bool,
+) {
     let expected = objects(generated);
     let actual = objects(native);
     if historical_stats {

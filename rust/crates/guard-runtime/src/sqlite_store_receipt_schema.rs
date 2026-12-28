@@ -5,7 +5,9 @@
 //! initializer must invoke these phases in historical order around its other
 //! domain migrations; do not use this as a standalone complete-store upgrade.
 
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+#[cfg(test)]
+use rusqlite::TransactionBehavior;
+use rusqlite::{Connection, Transaction};
 
 #[path = "sqlite_store_receipt_schema_sql.rs"]
 mod sql;
@@ -31,6 +33,7 @@ pub(super) fn set_foreign_keys(connection: &Connection, enabled: bool) -> rusqli
 /// rollback, begin/commit failure, restoration failure or unwind drops it,
 /// so an unverified FK-OFF connection cannot escape into ordinary store work.
 /// Return the connection only after commit, autocommit and exact FK restore.
+#[cfg(test)]
 pub(super) fn with_schema_transaction<T, E: From<rusqlite::Error>>(
     mut connection: Connection,
     run: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
@@ -95,8 +98,21 @@ pub(super) fn base(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
 
 /// Original native receipt declarations land later in the initial statement
 /// list, after the threat-intel matches schema and schema_migrations exist.
+#[cfg(test)]
 pub(super) fn native_base(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
-    statements(transaction, sql::NATIVE)
+    statements(transaction, sql::NATIVE)?;
+    statements(transaction, sql::NATIVE_LEGACY_MARKERS)
+}
+
+pub(super) fn native_base_fresh(
+    transaction: &Transaction<'_>,
+    now: &mut impl FnMut() -> String,
+) -> rusqlite::Result<()> {
+    statements(transaction, sql::NATIVE)?;
+    for version in [26, 29] {
+        record(transaction, version, &now())?;
+    }
+    Ok(())
 }
 
 /// Native binding upgrade at the original early initialization boundary.

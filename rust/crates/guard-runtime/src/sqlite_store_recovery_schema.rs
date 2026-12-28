@@ -6,9 +6,6 @@ use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags};
 
-// Keep the numbered parts in generator order and apply them in one transaction.
-const SCHEMA: &str = include!("../data/sqlite-recovery-schema/include.rs");
-
 pub(super) fn validate_staging_path(home: &Path, staged: &Path) -> Option<()> {
     let directory = staged.parent()?;
     let suffix = directory
@@ -45,8 +42,11 @@ fn stage_private(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )?;
-    connection.execute_batch("pragma journal_mode=delete; pragma synchronous=full;")?;
-    connection.execute_batch(SCHEMA)?;
+    connection.execute_batch(
+        "pragma journal_mode=delete; pragma synchronous=full; pragma auto_vacuum=incremental;",
+    )?;
+    let connection =
+        crate::sqlite_store_complete_schema_engine::initialize_recovery_stage(connection)?;
     if !connection.is_autocommit() {
         return Err(io::Error::other("recovery schema left an open transaction").into());
     }

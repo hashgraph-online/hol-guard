@@ -31,7 +31,6 @@ use crate::guard_store_receipt_rollups as receipt_rollups;
 
 #[path = "guard_store_op_transaction.rs"]
 mod transaction;
-#[cfg(test)]
 pub(crate) use transaction::finalize_payload_hashes;
 pub(crate) use transaction::outbox_generation;
 

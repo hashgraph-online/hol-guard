@@ -1,13 +1,15 @@
-//! Test-only local CLI schema phase of the standalone initializer.
-//! All authority rows are historical rebuilds inside the caller's owned
-//! synthetic transaction. Never call this as a live store operation.
+//! Local CLI declarations for fresh private recovery staging.
+//! Historical authority rebuilds remain test-only; never use this phase
+//! as a live store operation.
 
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 
 use crate::guard_store_db::StoreError;
+#[cfg(test)]
 use crate::sqlite_store_local_cli_legacy_oracle::{provider_digest, tool_plan};
+#[cfg(test)]
 use crate::sqlite_store_local_cli_regroup::regroup;
 
 #[path = "sqlite_store_local_cli_schema_sql.rs"]
@@ -19,7 +21,9 @@ const VERSION: i64 = 14;
 pub(super) enum LocalCliError {
     Store(StoreError),
     MalformedMarker,
+    #[cfg(test)]
     NewerMarker(i64),
+    #[cfg(test)]
     UnknownMarker(i64),
 }
 
@@ -81,6 +85,7 @@ pub(super) fn current(connection: &Connection) -> Result<bool> {
     }
 }
 
+#[cfg(test)]
 fn record(connection: &Connection, version: i64) -> rusqlite::Result<()> {
     connection.execute(
         "update local_cli_schema_migration set version = ?, checksum = ? where singleton = 1",
@@ -182,6 +187,7 @@ fn owned_cell(value: ValueRef<'_>, index: usize) -> rusqlite::Result<SqlValue> {
 }
 
 /// Preserve the storage class of every bound cell, not a coerced text/int.
+#[cfg(test)]
 fn raw_ref(value: &SqlValue) -> ValueRef<'_> {
     match value {
         SqlValue::Null => ValueRef::Null,
@@ -192,6 +198,7 @@ fn raw_ref(value: &SqlValue) -> ValueRef<'_> {
     }
 }
 
+#[cfg(test)]
 fn rebuild_provider_rows(connection: &Connection) -> Result<()> {
     connection.execute(sql::PROVIDER_AUTHORITY, [])?;
     // Python fetchall happens before any of these writes. Keep the exact
@@ -216,6 +223,7 @@ fn rebuild_provider_rows(connection: &Connection) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 fn rebuild_tool_rows(connection: &Connection) -> Result<()> {
     execute(connection, &[sql::TOOL_AUTHORITY, sql::WORKFLOW_PROPOSAL])?;
     let mut query = connection
@@ -249,6 +257,7 @@ fn rebuild_tool_rows(connection: &Connection) -> Result<()> {
 /// Exactly one historical marker step; only the outer transaction may commit.
 /// v14 readiness is pre-proven by the bootstrap owner. This test-only bool
 /// does not perform or replace the future installed identity proof.
+#[cfg(test)]
 fn step(transaction: &Transaction<'_>, version: i64, verifier_ready: bool) -> Result<()> {
     match version {
         1 => {
@@ -309,6 +318,7 @@ fn step(transaction: &Transaction<'_>, version: i64, verifier_ready: bool) -> Re
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn migrate(transaction: &Transaction<'_>, verifier_ready: bool) -> Result<()> {
     transaction.execute(sql::MARKER, [])?;
     if let Some((mut version, found)) = marker(transaction)? {

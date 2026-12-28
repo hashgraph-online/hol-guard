@@ -39,6 +39,7 @@ pub(super) const AUTHORITY: &str = r#"create table if not exists local_cli_autho
             revision integer not null check (revision >= 0)
         )"#;
 
+#[cfg(test)]
 pub(super) const OBSERVATION_V4: &str = r#"create table local_cli_observation (
             cli_id text primary key,
             identity_hash text not null,
@@ -56,6 +57,7 @@ pub(super) const OBSERVATION_V4: &str = r#"create table local_cli_observation (
             server_args_hash text
         )"#;
 
+#[cfg(test)]
 pub(super) const OBSERVATION_COPY: &str = r#"insert into local_cli_observation (
             cli_id, identity_hash, kind, name, interpreter_name, example_label,
             observed_count, last_seen_at, source_path, help_status, surface,

@@ -170,6 +170,19 @@ pub(crate) fn bootstrap_schema(
     Ok(ensure_schema_typed(connection, SCHEMA_VERSION, true)?)
 }
 
+/// Fresh recovery only: no preexisting authority marker or pack activation.
+pub(crate) fn bootstrap_fresh_schema(
+    connection: &Connection,
+) -> crate::guard_store_db::StoreResult<bool> {
+    if connection
+        .prepare("select 1 from sqlite_schema where name = 'extension_control_schema_migration'")?
+        .exists([])?
+    {
+        return Ok(false);
+    }
+    Ok(ensure_schema_typed(connection, SCHEMA_VERSION, true)?)
+}
+
 fn ensure_schema_typed(
     connection: &Connection,
     wanted: i64,

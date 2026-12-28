@@ -399,6 +399,7 @@ pub(super) fn after_outbox(
 }
 
 /// Last approval operation after storage maintenance/index migration.
+#[cfg(test)]
 pub(super) fn reopen_wait_timeout(transaction: &Transaction<'_>) -> StoreResult<()> {
     preflight(transaction)?;
     transaction.execute(sql::REOPEN_WAIT_TIMEOUT, [])?;

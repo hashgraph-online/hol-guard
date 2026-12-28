@@ -96,6 +96,9 @@ pub(super) const NATIVE: &[&str] = &[
         create index if not exists idx_native_prompt_decision_receipts_recorded_at
         on native_prompt_decision_receipts (recorded_at)
         "#,
+];
+#[cfg(test)]
+pub(super) const NATIVE_LEGACY_MARKERS: &[&str] = &[
     r#"insert or ignore into schema_migrations (version, applied_at) values (26, datetime('now'))"#,
     r#"insert or ignore into schema_migrations (version, applied_at) values (29, datetime('now'))"#,
 ];

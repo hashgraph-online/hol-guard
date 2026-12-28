@@ -1,6 +1,6 @@
-//! Complete ordered standalone schema engine integration proof.
-//! Test-only; no runtime selection, live store, permission repair, wake
-//! notification, credential provisioning, or recovery activation.
+//! Ordered schema engine for fresh private recovery staging.
+//! Historical initialization remains test-only. No live-store dispatch,
+//! permission repair, wake notification or credential provisioning.
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
@@ -18,6 +18,7 @@ use crate::sqlite_store_workspace_workflow_schema as structural;
 #[derive(Debug)]
 enum Cause {
     Store(StoreError),
+    #[cfg(test)]
     Local(local::LocalCliError),
 }
 
@@ -33,9 +34,22 @@ impl From<rusqlite::Error> for Cause {
     }
 }
 
+#[cfg(test)]
 impl From<local::LocalCliError> for Cause {
     fn from(error: local::LocalCliError) -> Self {
         Self::Local(error)
+    }
+}
+
+#[cfg(not(test))]
+impl From<local::LocalCliError> for Cause {
+    fn from(error: local::LocalCliError) -> Self {
+        match error {
+            local::LocalCliError::Store(error) => Self::Store(error),
+            local::LocalCliError::MalformedMarker => {
+                Self::Store(StoreError::Invalid("staged_local_cli_marker_invalid"))
+            }
+        }
     }
 }
 
@@ -55,6 +69,7 @@ enum Failure {
 
 #[derive(Clone, Copy)]
 enum MaintenanceProfile {
+    #[cfg(test)]
     Historical,
     GeneratedFreshStage,
 }
@@ -76,7 +91,11 @@ fn phases(
     approval::base(transaction)?;
     general::cache_base(transaction)?;
     general::threat_matches_base(transaction)?;
-    receipt::native_base(transaction)?;
+    match maintenance_profile {
+        #[cfg(test)]
+        MaintenanceProfile::Historical => receipt::native_base(transaction)?,
+        MaintenanceProfile::GeneratedFreshStage => receipt::native_base_fresh(transaction, clock)?,
+    }
     receipt::binding(transaction, &clock())?;
     auxiliary::resume(transaction)?;
     activity::migrate(transaction, clock)?;
@@ -98,6 +117,7 @@ fn phases(
     receipt::rollups(transaction, clock)?;
     general::attachments_and_device(transaction, clock)?;
     match maintenance_profile {
+        #[cfg(test)]
         MaintenanceProfile::Historical => maintenance::migrate(transaction, clock)?,
         MaintenanceProfile::GeneratedFreshStage => {
             maintenance::migrate_fresh_stage(transaction, clock)?
@@ -105,6 +125,7 @@ fn phases(
     }
     general::final_marker(transaction, clock)?;
     match maintenance_profile {
+        #[cfg(test)]
         MaintenanceProfile::Historical => approval::reopen_wait_timeout(transaction)?,
         MaintenanceProfile::GeneratedFreshStage => {
             // Even a zero-row UPDATE can initialize an AUTOINCREMENT
@@ -121,7 +142,7 @@ fn phases(
     Ok(approval::finalize(transaction)?)
 }
 
-/// Test-only outcome seam. The caller owns the connection and the transaction
+/// Dedicated transaction outcome seam. The caller owns the connection and the transaction
 /// runs only once. The injected postcommit cleanup is used solely to prove a
 /// successful COMMIT is not a safe retry when restoration fails.
 fn owned(
@@ -168,6 +189,7 @@ fn owned(
     Ok((connection, changed.then_some(generation)))
 }
 
+#[cfg(test)]
 fn bootstrap(
     connection: Connection,
     clock: &mut impl FnMut() -> String,
@@ -196,8 +218,7 @@ fn bootstrap(
     )
 }
 
-/// The fresh staged entry is a prospective replacement for the existing
-/// generated recovery schema, not live startup. No historical local CLI
+/// Fresh staged recovery, never live startup. No historical local CLI
 /// migration/regroup callback can be reached by this entrypoint, and no wake
 /// generation is returned to a caller. The quarantine owner still owns
 /// stage creation, DELETE/FULL, fsync, replacement and recovery receipt.
@@ -223,7 +244,8 @@ fn bootstrap_fresh_stage(
                 clock,
                 outbox_clock,
                 |transaction| {
-                    if !crate::extension_control_authority_op::bootstrap_schema(transaction)? {
+                    if !crate::extension_control_authority_op::bootstrap_fresh_schema(transaction)?
+                    {
                         return Err(
                             StoreError::Invalid("staged_extension_schema_incompatible").into()
                         );
@@ -293,6 +315,49 @@ fn bootstrap_fresh_stage(
     Ok(connection)
 }
 
+/// Only the existing private quarantine-stage owner calls this wrapper.
+/// Preserve the generated staging timestamp spelling (millisecond UTC).
+/// Raw SQLite errors are never exposed to the quarantine protocol.
+pub(super) fn initialize_recovery_stage(connection: Connection) -> std::io::Result<Connection> {
+    fn now() -> String {
+        chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, false)
+    }
+    bootstrap_fresh_stage(connection, &mut now, &mut now).map_err(|failure| {
+        let reason = match failure {
+            Failure::BeforeStart(error) => {
+                drop(error);
+                "recovery schema could not start"
+            }
+            Failure::RolledBack(cause) => {
+                discard_cause(cause);
+                "recovery schema rolled back"
+            }
+            Failure::RollbackUncertain { cause, cleanup } => {
+                discard_cause(cause);
+                drop(cleanup);
+                "recovery schema rollback uncertain"
+            }
+            Failure::CommitUncertain(error) => {
+                drop(error);
+                "recovery schema commit uncertain"
+            }
+            Failure::CommittedNeedsReadback(error) => {
+                drop(error);
+                "recovery schema cleanup uncertain"
+            }
+        };
+        std::io::Error::other(reason)
+    })
+}
+
+fn discard_cause(cause: Cause) {
+    match cause {
+        Cause::Store(error) => drop(error),
+        #[cfg(test)]
+        Cause::Local(error) => drop(error),
+    }
+}
+
 #[cfg(test)]
 #[path = "sqlite_store_complete_schema_engine_tests.rs"]
 mod tests;
@@ -300,3 +365,7 @@ mod tests;
 #[cfg(test)]
 #[path = "sqlite_store_complete_schema_recovery_parity_tests.rs"]
 mod recovery_parity_tests;
+
+#[cfg(test)]
+#[path = "sqlite_store_complete_schema_recovery_stage_tests.rs"]
+mod recovery_stage_tests;

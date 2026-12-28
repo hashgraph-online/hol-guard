@@ -91,6 +91,7 @@ pub(super) const WATCH_ONLY: &str = r#"
               where json_extract(value, '$.source') = 'observe_mode_inbox'
           )
         "#;
+#[cfg(test)]
 pub(super) const REOPEN_WAIT_TIMEOUT: &str = r#"
                 update approval_requests
                 set status = 'pending', reason = null, resolved_at = null
