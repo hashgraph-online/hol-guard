@@ -245,8 +245,7 @@ fn a_missing_protected_output_root_is_not_created_even_when_empty() {
     write(trees.snapshot.path(), "dist/out.js", "new");
     fs::create_dir_all(trees.snapshot.path().join("AGENTS.md")).unwrap();
     let outputs = [PathBuf::from("dist"), PathBuf::from("AGENTS.md")];
-    let error = publish_roots(&trees, &outputs, |path| path == Path::new("AGENTS.md"))
-        .unwrap_err();
+    let error = publish_roots(&trees, &outputs, |path| path == Path::new("AGENTS.md")).unwrap_err();
     assert_eq!(error.to_string(), crate::PROTECTED_LEFT);
     assert_eq!(
         fs::read_to_string(trees.workspace.path().join("dist/out.js")).unwrap(),
@@ -260,8 +259,7 @@ fn a_protected_ancestor_of_an_output_root_is_not_created() {
     let trees = trees();
     fs::create_dir_all(trees.snapshot.path().join("AGENTS.md/sub")).unwrap();
     let outputs = [PathBuf::from("AGENTS.md/sub")];
-    let error = publish_roots(&trees, &outputs, |path| path == Path::new("AGENTS.md"))
-        .unwrap_err();
+    let error = publish_roots(&trees, &outputs, |path| path == Path::new("AGENTS.md")).unwrap_err();
     assert_eq!(error.to_string(), crate::PROTECTED_LEFT);
     assert!(!trees.workspace.path().join("AGENTS.md").exists());
 }
