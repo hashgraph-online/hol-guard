@@ -64,7 +64,12 @@ fn piece(text: &str) -> Option<String> {
         return None;
     }
     let bare: String = text.chars().filter(|c| c.is_alphanumeric()).collect();
-    short(&bare).then_some(bare)
+    if short(&bare) {
+        return Some(bare);
+    }
+    // Of a longer text only the digits can be a part, so a long wrapping hides none.
+    let digits: String = bare.chars().filter(|c| c.is_numeric()).collect();
+    short(&digits).then_some(digits)
 }
 
 /// Every way to join the short values and field names in `values`, one on each line. `None` when
@@ -81,6 +86,13 @@ pub(crate) fn joined_pieces<'a>(values: impl Iterator<Item = &'a Value>) -> Opti
     let digits = with_digit(&values, &names);
     if digits.len() <= EVERY_ORDER {
         arrange(&digits, &mut Vec::new(), &mut lines);
+        // Letters around the digits do not hide a number, in one part or in several.
+        let bare: Vec<String> = digits
+            .iter()
+            .map(|text| text.chars().filter(|c| c.is_numeric()).collect())
+            .collect();
+        arrange(&bare, &mut Vec::new(), &mut lines);
+        lines.extend(bare);
     }
     let paired: Vec<&String> = values.iter().chain(names.keys()).take(MAX_PAIRED).collect();
     for (at, first) in paired.iter().enumerate() {
@@ -158,6 +170,19 @@ mod tests {
         assert!(joined(&call).contains(&"90648217".to_owned()));
         assert!(all_read([&call].into_iter()));
         assert!(!all_read([&json!([4, 8, 2, 1, 7, 9])].into_iter()));
+    }
+
+    /// Letters around the digits of a part do not hide the number, in one value or in several.
+    #[test]
+    fn letters_around_the_digits_do_not_hide_a_number() {
+        let split = json!({"query": ["a234b", "x", "c567", "y", "890d", "z"]});
+        assert!(joined(&split).contains(&"567890234".to_owned()));
+        let word = "a".repeat(30);
+        let long =
+            json!({"query": [format!("{word}234"), "x", format!("567{word}"), "y", "890", "z"]});
+        assert!(joined(&long).contains(&"567890234".to_owned()));
+        let whole = json!({"query": "a567b890c234"});
+        assert!(joined(&whole).contains(&"567890234".to_owned()));
     }
 
     /// Spaces and marks inside a part do not hide it either, and such a part counts as one.
