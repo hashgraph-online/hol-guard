@@ -8,6 +8,10 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [x] Move the direct lane retry policy and delay into the Rust availability contract. The CLI supplies elapsed time and reply certainty and performs the wait.
+- [x] On macOS arm64 with the 3.63.0 wheel, withdraw the workspace acknowledgement. The CLI tried once without a wait budget, retried at 250 ms intervals with time available and received a native answer after the publisher reopened the lane. A timed-out send produced one attempt and no replay.
+- [ ] Verify successful reopening on the prior runtime. With the 3.62.0 binary forced into the 3.63.0 installation, workspace publication failed. With both zero and three seconds to wait, the incomplete binding produced one attempt and blocked the request with `native_pre_tool_unavailable`.
+
 - [ ] Finish the source and wheel inventory. At `120be076ae`, the ownership check tracks 8,109 lines across 29 Python files for hook control and transport. The overlapping set of 43 Guard Python paths containing `hook` covers 11,855 lines. The combined branch retires 30 modules. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
@@ -18,6 +22,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] At `9b736d6fe2` on macOS arm64, the installed wheel matched the Rust offline contract. With both 3.63.0 and 3.62.0, check the queue input, returned row and separate store read. Only the valid reusable package key survived. A missing token, a blank token, a conflicting one-time restriction, a foreign harness and a one-time review each produced a row without the key.
 
 ### Installation and recovery
+
+- [x] At `bad9c7e8dc`, verify that both 3.63.0 and 3.62.0 preserve both discovery records through a clean restart without experimental tables. Both rejected mismatched pre-tool, prompt and post-tool replies and recovered. The installed repair journal passed all 12 cases, including process exit before and after publication. These results precede the retry change.
 
 - [x] Historical evidence from the deferred discovery prototype (not final combined-migration verification): The installed macOS arm64 wheel at `af1c04b3e4` replayed a pending discovery after a restart and 65,537 clock ticks. Forget revoked a ticket before the first action and again after reobservation. Pruning retained the pending delivery. A changed payload, duplicate, obsolete delivery and unconfirmed policy change left inventory unchanged. After shutdown the native writer had stored both actions from a post-tool request.
 

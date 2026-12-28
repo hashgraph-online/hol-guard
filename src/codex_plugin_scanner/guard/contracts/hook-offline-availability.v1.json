@@ -838,6 +838,30 @@
     ]
   },
   "cli_worker": {
+    "retry_seconds": 0.25,
+    "retry_route": [
+      "$uncertain", [false],
+      [
+        "$within_budget", [true],
+        [
+          "outcome", ["defer"],
+          [
+            "reason",
+            [
+              "direct_lane_unbound",
+              "direct_lane_snapshot_unavailable",
+              "direct_lane_ack_missing",
+              "direct_lane_ack_mismatch",
+              "direct_lane_ack_expired"
+            ],
+            "retry", "stop"
+          ],
+          "stop"
+        ],
+        "stop"
+      ],
+      "stop"
+    ],
     "failure_attempts": [["fallback"], ["cli_worker_failure", "structured_outage", "fallback"]],
     "reason": "HOL Guard could not complete the native hook decision safely.",
     "exception": "native_hook_worker_exception",

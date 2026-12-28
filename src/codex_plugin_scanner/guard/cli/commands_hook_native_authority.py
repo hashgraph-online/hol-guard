@@ -25,6 +25,7 @@ from ..hook_review.hook_worker_unavailable import structured_outage_overlay
 from ..native_hook_availability import (
     availability_harness_response,
     canonical_hook_event_name,
+    projected_route,
 )
 from ..native_hook_direct import DIRECT_ANSWER_SECONDS, direct_response, native_hook_direct
 from ..native_hook_edge_envelope import completed_harness_response
@@ -50,22 +51,6 @@ _DIAGNOSTIC_DRAIN_TIMEOUT_SECONDS = 0.25
 # already used the hook's whole budget.
 _CLI_WORKER = OFFLINE_AVAILABILITY["cli_worker"]
 _DELIVERY_BUDGET_SECONDS = _CLI_WORKER["delivery_seconds"]
-
-
-# What a direct lane that is being bound again answers. The daemon publishes the
-# acknowledgement these wait for, so the same question asked a moment later is
-# answered. A lane bound without a home answers that its binding is incomplete
-# and never opens, so that answer is not waited for.
-_LANE_REOPENING = frozenset(
-    {
-        "direct_lane_ack_expired",
-        "direct_lane_ack_mismatch",
-        "direct_lane_ack_missing",
-        "direct_lane_snapshot_unavailable",
-        "direct_lane_unbound",
-    }
-)
-_LANE_PAUSE_SECONDS = 0.25
 
 
 def _delivery_deadline(deadline: float | None) -> float | None:
@@ -195,10 +180,6 @@ def _unavailable_cli_response(
     return response
 
 
-def _lane_reopening(direct: dict[str, object] | None) -> bool:
-    return isinstance(direct, dict) and direct.get("outcome") == "defer" and direct.get("reason") in _LANE_REOPENING
-
-
 def try_native_hook_authority(
     *,
     payload: dict[str, object],
@@ -264,9 +245,14 @@ def try_native_hook_authority(
             )
             waited = time.monotonic() - started
             # A request that may have reached the store is never sent again here.
-            if direct_uncertain or waited >= lane_wait_seconds or not _lane_reopening(direct):
+            route = projected_route(
+                _CLI_WORKER["retry_route"],
+                direct if isinstance(direct, dict) else {},
+                {"$uncertain": direct_uncertain, "$within_budget": waited < lane_wait_seconds},
+            )
+            if route != "retry":
                 break
-            time.sleep(_LANE_PAUSE_SECONDS)
+            time.sleep(_CLI_WORKER["retry_seconds"])
             if budget is not None:
                 deadline = time.monotonic() + budget
         rendered = direct_response(direct)

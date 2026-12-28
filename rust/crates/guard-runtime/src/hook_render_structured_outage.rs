@@ -6,6 +6,22 @@ const FAILURE_REASON: &str = "HOL Guard could not complete the native hook decis
 const EXCEPTION: &str = "native_hook_worker_exception";
 
 pub(super) fn cli_plan() -> Value {
+    use crate::policy_store::policy_store_direct_lane::DirectLaneDefer;
+
+    // Only retry a known pre-dispatch refusal while the daemon publishes
+    // its acknowledgement. Never replay a request after a lost reply.
+    let reopening = [
+        DirectLaneDefer::Unbound,
+        DirectLaneDefer::SnapshotUnavailable,
+        DirectLaneDefer::AckMissing,
+        DirectLaneDefer::AckMismatch,
+        DirectLaneDefer::AckExpired,
+    ]
+    .map(DirectLaneDefer::code);
+    let retry = json!(["reason", reopening, "retry", "stop"]);
+    let deferred = json!(["outcome", ["defer"], retry, "stop"]);
+    let within_budget = json!(["$within_budget", [true], deferred, "stop"]);
+
     // A destination check is only valid through the original review deadline.
     // Emitting a settled answer has an independent minimum budget.
     let destination = [false, true].map(|checked| {
@@ -26,6 +42,8 @@ pub(super) fn cli_plan() -> Value {
         "exception": EXCEPTION,
         "unavailable": "native_hook_worker_unavailable",
         "delivery_seconds": 1.0,
+        "retry_route": ["$uncertain", [false], within_budget, "stop"],
+        "retry_seconds": 0.25,
         "emit": crate::hook_cli_emit::transport(),
         "destination": destination,
     })
