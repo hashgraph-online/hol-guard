@@ -6,11 +6,11 @@ import copy
 import hashlib
 import json
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from codex_plugin_scanner.guard import codex_hook_launch_runtime, native_runtime
+from codex_plugin_scanner.guard import codex_hook_launch_runtime, native_runtime, runtime_identity_launch_groups
 from codex_plugin_scanner.guard.runtime_identity_assessment import RuntimeIdentityError, run_native_identity_command
 from codex_plugin_scanner.guard.runtime_identity_candidates import _map_launches, _Server
 from codex_plugin_scanner.guard.runtime_identity_launch_groups import parse_launch_projection
@@ -154,6 +154,72 @@ class LaunchGroupsTests(unittest.TestCase):
         result["artifacts"] = [{"artifact_id": "duplicate"}, {"artifact_id": "duplicate"}]
         with self.assertRaises(RuntimeIdentityError):
             _parse_result(result)
+
+    def test_drive_relative_requested_path_preserves_windows_legacy_mapping_only(self) -> None:
+        requested = r"C:tools\node.exe"
+        resolved = r"C:\workspace\tools\node.exe"
+        projection = {"count": 1, "groups": [[[0, "launch"]]], "unresolved": [], "truncated_only": []}
+        servers = [_Server("cursor", "drive-relative", requested)]
+
+        def response(
+            path: str, canonical: str | None, state: str, *, compact: bool, identity_path: str | None = None
+        ) -> dict[str, object]:
+            digest = hashlib.sha256(b"guard.runtime-probe-location.v1\0" + (identity_path or path).encode())
+            identity = "path:" + digest.hexdigest()
+            artifact = "artifact:synthetic" if state == "present" else None
+            location = {"location_id": identity, "state": state, "artifact_id": artifact}
+            artifacts = []
+            if artifact:
+                artifacts.append(
+                    {
+                        "artifact_id": artifact,
+                        "family": "node",
+                        "os": "windows",
+                        "arch": "x86_64",
+                        "identity_assurance": "self_reported",
+                        "executable_sha256": "a" * 64,
+                    }
+                )
+            result: dict[str, object] = {
+                "schema": "guard.runtime-identity-probe.v1",
+                "artifacts": artifacts,
+                "locations": [location],
+                "observations": [{**location, "requested_path": path, "resolved_path": canonical, "reason": None}],
+                "candidate_limit_reached": False,
+            }
+            if compact:
+                result["launch_projection"] = projection
+            else:
+                result["launches"] = [
+                    {
+                        "index": 0,
+                        "state": "resolved",
+                        "lookup": "configured_path",
+                        "targets": [{"path": path, "role": "launch"}],
+                    }
+                ]
+            return result
+
+        # Exercise Windows path grammar on every ordinary local test platform;
+        # the live native resolution behavior itself is unchanged.
+        with patch.object(runtime_identity_launch_groups, "Path", PureWindowsPath):
+            for path in (requested, r"d:one.exe", "Z:tools/node.exe", resolved):
+                for state, canonical in (("present", resolved), ("unknown", resolved), ("missing", None)):
+                    with self.subTest(path=path, state=state):
+                        old = _map_launches(servers, _parse_result(response(path, canonical, state, compact=False)))
+                        new = _map_launches(servers, _parse_result(response(path, canonical, state, compact=True)))
+                        self.assertEqual(new, old)
+                        self.assertEqual(new.candidates[0].path, path)
+            for path in ("relative", r"\rooted", "C:", r"\\server", "É:tools/node.exe", requested + "\0suffix"):
+                with self.subTest(path=path), self.assertRaises(RuntimeIdentityError):
+                    _parse_result(response(path, None, "missing", compact=True))
+            with self.assertRaises(RuntimeIdentityError):
+                _parse_result(response(requested, requested, "present", compact=True))
+            forged = response(r"C:other\node.exe", resolved, "present", compact=True, identity_path=requested)
+            with self.assertRaises(RuntimeIdentityError):
+                _parse_result(forged)
+        with patch.object(runtime_identity_launch_groups, "Path", PurePosixPath), self.assertRaises(RuntimeIdentityError):
+            _parse_result(response(requested, None, "missing", compact=True))
 
     def test_negotiation_uses_one_selected_runtime_and_one_launch(self) -> None:
         request = {"launches": [{"command": "node", "launch_dir": "/synthetic"}], "environment": {"PATH": "/a"}}

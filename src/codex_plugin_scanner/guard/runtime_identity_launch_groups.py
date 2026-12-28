@@ -52,6 +52,27 @@ def _absolute_path(value: object) -> str:
     return value
 
 
+def _requested_path(value: object) -> str:
+    if not isinstance(value, str) or not value or "\0" in value:
+        raise _invalid()
+    path = Path(value)
+    if path.is_absolute():
+        return value
+    # The existing Windows explicit-launch resolver can emit the drive-relative
+    # spelling after joining it to an absolute launch directory. This is a
+    # diagnostic location label, not an absolute path for reopening a file.
+    drive = path.drive
+    if (
+        len(drive) == 2
+        and drive[0] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        and drive[1] == ":"
+        and not path.root
+        and len(path.parts) > 1
+    ):
+        return value
+    raise _invalid()
+
+
 def _bound_observation_paths(observations: list[object], locations: list[object]) -> list[str]:
     if len(observations) != len(locations) or len(observations) > _MAX_OBSERVATIONS:
         raise _invalid()
@@ -66,7 +87,7 @@ def _bound_observation_paths(observations: list[object], locations: list[object]
             raise _invalid()
         if not {"location_id", "artifact_id", "state"} <= location.keys():
             raise _invalid()
-        path = _absolute_path(observation["requested_path"])
+        path = _requested_path(observation["requested_path"])
         try:
             encoded = path.encode("utf-8")
         except UnicodeEncodeError as error:
