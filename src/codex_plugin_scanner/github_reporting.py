@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
@@ -13,9 +13,9 @@ from urllib.request import Request, urlopen
 from .evidence_lifetime import parse_timestamp
 from .github_request import REQUEST_TIMEOUT_SECONDS, github_request_json
 from .markdown_support import escape_markdown_text
-from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, max_severity
+from .models import SEVERITY_ORDER, Finding, ScanResult, max_severity
 from .pr_comment_projection import ScanProjection, project_scan, project_verify
-from .pr_comment_rendering import render_finding_line, render_findings_section
+from .pr_comment_rendering import render_breakdown, render_findings_section, render_overview
 from .universal_result import build_scan_decision_metadata
 
 PR_COMMENT_MARKER = "<!-- hol-guard-pr-comment -->"
@@ -197,6 +197,8 @@ def build_scan_pr_comment_body(
     max_findings_to_render: int,
     listing_hint_repository: str = "",
     release_line: str | None = None,
+    requirements: tuple[str, ...] = (),
+    minimum_score: int = 0,
     raw_score: int | None = None,
     effective_score: int | None = None,
     source_revision: str | None = None,
@@ -205,23 +207,26 @@ def build_scan_pr_comment_body(
     scan_now = now or datetime.now(timezone.utc)
     collected = parse_timestamp(result.timestamp)
     age = None if collected is None else int((scan_now - collected).total_seconds())
+    ordered = tuple(_sorted_findings(result.findings))
+    limit = max(0, min(max_findings_to_render, 20))
     projection = project_scan(
-        result.findings,
-        limit=max_findings_to_render,
-        detailed=style == "detailed",
-        passed=policy_pass,
+        ordered,
+        limit=limit,
+        detailed=True,
+        passed=policy_pass and not requirements,
         age=age,
     )
     if projection is None:
         severity = max_severity(result.findings)
         severity_label = severity.value if severity is not None else "none"
-        guard_status = "pass" if policy_pass else "blocked"
+        passed = policy_pass and not requirements
+        selected = ordered[:limit]
     else:
         severity_label = ("none", "info", "low", "medium", "high", "critical")[projection.severity]
-        guard_status = "pass" if projection.passed else "blocked"
-    grade_label = GRADE_LABELS.get(result.grade, "Unknown")
+        passed = projection.passed
+        selected = tuple(ordered[index] for index, _ in projection.rows)
     quality = build_scan_quality_signals(
-        result,
+        replace(result, findings=ordered),
         raw_score=raw_score,
         effective_score=effective_score,
         source_revision=source_revision,
@@ -230,39 +235,30 @@ def build_scan_pr_comment_body(
     )
     lines = [
         PR_COMMENT_MARKER,
-        "## Guard repo scan",
+        *render_overview(
+            result,
+            passed=passed,
+            requirements=requirements,
+            minimum_score=minimum_score,
+            severity=severity_label,
+            coverage=quality.check_coverage_percent,
+            first=selected[0] if selected else None,
+        ),
+        *(["", release_line] if release_line else []),
+        *render_findings_section(selected, len(ordered), detailed=style == "detailed"),
         "",
-        f"- Verdict: `{guard_status}`",
-        f"- Score: `{result.score}/100` ({result.grade} - {grade_label})",
-        *([release_line] if release_line else []),
+        "<details>",
+        f"<summary>📊 Score breakdown · {quality.points_covered}/{quality.points_available} points</summary>",
+        "",
+        *render_breakdown(result),
         *([f"- Adjustment to raw score: `{quality.score_delta:+d}` points"] if quality.score_delta else []),
-        f"- Policy profile: `{profile}`",
-        f"- Max severity: `{severity_label}`",
-        f"- Findings: `{sum(result.severity_counts.values())}`",
-        f"- Check coverage: `{quality.check_coverage_percent}%`",
-        f"- Points earned: `{quality.points_covered}/{quality.points_available}`",
+        f"- Policy profile: `{escape_markdown_text(profile)}`",
         f"- Confidence: `{quality.confidence}`",
-        f"- Evidence freshness: `{quality.freshness}`",
-        f"- Evidence age: `{quality.evidence_age}`",
+        f"- Evidence freshness: `{quality.freshness}` · Age at scan: `{quality.evidence_age}`",
     ]
-    if quality.first_remediation:
-        lines.append(f"- First remediation: {escape_markdown_text(quality.first_remediation)}")
-    if result.scope == "repository":
-        lines.append(f"- Local plugin targets: `{len(result.plugin_results)}`")
-        lines.append(f"- Skipped marketplace entries: `{len(result.skipped_targets)}`")
-    if style == "detailed":
-        if projection is None:
-            findings_to_render = tuple(result.findings[:max_findings_to_render])
-            lines.extend(render_findings_section(findings_to_render, max_findings_to_render, len(result.findings)))
-        else:
-            lines.extend(("", "### Top findings"))
-            if projection.empty:
-                lines.append("- No findings.")
-            lines.extend(
-                render_finding_line(result.findings[ordinal], location) for ordinal, location in projection.rows
-            )
-            if projection.omitted:
-                lines.append(f"- …and {len(result.findings) - max_findings_to_render} more.")
+    if result.scope == "repository" and (result.plugin_results or result.skipped_targets):
+        lines.append(f"- Local plugins: {len(result.plugin_results)} · Skipped entries: {len(result.skipped_targets)}")
+    lines.extend(["", "</details>"])
     if listing_hint_repository:
         lines.extend(_render_listing_hint(listing_hint_repository))
     return "\n".join(lines)
@@ -274,11 +270,8 @@ def _render_listing_hint(repository: str) -> list[str]:
     limits_query = urlencode({**attribution, "utm_content": "scan_limits"})
     return [
         "",
-        f"This repository's HOL Plugins listing and the published advisories matched to it: "
-        f"[{HOL_PLUGINS_LISTING_URL}]({HOL_PLUGINS_LISTING_URL}?{query})",
-        "",
-        "HOL's plugin scan reads files without running them. "
-        f"[What it checks and cannot catch]({HOL_PLUGINS_SCAN_LIMITS_URL}?{limits_query})",
+        f"[View listing and advisories]({HOL_PLUGINS_LISTING_URL}?{query}) · "
+        f"[What the scan can and cannot detect]({HOL_PLUGINS_SCAN_LIMITS_URL}?{limits_query})",
     ]
 
 

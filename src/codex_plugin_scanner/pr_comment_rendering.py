@@ -1,31 +1,111 @@
-"""Markdown rendering for findings selected for GitHub pull request comments."""
+"""Markdown presentation for GitHub pull request scan results."""
 
 from __future__ import annotations
 
 from .markdown_support import escape_markdown_text
-from .models import Finding
+from .models import Finding, ScanResult
 
 
-def render_findings_section(
-    findings: tuple[Finding, ...],
-    max_findings_to_render: int,
-    total_findings: int,
+def _text(value: str, limit: int = 220) -> str:
+    text = " ".join(value.split())
+    if len(text) > limit:
+        text = text[:limit].rstrip() + "…"
+    return escape_markdown_text(text).replace("@", "&#64;")
+
+
+def _location(finding: Finding) -> str:
+    if not finding.file_path:
+        return "Repository"
+    line = f":{finding.line_number}" if finding.line_number is not None else ""
+    path = " ".join(finding.file_path.split())
+    if len(path) > 160:
+        path = "…" + path[-159:]
+    if "`" in path or "|" in path:
+        return _text(path + line)
+    return f"`{path}{line}`"
+
+
+def render_overview(
+    result: ScanResult,
+    *,
+    passed: bool,
+    requirements: tuple[str, ...],
+    minimum_score: int,
+    severity: str,
+    coverage: int,
+    first: Finding | None,
 ) -> list[str]:
-    lines = ["", "### Top findings"]
-    if not findings:
-        lines.append("- No findings.")
-        return lines
-    for finding in findings:
-        location = 0 if finding.file_path is None else 1 + int(finding.line_number is not None)
-        lines.append(render_finding_line(finding, location))
-    if total_findings > max_findings_to_render:
-        lines.append(f"- …and {total_findings - max_findings_to_render} more.")
+    count = len(result.findings)
+    status = "✅ Scan passed" if passed else "❌ Scan failed"
+    if passed and (count or coverage < 100):
+        status = "⚠️ Scan passed with findings" if count else "⚠️ Scan passed with limited coverage"
+    if not passed:
+        guidance = (
+            " ".join(_text(reason) for reason in requirements)
+            or "The selected policy failed. Review the workflow summary."
+        )
+    elif count:
+        threshold = f"The minimum score is {minimum_score}." if minimum_score else "No minimum score is set."
+        guidance = f"{threshold} The current policy allows these findings."
+    elif coverage < 100:
+        guidance = "No findings in the checks that ran. Check coverage is limited."
+    else:
+        guidance = "No findings. No changes required by this policy."
+    lines = [
+        f"## {status} · HOL Guard",
+        "",
+        guidance,
+        "",
+        "| Score | Findings | Highest severity | Checks completed |",
+        "| --- | ---: | --- | ---: |",
+        f"| **{result.score}/100** ({result.grade}) | **{count}** | {severity.capitalize()} | {coverage}% |",
+    ]
+    if first:
+        lines.extend(["", f"**Review first** · {_text(first.title)} · {_location(first)}"])
+        if first.remediation:
+            lines.extend(["", _text(first.remediation, 360)])
     return lines
 
 
-def render_finding_line(finding: Finding, location_kind: int) -> str:
-    location = ""
-    if location_kind:
-        line_suffix = f":{finding.line_number}" if location_kind == 2 else ""
-        location = f" in `{escape_markdown_text(finding.file_path)}{line_suffix}`"
-    return f"- `{finding.severity.value}` {escape_markdown_text(finding.title)}{location}"
+def render_findings_section(findings: tuple[Finding, ...], total: int, *, detailed: bool) -> list[str]:
+    if not findings:
+        return []
+    shown = len(findings)
+    label = "Finding" if total == 1 else "Findings"
+    if shown < total:
+        label = f"Top {shown} of {total} findings"
+    lines = [
+        "",
+        "<details>",
+        f"<summary>📍 {label} by location</summary>",
+        "",
+        "| Severity | Finding | Location |",
+        "| --- | --- | --- |",
+    ]
+    for finding in findings:
+        title = _text(finding.title, 120)
+        if detailed:
+            title += f" ({_text(finding.rule_id, 64)})"
+            if finding.remediation:
+                title += f"<br>{_text(finding.remediation)}"
+        lines.append(f"| {finding.severity.value.capitalize()} | {title} | {_location(finding)} |")
+    if shown < total:
+        lines.extend(["", f"{total - shown} more in the scan results."])
+    return [*lines, "", "</details>"]
+
+
+def render_breakdown(result: ScanResult) -> list[str]:
+    lines = []
+    for category in result.categories:
+        checks = [check for check in category.checks if check.applicable]
+        if not checks:
+            continue
+        earned = sum(min(c.max_points, max(0, c.points)) for c in checks if c.completed)
+        available = sum(c.max_points for c in checks)
+        incomplete = sum(not c.completed for c in checks)
+        status = f"{incomplete} incomplete" if incomplete else "All checks ran"
+        icon = "✅" if earned == available and not incomplete else "⚠️"
+        lines.append(f"| {icon} {_text(category.name, 80)} | {earned}/{available} | {status} |")
+    if not lines:
+        return []
+    return ["| Category | Points | Checks |", "| --- | ---: | --- |", *lines, ""]

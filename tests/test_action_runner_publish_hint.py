@@ -6,10 +6,10 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from codex_plugin_scanner.github_reporting import GitHubPrCommentResult, build_verify_pr_comment_body
-from codex_plugin_scanner.models import ScanResult, build_severity_counts
 
 import codex_plugin_scanner.action_runner as action_runner
+from codex_plugin_scanner.github_reporting import GitHubPrCommentResult, build_verify_pr_comment_body
+from codex_plugin_scanner.models import ScanResult, build_severity_counts
 
 CONNECT_LINK = "https://hol.org/plugins/connect?repo=acme%2Ftool&utm_source=hol-scanner-action&utm_medium=job-summary"
 PREFLIGHT_LINK = (
@@ -185,8 +185,8 @@ def test_public_repository_pr_comment_links_to_listing(monkeypatch, tmp_path) ->
     body = _scan_comment_body(monkeypatch, tmp_path, event=PUBLIC_EVENT)
 
     assert PR_COMMENT_LINK in body
-    assert "published advisories matched to it" in body
-    assert f"[What it checks and cannot catch]({SCAN_LIMITS_LINK})" in body
+    assert "View listing and advisories" in body
+    assert f"[What the scan can and cannot detect]({SCAN_LIMITS_LINK})" in body
     assert "safe" not in body.lower()
 
 
