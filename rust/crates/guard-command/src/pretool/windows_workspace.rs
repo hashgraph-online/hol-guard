@@ -80,6 +80,9 @@ pub enum Link {
     And,
     /// `;`: runs whatever the step before it did.
     Then,
+    /// `||`: runs only when the step before it failed. [`split_boxed`] reads
+    /// it in front of a printed line, `true` and `:`.
+    Or,
 }
 
 /// The program a run starts.
@@ -122,6 +125,9 @@ pub enum Program {
         interpreter: String,
         runtime_arguments: Vec<String>,
         script: String,
+        /// The one folder of a `PYTHONPATH=<folder>` in front, which only
+        /// [`split_boxed`] reads.
+        python_path: Option<String>,
     },
     /// `python3 [-u] [-I] [-S] -m unittest ...`: the standard library test
     /// runner, started by the same Python on the private copy. The
@@ -304,10 +310,32 @@ pub fn split_boxed(command: &str, workspace: &Path, home: Option<&str>) -> Optio
         let marked = status::marked(command)?;
         split_in(&marked, workspace, home, Reading::Boxed, true).filter(|chain| {
             !status::printed(chain)
+                && !goes_on_after_a_fallback(chain)
+                && !saves_beside_a_fallback(chain)
                 && !files::starts_what_it_wrote(chain)
                 && !files::saves_without_folder(chain)
         })
     })
+}
+
+/// Whether a list with a `||` saves a program's output. Nothing binds the
+/// saved file until the run ends, so the list keeps its review.
+fn saves_beside_a_fallback(chain: &Chain) -> bool {
+    chain.steps.iter().any(|step| step.link == Link::Or)
+        && chain
+            .steps
+            .iter()
+            .any(|step| matches!(&step.action, Action::Run(run) if run.redirect.is_some()))
+}
+
+/// Whether a `&&` follows a `||`. In `a || echo b && c` the last step runs
+/// after a failure too, and the proofs over the steps read `&&` as "only when
+/// everything before it succeeded".
+fn goes_on_after_a_fallback(chain: &Chain) -> bool {
+    chain
+        .steps
+        .windows(2)
+        .any(|pair| pair[0].link == Link::Or && pair[1].link == Link::And)
 }
 
 /// [`split`], also reading the Git steps that run outside the sandbox. The
@@ -506,7 +534,7 @@ fn listed(
         return None;
     }
     let globbed = !exact;
-    let items = items(&tokens)?;
+    let items = items_joined(&tokens, reading == Reading::Boxed)?;
     let commands: Vec<(Link, &[Token])> = items
         .iter()
         .filter_map(|item| match item {
@@ -722,6 +750,15 @@ const MAX_GROUP_DEPTH: usize = 4;
 /// leaves `c` out when `a` fails, while the flat list would run it. Such a
 /// group is not read.
 fn items(tokens: &[Token]) -> Option<Vec<Item<'_>>> {
+    items_joined(tokens, false)
+}
+
+/// [`items`], and with `fallbacks` also `<command> || <printed line>`.
+///
+/// The shell goes through such a list from left to right, as the sink does. A
+/// group is read as the commands it holds, so `a && { b || echo c; }` would
+/// print `c` when `a` failed: a list with both is not read.
+fn items_joined(tokens: &[Token], fallbacks: bool) -> Option<Vec<Item<'_>>> {
     let mut found = Vec::new();
     let mut link = Link::First;
     // Each open group: whether it is a subshell, the operator that joined
@@ -767,7 +804,10 @@ fn items(tokens: &[Token]) -> Option<Vec<Item<'_>>> {
             }
             let start = index;
             while index < tokens.len()
-                && !matches!(operator(&tokens[index]), Some("&&" | ";" | "(" | ")"))
+                && !matches!(
+                    operator(&tokens[index]),
+                    Some("&&" | "||" | ";" | "(" | ")")
+                )
             {
                 index += 1;
             }
@@ -779,6 +819,10 @@ fn items(tokens: &[Token]) -> Option<Vec<Item<'_>>> {
         match operator(token) {
             Some("&&") => {
                 link = Link::And;
+                expect = true;
+            }
+            Some("||") if fallbacks => {
+                link = Link::Or;
                 expect = true;
             }
             Some(";") => {
@@ -804,7 +848,11 @@ fn items(tokens: &[Token]) -> Option<Vec<Item<'_>>> {
         index += 1;
     }
     // A trailing `;` ends the list; a trailing `&&` waits for a command.
-    if !groups.is_empty() || (expect && link == Link::And) || commands == 0 {
+    if !groups.is_empty() || (expect && link != Link::Then) || commands == 0 {
+        return None;
+    }
+    let falls_back = |item: &Item<'_>| matches!(item, Item::Command(Link::Or, _));
+    if found.iter().any(falls_back) && found.iter().any(|item| matches!(item, Item::Close)) {
         return None;
     }
     (commands <= MAX_STEPS).then_some(found)
@@ -961,7 +1009,15 @@ fn rooted(
         if wide && first != "echo" && status::named(tokens) {
             return None;
         }
-        let action = if first == SAVE_STATUS {
+        let action = if link == Link::Or {
+            match (first, tokens.len()) {
+                ("true" | ":", 1) => Action::Print {
+                    text: String::new(),
+                },
+                ("echo", _) => printed(tokens, wide)?,
+                _ => return None,
+            }
+        } else if first == SAVE_STATUS {
             // Only the pre-pass of [`saved_status`] writes this word, and only
             // as a command on its own.
             if tokens.len() != 1 || !groups.is_empty() {
@@ -997,11 +1053,7 @@ fn rooted(
             runs += 1;
             Action::Files(step)
         } else if first == "echo" {
-            let text = print(tokens)?;
-            match wide.then(|| status::parts(&text)).flatten() {
-                Some(parts) => Action::PrintStatus { parts },
-                None => Action::Print { text },
-            }
+            printed(tokens, wide)?
         } else if let Some(directory) = (first == "ls")
             .then(|| list(tokens, &current, root))
             .flatten()
@@ -1098,6 +1150,15 @@ fn directories_follow_the_plan(steps: &[Step], scope_ends: &[usize]) -> bool {
         }
     }
     true
+}
+
+/// What an `echo` prints. `$?` in it is read when the reading is `wide`.
+fn printed(tokens: &[Token], wide: bool) -> Option<Action> {
+    let text = print(tokens)?;
+    Some(match wide.then(|| status::parts(&text)).flatten() {
+        Some(parts) => Action::PrintStatus { parts },
+        None => Action::Print { text },
+    })
 }
 
 /// Characters an `echo` word may hold: nothing a shell expands or globs.

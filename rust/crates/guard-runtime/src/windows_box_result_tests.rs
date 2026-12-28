@@ -37,6 +37,43 @@ fn a_cd_into_a_folder_a_program_removed_fails() {
 }
 
 #[test]
+fn a_line_behind_two_bars_is_printed_only_after_a_failure() {
+    let bench = Bench::new(true);
+    let (Some(works), Some(fails)) = (
+        bench.program("works", &[Act::Write("made.txt", "made")]),
+        bench.program("fails", &[Act::Exit(3)]),
+    ) else {
+        return;
+    };
+    // What Bash prints and answers for each of them.
+    for (list, printed, ended) in [
+        ("{works} && echo ok || echo bad", "ok\n", 0),
+        ("{fails} && echo ok || echo bad", "bad\n", 0),
+        ("{fails} || echo \"rc $?\"", "rc 3\n", 0),
+        ("{works} || echo bad; echo done", "done\n", 0),
+        ("{fails} || true; echo \"rc $?\"", "rc 0\n", 0),
+        ("{fails} || : ; {fails}", "", 3),
+        ("{fails} || echo one || echo two", "one\n", 0),
+    ] {
+        let text = list.replace("{works}", &works).replace("{fails}", &fails);
+        let (stdout, stderr, status) = run_wide(&bench, &text);
+        assert_eq!(
+            (stdout.as_str(), status),
+            (printed, ended),
+            "{list}: {stderr}"
+        );
+        let made = bench.has("made.txt").is_some();
+        assert_eq!(made, list.contains("{works}"), "{list}");
+        let _ = std::fs::remove_file(bench.workspace.path().join("made.txt"));
+    }
+    // The program behind the failed one is left out with its report.
+    let text = format!("{fails} && {works} && echo ok || echo bad");
+    let (stdout, stderr, status) = run_wide(&bench, &text);
+    assert_eq!((stdout.as_str(), status), ("bad\n", 0), "{stderr}");
+    assert_eq!(bench.has("made.txt"), None);
+}
+
+#[test]
 fn a_folder_the_list_moved_is_not_entered() {
     let bench = Bench::new(true);
     bench.put("src/one.ts", "one");
@@ -262,4 +299,31 @@ fn the_undo_list_counts_what_landed_and_can_be_restored() {
     text["steps"][0]["rebuildable"] = json!(true);
     std::fs::write(&record, text.to_string()).unwrap();
     assert_eq!(counts(), (2, 1, 2));
+}
+
+/// `PYTHONPATH=<folder>` names a folder of the private copy, so a script finds
+/// the modules it finds in the project, from the folder it is started in.
+#[test]
+fn a_script_imports_from_the_folder_in_front_of_it() {
+    if !on_path("python.exe") {
+        eprintln!("skipped: no Python on PATH");
+        return;
+    }
+    let bench = Bench::new(true);
+    bench.put("lib/sums.py", "def total(a, b):\n    return a + b\n");
+    let script = "import sums\nopen('made.txt', 'w').write('5')\nprint(sums.total(2, 3))\n";
+    bench.put("calc.py", script);
+    bench.put("docs/calc.py", script);
+    let (_, stderr, status) = run_wide(&bench, "python3 calc.py");
+    assert_ne!(status, 0, "{stderr}");
+    assert!(stderr.contains("No module named 'sums'"), "{stderr}");
+    let (stdout, stderr, status) = run_wide(&bench, "PYTHONPATH=lib python3 calc.py; echo done");
+    let printed = stdout.replace("\r\n", "\n");
+    assert_eq!((printed.as_str(), status), ("5\ndone\n", 0), "{stderr}");
+    assert_eq!(bench.has("made.txt").as_deref(), Some("5"));
+    // The folder is read from where the script starts.
+    bench.put("docs/lib/sums.py", "def total(a, b):\n    return a * b\n");
+    let (stdout, stderr, status) = run_wide(&bench, "cd docs && PYTHONPATH=lib python3 calc.py");
+    assert_eq!((stdout.trim_end(), status), ("6", 0), "{stderr}");
+    assert_eq!(bench.has("docs/made.txt").as_deref(), Some("5"));
 }

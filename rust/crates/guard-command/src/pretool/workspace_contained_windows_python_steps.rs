@@ -92,6 +92,42 @@ pub(super) fn windows_python_steps_keep_review(
     })
 }
 
+/// Whether a script step with a `PYTHONPATH` in front keeps its review once
+/// it is read in the folder it runs in. The checks on the whole list leave out
+/// a script that runs after a `cd`, with the modules the setting brings in.
+pub(super) fn windows_set_scripts_keep_review(
+    result: &mut PreToolResultV1,
+    chain: &Chain,
+    context: PathContext<'_>,
+) -> bool {
+    chain.steps.iter().any(|step| {
+        let Action::Run(run) = &step.action else {
+            return false;
+        };
+        let Program::PythonScript {
+            script,
+            python_path: Some(folder),
+            ..
+        } = &run.program
+        else {
+            return false;
+        };
+        let plain = |c: char| c.is_ascii_alphanumeric() || "._-/".contains(c);
+        if script.contains('\'') || !folder.chars().all(plain) {
+            return true;
+        }
+        let bare = format!("PYTHONPATH={folder} python3 '{script}'");
+        let (Some(model), Some(cwd)) = (super::posix_model(&bare), run.cwd.to_str()) else {
+            return true;
+        };
+        let context = PathContext {
+            cwd: Some(cwd),
+            ..context
+        };
+        windows_content_keeps_review(result, &model, &bare, context)
+    })
+}
+
 /// The folders a step's program is read from.
 struct Places {
     /// Whether the program runs outside the session's own folder.

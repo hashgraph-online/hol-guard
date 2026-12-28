@@ -48,7 +48,12 @@ impl Steps<'_> {
                     }
                     continue;
                 }
-                Some("first" | "and" | "then") => {}
+                // Only a printed line is planned behind `||`.
+                Some("or") if !matches!(step["kind"].as_str(), Some("print" | "status")) => {
+                    return Err(invalid());
+                }
+                Some("or") if status == 0 => continue,
+                Some("first" | "and" | "then" | "or") => {}
                 _ => return Err(invalid()),
             }
             if self.lost {
