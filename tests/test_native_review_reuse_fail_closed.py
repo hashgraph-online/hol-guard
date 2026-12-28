@@ -118,6 +118,43 @@ def test_a_peek_still_reports_keep_blocked(tmp_path: Path) -> None:
     assert _effects(store) == 0
 
 
+@pytest.mark.parametrize("action", ["block", "allow"])
+def test_read_only_review_renders_without_consuming_a_grant(tmp_path: Path, action: str) -> None:
+    from codex_plugin_scanner.guard.native_hook_review_pause import PausePreview, native_hook_review_pause_preview
+    from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+    store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+    _resolved_allow(store, str(tmp_path), action=action)
+    identity = _reuse_identity(tmp_path)
+    result = native_hook_review_pause_preview(
+        store,
+        **identity,
+        inputs={
+            "saved_decision": False,
+            "custom_response": False,
+            "containment_receipt_only": True,
+            "package_response": False,
+        },
+        select_without_spend=True,
+        inspection_verdict={"decision": "deny", "policy_action": "review", "reason": "requires review"},
+    )
+    runtime = native_runtime_status()
+    assert runtime.capabilities is not None
+    if "hook-review-inspection-response-v1" not in runtime.capabilities.features:
+        assert isinstance(result, PausePreview)
+    else:
+        assert isinstance(result, PauseSelection)
+        assert result.response is not None
+        assert result.disposition == ("reuse" if action == "block" else "containment")
+        assert result.reuse == ("blocked" if action == "block" else None)
+        assert result.response["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert _effects(store) == 0
+    if action == "allow":
+        assert native_review_settle(store, **identity, spend=True) == "allowed"
+        assert native_review_settle(store, **identity, spend=True) is None
+        assert _effects(store) == 1
+
+
 def _legacy_claim(store: GuardStore, tmp_path: Path, claim: bool, deadline: int | None = None) -> object:
     return store.settle_claimed_native_review(
         harness="claude-code",

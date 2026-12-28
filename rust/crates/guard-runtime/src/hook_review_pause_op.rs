@@ -20,6 +20,7 @@ mod handoff;
 
 pub(crate) const FEATURE: &str = "hook-review-pause-v1";
 pub(crate) const REUSE_FALLBACK_FEATURE: &str = "hook-review-pause-reuse-fallback-v1";
+pub(crate) const INSPECTION_FEATURE: &str = "hook-review-inspection-response-v1";
 pub(crate) const CLI_COMMAND: &str = "hook-review-pause";
 pub(crate) const CLI_FEATURE: &str = "native-hook-review-pause-standalone-v1";
 pub(crate) const PENDING_FEATURE: &str = "native-hook-review-pause-pending-v1";
@@ -254,6 +255,11 @@ pub(crate) fn settle_reuse(connection: &Connection, args: &Args<'_>) -> StoreRes
         // A live review whose caller owns the final claim can honor a block,
         // but must leave an unspent approval for that caller to handle.
         let reuse = guard_store_native_review_consume::settled(connection, args, false)?;
+        if let Some(verdict) = args.opt_object("inspection_verdict")? {
+            return crate::hook_review_reuse_completion::inspect_selection(
+                args, &plan, verdict, &reuse,
+            );
+        }
         let mut reply = plan.preview(reuse);
         reply["selected_without_spend"] = json!(true);
         return Ok(reply);

@@ -82,6 +82,7 @@ def native_hook_review_pause_preview(
     terminal: Mapping[str, object] | None = None,
     deadline: float | None = None,
     select_without_spend: bool = False,
+    inspection_verdict: Mapping[str, object] | None = None,
     select_expired_retry: bool = False,
 ) -> PausePreview | PauseSelection | None:
     """Project the disposition, settling only when the host sends terminal intent."""
@@ -97,10 +98,23 @@ def native_hook_review_pause_preview(
     if select_expired_retry:
         args["select_expired_retry"] = True
         args["render_expired_retry"] = True
-    if terminal is not None:
+    candidate = None
+    if select_without_spend and inspection_verdict is not None:
+        from .native_context import _native_runtime_status_memo
+
+        status = _native_runtime_status_memo()
+        if (
+            status.available
+            and status.compatible
+            and status.capabilities
+            and "hook-review-inspection-response-v1" in status.capabilities.features
+        ):
+            candidate = {**args, "inspection_verdict": dict(inspection_verdict)}
+    elif terminal is not None:
         if inputs.get("containment_receipt_only") is True:
             terminal = {**terminal, "render_containment": True}
         candidate = {**args, "terminal_selection": dict(terminal), "render_expired_retry": True}
+    if candidate is not None:
         request = {"action": "reuse", "method": method, "args": candidate}
         try:
             if _request_bytes(request) <= GUARD_STORE_MAX_REQUEST_BYTES:
@@ -111,7 +125,7 @@ def native_hook_review_pause_preview(
         try:
             context = (
                 sqlite_operation_deadline(deadline)
-                if deadline is not None and "terminal_selection" in args
+                if deadline is not None and ("terminal_selection" in args or "inspection_verdict" in args)
                 else nullcontext()
             )
             with context:
@@ -132,10 +146,17 @@ def native_hook_review_pause_preview(
         if "terminal_selection" not in args or result is None:
             return PausePreview(None, None)
         raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
-    if (select_expired_retry or "terminal_selection" in args) and set(result) == {"action", "reuse", "response"}:
+    inspecting = "inspection_verdict" in args
+    if (inspecting or select_expired_retry or "terminal_selection" in args) and set(result) == {
+        "action",
+        "reuse",
+        "response",
+    }:
         mode = "expired" if select_expired_retry else "terminal"
         replies = contract[mode]
         action, reuse, response = result["action"], result["reuse"], result["response"]
+        if inspecting and (reuse not in (None, "blocked") or action == "expired"):
+            raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
         if action == "reuse" and reuse in replies["reuse"]:
             completion = _reuse_completion(harness, reuse, response)
             if completion is not None:
@@ -150,7 +171,7 @@ def native_hook_review_pause_preview(
                 and _matches_review_response(response, contract["receipt"])
             ):
                 return PauseSelection(action, response=response)
-        if select_expired_retry:
+        if inspecting or select_expired_retry:
             raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
         raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
     return _pause_preview(result, inputs, select_without_spend=select_without_spend)
