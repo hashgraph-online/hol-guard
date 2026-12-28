@@ -307,6 +307,26 @@
       "max_bytes": 4198400,
       "timeout_ms": 5000,
       "stop_slack_ms": 5000,
+      "contained": {
+        "command": "contained-failure-record",
+        "feature": "native-contained-failure-record-v1",
+        "diagnosis": "native-contained-failure-record-v2",
+        "budget_ms": 3000,
+        "output_limit": 2048,
+        "codes": ["cause", "direct_defer"],
+        "code_pattern": "[a-z0-9_.:-]{1,64}",
+        "max_elapsed_ms": 600000,
+        "legacy": {
+          "action": "submit_contained_failure",
+          "timeout_ms": 500,
+          "fields": ["harness", "kind", "reason_code", "exit_code", "payload"],
+          "unauthorized": "unauthorized",
+          "notes": [
+            "HOL Guard could not record this contained run failure. Follow the note above, and run `hol-guard doctor` to check the Guard runtime.",
+            "HOL Guard recorded this contained run failure. Follow the note above; if the action fails the same way again, run `hol-guard doctor` and report the reason code."
+          ]
+        }
+      },
       "unreachable": {
         "queued": 0,
         "queued_bytes": 0,
@@ -378,51 +398,43 @@
       "post_ack": "post-tool-evidence-ack-v1",
       "post": "hook-evidence-post-tool-v1"
     },
-    "requires": {
-      "ack": [
-        "post-tool-evidence-ack-v1"
-      ],
-      "resume": [
-        "post-tool-evidence-ack-v1",
-        "hook-post-tool-discovery-handoff-v1"
-      ],
-      "remaining": [
-        "post-tool-evidence-ack-v1"
-      ],
-      "single": [
-        "hook-post-tool-single-evidence-route-v1"
-      ],
-      "post_ack": [
-        "post-tool-evidence-ack-v1"
+    "profiles": {
+      "flags": ["post-tool-evidence-ack-v1", "hook-post-tool-discovery-handoff-v1", "hook-post-tool-single-evidence-route-v1"],
+      "rows": [
+        [[false, false, false], ["edge", "final", "receipt", "pre", "pair", "post", "v2"]],
+        [[false, false, true], ["edge", "final", "receipt", "pre", "pair", "post", "single"]],
+        [[false, true, false], ["edge", "final", "receipt", "pre", "pair", "post", "v2"]],
+        [[false, true, true], ["edge", "final", "receipt", "pre", "pair", "post", "single"]],
+        [[true, false, false], ["edge", "final", "receipt", "pre", "pair", "ack", "post_ack", "remaining", "v2"]],
+        [[true, false, true], ["edge", "final", "receipt", "pre", "pair", "ack", "post_ack", "remaining", "single"]],
+        [[true, true, false], ["edge", "final", "receipt", "pre", "pair", "ack", "post_ack", "resume", "v2"]],
+        [[true, true, true], ["edge", "final", "receipt", "pre", "pair", "ack", "post_ack", "resume", "single"]]
       ]
     },
-    "excludes": {
-      "remaining": [
-        "hook-post-tool-discovery-handoff-v1"
+    "advance": {
+      "queued": [
+        "receipt"
       ],
-      "v2": [
-        "hook-post-tool-single-evidence-route-v1"
+      "oversized": [
+        "resume",
+        "remaining",
+        "ack",
+        "single",
+        "pair",
+        "v2"
       ],
-      "post": [
-        "post-tool-evidence-ack-v1"
-      ]
-    },
-    "advance": [
-      "receipt"
-    ],
-    "bounded": [
-      "resume",
-      "remaining",
-      "ack",
-      "single",
-      "pair",
-      "v2"
-    ],
-    "optional": {
-      "edge": "resident_evidence_client_hook_edge_evidence_feature_missing",
-      "final": "resident_evidence_client_final_pre_tool_feature_missing",
-      "pair": "resident_evidence_client_post_tool_edge_feature_missing",
-      "v2": "resident_evidence_client_post_tool_edge_feature_missing"
+      "missing": {
+        "resident_evidence_client_hook_edge_evidence_feature_missing": [
+          "edge"
+        ],
+        "resident_evidence_client_final_pre_tool_feature_missing": [
+          "final"
+        ],
+        "resident_evidence_client_post_tool_edge_feature_missing": [
+          "pair",
+          "v2"
+        ]
+      }
     }
   },
   "observation": [

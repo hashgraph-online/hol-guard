@@ -110,11 +110,13 @@ def submit_writer_frames(
 
     plan = EVIDENCE_DELIVERY["writer"]
     features = frozenset(runtime.capabilities.features) if runtime and runtime.capabilities is not None else frozenset()
+    profiles = plan["profiles"]
+    flags = [name in features for name in profiles["flags"]]
+    eligible = next(names for mask, names in profiles["rows"] if mask == flags)
+    advance = plan["advance"]
     queued = False
     for step in steps:
-        if not features.issuperset(plan["requires"].get(step, ())) or not features.isdisjoint(
-            plan["excludes"].get(step, ())
-        ):
+        if step not in eligible:
             continue
         feature = plan["features"][step]
         action, names = plan["frames"][step]
@@ -129,14 +131,14 @@ def submit_writer_frames(
         except _BoundWriterRefusalError:
             raise
         except _PostToolEdgeRequestTooLargeError:
-            if step not in plan["bounded"]:
+            if step not in advance["oversized"]:
                 raise
             continue
         except ResidentEvidenceUnavailableError as error:
-            if error.reason != plan["optional"].get(step):
+            if step not in advance["missing"].get(error.reason, ()):
                 raise
             continue
-        if not queued or step not in plan["advance"]:
+        if not queued or step not in advance["queued"]:
             return queued
     return queued
 

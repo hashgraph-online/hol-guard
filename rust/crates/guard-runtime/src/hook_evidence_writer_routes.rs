@@ -111,6 +111,7 @@ fn transport() -> Value {
         "max_bytes": crate::hook_evidence_writer_op::MAX_REQUEST_BYTES,
         "timeout_ms": 5000,
         "stop_slack_ms": 5000,
+        "contained": crate::hook_evidence_writer_op::contained_failure::client_contract(),
         "unreachable": crate::hook_evidence_writer_op::unreachable_health(),
         "routes": routes,
     })
@@ -193,6 +194,31 @@ fn worker_fields() -> Value {
     })
 }
 
+// The resident advertises these independently during an upgrade. Resolve all
+// combinations here, before the client can attempt the first write.
+fn writer_profiles() -> Value {
+    let mut rows = Vec::new();
+    for ack in [false, true] {
+        for resume in [false, true] {
+            for single in [false, true] {
+                let mut steps = vec!["edge", "final", "receipt", "pre", "pair"];
+                if ack {
+                    steps.extend([
+                        "ack",
+                        "post_ack",
+                        if resume { "resume" } else { "remaining" },
+                    ]);
+                } else {
+                    steps.push("post");
+                }
+                steps.push(if single { "single" } else { "v2" });
+                rows.push(json!([[ack, resume, single], steps]));
+            }
+        }
+    }
+    json!({"flags": [ACK, RESUME, SINGLE], "rows": rows})
+}
+
 pub(super) fn project() -> Value {
     json!({
         "post_event": "PostToolUse",
@@ -214,15 +240,15 @@ pub(super) fn project() -> Value {
             "ack": ACK, "remaining": ACK, "resume": RESUME, "single": SINGLE,
             "v2": V2, "pair": PAIR, "post_ack": ACK, "post": POST
         },
-        "requires": {"ack": [ACK], "resume": [ACK, RESUME], "remaining": [ACK], "single": [SINGLE], "post_ack": [ACK]},
-        "excludes": {"remaining": [RESUME], "v2": [SINGLE], "post": [ACK]},
-        "advance": ["receipt"],
-        "bounded": ["resume","remaining","ack","single","pair","v2"],
-        "optional": {
-            "edge": "resident_evidence_client_hook_edge_evidence_feature_missing",
-            "final": "resident_evidence_client_final_pre_tool_feature_missing",
-            "pair": "resident_evidence_client_post_tool_edge_feature_missing",
-            "v2": "resident_evidence_client_post_tool_edge_feature_missing"
+        "profiles": writer_profiles(),
+        "advance": {
+            "queued": ["receipt"],
+            "oversized": ["resume","remaining","ack","single","pair","v2"],
+            "missing": {
+                "resident_evidence_client_hook_edge_evidence_feature_missing": ["edge"],
+                "resident_evidence_client_final_pre_tool_feature_missing": ["final"],
+                "resident_evidence_client_post_tool_edge_feature_missing": ["pair","v2"]
+            }
         }
     })
 }

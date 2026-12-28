@@ -8,28 +8,18 @@ import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from ..hook_review.hook_fail_closed import EVIDENCE_DELIVERY
+
 if TYPE_CHECKING:
     from ..store import GuardStore
 
-_FEATURE = "native-contained-failure-record-v1"
-# The reporter that takes a diagnosis and saves a failure the resident misses.
-_DIAGNOSIS_FEATURE = "native-contained-failure-record-v2"
-# The whole note, including starting the reporter on a loaded host; the
-# reporter keeps its own send to the resident shorter and saves the failure
-# when the resident does not take it.
-_RECORD_BUDGET_SECONDS = 3.0
-_CODE = re.compile(r"[a-z0-9_.:-]{1,64}")
-_MAX_ELAPSED_MS = 600_000
-# The predecessor path still produces these notes when it owns the submission.
-UNAUTHORIZED_KIND = "unauthorized"
-RECORDED = (
-    "HOL Guard recorded this contained run failure. Follow the note above; if the action "
-    "fails the same way again, run `hol-guard doctor` and report the reason code."
-)
-UNRECORDED = (
-    "HOL Guard could not record this contained run failure. Follow the note above, and "
-    "run `hol-guard doctor` to check the Guard runtime."
-)
+_WRITER = EVIDENCE_DELIVERY["writer"]
+_REPORT = _WRITER["transport"]["contained"]
+_FEATURE = _REPORT["feature"]
+_DIAGNOSIS_FEATURE = _REPORT["diagnosis"]
+_CODE = re.compile(_REPORT["code_pattern"])
+UNAUTHORIZED_KIND = _REPORT["legacy"]["unauthorized"]
+UNRECORDED, RECORDED = _REPORT["legacy"]["notes"]
 
 
 def record_contained_failure(
@@ -47,7 +37,7 @@ def record_contained_failure(
 
     profile = receipt.get("required_execution_profile") if isinstance(receipt, Mapping) else None
     dispatched = False
-    deadline = time.monotonic() + _RECORD_BUDGET_SECONDS
+    deadline = time.monotonic() + _REPORT["budget_ms"] / 1000
 
     def mark_dispatched() -> None:
         nonlocal dispatched
@@ -73,10 +63,10 @@ def record_contained_failure(
 
     try:
         answer = runtime_answer(
-            "hook-evidence-writer-v1",
-            "contained-failure-record",
+            _WRITER["features"]["receipt"],
+            _REPORT["command"],
             RequestWithFeatures(build),
-            output_limit=2048,
+            output_limit=_REPORT["output_limit"],
             deadline=deadline,
             on_dispatch=mark_dispatched,
         )
@@ -97,12 +87,12 @@ def _diagnosis(diagnosis: Mapping[str, object] | None) -> dict[str, object]:
         return {}
     reported: dict[str, object] = {
         name: value
-        for name in ("cause", "direct_defer")
+        for name in _REPORT["codes"]
         if isinstance(value := diagnosis.get(name), str) and _CODE.fullmatch(value)
     }
     elapsed = diagnosis.get("authority_elapsed_ms")
     if isinstance(elapsed, int) and not isinstance(elapsed, bool) and elapsed >= 0:
-        reported["authority_elapsed_ms"] = min(elapsed, _MAX_ELAPSED_MS)
+        reported["authority_elapsed_ms"] = min(elapsed, _REPORT["max_elapsed_ms"])
     return reported
 
 

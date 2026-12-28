@@ -219,13 +219,15 @@ class ResidentEvidenceClient:
         *,
         required_feature: str = HOOK_EVIDENCE_WRITER_FEATURE,
         runtime_status: NativeRuntimeStatus | None = None,
+        one_shot: bool = False,
+        timeout_seconds: float = _TIMEOUT_SECONDS,
     ) -> bool:
         payload = self._call(
-            action, timeout_seconds=_TIMEOUT_SECONDS, required_feature=required_feature, runtime_status=runtime_status
+            action, timeout_seconds=timeout_seconds, required_feature=required_feature, runtime_status=runtime_status
         )
-        # A submission is the one call a daemon always makes, so it is the path
-        # that has to carry the signals a running writer raised.
-        self._consume_signals(payload)
+        # Only a long-lived client can acknowledge recovery on its next call.
+        if not one_shot:
+            self._consume_signals(payload)
         queued = payload.get("queued")
         if not isinstance(queued, bool):
             raise _unavailable("resident_evidence_client_response_invalid")
@@ -251,10 +253,12 @@ class ResidentEvidenceClient:
         )
 
     def submit_contained_failure(self, **fields: object) -> bool:
-        """Record a failed contained run; see `resident_evidence_contained`."""
-        from .resident_evidence_contained import submit_contained_failure
-
-        return submit_contained_failure(self, **fields)
+        legacy = _TRANSPORT["contained"]["legacy"]
+        if fields.keys() - set(legacy["fields"]):
+            raise _unavailable("resident_evidence_client_request_invalid")
+        return self._queued(
+            {"action": legacy["action"], **fields}, one_shot=True, timeout_seconds=legacy["timeout_ms"] / 1000
+        )
 
     def submit_post_tool_activity(self, *, harness: str, event: str, payload: Mapping[str, object]) -> bool:
         """Hand the event and its evidence to the same writer as direct hooks."""
