@@ -17,7 +17,7 @@ use super::simple_commands::{commands_and_redirects, Redirect, Simple, Word};
 const SHELLS: &[&str] = &["bash", "dash", "ksh", "node", "nodejs", "sh", "zsh"];
 
 /// Commands that can change HOME, or run text this reader has not seen.
-const UNSETTLED: &[&str] = &[".", "builtin", "command", "eval", "source", "trap"];
+const UNSETTLED: &[&str] = &[".", "builtin", "command", "eval", "let", "source", "trap"];
 
 /// Commands that set the names their operands spell.
 const SETTERS: &[&str] = &[
@@ -33,6 +33,9 @@ const SETTERS: &[&str] = &[
     "unset",
 ];
 
+/// The setters among them that give a name attributes.
+const DECLARERS: &[&str] = &["declare", "local", "typeset"];
+
 /// `command` with every home path in it written out, when it runs a script or
 /// a program below `home`. `None` when it runs none, and when any part of the
 /// text could read HOME differently or cannot be written out as a plain word.
@@ -45,6 +48,15 @@ pub(in crate::pretool) fn in_full(command: &str, home: &str) -> Option<String> {
         return None;
     }
     let (commands, redirects) = commands_and_redirects(command)?;
+    // The scan leaves out a here-string that feeds no program of its own, and
+    // a command inside that text would go unseen below.
+    let fed: usize = commands
+        .iter()
+        .map(|simple| simple.here_strings.len())
+        .sum();
+    if command.matches("<<<").count() != fed {
+        return None;
+    }
     if commands.iter().any(|simple| unsettled(simple, command))
         || !commands
             .iter()
@@ -175,8 +187,9 @@ fn after_variable(word: &str) -> Option<&str> {
 }
 
 /// Whether this command starts a program below the home folder, or names an
-/// interpreter whose first operand is a script there, by either spelling. The
-/// interpreter may follow settings or a runner such as `timeout 30`.
+/// interpreter whose first operand is a script there, by either spelling.
+/// Settings may stand before either, and a runner such as `timeout 30` before
+/// the interpreter.
 fn runs_from_home(simple: &Simple, text: &str, home: &str) -> bool {
     let words: Vec<&str> = simple
         .words
@@ -184,7 +197,10 @@ fn runs_from_home(simple: &Simple, text: &str, home: &str) -> bool {
         .map(|word| &text[word.start..word.end])
         .collect();
     let there = |word: &str| lies_there(word, home);
-    words.first().is_some_and(|word| there(word))
+    words
+        .iter()
+        .find(|word| !assigns(word))
+        .is_some_and(|word| there(word))
         || (0..words.len()).any(|at| {
             interpreter(words[at]) && operand(words[at], &words[at + 1..]).is_some_and(there)
         })
@@ -276,7 +292,20 @@ fn unsettled(simple: &Simple, text: &str) -> bool {
     (program.contains('$') && below_home(spelling).is_none())
         || UNSETTLED.contains(&program.as_str())
         || (program == "printf" && words.next().is_some_and(may_name_a_variable))
-        || (SETTERS.contains(&program.as_str()) && !words.all(sets_a_plain_name))
+        || (SETTERS.contains(&program.as_str())
+            && !words.all(|word| {
+                sets_a_plain_name(word)
+                    && !(DECLARERS.contains(&program.as_str()) && sets_through_a_value(word))
+            }))
+}
+
+/// Whether `word` is an option group that lets a later value name what is set:
+/// `-n` makes a name stand for another, and `-i` works a value out as
+/// arithmetic, which may hold an assignment of its own.
+fn sets_through_a_value(word: &str) -> bool {
+    unquoted(word)
+        .strip_prefix('-')
+        .is_some_and(|options| options.contains(['n', 'i']))
 }
 
 /// Whether `word` is a setting such as `MODE=fast`.

@@ -91,6 +91,13 @@ fn text_that_may_read_home_differently_is_left_alone() {
         "export HO\"ME\"=/srv/other; python3 ~/tools/check.py",
         "export HO\\ME=/srv/other; python3 ~/tools/check.py",
         "unset HOME; python3 ~/tools/check.py",
+        // A value may name what is set.
+        "e=E; declare -n ref=HOM$e; ref=/srv/other; python3 ~/tools/check.py",
+        "e=E; declare -n ref; ref=HOM$e; python3 ~/tools/check.py",
+        "e=E; typeset -gn ref=HOM$e; ref=/srv/other; python3 ~/tools/check.py",
+        "e=E; declare \"-n\" ref=HOM$e; ref=/srv/other; python3 ~/tools/check.py",
+        "e=E; t=HOM$e=5; declare -i n=t; python3 ~/tools/check.py",
+        "e=E; t=HOM$e=5; let t; python3 ~/tools/check.py",
         // The path may be split into several words.
         "IFS=/; python3 $HOME/tools/check.py",
         "IFS=/; python3 /srv/people/ada/tools/check.py $HOME/notes.md",
@@ -143,6 +150,33 @@ fn text_that_may_read_home_differently_is_left_alone() {
 }
 
 #[test]
+fn settings_may_stand_before_a_home_program() {
+    for (typed, full) in [
+        (
+            "MODE=fast ~/tools/build",
+            format!("MODE=fast {HOME}/tools/build"),
+        ),
+        (
+            "A=1 B='two words' $HOME/tools/build --all",
+            format!("A=1 B='two words' {HOME}/tools/build --all"),
+        ),
+        (
+            "declare -r MODE=fast; ~/tools/build",
+            format!("declare -r MODE=fast; {HOME}/tools/build"),
+        ),
+    ] {
+        assert_eq!(in_full(typed, HOME), Some(full), "{typed}");
+    }
+    for command in [
+        "HOME=/srv/other ~/tools/build",
+        "MODE=~/docs ~/tools/build",
+        "MODE=fast cat ~/tools/build",
+    ] {
+        assert_eq!(in_full(command, HOME), None, "{command}");
+    }
+}
+
+#[test]
 fn a_program_whose_output_becomes_part_of_a_command_is_left_alone() {
     for command in [
         "s=$(~/bin/report --json); echo \"$s\"",
@@ -160,6 +194,8 @@ fn a_program_whose_output_becomes_part_of_a_command_is_left_alone() {
         "python3 ~/tools/check.py <<< \"$(~/bin/report)\"",
         "cat <<< \"$(~/bin/report)\"",
         "cat <<< $(~/bin/report)",
+        "<<< \"$(~/bin/report)\"",
+        "(cat) <<< \"$(~/bin/report)\"",
         "cat <<< \"$(/srv/people/ada/bin/report)\"; python3 ~/tools/check.py",
     ] {
         assert_eq!(in_full(command, HOME), None, "{command}");
