@@ -58,6 +58,9 @@ pub(crate) use execution::Lane as ExecutionLane;
 mod request;
 pub(crate) use request::Request;
 #[cfg(feature = "agent_network_mls")]
+#[path = "context_assistance_engine_draft.rs"]
+pub(crate) mod draft;
+#[cfg(feature = "agent_network_mls")]
 #[path = "context_assistance_engine_network_work.rs"]
 mod network_work;
 #[cfg(feature = "agent_network_mls")]
@@ -249,20 +252,35 @@ impl Engine {
                 apps,
             } => self.grant_cluster_projects(runtime, &network_id, &device_ref, workspace, apps),
             #[cfg(feature = "agent_network_mls")]
+            Request::ClusterDraft { .. } => Err(RuntimeError::ScopeDenied),
+            #[cfg(feature = "agent_network_mls")]
             Request::StartClusterThread {
+                draft_revision,
                 network_id,
                 device_ref,
                 participants,
                 message,
                 attachment,
-            } => self.start_thread(
-                runtime,
-                network_id,
-                device_ref,
-                participants,
-                message,
-                attachment,
-            ),
+            } => {
+                let draft = draft_revision
+                    .map(|revision| {
+                        draft::checked(&self.home, &network_id, &device_ref, &revision, &message)
+                    })
+                    .transpose()?;
+                let mut result = self.start_thread(
+                    runtime,
+                    network_id,
+                    device_ref,
+                    participants,
+                    message,
+                    attachment,
+                )?;
+                if let Some((key, revision)) = draft {
+                    result["draft_revision"] =
+                        json!(draft::replace(&self.home, &key, &revision, "").ok());
+                }
+                Ok(result)
+            }
             #[cfg(feature = "agent_network_mls")]
             Request::ClusterThread { network_id } => self.thread_status(runtime, &network_id),
             #[cfg(feature = "agent_network_mls")]

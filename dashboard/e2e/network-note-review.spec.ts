@@ -245,6 +245,7 @@ async function openConversationFixture(page: Page, state: ConversationFixtureSta
     if (action === "list_agents") return respond({ agent_sessions: apps.map(app => ({
       session_id: "session-" + app, scope_id: "scope-" + app, phase: "authorized", expires_in_seconds: 300,
     })) });
+    if (action === "cluster_draft" && !body.input.update) return respond({ revision: "empty", message: "" });
     if (action === "cluster_thread") return respond({ thread: {
       thread_id: "fixture-thread", folders: apps.map(app => app + " project"),
       follow_up_scopes: apps.map(app => "scope-" + app), participants: apps,

@@ -1,14 +1,122 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, gW as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gX as ensureGuardOverlayRoot, l as listContextWorkspaces, gY as contextAgentAvailability, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-D-aVeJsE.js";
+import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gW as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gX as ensureGuardOverlayRoot, l as listContextWorkspaces, gY as contextAgentAvailability, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
+import { l as localName, p as projectSessions } from "./network-workspace-MBC4zhAo.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BsbF5fGX.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
 import "./api-Cg5mW65z.js";
+function revision(data) {
+  if (typeof data.revision !== "string" || !data.revision) throw new Error("Draft unavailable");
+  return data.revision;
+}
+function useThreadDraft(network, device, composer) {
+  const [message, display] = reactExports.useState("");
+  const [offer, setOffer] = reactExports.useState("");
+  const [state, setState] = reactExports.useState("loading");
+  const pending = reactExports.useRef(Promise.resolve());
+  const current = reactExports.useRef(void 0);
+  const timer = reactExports.useRef(void 0);
+  const request = { action: "cluster_draft", network_id: network, device_ref: device };
+  reactExports.useEffect(() => {
+    if (current.current) return;
+    const controller = new AbortController();
+    ask("workspace-access", {
+      action: "cluster_draft",
+      network_id: network,
+      device_ref: device
+    }, void 0, controller.signal).then((data) => {
+      if (controller.signal.aborted) return;
+      if (typeof data.message !== "string") throw new Error("Draft unavailable");
+      current.current = { revision: revision(data), message: data.message };
+      setOffer(data.message);
+      setState("idle");
+    }).catch(() => {
+      if (!controller.signal.aborted) setState("failed");
+    });
+    return () => controller.abort();
+  }, [network, device]);
+  function flush(text) {
+    window.clearTimeout(timer.current);
+    const save = pending.current.then(async () => {
+      const last = current.current;
+      if (!last || last.message === text) return last?.revision;
+      const data = await ask("workspace-access", {
+        ...request,
+        update: { revision: last.revision, message: text }
+      });
+      current.current = { revision: revision(data), message: text };
+      return current.current.revision;
+    });
+    pending.current = save.then(() => {
+    }, () => {
+    });
+    return save;
+  }
+  function change(text) {
+    display(text);
+    if (!current.current) return;
+    setState("saving");
+    window.clearTimeout(timer.current);
+    const id = window.setTimeout(() => {
+      void flush(text).then(() => {
+        if (timer.current === id) setState(text ? "saved" : "idle");
+      }, () => {
+        if (timer.current === id) setState("failed");
+      });
+    }, 350);
+    timer.current = id;
+  }
+  function sent(next) {
+    display("");
+    current.current = typeof next === "string" ? { revision: next, message: "" } : void 0;
+    setState(current.current ? "idle" : "failed");
+  }
+  async function discard() {
+    setState("saving");
+    try {
+      await flush("");
+      setOffer("");
+      setState("idle");
+    } catch {
+      setState("failed");
+    }
+  }
+  const notice = offer ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Unsent request on this device" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "line-clamp-2 break-words text-sm text-slate-600", children: offer }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: state === "saving", onClick: () => {
+        display(offer);
+        setOffer("");
+        setState("saved");
+      }, children: "Resume draft" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: state === "saving", onClick: () => void discard(), children: "Discard draft" })
+    ] }),
+    state === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t discard this draft. Reopen the cluster to check it." })
+  ] }) : state === "failed" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard couldn’t save this draft. Copy your text before reloading." }) : state === "saved" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Draft saved on this device" }) : null;
+  const field = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    notice,
+    !offer && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "textarea",
+      {
+        disabled: state === "loading",
+        ref: composer,
+        "aria-label": "Message to agents",
+        className: "w-full rounded-lg border p-3 [field-sizing:content] min-h-24 max-h-64",
+        rows: 3,
+        maxLength: 4096,
+        value: message,
+        onChange: (e) => change(e.target.value),
+        placeholder: "What should they work on together?"
+      }
+    )
+  ] });
+  return { message, flush, sent, field, recovering: !!offer };
+}
 function useTranscript(network, busy) {
   const [thread, setThread] = reactExports.useState();
   const [readFailed, setReadFailed] = reactExports.useState(false);
-  const [revision, refresh] = reactExports.useState(0);
+  const [revision2, refresh] = reactExports.useState(0);
   reactExports.useEffect(() => {
     if (busy) return;
     const controller = new AbortController();
@@ -38,7 +146,7 @@ function useTranscript(network, busy) {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [network, busy, revision]);
+  }, [network, busy, revision2]);
   return { thread, setThread, readFailed, refresh };
 }
 const name = (app) => localName(app, harnessDisplayName(app));
@@ -338,7 +446,7 @@ function useWaitingBots(network, device, selected, sessions) {
 }
 function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
   const [failed, setFailed] = reactExports.useState(false);
-  const [revision, reload] = reactExports.useState(0);
+  const [revision2, reload] = reactExports.useState(0);
   const [approval, setApproval] = reactExports.useState();
   const [open, setOpen] = reactExports.useState(/* @__PURE__ */ new Map());
   const [occupied, setOccupied] = reactExports.useState(0);
@@ -399,7 +507,7 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
       window.removeEventListener("focus", refresh);
       window.clearTimeout(timer);
     };
-  }, [revision, nativeSetup, canStart, enabled, canStartOmp]);
+  }, [revision2, nativeSetup, canStart, enabled, canStartOmp]);
   return {
     projects,
     loaded: enabled && loaded && !failed,
@@ -433,8 +541,9 @@ function OverviewConversation({
   const expired = !!terminal && terminal !== available;
   if (codex && terminal) sessions.set(codex, expired ? "" : terminal);
   const fresh = choices.filter((p) => sessions.get(p.scope_id) === `start:${p.app}`);
-  const [message, setMessage] = reactExports.useState("");
   const composer = reactExports.useRef(null);
+  const draft = useThreadDraft(network, device, composer);
+  const { message } = draft;
   const [attachment, setAttachment] = reactExports.useState();
   const [brief, setBrief] = reactExports.useState("");
   const [writing, setWriting] = reactExports.useState(false);
@@ -465,16 +574,16 @@ function OverviewConversation({
   const previous = thread?.participants?.map(
     (app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i])
   );
-  const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length && !loadingNote && !writing && !attachment && !message && !brief && previous && previous.length >= 2 && previous.every((p) => p !== void 0) ? async (app, text) => {
+  const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length && !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering && previous && previous.length >= 2 && previous.every((p) => p !== void 0) ? async (app, text) => {
     const source2 = previous.find((p) => p.app === app);
     if (source2) return attach(source2, { reply: { projects: previous, text } });
   } : void 0;
-  async function attach(project, { draft, proof, reply } = {}) {
+  async function attach(project, { draft: draft2, proof, reply } = {}) {
     setLoadingNote(true);
     setAttachment(void 0);
     setNoteError("");
     try {
-      if (draft) {
+      if (draft2) {
         if (!proof) {
           const config = (await fetchSettings()).settings.approval_gate;
           if (config?.enabled) {
@@ -489,7 +598,7 @@ function OverviewConversation({
             network_id: network,
             device_ref: device,
             scope_id: project.scope_id,
-            text: draft
+            text: draft2
           },
           proof
         );
@@ -510,7 +619,7 @@ function OverviewConversation({
         note_id: note.id,
         text: note.text
       })).reverse();
-      const expected = reply ? replyNote(project.app, reply.text) : draft;
+      const expected = reply ? replyNote(project.app, reply.text) : draft2;
       const chosen = expected ? choices2.find((note) => note.text === expected) : choices2[0];
       if (!chosen && reply) return "unsaved";
       if (!chosen) throw new Error();
@@ -520,12 +629,12 @@ function OverviewConversation({
       }
       setNotes(choices2);
       setAttachment(chosen);
-      if (draft) connection?.refresh();
+      if (draft2) connection?.refresh();
       setBrief("");
       setWriting(false);
     } catch {
       if (reply) setNoteError("Couldn’t check saved replies. Try again.");
-      else if (draft) setNoteError("Guard couldn’t confirm the saved brief. Your draft is still here.");
+      else if (draft2) setNoteError("Guard couldn’t confirm the saved brief. Your draft is still here.");
       else setNoteError("No current approved note is available. Check the project’s notes and refresh.");
     } finally {
       if (proof) setBriefGate(void 0);
@@ -568,10 +677,16 @@ function OverviewConversation({
         }
       }
       setGate(void 0);
+      const revision2 = await draft.flush(message).catch(() => null);
+      if (revision2 === null) {
+        setError("Your draft couldn’t be saved. Nothing was sent. Copy your text and reopen the cluster.");
+        return;
+      }
       const result = await ask(
         "workspace-grant",
         {
           action: "start_cluster_thread",
+          draft_revision: revision2,
           network_id: network,
           device_ref: device,
           message,
@@ -584,7 +699,7 @@ function OverviewConversation({
         proof
       );
       setThread(result.thread);
-      setMessage("");
+      draft.sent(result.draft_revision);
       setAttachment(void 0);
       setNotes([]);
       setNoteError("");
@@ -623,7 +738,7 @@ function OverviewConversation({
   }
   useConfirmedTeam(team, choose);
   const enough = new Set(projects.map((p) => p.app)).size >= 2;
-  const composing = nativeSetup || enough || !!message || !!order.length || !!brief;
+  const composing = nativeSetup || enough || !!message || !!order.length || !!brief || draft.recovering;
   const nextChat = readyToConnect ? next : void 0;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
   const tooLong = new TextEncoder().encode(message).length > 4096;
@@ -668,19 +783,7 @@ function OverviewConversation({
         }
       ),
       enough && /* @__PURE__ */ jsxRuntimeExports.jsx(ThreadRecipients, { projects, sessions, recipients: choices, change: choose }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "textarea",
-        {
-          ref: composer,
-          "aria-label": "Message to agents",
-          className: "w-full rounded-lg border p-3 [field-sizing:content] min-h-24 max-h-64",
-          rows: 3,
-          maxLength: 4096,
-          value: message,
-          onChange: (e) => setMessage(e.target.value),
-          placeholder: "What should they work on together?"
-        }
-      ),
+      draft.field,
       canStart && codex && (available || terminal) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2 text-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
