@@ -395,7 +395,14 @@ def test_probe_gets_a_longer_deadline_than_a_plain_assessment(monkeypatch: pytes
 
     seen: dict[str, object] = {}
 
-    def fake(feature: str, command: str, request: dict[str, object], *, timeout_seconds: float) -> dict[str, object]:
+    def fake(
+        feature: str,
+        command: str,
+        request: dict[str, object],
+        *,
+        timeout_seconds: float,
+        compact_launches: bool = False,
+    ) -> dict[str, object]:
         seen["timeout"] = timeout_seconds
         return {"ok": False, "error": "runtime_identity_probe_failed"}
 
@@ -432,7 +439,14 @@ def test_launch_probe_sends_the_launch_feature_and_a_longer_deadline(monkeypatch
 
     seen: dict[str, object] = {}
 
-    def fake(feature: str, command: str, request: dict[str, object], *, timeout_seconds: float) -> dict[str, object]:
+    def fake(
+        feature: str,
+        command: str,
+        request: dict[str, object],
+        *,
+        timeout_seconds: float,
+        compact_launches: bool = False,
+    ) -> dict[str, object]:
         seen.update(feature=feature, request=request, timeout=timeout_seconds)
         return {"ok": False, "error": "runtime_identity_probe_launch_invalid"}
 

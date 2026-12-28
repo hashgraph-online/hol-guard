@@ -274,4 +274,5 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-exact-cloud-review-v1",
     "native-verified-github-read-v2",
     "daemon-reliability-text-v1",
+    crate::runtime_identity_probe::COMPACT_LAUNCH_FEATURE,
 ];
