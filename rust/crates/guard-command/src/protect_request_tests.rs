@@ -24,6 +24,12 @@ fn thorn_protect_reviews_the_recipe_and_child() {
         let verdict = evaluate_protect_request(&parse_protect_command(&args).unwrap(), &[]);
         assert_eq!(verdict.action, action, "{line}");
         assert!(verdict.reason.contains(message), "{line}");
+        let parsed = parse_protect_command(&args).unwrap();
+        let advisory = json!({"artifact_id": parsed.targets[0].artifact_id,"severity":"critical","action":"block"});
+        assert_eq!(
+            evaluate_protect_request(&parsed, &[advisory]).action,
+            "block"
+        );
     }
 }
 

@@ -182,7 +182,7 @@ pub(crate) fn review_command(
                 .take_while(|t| t.starts_with('-'))
                 .any(|t| t.contains('x')));
         for (i, word) in segment.tokens.iter().enumerate() {
-            if word == "thorn" {
+            if word.rsplit('/').next() == Some("thorn") {
                 break;
             }
             if word == "-i" || word == "--ignore-environment" {
@@ -224,10 +224,24 @@ pub(crate) fn review_command(
             if cmd.executable.as_deref().and_then(|s| s.rsplit('/').next()) != Some("thorn") {
                 continue;
             }
-            if let Some(reason) =
-                parse(&cmd.arguments).and_then(|call| call.review(active.contains(&true)))
-            {
-                return Some(reason);
+            let mut args = cmd.arguments.as_slice();
+            for depth in 0..4 {
+                let Some(call) = parse(args) else { break };
+                if let Some(reason) = call.review(active.contains(&true)) {
+                    return Some(reason);
+                }
+                let Some((child, rest)) = call.child.split_first() else {
+                    break;
+                };
+                if child.rsplit('/').next() != Some("thorn") {
+                    break;
+                }
+                if depth == 3 {
+                    return Some(
+                        "Thorn recipe nesting could not be resolved. Review the full command.",
+                    );
+                }
+                args = rest;
             }
         }
     }
