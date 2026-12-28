@@ -1,5 +1,5 @@
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-C-SJ5yKx.js";
+import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-DCeWgnl5.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-CrCh6xdf.js";
 import "./connect-guard-cloud-button-CU7930F7.js";
 import "./app-catalog-QSejsdJy.js";
@@ -538,7 +538,8 @@ function useConnectorTeam(chats, next) {
   return { nextChat, onSetup, onManage, connecting: !!pinned || managing > 0 };
 }
 function useWaitingBots(network, device, selected, sessions) {
-  const bots = selected.filter(cloud);
+  const ordered = selected.filter(cloud);
+  const bots = [...ordered].sort((a, b) => a.scope_id.localeCompare(b.scope_id));
   const key = JSON.stringify([network, device, ...bots.map((p) => [p.scope_id, sessions.get(p.scope_id)])]);
   const [checkResult, setCheckResult] = reactExports.useState();
   reactExports.useEffect(() => {
@@ -587,13 +588,16 @@ function useWaitingBots(network, device, selected, sessions) {
     };
   }, [network, device, key]);
   const states = checkResult?.key === key ? checkResult.states : [];
+  const matching = (state) => ordered.filter((p) => states[bots.indexOf(p)] === state);
+  const disconnected = matching("disconnected");
+  const pending = checkResult?.key === key ? checkResult.next : void 0;
   return {
     snapshots: checkResult?.key === key ? checkResult.chats : void 0,
     checking: bots.length > 0 && !states.length,
-    missing: bots.filter((_, i) => states[i] === "idle"),
-    disconnected: bots.filter((_, i) => states[i] === "disconnected"),
-    next: checkResult?.key === key && checkResult.next !== void 0 ? bots[checkResult.next] : void 0,
-    retrying: bots.filter((_, i) => states[i] === "unknown")
+    missing: matching("idle"),
+    disconnected,
+    next: pending !== void 0 && states[pending] === "unknown" ? bots[pending] : disconnected[0],
+    retrying: matching("unknown")
   };
 }
 function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {

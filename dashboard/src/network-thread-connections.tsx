@@ -30,7 +30,9 @@ export function useWaitingBots(
   selected: (ContextWorkspaceScope | undefined)[],
   sessions: Map<string, string>,
 ) {
-  const bots = selected.filter(cloud);
+  const ordered = selected.filter(cloud);
+  // Poll by scope so changing who speaks first preserves each panel and its feedback.
+  const bots = [...ordered].sort((a, b) => a.scope_id.localeCompare(b.scope_id));
   const key = JSON.stringify([network, device, ...bots.map((p) => [p.scope_id, sessions.get(p.scope_id)])]);
   const [checkResult, setCheckResult] = useState<{ key: string; states: string[]; next?: number; chats: Map<string, ChatSnapshot> }>();
   useEffect(() => {
@@ -87,13 +89,16 @@ export function useWaitingBots(
     };
   }, [network, device, key]);
   const states = checkResult?.key === key ? checkResult.states : [];
+  const matching = (state: string) => ordered.filter((p) => states[bots.indexOf(p)] === state);
+  const disconnected = matching("disconnected");
+  const pending = checkResult?.key === key ? checkResult.next : undefined;
   return {
     snapshots: checkResult?.key === key ? checkResult.chats : undefined,
     checking: (bots.length > 0 && !states.length),
-    missing: bots.filter((_, i) => states[i] === "idle"),
-    disconnected: bots.filter((_, i) => states[i] === "disconnected"),
-    next: checkResult?.key === key && checkResult.next !== undefined ? bots[checkResult.next] : undefined,
-    retrying: bots.filter((_, i) => states[i] === "unknown"),
+    missing: matching("idle"),
+    disconnected,
+    next: pending !== undefined && states[pending] === "unknown" ? bots[pending] : disconnected[0],
+    retrying: matching("unknown"),
   };
 }
 
