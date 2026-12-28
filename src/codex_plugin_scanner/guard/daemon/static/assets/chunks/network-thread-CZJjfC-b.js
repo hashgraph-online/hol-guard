@@ -1,6 +1,6 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, S as SettingsSaveProofModal, G as fetchSettings, l as listContextWorkspaces, gW as contextAgentAvailability, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { l as localName, p as projectSessions } from "./network-workspace-D-HPcxtx.js";
-import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-B43sq-F4.js";
+import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, gW as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gX as ensureGuardOverlayRoot, l as listContextWorkspaces, gY as contextAgentAvailability, x as listContextAgentSessions, C as ContextAssistanceApiError } from "../guard-dashboard.js";
+import { l as localName, p as projectSessions } from "./network-workspace-Dg615HCP.js";
+import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BsbF5fGX.js";
 import "./connect-guard-cloud-button-BZCDXaan.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CESzA_6P.js";
@@ -124,7 +124,9 @@ function SaveReply({
       if (!proof) {
         const config = (await fetchSettings()).settings.approval_gate;
         if (config?.enabled) {
-          setGate(config);
+          const host = ensureGuardOverlayRoot();
+          if (!host) throw new Error();
+          setGate({ config, host });
           setState("idle");
           return;
         }
@@ -178,20 +180,23 @@ function SaveReply({
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: state === "saving" || !!gate, onClick: () => void save(), children: state === "saving" ? "Saving…" : "Save reply" })
     ] }),
     state === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t save this reply. Check access to the original project and try again." }),
-    gate && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      SettingsSaveProofModal,
-      {
-        open: true,
-        mode: "verify-save",
-        gate,
-        title,
-        detail: "Other chats with access to this project can read the saved reply.",
-        confirmLabel: "Save reply",
-        pending: state === "saving",
-        error: null,
-        onCancel: () => setGate(void 0),
-        onConfirm: (credentials) => void save(credentials)
-      }
+    gate && reactDomExports.createPortal(
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        SettingsSaveProofModal,
+        {
+          open: true,
+          mode: "verify-save",
+          gate: gate.config,
+          title,
+          detail: "Other chats with access to this project can read the saved reply.",
+          confirmLabel: "Save reply",
+          pending: state === "saving",
+          error: null,
+          onCancel: () => setGate(void 0),
+          onConfirm: (credentials) => void save(credentials)
+        }
+      ),
+      gate.host
     )
   ] });
 }

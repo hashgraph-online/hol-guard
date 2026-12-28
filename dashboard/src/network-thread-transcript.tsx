@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { ensureGuardOverlayRoot } from "./guard-overlay-root";
 import { ActionButton } from "./approval-center-primitives";
 import { harnessDisplayName } from "./approval-center-utils";
 import { localName } from "./network-app-checks";
@@ -144,7 +146,7 @@ function SaveReply({
   last: boolean;
   followUp?: FollowUp;
 }) {
-  const [gate, setGate] = useState<GuardApprovalGatePublicConfig>();
+  const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; host: HTMLElement }>();
   const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const [needsSave, setNeedsSave] = useState(false);
   const title = "Save to " + name(app) + "’s memory";
@@ -155,7 +157,9 @@ function SaveReply({
       if (!proof) {
         const config = (await fetchSettings()).settings.approval_gate;
         if (config?.enabled) {
-          setGate(config);
+          const host = ensureGuardOverlayRoot();
+          if (!host) throw new Error();
+          setGate({ config, host });
           setState("idle");
           return;
         }
@@ -213,11 +217,11 @@ function SaveReply({
       {state === "failed" && (
         <p role="alert">Couldn’t save this reply. Check access to the original project and try again.</p>
       )}
-      {gate && (
+      {gate && createPortal(
         <SettingsSaveProofModal
           open
           mode="verify-save"
-          gate={gate}
+          gate={gate.config}
           title={title}
           detail="Other chats with access to this project can read the saved reply."
           confirmLabel="Save reply"
@@ -225,7 +229,8 @@ function SaveReply({
           error={null}
           onCancel={() => setGate(undefined)}
           onConfirm={(credentials) => void save(credentials)}
-        />
+        />,
+        gate.host,
       )}
     </>
   );
