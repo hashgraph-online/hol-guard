@@ -330,3 +330,26 @@ fn an_unclaimed_resolution_reports_the_row_it_read() {
     assert_eq!(resolution.decision, None);
     assert!(!resolution.reused);
 }
+
+#[test]
+fn blood_update_requires_matching_request_ids() {
+    let setup = |r: &mut Value| {
+        r["evaluation"]["reasons"] = json!([{"code":"blood_update_resolution"}]);
+        r["decision"]["expires_at"] = json!("2099-01-01T00:00:00Z");
+    };
+    assert_eq!(waited_exact_cloud(setup).1["claim"], "exact_cloud");
+    for side in ["approval_request", "decision"] {
+        for bad in [Value::Null, json!(" "), json!(2), json!("other")] {
+            let (_, payload) = waited_exact_cloud(|r| {
+                setup(r);
+                if bad.is_null() {
+                    r[side].as_object_mut().unwrap().remove("request_id");
+                } else {
+                    r[side]["request_id"] = bad;
+                }
+            });
+            assert_eq!(payload["reused"], false);
+            assert!(payload["claim"].is_null());
+        }
+    }
+}

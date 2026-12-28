@@ -136,7 +136,13 @@ fn local_rules_match_only_the_selected_release() {
     );
     let missing = install_policy("ws", None, |_| None, 100001);
     let rejected = install_policy("ws", Some(json!({})), |_| None, 100001);
-    assert!(release_warning(None, &tagged(), 100001, &missing).is_none());
+    assert!(release_warning(None, &tagged(), 100001, &Policy::default()).is_none());
+    assert_eq!(
+        release_warning(None, &tagged(), 100001, &missing)
+            .unwrap()
+            .0,
+        "blood_unchecked"
+    );
     assert_eq!(
         release_warning(None, &tagged(), 100001, &rejected)
             .unwrap()

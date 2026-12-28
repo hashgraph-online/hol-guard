@@ -19,7 +19,7 @@ pub(crate) struct Policy {
     exceptions: Vec<(String, String)>,
 }
 
-// Only the absence of a cached bundle means no local workspace preferences.
+// Callers use the default only when there is no connected workspace.
 // A rejected bundle cannot authorize exceptions or reporting.
 pub(crate) fn install_policy(
     workspace: &str,
@@ -27,13 +27,11 @@ pub(crate) fn install_policy(
     read: impl Fn(&str) -> Option<Value>,
     now: u64,
 ) -> Policy {
-    let Some(raw) = raw else {
-        return Policy::default();
-    };
-    policy(workspace, &raw, read, now).unwrap_or_else(|| Policy {
-        refresh_required: true,
-        ..Default::default()
-    })
+    raw.and_then(|raw| policy(workspace, &raw, read, now))
+        .unwrap_or_else(|| Policy {
+            refresh_required: true,
+            ..Default::default()
+        })
 }
 
 pub(crate) fn policy(

@@ -101,3 +101,43 @@ pub(super) fn is_legacy_package_local_approval(
             && field_or_null(row, "artifact_hash") == field_or_null(decision, "artifact_hash")
     })
 }
+
+pub(super) fn update_once(
+    row: &Map<String, Value>,
+    approval: Option<&Value>,
+    request: &super::PackagePolicyResolveRequestV1,
+    waited: bool,
+) -> bool {
+    if !text_is(row, "artifact_id", &request.artifact_id)
+        || !text_is(row, "artifact_hash", &request.artifact_hash)
+        || !text_is(row, "scope", "artifact")
+        || non_empty_text(row, "expires_at")
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .is_none_or(|expiry| expiry <= chrono::Utc::now())
+    {
+        return false;
+    }
+    let fresh = is_fresh_artifact_approval(row, approval);
+    // A signed CLI policy_decisions row has no request-id column. Only
+    // that local format can be claimed without a separate request record.
+    if !row.contains_key("request_id") && approval.is_none() {
+        return fresh
+            && request.harness == LOCAL_HARNESS
+            && !row.contains_key("approval_id")
+            && !row.contains_key("authority_kind")
+            && text_is(row, "integrity_status", "valid");
+    }
+    let Some(id) = non_empty_text(row, "request_id").filter(|s| s.trim() == *s) else {
+        return false;
+    };
+    (waited || fresh)
+        && approval.and_then(Value::as_object).is_some_and(|grant| {
+            text_is(grant, "request_id", id)
+                && text_is(grant, "artifact_type", "package_request")
+                && text_is(grant, "status", "resolved")
+                && text_is(grant, "resolution_action", "allow")
+                && text_is(grant, "resolution_scope", "artifact")
+                && text_is(grant, "artifact_id", &request.artifact_id)
+                && text_is(grant, "artifact_hash", &request.artifact_hash)
+        })
+}

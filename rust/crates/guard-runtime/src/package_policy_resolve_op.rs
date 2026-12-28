@@ -289,27 +289,12 @@ fn resolve(request: &PackagePolicyResolveRequestV1) -> Result<Resolution, String
         && decision.is_some_and(|row| {
             text_is(row, "action", "allow")
                 && !(validation_reason.is_none()
-                    && text_is(row, "artifact_id", &request.artifact_id)
-                    && text_is(row, "artifact_hash", &request.artifact_hash)
-                    && (waited_exact_cloud_approval
-                        || (is_fresh_artifact_approval(row, approval_request)
-                            && non_empty_text(row, "expires_at").is_some()
-                            && non_empty_text(row, "request_id").is_none_or(|id| {
-                                approval_request
-                                    .and_then(Value::as_object)
-                                    .is_some_and(|grant| {
-                                        non_empty_text(grant, "request_id").is_none_or(|v| v == id)
-                                            && text_is(grant, "artifact_type", "package_request")
-                                            && text_is(grant, "status", "resolved")
-                                            && text_is(grant, "resolution_action", "allow")
-                                            && text_is(grant, "artifact_id", &request.artifact_id)
-                                            && text_is(
-                                                grant,
-                                                "artifact_hash",
-                                                &request.artifact_hash,
-                                            )
-                                    })
-                            }))))
+                    && approvals::update_once(
+                        row,
+                        approval_request,
+                        request,
+                        waited_exact_cloud_approval,
+                    ))
         })
     {
         return Ok(unchanged(current));
