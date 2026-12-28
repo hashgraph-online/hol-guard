@@ -12,6 +12,10 @@ Before launching each widened command, confirm the grant again after backend pre
 
 ### Combined delivery and recovery
 
+Read launch approval statuses in one Rust snapshot per poll for queues up to one page. Keep missing requests pending. Fetch selected rows at settlement and check their identities, statuses and actions before resuming. A resident that predates the snapshot operation must still support the original read sequence.
+
+Select evidence routes in Rust for each combination of writer capabilities. A local size limit can justify a split submission. A refusal from the writer ends that submission. Never repeat discovery to recover an activity.
+
 Bind each removal report to the original ordered harnesses before returning an acknowledgement. Recovery may show an ordered prefix. Even a complete recovered list cannot retire receipts.
 
 Keep inspection and spending separate throughout a live review. The Rust store must honor an existing block, render a containment denial when required and leave an approval available for the caller that owns the claim. Reject conflicting inspection and spend instructions before choosing a write transaction. Never substitute another inbox approval when the exact claim is unavailable.

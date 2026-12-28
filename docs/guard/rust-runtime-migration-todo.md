@@ -8,6 +8,10 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [x] At `9ff465dce2` on macOS arm64, the installed launch client and the preceding 3.63.0 build agreed on partial timeout, delayed allow and block. The Rust snapshot rejected duplicate request IDs and accepted the next valid poll. The installed queue check preserved a blocked row and left missing requests pending.
+- [x] At the same commit, both selected runtimes rejected a short tool ID and accepted opaque IDs. After a refused receipt and restart, the current writer retained five activities and 3.62.0 retained three, matching the earlier build. The upgrade preserved user hooks. All 1,271 Guard modules matched and 31 retired modules were absent.
+- [ ] Retire the per-request launch polling path after checking older residents and queues over one page. The inventory still includes 43 hook-named Python files with 11,612 lines, including adapters.
+
 - [x] At `76de23fa18` on macOS arm64, the installed client preserved the block and left a one-time allow available on both 3.62.0 and 3.63.0. The new store rendered the inspection response. The earlier store returned its preview. Live revalidation and exact claim settlement passed on 3.63.0. The earlier store lacks exact claim settlement.
 - [x] On the same build, a normal upgrade and removal preserved the user hook and replaced four stale routes without duplicates. The wheel matched 1,271 Guard modules and excluded 31 retired modules. The 43 hook-named Python files still contain 11,611 lines.
 - [x] On macOS arm64, the installed Rust store at `c3544514d2` rejected five conflicting inspection requests. The grant remained usable exactly once. The store refused replay.

@@ -80,3 +80,66 @@ def test_committed_queue_reply_is_bound_and_never_replayed(tmp_path, monkeypatch
     finally:
         worker.close()
         close_native_residents(guard)
+
+
+def test_launch_snapshot_preserves_pending_order_and_returns_only_resolved_rows(tmp_path, monkeypatch):
+    from codex_plugin_scanner.guard.approvals import wait_for_approval_requests
+    from codex_plugin_scanner.guard.models import GuardApprovalRequest
+    from codex_plugin_scanner.guard.native_runner_authority import native_runner_authority
+
+    guard = tmp_path / "guard"
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("HOL_GUARD_HOME", str(guard))
+    store = GuardStore(guard, allow_system_keyring=False)
+
+    def enqueue(name):
+        request = GuardApprovalRequest(
+            request_id=name,
+            harness="codex",
+            artifact_id=f"codex:project:{name}",
+            artifact_name=name,
+            artifact_hash=f"sha256-{name}",
+            policy_action="require-reapproval",
+            recommended_scope="artifact",
+            changed_fields=("args",),
+            source_scope="project",
+            config_path=str(tmp_path / "config.toml"),
+            review_command=f"hol-guard approvals show {name}",
+            approval_url=f"/approvals/{name}",
+        )
+        return store.add_approval_request(request, "2026-01-01T00:00:00+00:00")
+
+    try:
+        first, second = enqueue("first"), enqueue("second")
+        ids = [second, first, "missing"]
+        plan = native_runner_authority(
+            "hook_launch_approval",
+            {"request_ids": ids, "complete": True, "json": False, "tier": "native-or-center"},
+            guard_home=guard,
+        )
+        assert plan["wait"] is True and plan["snapshot"] is True
+        assert store.poll_launch_approvals(ids) == {
+            "resolved": False,
+            "pending_request_ids": ids,
+            "resolved_request_ids": [],
+        }
+        store.resolve_approval_request(
+            first,
+            resolution_action="block",
+            resolution_scope="artifact",
+            reason=None,
+            resolved_at="2026-01-01T00:00:01+00:00",
+        )
+        result = wait_for_approval_requests(
+            store=store, request_ids=plan["request_ids"], launch_snapshot=plan["snapshot"], timeout_seconds=0
+        )
+        row = store.get_approval_request(first)
+        assert row is not None and row["resolution_action"] == "block"
+        assert result == {"resolved": False, "pending_request_ids": [second, "missing"], "items": [row]}
+        assert store.poll_launch_approvals([first]) == {
+            "resolved": True,
+            "pending_request_ids": [],
+            "resolved_request_ids": [first],
+        }
+    finally:
+        close_native_residents(guard)
