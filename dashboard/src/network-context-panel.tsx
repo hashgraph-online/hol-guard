@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 
 import { harnessDisplayName, normalizeHarnessSlug } from "./approval-center-utils";
 import { localName } from "./network-app-checks";
 import { ActionButton, Badge } from "./approval-center-primitives";
+import { ConfirmDialog } from "./confirm-dialog";
 import { ContextAssistanceApiError } from "./context-assistance/api";
 import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
@@ -80,7 +81,8 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, chooseA
   const projectsRequest = useRef<AbortController | null>(null);
   const selectId = useId();
   const projectPicker = useRef<HTMLSelectElement>(null);
-  const canLeave = useRef<() => boolean>(null);
+  const draft = useRef<"busy" | "draft" | "empty">(null);
+  const [discard, setDiscard] = useState(false);
   const reply = useRef<((target: AgentNetworkContextRecipient) => boolean) | null>(null);
   const restorePicker = useRef(false);
   const hasRecipients = recipients.length > 0;
@@ -286,7 +288,7 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, chooseA
       {projectStatus === "loading" ? "Checking project access…" : selected
         ? (suggestion ? "Opened from " : "Reviewing notes for ") + projectLabel(initialProject) : "Project access changed. Choose an available project in Agents."}
     </p>}
-    <NetworkContextComposer canLeaveRef={canLeave} replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
+    <NetworkContextComposer draftRef={draft} replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate}
       fromApp={initialProject && suggestion ? { scope: initialProject, suggestion } : undefined}
       setupProject={choose => projectStatus === "unavailable"
@@ -314,8 +316,16 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, chooseA
     {hasQuarantine && scopes.length === 0 && (needsProject || projectStatus !== "ready") && <div className="flex flex-wrap items-center gap-2">
       <p role="status" className="text-sm text-slate-600">{projectHint}</p>
       {canChoose && <ActionButton type="button" disabled={busy !== null || confirm !== null} onClick={() => {
-        if (canLeave.current?.()) chooseAgent();
+        if (draft.current === "draft") setDiscard(true);
+        else if (draft.current === "empty") chooseAgent();
       }}>Choose an agent</ActionButton>}
+      {canChoose && discard && <ConfirmDialog title="Discard your unsent draft?"
+        description="Choosing an agent closes your draft. The incoming note will still be here when you return."
+        tone="destructive" confirmLabel="Discard draft" cancelLabel="Keep editing" onCancel={() => setDiscard(false)}
+        onConfirm={() => {
+          setDiscard(false);
+          if (draft.current && draft.current !== "busy" && busy === null && !confirm) chooseAgent();
+        }} />}
       <ActionButton variant="quiet" onClick={refreshProjects} disabled={projectStatus === "loading"}>Refresh projects</ActionButton>
     </div>}
     {error ? <p role="alert" className="text-sm text-amber-800">{error}</p> : null}
