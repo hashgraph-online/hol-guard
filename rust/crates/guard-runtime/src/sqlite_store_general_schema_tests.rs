@@ -206,3 +206,32 @@ fn general_late_failure_rolls_back_base_and_markers() {
         0
     );
 }
+
+#[test]
+fn shared_schema_statements_stop_at_first_error_and_keep_exact_column_probe() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    let transaction = connection.transaction().unwrap();
+    let error = statements(
+        &transaction,
+        &[
+            "create table fixture (exact_name text)",
+            "insert into fixture values ('first')",
+            "insert into missing_table values ('failure')",
+            "insert into fixture values ('never')",
+        ],
+    )
+    .unwrap_err();
+    assert!(matches!(error, rusqlite::Error::SqliteFailure(..)));
+    assert!(has_column(&transaction, "fixture", "exact_name").unwrap());
+    assert!(!has_column(&transaction, "fixture", "EXACT_NAME").unwrap());
+    assert!(!has_column(&transaction, "missing_table", "exact_name").unwrap());
+    assert_eq!(
+        transaction
+            .query_row("select count(*) from fixture", [], |row| row
+                .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    transaction.rollback().unwrap();
+    assert!(!has_column(&connection, "fixture", "exact_name").unwrap());
+}

@@ -4,16 +4,28 @@
 //! granted, credentials inspected, or connection/lock opened. The owning
 //! transaction must call each phase at its original boundary.
 
-use rusqlite::Transaction;
+use rusqlite::{Connection, Transaction};
 
 #[path = "sqlite_store_general_schema_sql.rs"]
 mod sql;
 
-fn statements(transaction: &Transaction<'_>, values: &[&str]) -> rusqlite::Result<()> {
+/// Execute the ordered statements individually, stopping at the first SQLite error.
+pub(super) fn statements(connection: &Connection, values: &[&str]) -> rusqlite::Result<()> {
     for statement in values {
-        transaction.execute(statement, [])?;
+        connection.execute(statement, [])?;
     }
     Ok(())
+}
+
+/// Match the exact stored column name; missing tables or columns return false.
+pub(super) fn has_column(
+    connection: &Connection,
+    table: &str,
+    name: &str,
+) -> rusqlite::Result<bool> {
+    connection
+        .prepare("select 1 from pragma_table_info(?1) where name = ?2")?
+        .exists([table, name])
 }
 
 pub(super) fn before_receipts(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
@@ -47,10 +59,7 @@ fn ensure_columns(
     columns: &[(&str, &str)],
 ) -> rusqlite::Result<()> {
     for (name, declaration) in columns {
-        let exists = transaction
-            .prepare("select 1 from pragma_table_info(?1) where name = ?2")?
-            .exists([table, name])?;
-        if !exists {
+        if !has_column(transaction, table, name)? {
             transaction.execute(
                 &format!("alter table {table} add column {name} {declaration}"),
                 [],

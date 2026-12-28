@@ -9,6 +9,8 @@
 use rusqlite::TransactionBehavior;
 use rusqlite::{Connection, Transaction};
 
+use crate::sqlite_store_general_schema::{has_column, statements};
+
 #[path = "sqlite_store_receipt_schema_sql.rs"]
 mod sql;
 
@@ -60,18 +62,6 @@ pub(super) fn with_schema_transaction<T, E: From<rusqlite::Error>>(
     }
     set_foreign_keys(&connection, prior)?;
     outcome.map(|value| (connection, value))
-}
-
-fn statements(connection: &Connection, statements: &[&str]) -> rusqlite::Result<()> {
-    for statement in statements {
-        connection.execute(statement, [])?;
-    }
-    Ok(())
-}
-
-fn has_column(connection: &Connection, table: &str, name: &str) -> rusqlite::Result<bool> {
-    let mut query = connection.prepare("select 1 from pragma_table_info(?1) where name = ?2")?;
-    query.exists([table, name])
 }
 
 fn applied(connection: &Connection, version: i64) -> rusqlite::Result<bool> {

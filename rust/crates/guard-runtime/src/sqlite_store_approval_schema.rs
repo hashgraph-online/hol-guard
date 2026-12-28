@@ -23,6 +23,7 @@ use crate::guard_store_outbox_append::{payload_json, uuid4_hex};
 use crate::guard_store_outbox_decode::{EVENT_SCHEMA_NAME, EVENT_SCHEMA_VERSION, SNAPSHOT_COLUMNS};
 #[cfg(test)]
 use crate::guard_store_outbox_identity::payload_digest;
+use crate::sqlite_store_general_schema::{has_column, statements};
 
 #[path = "sqlite_store_approval_schema_fresh.rs"]
 mod fresh;
@@ -45,19 +46,6 @@ const BINDING: [&str; 5] = [
     "machine_id",
     "machine_installation_id",
 ];
-
-fn statements(connection: &Connection, values: &[&str]) -> StoreResult<()> {
-    for statement in values {
-        connection.execute(statement, [])?;
-    }
-    Ok(())
-}
-
-fn has_column(connection: &Connection, table: &str, name: &str) -> StoreResult<bool> {
-    Ok(connection
-        .prepare("select 1 from pragma_table_info(?1) where name=?2")?
-        .exists([table, name])?)
-}
 
 fn table_exists(connection: &Connection, name: &str) -> StoreResult<bool> {
     Ok(connection
@@ -172,7 +160,7 @@ pub(super) fn migrate_requests(
     if !applied(transaction, 9)? {
         transaction.execute("drop index if exists idx_approval_group_status", [])?;
     }
-    statements(transaction, sql::APPROVAL_INDEXES)
+    statements(transaction, sql::APPROVAL_INDEXES).map_err(StoreError::from)
 }
 
 pub(super) fn migrate_requests_fresh(
@@ -406,7 +394,7 @@ pub(super) fn outbox(transaction: &Transaction<'_>, now: &str) -> StoreResult<()
 fn outbox_base(transaction: &Transaction<'_>) -> StoreResult<()> {
     preflight(transaction)?;
     ensure_column(transaction, "approval_requests", "oauth_source", "text")?;
-    statements(transaction, sql::OUTBOX)
+    statements(transaction, sql::OUTBOX).map_err(StoreError::from)
 }
 
 pub(super) fn outbox_fresh(transaction: &Transaction<'_>, now: &str) -> StoreResult<()> {

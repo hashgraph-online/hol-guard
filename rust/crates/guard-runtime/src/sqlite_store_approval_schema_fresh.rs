@@ -4,7 +4,7 @@ use super::{
     applied, finish_outbox, has_column, invalid, outbox_base, preflight, record, request_columns,
     sql, statements, table_exists, BINDING, RETIRED_MARKER,
 };
-use crate::guard_store_db::StoreResult;
+use crate::guard_store_db::{StoreError, StoreResult};
 use rusqlite::Transaction;
 
 /// A new approval base has no historical requests to reclassify/backfill.
@@ -33,7 +33,7 @@ pub(super) fn requests(
     request_columns(transaction)?;
     record(transaction, 23, &now())?;
     record(transaction, 3, &now())?;
-    statements(transaction, sql::APPROVAL_INDEXES)
+    statements(transaction, sql::APPROVAL_INDEXES).map_err(StoreError::from)
 }
 
 /// No historical rows or marker may enter the fresh recovery-stage route.

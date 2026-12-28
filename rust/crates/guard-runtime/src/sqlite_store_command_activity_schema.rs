@@ -5,6 +5,7 @@
 use rusqlite::{Connection, OptionalExtension, Transaction};
 
 use crate::guard_store_db::{StoreError, StoreResult};
+use crate::sqlite_store_general_schema::statements as execute_statements;
 
 #[path = "sqlite_store_command_activity_schema_sql.rs"]
 mod base_sql;
@@ -23,10 +24,7 @@ fn runtime(message: impl Into<String>) -> StoreError {
 }
 
 pub(super) fn execute(connection: &Connection, statements: &[&str]) -> StoreResult<()> {
-    for sql in statements {
-        connection.execute(sql, [])?;
-    }
-    Ok(())
+    execute_statements(connection, statements).map_err(StoreError::from)
 }
 
 pub(super) fn record(connection: &Connection, version: i64, now: &str) -> StoreResult<()> {

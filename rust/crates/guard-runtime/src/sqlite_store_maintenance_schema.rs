@@ -6,6 +6,8 @@
 
 use rusqlite::{Connection, Transaction};
 
+use crate::sqlite_store_general_schema::statements;
+
 const MAINTENANCE: &[&str] = &[
     r#"
         create table if not exists guard_storage_maintenance (
@@ -42,13 +44,6 @@ const OUTBOX_APPROVAL: &[&str] = &[
     r#"create index if not exists idx_approval_created on approval_requests (created_at desc)"#,
     r#"create index if not exists idx_approval_last_seen on approval_requests (last_seen_at desc, request_id desc)"#,
 ];
-
-fn statements(connection: &Connection, values: &[&str]) -> rusqlite::Result<()> {
-    for statement in values {
-        connection.execute(statement, [])?;
-    }
-    Ok(())
-}
 
 fn applied(connection: &Connection, version: i64) -> rusqlite::Result<bool> {
     connection

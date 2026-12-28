@@ -7,6 +7,7 @@
 use rusqlite::{Connection, Transaction};
 
 use crate::guard_store_db::{StoreError, StoreResult};
+use crate::sqlite_store_general_schema::{has_column, statements};
 
 const RESUME_BASE: &str = r#"
         create table if not exists guard_request_resumes (
@@ -122,19 +123,6 @@ const MCP_INDEXES: &[&str] = &[
     r#"create index if not exists idx_mcp_policy_requests_idempotency on mcp_policy_requests (idempotency_key_hash)"#,
 ];
 
-fn statements(connection: &Connection, values: &[&str]) -> StoreResult<()> {
-    for value in values {
-        connection.execute(value, [])?;
-    }
-    Ok(())
-}
-
-fn has_column(connection: &Connection, table: &str, name: &str) -> StoreResult<bool> {
-    Ok(connection
-        .prepare("select 1 from pragma_table_info(?1) where name=?2")?
-        .exists([table, name])?)
-}
-
 #[cfg(test)]
 fn add_column(
     connection: &Connection,
@@ -201,7 +189,7 @@ pub(super) fn evidence(transaction: &Transaction<'_>) -> StoreResult<()> {
             }
         }
     }
-    statements(transaction, EVIDENCE_INDEXES)
+    statements(transaction, EVIDENCE_INDEXES).map_err(StoreError::from)
 }
 
 fn absent(transaction: &Transaction<'_>, name: &str) -> StoreResult<()> {
@@ -248,7 +236,7 @@ pub(super) fn evidence_fresh(transaction: &Transaction<'_>) -> StoreResult<()> {
     if !has_column(transaction, "guard_evidence", "action_identity")? {
         return Err(StoreError::Invalid("staged_auxiliary_schema_incomplete"));
     }
-    statements(transaction, EVIDENCE_INDEXES)
+    statements(transaction, EVIDENCE_INDEXES).map_err(StoreError::from)
 }
 
 /// After command shadow schema, before marker4. This is schema only: existing
@@ -256,7 +244,7 @@ pub(super) fn evidence_fresh(transaction: &Transaction<'_>) -> StoreResult<()> {
 /// No raw idempotency key or approval credential is passed to the phase.
 pub(super) fn mcp_requests(transaction: &Transaction<'_>) -> StoreResult<()> {
     transaction.execute(MCP_REQUESTS, [])?;
-    statements(transaction, MCP_INDEXES)
+    statements(transaction, MCP_INDEXES).map_err(StoreError::from)
 }
 
 #[cfg(test)]
