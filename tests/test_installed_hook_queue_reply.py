@@ -86,6 +86,59 @@ def test_committed_queue_reply_is_bound_and_never_replayed(tmp_path, monkeypatch
         close_native_residents(guard)
 
 
+@pytest.mark.parametrize(
+    ("bound", "timeout", "linked"),
+    [(True, 120, True), (False, 120, False), (True, 0, False), (True, True, False)],
+)
+def test_installed_silent_wait_tracks_only_the_linked_review(tmp_path, monkeypatch, bound, timeout, linked):
+    from codex_plugin_scanner.guard.hook_review.hook_native_review_approval import queue_native_pre_tool_review
+    from codex_plugin_scanner.guard.live_process_identity import (
+        CODEX_BROWSER_WAIT_PROCESS_KEY,
+        CODEX_BROWSER_WAIT_TIMEOUT_SECONDS_KEY,
+        current_process_identity,
+    )
+
+    home, workspace, guard = tmp_path / "home", tmp_path / "workspace", tmp_path / "guard"
+    home.mkdir()
+    workspace.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("HOL_GUARD_HOME", str(guard))
+    process = current_process_identity()
+    assert process is not None
+    store = GuardStore(guard, allow_system_keyring=False)
+    update_guard_settings(guard, {"blocked_request_mode": "safe-alternative", "approval_wait_timeout_seconds": 300})
+    try:
+        reply = queue_native_pre_tool_review(
+            store,
+            harness="codex",
+            payload={
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_input": {"command": "cat package.json"},
+                "cwd": str(workspace),
+                CODEX_BROWSER_WAIT_PROCESS_KEY: process,
+                CODEX_BROWSER_WAIT_TIMEOUT_SECONDS_KEY: timeout,
+            },
+            native_result={"decision": "review", "minimum_action": "review", "reason": "Review this request."},
+            native_receipt=None,
+            workspace=workspace,
+            guard_home=guard,
+            home_dir=home,
+            deadline=time.monotonic() + 15,
+            exact_token=None,
+            review_binding="a" * 64 if bound else None,
+            silent=None,
+            respond={"native_review": {}},
+        )
+        assert reply is not None
+        request_id = reply["request_id"]
+        assert store.get_approval_request(request_id) is not None
+        assert (store.get_guard_operation_for_approval_request(request_id) is not None) is linked
+        assert (store.get_request_resume(request_id) is not None) is linked
+    finally:
+        close_native_residents(guard)
+
+
 @pytest.fixture
 def launch_queue(tmp_path, monkeypatch):
     from codex_plugin_scanner.guard.models import GuardApprovalRequest

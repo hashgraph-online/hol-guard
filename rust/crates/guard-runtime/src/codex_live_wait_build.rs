@@ -106,25 +106,29 @@ fn payload_facts(args: &Map<String, Value>) -> Option<Value> {
     )
 }
 
-pub(crate) const BRIDGE_FIELDS: [&str; 2] = [
-    crate::codex_hook_bridge::BROWSER_WAIT_PROCESS_KEY,
-    crate::codex_hook_bridge::BROWSER_WAIT_TIMEOUT_KEY,
+pub(crate) const BRIDGE_FIELDS: [(&str, &str); 2] = [
+    (
+        "process",
+        crate::codex_hook_bridge::BROWSER_WAIT_PROCESS_KEY,
+    ),
+    (
+        "timeout_seconds",
+        crate::codex_hook_bridge::BROWSER_WAIT_TIMEOUT_KEY,
+    ),
 ];
 
 /// Both the direct lane and the queued adapter use the same bridge inputs.
 /// Keep partial facts for validation so they cannot become a live wait.
 pub(crate) fn bridge_facts(payload: &Map<String, Value>, workspace: Value) -> Option<Value> {
-    let [process_key, timeout_key] = BRIDGE_FIELDS;
-    let process = payload.get(process_key);
-    let timeout_seconds = payload.get(timeout_key);
-    if process.is_none() && timeout_seconds.is_none() {
+    let mut facts: Map<String, Value> = BRIDGE_FIELDS
+        .iter()
+        .filter_map(|&(name, key)| Some((name.to_owned(), payload.get(key)?.clone())))
+        .collect();
+    if facts.is_empty() {
         return None;
     }
-    Some(json!({
-        "process": process,
-        "timeout_seconds": timeout_seconds,
-        "workspace": workspace,
-    }))
+    facts.insert("workspace".to_owned(), workspace);
+    Some(Value::Object(facts))
 }
 
 fn build(facts: &Value, args: &Map<String, Value>, guard_home: &Path) -> Option<(Value, Value)> {

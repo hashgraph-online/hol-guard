@@ -236,13 +236,10 @@ def test_the_request_its_waiting_operation_and_resume_record_are_one_store_call(
         }:
             writes.append(observed_method)
             if observed_method == "queue_native_review":
-                # Only the two raw bridge fields may accompany the review.
-                payload = cast("dict[str, object]", observed_args["codex_live_wait_payload"])
-                assert set(payload) == {
-                    "guard_codex_browser_wait_process",
-                    "guard_codex_browser_wait_timeout_seconds",
-                }
-                assert "codex_live_wait_facts" not in observed_args
+                facts = cast("dict[str, object]", observed_args["codex_live_wait_facts"])
+                assert set(facts) == {"process", "timeout_seconds", "workspace"}
+                assert facts["workspace"] == str(workspace)
+                assert "codex_live_wait_payload" not in observed_args
                 assert "codex_live_wait" not in observed_args
         return native_store_call(method, args)
 
@@ -289,7 +286,7 @@ def test_a_wait_that_cannot_be_linked_is_queued_as_a_manual_retry(
         if observed_method == "queue_native_review":
             # An older hook's prebuilt wait the resident refuses to link; the
             # queue write still runs.
-            rewritten = {key: value for key, value in observed_args.items() if key != "codex_live_wait_payload"}
+            rewritten = {key: value for key, value in observed_args.items() if key != "codex_live_wait_facts"}
             rewritten["codex_live_wait"] = {"workspace": None}
             args = {**args, "args": rewritten} if method == "hook_review_pause_effect" else rewritten
         return native_store_call(method, args)

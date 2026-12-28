@@ -328,7 +328,13 @@ def queue_native_pre_tool_review(
         # record, a prompted Claude review's permission notice, and a
         # connector-setup review's context are written with it.
         delivery = queue_delivery(harness, queue_stamp, deadline) if respond is not None else None
-        fields = offline_availability()["pre_tool"]["queue"]["live_wait_fields"]
+        # Older residents drop unlinked waits only on the facts wire.
+        wait = None
+        if delivery and delivery[0] == "live_wait":
+            fields = offline_availability()["pre_tool"]["queue"]["live_wait_fields"]
+            wait = {name: payload[key] for name, key in fields if key in payload}
+            if wait:
+                wait["workspace"] = review_input.get("workspace")
         claude_key = _claude_notice_key(store, deadline, delivery[1]) if delivery and delivery[0] == "notice" else None
         remaining_ms = None if deadline is None else max(0, int((deadline - time.monotonic()) * 1000))
         stored = queue(
@@ -338,11 +344,7 @@ def queue_native_pre_tool_review(
             hint={"deadline_left_ms": remaining_ms},
             silent=silent,
             claude_key=claude_key,
-            codex_live_wait_payload=(
-                {key: payload[key] for key in fields if key in payload}
-                if delivery and delivery[0] == "live_wait"
-                else None
-            ),
+            codex_live_wait=wait or None,
             respond=respond,
             bound_bash=bound_bash is not None,
         )

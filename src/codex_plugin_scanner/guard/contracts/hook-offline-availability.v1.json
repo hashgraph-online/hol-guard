@@ -1427,7 +1427,7 @@
         "copy": ["result", "native_receipt", "approval_center_url", "guard_home", "review_binding", "exact_token", "once_only_reason", "bound_bash"],
         "requires": {"package_approval": ["exact_token", "once_only_reason", [[false, false], [true, false]]]}
       },
-      "live_wait_fields": ["guard_codex_browser_wait_process", "guard_codex_browser_wait_timeout_seconds"],
+      "live_wait_fields": [["process", "guard_codex_browser_wait_process"], ["timeout_seconds", "guard_codex_browser_wait_timeout_seconds"]],
       "channels": {"claude-code": "notice", "codex": "live_wait"},
       "default": "ordinary",
       "notice_reserve_ms": 1000,
