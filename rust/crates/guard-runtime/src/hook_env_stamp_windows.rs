@@ -36,10 +36,32 @@ pub(super) fn shared_home<'a>(
     (agreed.is_empty() || agreed.eq_ignore_ascii_case(profile)).then_some(profile)
 }
 
+/// `home`, when it is the folder whose Cargo and Go settings Guard reads. On
+/// Windows that is the profile, else the home drive and path, never `HOME`.
+/// Settings at the default place below another `HOME` have not been read.
+pub(super) fn scanned_home<'a>(
+    home: Option<&'a str>,
+    variable: impl Fn(&str) -> Option<&'a str>,
+    windows: bool,
+) -> Option<&'a str> {
+    let [profile, drive, path] =
+        ["USERPROFILE", "HOMEDRIVE", "HOMEPATH"].map(|name| variable(name).unwrap_or_default());
+    let read = if profile.is_empty() {
+        format!("{drive}{path}")
+    } else {
+        profile.to_owned()
+    };
+    let folded = |folder: &str| {
+        let folder = folder.replace('\\', "/").to_ascii_lowercase();
+        folder.trim_end_matches('/').to_owned()
+    };
+    home.filter(|home| !windows || read.is_empty() || folded(&read) == folded(home))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{collect_hook_execution_environment, dumps, environment_from};
-    use super::{kept_name, shared_home};
+    use super::{kept_name, scanned_home, shared_home};
     use std::ffi::OsString;
 
     fn home(variables: &[(&str, &str)], windows: bool) -> Option<String> {
@@ -78,6 +100,38 @@ mod tests {
         assert_eq!(home(&same[..2], true), None);
         assert_eq!(home(&[("USERPROFILE", "")], true), None);
         assert_eq!(home(&same, false), None);
+    }
+
+    #[test]
+    fn a_home_guard_does_not_read_has_no_default_settings() {
+        let marks = |variables: &[(&str, &str)]| {
+            let sent: serde_json::Map<_, _> = variables
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).into()))
+                .collect();
+            let read = crate::hook_payload_facts_op::cli_environment_projection(sent.into());
+            let read = read.unwrap();
+            ["cargo_home_default", "appdata_default"].map(|mark| read[mark] == true)
+        };
+        let own = [
+            ("CARGO_HOME", r"C:\Users\sample\.cargo"),
+            ("APPDATA", r"C:\Users\sample\AppData\Roaming"),
+        ];
+        let windows = [cfg!(windows); 2];
+        let profile = ("USERPROFILE", r"C:\Users\sample");
+        assert_eq!(marks(&[own[0], own[1], profile]), windows);
+        let spelled = ("HOME", "c:/users/sample/");
+        assert_eq!(marks(&[own[0], own[1], profile, spelled]), windows);
+        // The settings below `HOME` are not the ones Guard reads.
+        let home = ("HOME", r"C:\Users\sample");
+        let elsewhere = ("USERPROFILE", r"D:\profile");
+        assert_eq!(marks(&[own[0], own[1], home, elsewhere]), [false; 2]);
+        let drive = [("HOMEDRIVE", "D:"), ("HOMEPATH", r"\profile")];
+        assert_eq!(
+            marks(&[own[0], own[1], home, drive[0], drive[1]]),
+            [false; 2]
+        );
+        assert_eq!(scanned_home(Some("/a"), |_| Some("/b"), false), Some("/a"));
     }
 
     #[test]

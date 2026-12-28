@@ -50,6 +50,7 @@ def cli_hook_environment_inputs() -> tuple[dict[str, str], dict[str, object]] | 
         "GIT_CONFIG_COUNT",
         "NODE_OPTIONS",
         "CARGO_HOME",
+        "APPDATA",
         *_PAGER_NAMES,
         *LIBRARY_SEARCH_PATH_NAMES,
         *(f"GIT_CONFIG_KEY_{index}" for index in range(_MAX_INERT_GIT_CONFIG_ENTRIES)),

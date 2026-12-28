@@ -265,6 +265,7 @@ pub(crate) fn collect_hook_execution_environment(environment: &DecodedEnvironmen
         None => PyVal::Null,
     };
     let home = shared_home(|name| lookup(environment, name), cfg!(windows));
+    let scanned = scanned_home(home, |name| lookup(environment, name), cfg!(windows));
     let mut stamp = vec![
         (
             "path".to_owned(),
@@ -308,10 +309,10 @@ pub(crate) fn collect_hook_execution_environment(environment: &DecodedEnvironmen
     if lookup(environment, "NODE_OPTIONS").is_some_and(guard_contracts::node_options_inert) {
         stamp.push(("node_options_inert".to_owned(), PyVal::Bool(true)));
     }
-    if guard_contracts::cargo_home_default(home, lookup(environment, "CARGO_HOME")) {
+    if guard_contracts::cargo_home_default(scanned, lookup(environment, "CARGO_HOME")) {
         stamp.push(("cargo_home_default".to_owned(), PyVal::Bool(true)));
     }
-    if guard_contracts::appdata_default(home, lookup(environment, "APPDATA")) {
+    if guard_contracts::appdata_default(scanned, lookup(environment, "APPDATA")) {
         stamp.push(("appdata_default".to_owned(), PyVal::Bool(true)));
     }
     if guard_contracts::git_config_environment_inert(|name| lookup(environment, name)) {
@@ -490,7 +491,7 @@ pub(crate) fn write_string(text: &str, ensure_ascii: bool, unmap: bool, out: &mu
 
 #[path = "hook_env_stamp_windows.rs"]
 mod windows;
-use windows::{kept_name, shared_home};
+use windows::{kept_name, scanned_home, shared_home};
 
 #[cfg(all(test, unix))]
 #[path = "hook_env_stamp_tests.rs"]

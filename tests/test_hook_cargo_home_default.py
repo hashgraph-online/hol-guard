@@ -68,7 +68,8 @@ def test_python_senders_mark_only_a_default_cargo_home(
     cargo_home: str | None,
     expected: bool,
 ) -> None:
-    for name, value in (("HOME", home), ("CARGO_HOME", cargo_home)):
+    # On Windows the mark counts only for the profile Guard reads.
+    for name, value in (("HOME", home), ("USERPROFILE", home), ("CARGO_HOME", cargo_home)):
         if value is None:
             monkeypatch.delenv(name, raising=False)
         else:
@@ -109,12 +110,18 @@ def test_a_windows_spelling_of_the_default_cargo_home_is_marked(
 ) -> None:
     """Windows names one directory with either separator and any letter case."""
     monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("USERPROFILE", home)
     monkeypatch.setenv("CARGO_HOME", cargo_home)
     assert collect_hook_execution_environment().get("cargo_home_default", False) is (expected and os.name == "nt")
 
 
 def test_the_command_line_route_sends_what_names_a_windows_home(monkeypatch: pytest.MonkeyPatch) -> None:
-    named = {"HOMEDRIVE": "C:", "HOMEPATH": "\\Users\\sample", "USERPROFILE": "C:\\Users\\sample"}
+    named = {
+        "HOMEDRIVE": "C:",
+        "HOMEPATH": "\\Users\\sample",
+        "USERPROFILE": "C:\\Users\\sample",
+        "APPDATA": "C:\\Users\\sample\\AppData\\Roaming",
+    }
     for name, value in named.items():
         monkeypatch.setenv(name, value)
 
