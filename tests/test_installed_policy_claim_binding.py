@@ -175,7 +175,7 @@ def test_installed_blood_fresh_review_binding_preserves_selected_runtime(tmp_pat
                     native_protect_request(command, guard_home=home, store_path=None, cwd=tmp_path)
         for flag in ("--help", "--frozen"):
             command = ["blood", "pkg", "update", flag]
-            if kind == "current":
+            if kind == "current" or flag == "--help":
                 actual = native_protect_request(command, guard_home=home, store_path=None, cwd=tmp_path)
                 # The current runtime already owns this non-mutating spelling;
                 # requiring the fresh-review capability changes no native reply.

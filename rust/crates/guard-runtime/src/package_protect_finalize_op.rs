@@ -23,7 +23,7 @@ use guard_contracts::{
 };
 use serde_json::{json, Map, Value};
 
-use crate::approval_proof_op::{blood_reuse_fact, blood_reuse_floor, BloodReuseFact};
+use crate::approval_proof_op::{blood_reuse_fact, raise_blood_floor, BloodReuseFact};
 use crate::context_digest::validate_context_tokens;
 use crate::package_authority_op::{request_digest, ResidentPackageEval};
 use crate::package_evaluation_compose_op::{parse_action, parse_evaluation, patch};
@@ -208,11 +208,7 @@ fn finalize(request: &PackageProtectFinalizeRequestV1) -> Result<Map<String, Val
             let mut refused = false;
             let mut malformed = false;
             for fact in reasons(&refreshed).filter_map(|reason| reason.get("approval_reuse")) {
-                if let Some(action) = blood_reuse_floor(fact) {
-                    if action.severity() > floor.severity() {
-                        floor = action;
-                    }
-                }
+                raise_blood_floor(&mut floor, fact);
                 match blood_reuse_fact(fact) {
                     BloodReuseFact::Refused => refused = true,
                     BloodReuseFact::Malformed => malformed = true,

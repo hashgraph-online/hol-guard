@@ -307,9 +307,11 @@ fn resolve(
         special_one_shot_claims,
         daemon_authority,
     );
-    let fresh_local_approval =
-        (fresh_artifact_approval || legacy_local_approval || waited_exact_cloud_approval)
-            && (!blood_fresh_only || consumes_fresh);
+    let fresh_local_approval = if blood_fresh_only {
+        consumes_fresh
+    } else {
+        fresh_artifact_approval || legacy_local_approval || waited_exact_cloud_approval
+    };
     let durable_exact_approval = !blood_fresh_only
         && decision
             .is_some_and(|row| is_durable_exact_artifact_approval(row, &request.artifact_id));

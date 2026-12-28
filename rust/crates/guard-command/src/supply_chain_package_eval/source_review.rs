@@ -317,7 +317,11 @@ pub fn blood_update_requires_fresh_approval(evaluation: &Value) -> bool {
 }
 
 pub fn blood_update_reasons_require_fresh_approval(reasons: &[Value]) -> bool {
-    reasons.iter().any(|reason| {
+    has_update_marker(reasons.iter().filter_map(Value::as_object))
+}
+
+fn has_update_marker<'a>(mut reasons: impl Iterator<Item = &'a Map<String, Value>>) -> bool {
+    reasons.any(|reason| {
         reason.get("code").and_then(Value::as_str) == Some(BLOOD_UPDATE_RESOLUTION_CODE)
     })
 }
@@ -332,9 +336,7 @@ pub(super) fn blood_update_review(
         return false;
     }
     let needs_review = decision_rank(&result.decision) < decision_rank("ask");
-    if result.reasons.iter().any(|reason| {
-        reason.get("code").and_then(Value::as_str) == Some(BLOOD_UPDATE_RESOLUTION_CODE)
-    }) {
+    if has_update_marker(result.reasons.iter()) {
         return needs_review;
     }
     let mut target = Map::new();

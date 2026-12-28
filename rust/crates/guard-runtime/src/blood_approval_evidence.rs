@@ -27,11 +27,19 @@ pub(crate) fn blood_reuse_action(value: &Value) -> Option<GuardAction> {
 }
 
 /// Even inconsistent evidence cannot lower a recognized restrictive action.
-pub(crate) fn blood_reuse_floor(value: &Value) -> Option<GuardAction> {
+fn blood_reuse_floor(value: &Value) -> Option<GuardAction> {
     ["action", "current_action", "saved_action"]
         .into_iter()
         .filter_map(|key| value.get(key).and_then(blood_reuse_action))
         .max_by_key(|action| action.severity())
+}
+
+pub(crate) fn raise_blood_floor(floor: &mut GuardAction, fact: &Value) {
+    if let Some(action) = blood_reuse_floor(fact) {
+        if action.severity() > floor.severity() {
+            *floor = action;
+        }
+    }
 }
 
 fn optional_text(value: &Value) -> bool {

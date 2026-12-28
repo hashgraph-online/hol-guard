@@ -30,7 +30,7 @@ use guard_contracts::{
 };
 use serde_json::{json, Value};
 
-use crate::approval_proof_op::{blood_reuse_fact, blood_reuse_floor, BloodReuseFact};
+use crate::approval_proof_op::{blood_reuse_fact, raise_blood_floor, BloodReuseFact};
 use crate::hook_artifact_compose_reuse::{
     claimed_reuse, input_evidence, package_reuse_settle, saved_reuse, trusted_override,
 };
@@ -250,11 +250,7 @@ impl Walk<'_> {
         for fact in &facts {
             // A later actual restrictive action must not be lost by the
             // legacy first-fact projection, even on malformed evidence.
-            if let Some(action) = blood_reuse_floor(fact) {
-                if action.severity() > floor.severity() {
-                    floor = action;
-                }
-            }
+            raise_blood_floor(&mut floor, fact);
         }
         self.policy_action = floor.as_str().to_owned();
         self.package_risk_refresh = self.action() != inputs.current_action;

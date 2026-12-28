@@ -34,8 +34,8 @@ use super::package_postclaim::{Postclaimed, PACKAGE_POSTCLAIM_FAILED};
 use super::package_route::{self, Decided, ToolLeg};
 use super::{Resolved, IDENTITY_FAILED};
 use crate::approval_proof_op::{
-    blood_reuse_action, blood_reuse_fact, blood_reuse_floor, lookup_preserves_claim,
-    postclaim_review_authorized, BloodReuseFact, Disposition,
+    blood_reuse_action, blood_reuse_fact, lookup_preserves_claim, postclaim_review_authorized,
+    raise_blood_floor, BloodReuseFact, Disposition,
 };
 use crate::mcp_tool_policy_decision::Decision;
 
@@ -156,11 +156,7 @@ pub(super) fn package_facts(
                 .iter()
                 .filter_map(|reason| reason.get("approval_reuse"))
             {
-                if let Some(action) = blood_reuse_floor(reuse) {
-                    if action.severity() > floor.severity() {
-                        floor = action;
-                    }
-                }
+                raise_blood_floor(&mut floor, reuse);
             }
         }
         facts.policy_action = floor.as_str().to_owned();

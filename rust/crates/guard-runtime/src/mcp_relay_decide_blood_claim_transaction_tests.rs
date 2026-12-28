@@ -3,7 +3,7 @@
 use super::*;
 use crate::claim_reuse::{claim_approval_reuse_decisions_then, ClaimEvidence};
 use crate::claim_reuse_binding::evidence_is_bound;
-use crate::package_policy_resolve_op::resolve_unclaimed;
+use crate::package_policy_resolve_op::{resolve_unclaimed, resolve_unclaimed_resolution};
 use crate::policy_decision_lookup_op::{
     evaluate_non_consuming_deferred, policy_row_to_json, tests::seed_store, POLICY_LOOKUP_COLUMNS,
 };
@@ -94,7 +94,7 @@ fn real_consuming_transaction_does_not_forward_a_fresh_integrity_rejection() {
             )
             .unwrap();
         let mut artifact = artifact();
-        artifact.artifact_id = "package-request:blood:csv".to_owned();
+        artifact.artifact_id = format!("{}:project:package-request:csv", artifact.harness);
         artifact.metadata = json!({"package_manager": "blood", "intent_kind": "sync", "notes": ["blood pkg update"]});
         let mut policy = policy("require-reapproval");
         policy.current_action = GuardAction::RequireReapproval;
@@ -143,6 +143,36 @@ fn real_consuming_transaction_does_not_forward_a_fresh_integrity_rejection() {
         let first = evaluate_non_consuming_deferred(&lookup, &connection, &mut Vec::new()).unwrap();
         let row = first["decision"].as_object().unwrap().clone();
         assert_eq!(row["decision_id"], 1);
+        // Exercise the relay lookup before the transaction. A row that can
+        // be spent must first survive the unclaimed policy resolution.
+        let before: PackagePolicyResolveRequestV1 = serde_json::from_value(json!({
+            "schema": guard_contracts::PACKAGE_AUTHORITY_REQUEST_SCHEMA,
+            "request_id": "blood-preclaim", "guard_home": lookup.guard_home,
+            "evaluation": {"policy_action": "require-reapproval",
+                "reasons": policy.evaluation["reasons"], "packages": []},
+            "harness": artifact.harness, "artifact_id": artifact.artifact_id,
+            "artifact_hash": policy.artifact_hash, "workspace_dir": "/work",
+            "policy_workspaces": [], "claim_saved_approval": false, "decision": row,
+            "current_action": "require-reapproval", "ignored_integrity": false,
+            "daemon_authority": false,
+        }))
+        .unwrap();
+        let pending = resolve_unclaimed_resolution(&before).unwrap();
+        assert!(pending.reused);
+        assert_eq!(pending.claim_disposition.as_deref(), Some("consumed"));
+        for field in [
+            "integrity_status",
+            "harness",
+            "artifact_hash",
+            "artifact_id",
+        ] {
+            let mut mismatched = before.clone();
+            mismatched.decision.as_mut().unwrap()[field] = json!("different");
+            assert!(
+                !resolve_unclaimed_resolution(&mismatched).unwrap().reused,
+                "{field}"
+            );
+        }
         assert_eq!(
             crate::approval_proof_op::claim_disposition(&row),
             Some(Disposition::Consumed)

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from . import native_execution
@@ -61,16 +61,17 @@ def _possible_blood_update(command: Sequence[str]) -> bool:
     """Refuse an unresolved literal package update on an older native route."""
     if not command:
         return False
-    executable = command[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    executable = PureWindowsPath(command[0].replace("\\", "/").rsplit("/", 1)[-1]).name.lower()
     if executable not in {"blood", "blood.exe"}:
         return False
     # This is only a refusal guard for an unsupported runtime, not another
     # package parser. Never infer a package identity or an allow from argv.
-    try:
-        package = command.index("pkg", 1)
-    except ValueError:
+    if "pkg" not in command[1:]:
         return False
-    return "update" in command[package + 1 :]
+    args = list(command[command.index("pkg", 1) + 1 :])
+    if args == ["remove", "update"] or args in (["update", "--help"], ["update", "-h"]):
+        return False
+    return "update" in args
 
 
 def native_protect_request(

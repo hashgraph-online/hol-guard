@@ -108,6 +108,7 @@ pub fn protect_warning(
         })
         .unwrap_or_default();
     let mut warnings = Vec::new();
+    let mut mismatch = None;
     let mut block = false;
     for mut value in targets {
         if value["ecosystem"] != "blood"
@@ -135,6 +136,12 @@ pub fn protect_warning(
                 code,
                 "blood_unchecked" | "blood_stop" | "blood_policy_unavailable"
             );
+            if code == "blood_hash_mismatch" && mismatch.is_none() {
+                mismatch = Some(format!(
+                    "{}: {reason}",
+                    value["package_name"].as_str().unwrap_or("Blood")
+                ));
+            }
             if stop && !block {
                 warnings.clear();
             }
@@ -152,6 +159,19 @@ pub fn protect_warning(
         warnings.clear();
         warnings.push(crate::blood_releases::POLICY_REFRESH_MESSAGE.to_owned());
         block = true;
+    }
+    combine_warnings(block, warnings, mismatch)
+}
+
+fn combine_warnings(
+    block: bool,
+    mut warnings: Vec<String>,
+    mismatch: Option<String>,
+) -> Option<(bool, String)> {
+    // A policy stop takes priority but cannot erase independent checksum evidence.
+    if let (true, Some(message)) = (block, mismatch) {
+        warnings.truncate(3);
+        warnings.push(message);
     }
     (!warnings.is_empty()).then(|| (block, warnings.join(" ")))
 }
@@ -348,6 +368,19 @@ fn more_access(before: &Value, after: &Value) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn policy_refresh_keeps_checksum_warning() {
+        let refresh = crate::blood_releases::POLICY_REFRESH_MESSAGE;
+        let (block, message) = combine_warnings(
+            true,
+            vec![refresh.into()],
+            Some("widgets: checksum differs".into()),
+        )
+        .unwrap();
+        assert!(block);
+        assert!(message.contains(refresh) && message.contains("checksum differs"));
+    }
 
     #[test]
     fn missing_workspace_policy_holds_only_relevant_blood_targets() {

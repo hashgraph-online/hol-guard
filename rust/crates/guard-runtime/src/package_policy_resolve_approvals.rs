@@ -73,15 +73,7 @@ pub(super) fn is_waited_exact_cloud_package_approval(
     {
         return false;
     }
-    request.and_then(Value::as_object).is_some_and(|row| {
-        text_is(row, "request_id", request_id)
-            && text_is(row, "artifact_type", "package_request")
-            && text_is(row, "status", "resolved")
-            && text_is(row, "resolution_action", "allow")
-            && text_is(row, "resolution_scope", "artifact")
-            && field_or_null(row, "artifact_id") == field_or_null(decision, "artifact_id")
-            && field_or_null(row, "artifact_hash") == field_or_null(decision, "artifact_hash")
-    })
+    resolved_grant(decision, request).is_some_and(|row| text_is(row, "request_id", request_id))
 }
 
 pub(super) fn is_legacy_package_local_approval(
@@ -94,7 +86,14 @@ pub(super) fn is_legacy_package_local_approval(
     {
         return false;
     }
-    request.and_then(Value::as_object).is_some_and(|row| {
+    resolved_grant(decision, request).is_some()
+}
+
+fn resolved_grant<'a>(
+    decision: &Map<String, Value>,
+    request: Option<&'a Value>,
+) -> Option<&'a Map<String, Value>> {
+    request.and_then(Value::as_object).filter(|row| {
         text_is(row, "artifact_type", "package_request")
             && text_is(row, "status", "resolved")
             && text_is(row, "resolution_action", "allow")
@@ -120,15 +119,12 @@ pub(super) fn consuming_blood_approval(
     };
     let special =
         special_one_shot_claims && (waited_exact_cloud || (legacy_local && !daemon_authority));
-    if !text_is(row, "action", "allow")
-        || !update_once(row, request.approval_request.as_ref(), request, special)
-    {
+    if !text_is(row, "action", "allow") || !update_once(row, request, special || fresh_artifact) {
         return false;
     }
     special
-        || (fresh_artifact
-            && crate::approval_proof_op::claim_disposition(row)
-                .is_some_and(|d| d.as_str() == "consumed"))
+        || crate::approval_proof_op::claim_disposition(row)
+            .is_some_and(|d| d.as_str() == "consumed")
 }
 
 /// A fresh unresolved request still uses its ordinary Review. Only actual
@@ -156,11 +152,10 @@ pub(super) fn blood_review_floor(
     }
 }
 
-pub(super) fn update_once(
+fn update_once(
     row: &Map<String, Value>,
-    approval: Option<&Value>,
-    request: &super::PackagePolicyResolveRequestV1,
-    waited: bool,
+    request: &PackagePolicyResolveRequestV1,
+    backed_by_request: bool,
 ) -> bool {
     if !text_is(row, "artifact_id", &request.artifact_id)
         || !text_is(row, "artifact_hash", &request.artifact_hash)
@@ -171,12 +166,21 @@ pub(super) fn update_once(
     {
         return false;
     }
-    let fresh = is_fresh_artifact_approval(row, approval);
-    // A signed CLI policy_decisions row has no request-id column. Only
-    // that local format can be claimed without a separate request record.
+    let approval = request.approval_request.as_ref();
+    // The signed local policy_decisions table has no request-id column.
+    // Require a matching harness and exact token before the atomic spend.
     if !row.contains_key("request_id") && approval.is_none() {
-        return fresh
-            && request.harness == LOCAL_HARNESS
+        return is_int(row.get("decision_id"))
+            && text_is(row, "source", "approval-gate")
+            && text_is(row, "harness", &request.harness)
+            && has_token(row)
+            && request
+                .artifact_id
+                .strip_prefix(&request.harness)
+                .is_some_and(|suffix| {
+                    suffix.starts_with(":project:package-request:")
+                        || suffix.starts_with(":workspace:package-request:")
+                })
             && !row.contains_key("approval_id")
             && !row.contains_key("authority_kind")
             && text_is(row, "integrity_status", "valid");
@@ -184,14 +188,6 @@ pub(super) fn update_once(
     let Some(id) = non_empty_text(row, "request_id").filter(|s| s.trim() == *s) else {
         return false;
     };
-    (waited || fresh)
-        && approval.and_then(Value::as_object).is_some_and(|grant| {
-            text_is(grant, "request_id", id)
-                && text_is(grant, "artifact_type", "package_request")
-                && text_is(grant, "status", "resolved")
-                && text_is(grant, "resolution_action", "allow")
-                && text_is(grant, "resolution_scope", "artifact")
-                && text_is(grant, "artifact_id", &request.artifact_id)
-                && text_is(grant, "artifact_hash", &request.artifact_hash)
-        })
+    backed_by_request
+        && resolved_grant(row, approval).is_some_and(|grant| text_is(grant, "request_id", id))
 }
