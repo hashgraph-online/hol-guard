@@ -442,6 +442,7 @@
     "review_event": "PreToolUse"
   },
   "resident_transport": {
+    "snapshot_kinds": ["continuation_correlation", "continuation_validate_snapshot"],
     "artifact": {
       "request_schema": "guard-hook-artifact-compose-request.v1",
       "timeout_seconds": 5,

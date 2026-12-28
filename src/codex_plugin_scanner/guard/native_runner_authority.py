@@ -14,6 +14,7 @@ to launch. Nothing here ever computes an action, reason or signature locally.
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from collections.abc import Mapping
 from pathlib import Path
@@ -24,6 +25,7 @@ from .native_context import (
     _resolve_digest_home,
 )
 from .native_resident_decision import BoundCall, bound_resident_call
+from .native_resident_wire import _TRANSPORT
 
 _FEATURE = "runner-authority-v1"
 _REQUEST_SCHEMA = "guard-runner-authority-request.v1"
@@ -93,6 +95,23 @@ def native_runner_authority(
         "fleet_inventory_rows",
     }
     status = None if use_bounded_probe else _native_runtime_status_memo()
+    if (
+        kind in _TRANSPORT["snapshot_kinds"]
+        and status is not None
+        and status.available
+        and status.compatible
+        and status.identity is not None
+        and status.manifest is None
+    ):
+        # Select the packaged client before dispatch. Never retry a refusal.
+        from .native_runtime import native_bundled_helper_status
+
+        budget = _TIMEOUT_SECONDS if timeout_seconds is None else min(timeout_seconds, _TIMEOUT_SECONDS)
+        limit = time.monotonic() + budget
+        deadline_monotonic = limit if deadline_monotonic is None else min(limit, deadline_monotonic)
+        helper = native_bundled_helper_status(deadline_monotonic=deadline_monotonic)
+        if helper.manifest is not None and helper.compatible and helper.available:
+            status = helper
     fields = dict(args)
     if (
         "windows" not in fields

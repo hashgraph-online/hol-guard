@@ -101,6 +101,29 @@ enum Query {
     },
 }
 
+/// Project the original input in the pinned client even when the store owner
+/// predates this operation. Policy review and settlement still use the owner.
+pub(crate) fn client_projection(payload: &[u8]) -> Option<Result<Vec<u8>, String>> {
+    use crate::resident_protocol::ResidentOperationV1;
+
+    if !std::str::from_utf8(payload)
+        .ok()?
+        .contains("\"codex_live_input\"")
+    {
+        return None;
+    }
+    let envelope = crate::strict_json_value(payload).ok()?;
+    if envelope["operation"] != "codex_live_input" {
+        return None;
+    }
+    let ResidentOperationV1::CodexLiveInput(request) =
+        crate::strict_json::from_value(envelope).ok()?
+    else {
+        return None;
+    };
+    Some(evaluate(&request))
+}
+
 pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
     evaluate_response(
         request,

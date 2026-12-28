@@ -303,6 +303,9 @@ fn client_request_with_deadline_inner(
     if let Some(answer) = crate::runner_authority_op::client_identity(state_base, payload) {
         return answer;
     }
+    if let Some(answer) = crate::hook_adapter_op::codex_live_input::client_projection(payload) {
+        return answer;
+    }
     let mut ask_owner = || {
         retain_live_failure(
             try_home_states(

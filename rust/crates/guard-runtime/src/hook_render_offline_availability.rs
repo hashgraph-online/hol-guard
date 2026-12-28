@@ -284,6 +284,7 @@ fn resident_transport() -> Value {
         "binding": crate::hook_review_binding_op::transport(),
         "render": render_transport(),
         "edge": crate::resident_hook_edge_envelope::transport(),
+        "snapshot_kinds": crate::runner_authority_op::SNAPSHOT_KINDS,
         "restart_feature": crate::resident_op_features::ADAPTER_RESTART_WAIT,
         "restart": ["hook_adapter", "codex_live_input"],
         "deadline": ["hook_review_pause"],

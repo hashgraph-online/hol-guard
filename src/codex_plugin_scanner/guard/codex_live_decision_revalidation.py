@@ -27,7 +27,8 @@ from .native_hook_adapter import (
 )
 from .native_hook_artifact_compose import NativeHookComposeError, _answer_valid, native_hook_compose
 from .native_resident_decision import OrderedJson
-from .native_runtime import native_runtime_status
+from .native_runtime import native_bundled_helper_status, native_runtime_status
+from .native_runtime_values import NativeRuntimeStatus
 
 FreshHookReviewer = Callable[
     [dict[str, object], Path | None, str | None, str | None],
@@ -86,6 +87,21 @@ def codex_live_store_input(
     return request if len(json.dumps(request)) < GUARD_STORE_MAX_REQUEST_BYTES - _LIVE["reserve"] else None
 
 
+def _input_client(feature: str) -> NativeRuntimeStatus:
+    deadline = time.monotonic() + _STATUS_TIMEOUT_SECONDS
+    status = native_runtime_status(deadline_monotonic=deadline)
+    if (
+        status.available
+        and status.compatible
+        and status.identity is not None
+        and status.capabilities is not None
+        and feature not in status.capabilities.features
+        and status.manifest is None
+    ):
+        return native_bundled_helper_status(deadline_monotonic=deadline)
+    return status
+
+
 def _native_input(
     facts: dict[str, object],
     hook_input: str,
@@ -96,7 +112,7 @@ def _native_input(
 ) -> tuple[dict[str, object] | None, dict[str, object] | None] | None:
     if len(hook_input) > _MAX_PLAIN_CHARS and len(hook_input.encode("utf-8", "replace")) > _MAX_PLAIN_BYTES:
         return None
-    status = native_runtime_status(deadline_monotonic=time.monotonic() + _STATUS_TIMEOUT_SECONDS)
+    status = _input_client(_INPUT_FEATURE)
     if (
         not status.available
         or not status.compatible
@@ -174,6 +190,7 @@ def _project_input(
         guard_home=guard_home,
         deadline=None,
         shape="json",
+        runtime_status=_input_client(_PROJECTION_FEATURE),
         required_feature=_PROJECTION_FEATURE,
         operation="codex_live_input",
     )
