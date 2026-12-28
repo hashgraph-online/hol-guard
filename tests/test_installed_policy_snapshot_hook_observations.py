@@ -382,45 +382,9 @@ time.sleep(60)
 
 
 def test_installed_library_refuses_invalid_review_and_workspace(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.hook_server_registry import SERVERS, SERVERS_LOCK
-    from codex_plugin_scanner.guard.library_calls import run_library_call
-    from codex_plugin_scanner.guard.native_daemon_manage import ensure_guard_daemon_auth_token
+    from tests.installed_library_upgrade_support import check_library_upgrade
 
-    home = tmp_path / "guard"
-    GuardStore(home, prime_policy_integrity=False, allow_system_keyring=False)
-    ensure_guard_daemon_auth_token(home)
-
-    def call(operation: str, **fields: object):
-        args = {"home_dir": str(tmp_path), "harness": "cursor", "remaining_seconds": 3, **fields}
-        request = json.dumps({"call": f"hook.{operation}", "args": args}).encode()
-        response = run_library_call(home, request)
-        result = response.get("ok")
-        assert isinstance(result, dict), response
-        return result
-
-    try:
-        for marker in (None, 1, "true", True):
-            flags = {} if marker is None else {"accept_worker_failure": marker}
-            answer = call("review", runtime_harness=False, payload={"accept_worker_failure": True}, **flags)
-            if marker is True:
-                assert answer == {"worker_failed": True}
-            else:
-                assert answer["fail_safe"]["reason_code"] == "daemon_worker_exception"
-                answer["fail_safe"].clear()  # A caller cannot mutate the next reply.
-        assert call("ready") == {"prepared": False}
-        for _ in range(2):
-            answer = call("prepare", workspace_preparation_version=2, workspace_convergence={"action": "refuse"})
-            assert answer["fail_safe"]["reason_code"] == "native_policy_not_ready"
-            assert "policy_failure" in answer["fail_safe"]
-            answer["fail_safe"].clear()
-    finally:
-        with SERVERS_LOCK:
-            server = SERVERS.pop(str(home), None)
-        if server is not None:
-            if "hook_worker" in vars(server):
-                server.hook_worker.close()
-            server.server_close()
-        close_native_residents(home)
+    check_library_upgrade(tmp_path)
 
 
 def test_installed_retained_bounded_hook_entrypoints(tmp_path: Path) -> None:

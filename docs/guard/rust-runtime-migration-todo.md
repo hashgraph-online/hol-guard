@@ -10,6 +10,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [x] At `bf3d022879`, all 27 installed workflow commands completed successfully. With the library delivery limit set to one and its writer paused, the second reply carried an error without a verdict. An unrelated request completed and delivery recovered after release. This covers library backpressure. Rust queue saturation remains open.
+
 - [x] At `ae23184718` on macOS arm64, invalidate the parent policy after the nested TypeScript command passes its local check. Both `CI=1` and `REPORT_DIR=reports` stopped before execution. The clean retry succeeded. Automatic selection with 3.62.0 configured also passed. Forcing 3.62.0 blocked the original request before the local check.
 - [x] At the same revision, the installed 3.63.0 wheel matched 1,275 Guard Python modules and omitted 31 retired modules. Each abrupt resident exit recovered one activity and cleared the journals.
 - [x] On macOS arm64, the wheel built from `3816c3430f` passed ten prefix cases and package routing on both runtime selections. The corrected check expects `npm test` to select the package route first and the Node tool after resolution. A resolved Node test selected its own runner. The installed suite passed 19 cases and skipped one on each selection.
@@ -35,11 +37,13 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] At `76d8943a91`, integrate the Windows environment changes from `ede304b0ca` in the native CLI contract and its packaged copy. Keep the retired Python environment module out of the build.
 - [x] On macOS arm64, verify the 3.63.0 wheel built at `76d8943a91`. All 1,274 Guard Python modules matched the source and 31 retired modules were absent. Upgrade and removal preserved user settings. Both the current and 3.62.0 selections passed the outage checks. Interrupting the current resident after acknowledgement recovered one activity and cleared the journals in both the primary and pending cases.
 - [x] On that build, the 73 CLI input and sender checks passed on macOS. Windows execution still needs hosted verification.
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `ff9e40918e`, the 43 remaining Guard Python paths containing `hook` total 11,434 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [x] At `bf3d022879` on macOS arm64, compare the complete installed evidence contract with the Rust executable. Send pre-tool and post-tool requests through the relay with the original boolean marker, no marker and the current field version. All six replies preserved their IDs and policy actions. The previous relay closed the pipe on the boolean marker.
+- [x] At the same revision, match 1,276 installed Guard modules against source and verify 31 retired modules stayed absent. Check home expansion with and without spaces. Verify the exact projected command before checking the final directory, command and filter.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `bf3d022879`, the 43 remaining Guard Python paths containing `hook` total 11,433 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
-  | Worker, routes and server registry | 12 | 3,535 |
+  | Worker, routes and server registry | 12 | 3,534 |
   | Native adapters and projections | 10 | 3,248 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,850 |
   | CLI | 4 | 945 |
@@ -47,7 +51,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
   Count each path once. The inventory includes compatibility imports and excludes indirect callers whose names omit `hook`. Trace those callers separately.
 
-- [ ] Verify the combined candidate in hosted CI. Check both Windows relay jobs for exactly one read-only inspection each. Keep all review fixes on #11095.
+- [x] At `1a0c6f7c7c`, both Windows jobs passed 21 installed checks each and ran the read-only grant inspection once per job. Coverage shard 101 still expected home expansion and filtering in one step.
+- [ ] Verify the combined candidate in hosted CI. Repeat the Windows checks with the historical header regression. Keep all review fixes on #11095.
 
 - [x] At `76de23fa18` on macOS arm64, the installed client preserved the block and left a one-time allow available on both 3.62.0 and 3.63.0. The new store rendered the inspection response. The earlier store returned its preview. Live revalidation and exact claim settlement passed on 3.63.0. The earlier store lacks exact claim settlement.
 - [x] On the same build, a normal upgrade and removal preserved the user hook and replaced four stale routes without duplicates. The wheel matched 1,271 Guard modules and excluded 31 retired modules. The 43 hook-named Python files still contain 11,611 lines.
