@@ -1024,6 +1024,8 @@ if Path('/candidate-wheel').is_dir():
 
                           'codex_plugin_scanner/guard/native_runtime_request_scope.py',
 
+                          'codex_plugin_scanner/guard/native_runtime_selection.py',
+
                           'codex_plugin_scanner/guard/native_runtime_values.py']
 
         for relative in relatives:
