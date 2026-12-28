@@ -120,6 +120,7 @@ impl EvidenceWorker {
                 .cloned()
                 .collect()
         };
+        let mut primary = settled.to_vec();
         if !pending.is_empty() {
             let result = self.deps.journal.retire_pending_activities(
                 &self.journal_path,
@@ -127,23 +128,34 @@ impl EvidenceWorker {
                 self.max_bytes,
             );
             let mut state = self.lock_state();
-            let Ok(invalid) = result else {
-                state.degraded = true;
-                state.failures += 1;
-                return;
-            };
-            state.failures += invalid;
-            state.degraded |= invalid != 0;
-            for id in &pending {
-                state.pending_activities.remove(id);
+            match result {
+                Ok(invalid) => {
+                    state.failures += invalid;
+                    state.degraded |= invalid != 0;
+                    for id in &pending {
+                        state.pending_activities.remove(id);
+                    }
+                }
+                Err(_) => {
+                    state.degraded = true;
+                    state.failures += 1;
+                    primary.retain(|id| !state.pending_activities.contains(id));
+                    let (_, retry) = state.retirement_retry.get_or_insert_with(|| {
+                        (Instant::now() + Duration::from_millis(250), Vec::new())
+                    });
+                    retry.extend(pending);
+                }
             }
+        }
+        if primary.is_empty() {
+            return;
         }
         // Completed store writes remain replayable until this single atomic
         // rewrite succeeds. Existing store identities dedupe any replay.
         let failures = self
             .deps
             .journal
-            .rewrite_journal_batch(&self.journal_path, settled, self.max_bytes)
+            .rewrite_journal_batch(&self.journal_path, &primary, self.max_bytes)
             .unwrap_or(1);
         if failures > 0 {
             let mut state = self.lock_state();

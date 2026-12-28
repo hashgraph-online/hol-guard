@@ -15,28 +15,44 @@ pub(crate) fn wait(bytes: &[u8]) -> Result<Value, String> {
 
     let request = crate::strict_json::parse(bytes)?;
     let args = Args(request.as_object().ok_or(ERR_INVALID)?);
-    let seconds = request["timeout_seconds"]
-        .as_u64()
-        .filter(|s| *s <= 600)
-        .ok_or(ERR_INVALID)?;
+    let seconds = request["timeout_seconds"].as_u64().ok_or(ERR_INVALID)?;
     let path = require_store_path(
         request["store_path"].as_str().ok_or(ERR_INVALID)?,
         request["guard_home"].as_str().ok_or(ERR_INVALID)?,
     )
     .map_err(|_| ERR_INVALID)?;
-    let deadline = Instant::now() + Duration::from_secs(seconds);
+    let deadline = Instant::now()
+        .checked_add(Duration::from_secs(seconds))
+        .ok_or(ERR_INVALID)?;
     loop {
         let result = snapshot(
             &path,
             &args,
             deadline.saturating_duration_since(Instant::now()),
-        )
-        .ok_or("launch_approval_store_unavailable")?;
+        );
         let remaining = deadline.saturating_duration_since(Instant::now());
-        if result["resolved"] == true || remaining.is_zero() {
-            return Ok(result);
+        match result {
+            Ok(value) if value["resolved"] == true || remaining.is_zero() => return Ok(value),
+            Ok(_) => {}
+            Err(PollError::Busy) if !remaining.is_zero() => {}
+            Err(_) => return Err("launch_approval_store_unavailable".into()),
         }
         std::thread::sleep(remaining.min(Duration::from_millis(10)));
+    }
+}
+
+enum PollError {
+    Busy,
+    Unavailable,
+}
+
+impl From<rusqlite::Error> for PollError {
+    fn from(error: rusqlite::Error) -> Self {
+        use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
+        match error.sqlite_error_code() {
+            Some(DatabaseBusy | DatabaseLocked) => Self::Busy,
+            _ => Self::Unavailable,
+        }
     }
 }
 
@@ -44,27 +60,39 @@ fn snapshot(
     path: &std::path::Path,
     args: &crate::guard_store_args::Args<'_>,
     remaining: std::time::Duration,
-) -> Option<Value> {
+) -> Result<Value, PollError> {
     use crate::hook_evidence_store_gate::hold_storage_gate;
     use crate::local_store_read::{schema_version, SUPPORTED_SCHEMA_VERSION};
     use rusqlite::{Connection, OpenFlags};
 
     let budget = remaining.min(std::time::Duration::from_millis(250));
-    let _gate = hold_storage_gate(path.parent()?, budget).ok()?;
+    let started = std::time::Instant::now();
+    let _gate = hold_storage_gate(path.parent().ok_or(PollError::Unavailable)?, budget).map_err(
+        |error| match error.kind() {
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => PollError::Busy,
+            _ => PollError::Unavailable,
+        },
+    )?;
     let mut connection = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )
-    .ok()?;
-    connection.busy_timeout(budget).ok()?;
-    let transaction = connection.transaction().ok()?;
+    )?;
+    connection.busy_timeout(budget.saturating_sub(started.elapsed()))?;
+    let transaction = connection.transaction()?;
+    // Acquire the read snapshot before schema_version erases SQLite error codes.
+    transaction.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
     if schema_version(&transaction)
-        .ok()?
+        .map_err(|_| PollError::Unavailable)?
         .is_some_and(|v| v > SUPPORTED_SCHEMA_VERSION)
     {
-        return None;
+        return Err(PollError::Unavailable);
     }
-    crate::guard_store_approval_reads::poll_launch_approvals(&transaction, args).ok()
+    crate::guard_store_approval_reads::poll_launch_approvals(&transaction, args).map_err(|error| {
+        match error {
+            crate::guard_store_db::StoreError::Sqlite(error) => error.into(),
+            _ => PollError::Unavailable,
+        }
+    })
 }
 
 /// No second authority call is possible when planning or settlement failed.

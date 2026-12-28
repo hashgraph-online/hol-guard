@@ -229,9 +229,11 @@ class ResidentEvidenceClient:
         if not one_shot:
             self._consume_signals(payload)
         queued = payload.get("queued")
-        if not isinstance(queued, bool):
+        # Older writers returned only the aggregate acknowledgement.
+        receipt_queued = payload.get("receipt_queued", True)
+        if not isinstance(queued, bool) or not isinstance(receipt_queued, bool):
             raise _unavailable("resident_evidence_client_response_invalid")
-        return queued
+        return queued and receipt_queued
 
     def submit_hook_edge_evidence(
         self,
