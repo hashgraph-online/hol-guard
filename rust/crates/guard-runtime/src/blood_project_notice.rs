@@ -165,10 +165,12 @@ pub(super) fn check(
             Some("cd") => match segment.arguments.as_slice() {
                 [path] => match cd_target(&directory, home, path) {
                     Some(next) => {
-                        // A failed cd leaves the shell in the preceding directory.
+                        // The shell can follow links that the inspector refuses.
                         if DirHandle::open_root(&next).is_some() {
                             uncertain &= !Path::new(path).is_absolute();
                             directory = next;
+                        } else {
+                            uncertain = true;
                         }
                     }
                     None => uncertain = true,
