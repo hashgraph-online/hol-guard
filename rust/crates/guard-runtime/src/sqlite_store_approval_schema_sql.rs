@@ -233,12 +233,14 @@ pub(super) const OUTBOX: &[&str] = &[
     "#,
 ];
 pub(super) const MIGRATE_MARKER: &str = r#"insert into sync_state (state_key, payload_json, updated_at) values (?, '{"migrated":true}', ?)"#;
+#[cfg(test)]
 pub(super) const RETIRED_ROWS: &str = r#"
             select sequence, local_request_id, changed_at, oauth_source,
                    oauth_subject_hash, workspace_id, machine_id, machine_installation_id,
                    attempt_count, next_attempt_at, last_error
             from guard_live_request_outbox order by sequence
             "#;
+#[cfg(test)]
 pub(super) const RETIRED_EVENT: &str = r#"
                 insert or ignore into guard_review_outbox_events (
                   event_id, local_request_id, request_sequence, event_type,
@@ -248,6 +250,7 @@ pub(super) const RETIRED_EVENT: &str = r#"
                   attempt_count, next_attempt_at, last_error
                 ) values (?, ?, ?, 'review.request.snapshot_migrated', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 "#;
+#[cfg(test)]
 pub(super) const RETIRED_SEQUENCE: &str = r#"
                 insert into guard_review_outbox_request_sequences (
                   local_request_id, last_sequence, updated_at, oauth_source,

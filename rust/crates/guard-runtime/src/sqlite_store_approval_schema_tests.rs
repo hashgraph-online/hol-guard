@@ -372,3 +372,50 @@ fn v25_upgrades_old_sequence_columns_and_rehashes_only_when_unapplied() {
 
 #[path = "sqlite_store_approval_schema_failure_tests.rs"]
 mod failure_tests;
+
+#[test]
+fn fresh_outbox_refuses_retired_table_before_declaring_or_moving_rows() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    prerequisites(&connection);
+    retired_table(&connection);
+    retired(&connection, "old", "default", Some("subject"));
+    let transaction = connection.transaction().unwrap();
+    base(&transaction).unwrap();
+    assert!(outbox_fresh(&transaction, NOW).is_err());
+    assert!(!table_exists(&transaction, "guard_review_outbox_events").unwrap());
+    assert_eq!(
+        transaction
+            .query_row(
+                "select local_request_id from guard_live_request_outbox",
+                [],
+                |row| row.get::<_, String>(0)
+            )
+            .unwrap(),
+        "old"
+    );
+    assert!(!applied(&transaction, 25).unwrap());
+    transaction.rollback().unwrap();
+}
+
+#[test]
+fn fresh_outbox_finalizer_refuses_existing_event_and_nonzero_wake() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    prerequisites(&connection);
+    let transaction = connection.transaction().unwrap();
+    base(&transaction).unwrap();
+    migrate_requests(&transaction, &mut || NOW.to_owned()).unwrap();
+    outbox_fresh(&transaction, NOW).unwrap();
+    assert_eq!(finalize_fresh(&transaction).unwrap(), 0);
+    transaction
+        .execute("update guard_review_outbox_wake_state set generation=2", [])
+        .unwrap();
+    assert!(finalize_fresh(&transaction).is_err());
+    assert_eq!(
+        crate::guard_store_op::outbox_generation(&transaction).unwrap(),
+        2
+    );
+    request(&transaction, "new", "default", "pending", None);
+    assert!(finalize_fresh(&transaction).is_err());
+    assert_eq!(event(&transaction, "new")["payload_hash"], Value::from(""));
+    transaction.rollback().unwrap();
+}

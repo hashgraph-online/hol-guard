@@ -136,10 +136,7 @@ pub(super) fn binding(transaction: &Transaction<'_>, now: &str) -> rusqlite::Res
 
 /// Runtime receipt columns and the v5 envelope/rowid migration. This runs
 /// before approval/outbox schema updates and before receipt rollup triggers.
-pub(super) fn migrate_receipts(
-    transaction: &Transaction<'_>,
-    now: &mut impl FnMut() -> String,
-) -> rusqlite::Result<()> {
+fn receipt_columns(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
     // Foreign-key mode cannot be changed inside a transaction. Refuse
     // before the first schema write rather than risk a cascading deletion.
     if foreign_keys(transaction)? {
@@ -161,6 +158,15 @@ pub(super) fn migrate_receipts(
         }
     }
     transaction.execute(sql::ENVELOPE, [])?;
+    Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn migrate_receipts(
+    transaction: &Transaction<'_>,
+    now: &mut impl FnMut() -> String,
+) -> rusqlite::Result<()> {
+    receipt_columns(transaction)?;
     if !applied(transaction, 5)? {
         if has_column(transaction, "runtime_receipts", "action_envelope_json")? {
             statements(transaction, sql::V5)?;
@@ -168,6 +174,23 @@ pub(super) fn migrate_receipts(
         record(transaction, 5, &now())?;
     }
     Ok(())
+}
+
+/// Fresh recovery has no legacy receipt envelope column or receipt rows.
+pub(super) fn migrate_receipts_fresh(
+    transaction: &Transaction<'_>,
+    now: &mut impl FnMut() -> String,
+) -> rusqlite::Result<()> {
+    if has_column(transaction, "runtime_receipts", "action_envelope_json")?
+        || applied(transaction, 5)?
+        || transaction
+            .prepare("select 1 from runtime_receipts limit 1")?
+            .exists([])?
+    {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    receipt_columns(transaction)?;
+    record(transaction, 5, &now())
 }
 
 /// Receipt indexes, dirty triggers and pending rollup rebuild markers.

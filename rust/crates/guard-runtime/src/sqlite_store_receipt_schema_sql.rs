@@ -102,6 +102,7 @@ pub(super) const NATIVE_LEGACY_MARKERS: &[&str] = &[
     r#"insert or ignore into schema_migrations (version, applied_at) values (26, datetime('now'))"#,
     r#"insert or ignore into schema_migrations (version, applied_at) values (29, datetime('now'))"#,
 ];
+#[cfg(test)]
 pub(super) const V5: &[&str] = &[
     r#"
             insert into runtime_receipt_envelopes (receipt_id, envelope_full_json, envelope_redacted_json)

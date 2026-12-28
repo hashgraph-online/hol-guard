@@ -106,13 +106,29 @@ fn phases(
     structural::workspace_assessment(transaction, &clock())?;
     structural::workspace_fixes(transaction, &clock())?;
     structural::workflow(transaction, &clock())?;
-    shadow::migrate(transaction, &clock())?;
+    match maintenance_profile {
+        #[cfg(test)]
+        MaintenanceProfile::Historical => shadow::migrate(transaction, &clock())?,
+        MaintenanceProfile::GeneratedFreshStage => shadow::migrate_fresh(transaction, &clock())?,
+    }
     auxiliary::mcp_requests(transaction)?;
     general::cache_indexes(transaction, clock)?;
     general::policy_columns_and_indexes(transaction)?;
-    receipt::migrate_receipts(transaction, clock)?;
+    match maintenance_profile {
+        #[cfg(test)]
+        MaintenanceProfile::Historical => receipt::migrate_receipts(transaction, clock)?,
+        MaintenanceProfile::GeneratedFreshStage => {
+            receipt::migrate_receipts_fresh(transaction, clock)?
+        }
+    }
     approval::migrate_requests(transaction, clock)?;
-    approval::outbox(transaction, &outbox_clock())?;
+    match maintenance_profile {
+        #[cfg(test)]
+        MaintenanceProfile::Historical => approval::outbox(transaction, &outbox_clock())?,
+        MaintenanceProfile::GeneratedFreshStage => {
+            approval::outbox_fresh(transaction, &outbox_clock())?
+        }
+    }
     approval::after_outbox(transaction, clock)?;
     receipt::rollups(transaction, clock)?;
     general::attachments_and_device(transaction, clock)?;
@@ -139,7 +155,11 @@ fn phases(
             }
         }
     }
-    Ok(approval::finalize(transaction)?)
+    match maintenance_profile {
+        #[cfg(test)]
+        MaintenanceProfile::Historical => Ok(approval::finalize(transaction)?),
+        MaintenanceProfile::GeneratedFreshStage => Ok(approval::finalize_fresh(transaction)?),
+    }
 }
 
 /// Dedicated transaction outcome seam. The caller owns the connection and the transaction

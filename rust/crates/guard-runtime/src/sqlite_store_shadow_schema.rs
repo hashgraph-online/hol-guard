@@ -157,6 +157,7 @@ fn reject_external_sql_dependencies(
     Ok(())
 }
 
+#[cfg(test)]
 fn upgrade(connection: &Connection, source: &[&str], suffix: &'static str) -> StoreResult<()> {
     for statement in source {
         let (kind, name) = identity(statement)?;
@@ -269,6 +270,7 @@ fn validate(connection: &Connection, current: &Shape) -> StoreResult<()> {
     )
 }
 
+#[cfg(test)]
 pub(super) fn migrate(transaction: &Transaction<'_>, now: &str) -> StoreResult<()> {
     phase(transaction, "command_shadow_schema_v18", |connection| {
         let current = expected(sql::CURRENT)?;
@@ -294,22 +296,42 @@ pub(super) fn migrate(transaction: &Transaction<'_>, now: &str) -> StoreResult<(
         } else if actual.is_empty() {
             execute(connection, sql::CURRENT)?;
         }
-        validate(connection, &current)?;
-        for version in [15, 17, 18] {
-            record(connection, version, now)?;
-        }
-        let recorded: Option<String> = connection
-            .query_row(
-                "select applied_at from schema_migrations where version=18",
-                [],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if recorded.is_none_or(|value| value.is_empty()) {
-            return Err(fault("command_shadow_migration_not_recorded"));
-        }
-        Ok(())
+        finalize(connection, &current, now)
     })
+}
+
+/// Fresh recovery never accepts a historical shadow table or copies rows.
+/// Retain current object/column checks and both external dependency floors.
+pub(super) fn migrate_fresh(transaction: &Transaction<'_>, now: &str) -> StoreResult<()> {
+    phase(transaction, "command_shadow_schema_v18", |connection| {
+        let current = expected(sql::CURRENT)?;
+        let names = current.keys().map(String::as_str).collect();
+        if !read_schema(connection, &names)?.is_empty() {
+            return Err(fault("incompatible command shadow schema objects"));
+        }
+        reject_external_foreign_keys(connection)?;
+        reject_external_sql_dependencies(connection, &[&current])?;
+        execute(connection, sql::CURRENT)?;
+        finalize(connection, &current, now)
+    })
+}
+
+fn finalize(connection: &Connection, current: &Shape, now: &str) -> StoreResult<()> {
+    validate(connection, current)?;
+    for version in [15, 17, 18] {
+        record(connection, version, now)?;
+    }
+    let recorded: Option<String> = connection
+        .query_row(
+            "select applied_at from schema_migrations where version=18",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if recorded.is_none_or(|value| value.is_empty()) {
+        return Err(fault("command_shadow_migration_not_recorded"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

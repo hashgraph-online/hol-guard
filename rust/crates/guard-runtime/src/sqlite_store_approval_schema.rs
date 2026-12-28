@@ -5,18 +5,28 @@
 //! or approval action is created here. The complete initializer owns the
 //! dedicated transaction and places each phase in its original order.
 
-use rusqlite::{types::Value as SqlValue, Connection, Transaction};
-use serde_json::{json, Value};
+#[cfg(test)]
+use rusqlite::types::Value as SqlValue;
+use rusqlite::{Connection, Transaction};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::Value;
 
 #[cfg(test)]
 use crate::guard_store_db::query_all;
 use crate::guard_store_db::{query_one, Row, StoreError, StoreResult};
+#[cfg(test)]
 use crate::guard_store_json::{dumps_sorted, py_strip};
+#[cfg(test)]
 use crate::guard_store_outbox_append::{payload_json, uuid4_hex};
+#[cfg(test)]
 use crate::guard_store_outbox_decode::{EVENT_SCHEMA_NAME, EVENT_SCHEMA_VERSION, SNAPSHOT_COLUMNS};
 #[cfg(test)]
 use crate::guard_store_outbox_identity::payload_digest;
 
+#[path = "sqlite_store_approval_schema_fresh.rs"]
+mod fresh;
+#[cfg(test)]
 #[path = "sqlite_store_approval_schema_legacy_values.rs"]
 mod raw;
 #[path = "sqlite_store_approval_schema_sql.rs"]
@@ -26,6 +36,7 @@ mod triggers;
 
 const OUTBOX_MIGRATION: i64 = 25;
 const RETIRED_MARKER: &str = "guard_review_outbox_events_migrated";
+#[cfg(test)]
 const MIGRATED_EVENT: &str = "review.request.snapshot_migrated";
 const BINDING: [&str; 5] = [
     "oauth_source",
@@ -205,6 +216,7 @@ fn digest(payload: &str, binding: &[Value; 5]) -> String {
     )
 }
 
+#[cfg(test)]
 fn ready(binding: &[SqlValue; 5]) -> bool {
     binding
         .iter()
@@ -214,6 +226,7 @@ fn ready(binding: &[SqlValue; 5]) -> bool {
 /// The old v25 upgrade re-hashes all retained events against the exact
 /// stored binding unless that specific marker already exists. Preserve raw
 /// SQLite types for historical malformed rows without reassigning them.
+#[cfg(test)]
 fn upgrade_outbox(connection: &Connection) -> StoreResult<()> {
     for name in BINDING {
         ensure_column(
@@ -236,6 +249,7 @@ fn upgrade_outbox(connection: &Connection) -> StoreResult<()> {
     Ok(())
 }
 
+#[cfg(test)]
 fn rehash_raw(connection: &Connection, row: &raw::RawRow) -> StoreResult<()> {
     let binding = raw::identity(row, BINDING)?;
     let digest = raw::digest(raw::field(row, "payload_json")?, &binding)?;
@@ -246,6 +260,7 @@ fn rehash_raw(connection: &Connection, row: &raw::RawRow) -> StoreResult<()> {
     Ok(())
 }
 
+#[cfg(test)]
 fn marker_payload(row: &raw::RawRow) -> StoreResult<String> {
     dumps_sorted(&json!({
         "schema": EVENT_SCHEMA_NAME,
@@ -257,6 +272,7 @@ fn marker_payload(row: &raw::RawRow) -> StoreResult<String> {
     .ok_or_else(invalid)
 }
 
+#[cfg(test)]
 fn retired_payload(
     connection: &Connection,
     row: &raw::RawRow,
@@ -302,6 +318,7 @@ fn retired_payload(
     ))
 }
 
+#[cfg(test)]
 fn migrate_retired(connection: &Connection, now: &str) -> StoreResult<()> {
     if connection
         .prepare("select 1 from sync_state where state_key=?")?
@@ -365,12 +382,25 @@ fn migrate_retired(connection: &Connection, now: &str) -> StoreResult<()> {
 
 /// Exact old v25 outbox upgrade and retired rows before replacing triggers.
 /// Caller supplies one captured timestamp, as the historical ensure call does.
+#[cfg(test)]
 pub(super) fn outbox(transaction: &Transaction<'_>, now: &str) -> StoreResult<()> {
-    preflight(transaction)?;
-    ensure_column(transaction, "approval_requests", "oauth_source", "text")?;
-    statements(transaction, sql::OUTBOX)?;
+    outbox_base(transaction)?;
     upgrade_outbox(transaction)?;
     migrate_retired(transaction, now)?;
+    finish_outbox(transaction, now)
+}
+
+fn outbox_base(transaction: &Transaction<'_>) -> StoreResult<()> {
+    preflight(transaction)?;
+    ensure_column(transaction, "approval_requests", "oauth_source", "text")?;
+    statements(transaction, sql::OUTBOX)
+}
+
+pub(super) fn outbox_fresh(transaction: &Transaction<'_>, now: &str) -> StoreResult<()> {
+    fresh::outbox(transaction, now)
+}
+
+fn finish_outbox(transaction: &Transaction<'_>, now: &str) -> StoreResult<()> {
     statements(
         transaction,
         &[
@@ -410,6 +440,7 @@ pub(super) fn reopen_wait_timeout(transaction: &Transaction<'_>) -> StoreResult<
 /// malformed empty-hash rows require their original Python scalar spellings;
 /// rehash only that subset first. The unmodified ordinary native finalizer
 /// then handles the remaining TEXT/null rows. Neither operation rebinds rows.
+#[cfg(test)]
 pub(super) fn finalize(transaction: &Transaction<'_>) -> StoreResult<i64> {
     preflight(transaction)?;
     for row in raw::query_raw(transaction,
@@ -423,6 +454,10 @@ pub(super) fn finalize(transaction: &Transaction<'_>) -> StoreResult<i64> {
     crate::guard_store_op::finalize_payload_hashes(transaction)?;
     preflight(transaction)?;
     crate::guard_store_op::outbox_generation(transaction)
+}
+
+pub(super) fn finalize_fresh(transaction: &Transaction<'_>) -> StoreResult<i64> {
+    fresh::finalize(transaction)
 }
 
 #[cfg(test)]

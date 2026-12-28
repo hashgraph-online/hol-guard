@@ -94,7 +94,7 @@ def test_installed_native_recovery_honors_legacy_lock_without_switching_peer(tmp
 def test_installed_sqlite_quarantine_fresh_uses_selected_runtime_and_preserves_prior_fallback(
     tmp_path: Path,
 ) -> None:
-    from codex_plugin_scanner.guard import sqlite_recovery
+    from codex_plugin_scanner.guard import sqlite_recovery, store_storage_gate
     from codex_plugin_scanner.guard.sqlite_quarantine_forensics import sqlite_quarantine_facts
     from codex_plugin_scanner.guard.store import GuardStore
     from tests.guard_sqlite_recovery_support import quarantined_databases
@@ -123,7 +123,13 @@ def test_installed_sqlite_quarantine_fresh_uses_selected_runtime_and_preserves_p
     path = home / "guard.db"
     original = b"not a SQLite database\x00installed synthetic recovery fixture"
     path.write_bytes(original)
-    stat = path.stat()
+    # Mirror the host's real pre-recovery shared-gate acquisition. The
+    # native recovery owner must open the existing lock, never create it.
+    gate_path = home / "storage-access.lock"
+    with store_storage_gate.hold_storage_gate(home, exclusive=False):
+        stat = path.stat()
+        gate = gate_path.stat()
+        gate_identity = (gate.st_dev, gate.st_ino)
     device, inode = (stat.st_dev, stat.st_ino) if os.name == "posix" else (0, 0)
     stamp = (device, inode, stat.st_size, stat.st_mtime_ns)
     facts = sqlite_quarantine_facts(sqlite3.DatabaseError("file is not a database"), datetime.now(timezone.utc))
@@ -144,6 +150,7 @@ def test_installed_sqlite_quarantine_fresh_uses_selected_runtime_and_preserves_p
     assert not receipt_path.exists()
     assert not (home / "guard.db.quarantine-pending").exists()
     assert not list(home.glob("sqlite-recovery-*"))
+    assert (gate_path.stat().st_dev, gate_path.stat().st_ino) == gate_identity
 
     quarantine_id = "installed-sqlite-recovery"
     attempted, answer = sqlite_recovery.recover_sqlite_store_natively(
@@ -179,6 +186,7 @@ def test_installed_sqlite_quarantine_fresh_uses_selected_runtime_and_preserves_p
 
     assert not (home / "guard.db.quarantine-pending").exists()
     assert not list(home.glob("sqlite-recovery-*"))
+    assert (gate_path.stat().st_dev, gate_path.stat().st_ino) == gate_identity
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         assert db.execute("pragma quick_check").fetchone() == ("ok",)
         assert db.execute("pragma auto_vacuum").fetchone() == (2,)

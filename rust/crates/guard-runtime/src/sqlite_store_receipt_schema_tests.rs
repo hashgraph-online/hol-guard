@@ -474,3 +474,25 @@ fn existing_v6_pending_payload_and_historical_clock_are_preserved() {
         .unwrap();
     assert_eq!(marker, "new-marker");
 }
+
+#[test]
+fn fresh_receipt_phase_refuses_legacy_copy_and_preserves_original_row() {
+    let connection = Connection::open_in_memory().unwrap();
+    prerequisites(&connection);
+    legacy(&connection);
+    let (connection, ()) =
+        with_schema_transaction::<_, rusqlite::Error>(connection, |transaction| {
+            assert!(migrate_receipts_fresh(transaction, &mut || NOW.to_owned()).is_err());
+            Ok(())
+        })
+        .unwrap();
+    let row: (i64, String) = connection
+        .query_row(
+            "select rowid, action_envelope_json from runtime_receipts",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(row, (42, "{\"legacy\":true}".to_owned()));
+    assert_eq!(markers(&connection), [26]);
+}

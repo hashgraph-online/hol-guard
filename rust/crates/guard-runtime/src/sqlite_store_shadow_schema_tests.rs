@@ -152,3 +152,29 @@ fn fresh_shadow_and_external_dependencies_preserve_refusal() {
         assert!(owned_identifier(&format!("select from \"{name}\"")));
     }
 }
+
+#[test]
+fn fresh_shadow_never_rewrites_an_existing_current_or_legacy_profile() {
+    for profile in [sql::CURRENT, sql::LEGACY] {
+        let connection = setup();
+        seed(&connection, profile);
+        let original = stored(&connection);
+        let (connection, ()) =
+            with_schema_transaction::<_, StoreError>(connection, |transaction| {
+                assert!(migrate_fresh(transaction, NOW).is_err());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(stored(&connection), original);
+        assert_eq!(
+            connection
+                .query_row(
+                    "select applied_at from schema_migrations where version=15",
+                    [],
+                    |row| row.get::<_, String>(0)
+                )
+                .unwrap(),
+            "prior"
+        );
+    }
+}

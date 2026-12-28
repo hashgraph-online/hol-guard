@@ -96,6 +96,7 @@ pub(super) const CURRENT: &[&str] = &[
     end"#,
 ];
 
+#[cfg(test)]
 pub(super) const PREVIOUS: &[&str] = &[
     r#"create table if not exists command_activity_shadow_evaluations (
       activity_id text primary key references command_activity(activity_id) on delete cascade,
@@ -190,6 +191,7 @@ pub(super) const PREVIOUS: &[&str] = &[
     end"#,
 ];
 
+#[cfg(test)]
 pub(super) const INITIAL: &[&str] = &[
     r#"create table if not exists command_activity_shadow_evaluations (
       activity_id text primary key references command_activity(activity_id) on delete cascade,
@@ -284,6 +286,7 @@ pub(super) const INITIAL: &[&str] = &[
     end"#,
 ];
 
+#[cfg(test)]
 pub(super) const LEGACY: &[&str] = &[
     r#"create table command_activity_shadow_evaluations (
       activity_id text primary key references command_activity(activity_id) on delete cascade,
