@@ -253,7 +253,7 @@ class HookWorkerNativeMixin:
         receipt_recorded = edge.get("receipt_recorded") is True
 
         plan = evidence_plan(native_event)
-        operation = plan["edge"]
+        operation = plan["completion"][int(accepted_receipt is not None)]
         uncertain = post_tool_evidence is not None and post_tool_evidence.uncertain
         writers = plan["immediate"][int(uncertain)][int(defer_accepted_recording)]
         evidence = writers[int(final_pre_tool_handoff_supported(self))]
@@ -281,21 +281,18 @@ class HookWorkerNativeMixin:
             if "flush_on_failure" in evidence:
                 submit_edge_receipt(self, accepted_receipt, recorded=receipt_recorded)
 
-        if operation == "prompt":
-            if accepted_receipt is None:
-                return (
-                    _record_unavailable_native(
-                        self,
-                        payload,
-                        harness=native_harness,
-                        event_name=native_event,
-                        reason_code=_OUTAGES["invalid"]["reason_code"],
-                        guard_home=guard_home,
-                    ),
-                    False,
-                )
-            # The edge already carries Guard's Claude Code notice outside Watch.
-            return (_edge_harness_response(edge, deadline), True)
+        if operation == "invalid":
+            return (
+                _record_unavailable_native(
+                    self,
+                    payload,
+                    harness=native_harness,
+                    event_name=native_event,
+                    reason_code=_OUTAGES["invalid"]["reason_code"],
+                    guard_home=guard_home,
+                ),
+                False,
+            )
         if operation == "review":
             # The edge queues the activity only for an answer returned as it
             # rendered it: recorded only, a custom block, or the final one.

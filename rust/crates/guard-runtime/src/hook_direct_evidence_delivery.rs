@@ -56,6 +56,13 @@ fn publication() -> Value {
 fn worker() -> Value {
     fn route(edge: &str) -> Value {
         let review = edge == "review";
+        // A prompt notice is safe to expose only with its decision receipt.
+        // Deferring the write does not change this requirement.
+        let completion = [false, true].map(|receipt| match (edge, receipt) {
+            ("prompt", false) => "invalid",
+            ("prompt", true) => "return",
+            _ => edge,
+        });
         let request = [false, true].map(|uncertain| {
             [false, true].map(|deferred| {
                 [false, true].map(|writer| {
@@ -98,7 +105,8 @@ fn worker() -> Value {
                     vec!["edge"]
                 }
             }))),
-            "edge": edge, "request": request, "immediate": immediate, "claimed": claimed,
+            "edge": edge, "completion": completion,
+            "request": request, "immediate": immediate, "claimed": claimed,
         })
     }
     json!({
@@ -238,6 +246,10 @@ pub(crate) fn delivery_plan() -> Value {
 #[test]
 fn worker_evidence_preserves_single_delivery_across_the_fence() {
     let routes = worker();
+    assert_eq!(
+        routes["UserPromptSubmit"]["completion"],
+        json!(["invalid", "return"])
+    );
     for (event, plan) in routes.as_object().unwrap() {
         assert_eq!(plan["dispatch"][0][1], json!(["direct", "edge"]));
         assert_eq!(plan["dispatch"][0][0], json!(["edge"]));

@@ -131,6 +131,7 @@
     "PreToolUse": {
       "dispatch": [[["edge"], ["direct", "edge"]], [["edge"], ["edge"]]],
       "edge": "review",
+      "completion": ["review", "review"],
       "request": [
         [
           [
@@ -159,6 +160,7 @@
     "PostToolUse": {
       "dispatch": [[["edge"], ["direct", "edge"]], [["edge"], ["edge"]]],
       "edge": "post",
+      "completion": ["post", "post"],
       "request": [
         [
           [
@@ -187,6 +189,7 @@
     "UserPromptSubmit": {
       "dispatch": [[["edge"], ["direct", "edge"]], [["edge"], ["edge"]]],
       "edge": "prompt",
+      "completion": ["invalid", "return"],
       "request": [
         [
           [
@@ -215,6 +218,7 @@
     "*": {
       "dispatch": [[["edge"], ["direct", "edge"]], [["edge"], ["edge"]]],
       "edge": "return",
+      "completion": ["return", "return"],
       "request": [
         [
           [

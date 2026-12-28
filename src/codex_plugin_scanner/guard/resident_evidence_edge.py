@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     class _EvidencePlan(TypedDict):
         dispatch: list[list[list[str]]]
         edge: str
+        completion: list[str]
         request: list[list[list[dict[str, bool]]]]
         immediate: list[list[list[list[str]]]]
         claimed: list[list[list[str]]]

@@ -201,6 +201,7 @@ def _check_post_tool_drain(tmp_path: Path, *, recover: bool) -> None:
             time.sleep(0.02)
         assert writer.stats()["failures"] >= 2
         assert writer.stats()["dropped"] == 0
+        assert writer.stats()["durable_pending"] == 1
         if recover:
             journal.rmdir()
     finally:

@@ -1229,6 +1229,14 @@ impl RuntimeHookEvidenceWriter {
     /// `stats()` (:288-311).
     pub fn stats(&self) -> RuntimeHookEvidenceWriterStats {
         let state = self.lock_state();
+        // A pending activity can also be in the primary journal during
+        // promotion. Report each acknowledged identity exactly once.
+        let durable_pending = state.durable.len()
+            + state
+                .pending_activities
+                .iter()
+                .filter(|id| !state.durable.contains_key(*id))
+                .count();
         RuntimeHookEvidenceWriterStats {
             queued: state.records.len() + state.admitting,
             queued_bytes: state.queued_bytes + state.admitting_bytes,
@@ -1237,9 +1245,9 @@ impl RuntimeHookEvidenceWriter {
             dropped: state.dropped,
             failures: state.failures,
             recovered: state.recovered,
-            durable_pending: state.durable.len(),
+            durable_pending,
             degraded: state.degraded
-                || (!state.durable.is_empty() && state.records.is_empty() && !state.in_flight),
+                || (durable_pending != 0 && state.records.is_empty() && !state.in_flight),
             running: self
                 .thread
                 .lock()
@@ -1278,7 +1286,7 @@ impl RuntimeHookEvidenceWriter {
             }
         }
         let mut state = self.lock_state();
-        if !state.durable.is_empty() {
+        if !state.durable.is_empty() || !state.pending_activities.is_empty() {
             state.degraded = true;
         }
         exited && !state.append_lost && state.pending_activities.is_empty() && state.admitting == 0
