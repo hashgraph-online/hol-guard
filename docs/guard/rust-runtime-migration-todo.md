@@ -8,6 +8,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [ ] Verify the Rust recheck plan in the combined wheel. Exercise a nested project, separate workspace and caller denials, quoted arguments, a wrapped retry and a missing plan. Keep the launcher callback until native execution can consume every live answer.
+
 - [x] Compare the combined branch at `7d08a6a656` with `main` at `3f0cf7fdf5`. A local trial merge was clean. Guard has 43 Python paths containing `hook` on the branch and 67 on main. The branch deletes 31 Guard Python modules in total, including modules outside that filename filter.
 - [x] At `9b8ab7b4f8` on macOS arm64, seven installed approval and replay cases passed with each of 3.63.0 and 3.62.0. The current runtime passed 20 capture and inverse cases and 12 journal recovery cases. A contained report saved under 3.62.0 produced one event after upgrade to 3.63.0 and still one after reopening.
 - [x] At `a3141550df`, the installed client verified signed continuations on both runtime selections. It refused missing and rotated credentials, changed messages, invalid generations and expired calls. A new signature restored access. All 13 live decision cases passed on the matching installation. Four passed with the older binary forced into the new package. Two expect newer daemon behavior and seven stopped before review. These failures also occurred before the verifier change.

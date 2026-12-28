@@ -1268,12 +1268,12 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
 /// The argv a contained sink re-authorizes for a planned command. Only Unix
 /// plans contained runs; elsewhere a plan never rewrites the caller's argv.
 #[cfg(unix)]
-fn planned_route_argv(command: &[String]) -> Vec<String> {
+pub fn planned_route_argv(command: &[String]) -> Vec<String> {
     crate::restricted_pytest::planned_route_argv(command)
 }
 
 #[cfg(not(unix))]
-fn planned_route_argv(command: &[String]) -> Vec<String> {
+pub fn planned_route_argv(command: &[String]) -> Vec<String> {
     command.to_vec()
 }
 

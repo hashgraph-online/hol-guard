@@ -8,6 +8,8 @@ Keep one combined delivery branch through removal and review. Before launching e
 
 ### Combined delivery and recovery
 
+The contained launcher must ask the live authority about the same command and directories that the runner uses. Rust selects the routed arguments, quotes them, orders the workspace, caller and plan directories and removes duplicates. Only retry a wrapped command after the authority requests it. A missing plan or rejected recheck stops execution.
+
 Use [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) for the entire remaining hook migration. Build one candidate for the worker, evidence writer, repair and installation paths. Run focused checks locally and push the changes together. Repeat hosted verification after a review fix changes the candidate.
 
 Rust prepares and signs the next worker step. Check the signature and the message fields locally before dispatch without launching another process. Accept an omitted step from earlier producers. Reject conflicting steps and claims for another request. A malformed projection must never fall through to raw input. An expired authenticated review returns a null verdict. Verify the 250 ms deadline and settlement without a second review against both runtime selections.

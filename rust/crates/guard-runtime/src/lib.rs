@@ -409,6 +409,7 @@ mod consumer_mode_contract;
 mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
+mod contained_authorization_plan;
 mod contained_box_facts;
 mod contained_denial_collector;
 #[cfg(target_os = "macos")]

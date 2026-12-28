@@ -85,6 +85,12 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
                 .and_then(|bytes| write_json(&crate::workspace_command_binding::answer(&bytes)?)),
         );
     }
+    if command == "contained-authorization-plan" {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&crate::contained_authorization_plan::plan(&bytes)?)),
+        );
+    }
     if command == crate::local_cli_hook_grant_plan::COMMAND {
         return Some(
             read_stdin_bounded()

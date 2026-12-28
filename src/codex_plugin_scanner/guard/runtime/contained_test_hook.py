@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shlex
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -14,7 +13,6 @@ from .contained_command_prefix import (
     _assignments_applied,
     _peel_for_receipt,
     command_words,
-    planned_route_argv,
     read_program_kind,
     read_program_preflight,
 )
@@ -22,12 +20,12 @@ from .contained_command_prefix import _split_command_prefix as _split_command_pr
 from .contained_test_request import (
     _names_pytest,
     _reject,
-    anchored_argv,
     carried_receipt,
     check_receipt,
     directory_plan,
     receipt_route,
 )
+from .contained_test_request import anchored_argv as anchored_argv
 from .contained_test_request import read_contained_test_request as read_contained_test_request
 from .contained_wrapper import (
     anchored_sibling_root,
@@ -45,6 +43,42 @@ from .restricted_pytest_model import PYTEST_INVALID_COMMAND_REASON_CODE
 from .restricted_pytest_validation import _path_is_within
 from .restricted_workspace import receipt_matches
 from .restricted_workspace_windows import run_windows_chain, run_workspace_contained
+
+
+def _authorization_plan(
+    operation: str, command: tuple[str, ...] | list[str], **fields: object
+) -> tuple[str, list[str | None], str]:
+    from ..mdm.runtime_request import runtime_answer
+
+    result = runtime_answer(
+        "contained-authorization-plan-v1",
+        "contained-authorization-plan",
+        {"operation": operation, "command": command, **fields},
+        output_limit=2 * 1024 * 1024,
+        timeout_seconds=9.0,
+        allow_bundled_helper=True,
+        bounded_input=True,
+    )
+    if not result or set(result) != {"command", "directories", "receipt"}:
+        raise _reject()
+    text, directories, mode = result["command"], result["directories"], result["receipt"]
+    if (
+        not isinstance(text, str)
+        or not text
+        or "\x00" in text
+        or not isinstance(directories, list)
+        or not 1 <= len(directories) <= 3
+        or not isinstance(mode, str)
+        or mode not in ("live", "carry", "anchor")
+        or (operation != "runner" and mode != "live")
+    ):
+        raise _reject()
+    if directories == [None]:
+        if operation == "capability":
+            raise _reject()
+    elif not all(isinstance(path, str) and path and "\x00" not in path for path in directories):
+        raise _reject()
+    return text, directories, mode
 
 
 def run_authorized_contained_test(
@@ -294,7 +328,7 @@ def run_authorized_contained_test(
             raise _reject(receipt if core else None)
         with _assignments_applied(assignments):
             return run_authorized_contained_test(
-                {**payload, "tool_input": {**tool_input, "command": shlex.join(core)}},
+                {**payload, "tool_input": {**tool_input, "command": _authorization_plan("literal", core)[0]}},
                 workspace=workspace,
                 authorize=authorize,
                 timeout_seconds=timeout_seconds,
@@ -393,62 +427,49 @@ def run_authorized_contained_test(
     if outcome != "accept":
         raise _reject(receipt)
     if package_test:
-        underlying = {**payload, "tool_input": {**tool_input, "command": shlex.join(command)}}
+        underlying = {**payload, "tool_input": {**tool_input, "command": _authorization_plan("literal", command)[0]}}
         underlying_receipt = settled_authority(authorize, underlying)
         if check(underlying_receipt) != "accept":
             raise _reject(underlying_receipt)
 
-    def capability_directories() -> tuple[Path, ...]:
-        names = AUTHORITY["capability_contexts"].get(kind, {}).get(plan_profile or "")
-        if not names:
-            raise _reject()
-        plan = vitest_plan if vitest_plan is not None else node_tool_plan
-        contexts = {"workspace": workspace, "cwd": cwd, "plan": getattr(plan, "cwd", None)}
-        directories: dict[Path, None] = {}
-        for name in names:
-            directory = contexts.get(name)
-            if not isinstance(directory, Path):
-                raise _reject()
-            directories[directory] = None
-        return tuple(directories)
+    plan = vitest_plan if vitest_plan is not None else node_tool_plan
+    plan_cwd = getattr(plan, "cwd", None)
+    context = {
+        "kind": kind,
+        "profile": plan_profile,
+        "workspace": str(workspace),
+        "cwd": str(cwd),
+        "plan": str(plan_cwd) if isinstance(plan_cwd, Path) else None,
+    }
 
-    def authorize_capability(argv: tuple[str, ...]) -> None:
-        capability = {**payload, "tool_input": {**tool_input, "command": shlex.join(argv)}}
-        for directory in capability_directories():
-            response = settled_authority(authorize, {**capability, "cwd": str(directory)})
-            if check(response, "capability") != "accept":
-                raise _reject(response)
-
-    # Run the checks selected by the Rust planner before dispatching any sink.
-    recheck = AUTHORITY["runner_rechecks"][kind]
-    runner = inline_plan or node_tool_plan or vitest_plan or node_test_plan
-    if recheck is not None:
-        if runner is None:
-            raise _reject()
-        argv = runner.command
-        planned = planned_route_argv(argv) if recheck["argv"] == "route" else argv
-        underlying = {**payload, "tool_input": {**tool_input, "command": shlex.join(planned)}}
-        directories: tuple[Path | None, ...] = (
-            capability_directories() if recheck["scope"] == "capabilities" else (None,)
-        )
+    def reauthorize(operation: str, argv: tuple[str, ...], role: str) -> None:
+        text, directories, mode = _authorization_plan(operation, argv, **context)
+        request = {**payload, "tool_input": {**tool_input, "command": text}}
         for directory in directories:
-            request = underlying if directory is None else {**underlying, "cwd": str(directory)}
-            response = settled_authority(authorize, request)
-            if recheck["receipt"] == "carry":
+            current = request if directory is None else {**request, "cwd": directory}
+            response = settled_authority(authorize, current)
+            if mode == "carry":
                 response = carried_receipt(response, issued)
-            outcome = check(response)
-            if outcome == "retry_wrapped" and recheck["receipt"] == "anchor" and wrapped is not None:
+            outcome = check(response, role)
+            if outcome == "retry_wrapped" and mode == "anchor" and wrapped is not None:
                 issued_input = wrapped.get("tool_input")
-                if isinstance(issued_input, dict) and node_tool_plan is not None:
-                    anchored_command = shlex.join(anchored_argv(argv, Path(node_tool_plan.cwd)))
+                if isinstance(issued_input, dict):
+                    anchored, _, _ = _authorization_plan("anchor", argv, **context)
                     response = settled_authority(
-                        authorize, {**wrapped, "tool_input": {**issued_input, "command": anchored_command}}
+                        authorize, {**wrapped, "tool_input": {**issued_input, "command": anchored}}
                     )
-                    outcome = check(response)
+                    outcome = check(response, role)
             if outcome != "accept":
                 raise _reject(response)
-    elif runner is not None:
+
+    def authorize_capability(argv: tuple[str, ...]) -> None:
+        reauthorize("capability", argv, "capability")
+
+    runner = inline_plan or node_tool_plan or vitest_plan or node_test_plan
+    if (AUTHORITY["runner_rechecks"][kind] is None) != (runner is None):
         raise _reject()
+    if runner is not None:
+        reauthorize("runner", runner.command, "planned")
 
     if inline_plan is not None:
         return run_restricted_inline_eval(
