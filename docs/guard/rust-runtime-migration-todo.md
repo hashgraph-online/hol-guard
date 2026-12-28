@@ -11,7 +11,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 ### Implementation
 
 - [x] On macOS arm64 at `30db6a3a78`, hold an exclusive SQLite lock for 900 milliseconds during an installed launch wait. After release, Rust returned the existing block. A separate storage gate check also returned the block.
-- [ ] Verify the combined wheel caps both workspace filenames at 600 seconds, retains zero and still reads an existing decision when an older client sends 900. Check repair recovery after a crash between commit and cleanup.
+- [x] At `786682b61c` on macOS arm64, both workspace filenames capped 601 seconds at 600 and retained zero. The previous build accepted 601. A direct request for 900 seconds returned the existing block after lock contention. Recovery preserved the committed pair after a crash before cleanup.
+- [x] The same wheel matched all 1,275 Guard Python modules and omitted 31 retired modules. The upgrade and uninstall preserved user settings. Both abrupt exits recovered one activity each and cleared the journals. Outage and repair compatibility passed with 3.63.0 and 3.62.0.
 
 - [x] On macOS arm64, the installed wheel at `310d799984` refused command activity when both journals were blocked. A retry with only the pending journal available succeeded. After resident replacement, replaying both copies of an already committed post produced one stored activity and empty journals. A separate interrupted drain recovered the paired command on writer restart.
 
@@ -25,7 +26,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] At `76d8943a91`, integrate the Windows environment changes from `ede304b0ca` in the native CLI contract and its packaged copy. Keep the retired Python environment module out of the build.
 - [x] On macOS arm64, verify the 3.63.0 wheel built at `76d8943a91`. All 1,274 Guard Python modules matched the source and 31 retired modules were absent. Upgrade and removal preserved user settings. Both the current and 3.62.0 selections passed the outage checks. Interrupting the current resident after acknowledgement recovered one activity and cleared the journals in both the primary and pending cases.
 - [x] On that build, the 73 CLI input and sender checks passed on macOS. Windows execution still needs hosted verification.
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `76d8943a91`, the branch removes 31 Guard Python modules relative to `ede304b0ca`. The 43 remaining Python paths containing `hook` total 11,474 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `786682b61c`, the 43 remaining Guard Python paths containing `hook` total 11,466 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 - [ ] Verify the combined candidate in hosted CI. Check both Windows relay jobs for exactly one read-only inspection each. Keep all review fixes on #11095.
 
 - [x] At `76de23fa18` on macOS arm64, the installed client preserved the block and left a one-time allow available on both 3.62.0 and 3.63.0. The new store rendered the inspection response. The earlier store returned its preview. Live revalidation and exact claim settlement passed on 3.63.0. The earlier store lacks exact claim settlement.
