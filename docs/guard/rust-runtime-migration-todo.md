@@ -8,6 +8,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Implementation
 
+- [x] At `ebc81e4f22`, the installed 3.63.0 client ran a workspace shell script with both the 3.62.0 and 3.63.0 policy residents on macOS arm64. Each pairing stopped before execution after a policy change, then ran after restoration. Both preserved existing Git links, quarantined a new link and cleared journal and temporary state. This covers the paired launch. The separate snapshot publication mismatch remains open.
+
 - [x] At `ba230cc376`, Rust checked the live receipt before signing a captured repair and rebuilt the authenticated repair or inverse on load. Both installed runtime selections created and reopened the private request, refused changed configuration and recovered after restoration. An expired review, a replaced file and a manifest outside its receipt were refused.
 - [x] On the same macOS arm64 build, the installed CLI verified the repair before retiring its inverse. Journal recovery preserved one event after reopening. The normal upgrade from 3.62.0 and uninstall preserved user configuration. The wheel matched 1,271 Guard modules with 31 retired. The branch still has 43 Python paths containing `hook` under Guard.
 

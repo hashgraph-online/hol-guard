@@ -29,6 +29,45 @@ pytestmark = [
 ]
 
 
+def test_git_watch_quarantines_only_new_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+    import tempfile
+
+    from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+    from codex_plugin_scanner.guard.runtime.restricted_workspace_git_links import GitDataWatch, watched_git_data
+
+    root = tmp_path.resolve()
+    guard, workspace = root / "guard", root / "workspace"
+    guard.mkdir(mode=0o700)
+    workspace.mkdir()
+    monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("HOL_GUARD_HOME", str(guard))
+    monkeypatch.setattr(tempfile, "tempdir", str(root))
+    subprocess.run(["git", "init", "-q", "--template="], cwd=workspace, check=True)
+    hooks = workspace / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    existing, added = hooks / "existing", hooks / "added"
+    existing.symlink_to("../../original")
+    selected = native_runtime_status().identity
+    assert selected and selected.path.samefile(os.environ["HOL_GUARD_NATIVE_BINARY"])
+    try:
+        for insert in (True, False):
+            watch = GitDataWatch()
+            with watched_git_data(watch, {"linked_git": None}, workspace=workspace, guard_home=guard):
+                assert list((guard / "contained-git-links").glob("*.json"))
+                if insert:
+                    added.symlink_to("../../new")
+            watch.require()
+            assert existing.is_symlink() and not added.is_symlink()
+            assert not list((guard / "contained-git-links").glob("*.json"))
+            assert not list(root.glob("hol-guard-git-check-*"))
+            assert native_runtime_status().identity == selected
+        saved = [link for link in (guard / "quarantined-git-links").rglob("*") if link.is_symlink()]
+        assert len(saved) == 1 and os.readlink(saved[0]) == "../../new"
+    finally:
+        close_native_residents(guard)
+
+
 def test_state_grant_is_bound_to_both_receipts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home = tmp_path / "home"
     workspace = tmp_path / "workspace"

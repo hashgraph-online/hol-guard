@@ -12,6 +12,8 @@ Before launching each widened command, confirm the grant again after backend pre
 
 ### Combined delivery and recovery
 
+Keep the Git data journal, sandbox profile and settlement on one verified runtime. If an older policy resident lacks the watch feature, use the package helper with separate temporary state. Keep the durable journal under the original Guard home. Preserve existing links and quarantine newly introduced links. Never repeat a journal operation after an uncertain reply.
+
 The contained launcher must ask the live authority about the same command and directories that the runner uses. Rust selects the routed arguments, quotes them, orders the workspace, caller and plan directories and removes duplicates. Only retry a wrapped command after the authority requests it. A missing plan or rejected recheck stops execution.
 
 Use [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) for the entire remaining hook migration. Build one candidate for the worker, evidence writer, repair and installation paths. Run focused checks locally and push the changes together. Repeat hosted verification after a review fix changes the candidate.
