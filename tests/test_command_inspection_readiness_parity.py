@@ -153,6 +153,20 @@ def test_rejected_terminal_reply_names_the_unusable_answer_not_a_failed_evaluati
     assert "bound native model" not in str(payload["trace"])
 
 
+def test_uncertain_inspection_result_is_terminal_and_has_no_accepted_model(tmp_path):
+    answer = unavailable_command_inspection("git status", reason_code="inspection_result_unavailable")
+    client = _AlwaysAnswers(answer)
+    payload = _inspect(client, tmp_path)
+    assert client.calls == 1
+    assert payload["minimum_action"] == "block" and payload["command_model"] is None
+    readiness = payload["readiness"]
+    assert isinstance(readiness, dict)
+    assert readiness["reason_code"] == "inspection_result_unavailable" and readiness["state"] == "failed"
+    classification = payload["classification"]
+    assert isinstance(classification, dict)
+    assert "may have run" in str(classification["reason"]) and "No verdict" in str(classification["reason"])
+
+
 def test_a_daemon_that_never_answers_is_typed_not_a_match(tmp_path):
     class _Refuses:
         def inspect_command(self, payload: dict[str, object], *, timeout: float | None = None) -> dict[str, object]:

@@ -221,6 +221,15 @@ fn respond_terminal_with(
         Ok(answer) => answer,
         // Only the pre-delivery failure can be relayed by the existing edge.
         Err(CallError::Unavailable) => return None,
+        Err(CallError::Raised(_) | CallError::NoAnswer) if enabled => {
+            // The accepted inspection may have run. Do not expose the error
+            // object or let a connection drop trigger a second evaluation.
+            return Some((
+                502,
+                serde_json::json!({"error": "inspection_result_unavailable"}),
+                true,
+            ));
+        }
         Err(CallError::Raised(_) | CallError::NoAnswer) => {
             return Some((DROPPED, Value::Null, false))
         }

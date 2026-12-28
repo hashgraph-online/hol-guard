@@ -206,3 +206,17 @@ fn original_oracle_encoder_keeps_finite_nested_floats() {
     encode(&value, &mut bytes, true);
     assert_eq!(bytes.as_slice(), br#"[{"nested":1.25}]"#);
 }
+
+#[test]
+fn uncertain_inspection_result_matches_explicit_python_projection() {
+    let actual = unavailable(
+        "synthetic",
+        None,
+        false,
+        Some("inspection_result_unavailable"),
+    );
+    assert_eq!(
+        digest(&actual),
+        "6e2fe37f64bb773d5002c34876665e91bcfdc2c8da3ea55c7ef29d92dc83761e"
+    );
+}

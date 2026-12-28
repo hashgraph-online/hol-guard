@@ -129,16 +129,26 @@ mod tests {
                 respond_terminal_with(INSPECT, request(), enabled, |_| Err(CallError::Unavailable)),
                 None
             );
-            assert_eq!(
-                respond_terminal_with(INSPECT, request(), enabled, |_| Err(CallError::NoAnswer)),
+            let expected = if enabled {
+                Some((502, json!({"error":"inspection_result_unavailable"}), true))
+            } else {
                 Some((DROPPED, Value::Null, false))
-            );
-            assert_eq!(
-                respond_terminal_with(INSPECT, request(), enabled, |_| Err(CallError::Raised(
-                    Map::new()
-                ))),
-                Some((DROPPED, Value::Null, false))
-            );
+            };
+            for failure in [
+                CallError::NoAnswer,
+                CallError::Raised(Map::from_iter([(
+                    "message".into(),
+                    json!("private synthetic error"),
+                )])),
+            ] {
+                let mut calls = 0;
+                let response = respond_terminal_with(INSPECT, request(), enabled, |_| {
+                    calls += 1;
+                    Err(failure)
+                });
+                assert_eq!(calls, 1);
+                assert_eq!(response, expected);
+            }
             let error = json!({"status":400,"body":{"error":"invalid_inspection_command"},"no_store":false});
             assert_eq!(
                 respond_terminal_with(INSPECT, request(), enabled, |_| Ok(error.clone())),
@@ -146,6 +156,16 @@ mod tests {
             );
         }
         let path = "/v1/extension-controls/test";
+        assert_eq!(
+            respond_terminal_with(path, request(), true, |_| Err(CallError::NoAnswer)),
+            Some((DROPPED, Value::Null, false))
+        );
+        assert_eq!(
+            respond_terminal_with(path, request(), true, |_| Err(
+                CallError::Raised(Map::new())
+            )),
+            Some((DROPPED, Value::Null, false))
+        );
         let _ = respond_terminal_with(path, request(), true, |args| {
             assert!(args.get(REQUEST_FIELD).is_none());
             assert_eq!(args["path"], path);

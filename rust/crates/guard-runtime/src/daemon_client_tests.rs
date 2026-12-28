@@ -205,3 +205,197 @@ fn a_conditional_get_reports_not_modified_and_the_etag() {
     assert_eq!(fresh["size"], 7);
     assert!(server.join().unwrap()[0].contains("If-None-Match: \"v7\""));
 }
+
+// The strict inspection client waits for a clean peer EOF. Read the entire
+// small synthetic request before closing so an unread body cannot reset it.
+fn read_inspection_request(stream: &mut TcpStream) -> String {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut raw = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "synthetic inspection request timed out"
+        );
+        stream.set_read_timeout(Some(remaining)).unwrap();
+        let count = stream.read(&mut chunk).unwrap();
+        assert!(count > 0, "synthetic inspection request ended early");
+        raw.extend_from_slice(&chunk[..count]);
+        assert!(
+            raw.len() <= 65_536,
+            "synthetic inspection request exceeded fixture cap"
+        );
+        if let Some(end) = raw.windows(4).position(|window| window == b"\r\n\r\n") {
+            let head = std::str::from_utf8(&raw[..end]).unwrap();
+            let length = head
+                .split("\r\n")
+                .skip(1)
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("Content-Length")
+                        .then(|| value.trim().parse::<usize>().unwrap())
+                })
+                .expect("inspection includes Content-Length");
+            let total = end + 4 + length;
+            assert!(total <= 65_536 && raw.len() <= total);
+            if raw.len() == total {
+                return String::from_utf8(raw).unwrap();
+            }
+        }
+    }
+}
+
+fn serve_inspection(responses: Vec<Vec<u8>>) -> (String, thread::JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = thread::spawn(move || {
+        let mut seen = Vec::new();
+        for response in responses {
+            let (mut stream, _) = listener.accept().unwrap();
+            seen.push(read_inspection_request(&mut stream));
+            stream
+                .set_write_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            stream.write_all(&response).unwrap();
+            stream.shutdown(Shutdown::Write).unwrap();
+        }
+        seen
+    });
+    (format!("http://127.0.0.1:{port}"), handle)
+}
+
+fn inspection_fixture(status: &str, floor: &str, command: &str) -> Value {
+    json!({"schema_version":2,"status":status,"command":command,
+        "minimum_action":floor,"classification":{"matched":status=="review","explicitly_benign":false,
+        "action_class":null,"reason":"synthetic","normalized_command":command,"wrapper_chain":[]},
+        "risk_classes":[],"signals":[],"extensions":[],"rules":[],"trace":[],"controlling_rule_id":null,
+        "command_model":{},"policy_evaluation":"not_run","side_effects":"none"})
+}
+
+fn inspect_request(url: &str, limit: usize) -> Value {
+    json!({"schema":SCHEMA,"op":"request","daemon_url":url,"auth":"synthetic",
+        "method":"POST","path":"/v1/extension-controls/inspect","body":{"command":"echo synthetic"},
+        "timeout_ms":2000,"max_bytes":limit})
+}
+
+fn assert_uncertain(answer: Value) {
+    assert_eq!(answer["error"], "inspection_result_unavailable");
+    assert!(answer.get("ok").is_none());
+    assert!(answer["status"].is_null());
+}
+
+#[test]
+fn inspection_uncertainty_after_write_is_distinct_and_never_accepts_truncated_body() {
+    let complete = inspection_fixture("review", "review", "echo synthetic");
+    let responses = vec![
+        Vec::new(),
+        b"HTTP/1.1 200 OK\r\nContent-Length: 40\r\n\r\n{\"a\":1}".to_vec(),
+        http("200 OK", "[1,2]"),
+        http("200 OK", r#"{"a":"xxxxxxxx"}"#),
+        b"HTTP/1.1 200 OK\r\n\r\n{\"a\":1}".to_vec(),
+        b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nContent-Length: 7\r\n\r\n{\"a\":1}".to_vec(),
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7\r\n{\"a\":1}\r\n0\r\n".to_vec(),
+        b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\n{\"a\":1}extra".to_vec(),
+        http("200 OK", &complete.to_string()),
+    ];
+    let (url, server) = serve_inspection(responses);
+    for limit in [1024, 1024, 1024, 4, 1024, 1024, 1024, 1024] {
+        assert_uncertain(call(inspect_request(&url, limit)));
+    }
+    assert_eq!(call(inspect_request(&url, 1024))["ok"], complete);
+    let seen = server.join().unwrap();
+    assert_eq!(seen.len(), 9);
+    assert!(seen
+        .iter()
+        .all(|request| request.starts_with("POST /v1/extension-controls/inspect HTTP/1.1")));
+}
+
+#[test]
+fn inspection_only_recognizes_explicit_predelivery_or_terminal_http_and_bound_cold_readiness() {
+    let mut cold = inspection_fixture("native_unavailable", "review", "echo synthetic");
+    let malformed_cold = cold.clone();
+    cold["readiness"] = json!({"state":"unavailable","reason_code":"native_review_unavailable",
+        "verdict":"not_evaluated","safe_verdict":false,"recovery_commands":["hol-guard daemon status","hol-guard daemon repair"]});
+    let responses = vec![
+        http("502 Bad Gateway", "[]"),
+        http("500 Internal Server Error", r#"{"error":"unexpected"}"#),
+        http("400 Bad Request", r#"{"error":"invalid_arguments"}"#),
+        http("503 Service Unavailable", r#"{"error":"unexpected"}"#),
+        http(
+            "502 Bad Gateway",
+            r#"{"error":"inspection_result_unavailable","unexpected":true}"#,
+        ),
+        http("200 OK", "{}"),
+        http(
+            "401 Unauthorized",
+            r#"{"error":"unexpected","error":"unauthorized"}"#,
+        ),
+        http(
+            "200 OK",
+            &cold.to_string().replace(
+                r#""state":"unavailable""#,
+                r#""state":"failed","state":"unavailable""#,
+            ),
+        ),
+        http("200 OK", &malformed_cold.to_string()),
+        http(
+            "200 OK",
+            &inspection_fixture("review", "review", "other command").to_string(),
+        ),
+        http("200 OK", &cold.to_string()),
+        http(
+            "502 Bad Gateway",
+            r#"{"error":"inspection_terminal_rejected"}"#,
+        ),
+        http(
+            "502 Bad Gateway",
+            r#"{"error":"inspection_result_unavailable"}"#,
+        ),
+        http("401 Unauthorized", r#"{"error":"unauthorized"}"#),
+        http("403 Forbidden", r#"{"error":"forbidden_origin"}"#),
+        http("503 Service Unavailable", "daemon overload\n"),
+    ];
+    let (url, server) = serve_inspection(responses);
+    for _ in 0..10 {
+        assert_uncertain(call(inspect_request(&url, 1024)));
+    }
+    assert_eq!(call(inspect_request(&url, 1024))["ok"], cold);
+    for (status, code) in [
+        (502, Some("inspection_terminal_rejected")),
+        (502, Some("inspection_result_unavailable")),
+        (401, Some("unauthorized")),
+        (403, Some("forbidden_origin")),
+        (503, None),
+    ] {
+        let answer = call(inspect_request(&url, 1024));
+        assert_eq!(answer["error"], "http");
+        assert_eq!(answer["status"], status);
+        assert_eq!(answer["code"].as_str(), code);
+    }
+    assert_eq!(server.join().unwrap().len(), 16);
+}
+
+#[test]
+fn inspection_connect_failure_remains_pre_delivery_but_silent_reply_is_uncertain() {
+    let unavailable = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = unavailable.local_addr().unwrap().port();
+    drop(unavailable);
+    let request = |port, timeout| {
+        json!({"schema":SCHEMA,"op":"request","daemon_url":format!("http://127.0.0.1:{port}"),
+        "auth":"synthetic","method":"POST","path":"/v1/extension-controls/inspect","body":{},"timeout_ms":timeout})
+    };
+    assert_eq!(call(request(port, 2000))["error"], "transport");
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let holder = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        assert!(read_inspection_request(&mut stream)
+            .starts_with("POST /v1/extension-controls/inspect HTTP/1.1"));
+        thread::sleep(Duration::from_millis(600));
+    });
+    let answer = call(request(port, 200));
+    assert_eq!(answer["error"], "inspection_result_unavailable");
+    holder.join().unwrap();
+}

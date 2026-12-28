@@ -57,6 +57,7 @@ def exercise_installed_terminal(
     wheel = Path(os.environ["HOL_GUARD_LIFECYCLE_SCENARIO_INSTALLED_WHEEL"]).resolve()
     with ZipFile(wheel) as archive:
         for relative in (
+            "guard/native_daemon_client_exchange.py",
             "guard/extension_control_host.py",
             "guard/extension_controls/extension_control_api.py",
             "guard/extension_controls/extension_control_inspection.py",
@@ -69,6 +70,7 @@ def exercise_installed_terminal(
     assert status.identity and status.capabilities
     assert (status.identity.path.resolve(), status.identity.sha256, status.capabilities.build_sha) == selected
     assert (_FEATURE in status.capabilities.features) is current
+    assert ("command-inspection-phase-v1" in status.capabilities.features) is current
 
     home = tmp_path / "terminal-home"
     workspace = home / "workspace"
@@ -82,6 +84,7 @@ def exercise_installed_terminal(
     offers: list[tuple[str | None, bool]] = []
     unsupported = False
     corrupt = False
+    raised = False
 
     def review(command: str, **kwargs: object) -> SimpleNamespace:
         assert command == _COMMAND
@@ -116,6 +119,9 @@ def exercise_installed_terminal(
         if method == "POST" and path == _INSPECT:
             marked = terminal.REPLY_FIELD in answer
             offers.append((terminal_offer, marked))
+            if raised:
+                assert marked and terminal_offer == terminal.VERSION
+                raise RuntimeError("synthetic delivered inspection error")
             if corrupt:
                 assert marked and terminal_offer == terminal.VERSION
                 # Change only this synthetic completed marker after real
@@ -214,6 +220,28 @@ def exercise_installed_terminal(
             assert terminal.REPLY_FIELD not in unavailable and terminal.OFFER_FIELD not in unavailable
             assert_single(True)
             corrupt = False
+            raised = True
+            with pytest.raises(GuardDaemonRequestError) as rejected:
+                client.inspect_command(payload)
+            assert rejected.value.status == 502 and rejected.value.code == "inspection_result_unavailable"
+            assert_single(True)
+            unavailable = inspect_through_daemon(
+                _COMMAND,
+                guard_home=guard_home,
+                workspace=workspace,
+                home=home,
+                client_for=lambda _home: client,
+                ensure_daemon=forbidden,
+                sleep=forbidden,
+            )
+            readiness = unavailable.get("readiness")
+            assert isinstance(readiness, dict)
+            assert readiness["reason_code"] == "inspection_result_unavailable" and readiness["safe_verdict"] is False
+            assert readiness["state"] == "failed" and unavailable["minimum_action"] == "block"
+            assert unavailable["command_model"] is None
+            assert "synthetic delivered inspection error" not in str(unavailable)
+            assert_single(True)
+            raised = False
 
         after = client._get("/v1/extension-controls/effective", timeout=30.0)
         assert after.get("health") == "protected"

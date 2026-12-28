@@ -30,8 +30,12 @@ WARMUP_BUDGET_SECONDS = 5.0
 WARMUP_POLL_SECONDS = 0.5
 
 
-def _terminal_rejected(error: GuardDaemonRequestError) -> bool:
-    return error.status == 502 and error.code == "inspection_terminal_rejected"
+def _inspection_failure_code(error: GuardDaemonRequestError) -> str | None:
+    if error.status == 502 and error.code in {"inspection_terminal_rejected", "inspection_result_unavailable"}:
+        return error.code
+    if error.status is None and error.code == "inspection_result_unavailable":
+        return error.code
+    return None
 
 
 class InspectionClient(Protocol):
@@ -104,10 +108,10 @@ def inspect_through_daemon(
     try:
         payload = ask()
     except GuardDaemonRequestError as error:
-        # The edge has a completed but rejected terminal reply. Do not repair
-        # and send the command a second time merely to recover presentation.
-        if _terminal_rejected(error):
-            return unavailable("inspection_terminal_rejected")
+        # A completed or possibly delivered inspection cannot be replayed
+        # merely to recover presentation.
+        if (code := _inspection_failure_code(error)) is not None:
+            return unavailable(code)
         try:
             ensure_daemon(guard_home, home_dir=home)
         except TimeoutError:
@@ -117,8 +121,8 @@ def inspect_through_daemon(
         try:
             payload = ask()
         except GuardDaemonRequestError as error:
-            if _terminal_rejected(error):
-                return unavailable("inspection_terminal_rejected")
+            if (code := _inspection_failure_code(error)) is not None:
+                return unavailable(code)
             return unavailable("daemon_request_failed")
     deadline = clock() + WARMUP_BUDGET_SECONDS
     while _still_warming(payload) and clock() + WARMUP_POLL_SECONDS < deadline:
@@ -131,8 +135,8 @@ def inspect_through_daemon(
             # answer cannot keep the CLI waiting past it.
             payload = ask(remaining)
         except GuardDaemonRequestError as error:
-            if _terminal_rejected(error):
-                return unavailable("inspection_terminal_rejected")
+            if (code := _inspection_failure_code(error)) is not None:
+                return unavailable(code)
             return unavailable("daemon_request_failed")
     return _with_readiness(payload, "native_review_unavailable", guard_home)
 

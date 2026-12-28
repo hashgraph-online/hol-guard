@@ -215,8 +215,16 @@ def test_request_failure_after_start_is_typed(monkeypatch):
 
 
 @pytest.mark.parametrize("previous", ["none", "transport", "warming"])
-def test_completed_terminal_rejection_is_not_retried(monkeypatch, previous):
-    rejected = GuardDaemonRequestError("terminal rejected", status=502, code="inspection_terminal_rejected")
+@pytest.mark.parametrize(
+    "status, reason",
+    [
+        (502, "inspection_terminal_rejected"),
+        (502, "inspection_result_unavailable"),
+        (None, "inspection_result_unavailable"),
+    ],
+)
+def test_completed_terminal_rejection_is_not_retried(monkeypatch, previous, status, reason):
+    rejected = GuardDaemonRequestError("terminal rejected", status=status, code=reason)
     earlier = {
         "none": [],
         "transport": [GuardDaemonRequestError("down")],
@@ -233,13 +241,21 @@ def test_completed_terminal_rejection_is_not_retried(monkeypatch, previous):
     assert clock.now == (0.5 if previous == "warming" else 0.0)
     assert payload["status"] == "native_unavailable" and payload["minimum_action"] == "block"
     assert payload["readiness"]["state"] == "failed"
-    assert payload["readiness"]["reason_code"] == "inspection_terminal_rejected"
+    assert payload["readiness"]["reason_code"] == reason
     assert payload["readiness"]["safe_verdict"] is False
     assert payload["command_model"] is None
     assert "No verdict" in payload["classification"]["reason"]
 
 
-@pytest.mark.parametrize("status, code", [(503, "inspection_terminal_rejected"), (502, "other_error")])
+@pytest.mark.parametrize(
+    "status, code",
+    [
+        (503, "inspection_terminal_rejected"),
+        (502, "other_error"),
+        (None, "inspection_terminal_rejected"),
+        (503, "inspection_result_unavailable"),
+    ],
+)
 def test_other_daemon_errors_keep_existing_recovery(monkeypatch, status, code):
     starts = []
 

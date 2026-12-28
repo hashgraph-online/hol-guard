@@ -268,6 +268,20 @@ fn a_rejected_inspection_reply_is_failed_without_a_verdict() {
 }
 
 #[test]
+fn an_uncertain_inspection_result_is_failed_without_a_verdict() {
+    let payload = readiness_payload("inspection_result_unavailable");
+    assert_eq!(payload["state"], "failed");
+    assert_eq!(payload["reason_code"], "inspection_result_unavailable");
+    assert_eq!(payload["verdict"], "not_evaluated");
+    assert_eq!(payload["safe_verdict"], false);
+    assert_eq!(payload["retry"], false);
+    let rejected = readiness_payload("inspection_terminal_rejected");
+    assert_ne!(payload["reason_code"], rejected["reason_code"]);
+    assert_eq!(payload["recovery_commands"], rejected["recovery_commands"]);
+    assert!(!payload["recovery_commands"].as_array().unwrap().is_empty());
+}
+
+#[test]
 fn an_unknown_reason_is_unavailable_and_not_echoed() {
     let payload = readiness_payload("Some free text /Users/x/secret");
     assert_eq!(payload["state"], "unavailable");

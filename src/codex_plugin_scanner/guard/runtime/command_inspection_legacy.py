@@ -17,13 +17,16 @@ UNAVAILABLE_REASON_CODES = frozenset(
         "native_review_unavailable",
         "native_evaluation_failed",
         "inspection_terminal_rejected",
+        "inspection_result_unavailable",
         "daemon_not_running",
         "daemon_start_failed",
         "daemon_start_timeout",
         "daemon_request_failed",
     }
 )
-FAILED_REASON_CODES = frozenset({"native_evaluation_failed", "inspection_terminal_rejected"})
+FAILED_REASON_CODES = frozenset(
+    {"native_evaluation_failed", "inspection_terminal_rejected", "inspection_result_unavailable"}
+)
 UNAVAILABLE_RECOVERY_COMMANDS = ("hol-guard daemon status", "hol-guard daemon repair")
 # Native reason codes that say only that evaluation failed. Any other reason a
 # native block carries is a decision, and inspection reports it as one.
@@ -73,9 +76,11 @@ def unavailable_command_inspection(
     if not command_text:
         raise ValueError("Command text cannot be empty")
     terminal_rejected = reason_code == "inspection_terminal_rejected"
-    failed = native_evaluation_failed or terminal_rejected
-    if terminal_rejected:
-        # A completed but rejected reply supplies neither a model nor a verdict.
+    result_unavailable = reason_code == "inspection_result_unavailable"
+    unusable = terminal_rejected or result_unavailable
+    failed = native_evaluation_failed or unusable
+    if unusable:
+        # A rejected or uncertain reply supplies neither a model nor a verdict.
         canonical_command = None
     if canonical_command is None:
         preview = None
@@ -96,13 +101,15 @@ def unavailable_command_inspection(
             "reason": (
                 "The native inspection completed, but its reply could not be verified. No verdict is available."
                 if terminal_rejected
+                else "The native inspection may have run, but no usable reply was received. No verdict is available."
+                if result_unavailable
                 else "Native command evaluation failed. The command remains blocked."
                 if native_evaluation_failed
                 else "Native inspection is unavailable. Check native runtime and command-control status."
             ),
             "recovery": (
                 "Check the native runtime and command-control status before requesting another inspection."
-                if terminal_rejected
+                if unusable
                 else "Re-run the Guard scan or repair the native runtime; the command stays blocked "
                 "until evaluation succeeds."
                 if native_evaluation_failed
@@ -126,6 +133,9 @@ def unavailable_command_inspection(
                     "A completed inspection reply was rejected. No usable native decision or command model was "
                     "accepted, and inspection was not repeated."
                     if terminal_rejected
+                    else "The inspection outcome is uncertain. No usable native decision or command model "
+                    "was accepted, and inspection was not repeated."
+                    if result_unavailable
                     else "Native command evaluation failed; the bound native model and terminal block are preserved."
                     if native_evaluation_failed
                     else "No Python matcher fallback or target execution was performed."
@@ -135,8 +145,8 @@ def unavailable_command_inspection(
         "policy_evaluation": "not_run",
         "side_effects": "none",
         "readiness": inspection_readiness(
-            "inspection_terminal_rejected"
-            if terminal_rejected
+            reason_code
+            if unusable and reason_code is not None
             else "native_evaluation_failed"
             if native_evaluation_failed
             else (reason_code or "native_review_unavailable"),
