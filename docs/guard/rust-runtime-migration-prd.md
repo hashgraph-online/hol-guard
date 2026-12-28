@@ -54,6 +54,8 @@ Read launch approval statuses in one read-only snapshot per poll. Query 128 keys
 
 Use the packaged Rust contract to select structured output, local review, containment and queue delivery. A worker can request queue delivery only when a tool call has a containment sink and the resident supports the envelope, handoff and queue features. Check these conditions in the same PR as the installed worker and approval flows.
 
+For a live approval wait, send the bridge process identity, timeout and review workspace. Keep tool contents in the review request alone. Rust must check the process and timeout before linking the operation. If the silent reply has no approval link, store the review without a waiting operation or resume record. Verify this with both the current and previous resident.
+
 Select evidence routes in Rust for each combination of writer capabilities. A local size limit can justify a split submission. A refusal from the writer ends that submission. Never repeat discovery to recover an activity.
 
 Use the same Rust check for removal reports from the controller and from older launchers. Before returning an acknowledgement, require every original harness in order and reject unrendered adapter failures. Recovery may show an ordered prefix. Even a complete recovered list cannot retire receipts. Send only status, uncertainty, harness names and failure markers to the verifier. Keep backup paths and retirement tokens out of that request. If verification fails after dispatch, read the receipts without repeating removal.

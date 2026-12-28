@@ -8,11 +8,11 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `d38c5db6b8`, the 43 remaining Guard Python paths containing `hook` total 11,495 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `df693be600`, the 43 remaining Guard Python paths containing `hook` total 11,502 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
-  | Worker, routes and server registry | 12 | 3,534 |
+  | Worker, routes and server registry | 12 | 3,541 |
   | Native adapters and projections | 10 | 3,240 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,882 |
   | CLI | 4 | 945 |
@@ -56,6 +56,18 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Verify delayed discovery, clock rollback, cross-writer and direct writes, reservation abandonment, Forget/prune and current/prior durable recovery before enabling new pre-durable discovery retention. Do not mark these new ticket/ordering protections complete on the combined migration. Keep prototype source and historical evidence; the final smaller migration preserves main's counted pre-durable refusal and existing durable store retry/recovery.
 
 ## Verification history
+
+### Combined verification
+
+The hosted run at `ec4dc7a15e` completed with 310 successful checks, 42 skipped and no unresolved review threads. That run predates the launcher and approval changes. Both Windows discovery jobs exercised process retirement and read-only grant inspection.
+
+On macOS arm64, the installed 3.63.0 wheel at `d38c5db6b8` created a waiting operation for an unlinked silent review with both 3.63.0 and 3.62.0 selected. At `f9c9740761`, the new store dropped the wait but 3.62.0 still created it.
+
+At `df693be600` both stores linked a valid wait and stored no operation or resume record for an unlinked review, a zero timeout or a boolean timeout. The installed 3.63.0 wheel matched all 1,276 Guard modules in the source inventory and omitted 31 retired modules. Both versions passed the launcher inspection and recovery checks.
+
+The full worker with automatic selection used the bundled runtime even with 3.62.0 configured. A live process received a waiting operation and resume record, a stale identity received neither and a live process succeeded again. Forcing 3.62.0 on a fresh store failed closed during policy publication with `native_command_control_authority_not_current`. Keep that case separate from the successful queue checks. Preserve authority validation when checking upgrade behavior.
+
+The legacy relay returned six matching responses across three evidence formats. Two residents were still exiting when the relay returned. Waiting for both to exit before removing the disposable home fixed a cleanup race. This does not establish that relay exit alone confirms a durable flush.
 
 ### Launcher interruption at `d38c5db6b8`
 
