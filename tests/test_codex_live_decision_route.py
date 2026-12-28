@@ -74,14 +74,13 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     store, _ = _seed_resolved_request(tmp_path, request_id=request_id, action="block", with_exact_allow=False)
     request = store.get_approval_request(request_id)
 
-    token = "edge-preparation-fixture"
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.native_daemon_manage.load_guard_daemon_auth_token", lambda _home: token
-    )
+    from codex_plugin_scanner.guard.native_daemon_manage import ensure_guard_daemon_auth_token
+
+    daemon_auth = ensure_guard_daemon_auth_token(store.guard_home)
 
     def authenticated(args: dict[str, object]) -> dict[str, object]:
         message = json.dumps(args)
-        sig = hmac.digest(token.encode(), b"hol-guard:codex-live-prepared:v1\0" + message.encode(), "sha256")
+        sig = hmac.digest(daemon_auth.encode(), b"hol-guard:codex-live-prepared:v1\0" + message.encode(), "sha256")
         return {"message": message, "signature": sig.hex()}
 
     def unexpected_prepare(*_args: object, **_kwargs: object) -> None:
@@ -128,6 +127,16 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     }
     probe = authenticated({"home_dir": str(tmp_path), "probe": True})
     assert hook_calls.codex_live_prepared(store, probe)["prepared_protocol"] == 1
+    for malformed in (
+        {**probe, "signature": str(probe["signature"]).upper()},
+        {**probe, "message": str(probe["message"]) + " "},
+        authenticated({"store_effects": True, "outbox_generation": True}),
+        authenticated({"store_effects": True, "failure": "unknown"}),
+        authenticated({**args, "original": {"home_dir": "different"}}),
+    ):
+        with pytest.raises(LibraryCallError, match="invalid_arguments"):
+            hook_calls.codex_live_prepared(store, malformed)
+    assert permission_repairs == []
     continuation = authenticated(args)
     request_bytes = json.dumps(
         {"call": "hook.codex_live_prepared", "args": {**continuation, "signature": "0" * 64}}
@@ -185,8 +194,9 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     assert permission_repairs == [projected_worker]
     if projected_worker:
         with monkeypatch.context() as context:
+            started = time.monotonic()
             context.setattr(hook_calls, "time", SimpleNamespace(monotonic=lambda: started))
-            deadline = started + 0.25
+            deadline = started + 0.65
             reset = LIBRARY_CALL_DEADLINE.set(deadline)
             try:
                 assert hook_calls.codex_live_prepared(store, review_args) == reviewed
@@ -195,7 +205,8 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
                 LIBRARY_CALL_DEADLINE.reset(reset)
             reset = LIBRARY_CALL_DEADLINE.set(started)
             try:
-                assert hook_calls.codex_live_prepared(store, review_args) == {"fresh_review": None}
+                with pytest.raises(LibraryCallError, match="invalid_arguments"):
+                    hook_calls.codex_live_prepared(store, review_args)
             finally:
                 LIBRARY_CALL_DEADLINE.reset(reset)
     resume = store.get_request_resume(request_id)

@@ -38,6 +38,9 @@ mod workspace_preparation;
 
 use reads::{NativeReads, Outcome};
 
+#[path = "daemon_edge_prepared_authority.rs"]
+pub(crate) mod prepared_authority;
+
 const FRESH_REVIEW_BUDGET_MS: u64 = 1_450;
 const FRESH_REVIEW_EVENT: &str = "PreToolUse";
 

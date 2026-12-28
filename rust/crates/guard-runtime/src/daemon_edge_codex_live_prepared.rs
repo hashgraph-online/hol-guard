@@ -18,7 +18,6 @@ use super::{
 };
 
 pub(super) const CODEX_LIVE_PREPARED: &str = "hook.codex_live_prepared";
-const CODEX_LIVE_PREPARED_DOMAIN: &[u8] = b"hol-guard:codex-live-prepared:v1\0";
 const OUTBOX_WAKE_WAIT: Duration = Duration::from_secs(5);
 
 pub(super) fn call_codex_live_store(
@@ -167,7 +166,7 @@ pub(super) fn signed_prepared_args(
 ) -> Result<Value, CallError> {
     let encoded = serde_json::to_string(&message).map_err(|_| CallError::NoAnswer)?;
     let mut mac = Hmac::<Sha256>::new_from_slice(&config.token).map_err(|_| CallError::NoAnswer)?;
-    mac.update(CODEX_LIVE_PREPARED_DOMAIN);
+    mac.update(crate::daemon_edge::prepared_authority::DOMAIN);
     mac.update(encoded.as_bytes());
     Ok(json!({"message": encoded, "signature": hex::encode(mac.finalize().into_bytes())}))
 }

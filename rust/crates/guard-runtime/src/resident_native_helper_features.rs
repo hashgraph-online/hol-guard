@@ -188,6 +188,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-local-authority-integrity-v1",
     "native-codex-hook-authority-record-v1",
     crate::codex_hook_authority_record::REVIEW_REQUEST_ASSEMBLY_FEATURE,
+    crate::daemon_edge::prepared_authority::FEATURE,
     "codex-hook-review-request-file-v1",
     "codex-hook-review-request-finalize-v1",
     "codex-hook-review-request-create-v1",

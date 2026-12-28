@@ -249,7 +249,7 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     then records the terminal decision the bridge answers the harness with.
     """
 
-    return _codex_live_decision(store, args, prepared_by_edge=False)
+    return _codex_live_decision(store, args, prepared_route=None)
 
 
 def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
@@ -257,21 +257,23 @@ def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
 
     from ..library_calls import LibraryCallError
 
-    decoded = decode_prepared(store, args)
-    if decoded.get("store_effects") is True:
+    route, decoded = decode_prepared(store, args)
+    if route == "notify":
         _codex_live_store_effects(store, decoded.get("outbox_generation"), decoded.get("failure"))
         return {"notified": True}
-    if decoded.get("probe") is True:
+    if route == "probe":
         from ..project_identity import _process_directory
 
         home_dir = _server(store, decoded).home_dir
         if not isinstance(home_dir, Path) or decoded.get("home_dir") != str(home_dir):
             raise LibraryCallError("invalid_arguments")
         return {"prepared_protocol": 1, "cwd": _process_directory(), "projected_hook_payload": True}
-    return _codex_live_decision(store, decoded, prepared_by_edge=True)
+    return _codex_live_decision(store, decoded, prepared_route=route)
 
 
-def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared_by_edge: bool) -> dict[str, object]:
+def _codex_live_decision(
+    store: GuardStore, args: Mapping[str, Any], *, prepared_route: str | None
+) -> dict[str, object]:
     from ..codex_live_decision_revalidation import codex_live_store_input, review_codex_live_allow
     from ..hook_review.hook_fail_closed import WORKSPACE_STEPS
     from ..library_calls import LibraryCallError
@@ -283,44 +285,18 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
     server = _server(store, args)
     home_dir: Path = server.home_dir
 
-    live = WORKSPACE_STEPS["protocol"]["live"]
-    budget_ms: int = live["budget_ms"]
-    projected_hook_payload = prepared_by_edge and "projected_hook_payload" in payload
-    if projected_hook_payload:
-        supplied = payload.get("review_budget_ms")
-        facts = {
-            "$edge": prepared_by_edge,
-            "$review": args.get("review_only") is True and isinstance(args.get("projected_review"), dict),
-            "$payload": isinstance(payload.get("projected_hook_payload"), list),
-        }
-        if (
-            projected_route(live["projection"], payload, facts) != "review"
-            or type(supplied) is not int
-            or not 0 < supplied <= budget_ms
-        ):
-            raise LibraryCallError("invalid_arguments")
-        budget_ms = supplied
+    prepared_by_edge = prepared_route is not None
+    projected_hook_payload = prepared_route == "projected"
+    budget_ms = (
+        payload["review_budget_ms"] if projected_hook_payload else WORKSPACE_STEPS["protocol"]["live"]["budget_ms"]
+    )
     review_budget = budget_ms / 1000
     if prepared_by_edge:
         if not isinstance(home_dir, Path) or args.get("home_dir") != str(home_dir):
             raise LibraryCallError("invalid_arguments")
-        now = args.get("now")
-        original = args.get("original")
-        prepared = args.get("prepared")
-        if (
-            not isinstance(now, str)
-            or not isinstance(original, dict)
-            or (not projected_hook_payload and not isinstance(payload.get("hook_input"), str))
-            or original.get("home_dir") != args.get("home_dir")
-            or "prepared" not in args
-            or (
-                prepared is not None
-                and (not isinstance(prepared, dict) or not isinstance(prepared.get("authority_resolved"), bool))
-            )
-        ):
-            raise LibraryCallError("invalid_arguments")
-        if not projected_hook_payload:
-            original = {**original, "hook_input": payload["hook_input"]}
+        now = args["now"]
+        original = args["original"]
+        prepared = args["prepared"]
         _codex_live_store_effects(
             store,
             args.get("outbox_generation"),
