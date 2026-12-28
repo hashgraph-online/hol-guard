@@ -325,6 +325,8 @@ fn options_of_wrappers_and_listings_are_told_apart() {
         "cat > a.py <<'EOF'\nx = 1\nEOF\npytest -q",
         "cat <<-END | tee a\n\tx\n\tEND\ncargo test",
         "echo $((1 << 2))\npytest -q",
+        "echo $((1 << 2))\ncargo test\n2",
+        "(( x = (1 << 2) )); cat <<EOF\nx\nEOF\ncargo test",
         "cat <<< text\npytest -q",
     ] {
         assert!(runs_tests(command), "{command}");
@@ -345,6 +347,16 @@ fn options_of_wrappers_and_listings_are_told_apart() {
     ] {
         assert!(!runs_tests(command), "{command}");
     }
+}
+
+#[test]
+fn documents_without_an_end_are_read_once() {
+    let started = std::time::Instant::now();
+    let command = "cat <<A <<B\n".repeat(100_000);
+    assert!(!runs_tests(&command));
+    assert!(runs_tests(&format!("{command}pytest -q")));
+    // Reading the rest again for each of them takes many minutes.
+    assert!(started.elapsed().as_secs() < 30);
 }
 
 #[test]

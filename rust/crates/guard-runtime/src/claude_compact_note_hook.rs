@@ -52,7 +52,8 @@ fn summed_up(event: &[u8]) -> Option<(String, PathBuf)> {
 }
 
 /// Opens `transcript` if it is where Claude Code keeps the session `id` of
-/// this home: `projects/<project>/<id>.jsonl`, with no link leading elsewhere.
+/// this home: `projects/<project>/<id>.jsonl`. The user may keep `projects`
+/// itself behind a link; no link below it may lead elsewhere.
 fn own(claude: &Path, id: &str, transcript: &Path) -> Option<File> {
     let projects = claude.join("projects").canonicalize().ok()?;
     let found = transcript.canonicalize().ok()?;

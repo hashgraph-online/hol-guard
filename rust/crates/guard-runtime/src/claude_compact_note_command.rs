@@ -163,11 +163,15 @@ fn here_document(rest: &str) -> (Option<HereDocument>, &str) {
     )
 }
 
-/// `text` after the here-documents it starts with. One without an end mark
-/// was something else, such as a shift in arithmetic.
-fn past_here_documents<'a>(mut text: &'a str, documents: &mut Vec<HereDocument>) -> &'a str {
+/// `text` after the here-documents it starts with, and whether each had its
+/// end mark.
+fn past_here_documents<'a>(
+    mut text: &'a str,
+    documents: &mut Vec<HereDocument>,
+) -> (&'a str, bool) {
     for document in documents.drain(..) {
         let mut size = 0;
+        let mut ended = false;
         for line in text.split_inclusive('\n') {
             size += line.len();
             let line = line.trim_end_matches(['\r', '\n']);
@@ -177,12 +181,16 @@ fn past_here_documents<'a>(mut text: &'a str, documents: &mut Vec<HereDocument>)
                 line
             };
             if line == document.end {
-                text = &text[size..];
+                ended = true;
                 break;
             }
         }
+        if !ended {
+            return (text, false);
+        }
+        text = &text[size..];
     }
-    text
+    (text, true)
 }
 
 /// The words of each command in a line. Quoted text stays in its word, and
@@ -192,6 +200,11 @@ fn simple_commands(line: &str) -> Vec<Vec<String>> {
     let mut word = String::new();
     let mut quote = None;
     let mut documents = Vec::new();
+    // Cleared at the first document without an end mark, so that a line with
+    // many of them is not read again for each.
+    let mut look = true;
+    // Open parentheses since `((`, where `<<` is a shift.
+    let mut arithmetic = 0_usize;
     let mut characters = line.chars();
     while let Some(character) = characters.next() {
         match (quote, character) {
@@ -202,12 +215,19 @@ fn simple_commands(line: &str) -> Vec<Vec<String>> {
                 word.extend(characters.next().filter(|next| *next != '\n'));
             }
             (Some(_), _) => word.push(character),
-            (None, '<') if characters.as_str().starts_with('<') => {
+            (None, '<') if look && arithmetic == 0 && characters.as_str().starts_with('<') => {
                 let (document, rest) = here_document(&characters.as_str()[1..]);
                 documents.extend(document);
                 characters = rest.chars();
             }
             (None, _) if character.is_whitespace() || ";|&()".contains(character) => {
+                match character {
+                    '(' if arithmetic > 0 || characters.as_str().starts_with('(') => {
+                        arithmetic += 1;
+                    }
+                    ')' => arithmetic = arithmetic.saturating_sub(1),
+                    _ => {}
+                }
                 let ends = character == '\n' || !character.is_whitespace();
                 if !word.is_empty() {
                     if let Some(words) = commands.last_mut() {
@@ -218,7 +238,9 @@ fn simple_commands(line: &str) -> Vec<Vec<String>> {
                     commands.push(Vec::new());
                 }
                 if character == '\n' {
-                    characters = past_here_documents(characters.as_str(), &mut documents).chars();
+                    let (rest, ended) = past_here_documents(characters.as_str(), &mut documents);
+                    characters = rest.chars();
+                    look &= ended;
                 }
             }
             (None, _) => word.push(character),
