@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,29 +32,37 @@ _DECLARATIONS = "guard.release-declarations.v1"
 _GROUPS = {"commands", "dependencies", "endpoints", "hooks", "lockfiles", "other", "scopes", "scripts", "tools"}
 
 
-def _changes(inputs: list[dict[str, object]]) -> dict[str, object]:
-    unavailable = {"schema": _DECLARATIONS, "status": "unavailable", "changedGroups": []}
-    if len(inputs) != 2:
-        return unavailable
-    request = {"schema": _DECLARATIONS, "previous": inputs[0], "current": inputs[1]}
+def _fingerprints(source: dict[str, object]) -> dict[str, str] | None:
     try:
         answer = runtime_answer(
             "native-scanner-release-declarations-v1",
             "scanner-release-declarations",
-            json.dumps(request, ensure_ascii=False, separators=(",", ":")),
-            output_limit=512,
+            json.dumps({"schema": _DECLARATIONS, **source}, ensure_ascii=False, separators=(",", ":")),
+            output_limit=2048,
             timeout_seconds=5,
             bounded_input=True,
         )
     except (OSError, ValueError, RuntimeError):
-        return unavailable
-    if answer and answer.get("schema") == _DECLARATIONS:
-        groups = answer.get("changedGroups")
-        if isinstance(groups, list) and all(isinstance(item, str) and item in _GROUPS for item in groups):
-            status = "changes_detected" if groups else "none_detected"
-            if answer.get("status") == status and groups == sorted(set(groups)):
-                return {"schema": _DECLARATIONS, "status": status, "changedGroups": groups}
-    return unavailable
+        return None
+    if not answer or answer.get("schema") != _DECLARATIONS or answer.get("digest") != source["digest"]:
+        return None
+    groups = answer.get("groups")
+    if not isinstance(groups, dict) or not all(
+        key in _GROUPS and isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value)
+        for key, value in groups.items()
+    ):
+        return None
+    return groups
+
+
+def _changes(inputs: list[dict[str, object]]) -> dict[str, object]:
+    # Each verified tree fits the native request budget independently.
+    before, after = map(_fingerprints, inputs)
+    if before is None or after is None:
+        return {"schema": _DECLARATIONS, "status": "unavailable", "changedGroups": []}
+    changed = sorted(key for key in _GROUPS if before.get(key) != after.get(key))
+    status = "changes_detected" if changed else "none_detected"
+    return {"schema": _DECLARATIONS, "status": status, "changedGroups": changed}
 
 
 def _scan(
@@ -76,6 +85,8 @@ def _scan(
     while pending:
         scan = pending.pop()
         pending.extend(scan.plugin_results)
+        if scan.declared_capabilities:
+            declarations.add((json_hash(["scan", relative(scan.plugin_dir)]), scan.declared_capabilities))
         skipped += len(scan.skipped_targets)
         for package in scan.packages:
             key = (

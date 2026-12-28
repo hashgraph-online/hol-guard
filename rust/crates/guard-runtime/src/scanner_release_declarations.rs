@@ -1,4 +1,4 @@
-//! Compare verified release inputs locally. Only fixed group names leave this projection.
+//! Fingerprint one verified release locally. Only group names enter the public receipt.
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -11,15 +11,8 @@ const INVALID: &str = "invalid release declarations";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Pair {
-    schema: String,
-    previous: Input,
-    current: Input,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Input {
+    schema: String,
     snapshot: String,
     digest: String,
     packages: Vec<(String, Vec<String>)>,
@@ -41,6 +34,48 @@ impl Groups {
             .insert(hash.finalize().into());
     }
 
+    // Keep each field bound to its parent, including the server that owns a tool.
+    fn manifest(&mut self, path: &str, value: &Value, owner: [u8; 32]) {
+        match value {
+            Value::Object(entries) => {
+                for (key, child) in entries {
+                    let id: [u8; 32] = Sha256::new()
+                        .chain_update(owner)
+                        .chain_update(b"k")
+                        .chain_update(key)
+                        .finalize()
+                        .into();
+                    let group = match key.as_str() {
+                        "tools" | "tool" | "tool_names" | "toolNames" | "allowed-tools" => "tools",
+                        "oauthScopes" | "oauth_scopes" | "scopes" | "permissions"
+                        | "account_scopes" => "scopes",
+                        "url" | "urls" | "httpUrl" | "endpoint" | "endpoints" | "remotes" => {
+                            "endpoints"
+                        }
+                        "command" | "commands" | "entrypoint" | "args" | "bin" => "commands",
+                        "hooks" | "hook" => "hooks",
+                        _ => {
+                            self.manifest(path, child, id);
+                            continue;
+                        }
+                    };
+                    self.add(group, path, &hex::encode(id), &child.to_string());
+                }
+            }
+            Value::Array(items) => {
+                for (index, child) in items.iter().enumerate() {
+                    let id = Sha256::new()
+                        .chain_update(owner)
+                        .chain_update(b"i")
+                        .chain_update((index as u64).to_be_bytes())
+                        .finalize();
+                    self.manifest(path, child, id.into());
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn file(&mut self, path: &str, body: &str) -> Option<()> {
         let name = path.rsplit('/').next()?;
         match name {
@@ -56,7 +91,7 @@ impl Groups {
                         | "bundleDependencies"
                         | "overrides"
                         | "resolutions" => "dependencies",
-                        "scripts" => "scripts",
+                        "scripts" | "gypfile" => "scripts",
                         "bin" | "main" => "commands",
                         _ => continue,
                     };
@@ -79,6 +114,8 @@ impl Groups {
                     }
                 }
                 for key in [
+                    "/build-system/build-backend",
+                    "/build-system/backend-path",
                     "/project/scripts",
                     "/project/gui-scripts",
                     "/tool/poetry/scripts",
@@ -93,12 +130,35 @@ impl Groups {
             | "pnpm-lock.yaml"
             | "yarn.lock"
             | "bun.lock"
+            | "requirements.lock"
             | "uv.lock"
             | "poetry.lock"
             | "Pipfile.lock"
             | "Cargo.lock"
             | "go.sum" => self.add("lockfiles", path, "", body),
+            "binding.gyp" => self.add("scripts", path, "", body),
             "hooks.json" => self.add("hooks", path, "", body),
+            _ if name.ends_with(".json") && path.split('/').any(|part| part == "hooks") => {
+                self.add("hooks", path, "", body)
+            }
+            _ if name.ends_with(".json") => {
+                let doc: Value = serde_json::from_str(body).ok()?;
+                self.manifest(path, &doc, [0; 32]);
+            }
+            "SKILL.md" => {
+                let text = body.replace("\r\n", "\n");
+                if let Some(header) = text
+                    .strip_prefix("---\n")
+                    .and_then(|s| s.split_once("\n---").map(|(h, _)| h))
+                {
+                    for line in header
+                        .lines()
+                        .filter(|line| line.trim_start().starts_with("allowed-tools:"))
+                    {
+                        self.add("tools", path, "", line);
+                    }
+                }
+            }
             "requirements.txt" | "requirements.in" => self.add("dependencies", path, "", body),
             _ if matches!(
                 name.rsplit_once('.').map(|(_, ext)| ext),
@@ -133,7 +193,11 @@ fn collect(input: Input) -> Option<Groups> {
     let mut groups = Groups::default();
     let mut parts = input.snapshot.strip_suffix('\0')?.split('\0');
     while let Some(path) = parts.next() {
-        groups.file(path, parts.next()?)?;
+        let body = parts.next()?;
+        if groups.file(path, body).is_none() {
+            // Unparsed fixtures only matter if their bytes changed.
+            groups.add("other", path, "unparsed", body);
+        }
     }
     for (package, labels) in input.packages {
         // The scanner caps each package at 512 labels. Never infer equality at that limit.
@@ -145,8 +209,11 @@ fn collect(input: Input) -> Option<Groups> {
                 "tools" => "tools",
                 "account_scopes" => "scopes",
                 "network_destinations" => "endpoints",
-                "hooks" | "portable_hook" => "hooks",
-                "commands" | "subprocesses" | "launch_target" | "launch_registry" => "commands",
+                "hooks" | "portable_hook_execution" | "portable_hook_input" => "hooks",
+                "capability" if label.starts_with("capability:portable_hook_") => "hooks",
+                "commands" | "subprocesses" | "launch_package" | "launch_registry" => "commands",
+                // The binding hashes both command and URL targets. Use typed manifest fields instead.
+                "launch_target" => continue,
                 "file_paths" => continue,
                 _ => "other",
             };
@@ -160,22 +227,19 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
     if bytes.len() > crate::MAX_NATIVE_REQUEST_BYTES {
         return Err(INVALID.into());
     }
-    let pair: Pair = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
-    if pair.schema != SCHEMA {
+    let input: Input = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+    if input.schema != SCHEMA {
         return Err(INVALID.into());
     }
-    let old = collect(pair.previous).ok_or(INVALID)?;
-    let new = collect(pair.current).ok_or(INVALID)?;
-    let changed: BTreeSet<_> = old
-        .0
-        .keys()
-        .chain(new.0.keys())
-        .filter(|key| old.0.get(*key) != new.0.get(*key))
-        .collect();
-    let status = if changed.is_empty() {
-        "none_detected"
-    } else {
-        "changes_detected"
-    };
-    Ok(json!({"schema":SCHEMA, "status":status, "changedGroups":changed}))
+    let digest = input.digest.clone();
+    let groups = collect(input).ok_or(INVALID)?;
+    let mut hashes = BTreeMap::new();
+    for (name, values) in groups.0 {
+        let mut hash = Sha256::new();
+        for value in values {
+            hash.update(value);
+        }
+        hashes.insert(name, hex::encode(hash.finalize()));
+    }
+    Ok(json!({"schema":SCHEMA, "digest":digest, "groups":hashes}))
 }
