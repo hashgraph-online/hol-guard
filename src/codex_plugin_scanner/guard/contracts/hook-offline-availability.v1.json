@@ -16,28 +16,9 @@
     "seconds": 60,
     "owner_seconds": 5,
     "publication": {
-      "legacy": {
-        "prepare": {
-          "config": "$config_path",
-          "before_config": "$config",
-          "after_config": "$config",
-          "before_manifest": null,
-          "after_manifest": "$manifest",
-          "before_receipt": "$receipt",
-          "after_receipt": "$receipt",
-          "key_created": false,
-          "repair_plan": "$plan",
-          "repair_publication_monotonic": "$publication"
-        },
-        "write": {"path": "$manifest_path", "payload": "$manifest", "mode": 384, "private": true}
-      },
       "receipt": ["manifest", "receipt", "config"],
-      "publish": [
-        [null, "prepare"],
-        [{}, "write"],
-        [{"native_manifest_apply": true}, "repair_apply"]
-      ],
-      "commit": [[null, "remove"], [{"retired": true}, "done"]]
+      "publish": {"native_manifest_apply": true},
+      "commit": {"retired": true}
     },
     "route": [
       "$restore",
@@ -443,6 +424,13 @@
   },
   "resident_transport": {
     "snapshot_kinds": ["continuation_correlation", "continuation_validate_snapshot"],
+    "repair_publication": {
+        "feature": "codex-repair-publication-v1",
+        "operations": [
+            "publication_repair_authorize", "publication_repair_claim_check",
+            "publication_repair_publish", "publication_repair_apply", "publication_commit_repair"
+        ]
+    },
     "artifact": {
       "request_schema": "guard-hook-artifact-compose-request.v1",
       "timeout_seconds": 5,

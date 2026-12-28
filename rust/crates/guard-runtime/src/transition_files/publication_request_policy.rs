@@ -46,19 +46,10 @@ pub(crate) fn repair_transport() -> Value {
     json!({
         "seconds": 60,
         "owner_seconds": 5,
-        // The claim is already spent. Only the original null acknowledgement
-        // needs inverse preparation. A receipt without a marker comes from
-        // the intermediate resident that prepared the inverse but did not
-        // implement repair_apply. Never downgrade an unexpected marker.
         "publication": {
-            "legacy": super::publication_repair_publish::legacy_templates(),
             "receipt": ["manifest", "receipt", "config"],
-            "publish": [
-                [null, "prepare"],
-                [{}, "write"],
-                [{"native_manifest_apply": true}, "repair_apply"]
-            ],
-            "commit": [[null, "remove"], [{"retired": true}, "done"]]
+            "publish": {"native_manifest_apply": true},
+            "commit": {"retired": true}
         },
         "route": route,
         "target": ["harness", ["codex"], ["surface", [null, "auto", "hooks"],

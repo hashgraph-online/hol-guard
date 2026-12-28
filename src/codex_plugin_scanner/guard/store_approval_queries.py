@@ -160,11 +160,14 @@ class StoreApprovalQueriesMixin:
             allow_bundled_helper=True,
             bounded_input=True,
         )
-        if snapshot is None or not isinstance(snapshot.get("resolved_request_ids"), list):
+        if snapshot is None:
+            raise ApprovalScopeUnavailableError
+        resolved = snapshot.pop("resolved_request_ids", None)
+        if not isinstance(resolved, list) or not all(isinstance(key, str) for key in resolved):
             raise ApprovalScopeUnavailableError
         # Settlement rechecks the returned IDs, statuses and decisions.
         # Never substitute a new poll if a selected row disappeared.
-        rows = [self.get_approval_request(key) for key in snapshot.pop("resolved_request_ids")]
+        rows = [self.get_approval_request(key) for key in resolved]
         return {**snapshot, "items": rows}
 
     def get_approval_request(self, request_id: str, *, derive_scope: bool = True) -> dict[str, object] | None:

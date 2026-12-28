@@ -138,7 +138,7 @@ def recover_hook_publication(home: Path) -> bool:
     return _publication("recover", home) is True
 
 
-def repair_reply_action(stage: str, result: object) -> str:
+def require_repair_ack(stage: str, result: object) -> None:
     """Match only exact Rust acknowledgement shapes, apart from the opaque receipt."""
     from .native_hook_availability import _same_field, offline_availability
 
@@ -148,10 +148,8 @@ def repair_reply_action(stage: str, result: object) -> str:
         if not all(key in result for key in fields):
             raise _error("receipt_invalid")
         result = {key: value for key, value in result.items() if key not in fields}
-    for shape, action in policy[stage]:
-        if _same_field(result, shape):
-            return str(action)
-    raise _error("invalid")
+    if not _same_field(result, policy[stage]):
+        raise _error("invalid")
 
 
 def _commit_verified_hook_repair_publication(
@@ -179,9 +177,7 @@ def _commit_verified_hook_repair_publication(
         now=time.monotonic(),
         retire_committed=True,
     )
-    if repair_reply_action("commit", result) == "remove":
-        # An older runtime understood the commit but left retirement to its caller.
-        _remove_record(plan.guard_home)
+    require_repair_ack("commit", result)
 
 
 def _remove_record(home: Path) -> None:

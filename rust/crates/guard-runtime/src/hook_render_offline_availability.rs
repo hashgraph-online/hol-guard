@@ -285,6 +285,13 @@ fn resident_transport() -> Value {
         "render": render_transport(),
         "edge": crate::resident_hook_edge_envelope::transport(),
         "snapshot_kinds": crate::runner_authority_op::SNAPSHOT_KINDS,
+        "repair_publication": {
+            "feature": crate::resident_op_features::REPAIR_PUBLICATION,
+            "operations": [
+                "publication_repair_authorize", "publication_repair_claim_check",
+                "publication_repair_publish", "publication_repair_apply", "publication_commit_repair"
+            ]
+        },
         "restart_feature": crate::resident_op_features::ADAPTER_RESTART_WAIT,
         "restart": ["hook_adapter", "codex_live_input"],
         "deadline": ["hook_review_pause", "request_context_build"],

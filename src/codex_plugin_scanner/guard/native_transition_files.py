@@ -198,9 +198,10 @@ def publication(op: str, home: Path, *, timeout_seconds: float = _TIMEOUT_SECOND
 
     request: dict[str, object] = {"op": f"publication_{op}", "home": os.path.abspath(home), **fields}
     answer = _ask(request, timeout_seconds=timeout_seconds)
-    # Only an explicit null acknowledges legacy publication or commit.
-    # An incomplete reply must never send us into legacy journal cleanup.
-    if op in ("repair_publish", "commit_repair") and "value" not in answer:
+    # Apply returns explicit null. A missing value is never an acknowledgement.
+    if (op in ("repair_publish", "commit_repair") and "value" not in answer) or (
+        op == "repair_apply" and answer.get("value", False) is not None
+    ):
         from .runtime_transition import TransitionError
 
         raise TransitionError(_INVALID)
@@ -407,36 +408,22 @@ def claim_repair(
     owner_pid: int,
 ) -> float:
     """Bind the grant to the resident's deadline. Never replay an unanswered claim."""
-    from .native_runtime import native_runtime_status
     from .runtime_transition import TransitionError
 
-    def reserve(op: str, **fields: object) -> object:
-        return publication(
-            op,
-            home,
-            grant_id=grant_id,
-            subject=subject,
-            owner_operation_id=owner_operation_id,
-            owner_pid=owner_pid,
-            timeout_seconds=_TIMEOUT_SECONDS,
-            **fields,
-        )
-
-    capabilities = native_runtime_status(deadline_monotonic=deadline).capabilities
-    if capabilities is not None and "codex-repair-authorize-claim-v1" in capabilities.features:
-        bound = reserve(
-            "repair_authorize",
-            kind="repair",
-            expires_at=expires_at,
-            deadline=deadline,
-            now=time.monotonic(),
-            wall=time.time(),
-        )
-    else:
-        # Earlier residents expose the same operation as two calls.
-        timing = authorize_plan("repair", expires_at, deadline)
-        bound = timing["deadline"]
-        reserve("repair_claim", deadline=bound, retirement=timing["retirement"], now=time.monotonic())
+    bound = publication(
+        "repair_authorize",
+        home,
+        grant_id=grant_id,
+        subject=subject,
+        owner_operation_id=owner_operation_id,
+        owner_pid=owner_pid,
+        timeout_seconds=_TIMEOUT_SECONDS,
+        kind="repair",
+        expires_at=expires_at,
+        deadline=deadline,
+        now=time.monotonic(),
+        wall=time.time(),
+    )
     if not isinstance(bound, float) or not math.isfinite(bound) or bound > deadline:
         raise TransitionError(_INVALID)
     return bound

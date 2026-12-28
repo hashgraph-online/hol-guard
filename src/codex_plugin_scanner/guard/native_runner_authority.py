@@ -95,13 +95,20 @@ def native_runner_authority(
         "fleet_inventory_rows",
     }
     status = None if use_bounded_probe else _native_runtime_status_memo()
+    publication = _TRANSPORT["repair_publication"]
+    repair = kind == "transition_files" and args.get("op") in publication["operations"]
     if (
-        kind in _TRANSPORT["snapshot_kinds"]
-        and status is not None
+        status is not None
         and status.available
         and status.compatible
         and status.identity is not None
-        and status.manifest is None
+        and (
+            (kind in _TRANSPORT["snapshot_kinds"] and status.manifest is None)
+            or (
+                repair and status.capabilities is not None
+                and publication["feature"] not in status.capabilities.features
+            )
+        )
     ):
         # Select the packaged client before dispatch. Never retry a refusal.
         from .native_runtime import native_bundled_helper_status
@@ -112,6 +119,12 @@ def native_runner_authority(
         helper = native_bundled_helper_status(deadline_monotonic=deadline_monotonic)
         if helper.manifest is not None and helper.compatible and helper.available:
             status = helper
+    # Select before claiming. A missing or changed owner may never cause a
+    # second claim, a separate journal write or a client-side retirement.
+    if repair and (
+        status is None or status.capabilities is None or publication["feature"] not in status.capabilities.features
+    ):
+        raise NativeRunnerAuthorityError("native_repair_publication_unavailable")
     fields = dict(args)
     if (
         "windows" not in fields
