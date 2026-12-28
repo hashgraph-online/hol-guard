@@ -60,5 +60,6 @@ def test_a_local_tool_no_approval_can_release_stays_a_plain_block() -> None:
     assert text.endswith(SAFE_ALTERNATIVE_GUIDANCE)
 
 
+@pytest.mark.usefixtures("native_hook_force")
 def test_native_configured_identity_matches_the_retired_python_oracle(tmp_path: Path) -> None:
     assert_native_configured_identity_matches_oracle(tmp_path)
