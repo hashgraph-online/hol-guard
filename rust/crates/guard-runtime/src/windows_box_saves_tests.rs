@@ -33,6 +33,8 @@ fn content_that_came_after_the_plan_starts_nothing() {
 /// `run.log` is disposable.
 #[test]
 fn an_ignored_file_is_replaced_and_a_tracked_one_is_kept() {
+    // Git may answer slowly while the other tests run.
+    let _host = guard_command::pretool::windows_container::answering(true);
     let bench = Bench::new(true);
     let Some(tool) = bench.program("tool", &SAVED) else {
         return;
@@ -42,11 +44,19 @@ fn an_ignored_file_is_replaced_and_a_tracked_one_is_kept() {
         bench.put(name, "older and longer than the new text");
     }
     let git = |arguments: &[&str]| {
-        let ended = std::process::Command::new("git")
-            .args(arguments)
-            .current_dir(bench.workspace.path())
-            .status();
-        assert!(ended.unwrap().success(), "{arguments:?}");
+        let mut command = std::process::Command::new("git");
+        command.args(arguments).current_dir(bench.workspace.path());
+        // A test run started by Git names that repository's files here.
+        for (name, _) in std::env::vars_os() {
+            if name
+                .to_ascii_uppercase()
+                .to_string_lossy()
+                .starts_with("GIT_")
+            {
+                command.env_remove(name);
+            }
+        }
+        assert!(command.status().unwrap().success(), "{arguments:?}");
     };
     git(&["init", "--quiet"]);
     git(&["add", "--force", "kept.log"]);
