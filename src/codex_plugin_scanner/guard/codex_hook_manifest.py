@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, cast
@@ -106,12 +106,33 @@ class PreparedCodexHookRepair:
     def subject(self) -> str:
         return str(self._checked()["subject"])
 
+    def compare(self, stage: str, subject: str, deadline: float) -> dict[str, object]:
+        from .codex_hook_authority_record import compare_repair
+        from .native_transition_files import transition_context
+        from .runtime_transition import TransitionError
+
+        def arguments() -> dict[str, object]:
+            return {
+                **transition_context(),
+                "home": os.path.abspath(self.guard_home),
+                **self._fields(),
+                "approved_subject": subject,
+                "stage": stage,
+                "deadline": deadline,
+                "now": time.monotonic(),
+            }
+
+        answer = _repair_answer(compare_repair, arguments, deadline)
+        if answer.get("compared") != ("after" if stage == "observe" else stage):
+            raise TransitionError("native_transition_invalid")
+        return answer
+
     def bound_verification_files(
         self, native: dict[str, object], workspace: Path, deadline: float
     ) -> tuple[TransitionFile, ...]:
         """Have the launcher pin the verifier and compare the complete plan."""
-        from .codex_hook_authority_record import AuthorityRecordRefusedError, bind_repair_verification
-        from .native_transition_files import _exception, transition_context
+        from .codex_hook_authority_record import bind_repair_verification
+        from .native_transition_files import transition_context
         from .runtime_transition import TransitionError
 
         def arguments() -> dict[str, object]:
@@ -124,20 +145,33 @@ class PreparedCodexHookRepair:
                 "now": time.monotonic(),
             }
 
-        try:
-            answer = bind_repair_verification(arguments, deadline)
-        except AuthorityRecordRefusedError as exc:
-            reason = "deadline_exceeded" if time.monotonic() >= deadline else "native_transition_invalid"
-            raise TransitionError(reason) from exc
-        if answer is None:
-            raise TransitionError("deadline_exceeded" if time.monotonic() >= deadline else "native_transition_invalid")
-        if "artifact_error" in answer:
-            raise _exception(answer["artifact_error"])
+        answer = _repair_answer(bind_repair_verification, arguments, deadline)
         payload = answer.get("payload")
         files = payload.get("files") if isinstance(payload, dict) else None
         if not isinstance(files, list) or not all(isinstance(item, dict) for item in files):
             raise TransitionError("native_transition_invalid")
         return tuple(transition_file(item) for item in files)
+
+
+def _repair_answer(
+    operation: Callable[[Callable[[], dict[str, object]], float], dict[str, object] | None],
+    arguments: Callable[[], dict[str, object]],
+    deadline: float,
+) -> dict[str, object]:
+    from .codex_hook_authority_record import AuthorityRecordRefusedError
+    from .native_transition_files import _exception
+    from .runtime_transition import TransitionError
+
+    try:
+        answer = operation(arguments, deadline)
+    except AuthorityRecordRefusedError as exc:
+        reason = "deadline_exceeded" if time.monotonic() >= deadline else "native_transition_invalid"
+        raise TransitionError(reason) from exc
+    if answer is None:
+        raise TransitionError("deadline_exceeded" if time.monotonic() >= deadline else "native_transition_invalid")
+    if "artifact_error" in answer:
+        raise _exception(answer["artifact_error"])
+    return answer
 
 
 def transition_file(item: Mapping[str, object]) -> TransitionFile:

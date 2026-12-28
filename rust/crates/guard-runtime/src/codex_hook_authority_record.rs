@@ -223,6 +223,10 @@ fn answer(request: &Request) -> Result<Value, String> {
             let arguments = request.payload.as_ref().ok_or_else(invalid)?;
             crate::transition_files::verify_captured_repair(arguments)?
         }
+        "compare_repair" => {
+            let arguments = request.payload.as_ref().ok_or_else(invalid)?;
+            crate::transition_files::compare_repair(arguments)?
+        }
         "bind_repair_verification" => {
             let arguments = request.payload.as_ref().ok_or_else(invalid)?;
             crate::transition_files::bind_repair_verification(arguments)?

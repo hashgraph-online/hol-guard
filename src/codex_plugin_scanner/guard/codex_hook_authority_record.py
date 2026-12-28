@@ -204,6 +204,14 @@ def prepare_recovery(
     return plan, operation
 
 
+def compare_repair(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
+    return _review_request_call(
+        "codex-hook-repair-compare-v1",
+        lambda: {"op": "compare_repair", "payload": arguments()},
+        deadline,
+    )
+
+
 def bind_repair_verification(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
     """Bind a repair verifier in the launcher that advertised the operation."""
     return _review_request_call(
@@ -217,6 +225,7 @@ __all__ = [
     "RUNTIME_UNAVAILABLE",
     "AuthorityRecordRefusedError",
     "bind_repair_verification",
+    "compare_repair",
     "create_review_request_file",
     "prepare_recovery",
     "read_review_request_file",

@@ -26,11 +26,10 @@ from .codex_hook_recovery import (
 )
 from .native_owned import CodexInstallOwner, require_codex_install_owner
 from .native_runtime import NativeRuntimeIdentity
-from .native_transition_files import artifact_generation, claim_repair, require_deadline
+from .native_transition_files import claim_repair, require_deadline
 from .native_transition_files import publication as publication_record
 from .runtime_transition import (
     _INVERSE_DEADLINE,
-    RuntimeTransition,
     TransitionError,
     assert_transition_mutation_allowed,
     inverse_recovery_budget,
@@ -55,8 +54,6 @@ def prepare_codex_hook_repair_verification(
     The configured-hook observer must subsequently prove the actual digest.
     """
     require_deadline(deadline_monotonic)
-    if plan.native_runtime is not None or plan.verification_workspace is not None:
-        raise TransitionError("authority_repair_native_binding_already_prepared")
     native: dict[str, object] = {
         "path": str(expected_runtime.path),
         "size": expected_runtime.size,
@@ -151,11 +148,15 @@ class CodexHookRepairAuthorization:
             session_nonce=self.owner_operation_id,
         )
 
-    def compare_before(self) -> None:
-        self.check()
+    def _compare(self, stage: str, pending: PendingCodexHookRepair | None = None) -> dict[str, object]:
+        self._check(pending)
         with inverse_recovery_budget(self.deadline_monotonic), hook_validation_deadline(self.deadline_monotonic):
-            RuntimeTransition._compare(self.plan.payload(), "before")
-        self.check()
+            answer = self.plan.compare(stage, self.approved_subject, _INVERSE_DEADLINE.get() or self.deadline_monotonic)
+        self._check(pending)
+        return answer
+
+    def compare_before(self) -> None:
+        self._compare("before")
 
 
 def authorize_codex_hook_repair(
@@ -214,16 +215,7 @@ class PendingCodexHookRepair:
     def compare(self, generation: str) -> None:
         if generation not in ("before", "after"):
             raise TransitionError("generation_invalid")
-        authorization = self.authorization
-        authorization._check(self)
-        with (
-            inverse_recovery_budget(authorization.deadline_monotonic),
-            hook_validation_deadline(
-                authorization.deadline_monotonic,
-            ),
-        ):
-            RuntimeTransition._compare(authorization.plan.payload(), generation)
-        authorization._check(self)
+        self.authorization._compare(generation, self)
 
 
 def verify_and_commit_codex_hook_repair(
@@ -234,13 +226,10 @@ def verify_and_commit_codex_hook_repair(
     """Run the configured hook; commit only fresh sealed native protection."""
     from .runtime_transition_codex_observer import observe_configured_codex_hook
 
-    pending.compare("after")
     authorization, plan = pending.authorization, pending.authorization.plan
-    generation = artifact_generation(
-        "repair",
-        plan.subject(),
-        bound=plan.native_runtime is not None and plan.verification_workspace is not None,
-    )
+    generation = authorization._compare("observe", pending).get("artifact_generation")
+    if not isinstance(generation, str) or not generation:
+        raise TransitionError("native_transition_invalid")
     native_runtime, workspace = plan.native_runtime, plan.verification_workspace
     if native_runtime is None or workspace is None:
         raise TransitionError("authority_repair_native_binding_missing")
