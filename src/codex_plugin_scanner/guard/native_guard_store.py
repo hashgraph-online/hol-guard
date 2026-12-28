@@ -395,12 +395,16 @@ def native_guard_store_call(
         # permits the legacy reads; malformed replies never replay.
         try:
             _validate_cloud_cli_status_envelope(response)
-            if generation is not None:
+            # A native Read may finalize an unrelated trigger-written outbox
+            # hash. Only an exact successful DTO may report that generation;
+            # the store facade publishes the existing post-commit wake hint.
+            if "outbox_generation" in response and (type(generation) is not int or generation < 0):
                 raise _unavailable("native_guard_store_response_invalid")
             if (
                 status == "error"
                 and code == "native_guard_store_invalid"
                 and payload == {"message": "native_guard_store_method_unknown"}
+                and generation is None
             ):
                 payload = {"kind": "legacy_projection_required"}
                 valid_success = True
