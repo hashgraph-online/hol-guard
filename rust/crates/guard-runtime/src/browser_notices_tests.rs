@@ -25,6 +25,9 @@ fn store() -> Connection {
     let store = Connection::open_in_memory().expect("store");
     state::create_for_test(&store);
     store
+        .execute_batch(browser_live::CREATE)
+        .expect("browser tables");
+    store
 }
 
 /// What the person is shown, by a system that shows it.
@@ -133,6 +136,15 @@ fn a_pause_stays_owed_until_it_is_shown_or_old() {
     let owed_at = |now| owed(&store, now).expect("store");
     assert_eq!(owed_at(AT), None);
     owe_paused(&store, AT).expect("owe");
+    assert_eq!(owed_at(AT), None, "no session waits any more");
+    store
+        .execute(
+            "insert into browser_session_control \
+             (session_key, harness, state, reason, changed_unix, joined) \
+             values ('s', 'codex', 'paused', 'ask-cap', ?1, 's')",
+            [AT],
+        )
+        .expect("pause");
     assert_eq!(
         owed_at(AT + 30),
         Some(AT),
@@ -146,6 +158,19 @@ fn a_pause_stays_owed_until_it_is_shown_or_old() {
         Some(AT + 60),
         "a later pause is still news"
     );
+    let set = |state: &str, reason: &str| {
+        store
+            .execute(
+                "update browser_session_control set state = ?1, reason = ?2",
+                [state, reason],
+            )
+            .expect("change");
+    };
+    for (state, reason) in [("running", "user"), ("stopped", "user"), ("paused", "user")] {
+        set(state, reason);
+        assert_eq!(owed_at(AT + 61), None, "the person has already acted");
+    }
+    set("paused", "ask-cap");
     settle(&store, AT + 60).expect("settle");
     assert_eq!(owed_at(AT + 61), None);
 }

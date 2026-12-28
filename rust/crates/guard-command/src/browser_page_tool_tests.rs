@@ -70,9 +70,13 @@ fn a_call_guard_does_not_understand_has_no_ordinary_name() {
 /// A page can ask for more fields than Guard puts together, so an answer for the site ends there.
 #[test]
 fn a_call_with_more_short_values_than_guard_pairs_is_not_ordinary() {
-    let call = |count: usize| json!({"name": "a", "arguments": vec![7; count]});
+    let call = |count: usize| json!({"name": "a", "arguments": vec!["x"; count]});
     assert_eq!(name("call_page_tool", call(63)), Some("a".to_owned()));
     assert_eq!(name("call_page_tool", call(64)), None);
+    // Numbers are read in every order, which ends sooner.
+    let numbers = |count: usize| json!({"name": "a", "arguments": vec![7; count]});
+    assert_eq!(name("call_page_tool", numbers(5)), Some("a".to_owned()));
+    assert_eq!(name("call_page_tool", numbers(6)), None);
 }
 
 /// A page tool gets every argument it is given, also the ones other tools use to point at things.

@@ -69,6 +69,10 @@ assert.equal(withRouteStatus(idle, read("on", [{ ...base, state: "ready", last_a
 const answeredHere = read("on", [{ ...base, state: "protected", last_answered_unix: 1_790_000_000 }]);
 assert.equal(withRouteStatus(idle, answeredHere).title, "Headline from Guard.");
 assert.equal(withRouteStatus(idle, answeredHere).tone, "clear");
+// With only earlier answers, the page says what is known and does not promise a check.
+const readyHere = withRouteStatus(idle, read("ready", [{ ...base, state: "ready", last_answered_unix: 1_750_000_000 }]));
+assert.equal(readyHere.title, "Headline from Guard.");
+assert.doesNotMatch(readyHere.detail, /Guard asks/);
 const waiting = { ...idle, tone: "review" as const };
 assert.equal(withRouteStatus(waiting, answeredHere), waiting);
 assert.equal(withRouteStatus(idle, all).tone, "review");

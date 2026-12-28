@@ -172,6 +172,21 @@ fn an_answer_that_no_longer_speaks_for_the_route_is_only_history() {
     }
 }
 
+/// Cursor keeps its browser connections apart from its hooks, and a new one has answered nothing.
+#[test]
+fn a_changed_cursor_connection_makes_an_answer_history() {
+    let home = Home::new();
+    let folder = home.path().join(".cursor");
+    fs::create_dir_all(&folder).unwrap();
+    let facts = installed(&[("cursor", true)]);
+    let version = crate::daemon_edge::package_version();
+    let now = chrono::Utc::now().timestamp();
+    let proves = || facts.proves(&home.environment(), "cursor", (now - 60, version), now);
+    assert!(proves());
+    fs::write(folder.join("mcp.json"), "{}").unwrap();
+    assert!(!proves());
+}
+
 #[test]
 fn a_removed_hook_is_not_protected_even_after_guard_answered() {
     let home = Home::new();

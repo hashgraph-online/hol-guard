@@ -12,6 +12,8 @@ use serde_json::Value;
 const MAX_PIECE: usize = 23;
 /// Up to this many values are put together in every order and number. More are paired.
 const EVERY_ORDER: usize = 5;
+// The same number bounds the values and names with a digit in a call that a site's answer covers.
+// Those are what a number or a code is cut into, so every way to join them is read.
 /// A call with more than this is not understood, so no answer for a whole site covers it.
 const MAX_PAIRED: usize = 64;
 
@@ -68,6 +70,10 @@ pub(crate) fn joined_pieces<'a>(values: impl Iterator<Item = &'a Value>) -> Opti
         lines.insert(values.concat());
         lines.insert(values.iter().rev().map(String::as_str).collect());
     }
+    let digits = with_digit(&values, &names);
+    if digits.len() <= EVERY_ORDER {
+        arrange(&digits, &mut Vec::new(), &mut lines);
+    }
     let paired: Vec<&String> = values.iter().chain(names.keys()).take(MAX_PAIRED).collect();
     for (at, first) in paired.iter().enumerate() {
         for (other, second) in paired.iter().enumerate() {
@@ -82,10 +88,23 @@ pub(crate) fn joined_pieces<'a>(values: impl Iterator<Item = &'a Value>) -> Opti
     (!lines.is_empty()).then(|| lines.into_iter().collect::<Vec<_>>().join("\n"))
 }
 
-/// Whether every pair of the short values and field names in `values` is read.
-pub(crate) fn all_paired<'a>(values: impl Iterator<Item = &'a Value>) -> bool {
+/// Whether every pair of the short values and field names in `values` is read, and every order of
+/// those with a digit.
+pub(crate) fn all_read<'a>(values: impl Iterator<Item = &'a Value>) -> bool {
     let pieces = Pieces::of(values);
     pieces.values.len() + pieces.names.len() <= MAX_PAIRED
+        && with_digit(&pieces.values, &pieces.names).len() <= EVERY_ORDER
+}
+
+/// The values and names that hold a digit. A name stands here as often as in the call.
+fn with_digit(values: &[String], names: &BTreeMap<String, usize>) -> Vec<String> {
+    let names = names
+        .iter()
+        .flat_map(|(name, count)| std::iter::repeat_n(name, *count));
+    let all = values.iter().chain(names);
+    all.filter(|text| text.contains(char::is_numeric))
+        .cloned()
+        .collect()
 }
 
 fn arrange(pieces: &[String], used: &mut Vec<usize>, lines: &mut BTreeSet<String>) {
@@ -120,5 +139,16 @@ mod tests {
         let twice = json!({"a": {"4821": true}, "b": {"4821": true}});
         assert!(!joined(&once).contains(&"48214821".to_owned()));
         assert!(joined(&twice).contains(&"48214821".to_owned()));
+    }
+
+    /// Words around the parts of a number do not hide it, in any order. With more parts than Guard
+    /// puts together, no answer for the site covers the call.
+    #[test]
+    fn a_number_cut_in_three_is_read_among_other_values() {
+        let call = json!({"a": "482", "b": "red", "c": "17", "d": "blue", "e": "906",
+            "f": "green", "g": "pink"});
+        assert!(joined(&call).contains(&"90648217".to_owned()));
+        assert!(all_read([&call].into_iter()));
+        assert!(!all_read([&json!([4, 8, 2, 1, 7, 9])].into_iter()));
     }
 }

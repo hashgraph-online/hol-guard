@@ -134,10 +134,14 @@ pub(crate) fn owe_paused(connection: &Connection, now_unix: i64) -> rusqlite::Re
     state::write(connection, PAUSED, &Some(now_unix))
 }
 
-/// When the session was paused that the person has not heard of, unless that is too long ago.
+/// When the session was paused that the person has not heard of, unless that is too long ago or no
+/// session Guard paused still waits: the person has already continued or stopped it.
 fn owed(connection: &Connection, now_unix: i64) -> rusqlite::Result<Option<i64>> {
     let at: Option<i64> = state::read(connection, PAUSED)?;
-    Ok(at.filter(|at| (0..PAUSED_SECONDS).contains(&(now_unix - at))))
+    let Some(at) = at.filter(|at| (0..PAUSED_SECONDS).contains(&(now_unix - at))) else {
+        return Ok(None);
+    };
+    Ok(browser_live::control::guard_paused(connection)?.then_some(at))
 }
 
 /// The person has heard of the pause at `at`. A later one stays owed.
@@ -166,6 +170,12 @@ pub(crate) fn deliver_owed(guard_home: &Path) {
             let Ok(_showing) = SHOWING.try_lock() else {
                 return;
             };
+            let still = browser_live::open(&guard_home)
+                .and_then(|store| owed(&store.connection, browser_live::now_unix()).ok())
+                .flatten();
+            if still != Some(at) {
+                return;
+            }
             if delivered(&guard_home, &paused()) {
                 if let Some(store) = browser_live::open(&guard_home) {
                     let _ = settle(&store.connection, at);

@@ -170,6 +170,15 @@ pub(crate) enum Change<'a> {
     Stop,
 }
 
+/// Whether a session that Guard paused itself still waits for the person.
+pub(crate) fn guard_paused(connection: &Connection) -> rusqlite::Result<bool> {
+    connection.query_row(
+        "select exists (select 1 from browser_session_control where state = ?1 and reason = ?2)",
+        params![State::Paused.name(), Cause::AskCap.name()],
+        |row| row.get(0),
+    )
+}
+
 /// Applies `change` to every name of the session `key`, and returns those names. A stopped
 /// session stays stopped, so a pause or a continue on one changes nothing.
 pub(crate) fn apply(

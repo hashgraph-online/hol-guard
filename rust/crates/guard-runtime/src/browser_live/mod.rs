@@ -55,7 +55,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long a write waits for the store's gate before it gives up.
 const GATE_WAIT: Duration = Duration::from_millis(500);
 
-const CREATE: &str = "create table if not exists browser_ask_ledger (
+pub(crate) const CREATE: &str = "create table if not exists browser_ask_ledger (
     id integer primary key autoincrement,
     session_key text not null,
     harness text not null,

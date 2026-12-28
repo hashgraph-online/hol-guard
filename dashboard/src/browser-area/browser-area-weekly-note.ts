@@ -1,6 +1,6 @@
 import { fetchBrowserProtectionApi } from "../guard-api";
-import { BrowserProtectionApiError } from "./browser-area-api";
-import { isRecord, text, whole } from "./browser-area-fields";
+import { BrowserProtectionApiError, readJson } from "./browser-area-api";
+import { isRecord, whole } from "./browser-area-fields";
 
 /** What one week held. Guard counts it on this device, and it names no page and no typed text. */
 export type WeeklyNote = { fromUnix: number; toUnix: number; held: number; asked: number; madeSafe: number };
@@ -30,11 +30,7 @@ export function weeklyNoteLines(note: WeeklyNote): string[] {
 }
 
 async function readAnswer(response: Response): Promise<WeeklyNoteRead> {
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new BrowserProtectionApiError((isRecord(payload) && text(payload.error)) || "browser_request_failed", response.status);
-  }
-  return normalizeWeeklyNote(payload);
+  return normalizeWeeklyNote(await readJson(response));
 }
 
 /** The note, or null for a Core without the route. */
