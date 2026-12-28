@@ -79,8 +79,18 @@ fn persist(home: &Path, key: &str, value: &Value, limit: u64) -> Result<(), Runt
     let bytes = store
         .seal_authenticated_bytes(&value.to_string())
         .map_err(|_| RuntimeError::TransportFailed)?;
-    crate::policy_store::persist_private_bytes(&path, &bytes, limit, "cluster_record", home)
-        .map_err(|_| RuntimeError::TransportFailed)
+    if crate::policy_store::persist_private_bytes(&path, &bytes, limit, "cluster_record", home)
+        .is_err()
+    {
+        // Directory sync can fail after replacement. While still locked, check
+        // whether this exact sealed write is already visible to recovery.
+        let saved = crate::policy_store::read_private_file(&path, limit, "cluster_record", home)
+            .map_err(|_| RuntimeError::TransportFailed)?;
+        if saved.as_deref() != Some(bytes.as_slice()) {
+            return Err(RuntimeError::TransportFailed);
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn round(home: &Path, key: &str) -> Result<Value, RuntimeError> {
