@@ -156,6 +156,10 @@ pub(crate) fn test_seam_overrides_are_valid(request: &SupplyChainEvalRequestV1) 
             bounded(auth)
                 && auth.as_object().is_some_and(|map| {
                     map.iter().all(|(key, value)| {
+                        #[cfg(test)]
+                        if key == "test_refresh_outage" {
+                            return value == &Value::Bool(true);
+                        }
                         TEST_AUTH_KEYS.contains(&key.as_str())
                             && match key.as_str() {
                                 "dpop_key_material" => value.is_null() || value.is_object(),

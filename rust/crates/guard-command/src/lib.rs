@@ -29,6 +29,7 @@ mod attestation_verify_tests;
 pub mod bash_approval;
 pub mod benign_request_api;
 pub mod blood_index;
+mod blood_releases;
 pub mod box_layer_paths;
 pub mod browser_action_project;
 pub(crate) mod browser_action_target;

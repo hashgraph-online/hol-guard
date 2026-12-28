@@ -1,20 +1,12 @@
 use std::cell::OnceCell;
 
-use super::cloud_failures::{CloudOutcome, LocalCloudFallbackReason};
+use super::cloud_failures::{refresh_outage_as_validation, CloudOutcome, LocalCloudFallbackReason};
 use super::*;
 
 const INVALID_PAYLOAD: &str = "Guard Cloud sync returned an invalid response payload.";
-
-/// Failure classes of one evaluation POST, mirroring the Python exception
-/// hierarchy the evaluator branches on.
 pub(super) enum PostFailure {
-    /// `urllib.error.HTTPError`, with the reason when Cloudflare in front of
-    /// Guard Cloud blocked or challenged the request.
     Http(u16, Option<String>),
-    /// Other `OSError` (connection failures and timeouts).
     Os(EvalError),
-    /// `RuntimeError` / `ValueError` from the transport (invalid payload,
-    /// request signing failures).
     Invalid,
 }
 
@@ -31,7 +23,6 @@ pub(super) fn classify_post_failure(error: EvalError) -> PostFailure {
     }
 }
 
-/// `str(value or default)` for a JSON field.
 fn string_or(map: &Map<String, Value>, key: &str, default: &str) -> String {
     match map.get(key) {
         Some(Value::String(text)) if !text.is_empty() => text.clone(),
@@ -57,7 +48,6 @@ fn dict_items(value: Option<&Value>) -> Vec<Map<String, Value>> {
         .unwrap_or_default()
 }
 
-/// What one evaluation POST (including its 401 refresh retry) produced.
 enum Fetched {
     Payload(Map<String, Value>),
     /// An HTTP status that still has to be handled, with any edge-block reason.
@@ -80,7 +70,6 @@ struct CloudContext<'a> {
     entitlement: OnceCell<Map<String, Value>>,
     budget: SyncBudget,
 }
-
 impl CloudContext<'_> {
     fn fail_closed_decision(&self) -> &str {
         self.fail_closed
@@ -151,7 +140,15 @@ impl CloudContext<'_> {
         (result, Some(LocalCloudFallbackReason::new(code, message)))
     }
 
+    fn optional_report(&self) -> bool {
+        let manager = &self.artifact.metadata["package_manager"];
+        crate::blood_releases::offline_report(manager, self.store).is_some()
+    }
+
     fn handle_os_error(&self, error: &EvalError) -> CloudOutcome {
+        if self.optional_report() {
+            return (None, None);
+        }
         if self.deps.guard_sync.is_timeout_error(error) {
             if self.failure_decision() == "block" {
                 // A timeout is an availability failure, not a package verdict.
@@ -194,9 +191,11 @@ impl CloudContext<'_> {
         )
     }
 
-    /// The pre-request failures of `_resolve_guard_sync_auth_context`.
     fn auth_resolution_failure(&self, error: &EvalError) -> CloudOutcome {
-        let outage = super::cloud_failures::refresh_outage_as_validation(error);
+        let outage = refresh_outage_as_validation(error);
+        if outage.is_some() && self.optional_report() {
+            return (None, None);
+        }
         let error = outage.as_ref().unwrap_or(error);
         match error {
             EvalError::Validation(reason) | EvalError::HttpStatus(429, reason) => {
@@ -206,8 +205,6 @@ impl CloudContext<'_> {
                 }
                 let mut decision = self.failure_decision();
                 if decision == "block" && self.fail_closed_decision() != "block" {
-                    // A credential or network failure is not a package verdict:
-                    // stop the install through the approval queue.
                     decision = "ask".to_owned();
                 }
                 let (code, message) = super::cloud_failures::auth_failure_reason(reason, false);
@@ -264,7 +261,6 @@ impl CloudContext<'_> {
             .urlopen_json_with_timeout_retry(&request, first, retry, &self.budget)
     }
 
-    /// POST with the single forced-refresh retry on HTTP 401.
     fn fetch(&self, auth_context: &Value, url: &str, data: &[u8]) -> Fetched {
         let error = match self.post(auth_context, url, data) {
             Ok(payload) => return Fetched::Payload(payload),
@@ -278,12 +274,18 @@ impl CloudContext<'_> {
         if status != 401 {
             return Fetched::Status(status, edge_block);
         }
-        let Ok(fresh) = self
+        let fresh = match self
             .deps
             .guard_sync
             .resolve_guard_sync_auth_context(self.store, false, true)
-        else {
-            return Fetched::Status(status, edge_block);
+        {
+            Ok(fresh) => fresh,
+            Err(error)
+                if refresh_outage_as_validation(&error).is_some() && self.optional_report() =>
+            {
+                return Fetched::Done(Box::new((None, None)))
+            }
+            Err(_) => return Fetched::Status(status, edge_block),
         };
         match self.post(&Value::Object(fresh), url, data) {
             Ok(payload) => Fetched::Payload(payload),

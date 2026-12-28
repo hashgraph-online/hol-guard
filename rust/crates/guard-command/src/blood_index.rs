@@ -14,6 +14,7 @@ pub struct VerifiedIndex<'a> {
     pub issued_at: u64,
     pub expires_at: u64,
     pub packages: &'a [Value],
+    pub(crate) releases: Option<&'a Value>,
 }
 
 /// Use an expired but authentic cache for warnings only. A stale result cannot
@@ -73,6 +74,7 @@ pub fn verify<'a>(
         issued_at,
         expires_at: expires,
         packages: payload["index"]["packages"].as_array()?,
+        releases: payload["index"].get("releases"),
     })
 }
 
@@ -80,8 +82,10 @@ pub fn verify<'a>(
 /// Include the local catalog reason without replacing that decision.
 pub fn protect_warning(
     read: impl Fn(&str) -> Option<Value>,
+    bundle: impl Fn(&str) -> Option<Value>,
+    resolves_dependencies: bool,
     targets: impl Iterator<Item = Value>,
-) -> Option<String> {
+) -> Option<(bool, String)> {
     let raw = read(CACHE_KEY);
     let now = crate::supply_chain_bundle::now_seconds() as u64;
     let index = raw.as_ref().and_then(|raw| {
@@ -90,40 +94,112 @@ pub fn protect_warning(
         let keys = read("supply_chain_bundle_keyring")?;
         verify(raw, &keys, workspace, now, true)
     });
+    let policy = read("oauth_local_credentials")
+        .and_then(|scope| {
+            let id = scope["workspace_id"]
+                .as_str()
+                .filter(|id| !id.trim().is_empty())?;
+            Some(crate::blood_releases::install_policy(
+                id,
+                bundle(id),
+                &read,
+                now,
+            ))
+        })
+        .unwrap_or_default();
     let mut warnings = Vec::new();
+    let mut mismatch = None;
+    let mut block = false;
     for mut value in targets {
         if value["ecosystem"] != "blood"
+            || value["artifact_type"] == "package_request" && value["package_name"].is_null()
             || value["source_url"]
                 .as_str()
                 .is_some_and(|s| s.starts_with("file:"))
         {
             continue;
         }
-        let Some(index) = index.as_ref() else {
-            return Some("No verified Blood index is available for this version.".into());
-        };
         value["requested_specifier"] = value["version"].clone();
-        for word in value["raw_spec"]
-            .as_str()
-            .unwrap_or_default()
-            .split_ascii_whitespace()
+        let tokens = crate::shell_tokens(value["raw_spec"].as_str().unwrap_or_default(), false)
+            .unwrap_or_default();
+        let words: Vec<_> = tokens.iter().map(String::as_str).collect();
+        if let Some(flag) = ["--tag", "--branch", "--rev"]
+            .into_iter()
+            .find(|key| option(&words, key).is_some())
         {
-            if matches!(word, "--branch" | "--tag" | "--rev") {
-                value["source_revision_kind"] = word.trim_start_matches('-').into();
-                break;
-            }
+            value["source_revision_kind"] = flag.trim_start_matches('-').into();
         }
-        if let Some((_, reason)) = finding(index, value.as_object()?, now) {
+        let target = value.as_object()?;
+        for (code, reason) in crate::blood_releases::findings(index.as_ref(), target, now, &policy)
+        {
+            let stop = matches!(
+                code,
+                "blood_unchecked" | "blood_stop" | "blood_policy_unavailable"
+            );
+            if code == "blood_hash_mismatch" && mismatch.is_none() {
+                mismatch = Some(format!(
+                    "{}: {reason}",
+                    value["package_name"].as_str().unwrap_or("Blood")
+                ));
+            }
+            if stop && !block {
+                warnings.clear();
+            }
+            block |= stop;
+            if warnings.len() >= 4 || block != stop {
+                continue;
+            }
             warnings.push(format!(
                 "{}: {reason}",
                 value["package_name"].as_str().unwrap_or("Blood")
             ));
-            if warnings.len() == 4 {
-                break;
+        }
+    }
+    if resolves_dependencies && policy.requires_refresh() && !block {
+        warnings.clear();
+        warnings.push(crate::blood_releases::POLICY_REFRESH_MESSAGE.to_owned());
+        block = true;
+    }
+    combine_warnings(block, warnings, mismatch)
+}
+
+fn combine_warnings(
+    block: bool,
+    mut warnings: Vec<String>,
+    mismatch: Option<String>,
+) -> Option<(bool, String)> {
+    // A policy stop takes priority but cannot erase independent checksum evidence.
+    if let (true, Some(message)) = (block, mismatch) {
+        warnings.truncate(3);
+        warnings.push(message);
+    }
+    (!warnings.is_empty()).then(|| (block, warnings.join(" ")))
+}
+
+pub(crate) fn github_repository(url: &str) -> Option<&str> {
+    let repo = url
+        .strip_prefix("github:")
+        .or_else(|| url.strip_prefix("https://github.com/"))
+        .or_else(|| url.strip_prefix("git@github.com:"))
+        .or_else(|| url.strip_prefix("ssh://git@github.com/"))
+        .or_else(|| url.strip_prefix("ssh://github.com/"))?;
+    Some(repo.strip_suffix(".git").unwrap_or(repo))
+}
+
+pub(crate) fn option<'a>(words: &[&'a str], key: &str) -> Option<&'a str> {
+    let mut iter = words.iter().copied();
+    while let Some(word) = iter.next() {
+        if matches!(
+            word,
+            "--branch" | "--rev" | "--tag" | "--path" | "--hash" | "--installed"
+        ) {
+            let value = iter.next()?;
+            if word == key {
+                return Some(value);
             }
         }
     }
-    (!warnings.is_empty()).then(|| warnings.join(" "))
+    None
 }
 
 /// Findings are local inputs to the existing package review policy.
@@ -136,30 +212,8 @@ pub(crate) fn finding(
     let raw = field("raw_spec");
     let tokens = crate::shell_tokens(raw, false).unwrap_or_default();
     let words: Vec<_> = tokens.iter().map(String::as_str).collect();
-    let option = |key: &str| {
-        let mut iter = words.iter().copied();
-        while let Some(word) = iter.next() {
-            if matches!(
-                word,
-                "--branch" | "--rev" | "--tag" | "--path" | "--hash" | "--installed"
-            ) {
-                let value = iter.next()?;
-                if word == key {
-                    return Some(value);
-                }
-            }
-        }
-        None
-    };
-    let url = field("source_url");
-    let repo = url
-        .strip_prefix("github:")
-        .or_else(|| url.strip_prefix("https://github.com/"))
-        .or_else(|| url.strip_prefix("git@github.com:"))
-        .or_else(|| url.strip_prefix("ssh://git@github.com/"))
-        .or_else(|| url.strip_prefix("ssh://github.com/"))
-        .unwrap_or("");
-    let repo = repo.strip_suffix(".git").unwrap_or(repo);
+    let option = |key: &str| option(&words, key);
+    let repo = github_repository(field("source_url")).unwrap_or_default();
     let folder = option("--path").unwrap_or_default();
     // Keep approval material stable throughout the signed validity window.
     let freshness = if now < index.expires_at {
@@ -316,6 +370,45 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn policy_refresh_keeps_checksum_warning() {
+        let refresh = crate::blood_releases::POLICY_REFRESH_MESSAGE;
+        let (block, message) = combine_warnings(
+            true,
+            vec![refresh.into()],
+            Some("widgets: checksum differs".into()),
+        )
+        .unwrap();
+        assert!(block);
+        assert!(message.contains(refresh) && message.contains("checksum differs"));
+    }
+
+    #[test]
+    fn missing_workspace_policy_holds_only_relevant_blood_targets() {
+        let read = |key: &str| {
+            (key == "oauth_local_credentials").then(|| json!({"workspace_id": "synthetic"}))
+        };
+        let blood = json!({
+            "ecosystem": "blood",
+            "package_name": "widgets",
+            "source_url": "github:example-org/widgets",
+            "raw_spec": "github:example-org/widgets --tag v2",
+            "version": "v2",
+        });
+        let unrelated = json!({"ecosystem":"npm","package_name":"widgets"});
+        let local = json!({
+            "ecosystem":"blood","package_name":"widgets","source_url":"file:local"
+        });
+        let held = protect_warning(read, |_| None, false, [blood.clone()].into_iter()).unwrap();
+        assert!(held.0);
+        assert!(held
+            .1
+            .contains("Refresh the authenticated workspace policy"));
+        let unconfigured = protect_warning(|_| None, |_| None, false, [blood].into_iter()).unwrap();
+        assert!(!unconfigured.0);
+        assert!(protect_warning(read, |_| None, false, [unrelated, local].into_iter()).is_none());
+    }
+
+    #[test]
     fn local_blood_findings_bind_revision_folder_checksum_and_access() {
         let mut packages = vec![json!({
             "repository": "example-org/widgets", "folder": "lib",
@@ -330,6 +423,7 @@ mod tests {
                 issued_at: 10,
                 expires_at: 3600,
                 packages: data,
+                releases: None,
             };
             finding(&index, target.as_object().unwrap(), 100).map(|v| v.0)
         };
@@ -351,6 +445,7 @@ mod tests {
             issued_at: 10,
             expires_at: 3600,
             packages: &packages,
+            releases: None,
         };
         assert_eq!(
             finding(&index, pinned.as_object().unwrap(), 100).unwrap().0,

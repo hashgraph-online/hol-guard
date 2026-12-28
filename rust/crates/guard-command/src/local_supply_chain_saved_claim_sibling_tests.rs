@@ -32,6 +32,7 @@ fn resolve_after_sibling_approvals(
         later_decision: later,
         refused_claims: RefCell::new(refusals),
         later_revision_moves: moves,
+        approval_request: None,
     };
     let seams = Seams;
     let resolved = apply_stored_package_policy_override(

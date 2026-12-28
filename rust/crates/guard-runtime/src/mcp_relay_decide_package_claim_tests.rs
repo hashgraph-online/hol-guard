@@ -393,3 +393,56 @@ fn a_postclaim_forward_the_relay_cannot_bind_to_its_archives_is_blocked_instead(
     assert_eq!(answer.policy_action, "block");
     assert_eq!(answer.evidence.last(), append().last());
 }
+
+#[path = "mcp_relay_decide_blood_claim_tests.rs"]
+mod blood;
+
+#[path = "mcp_relay_decide_blood_claim_transaction_tests.rs"]
+mod blood_transactions;
+
+#[cfg(unix)]
+pub(in crate::mcp_relay_decide) fn check_update_claim(
+    artifact: &GuardArtifact,
+    grant: &PackagePolicy,
+    after: &PackagePolicy,
+) {
+    use super::super::{package_postclaim, package_route::Decided};
+    let caller = resolved(Some("guard-approval-context:v1:tool"));
+    let leg = claim_leg(&caller.decision, grant);
+    let held = super::claimed(&leg, &caller, artifact).unwrap();
+    assert_eq!(rows(&held), vec![pending(grant).unwrap()]);
+    let context = tool_context(&held, &caller).unwrap();
+    let facts = package_facts(&held, artifact, after, &caller.decision).unwrap();
+    assert!(!facts.facts.has_pending);
+    assert!(facts.package_claim_authorizes_review);
+    assert_eq!(facts.digest, facts.expected_digest);
+    // The calling fixture's unresolved update already has RequireReapproval.
+    // The absence of a saved row after the actual one-shot spend must not
+    // lower that stronger base or create another pending claim.
+    assert!(after.reused_decision.is_none());
+    assert!(after.claim_disposition.is_none());
+    assert_eq!(after.evaluation["policy_action"], "require-reapproval");
+    assert_eq!(facts.facts.policy_action, "require-reapproval");
+    let ordinary =
+        package_postclaim::postclaim(
+            &caller.decision,
+            context.clone(),
+            true,
+            || Ok(facts.clone()),
+        )
+        .unwrap();
+    assert!(matches!(
+        ordinary.decided,
+        Decided::Package(PackageRoute::QueuePackage { .. })
+    ));
+    assert!(super::consumed_blood_update(&held, artifact, after));
+    let route =
+        package_postclaim::postclaim_with_consumed_blood(&caller.decision, context, true, || {
+            Ok((facts, super::consumed_blood_update(&held, artifact, after)))
+        })
+        .unwrap();
+    assert!(matches!(
+        route.decided,
+        Decided::Package(PackageRoute::Forward { .. })
+    ));
+}

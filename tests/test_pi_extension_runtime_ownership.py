@@ -24,7 +24,8 @@ def _source(tmp_path: Path) -> str:
 def test_pi_extension_keeps_fallbacks_inside_outer_hook_deadline(tmp_path: Path) -> None:
     source = _source(tmp_path)
     assert "guard_execution_environment" in source
-    assert "home: typeof process.env.HOME" in source
+    assert "const environmentHome = typeof process.env.HOME === 'string'" in source
+    assert "home: environmentHome," in source
     assert "['1', 'true', 'yes', 'on']" in source
     pager_rule = '/^(?:cat|less(?: -[ABCEFGIJKLMNQRSUVWXacdefgimnqrsuw~]+)*|sh -c "head -n 10000 [|] cat")?$/'
     assert f"{pager_rule}.test(process.env.GIT_PAGER)" in source

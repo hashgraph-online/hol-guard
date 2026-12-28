@@ -2,14 +2,8 @@
 
 from __future__ import annotations
 
-import urllib.error
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-
-
-def parse_retry_after_header(error: urllib.error.HTTPError) -> int:
-    """Parse the Retry-After header from a 429 response. Returns seconds to wait."""
-    return parse_retry_after_value(error.headers.get("Retry-After") if error.headers else None)
 
 
 def parse_retry_after_value(retry_after: str | None) -> int:
@@ -37,4 +31,4 @@ def parse_retry_after_value(retry_after: str | None) -> int:
         return 60
 
 
-__all__ = ["parse_retry_after_header", "parse_retry_after_value"]
+__all__ = ["parse_retry_after_value"]
