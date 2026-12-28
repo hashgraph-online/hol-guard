@@ -263,7 +263,8 @@ def test_only_words_naming_a_path_in_the_run_folder_are_anchored(tmp_path: Path)
     """Subcommands and plain flag values stay as issued; real files are anchored."""
     (tmp_path / "tsconfig.json").write_text("{}\n", encoding="utf-8")
     argv = ("vite", "build", "--target", "es2020", "--module=esnext", "-p", "tsconfig.json", "--config=tsconfig.json")
-    assert sink.anchored_argv(argv, tmp_path) == [
+    command, _, _ = sink.authorization_plan("anchor", argv, kind="node_tool", plan=str(tmp_path))
+    assert shlex.split(command) == [
         "vite",
         "build",
         "--target",

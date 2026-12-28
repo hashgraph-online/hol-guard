@@ -20,12 +20,12 @@ from .contained_command_prefix import _split_command_prefix as _split_command_pr
 from .contained_test_request import (
     _names_pytest,
     _reject,
+    authorization_plan,
     carried_receipt,
     check_receipt,
     directory_plan,
     receipt_route,
 )
-from .contained_test_request import anchored_argv as anchored_argv
 from .contained_test_request import read_contained_test_request as read_contained_test_request
 from .contained_wrapper import (
     anchored_sibling_root,
@@ -43,42 +43,6 @@ from .restricted_pytest_model import PYTEST_INVALID_COMMAND_REASON_CODE
 from .restricted_pytest_validation import _path_is_within
 from .restricted_workspace import receipt_matches
 from .restricted_workspace_windows import run_windows_chain, run_workspace_contained
-
-
-def _authorization_plan(
-    operation: str, command: tuple[str, ...] | list[str], **fields: object
-) -> tuple[str, list[str | None], str]:
-    from ..mdm.runtime_request import runtime_answer
-
-    result = runtime_answer(
-        "contained-authorization-plan-v1",
-        "contained-authorization-plan",
-        {"operation": operation, "command": command, **fields},
-        output_limit=2 * 1024 * 1024,
-        timeout_seconds=9.0,
-        allow_bundled_helper=True,
-        bounded_input=True,
-    )
-    if not result or set(result) != {"command", "directories", "receipt"}:
-        raise _reject()
-    text, directories, mode = result["command"], result["directories"], result["receipt"]
-    if (
-        not isinstance(text, str)
-        or not text
-        or "\x00" in text
-        or not isinstance(directories, list)
-        or not 1 <= len(directories) <= 3
-        or not isinstance(mode, str)
-        or mode not in ("live", "carry", "anchor")
-        or (operation != "runner" and mode != "live")
-    ):
-        raise _reject()
-    if directories == [None]:
-        if operation == "capability":
-            raise _reject()
-    elif not all(isinstance(path, str) and path and "\x00" not in path for path in directories):
-        raise _reject()
-    return text, directories, mode
 
 
 def run_authorized_contained_test(
@@ -328,7 +292,7 @@ def run_authorized_contained_test(
             raise _reject(receipt if core else None)
         with _assignments_applied(assignments):
             return run_authorized_contained_test(
-                {**payload, "tool_input": {**tool_input, "command": _authorization_plan("literal", core)[0]}},
+                {**payload, "tool_input": {**tool_input, "command": authorization_plan("literal", core)[0]}},
                 workspace=workspace,
                 authorize=authorize,
                 timeout_seconds=timeout_seconds,
@@ -427,7 +391,7 @@ def run_authorized_contained_test(
     if outcome != "accept":
         raise _reject(receipt)
     if package_test:
-        underlying = {**payload, "tool_input": {**tool_input, "command": _authorization_plan("literal", command)[0]}}
+        underlying = {**payload, "tool_input": {**tool_input, "command": authorization_plan("literal", command)[0]}}
         underlying_receipt = settled_authority(authorize, underlying)
         if check(underlying_receipt) != "accept":
             raise _reject(underlying_receipt)
@@ -443,7 +407,7 @@ def run_authorized_contained_test(
     }
 
     def reauthorize(operation: str, argv: tuple[str, ...], role: str) -> None:
-        text, directories, mode = _authorization_plan(operation, argv, **context)
+        text, directories, mode = authorization_plan(operation, argv, **context)
         request = {**payload, "tool_input": {**tool_input, "command": text}}
         for directory in directories:
             current = request if directory is None else {**request, "cwd": directory}
@@ -454,7 +418,7 @@ def run_authorized_contained_test(
             if outcome == "retry_wrapped" and mode == "anchor" and wrapped is not None:
                 issued_input = wrapped.get("tool_input")
                 if isinstance(issued_input, dict):
-                    anchored, _, _ = _authorization_plan("anchor", argv, **context)
+                    anchored, _, _ = authorization_plan("anchor", argv, **context)
                     response = settled_authority(
                         authorize, {**wrapped, "tool_input": {**issued_input, "command": anchored}}
                     )

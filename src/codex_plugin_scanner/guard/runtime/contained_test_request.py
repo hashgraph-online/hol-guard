@@ -214,14 +214,43 @@ def directory_plan(
     return Path(root), bounded, rooted, changed
 
 
-def anchored_argv(command: tuple[str, ...], directory: Path) -> list[str]:
-    from ..native_restricted_pytest import restricted_native
+def authorization_plan(
+    operation: str, command: tuple[str, ...] | list[str], **fields: object
+) -> tuple[str, list[str | None], str]:
+    from ..mdm.runtime_request import runtime_answer
 
-    words: list[str] = restricted_native("contained_anchor_argv", {"command": command, "directory": directory}, list)
+    result = runtime_answer(
+        "contained-authorization-plan-v1",
+        "contained-authorization-plan",
+        {"operation": operation, "command": command, **fields},
+        output_limit=2 * 1024 * 1024,
+        timeout_seconds=9.0,
+        allow_bundled_helper=True,
+        bounded_input=True,
+    )
+    if not result or set(result) != {"command", "directories", "receipt"}:
+        raise _reject()
+    text, directories, mode = result["command"], result["directories"], result["receipt"]
     if (
-        len(words) != len(command)
-        or not words
-        or not all(isinstance(word, str) and "\x00" not in word for word in words)
+        not isinstance(text, str)
+        or not text
+        or "\x00" in text
+        or not isinstance(directories, list)
+        or not 1 <= len(directories) <= 3
+        or not isinstance(mode, str)
+        or mode not in ("live", "carry", "anchor")
+        or (operation != "runner" and mode != "live")
     ):
         raise _reject()
-    return words
+    rule = AUTHORITY["runner_rechecks"].get(fields.get("kind")) if operation == "runner" else None
+    if operation == "runner" and (not rule or mode != rule["receipt"]):
+        raise _reject()
+    scoped = operation == "capability" or (rule is not None and rule["scope"] == "capabilities")
+    if scoped:
+        if directories[0] != fields.get("workspace") or not all(
+            isinstance(path, str) and path and "\x00" not in path for path in directories
+        ):
+            raise _reject()
+    elif directories != [None]:
+        raise _reject()
+    return text, directories, mode

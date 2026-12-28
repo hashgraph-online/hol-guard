@@ -1,10 +1,17 @@
 from __future__ import annotations
 
+import shlex
 import sys
 
 import pytest
 
-from codex_plugin_scanner.guard.runtime.contained_command_prefix import planned_route_argv
+from codex_plugin_scanner.guard.runtime.contained_test_request import authorization_plan
+
+
+def planned_route_argv(command: list[str]) -> list[str]:
+    text, directories, mode = authorization_plan("runner", command, kind="node_test")
+    assert directories == [None] and mode == "live"
+    return shlex.split(text)
 
 
 # Only Unix plans contained runs, so only there does a plan carry the flag.
