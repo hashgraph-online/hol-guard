@@ -1605,7 +1605,13 @@ mod skill_identity_inspect;
 mod skill_identity_platform;
 mod skill_identity_walk;
 mod skill_workflow_preflight_op;
+#[cfg(test)]
+mod sqlite_store_approval_schema;
+#[cfg(test)]
+mod sqlite_store_maintenance_schema;
 mod sqlite_store_probe;
+#[cfg(test)]
+mod sqlite_store_receipt_schema;
 mod sqlite_store_salvage;
 #[cfg(unix)]
 mod state_directory_lock;
