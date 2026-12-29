@@ -161,6 +161,11 @@ fn config_option_present(arguments: &[String]) -> bool {
     false
 }
 
+/// `rg` over files that exist, none of them missing.
+pub(super) fn safe_named_files(arguments: &[String], context: ReadContext<'_>) -> bool {
+    safe_rg_arguments_inner(arguments, context, false, true, false)
+}
+
 fn safe_rg_arguments_inner(
     arguments: &[String],
     context: ReadContext<'_>,

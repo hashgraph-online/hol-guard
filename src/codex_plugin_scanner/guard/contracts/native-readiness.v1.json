@@ -232,6 +232,8 @@
     "native_resident_state_token_invalid": "unauthenticated",
     "native_resident_windows_boundary_mismatch": "unauthenticated",
     "native_socket_identity_invalid": "unauthenticated",
+    "inspection_result_unavailable": "failed",
+    "inspection_terminal_rejected": "failed",
     "native_client_frame_invalid": "failed",
     "native_client_response_too_large": "failed",
     "native_client_stream_frame_truncated": "failed",

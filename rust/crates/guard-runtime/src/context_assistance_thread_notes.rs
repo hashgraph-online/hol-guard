@@ -1,7 +1,98 @@
 //! Save only the reviewed brief or reply to the selected project's memory.
 use super::*;
 
+impl Conversation {
+    pub(super) fn ended(&self) -> bool {
+        self.receipts_only || self.replies.len() == self.apps.len()
+    }
+
+    pub(super) fn keep_receipts(&mut self) {
+        self.receipts_only = true;
+        self.attachment = None;
+        self.participants.truncate(self.replies.len());
+        self.message.clear();
+        #[cfg(unix)]
+        self.pending_turns.clear();
+    }
+
+    pub(super) fn has_received_note(&self) -> bool {
+        self.attachment
+            .as_ref()
+            .is_some_and(|n| n.received.is_some())
+    }
+}
+
 impl Engine {
+    fn check_team(&self, network: &str, t: &Conversation) -> Result<(), RuntimeError> {
+        let apps: Vec<_> = t.apps.iter().map(String::as_str).collect();
+        if local_app_ids(&self.home, network, &t.device, &apps).as_ref() != Some(&t.ids) {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        Ok(())
+    }
+
+    // A saved reply is a receipt only. Never reopen the note or advance
+    // the waiting participant when a sender repeats the same request.
+    pub(super) fn received_reply_retry(
+        &self,
+        network: &str,
+        session: &str,
+        input: &Input,
+    ) -> Result<bool, RuntimeError> {
+        let Input::ReplyClusterThread { arguments, .. } = input else {
+            return Ok(false);
+        };
+        let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
+        if !t.receipts_only && !t.has_received_note() {
+            return Ok(false);
+        }
+        let Some((_, text)) = t
+            .participants
+            .iter()
+            .zip(&t.replies)
+            .find(|((s, _), _)| s == session)
+        else {
+            return Ok(false);
+        };
+        self.check_team(network, t)?;
+        if text != &arguments.text {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        Ok(true)
+    }
+
+    pub(super) fn check_thread(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+    ) -> Result<(), RuntimeError> {
+        if self.threads.get(network).is_some_and(|t| t.receipts_only) {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        let received = self.check_received_turn(runtime, network)?;
+        let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
+        self.check_team(network, t)?;
+        for ((session, id), app) in t.participants.iter().zip(&t.apps).skip(t.replies.len()) {
+            let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
+            if received {
+                policy::refresh_scope(&self.home, scope, runtime)?;
+            } else {
+                policy_current(&self.home, scope, runtime)?;
+            }
+            if scope.revoked
+                || &scope.app != app
+                || !scope.policy.features.agent_context
+                || !scope.graph.is_shared()
+                || !scope.graph.access().read
+                || !scope.graph.access().propose
+                || !self.agents.paired(session, id)
+            {
+                return Err(RuntimeError::ScopeDenied);
+            }
+        }
+        Ok(())
+    }
+
     // Only a separate dashboard grant can promote a reply to project memory.
     // Resolve the original project from the encrypted transcript, even after
     // the replying app closes. Never accept a destination from the caller.
@@ -125,12 +216,20 @@ impl Engine {
         let text = self.selection_text(runtime, network, &note)?;
         let source = apps[pos].clone();
         if note.revision.get("received").is_some() {
-            if participants
-                .iter()
-                .zip(apps)
-                .any(|((id, _), app)| id.strip_prefix("start:") != Some(app.as_str()))
-            {
-                return Err(RuntimeError::ScopeDenied);
+            for ((session, scope), app) in participants.iter().zip(apps) {
+                if session.strip_prefix("start:") == Some(app.as_str()) {
+                    continue;
+                }
+                // start_thread has already checked the device and enrolled agent.
+                // A paired terminal is never a substitute for a cloud connector.
+                if note.approved_audience.as_deref() != Some(participants)
+                    || !matches!(app.as_str(), "grok-bot" | "muse-cloud")
+                    || !self.agents.connector(session).is_some_and(|binding| {
+                        binding.network == network && &binding.scope == scope && &binding.app == app
+                    })
+                {
+                    return Err(RuntimeError::ScopeDenied);
+                }
             }
         } else if !valid(&format!("Shared by {source}\n{}", note.text)) {
             return Err(RuntimeError::RequestInvalid);
@@ -152,16 +251,34 @@ impl Engine {
         let Some(note) = thread.attachment.as_ref().and_then(|a| a.received.clone()) else {
             return Ok(false);
         };
-        if thread
+        for (index, participant) in thread
             .participants
             .iter()
+            .enumerate()
             .skip(thread.replies.len())
-            .any(|(session, _)| !self.agents.single_turn(session))
         {
-            return Err(RuntimeError::ScopeDenied);
+            let (session, scope) = participant;
+            if self.agents.single_turn(session) {
+                continue;
+            }
+            let approved = note
+                .approved_audience
+                .as_ref()
+                .and_then(|ids| ids.get(index));
+            if approved != Some(participant)
+                || !self.agents.connector(session).is_some_and(|binding| {
+                    binding.network == network
+                        && &binding.scope == scope
+                        && binding.device == thread.device
+                        && binding.agent == thread.ids[index]
+                        && binding.app == thread.apps[index]
+                })
+            {
+                return Err(RuntimeError::ScopeDenied);
+            }
         }
         if let Err(error) = self.selection_text(runtime, network, &note) {
-            self.remove_thread(runtime, network);
+            self.end_thread(runtime, network, true);
             return Err(error);
         }
         Ok(true)

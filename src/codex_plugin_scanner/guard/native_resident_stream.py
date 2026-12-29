@@ -26,7 +26,7 @@ from .codex_hook_launch_runtime import isolated_hook_environment
 from .native_mode import non_production_diagnostic_enabled
 from .native_process_stop_scope import get_unless_stopped
 from .native_resident_reap import reap_exited_client
-from .native_resident_transport import write_frame
+from .native_resident_transport import resident_client_command, write_frame
 
 logger = logging.getLogger(__name__)
 
@@ -106,8 +106,10 @@ class _PersistentNativeClient:
         state_dir: Path,
         environment: Mapping[str, str],
         failure_recorder: Callable[[str], object] | None = None,
+        expected_runtime_sha256: str | None = None,
     ) -> None:
         self._executable = executable
+        self._expected_runtime_sha256 = expected_runtime_sha256
         self._state_dir = state_dir
         self._environment = isolated_hook_environment(environment)
         self._record_failure = failure_recorder or (lambda _code: None)
@@ -256,11 +258,8 @@ class _PersistentNativeClient:
             self._diagnostic_lock = threading.Lock()
         try:
             process = subprocess.Popen(
-                (
-                    str(self._executable),
-                    "resident-client-stream",
-                    "--stdin",
-                    str(_existing_state_dir(self._state_dir)),
+                resident_client_command(
+                    self._executable, _existing_state_dir(self._state_dir), self._expected_runtime_sha256
                 ),
                 cwd=self._executable.parent,
                 env=self._environment,

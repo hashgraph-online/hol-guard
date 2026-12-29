@@ -81,7 +81,7 @@ fn binding_for_append(
 }
 
 /// Canonical immutable event payload from a complete request row.
-fn payload_json(
+pub(crate) fn payload_json(
     request: &Map<String, Value>,
     event_type: &str,
     occurred_at: &str,

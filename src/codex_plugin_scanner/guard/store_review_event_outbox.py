@@ -14,13 +14,16 @@ import sqlite3
 import time
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import store_review_event_outbox_schema
 from .native_guard_store import native_guard_store_call
 from .sqlite_errors import sqlite_error_is_busy_locked
 from .sqlite_tuning import sqlite_operation_deadline_monotonic
 from .store_base import sqlite_connect_timeout_seconds
+
+if TYPE_CHECKING:
+    from .native_runtime_values import NativeRuntimeStatus
 
 _SENTINEL = "\u0000requeued\u0000"
 
@@ -57,6 +60,16 @@ class StoreReviewEventOutboxMixin:
     def _native_store_call(
         self, method: str, args: Mapping[str, object], *, busy_timeout_seconds: float | None = None
     ) -> Any:
+        return self._native_store_call_selected(method, args, busy_timeout_seconds=busy_timeout_seconds)
+
+    def _native_store_call_selected(
+        self,
+        method: str,
+        args: Mapping[str, object],
+        *,
+        busy_timeout_seconds: float | None = None,
+        selected_runtime_status: NativeRuntimeStatus | None = None,
+    ) -> Any:
         timeout_seconds = sqlite_connect_timeout_seconds()
         if timeout_seconds <= 0:
             raise TimeoutError("Guard storage operation deadline expired.")
@@ -77,6 +90,9 @@ class StoreReviewEventOutboxMixin:
             deadline = time.monotonic() + timeout_seconds if operation_deadline is None else operation_deadline
             started = time.monotonic()
             try:
+                selection: dict[str, Any] = {}
+                if selected_runtime_status is not None:
+                    selection["selected_runtime_status"] = selected_runtime_status
                 payload, generation = native_guard_store_call(
                     store_path=self.path,
                     guard_home=self.guard_home,
@@ -88,6 +104,7 @@ class StoreReviewEventOutboxMixin:
                     busy_timeout_seconds=timeout_seconds
                     if busy_timeout_seconds is None
                     else min(timeout_seconds, busy_timeout_seconds),
+                    **selection,
                 )
             except sqlite3.DatabaseError as error:
                 failure = error

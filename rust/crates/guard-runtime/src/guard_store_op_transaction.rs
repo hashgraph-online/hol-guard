@@ -76,7 +76,7 @@ pub(super) fn finalize_and_commit(
     Ok(())
 }
 
-fn finalize_payload_hashes(connection: &Connection) -> StoreResult<()> {
+pub(crate) fn finalize_payload_hashes(connection: &Connection) -> StoreResult<()> {
     let null = Value::Null;
     let rows = query_all(
         connection,

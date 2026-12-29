@@ -30,6 +30,29 @@ WARMUP_BUDGET_SECONDS = 5.0
 WARMUP_POLL_SECONDS = 0.5
 
 
+def _inspection_failure_code(error: GuardDaemonRequestError) -> str | None:
+    if error.status == 502 and error.code in {"inspection_terminal_rejected", "inspection_result_unavailable"}:
+        return error.code
+    if error.status is None and error.code == "inspection_result_unavailable":
+        return error.code
+    return None
+
+
+def _raise_inspection_validation_error(error: GuardDaemonRequestError) -> None:
+    # These exact response codes describe invalid input, not a cold daemon.
+    # Preserve the direct client's status/code and do not rerun the command
+    # simply to repair a request that cannot be accepted.
+    if error.status != 400:
+        return
+    messages = {
+        "invalid_cwd": "Inspection requires an absolute working directory (invalid_cwd).",
+        "invalid_home_dir": "Inspection requires an absolute home directory (invalid_home_dir).",
+        "invalid_inspection_command": "Inspection command is invalid (invalid_inspection_command).",
+    }
+    if error.code is not None and (message := messages.get(error.code)) is not None:
+        raise ValueError(message) from error
+
+
 class InspectionClient(Protocol):
     def inspect_command(self, payload: dict[str, object], *, timeout: float | None = None) -> dict[str, object]: ...
 
@@ -99,7 +122,12 @@ def inspect_through_daemon(
 
     try:
         payload = ask()
-    except GuardDaemonRequestError:
+    except GuardDaemonRequestError as error:
+        _raise_inspection_validation_error(error)
+        # A completed or possibly delivered inspection cannot be replayed
+        # merely to recover presentation.
+        if (code := _inspection_failure_code(error)) is not None:
+            return unavailable(code)
         try:
             ensure_daemon(guard_home, home_dir=home)
         except TimeoutError:
@@ -108,7 +136,10 @@ def inspect_through_daemon(
             return unavailable("daemon_start_failed")
         try:
             payload = ask()
-        except GuardDaemonRequestError:
+        except GuardDaemonRequestError as error:
+            _raise_inspection_validation_error(error)
+            if (code := _inspection_failure_code(error)) is not None:
+                return unavailable(code)
             return unavailable("daemon_request_failed")
     deadline = clock() + WARMUP_BUDGET_SECONDS
     while _still_warming(payload) and clock() + WARMUP_POLL_SECONDS < deadline:
@@ -120,7 +151,10 @@ def inspect_through_daemon(
             # Each retry gets only what is left of the budget, so a slow
             # answer cannot keep the CLI waiting past it.
             payload = ask(remaining)
-        except GuardDaemonRequestError:
+        except GuardDaemonRequestError as error:
+            _raise_inspection_validation_error(error)
+            if (code := _inspection_failure_code(error)) is not None:
+                return unavailable(code)
             return unavailable("daemon_request_failed")
     return _with_readiness(payload, "native_review_unavailable", guard_home)
 
