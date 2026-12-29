@@ -8,14 +8,13 @@ classified reply onto the exceptions the CLI already handles.
 
 from __future__ import annotations
 
-import json
 import math
-import subprocess
-from collections.abc import Mapping
+import subprocess as subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, TypeGuard, cast
+from typing import Final, cast
 
+from .native_daemon_client_exchange import is_string_object_dict as _is_string_object_dict
 from .native_daemon_manage import (
     clear_guard_daemon_state,
     ensure_guard_daemon,
@@ -124,10 +123,6 @@ class ConditionalResponse:
     size: int
 
 
-def _is_string_object_dict(value: object) -> TypeGuard[dict[str, object]]:
-    return isinstance(value, Mapping) and all(isinstance(key, str) for key in value)
-
-
 def _runtime_path() -> str:
     from .native_recovery_store import recovery_runtime_path
 
@@ -138,35 +133,9 @@ def _runtime_path() -> str:
 
 
 def _exchange(daemon_url: str, auth: str, op: str, timeout: float, **fields: object) -> dict[str, object]:
-    if not math.isfinite(timeout) or timeout <= 0.0:
-        raise GuardDaemonTimeoutError("Guard daemon request timed out")
-    request: dict[str, object] = {
-        "schema": _SCHEMA,
-        "op": op,
-        "daemon_url": daemon_url,
-        "auth": auth,
-        "timeout_ms": max(1, math.ceil(timeout * 1000)),
-    }
-    request.update({key: value for key, value in fields.items() if value is not None})
-    try:
-        completed = subprocess.run(
-            [_runtime_path(), "daemon-client", "--stdin"],
-            input=json.dumps(request).encode("utf-8"),
-            capture_output=True,
-            timeout=timeout + _PROCESS_MARGIN_S,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise GuardDaemonTimeoutError("Guard daemon request timed out") from error
-    except OSError as error:
-        raise GuardDaemonTransportError("Guard daemon request failed") from error
-    try:
-        reply = json.loads(completed.stdout)
-    except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        raise GuardDaemonTransportError("Guard daemon client sent an invalid reply") from error
-    if not _is_string_object_dict(reply):
-        raise GuardDaemonTransportError("Guard daemon client sent an invalid reply")
-    return reply
+    from .native_daemon_client_exchange import exchange
+
+    return exchange(daemon_url, auth, op, timeout, **fields)
 
 
 def _raise_failure(reply: dict[str, object]) -> None:
