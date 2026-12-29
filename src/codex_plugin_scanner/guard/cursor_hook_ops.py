@@ -90,20 +90,19 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
         plan.get("replies", CURSOR_REPLIES), CURSOR_REPLIES
     ):
         return unavailable()
-    mode = "frozen" if getattr(sys, "frozen", False) else "source"
-    for candidate in CURSOR_LAUNCH[mode]:
-        feature, bridge, rejected = candidate
+    # The v1 table also describes older clients. Require the managed
+    # command even when borrowing an executable for a synchronous call.
+    feature, bridge, rejected = CURSOR_LAUNCH["frozen"][0]
+    native = None
+    if getattr(sys, "frozen", False):
         with suppress(OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-            if rejected is None:
-                selected = runtime_for_call(feature, deadline_monotonic=deadline)
-                native = selected[0].path if selected is not None else None
-            else:
-                native = persistent_executable(feature, guard_home=context.guard_home, deadline_monotonic=deadline)
-            if native is not None:
-                break
-    else:
-        return unavailable()
+            native = persistent_executable(feature, guard_home=context.guard_home, deadline_monotonic=deadline)
     try:
+        if native is None:
+            selected = runtime_for_call(feature, deadline_monotonic=deadline)
+            if selected is None:
+                return unavailable()
+            native = selected[0].path
         # The loader sees the isolated environment. The bridge reads the
         # original variables as data when it stamps the hook.
         prefix = CURSOR_LAUNCH["prefix"]

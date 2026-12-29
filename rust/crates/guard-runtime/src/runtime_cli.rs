@@ -187,11 +187,11 @@ pub(super) fn run() -> Result<(), String> {
         {
             std::process::exit(cursor_hook_bridge::run(python_argv))
         }
-        [command, python_argv @ ..] if command == cursor_hook_bridge::FROZEN_BRIDGE_COMMAND => {
+        [command, python_argv @ ..]
+            if command == cursor_hook_bridge::FROZEN_BRIDGE_COMMAND
+                || command == cursor_hook_bridge::FROZEN_MANAGED_COMMAND =>
+        {
             std::process::exit(cursor_hook_bridge::run_frozen(python_argv))
-        }
-        [command, python_argv @ ..] if command == cursor_hook_bridge::FROZEN_MANAGED_COMMAND => {
-            std::process::exit(cursor_hook_bridge::run_frozen_managed(python_argv))
         }
         [command, config] if command == cline_hook_worker::WORKER_COMMAND => {
             std::process::exit(cline_hook_worker::run(config))

@@ -64,7 +64,7 @@ def test_frozen_hook_uses_verified_spawn_with_environment_as_data(
     monkeypatch.setattr(native_runtime, "_isolated_environment", lambda: {"PATH": "/example/trusted"})
 
     def spawn(command, *, cwd, env, stdout, encoding, timeout, check):
-        assert command == [str(runtime), "cursor-hook-frozen", sys.executable, "__guard-cursor-hook", *argv]
+        assert command == [str(runtime), "cursor-hook-frozen-managed", sys.executable, "__guard-cursor-hook", *argv]
         assert cwd == runtime.parent
         assert check is False
         assert stdout == subprocess.PIPE
@@ -156,7 +156,7 @@ def test_frozen_cursor_timeout_returns_one_complete_event_response(
         nonlocal now
         assert timeout == 41
         assert env["HOL_GUARD_CURSOR_FROZEN_BUDGET_MS"] == "40750"
-        assert command[1] == ("cursor-hook-frozen-managed" if frozen else "cursor-hook-frozen")
+        assert command[1] == "cursor-hook-frozen-managed"
         now += timeout
         raise subprocess.TimeoutExpired(command, timeout, output=b'{"partial":')
 
@@ -286,8 +286,9 @@ def test_frozen_cursor_missing_or_invalid_plan_never_grants_permission(
     assert json.loads(capsys.readouterr().out)["permission"] == "deny"
 
 
+@pytest.mark.parametrize("bridge_command", ["cursor-hook-frozen-managed", "cursor-hook-frozen"])
 def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
-    tmp_path: Path, native_hook_force: Path, cursor_hook_context: HarnessContext
+    bridge_command: str, tmp_path: Path, native_hook_force: Path, cursor_hook_context: HarnessContext
 ) -> None:
     context = cursor_hook_context
     installed = install_native_cursor_fixture(context)
@@ -322,7 +323,7 @@ def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
     def managed_launch(path: Path) -> list[str]:
         return [
             str(native_hook_force),
-            "cursor-hook-frozen-managed",
+            bridge_command,
             sys.executable,
             "__guard-cursor-hook",
             str(path),

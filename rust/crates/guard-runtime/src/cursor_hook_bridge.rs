@@ -68,7 +68,7 @@ use crate::pyjson::in_surrogate_plane;
 #[cfg(all(test, unix))]
 use launch::client;
 use launch::RuntimeInputs;
-pub(crate) use launch::{run, run_frozen, run_frozen_managed};
+pub(crate) use launch::{run, run_frozen};
 
 pub(crate) const BRIDGE_COMMAND: &str = "cursor-hook-bridge";
 pub(crate) const BRIDGE_FEATURE: &str = "cursor-hook-bridge-v1";
