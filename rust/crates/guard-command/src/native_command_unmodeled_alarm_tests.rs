@@ -123,6 +123,10 @@ fn anything_looser_is_not_read_as_one() {
         ". ./x; perl -e 'alarm 5; exec @ARGV' ls",
         "PERL5OPT=-Mx perl -e 'alarm 5; exec @ARGV' ls",
         "export PERL5LIB=x; perl -e 'alarm 5; exec @ARGV' ls",
+        "export PATH=./bin:$PATH; perl -e 'alarm 5; exec @ARGV' ls",
+        "export \"PATH\"=./bin; perl -e 'alarm 5; exec @ARGV' ls",
+        "PATH+=:./bin; perl -e 'alarm 5; exec @ARGV' ls",
+        "read PATH < x; perl -e 'alarm 5; exec @ARGV' ls",
         "LD_PRELOAD=./x perl -e 'alarm 5; exec @ARGV' ls",
     ] {
         assert_eq!(with_alarms_as_timeouts(text), None, "{text}");

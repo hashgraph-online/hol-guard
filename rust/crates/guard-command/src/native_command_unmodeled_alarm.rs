@@ -168,6 +168,9 @@ fn gives_perl_another_meaning(shell: &str) -> bool {
                 let value = word.split_once('=').map_or("", |(_, value)| value);
                 word == "."
                     || word.starts_with("PERL")
+                    || word == "PATH"
+                    || word.starts_with("PATH=")
+                    || word.starts_with("PATH+=")
                     || [word.as_str(), value]
                         .iter()
                         .any(|word| REDEFINES.contains(word))
