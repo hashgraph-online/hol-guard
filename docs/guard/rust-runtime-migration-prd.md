@@ -40,6 +40,8 @@ Rust checks each receipt and chooses the next action in the same call. A nested 
 
 For both repair and rollback, the Rust writer must verify the captured plan against live files before signing and after exclusive creation. Reopen the exact file and return its digest only after the second check. Pin rollback to the captured journal identity and predecessor dependencies. Keep the install transaction open throughout the operation. A lost reply cannot trigger another write.
 
+Capture repair and inverse requests in one native call. Pass the original file snapshots to the verified runtime. It must derive the subject, compare the plan with live state, create the private file exclusively and repeat the comparison after writing. A missing reply must never trigger a second write. Verify both runtime selections and compare the reopened plan and subject with the originals.
+
 For repair review, Rust must derive the operation and subject from the decoded plan after checking live dependencies and the retained receipt. Reopen the private request with the current key and match the full plan before returning it. Reject an expired reply at delivery. Keep the earlier review protocol available to installed clients.
 
 Use the same Rust grant and script checks for both Unix launchers. The installed launcher must receive an explicit verdict covering the workspace, command, backend, grant, read roots and linked Git paths. A command-only reply cannot authorize a launch. Use the same capability subset check for the read roots and the private home link. A backend that removes state access must leave the link absent. Verify widening against the original action without forwarding the caller environment a second time.
