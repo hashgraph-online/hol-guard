@@ -125,11 +125,10 @@ impl Engine {
         self.check_selection(runtime, network, &note)?;
         let source = apps[pos].clone();
         if note.revision.get("received").is_some() {
-            if !cfg!(unix)
-                || participants
-                    .iter()
-                    .zip(apps)
-                    .any(|((id, _), app)| id.strip_prefix("start:") != Some(app.as_str()))
+            if participants
+                .iter()
+                .zip(apps)
+                .any(|((id, _), app)| id.strip_prefix("start:") != Some(app.as_str()))
             {
                 return Err(RuntimeError::ScopeDenied);
             }
@@ -144,7 +143,31 @@ impl Engine {
         })
     }
 
-    pub(super) fn check_selection(
+    pub(super) fn check_received_turn(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+    ) -> Result<bool, RuntimeError> {
+        let thread = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
+        let Some(note) = thread.attachment.as_ref().and_then(|a| a.received.clone()) else {
+            return Ok(false);
+        };
+        if thread
+            .participants
+            .iter()
+            .skip(thread.replies.len())
+            .any(|(session, _)| !self.agents.single_turn(session))
+        {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        if let Err(error) = self.check_selection(runtime, network, &note) {
+            self.remove_thread(runtime, network);
+            return Err(error);
+        }
+        Ok(true)
+    }
+
+    fn check_selection(
         &mut self,
         runtime: &mut VerifiedRuntime,
         network: &str,

@@ -182,13 +182,7 @@ impl Engine {
         runtime: &mut VerifiedRuntime,
         network: &str,
     ) -> Result<(), RuntimeError> {
-        let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
-        if let Some(note) = t.attachment.as_ref().and_then(|a| a.received.clone()) {
-            if let Err(error) = self.check_selection(runtime, network, &note) {
-                self.remove_thread(runtime, network);
-                return Err(error);
-            }
-        }
+        let received = self.check_received_turn(runtime, network)?;
         let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
         let apps: Vec<_> = t.apps.iter().map(String::as_str).collect();
         if local_app_ids(&self.home, network, &t.device, &apps).as_ref() != Some(&t.ids) {
@@ -196,7 +190,7 @@ impl Engine {
         }
         for ((session, id), app) in t.participants.iter().zip(&t.apps).skip(t.replies.len()) {
             let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
-            if t.attachment.as_ref().is_some_and(|a| a.received.is_some()) {
+            if received {
                 policy::refresh_scope(&self.home, scope, runtime)?;
             } else {
                 policy_current(&self.home, scope, runtime)?;
