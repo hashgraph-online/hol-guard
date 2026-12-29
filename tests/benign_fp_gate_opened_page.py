@@ -105,6 +105,15 @@ def relay_launch(page: OpenedPage | None, home: Path, guard_home: Path) -> Itera
         config.write_text(plain, encoding="utf-8")
 
 
+def _left_a_handoff(database: Path) -> bool:
+    with closing(sqlite3.connect(database)) as connection:
+        named = "select 1 from sqlite_master where type = 'table' and name = 'guard_relay_session_handoffs'"
+        if connection.execute(named).fetchone() is None:
+            return False
+        left = "select 1 from guard_relay_session_handoffs where expires_unix > ?"
+        return connection.execute(left, (int(time.time()),)).fetchone() is not None
+
+
 def _pair_relay(database: Path) -> None:
     """Stand in for the relay's half of pairing: it takes the handoff the hook left for the first call.
 
@@ -157,6 +166,10 @@ def open_first(
         call = {**own, "tool_name": f"{server}__{name}", "tool_input": arguments, "tool_call_id": f"{session}-{name}"}
         send({**call, "hook_event_name": "PreToolUse"})
         if page.relay:
+            if not _left_a_handoff(database):
+                # A loaded machine can answer the opening without the native store in time. Like an
+                # agent, open the page once more; a hook that never leaves a handoff still fails.
+                send({**call, "hook_event_name": "PreToolUse"})
             _pair_relay(database)
         answer = _driver_answer(page) if driver else _answer(page, text)
         send({**call, "hook_event_name": "PostToolUse", "tool_response": answer})

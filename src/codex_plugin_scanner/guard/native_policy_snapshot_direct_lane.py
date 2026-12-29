@@ -36,7 +36,12 @@ from .native_policy_snapshot_direct_lane_owner import (
     stage_workspace_readiness,
     write_posix_ack_natively,
 )
-from .native_policy_snapshot_direct_lane_windows import WindowsAckPublication, WindowsAckReclaim, prune_windows_ack
+from .native_policy_snapshot_direct_lane_windows import (
+    WindowsAckPublication,
+    WindowsAckReclaim,
+    prune_windows_ack,
+    windows_lane_peer,
+)
 from .resident_evidence_drain import EVIDENCE_SCHEDULED_RECOVERY_FEATURE, EVIDENCE_SHUTDOWN_RECOVERY_FEATURE
 
 DIRECT_LANE_ACK_DIRECTORY = "direct-lane"
@@ -359,6 +364,8 @@ class NativePolicySnapshotDirectLaneAck:
     def _renew_direct_lane_ack(self) -> None:
         """Extend the lease while the barrier stays acknowledged."""
 
+        if self._stand_down_for_windows_peer():
+            return
         if self._direct_lane_ack_target is None:
             return
         # A one-shot hook's own publisher removes the shared ACK when it
@@ -378,10 +385,42 @@ class NativePolicySnapshotDirectLaneAck:
                 return
             if self._acked_value:
                 self._write_direct_lane_ack_locked(unless_superseded=True)
-            reclaim = self._windows_ack_reclaim is not None and self._windows_ack_reclaim.due(time.monotonic())
+            now = time.monotonic()
+            displaced = self._windows_ack_reclaim
+            reclaim = displaced is not None and not displaced.held(now) and displaced.due(now)
         rebind = getattr(self, "_rebind_direct_lane", None)
         if reclaim and callable(rebind):
             rebind()
+
+    def _stand_down_for_windows_peer(self) -> bool:
+        """Leave the lane to the lasting publisher that displaced this one.
+
+        Clearing the target also stops the rechecks that would close and
+        republish a lane this publisher no longer serves. Returns whether the
+        renewal has nothing left to do.
+        """
+
+        if os.name != "nt" or not self._direct_evidence_drain_enabled:
+            return False
+        reclaim = self._windows_ack_reclaim
+        if self._direct_lane_ack_target is None and (reclaim is None or not reclaim.waiting):
+            return False
+        peer = windows_lane_peer(self._direct_lane_ack_path())
+        if peer is not None:
+            if reclaim is None:
+                reclaim = self._windows_ack_reclaim = WindowsAckReclaim()
+            reclaim.saw_peer(peer)
+        if peer is not None or (reclaim is not None and reclaim.held(time.monotonic())):
+            with _ACK_LOCK:
+                self._direct_lane_ack_target = None
+                self._direct_lane_lease_expires_at_ms = 0
+            return True
+        if self._direct_lane_ack_target is not None:
+            return False
+        rebind = getattr(self, "_rebind_direct_lane", None)
+        if callable(rebind) and reclaim is not None and reclaim.due(time.monotonic()):
+            rebind()
+        return True
 
     def _recheck_direct_lane_local_cli(self, revision: int | None) -> bool:
         """Close the lane once custom command-line rules move past the binding.
@@ -648,6 +687,8 @@ class NativePolicySnapshotDirectLaneAck:
                 if expiry:
                     self._direct_lane_written_target = target
                     self._direct_lane_lease_expires_at_ms = expiry
+                    if self._windows_ack_reclaim is not None:
+                        self._windows_ack_reclaim.settled()
                 return
 
             def prepare() -> None:
@@ -676,7 +717,7 @@ class NativePolicySnapshotDirectLaneAck:
             if os.name == "nt" and self._direct_evidence_drain_enabled:
                 if self._windows_ack_reclaim is None:
                     self._windows_ack_reclaim = WindowsAckReclaim()
-                self._windows_ack_reclaim.note(error)
+                self._windows_ack_reclaim.note(error, publishing=not unless_superseded)
             self._release_workspace_readiness_lease()
 
 

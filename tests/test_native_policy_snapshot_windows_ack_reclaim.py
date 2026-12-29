@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
+import time
 from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as direct_lane
 from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane_windows as windows_ack
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import NativePolicySnapshotDirectLaneAck
@@ -68,3 +71,115 @@ def test_a_refused_renewal_publishes_again_only_for_the_draining_owner(
 
     assert publisher.rebinds == rebinds
     assert publisher._direct_lane_lease_expires_at_ms == 0
+
+
+def _ack(path: Path, pid: int, *, lease_ms: int = 30_000) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    expiry = time.time_ns() // 1_000_000 + lease_ms
+    path.write_text(json.dumps({"windows_owner": {"pid": pid}, "lease_expires_at_ms": expiry}), encoding="utf-8")
+
+
+class _Clock:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now = 100.0
+        monkeypatch.setattr(windows_ack.time, "monotonic", lambda: self.now)
+
+
+def test_only_another_process_with_a_running_lease_counts_as_a_peer(tmp_path: Path) -> None:
+    path = tmp_path / "ack.json"
+    assert windows_ack.windows_lane_peer(path) is None
+    _ack(path, os.getpid())
+    assert windows_ack.windows_lane_peer(path) is None
+    _ack(path, os.getpid() + 1, lease_ms=-1)
+    assert windows_ack.windows_lane_peer(path) is None
+    _ack(path, os.getpid() + 1, lease_ms=600_000)
+    assert windows_ack.windows_lane_peer(path) is None
+    path.write_text("[]", encoding="utf-8")
+    assert windows_ack.windows_lane_peer(path) is None
+    _ack(path, os.getpid() + 1)
+    assert windows_ack.windows_lane_peer(path) == os.getpid() + 1
+
+
+@pytest.fixture
+def daemon_publisher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Publisher:
+    """A publisher that drains evidence on Windows, whose renewals the resident refuses."""
+
+    def refuse(*_args: object, **_kwargs: object) -> int:
+        raise STALE
+
+    monkeypatch.setattr(windows_ack.WindowsAckPublication, "issue_natively", refuse)
+    publisher = _Publisher(tmp_path)
+    publisher._direct_evidence_drain_enabled = True
+    ack = tmp_path / "direct-lane" / "ack.json"
+    monkeypatch.setattr(publisher, "_direct_lane_ack_path", lambda: ack, raising=False)
+    monkeypatch.setattr(direct_lane.os, "name", "nt")
+    return publisher
+
+
+def test_two_lasting_publishers_do_not_take_the_lane_from_each_other(
+    daemon_publisher: _Publisher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = _Clock(monkeypatch)
+    monkeypatch.setattr(windows_ack, "windows_process_liveness", lambda _pid: True, raising=False)
+    ack = daemon_publisher._direct_lane_ack_path()
+    _ack(ack, os.getpid() + 1)
+
+    for _ in range(20):
+        daemon_publisher._renew_direct_lane_ack()
+        clock.now += 1.0
+    assert daemon_publisher.rebinds == 0
+    # Without a target, its rechecks do not close the lane the other one serves.
+    assert daemon_publisher._direct_lane_ack_target is None
+
+    # The other one withdraws its ACK while it publishes again.
+    ack.unlink()
+    for _ in range(20):
+        daemon_publisher._renew_direct_lane_ack()
+        clock.now += 1.0
+    assert daemon_publisher.rebinds == 0
+
+
+def test_the_lane_is_claimed_back_once_the_other_process_exited(
+    daemon_publisher: _Publisher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = _Clock(monkeypatch)
+    running = True
+    monkeypatch.setattr(windows_ack, "windows_process_liveness", lambda _pid: running, raising=False)
+    ack = daemon_publisher._direct_lane_ack_path()
+    _ack(ack, os.getpid() + 1)
+    daemon_publisher._renew_direct_lane_ack()
+    ack.unlink()
+    daemon_publisher._renew_direct_lane_ack()
+    assert daemon_publisher.rebinds == 0
+
+    running = False
+    clock.now += 2.0
+    daemon_publisher._renew_direct_lane_ack()
+    assert daemon_publisher.rebinds == 1
+
+
+def test_the_lane_is_claimed_back_from_a_silent_process(
+    daemon_publisher: _Publisher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = _Clock(monkeypatch)
+    monkeypatch.setattr(windows_ack, "windows_process_liveness", lambda _pid: None, raising=False)
+    ack = daemon_publisher._direct_lane_ack_path()
+    _ack(ack, os.getpid() + 1)
+    daemon_publisher._renew_direct_lane_ack()
+    ack.unlink()
+    clock.now += 29.0
+    daemon_publisher._renew_direct_lane_ack()
+    assert daemon_publisher.rebinds == 0
+    clock.now += 2.0
+    daemon_publisher._renew_direct_lane_ack()
+    assert daemon_publisher.rebinds == 1
+
+
+def test_a_publication_refused_as_stale_waits_for_the_one_that_displaced_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = _Clock(monkeypatch)
+    reclaim = windows_ack.WindowsAckReclaim()
+    reclaim.note(STALE, publishing=True)
+    assert reclaim.held(clock.now)
+    assert not reclaim.held(clock.now + 31.0)
+    reclaim.settled()
+    assert not reclaim.waiting
