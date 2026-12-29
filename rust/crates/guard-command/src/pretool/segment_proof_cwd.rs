@@ -442,7 +442,8 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
             model.segments[1].executable.as_deref(),
             Some("cp" | "mkdir" | "touch" | "mv" | "ln" | "rm" | "rustfmt")
         );
-    let cwd = if writes {
+    // A folder is never made on the word of a `cd` that climbs out.
+    let cwd = if writes || model.segments[1..].iter().any(makes_absolute_folders) {
         verified_cwd_compound_context(model, context)
     } else {
         verified_read_cwd_compound_context(model, context)
@@ -498,7 +499,7 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
         );
     }
     model.segments[1..].iter().all(|segment| {
-        !cwd_effectful_segment(segment)
+        (!cwd_effectful_segment(segment) || makes_absolute_folders(segment))
             && exact_safe_segment_with_context(
                 model,
                 segment,

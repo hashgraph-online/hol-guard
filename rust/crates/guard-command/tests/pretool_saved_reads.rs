@@ -4,6 +4,7 @@
 //! tail -5 /tmp/run/log.txt`. The folder is new, `mkdir` puts no link there
 //! and the other steps only print, so the save lands where it says.
 
+use crate::git_helper_fixture::{evaluate_on_path, github_controls};
 use crate::pretool_home_layout_reads::{decide, layout};
 
 fn mismatches(name: &str, commands: &[&str], allowed: bool) -> Vec<String> {
@@ -56,10 +57,69 @@ fn the_saved_read_is_shown_again() {
             "mkdir -p @T && gh api repos/o/r/actions/jobs/7/logs > @T/x.log 2>@T/x.err; wc -c @T/x.log @T/x.err",
             "cd @REPO && mkdir -p @T && git log -5 > @T/x.log && tail -5 @T/x.log",
             "cd @REPO && mkdir -p @T && gh pr view 7 > @T/x.log; tail -5 @T/x.log",
+            "cd . && mkdir -p @T && git log -5 > @T/x.log",
+            "cd . && mkdir -p @T && git log -5 > @T/x.log && tail -5 @T/x.log",
         ],
         true,
     );
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// A hook also reports the search path, so Git's own settings are read before
+/// a Git step is allowed. That check must find the Git step behind the `cd`
+/// and the `mkdir`.
+#[test]
+fn a_git_read_behind_a_cd_and_a_made_folder_is_checked_and_allowed() {
+    let layout = layout("saved-reads-checked");
+    let repo = layout.org.join("app-portal");
+    let folder = format!("/tmp/hg-saved-reads-checked-{}", std::process::id());
+    let status = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&repo)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let answer = |command: &str| {
+        let command = command
+            .replace("@REPO", repo.to_str().unwrap())
+            .replace("@T", &folder);
+        evaluate_on_path(
+            ("qoder", "PreToolUse"),
+            &serde_json::json!({"tool_name":"Bash", "tool_input":{"command":command}}),
+            (Some(&github_controls("default")), None),
+            (layout.home.to_str(), repo.to_str(), true),
+            std::env::var("PATH").unwrap(),
+        )
+        .minimum_action
+    };
+    for command in [
+        "mkdir -p @T && git log -5 > @T/x.log; tail -5 @T/x.log",
+        "cd . && mkdir -p @T && git log -5",
+        "cd . && mkdir -p @T && git log -5 > @T/x.log && tail -5 @T/x.log",
+        "cd @REPO && mkdir -p @T && git log -5 > @T/x.log; tail -5 @T/x.log",
+        "cd @REPO && mkdir -p @T && git diff --stat > @T/x.log 2>&1; wc -c @T/x.log",
+    ] {
+        assert_eq!(answer(command), "allow", "{command}");
+    }
+    let held = [
+        "cd @REPO && mkdir -p @T && git log -5; rm -rf src",
+        "cd @REPO && mkdir -p /etc/hg-made && git log -5; ls",
+        "cd @REPO && mkdir -p ~/.ssh/made && git log -5",
+        "cd ~/.ssh && mkdir -p @T; cat id_rsa",
+        "cd @REPO && mkdir -p @T && git log -5 > @T/x.sh; sh @T/x.sh",
+    ];
+    for command in held {
+        assert_ne!(answer(command), "allow", "{command}");
+    }
+    // A configured pager or diff program would run, so the same line asks.
+    let status = std::process::Command::new("git")
+        .args(["config", "diff.external", "./show.sh"])
+        .current_dir(&repo)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let command = "cd @REPO && mkdir -p @T && git diff > @T/x.log; tail -5 @T/x.log";
+    assert_ne!(answer(command), "allow", "{command}");
 }
 
 #[test]
