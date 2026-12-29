@@ -308,12 +308,9 @@ pub mod launch_identity_binding;
 mod launch_identity_common;
 pub mod launch_identity_environment;
 #[cfg(windows)]
-mod launch_identity_node_options;
-#[cfg(windows)]
 mod launch_identity_windows;
-#[cfg(windows)]
-mod launch_identity_windows_entrypoint;
-#[cfg(any(windows, test))]
+// Windows declares it below `launch_identity_windows`; its tests run anywhere.
+#[cfg(all(test, not(windows)))]
 mod launch_identity_windows_launcher;
 pub mod launch_screen;
 pub mod lifecycle_scripts_flag;

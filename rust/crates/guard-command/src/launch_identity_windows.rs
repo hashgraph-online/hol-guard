@@ -17,6 +17,15 @@ use sha2::{Digest, Sha256};
 use crate::mcp_decision::launcher_file_names;
 use crate::windows_path_spelling::strip_generated_extended_prefix;
 
+#[path = "launch_identity_windows_entrypoint.rs"]
+pub(crate) mod entrypoint;
+#[path = "launch_identity_windows_launcher.rs"]
+mod launcher;
+#[path = "launch_identity_node_options.rs"]
+mod node_options;
+#[path = "launch_identity_windows_settings.rs"]
+mod settings;
+
 // Same caps as the unix identity (`launch_identity.rs`).
 const MAX_EXECUTABLE_HASH_BYTES: u64 = 256 * 1024 * 1024;
 const EXECUTABLE_HASH_CHUNK_BYTES: usize = 1024 * 1024;

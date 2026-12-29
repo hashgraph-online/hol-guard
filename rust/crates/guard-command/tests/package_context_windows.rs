@@ -353,6 +353,86 @@ fn an_npm_installed_under_the_profile_is_the_one_bound() {
 }
 
 #[test]
+fn a_moved_npm_prefix_leaves_the_launch_unproven() {
+    let mut project = Project::new("moved");
+    assert!(project.reusable("npx"));
+    for name in ["npm_config_prefix", "NPM_CONFIG_USERCONFIG", "Prefix"] {
+        project
+            .environment
+            .insert(name.to_owned(), r"C:\elsewhere".to_owned());
+        assert!(!project.reusable("npx"), "{name}");
+        project.environment.remove(name);
+    }
+    for (path, plain) in [
+        (r"home\.npmrc", "fund=false\n"),
+        (r"work\.npmrc", "save-exact=true\n"),
+        (r"tools\etc\npmrc", ""),
+        (r"tools\node_modules\npm\npmrc", ""),
+    ] {
+        for moved in [
+            "prefix = C:\\elsewhere\n",
+            "\"prefix\"=C:\\elsewhere\n",
+            "fund=false\rglobalconfig=C:\\elsewhere\\npmrc\n",
+            "${NAME}=C:\\elsewhere\n",
+        ] {
+            project.write(path, moved);
+            assert!(!project.reusable("npx"), "{path}: {moved:?}");
+        }
+        project.write(path, plain);
+        assert!(project.reusable("npx"), "{path}");
+    }
+}
+
+#[test]
+fn a_rustup_cargo_is_bound_to_the_toolchain_it_selects() {
+    let mut project = Project::new("toolchain");
+    project.write(r"tools\cargo.exe", "MZ cargo");
+    let own = project.launch("cargo", &[], true);
+    assert!(runtime_launch_identity_is_reusable(&own));
+    assert!(own["entrypoint"].get("toolchain_sha256").is_none());
+
+    project.write(r"tools\rustup.exe", "MZ cargo");
+    assert!(!project.reusable("cargo"), "no toolchain to be found");
+    project.write(r"home\.rustup\settings.toml", "default_toolchain = \"a\"\n");
+    project.write(r"home\.rustup\toolchains\a\bin\cargo.exe", "MZ a");
+    project.write(r"home\.rustup\toolchains\b\bin\cargo.exe", "MZ b");
+    assert!(project.reusable("cargo"));
+
+    let digest = |project: &Project| {
+        project.launch("cargo", &[], true)["entrypoint"]["toolchain_sha256"]
+            .as_str()
+            .expect("bound toolchain")
+            .to_owned()
+    };
+    let mut seen = vec![digest(&project)];
+    assert_eq!(digest(&project), seen[0], "the same selection repeats");
+    let mut changed = |project: &Project, what: &str| {
+        let now = digest(project);
+        assert!(!seen.contains(&now), "{what}");
+        seen.push(now);
+    };
+    project.write(r"home\.rustup\settings.toml", "default_toolchain = \"b\"\n");
+    changed(&project, "another default");
+    project.write(
+        r"work\rust-toolchain.toml",
+        "[toolchain]\nchannel = \"a\"\n",
+    );
+    changed(&project, "the project names one");
+    project.write(r"home\.rustup\toolchains\a\bin\cargo.exe", "MZ a, updated");
+    changed(&project, "an updated toolchain");
+    project
+        .environment
+        .insert("RUSTUP_TOOLCHAIN".to_owned(), "b".to_owned());
+    changed(&project, "named by the environment");
+
+    project.write(
+        r"work\rust-toolchain.toml",
+        "[toolchain]\npath = \"other\"\n",
+    );
+    assert!(!project.reusable("cargo"), "a toolchain in another folder");
+}
+
+#[test]
 fn launches_that_are_not_proven_are_never_reusable() {
     let mut project = Project::new("unproven");
     assert!(project.reusable("npx"));

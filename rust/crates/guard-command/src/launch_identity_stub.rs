@@ -154,12 +154,12 @@ pub fn bind_package_manager_entrypoint(
     search_path: Option<&str>,
     launch_env: Option<&Value>,
 ) {
-    crate::launch_identity_windows_entrypoint::bind(identity, search_path, launch_env);
+    crate::launch_identity_windows::entrypoint::bind(identity, search_path, launch_env);
 }
 
 #[cfg(windows)]
 pub fn runtime_launch_identity_is_reusable(identity: &Value) -> bool {
-    crate::launch_identity_windows_entrypoint::reusable(identity)
+    crate::launch_identity_windows::entrypoint::reusable(identity)
 }
 
 #[cfg(not(windows))]
@@ -185,7 +185,7 @@ pub fn resolved_runtime_launch_executable(identity: &Value) -> Option<String> {
 
 #[cfg(windows)]
 pub fn resolved_runtime_launch_argv(identity: &Value, args: &[String]) -> Option<Vec<String>> {
-    crate::launch_identity_windows_entrypoint::launch_argv(identity, args)
+    crate::launch_identity_windows::entrypoint::launch_argv(identity, args)
 }
 
 #[cfg(not(windows))]

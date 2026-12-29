@@ -11,39 +11,22 @@
 
 use std::io::Read;
 use std::os::windows::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
+use super::launcher::recognised;
+use super::node_options::launch_binding;
+use super::settings::{environment_value, npm_script, toolchain_digest};
+use super::{content_digest, executable_identity, plain_path};
 use crate::launch_identity_common::{launch_argv_digest, sha256_hex};
-use crate::launch_identity_node_options::launch_binding;
-use crate::launch_identity_windows::{content_digest, executable_identity, plain_path};
-use crate::launch_identity_windows_launcher::recognised;
 
 const NATIVE_KIND: &str = "package-manager-executable";
 const LAUNCHER_KIND: &str = "node-launcher-script";
 const MAX_LAUNCHER_BYTES: u64 = 16 * 1024;
-const MAX_NPMRC_BYTES: u64 = 64 * 1024;
 
 /// Managers that ship as one native program on Windows.
 const NATIVE_MANAGERS: &[&str] = &["bun", "bunx", "cargo", "go", "pnpm", "uv", "uvx"];
-
-/// The one value of a variable, compared without case. `None` when two
-/// spellings disagree; `Some("")` when it is not set.
-fn environment_value<'a>(launch_env: Option<&'a Value>, wanted: &str) -> Option<&'a str> {
-    let mut found: Option<&str> = None;
-    for (name, value) in launch_env.and_then(Value::as_object).into_iter().flatten() {
-        if !name.eq_ignore_ascii_case(wanted) {
-            continue;
-        }
-        let value = value.as_str()?;
-        if found.is_some_and(|previous| previous != value) {
-            return None;
-        }
-        found = Some(value);
-    }
-    Some(found.unwrap_or(""))
-}
 
 fn field<'a>(identity: &'a Value, name: &str) -> Option<&'a str> {
     identity.get(name).and_then(Value::as_str)
@@ -124,23 +107,6 @@ fn small_file(path: &Path, limit: u64) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= limit).then_some(bytes)
 }
 
-/// npm's Windows installer sets the global prefix to `%APPDATA%\npm` in the
-/// bundled `npmrc`; an npm upgraded there is the one the launcher starts.
-fn global_prefix_script(
-    directory: &Path,
-    script: &str,
-    launch_env: Option<&Value>,
-) -> Option<PathBuf> {
-    let npmrc = small_file(&directory.join(r"node_modules\npm\npmrc"), MAX_NPMRC_BYTES)?;
-    let uses_profile = String::from_utf8(npmrc).ok()?.lines().any(|line| {
-        line.replace(' ', "")
-            .eq_ignore_ascii_case(r"prefix=${APPDATA}\npm")
-    });
-    let base = environment_value(launch_env, "APPDATA").filter(|base| !base.is_empty())?;
-    let candidate = Path::new(base).join("npm").join(script);
-    (uses_profile && Path::new(base).is_absolute() && candidate.is_file()).then_some(candidate)
-}
-
 fn launcher_entrypoint(
     executable: &Value,
     search_path: Option<&str>,
@@ -173,11 +139,12 @@ fn launcher_entrypoint(
     }
     .ok()?;
     direct_program(&interpreter, "node")?;
-    let script = launcher
-        .prefers_global_prefix
-        .then(|| global_prefix_script(directory, &launcher.script, launch_env))
-        .flatten()
-        .unwrap_or_else(|| directory.join(&launcher.script));
+    let script = if launcher.prefers_global_prefix {
+        let node = Path::new(field(&interpreter, "path")?);
+        npm_script(directory, node, &launcher.script, launch_env, launch_cwd)?
+    } else {
+        directory.join(&launcher.script)
+    };
     let mut entrypoint = Map::new();
     entrypoint.insert("kind".into(), json!(LAUNCHER_KIND));
     entrypoint.insert("interpreter".into(), interpreter);
@@ -195,7 +162,7 @@ fn entrypoint(
     if field(executable, "status") != Some("verified") {
         return None;
     }
-    let fallback = crate::launch_identity_windows::environment_path(launch_env);
+    let fallback = super::environment_path(launch_env);
     let search_path = search_path.or(fallback.as_deref());
     let mut entrypoint = if field(executable, "file_format") == Some("native") {
         let name = lowered_name(Path::new(field(executable, "path")?))?;
@@ -206,6 +173,15 @@ fn entrypoint(
         direct_program(executable, stem)?;
         let mut native = Map::new();
         native.insert("kind".into(), json!(NATIVE_KIND));
+        if stem == "cargo" {
+            let programs = [
+                Path::new(field(executable, "path")?),
+                Path::new(field(executable, "launch_path")?),
+            ];
+            if let Some(digest) = toolchain_digest(programs, launch_env, launch_cwd)? {
+                native.insert("toolchain_sha256".into(), json!(digest));
+            }
+        }
         native
     } else {
         launcher_entrypoint(executable, search_path, launch_env, launch_cwd)?

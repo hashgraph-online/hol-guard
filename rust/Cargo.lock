@@ -1178,6 +1178,7 @@ dependencies = [
  "rustix",
  "rustls",
  "ruzstd",
+ "saphyr-parser",
  "security-framework",
  "serde",
  "serde_json",

@@ -107,8 +107,179 @@ static CHECKOUT_TARGET: LazyLock<Regex> = LazyLock::new(|| {
 static COMMIT_SHA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[0-9a-fA-F]{40}$").expect("valid sha pattern"));
 
+static OUTSIDE_TEXT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\$\{\{\s*github\.event\.(?:issue|comment|pull_request|review)\.(?:title|body|head\.ref)\b").expect("external text")
+});
+
+#[derive(Default)]
+struct Publishing {
+    shared: bool,
+    environment: bool,
+    public: bool,
+    write: bool,
+}
+
+// Read scalars as strings (including "on"). Bound nesting and charge copies of
+// anchored values against the same budget as the original document.
+fn workflow(text: &str) -> Option<serde_json::Value> {
+    use saphyr_parser::{Event, Parser};
+    use serde_json::Value;
+    let mut stack: Vec<(Value, Option<String>, usize, usize)> = Vec::new();
+    let mut anchors = std::collections::BTreeMap::<usize, (Value, usize)>::new();
+    let mut budget = 4 * 1024 * 1024usize;
+    let mut root = None;
+    for next in Parser::new_from_str(text).take(65536) {
+        let (event, _) = next.ok()?;
+        let before = budget;
+        budget = budget.checked_sub(64)?;
+        let (node, id, start) = match event {
+            Event::StreamEnd => return root,
+            Event::MappingStart(id, _) | Event::SequenceStart(id, _) => {
+                if stack.len() >= 48 {
+                    return None;
+                }
+                let node = if matches!(event, Event::MappingStart(..)) {
+                    Value::Object(Default::default())
+                } else {
+                    Value::Array(Vec::new())
+                };
+                stack.push((node, None, id, before));
+                continue;
+            }
+            Event::MappingEnd | Event::SequenceEnd => {
+                let (node, _, id, start) = stack.pop()?;
+                (node, id, start)
+            }
+            Event::Scalar(value, _, id, _) => {
+                budget = budget.checked_sub(value.len())?;
+                (Value::String(value.into_owned()), id, before)
+            }
+            Event::Alias(id) => {
+                let (node, cost) = anchors.get(&id)?;
+                budget = budget.checked_sub(*cost)?;
+                (node.clone(), 0, before)
+            }
+            _ => continue,
+        };
+        if id != 0 {
+            let cost = start - budget;
+            budget = budget.checked_sub(cost)?;
+            anchors.insert(id, (node.clone(), cost));
+        }
+        let Some((parent, key, _, _)) = stack.last_mut() else {
+            if root.replace(node).is_some() {
+                return None;
+            }
+            continue;
+        };
+        match parent {
+            Value::Array(items) => items.push(node),
+            Value::Object(map) => {
+                if let Some(k) = key.take() {
+                    if map.insert(k, node).is_some() {
+                        return None;
+                    }
+                } else {
+                    *key = Some(node.as_str()?.to_owned());
+                }
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+fn grants_write(scope: &serde_json::Value) -> bool {
+    let permissions = &scope["permissions"];
+    permissions == "write-all"
+        || ["contents", "packages", "id-token"]
+            .iter()
+            .any(|key| permissions[*key] == "write")
+}
+
+fn publishing(doc: &serde_json::Value) -> Publishing {
+    static RUN_PUBLISH: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(?:npm\s+publish|cargo\s+publish|gh\s+release\s+(?:create|upload))\b")
+            .expect("release command")
+    });
+    static ENV: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#">>\s*["']?\$(?:GITHUB_ENV|\{GITHUB_ENV\})["']?(?:\s|$)"#)
+            .expect("environment destination")
+    });
+    let events = &doc["on"];
+    let mut result = Publishing {
+        public: [
+            "pull_request_target",
+            "issue_comment",
+            "issues",
+            "pull_request_review_comment",
+        ]
+        .into_iter()
+        .any(|event| {
+            events == event
+                || events.get(event).is_some()
+                || events
+                    .as_array()
+                    .is_some_and(|list| list.iter().any(|v| v == event))
+        }),
+        write: grants_write(doc),
+        ..Default::default()
+    };
+    let Some(jobs) = doc["jobs"].as_object() else {
+        return result;
+    };
+    for job in jobs.values() {
+        result.write |= grants_write(job);
+        let Some(steps) = job["steps"].as_array() else {
+            continue;
+        };
+        let (mut cache, mut release) = (false, false);
+        for step in steps {
+            let action = step["uses"].as_str().unwrap_or_default();
+            cache |= action.starts_with("actions/cache@")
+                || action.starts_with("actions/cache/restore@");
+            release |= action.starts_with("pypa/gh-action-pypi-publish@")
+                || action.starts_with("softprops/action-gh-release@");
+            let Some(script) = step["run"].as_str() else {
+                continue;
+            };
+            for cmd in crate::shell_comment_lines::mask_comments(script)
+                .lines()
+                .map(str::trim)
+            {
+                if !release && (cmd.contains("publish") || cmd.contains("release")) {
+                    let mut chars: Vec<_> = cmd.chars().collect();
+                    for redirect in crate::command_structure::extract_command_redirects(cmd, &[]) {
+                        chars[redirect.start..redirect.end].fill(' ');
+                    }
+                    let masked = chars.iter().collect::<String>();
+                    release = crate::parser_segments::split_pipelines_including_background(
+                        &masked, false,
+                    )
+                    .map(|parts| {
+                        parts.iter().any(|p| {
+                            let command: String = chars[p.start..p.end].iter().collect();
+                            RUN_PUBLISH.is_match(command.trim_start())
+                        })
+                    })
+                    .unwrap_or_else(|_| RUN_PUBLISH.is_match(masked.trim_start()));
+                }
+                result.environment |=
+                    OUTSIDE_TEXT.is_match(cmd) && ENV.is_match(cmd) && !cmd.starts_with('#');
+            }
+        }
+        result.shared |= cache && release;
+    }
+    result
+}
+
 /// The rules a workflow's `text` matches, in rule order and each at most once.
 pub fn detect_ci_workflow_risk(text: &str) -> Vec<CiWorkflowRule> {
+    scan_ci_workflow(text).0
+}
+
+/// Keep line-based findings even when YAML could not be fully inspected.
+pub fn scan_ci_workflow(text: &str) -> (Vec<CiWorkflowRule>, bool) {
     let lines: Vec<&str> = text
         .lines()
         .filter(|line| !line.trim_start().starts_with('#'))
@@ -118,20 +289,60 @@ pub fn detect_ci_workflow_risk(text: &str) -> Vec<CiWorkflowRule> {
         GH_PR_CHECKOUT.is_match(line)
             || (CHECKOUT_TARGET.is_match(line) && UNTRUSTED_REF.is_match(line))
     });
+    let doc = workflow(text);
+    let publishing = doc.as_ref().map(publishing).unwrap_or_default();
     let write_all = outside_action_inputs(&lines).any(|line| WRITE_ALL.is_match(line));
     let untrusted_checkout = any(&PRIVILEGED_TRIGGER) && any(&CHECKOUT) && checks_out_head;
     let unpinned = lines
         .iter()
         .filter_map(|line| USES.captures(line))
         .any(|captures| is_unpinned(&captures[1]));
-    [
+    let rules = [
         (untrusted_checkout, UNTRUSTED_CHECKOUT),
         (write_all, WRITE_ALL_PERMISSIONS),
         (unpinned, UNPINNED_ACTION),
+        (
+            publishing.shared,
+            CiWorkflowRule {
+                id: "ci.workflow.release-cache",
+                category: "supply_chain",
+                title: "A release job uses a shared cache",
+                reason: "Check who can populate the cache before publishing its contents.",
+                false_positive_hint: Some(
+                    "A cache restricted to trusted builds may be intentional.",
+                ),
+                ..UNPINNED_ACTION
+            },
+        ),
+        (
+            publishing.environment,
+            CiWorkflowRule {
+                id: "ci.workflow.external-environment",
+                title: "Outside text can change the environment of later steps",
+                reason: "A step writes event text directly into the workflow environment file.",
+                false_positive_hint: Some(
+                    "Check whether the value is constrained to a single safe line.",
+                ),
+                ..UNTRUSTED_CHECKOUT
+            },
+        ),
+        (
+            publishing.public && publishing.write,
+            CiWorkflowRule {
+                id: "ci.workflow.public-publish",
+                title: "An outside event can start a workflow with write permissions",
+                reason: "Check the event source and job conditions before granting publish access.",
+                false_positive_hint: Some(
+                    "A job may require approval or be limited to another event.",
+                ),
+                ..WRITE_ALL_PERMISSIONS
+            },
+        ),
     ]
     .into_iter()
     .filter_map(|(found, rule)| found.then_some(rule))
-    .collect()
+    .collect();
+    (rules, doc.is_some())
 }
 
 /// The lines that are not an action's `with:` inputs.

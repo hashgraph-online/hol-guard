@@ -442,6 +442,10 @@ def _write_shim_execution_output(response_payload: dict[str, object]) -> None:
     for name, stream in (("stdout", sys.stdout), ("stderr", sys.stderr)):
         text = execution.get(name)
         if isinstance(text, str) and text:
+            # The launcher runs Guard again when Guard's stderr says this. Here
+            # the command has already run and must not run twice.
+            if "database is locked" in text.lower():
+                stream = sys.stdout
             stream.write(text)
             stream.flush()
 

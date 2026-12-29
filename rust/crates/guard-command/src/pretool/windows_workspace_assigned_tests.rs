@@ -29,6 +29,10 @@ fn a_setting_whose_use_is_not_plain_is_not_read() {
         "D=src",
         "D=src python3 a.py",
         "D=src & python3 $D/a.py",
+        // The sandbox hands these on with the value from outside.
+        "CI=1; python3 a.py",
+        "Lang=C; python3 a.py",
+        "PYTHONUTF8=0; python3 a.py",
         "D=src | cat $D/a.py",
         "D=$(ls); cat $D",
         "D=$HOME/x; cat $D",

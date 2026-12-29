@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ctypes
 import re
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from ctypes import wintypes
@@ -27,6 +28,8 @@ _LENGTH_MISMATCH = 0xC0000004
 _LONGEST = 1 << 17
 # A process keeps the command line it began with, so each is read once.
 _lines: dict[tuple[int, int], str] = {}
+# Two watchers of one case look at the same time.
+_lines_lock = threading.Lock()
 
 
 class _Entry(ctypes.Structure):
@@ -213,13 +216,15 @@ def naming(pattern: str, folder: str, after: str) -> set[int] | None:
         listed = table()
     except OSError:
         return None
-    for gone in _lines.keys() - listed.items():
-        del _lines[gone]
-    for item in listed.items() - _lines.keys():
-        _lines[item] = _command_line(item[0])
+    with _lines_lock:
+        for gone in _lines.keys() - listed.items():
+            del _lines[gone]
+        for item in listed.items() - _lines.keys():
+            _lines[item] = _command_line(item[0])
+        lines = dict(_lines)
     # Here a path with a space in it stands in quotes, and one at the end has nothing after it.
     expression = re.compile(f'{pattern}"?{re.escape(plain(folder))}(?:[{after}"]|$)', re.IGNORECASE)
-    return {pid for pid, parent in listed.items() if expression.search(plain(_lines[pid, parent])) and exists(pid)}
+    return {pid for pid, parent in listed.items() if expression.search(plain(lines[pid, parent])) and exists(pid)}
 
 
 def plain(text: str) -> str:

@@ -341,6 +341,12 @@ def test_a_command_guard_ran_for_the_launcher_keeps_its_output(capsys: pytest.Ca
     captured = capsys.readouterr()
     assert (captured.out, captured.err) == ("11.6.1\n", "npm notice\n")
 
+    # The launcher repeats Guard, and so the command, when stderr says this.
+    execution = {"returncode": 1, "stdout": "", "stderr": "Error: Database is locked\n"}
+    protect_approvals._write_shim_execution_output({"executed": True, "execution": execution})
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("Error: Database is locked\n", "")
+
     protect_approvals._write_shim_execution_output({"executed": False})
     captured = capsys.readouterr()
     assert (captured.out, captured.err) == ("", "")

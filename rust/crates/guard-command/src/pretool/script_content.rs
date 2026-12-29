@@ -70,7 +70,7 @@ const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 const NODE_EXTENSIONS: &[&str] = &["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx"];
 
 /// Node and Python options that take their value as the next argument.
-const NODE_VALUE_OPTIONS: &[&str] = &[
+pub(in crate::pretool) const NODE_VALUE_OPTIONS: &[&str] = &[
     "-r",
     "--require",
     "--import",
@@ -83,7 +83,8 @@ const NODE_VALUE_OPTIONS: &[&str] = &[
     "--title",
     "--inspect-port",
 ];
-const PYTHON_VALUE_OPTIONS: &[&str] = &["-W", "-X", "--check-hash-based-pycs"];
+pub(in crate::pretool) const PYTHON_VALUE_OPTIONS: &[&str] =
+    &["-W", "-X", "--check-hash-based-pycs"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(in crate::pretool) enum Language {
@@ -1109,20 +1110,20 @@ pub(in crate::pretool) fn launched_script(
 
 /// The first argument that is not an option, unless an option that runs
 /// other code (inline source, a module, standard input) comes first.
-fn first_operand<'a>(
-    arguments: &'a [String],
+pub(in crate::pretool) fn first_operand<'a, S: AsRef<str>>(
+    arguments: &'a [S],
     value_options: &[&str],
     stops: &[&str],
 ) -> Option<&'a str> {
-    let mut rest = arguments.iter();
+    let mut rest = arguments.iter().map(AsRef::as_ref);
     while let Some(argument) = rest.next() {
-        if stops.contains(&argument.as_str()) {
+        if stops.contains(&argument) {
             return None;
         }
         if argument == "--" {
-            return rest.next().map(String::as_str);
+            return rest.next();
         }
-        if value_options.contains(&argument.as_str()) {
+        if value_options.contains(&argument) {
             rest.next()?;
             continue;
         }

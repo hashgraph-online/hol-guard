@@ -55,7 +55,7 @@ pub(crate) fn request_evidence_owner(
 }
 
 // Ordinary startup may use the caller's remaining budget, never more than nine
-// seconds. Daemon lifecycle cold start may use the caller's budget up to the
+// seconds, or twenty for a package launcher. Daemon lifecycle cold start may use the caller's budget up to the
 // thirty-second ceiling in the parent module.
 const CLIENT_START_TIMEOUT: Duration = Duration::from_millis(9_000);
 const DAEMON_LIFECYCLE_START_TIMEOUT: Duration =
@@ -74,6 +74,9 @@ fn startup_limit(payload: &[u8]) -> Duration {
         .and_then(|value| value.get("operation")?.as_str())
     {
         Some("daemon_lifecycle_decide") => DAEMON_LIFECYCLE_START_TIMEOUT,
+        // A package launcher waits for a service that is only starting; its
+        // own budget says how long.
+        Some("package_intent_parse") => super::client_timeout(payload).max(CLIENT_START_TIMEOUT),
         _ => CLIENT_START_TIMEOUT,
     }
 }

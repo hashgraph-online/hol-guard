@@ -38,14 +38,105 @@ def test_native_skill_tool_ownership() -> None:
         "customTools",
         "capabilities:\n  tools",
         "mcpServers:\n  local:\n    tools",
+        "servers:\n  local:\n    tools",
+        "remotes:\n  local:\n    tools",
+        "packages:\n  - tools",
+        "packages:\n  local:\n    tools",
+        "servers:\n  local:\n    serverTools",
+        "remotes:\n  local:\n    remoteTools",
+        'capabilities:\n  "vendor:tools"',
+        'capabilities:\n  "vendor:custom:tools"',
     ):
         read, write = f"{key}: [Read]", f"{key}: [Write]"
         before = measured(read, write)
         assert _changes([before, measured(write, read)])["changedGroups"] == ["tools"]
         assert _changes([before, before])["status"] == "none_detected"
-    for invalid in ("tools: [null]", "tools: Read\ntools: Write", "capabilities: broken", "tools: &a [*a]"):
+    before = measured("allowed-tools: Read", "allowed-tools: Write")
+    after = measured("allowed-tools: Write", "allowed-tools: Read")
+    assert _changes([before, after])["changedGroups"] == ["tools"]
+    alias = '"allowed\\x2Dtools": &t {}\nmetadata:\n  copy: *t'
+    before = measured(alias.format("Read"), alias.format("Write"))
+    after = measured(alias.format("Write"), alias.format("Read"))
+    assert _changes([before, after])["changedGroups"] == ["tools"]
+    for disabled in ("hooks: []", "write: false", "commands: []\nread: false"):
+        before = measured(f"tools: Read\n{disabled}", "tools: Write")
+        after = measured(f"tools: Write\n{disabled}", "tools: Read")
+        assert _changes([before, after])["changedGroups"] == ["tools"]
+        assert _changes([before, before])["status"] == "none_detected"
+        assert _changes([before, measured("tools: Read", "tools: Write")])["status"] == "none_detected"
+    for invalid in (
+        "tools: [null]",
+        "tools: Read\ntools: Write",
+        "capabilities: broken",
+        "tools: &a [*a]",
+        "allowed-tools: [Read]",
+        "tools: [" + ",".join(["Read"] * 4096) + "]",
+    ):
         bad = measured(invalid, "tools: Read")
         assert _changes([bad, bad])["status"] == "unavailable"
+    # Swapping declarations across skill paths preserves the aggregate labels.
+    # Until those per-skill fields are measured, the result must be unavailable.
+    for left, right in (
+        ("commands: [node]", "commands: [python]"),
+        ("scopes: [read]", "scopes: [write]"),
+        ("hooks: [Start]", "hooks: [Stop]"),
+        ("capabilities:\n  hooks: [Read]", "capabilities:\n  hooks: [Write]"),
+        (
+            "mcpServers:\n  local:\n    httpUrl: https://a.invalid",
+            "mcpServers:\n  local:\n    httpUrl: https://b.invalid",
+        ),
+        ("remotes: [{host: a.invalid}]", "remotes: [{host: b.invalid}]"),
+        ("servers: {remote: {origin: a.invalid}}", "servers: {remote: {origin: b.invalid}}"),
+        ("mcpServers: {alpha: {}}", "mcpServers: {beta: {}}"),
+        (
+            'capabilities: {"network_destinations:tools": [Read]}',
+            'capabilities: {"network_destinations:tools": [Write]}',
+        ),
+        ("tools: Read\nhooks: [Start]", "tools: Read\nhooks: [Stop]"),
+        ("tools: Read\nwrite: true", "tools: Read\nwrite: notes"),
+        ('capabilities: {"vendor:tools": [Read], hooks: []}', 'capabilities: {"vendor:tools": [Write], hooks: []}'),
+        (
+            "servers: {local: {serverTools: [Read], origin: a.invalid}}",
+            "servers: {local: {serverTools: [Write], origin: b.invalid}}",
+        ),
+        (
+            "servers: {remote: {serverTools: [Read]}}",
+            "servers: {remote: {serverTools: [Write]}}",
+        ),
+        (
+            "packages: [{registryType: npm, identifier: alpha, tools: [Read]}]",
+            "packages: [{registryType: pypi, identifier: beta, tools: [Read]}]",
+        ),
+        (
+            "packages: [{registryType: npm, identifier: alpha, version: null, tools: [Read]}]",
+            "packages: [{registryType: pypi, identifier: beta, version: 2, tools: [Read]}]",
+        ),
+        (
+            "packages: [{registryType: unknown, identifier: alpha, version: '1.0', tools: [Read]}]",
+            "packages: [{registryType: npm, identifier: null, version: '1.0', tools: [Read]}]",
+        ),
+        (
+            "packages: [{identifier: alpha, tools: [Read]}]",
+            "packages: [{identifier: beta, tools: [Read]}]",
+        ),
+        (
+            "packages: [{version: '1.0', tools: [Read]}]",
+            "packages: [{version: '2.0', tools: [Read]}]",
+        ),
+        (
+            "packages: {local: {registryType: npm, identifier: alpha, tools: [Read]}}",
+            "packages: {local: {registryType: pypi, identifier: beta, tools: [Read]}}",
+        ),
+        (
+            "packages: [{registryType: npm, identifier: alpha, version: '1.0', tools: [Read]}]",
+            "packages: [{registryType: pypi, identifier: beta, version: '1.0', tools: [Read]}]",
+        ),
+    ):
+        assert _changes([measured(left, right), measured(right, left)]) == {
+            "schema": "guard.release-declarations.v1",
+            "status": "unavailable",
+            "changedGroups": [],
+        }
 
 
 def test_compare_mixed_release_trees(tmp_path: Path) -> None:

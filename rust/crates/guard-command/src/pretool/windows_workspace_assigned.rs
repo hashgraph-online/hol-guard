@@ -61,6 +61,10 @@ fn setting(text: &str) -> Option<(&str, &str, &str)> {
     if name.is_empty()
         || !ordinary_name(name)
         || HOST_NAMES.contains(&name.to_ascii_uppercase().as_str())
+        // The sandbox hands these on, so a program would see the old value.
+        || crate::contained_argv::WINDOWS_SINK_ENVIRONMENT
+            .iter()
+            .any(|kept| kept.eq_ignore_ascii_case(name))
     {
         return None;
     }

@@ -2,9 +2,11 @@ import type { ContextAssistanceStatus } from "./context-assistance/types";
 import type { GuardSettings } from "./guard-types";
 import {
   listContextWorkspaces,
+  parseContextScope,
   requestContextWorkspace,
   type ContextProof,
   type ContextAgentSession,
+  type ContextWorkspaceScope,
 } from "./context-assistance/workspaces-api";
 
 export function canEnableNotes(status: ContextAssistanceStatus, settings: GuardSettings) {
@@ -15,14 +17,14 @@ export function canEnableNotes(status: ContextAssistanceStatus, settings: GuardS
 }
 
 export async function setupClusterTeam(
-  team: { network: string; device: string; apps: string[] },
+  team: { network: string; device: string; apps: string[]; previousThread?: string },
   path: string,
   refresh: boolean,
   proof: ContextProof | undefined,
   signal: AbortSignal,
 ) {
   if (!refresh) {
-    await requestContextWorkspace(
+    const result = await requestContextWorkspace(
       "workspace-grant",
       {
         action: "grant_cluster_projects",
@@ -30,10 +32,21 @@ export async function setupClusterTeam(
         device_ref: team.device,
         workspace: path,
         apps: team.apps,
+        previous_thread: team.previousThread,
       },
       proof,
       signal,
     );
+    if (team.previousThread) {
+      if (!Array.isArray(result.scopes)) return "unknown";
+      // Preserve the grant receipt across a failed refresh. The composer
+      // still requires current, admitted projects before enabling Send.
+      const granted: ContextWorkspaceScope[] = result.scopes.map(parseContextScope);
+      if (granted.length !== team.apps.length || !granted.every((s, index) =>
+        s.app === team.apps[index] && s.workspace === path && !s.revoked &&
+        !s.sources.length && s.sharing?.notes.propose)) return "unknown";
+      return granted;
+    }
   }
   const scopes = (await listContextWorkspaces(signal)).filter(
     (s) => s.workspace === path && team.apps.includes(s.app),

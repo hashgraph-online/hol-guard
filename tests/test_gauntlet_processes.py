@@ -6,13 +6,14 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
-from ci.gauntlet import processes
+from ci.gauntlet import processes, windows_processes
 from ci.gauntlet.windows_processes import plain
 
 BEATS = """
@@ -92,3 +93,32 @@ def test_the_parent_of_a_running_process_is_known(child: subprocess.Popen[bytes]
 def test_every_spelling_of_a_windows_path_reads_the_same() -> None:
     assert plain(r"C:\\Users\\dev/state") == plain(r"C:\Users\dev\state") == "C:/Users/dev/state"
     assert re.search(re.escape(plain(r"C:\a\b")) + '["]', plain(r'--state-dir "C:\a\b"'))
+
+
+def test_two_watchers_can_look_at_the_same_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One watcher forgets processes that ended while another is still reading command lines."""
+
+    first = {71: 1, 72: 1}
+    listed = threading.local()
+    others: list[threading.Thread] = []
+
+    def look_elsewhere() -> None:
+        listed.table = {}
+        assert windows_processes.naming("--state-dir ", "/case", "/") == set()
+
+    def command_line(pid: int) -> str:
+        if windows_processes._lines and not others:
+            others.append(threading.Thread(target=look_elsewhere))
+            others[0].start()
+            others[0].join(0.5)
+        return f"python --state-dir /case/{pid}"
+
+    monkeypatch.setattr(windows_processes, "_lines", {})
+    monkeypatch.setattr(windows_processes, "table", lambda: listed.table)
+    monkeypatch.setattr(windows_processes, "_command_line", command_line)
+    monkeypatch.setattr(windows_processes, "exists", lambda pid: True)
+    listed.table = first
+    found = windows_processes.naming("--state-dir ", "/case", "/")
+    others[0].join(5)
+    assert found == {71, 72}
+    assert not others[0].is_alive()
