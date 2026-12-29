@@ -35,27 +35,24 @@ impl Expected<'_> {
             match read() {
                 Ok(record) => break record,
                 Err(_) if pause_for_lock_contention(deadline) => {}
-                Err(_) => return Err(refusal("unreadable")),
+                Err(_) => return Err("native_policy_snapshot_posture_ack_unreadable".to_owned()),
             }
         };
-        let (value, bytes) = record.ok_or_else(|| refusal("missing"))?;
+        let (value, bytes) =
+            record.ok_or_else(|| "native_policy_snapshot_posture_ack_missing".to_owned())?;
         let snapshot = authenticate_acked_record(value, &bytes, self.key)
-            .ok_or_else(|| refusal("unverified"))?;
+            .ok_or_else(|| "native_policy_snapshot_posture_ack_unverified".to_owned())?;
         if snapshot.generation > self.generation {
-            return Err(refusal("newer"));
+            return Err("native_policy_snapshot_posture_ack_newer".to_owned());
         }
         if snapshot.generation < self.generation {
-            return Err(refusal("older"));
+            return Err("native_policy_snapshot_posture_ack_older".to_owned());
         }
         if snapshot.policy_digest != self.policy_digest
             || snapshot.scope_contract.scope_digest != self.scope_digest
         {
-            return Err(refusal("changed"));
+            return Err("native_policy_snapshot_posture_ack_changed".to_owned());
         }
         Ok(snapshot)
     }
-}
-
-fn refusal(kind: &str) -> String {
-    format!("native_policy_snapshot_posture_ack_{kind}")
 }
