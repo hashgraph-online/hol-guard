@@ -29,6 +29,8 @@ pub(super) fn step_may_assign(segment: &CommandSegmentV1) -> bool {
         .map(super::executable_basename)
     {
         Some("printf") if printf_may_assign(&segment.text, not_a_number) => return true,
+        // zsh `print -v NAME` stores its output, and `-f` reads a format.
+        Some("print") => return true,
         Some("test" | "[" | "[[") if test_may_assign(&segment.text) => return true,
         _ => {}
     }

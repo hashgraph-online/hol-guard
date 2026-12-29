@@ -23,6 +23,8 @@ fn a_step_that_sets_a_variable_keeps_its_review() {
         "time 2>/dev/null printf -v PATH .",
         "2>/dev/null printf '%s%n' ab PATH",
         "printf '%d' PATH=1",
+        "print -v PATH .",
+        "2>/dev/null print -rv PATH .",
         "echo $((PATH=1))",
         "echo \"$((PATH=1))\"",
         "echo $[PATH=1]",
