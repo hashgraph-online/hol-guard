@@ -293,18 +293,24 @@ impl Engine {
             Ok(json!({"thread":t.dashboard_view(false)}))
         });
         if result.is_err() {
-            self.remove_thread(runtime, &network);
+            self.end_thread(runtime, &network, false);
             if let Some(t) = old {
                 self.threads.insert(network, t);
             }
         }
         result
     }
-    fn remove_thread(&mut self, _runtime: &mut VerifiedRuntime, network: &str) {
-        let Some(_thread) = self.threads.remove(network) else {
+    fn end_thread(&mut self, runtime: &mut VerifiedRuntime, network: &str, preserve: bool) {
+        let Some(mut thread) = self.threads.remove(network) else {
             return;
         };
-        self.stop_local_turns(_runtime, &_thread);
+        self.stop_local_turns(runtime, &thread);
+        // Losing a waiting reader ends delivery, not the other senders' receipts.
+        // Explicit stops, failed starts and replacement rounds discard the session.
+        if preserve && thread.has_received_note() && !thread.replies.is_empty() {
+            thread.keep_receipts();
+            self.threads.insert(network.to_owned(), thread);
+        }
     }
     fn stop_local_turns(&mut self, _runtime: &mut VerifiedRuntime, _thread: &Conversation) {
         #[cfg(unix)]
@@ -332,7 +338,7 @@ impl Engine {
             .map(|(network, _)| network.clone())
             .collect();
         for network in closed {
-            self.remove_thread(runtime, &network);
+            self.end_thread(runtime, &network, !starting);
         }
     }
     pub(super) fn stop_thread(
@@ -350,7 +356,7 @@ impl Engine {
         if t.id != thread || t.ended() {
             return Err(RuntimeError::ContextStale);
         }
-        self.remove_thread(runtime, network);
+        self.end_thread(runtime, network, false);
         Ok(json!({"stopped":true}))
     }
     pub(super) fn thread_status(

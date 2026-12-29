@@ -278,13 +278,7 @@ impl Engine {
             }
         }
         if let Err(error) = self.selection_text(runtime, network, &note) {
-            if let Some(mut thread) = self.threads.remove(network) {
-                self.stop_local_turns(runtime, &thread);
-                if !thread.replies.is_empty() {
-                    thread.keep_receipts();
-                    self.threads.insert(network.to_owned(), thread);
-                }
-            }
+            self.end_thread(runtime, network, true);
             return Err(error);
         }
         Ok(true)
