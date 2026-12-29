@@ -31,6 +31,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Installed behavior
 
+- [x] On macOS arm64, the installed launch wait at `24100c2df4` read 129 resolved requests in two resident calls, down from 129 calls at `7c1c8306ff`. The rows matched individual reads in reverse insertion order, including policy scope. One pending request stayed pending. The current selection refused a wrong continuation, duplicate IDs and a pending row in a resolved page. Both 3.63.0 and 3.62.0 preserved the mixed queue order.
+
 - [x] On the macOS arm64 3.63.0 wheel at `89f3624541`, all 40 verification commands completed successfully, with version-specific skips. Compare 1,276 installed Guard Python files with the source and confirm that 31 retired modules are absent. Two abrupt resident exits each recovered one row and cleared the journals.
 - [x] After a managed removal on each selection at `89f3624541`, repeat the preview and removal against the same store. Both reported an empty scan and preserved the revision, settings, backup and recovery map. The installed removal contract matched the executable.
 - [x] At `89f3624541`, run the grouped TypeScript command under a nested workspace on the current runtime. The parent recheck refused the changed project and the clean retry completed. The wrapped retry after an interactive review remains separate.
@@ -57,6 +59,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] The CLI wheel at `ebe31a25e5` completed 46 verification commands. The combined worker wheel at `4c717e529a` completed 20 focused follow-up commands with version-specific skips. Both matched 1,276 source files, excluded 31 retired modules and recovered one row after each of two abrupt resident exits.
 - [x] At `a1f780f914`, hosted CI finished with 310 passes, 42 skips and no unresolved review threads. The installed Windows checks for each runtime selection included the read-only grant and owner-loss cases. This run predates the frozen Cursor change.
 - [x] The macOS arm64 wheel at `7c1c8306ff` completed 48 verification commands with version-specific skips. All 1,276 Guard Python files matched the source and 31 retired modules were absent. Both abrupt resident exits recovered one row and cleared the journals. The current consumer waited through four empty pages and one failed page before settling one record.
+- [x] The combined macOS arm64 wheel at `24100c2df4` completed 49 verification commands with version-specific skips. It matched 1,276 Guard Python files and excluded all 31 retired modules. Each abrupt resident exit recovered one row and cleared the journals. The current shutdown check rejected a failed page before a clean acknowledgement settled one record.
 - [ ] Confirm the final hosted run. Check shutdown with a counted consumer, an unbound page without a consumer and regressing counters.
 
 ### Upgrades and platform checks
