@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Literal
 _FEATURE = "native-codex-hook-authority-record-v1"
 _REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
 _INVERSE_FINALIZE = "codex-hook-inverse-plan-finalize-v1"
-_REVIEW_REQUEST_CREATE = "codex-hook-review-request-create-v1"
+_REVIEW_REQUEST_CREATE = "codex-hook-review-plan-capture-v1"
 _REVIEW_PLAN_LOAD = "codex-hook-review-plan-load-v1"
 _REVIEW_PLAN_FINALIZE = "codex-hook-review-plan-finalize-v1"
 _REPAIR_VERIFICATION_BIND = "codex-hook-repair-verification-bind-v1"
@@ -149,17 +149,16 @@ def create_review_request_file(
     config_path: str,
     operation_id: str,
     plan: Mapping[str, object],
-    subject: object,
     deadline: float,
-    context: Callable[[], dict[str, object]] | None = None,
+    context: Callable[[], dict[str, object]],
 ) -> dict[str, object] | None:
     """Sign, exclusively create, and read back a review artifact in the launcher."""
 
     def fields() -> dict[str, object]:
         now = time.monotonic()
         return {
-            "op": "create_checked_review_plan" if context else "create_review_request_file",
-            **({"review_context": context()} if context else {}),
+            "op": "capture_review_plan",
+            "review_context": context(),
             "path": path,
             "kind": kind,
             "guard_home": guard_home,
@@ -167,11 +166,10 @@ def create_review_request_file(
             "signed_at": operation_id,
             "now_monotonic": now,
             "budget_ms": max(0, int((deadline - now) * 1000)),
-            "payload": {"plan": dict(plan), "subject": subject},
+            "payload": dict(plan),
         }
 
-    feature = "codex-hook-review-plan-create-v2" if context else _REVIEW_REQUEST_CREATE
-    return _review_request_call(feature, fields, deadline)
+    return _review_request_call(_REVIEW_REQUEST_CREATE, fields, deadline)
 
 
 def prepare_recovery(

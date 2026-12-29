@@ -121,7 +121,7 @@ pub(crate) use publication_repair_binding::{bind_repair_verification, compare_re
 pub(crate) use publication_repair_plan::{checked_capture, verify_captured_repair};
 pub(crate) use publication_repair_publish::plan_legacy_repair;
 pub(crate) use publication_repair_request::{
-    check_reviewed_plan, checked_inverse_capture, rebuild_reviewed_inverse,
+    build_review_fields, check_reviewed_plan, checked_inverse_capture, rebuild_reviewed_inverse,
 };
 pub(crate) use publication_request::{read_review_artifact, write_review_artifact};
 pub(crate) use publication_request_policy::repair_transport;

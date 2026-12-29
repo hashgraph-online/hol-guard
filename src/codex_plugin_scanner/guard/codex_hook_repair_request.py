@@ -132,11 +132,6 @@ def write_codex_hook_repair_request(
     with inverse_recovery_budget(deadline_monotonic), hook_validation_deadline(deadline_monotonic):
         if isinstance(plan, PreparedCodexPublicationInverse):
             check_inverse_prepare_scope(plan.guard_home)
-            payload, subject = plan._checked()
-        else:
-            checked = plan._checked()
-            payload = cast(dict[str, object], checked["payload"])
-            subject = str(checked["subject"])
         created = _native_artifact_call(
             lambda effective: create_review_request_file(
                 str(path),
@@ -144,8 +139,7 @@ def write_codex_hook_repair_request(
                 guard_home=str(plan.guard_home),
                 config_path=str(plan.config_path),
                 operation_id=plan.operation_id,
-                plan=payload,
-                subject=subject,
+                plan=plan._fields(),
                 context=transition_context,
                 deadline=effective,
             ),

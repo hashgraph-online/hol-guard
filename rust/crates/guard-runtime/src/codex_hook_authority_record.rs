@@ -191,16 +191,16 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     if bytes.len() as u64 > MAX_REQUEST_BYTES {
         return Err("codex_hook_authority_record_request_too_large".to_owned());
     }
-    let request: Request = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    Ok(answer(&request)?.to_string().into_bytes())
+    let mut request: Request = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    Ok(answer(&mut request)?.to_string().into_bytes())
 }
 
 /// One request from inside the runtime, as `run_command` would read it.
 pub(crate) fn ask(request: Value) -> Result<Value, String> {
-    answer(&serde_json::from_value(request).map_err(|_| invalid())?)
+    answer(&mut serde_json::from_value(request).map_err(|_| invalid())?)
 }
 
-fn answer(request: &Request) -> Result<Value, String> {
+fn answer(request: &mut Request) -> Result<Value, String> {
     if request.schema != SCHEMA {
         return Err(invalid());
     }
@@ -212,9 +212,10 @@ fn answer(request: &Request) -> Result<Value, String> {
         "finalize_review_request" => review_file::finalize(request)?,
         "finalize_inverse_plan" => review_file::finalize_inverse(request)?,
         "finalize_repair_plan" => review_file::finalize_repair(request)?,
-        "create_checked_review_plan" | "create_review_plan" | "create_review_request_file" => {
-            review_file::create(request)?
-        }
+        "capture_review_plan"
+        | "create_checked_review_plan"
+        | "create_review_plan"
+        | "create_review_request_file" => review_file::create(request)?,
         "rebuild_reviewed_inverse" => {
             let arguments = request.inverse_request.as_ref().ok_or_else(invalid)?;
             crate::transition_files::rebuild_reviewed_inverse(arguments)?

@@ -198,7 +198,7 @@ fn check_creation(request: &Request, kind: Kind, budget: &Budget) -> Result<(), 
     budget.inverse()
 }
 
-pub(super) fn create(request: &Request) -> Result<Value, String> {
+pub(super) fn create(request: &mut Request) -> Result<Value, String> {
     let kind = kind(request)?;
     if !matches!(kind, Kind::RepairRequest | Kind::InverseRequest) {
         return Err(invalid());
@@ -210,12 +210,27 @@ pub(super) fn create(request: &Request) -> Result<Value, String> {
     if let Err(fault) = budget.inverse() {
         return Ok(json!({"artifact_error": fault.to_json()}));
     }
+    let capture = request.op == "capture_review_plan";
+    if capture {
+        let mut args = request.payload.take().ok_or_else(invalid)?;
+        args.insert("home".into(), Value::from(home));
+        request.payload = Some(
+            match crate::transition_files::build_review_fields(
+                &args,
+                kind == Kind::InverseRequest,
+                &budget,
+            ) {
+                Ok(fields) => fields,
+                Err(fault) => return Ok(json!({"artifact_error": fault.to_json()})),
+            },
+        );
+    }
     let secret = match key(home) {
         Ok(secret) => secret,
         Err(reason) => return Ok(key_error(reason)),
     };
     let payload = review_request::payload(request, kind, &secret)?;
-    let paired = request.op == "create_checked_review_plan";
+    let paired = capture || request.op == "create_checked_review_plan";
     if paired || request.op == "create_review_plan" {
         if !paired && kind != Kind::RepairRequest {
             return Err(invalid());

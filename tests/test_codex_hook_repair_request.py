@@ -110,7 +110,7 @@ def test_native_artifact_read_uses_the_verified_helper_for_an_earlier_runtime(mo
 @pytest.mark.parametrize("legacy", [False, True])
 def test_review_key_refusal_preserves_the_native_diagnostic(legacy):
     reason = "codex_hook_manifest_secret_missing"
-    reply = {"key_error": reason}
+    reply: dict[str, object] = {"key_error": reason}
     if not legacy:
         reply["artifact_error"] = {"integrity": reason, "message": "Native key diagnostic"}
     with pytest.raises(CodexHookIntegrityError) as refused:
@@ -127,12 +127,12 @@ def test_native_create_does_not_fall_back_after_an_unanswered_write(monkeypatch)
     from codex_plugin_scanner.guard.mdm import runtime_request
 
     def answer(_feature, _command, request, **_limits):
-        assert _limits["extra_features"] == ("codex-hook-review-request-create-v1",)
+        assert _limits["extra_features"] == ("codex-hook-review-plan-capture-v1",)
         assert _limits["allow_bundled_helper"] is True
-        built = request.build(("codex-hook-review-request-create-v1",))
-        assert built["op"] == "create_review_request_file"
+        built = request.build(("codex-hook-review-plan-capture-v1",))
+        assert built["op"] == "capture_review_plan"
         assert 0 < built["budget_ms"] <= 30_000
-        assert set(built["payload"]) == {"plan", "subject"}
+        assert built["payload"] == {"operation_id": "test-operation"}
         return None
 
     monkeypatch.setattr(runtime_request, "runtime_answer", answer)
@@ -144,7 +144,7 @@ def test_native_create_does_not_fall_back_after_an_unanswered_write(monkeypatch)
             config_path="config.toml",
             operation_id="test-operation",
             plan={"operation_id": "test-operation"},
-            subject="review subject",
+            context=dict,
             deadline=time.monotonic() + 30,
         )
 
@@ -234,6 +234,7 @@ def test_installed_review_rechecks_the_signed_plan_with_both_runtimes(captured, 
         status = native_runtime_status()
         assert status.identity and status.identity.path.samefile(runtime)
         assert status.capabilities
+        assert ("codex-hook-review-plan-capture-v1" in status.capabilities.features) == (selection == "CURRENT")
         assert ("codex-hook-review-plan-create-v2" in status.capabilities.features) == (selection == "CURRENT")
         assert ("codex-hook-review-plan-load-v1" in status.capabilities.features) == (selection == "CURRENT")
         assert ("codex-hook-review-plan-finalize-v1" in status.capabilities.features) == (selection == "CURRENT")

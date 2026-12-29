@@ -26,6 +26,30 @@ use super::publication_repair_plan::{canonical_uuid, payload, ACTION, SCHEMA};
 use super::python_equal::python_equal;
 use super::{resolve_lenient, Budget, Fault, Step};
 
+/// Build the signed fields directly from the captured transition files.
+pub(crate) fn build_review_fields(
+    args: &Map<String, Value>,
+    inverse: bool,
+    budget: &Budget,
+) -> Step<Map<String, Value>> {
+    budget.inverse()?;
+    let mut call = Call {
+        args,
+        budget,
+        events: Vec::new(),
+    };
+    let mut checked = if inverse {
+        plan_op(&mut call)?
+    } else {
+        super::publication_repair_plan::plan(&mut call)?
+    };
+    budget.inverse()?;
+    Ok(Map::from_iter([
+        ("plan".into(), checked["payload"].take()),
+        ("subject".into(), checked["subject"].take()),
+    ]))
+}
+
 const MAX_FILES: usize = 128;
 const PLAN_INVALID: Fault = Fault::Transition("authority_repair_request_plan_invalid");
 const CONTEXT_INVALID: Fault = Fault::Transition("authority_repair_request_context_invalid");
