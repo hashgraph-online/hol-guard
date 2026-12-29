@@ -65,6 +65,7 @@ def test_validates_runnable_example():
         "debug_fields",
         "debug_eval",
         "debug_switch_thread",
+        "debug_stack",
     ],
 )
 def test_delphi_sensitive_debugger_operations_require_review_after_local_enable(tool):

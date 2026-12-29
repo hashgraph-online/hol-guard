@@ -140,7 +140,7 @@
     },
     {
       "name": "debug_stack",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "debug_modules",
