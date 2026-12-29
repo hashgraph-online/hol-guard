@@ -14,6 +14,7 @@ use guard_contracts::NativeCommandObservationBatchV1;
 use regex::Regex;
 
 use super::super::{heredoc, inner, pieces, CompiledNativeCommandControls};
+use super::{redefines, shell_word, split_unquoted};
 use crate::pretool::PathContext;
 use crate::CanonicalCommandV1;
 
@@ -26,8 +27,8 @@ use crate::CanonicalCommandV1;
 static LAUNCH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"^(?:/usr/bin/)?perl[ \t]+-e[ \t]*",
-        r"(?:'alarm[ \t]*\(?([0-9]{1,6})\)?;[ \t]*exec[ \t]+@ARGV;?'",
-        r#"|"alarm[ \t]*\(?([0-9]{1,6})\)?;[ \t]*exec[ \t]+@ARGV;?")"#,
+        r"(?:'alarm(?:[ \t]+([1-9][0-9]{0,5})|[ \t]*\(([1-9][0-9]{0,5})\));[ \t]*exec[ \t]+@ARGV;?'",
+        r#"|"alarm(?:[ \t]+([1-9][0-9]{0,5})|[ \t]*\(([1-9][0-9]{0,5})\));[ \t]*exec[ \t]+@ARGV;?")"#,
         r"[ \t]+(?:--[ \t]+)?([A-Za-z0-9_/.~][A-Za-z0-9_/.+~-]*)(?:[ \t\n;&|<>)]|$)",
     ))
     .expect("static pattern")
@@ -135,7 +136,8 @@ fn with_alarms_as_timeouts(text: &str) -> Option<String> {
             let Some(found) = LAUNCH.captures(&text[at..]) else {
                 continue;
             };
-            let (Some(limit), Some(program)) = (found.get(1).or(found.get(2)), found.get(3)) else {
+            let limit = (1..=4).find_map(|group| found.get(group));
+            let (Some(limit), Some(program)) = (limit, found.get(5)) else {
                 continue;
             };
             out.push_str(&text[kept..at]);
@@ -148,13 +150,28 @@ fn with_alarms_as_timeouts(text: &str) -> Option<String> {
         }
     }
     out.push_str(&text[kept..]);
-    let redefined = shell.contains("PERL")
-        || shell.contains("perl()")
-        || shell.contains("perl ()")
-        || shell
-            .split(|next: char| next.is_whitespace() || ";&|(){}".contains(next))
-            .any(|word| REDEFINES.contains(&word) || word == ".");
-    (kept > 0 && !redefined).then_some(out)
+    (kept > 0 && !gives_perl_another_meaning(&shell)).then_some(out)
+}
+
+/// Whether `shell` could bind `perl` to something else, or set what it loads
+/// first. A word is read the way the shell reads it, so a quoted `alias` is
+/// one, and a longer quoted argument that mentions it is not.
+fn gives_perl_another_meaning(shell: &str) -> bool {
+    let ends = |next: char| next.is_whitespace() || ";&|(){}".contains(next);
+    let Some(words) = split_unquoted(shell, ends) else {
+        return true;
+    };
+    redefines(shell, |name| name == "perl")
+        || words.into_iter().any(|word| {
+            shell_word(word).is_none_or(|(word, _)| {
+                let value = word.split_once('=').map_or("", |(_, value)| value);
+                word == "."
+                    || word.starts_with("PERL")
+                    || [word.as_str(), value]
+                        .iter()
+                        .any(|word| REDEFINES.contains(word))
+            })
+        })
 }
 
 /// Where the body of the heredoc opened at `at` starts, and where the text
@@ -187,10 +204,11 @@ fn commands_start_after(before: &str) -> bool {
     if before.is_empty() || before.ends_with([';', '&', '|', '(', '\n']) {
         return true;
     }
-    let start = before
-        .rfind(|next: char| next.is_whitespace() || ";&|(".contains(next))
-        .map_or(0, |at| at + 1);
-    let word = &before[start..];
+    let word = before
+        .rsplit(|next: char| next.is_whitespace() || ";&|(".contains(next))
+        .next()
+        .unwrap_or_default();
+    let start = before.len() - word.len();
     let setting = word.split_once('=').is_some_and(|(name, value)| {
         crate::command_compatibility::environment::ordinary_setting_name(name)
             && value

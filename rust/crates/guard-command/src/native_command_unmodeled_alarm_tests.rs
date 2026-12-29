@@ -6,9 +6,8 @@ const REMOTE: &str =
     "perl -e 'alarm 60; exec @ARGV' ssh web-1 'bash -s' <<'EOF'\nset -e\ncd /srv/app\nuptime\nEOF\n";
 
 fn decide(controls: &super::CompiledNativeCommandControls, command: &str) -> String {
-    let root = std::env::temp_dir().join(format!("alarm-launch-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    let root = crate::runtime_read_paths::canonicalize_text(&root).unwrap();
+    let kept = tempfile::tempdir().unwrap();
+    let root = crate::runtime_read_paths::canonicalize_text(kept.path()).unwrap();
     decision_at(controls, &root, &root, command, &[]).0
 }
 
@@ -57,6 +56,15 @@ fn the_idiom_reads_as_a_time_limit() {
             "perl -e 'alarm 9; exec @ARGV' cat <<'E'\nperl -e 'alarm 9; exec @ARGV' ls\nE",
             "timeout 9 cat <<'E'\nperl -e 'alarm 9; exec @ARGV' ls\nE",
         ),
+        // Words inside one argument change nothing in this shell.
+        (
+            "perl -e 'alarm 9; exec @ARGV' ssh web-1 'source env; echo $PERL_VERSION'",
+            "timeout 9 ssh web-1 'source env; echo $PERL_VERSION'",
+        ),
+        (
+            "echo \u{a0}x; perl -e 'alarm (9); exec @ARGV' ls",
+            "echo \u{a0}x; timeout 9 ls",
+        ),
         // The body runs on the other machine, whatever it redefines there.
         (
             "perl -e 'alarm 9; exec @ARGV' ssh web-1 'bash -s' <<'E' | tail -1\n. ./it's\nE\nperl -e 'alarm 8; exec @ARGV' ls",
@@ -83,6 +91,11 @@ fn anything_looser_is_not_read_as_one() {
         "perl -e 'alarm 60; exec @ARGV' -Mx ls",
         "perl -e 'alarm 60; exec @ARGV'x ls",
         "./perl -e 'alarm 60; exec @ARGV' ls",
+        // No timer, or another one than it seems.
+        "perl -e 'alarm60; exec @ARGV' ls",
+        "perl -e 'alarm (60; exec @ARGV' ls",
+        "perl -e 'alarm 60); exec @ARGV' ls",
+        "perl -e 'alarm 010; exec @ARGV' ls",
         // One argument with a space reaches a shell.
         "perl -e 'alarm 60; exec @ARGV' 'ls; rm -rf x'",
         "perl -e 'alarm 60; exec @ARGV' \"$RUN\"",
@@ -97,6 +110,12 @@ fn anything_looser_is_not_read_as_one() {
         // `perl` means, or first loads, something else.
         "perl() { ./x; }; perl -e 'alarm 5; exec @ARGV' ls",
         "perl -e 'alarm 5; exec @ARGV' ssh h <<'E'\nls\nE\nalias perl=./x",
+        "perl\t() { ./x; }; perl -e 'alarm 5; exec @ARGV' ls",
+        "function perl { ./x; }; perl -e 'alarm 5; exec @ARGV' ls",
+        "'alias' perl=./x; perl -e 'alarm 5; exec @ARGV' ls",
+        "ha\\sh -p ./x perl; perl -e 'alarm 5; exec @ARGV' ls",
+        "X=hash; $X -p ./x perl; perl -e 'alarm 5; exec @ARGV' ls",
+        "\u{a0}perl -e 'alarm 5; exec @ARGV' ls",
         "alias perl=./x; perl -e 'alarm 5; exec @ARGV' ls",
         "hash -p ./x perl; perl -e 'alarm 5; exec @ARGV' ls",
         ". ./x; perl -e 'alarm 5; exec @ARGV' ls",
