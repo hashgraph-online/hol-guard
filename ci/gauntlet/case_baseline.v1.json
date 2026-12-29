@@ -7474,6 +7474,14 @@
     "expectation": "allow",
     "sha256": "aaea6347b003532fb957e1400b761b4f8b83b375c295c3ea8c9f669018967613"
    },
+   "python-heredoc-import-between-printing-filters": {
+    "expectation": "allow",
+    "sha256": "c9690e37415620cacece668932b5e013c03a8f4439e3ea1f38741e151670794c"
+   },
+   "python-heredoc-after-a-search-of-a-folder-wildcard": {
+    "expectation": "allow",
+    "sha256": "a669d3f7ef89095bfbcecf39cedf55a108db7a6c1c542a6e4cd0dad324fe22c8"
+   },
    "omp-native-workspace-npx-playwright-local-picture": {
     "expectation": "allow",
     "sha256": "b8073918c816565ed10fe1fd7c7f931b37672449cec8248bdafbd207feeaaf8c"

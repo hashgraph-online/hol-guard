@@ -17,6 +17,11 @@ fn readers_before_the_program_are_taken() {
         "git remote get-url origin && python3 -",
         "sed -n '400,470p' tests/a.py; python -",
         "git status --short; sed -n 1,20p a.py && python3 -",
+        "git grep -n 'def main' | head; python3 -",
+        "echo '== rows'; python3 -",
+        "awk -F'|' 'NR>3{print $2}' README.md | tail -5\npython3 -",
+        "ls pkg | sort | uniq -c; python3 -",
+        "cut -d: -f1 a.txt && python3 -",
     ] {
         assert!(python_beside_readers(projected), "{projected}");
     }
@@ -35,7 +40,15 @@ fn anything_that_writes_starts_programs_or_follows_keeps_the_chain_bar() {
         "git -c core.pager=x log; python3 -",
         "git diff --output=pkg/x.py; python3 -",
         "git diff --ext-diff; python3 -",
-        "git grep x; python3 -",
+        "git grep -O./run x; python3 -",
+        "git grep -nO x; python3 -",
+        "git grep --open-files-in-pager=./run x; python3 -",
+        "git grep --open x; python3 -",
+        "git grep ?O x; python3 -",
+        "printf -v PATH ./bin; python3 -",
+        "ls | sort -o pkg/x.py; python3 -",
+        "awk '{print > \"pkg/x.py\"}' a.txt; python3 -",
+        "ls | tee pkg/x.py; python3 -",
         "git remote update; python3 -",
         "git remote show origin; python3 -",
         "git -C .. remote -v; python3 -",
@@ -101,6 +114,8 @@ fn readers_after_the_program_are_taken() {
         "python3 -\ntest -s out.txt",
         "PYTHONPATH=src python3 -\ngit diff --check",
         "ls pkg && PYTHONPATH=. python -O -",
+        "ls; python3 -; ls",
+        "echo a\npython3 -\npytest -q",
     ] {
         assert!(python_beside_readers(projected), "{projected}");
     }
@@ -142,7 +157,9 @@ fn a_tail_that_runs_git_writes_or_starts_programs_keeps_the_chain_bar() {
         "python3 -\nfd .",
         "python3 -\ncurl -s example.com",
         "python3 - & ls",
-        "ls; python3 -; ls",
+        "ls; python3 -; ls > x",
+        "ls > x; python3 -; ls",
+        "ls; python3 -; git add -A",
         "ls; python3 -; rm -rf pkg",
         "git add -A; python3 -; ls",
         "ls; python3 -; ls; python3 -",

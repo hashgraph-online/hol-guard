@@ -1457,6 +1457,7 @@
       "src/pretool/workspace_redirects_input.rs",
       "src/pretool/workspace_redirects_project.rs",
       "src/pretool/workspace_redirects_readers.rs",
+      "src/pretool/workspace_redirects_readers_filters.rs",
       "src/pretool/workspace_redirects_readers_text.rs",
       "src/pretool/workspace_redirects_subfolder.rs",
       "src/pretool/workspace_redirects_unread_code.rs",

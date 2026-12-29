@@ -352,6 +352,7 @@ fn a_probe_before_plain_readers_runs_in_the_workspace_sandbox() {
     let body = "<<'PY'\nimport pkg\nprint(pkg.X)\nPY";
     for command in [
         format!("python3 - {body}\nls pkg"),
+        format!("ls; python3 - {body}\nls"),
         format!("python3 - {body}\nrg -n X pkg"),
         format!("python3 - {body}\nprintf 'done\\n'"),
         format!("python3 - {body}\necho ok"),
@@ -440,7 +441,7 @@ fn a_probe_after_a_writer_or_before_anything_keeps_its_review() {
         "ls; python3 - <<'PY'\nimport pkg.remote\nPY".to_string(),
         "ls; python3 - <<'PY'\nimport pkg.stopper\nPY".to_string(),
         // A command after the program could run what it prepares.
-        format!("ls; python3 - {body}\nls"),
+        format!("ls; python3 - {body}\nls > pkg/__init__.py"),
         format!("ls; python3 - {body}\nbash run.sh"),
         format!("ls; python3 - {body}\ngit add -A"),
     ] {

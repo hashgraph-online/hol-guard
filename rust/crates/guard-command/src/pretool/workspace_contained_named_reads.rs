@@ -24,8 +24,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// Programs that only read the files they are handed. `sort -o`, `uniq`'s
-/// second operand, `sed -i` and `find -delete` write, so none of those
-/// programs is here.
+/// second operand and `find -delete` write, so none of those programs is here.
+/// `sed` is, but [`granted`] takes it only when it writes nothing.
 const READERS: &[&str] = &[
     "cat",
     "cmp",
@@ -40,6 +40,7 @@ const READERS: &[&str] = &[
     "md5sum",
     "nl",
     "rg",
+    "sed",
     "sha1sum",
     "sha256sum",
     "shasum",
@@ -171,6 +172,10 @@ pub(super) fn granted(
     program: &str,
     workspace: &Path,
 ) -> Vec<(String, PathBuf)> {
+    // The read proof also admits an edit in place of a workspace file.
+    if program == "sed" && !crate::pretool::safe_reads::sed_writes_nothing(&segment.arguments) {
+        return Vec::new();
+    }
     let found: Vec<(String, PathBuf)> = segment
         .arguments
         .iter()
