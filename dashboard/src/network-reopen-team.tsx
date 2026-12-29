@@ -10,7 +10,7 @@ import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 
 const ProjectSetup = lazy(() => import("./network-project-setup"));
 
-export function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, focus }: {
+export function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus }: {
   network: string;
   device: string;
   apps: string[];
@@ -18,8 +18,12 @@ export function TeamFolder({ network, device, apps, settings, choose, refresh, r
   choose: (team: Recipient[]) => boolean;
   refresh: () => void;
   refreshing: boolean;
+  enough: boolean;
   focus: () => void;
 }) {
+  // A roster poll can see the new scopes before the grant response arrives.
+  const [saving, setSaving] = useState(false);
+  if (enough && !saving) return null;
   const team = [...new Set(apps)];
   if (team.length < 2 || team.length > 4) return null;
   const names = new Intl.ListFormat("en").format(team.map(name));
@@ -27,7 +31,7 @@ export function TeamFolder({ network, device, apps, settings, choose, refresh, r
     <Suspense fallback={<p>Opening project setup…</p>}>
       <p className="text-sm text-slate-600">Choose a project for {names}.</p>
       <ProjectSetup key={JSON.stringify([network, device, team])} app={team[0]} name={names} settings={settings}
-        team={{ network, device, apps: team }} refreshing={refreshing}
+        team={{ network, device, apps: team, onSaving: setSaving }} refreshing={refreshing}
         ready={(_, scopes) => {
           if (scopes && choose(scopes)) requestAnimationFrame(focus);
           refresh();
