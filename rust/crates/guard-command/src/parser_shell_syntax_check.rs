@@ -125,8 +125,9 @@ fn in_a_name(character: char) -> bool {
 /// The loop has to be the first place the text spells the name and the only
 /// one that could set it, and each listed word has to start the way a path
 /// does. A leading `*` is refused with `-` and `+`, since a file can be called
-/// `+n`. A text that runs other text (`eval`, `source`) could set the name
-/// without spelling it.
+/// `+n`. Some commands set a name they do not spell (`printf -v "$name"`), so
+/// only [`STEPS`] may stand between the loop's head and the check, and nothing
+/// in the text may give those another meaning or run other text.
 pub(crate) fn loops_over_scripts(text: &str, at: usize, name: &str) -> bool {
     let mut spelled = text.match_indices(name).filter(|(start, _)| {
         let before = text[..*start].chars().next_back();
@@ -156,10 +157,6 @@ pub(crate) fn loops_over_scripts(text: &str, at: usize, name: &str) -> bool {
     let mut list = list.split_whitespace();
     let listed = list.next() == Some("in");
     let scripts: Vec<&str> = list.map(|word| word.trim_matches(['"', '\''])).collect();
-    let words = |text: &str, sought: &[&str]| {
-        text.split(|character: char| character.is_whitespace() || ";&|(){}`".contains(character))
-            .any(|word| sought.contains(&word.trim_matches(['"', '\'', '\\'])))
-    };
     opens_a_loop
         && listed
         && !scripts.is_empty()
@@ -170,6 +167,38 @@ pub(crate) fn loops_over_scripts(text: &str, at: usize, name: &str) -> bool {
                     .all(|character| in_a_name(character) || "./-+@*?".contains(character))
         })
         && spelled.all(only_read)
-        && !words(steps, &["done"])
-        && !words(text, &["eval", "source", "."])
+        && steps.split([';', '&', '|', '\n']).all(harmless_step)
+        && !text
+            .split(|character: char| character.is_whitespace() || ";&|(){}`".contains(character))
+            .any(|word| REBINDS.contains(&word.replace(['"', '\'', '\\'], "").as_str()))
+        && !STEPS
+            .iter()
+            .chain(SHELLS)
+            .any(|name| defines_a_function(text, name))
+}
+
+/// Commands that print or test and set no variable.
+const STEPS: [&str; 5] = ["[", "[[", "echo", "node", "test"];
+
+/// Words that run other text, now or before a later command, or change what a
+/// name stands for.
+const REBINDS: [&str; 9] = [
+    ".", "alias", "declare", "eval", "function", "local", "source", "trap", "typeset",
+];
+
+fn harmless_step(step: &str) -> bool {
+    let mut words = step
+        .split_whitespace()
+        .skip_while(|word| ["do", "if", "then", "!"].contains(word));
+    words.next().is_none_or(|command| STEPS.contains(&command))
+}
+
+/// Whether `text` holds `name ()`, which makes the name run something else.
+fn defines_a_function(text: &str, name: &str) -> bool {
+    text.match_indices(name).any(|(start, _)| {
+        text[start + name.len()..]
+            .trim_start()
+            .strip_prefix('(')
+            .is_some_and(|rest| rest.trim_start().starts_with(')'))
+    })
 }

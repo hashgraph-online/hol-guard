@@ -16,6 +16,7 @@ fn a_syntax_check_beside_other_steps_keeps_the_review() {
         "for f in a.sh b.sh; do bash -n \"$f\" && echo \"$f\"; done",
         "for f in scripts/*.sh; do bash -n \"$f\"; done",
         "for f in a.sh b.sh; do [ -f \"$f\" ] && bash -n \"$f\" && echo \"${f%.sh}\"; done",
+        "for f in a.sh b.sh; do if [ -f \"$f\" ]; then bash -n \"$f\"; fi; done",
         "bash -n \"./pre -flight.sh\"",
     ] {
         for command in [
@@ -87,6 +88,13 @@ fn a_name_the_text_does_not_show_to_hold_a_script_keeps_the_block() {
         "bash -n \"$f\"; for f in a.sh; do echo \"$f\"; done",
         "for g in a.sh; do bash -n \"$f\"; done",
         "for f in scripts/*.sh; do bash -n \"$f\"; bash \"$f\"; done",
+        "for f in a.sh; do n=$'\\x66'; printf -v \"$n\" %s +n; bash -n \"$f\"; done",
+        "for f in a.sh; do printf -v \"$n\" %s +n && bash -n \"$f\"; done",
+        "for f in a.sh; do { read \"$n\"; }; bash -n \"$f\"; done",
+        "for f in a.sh; do g=+n; bash -n \"$f\"; done",
+        "trap 'printf -v \"$n\" +n' DEBUG; for f in a.sh; do bash -n \"$f\"; done",
+        "echo() { printf -v \"$n\" +n; }; for f in a.sh; do echo; bash -n \"$f\"; done",
+        "declare -n \"$n=x\"; for f in x; do bash -n \"$f\"; done",
     ] {
         let command = format!("cat > notes.txt <<'E'\nhello\nE\n{command}");
         let (action, code) = decision(&controls, &command);
