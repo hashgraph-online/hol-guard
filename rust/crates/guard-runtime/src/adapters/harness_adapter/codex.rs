@@ -358,10 +358,13 @@ pub(super) fn groups(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     let argv = strings(fields.get("argv"))?;
     let wrapped = guarded(ctx, &argv);
     let named = wrapped.as_deref().filter(|_| ctx.windows).unwrap_or(&argv);
-    let names = hook_render::names_for(fields, [named], ctx.windows)?;
+    let mut names = hook_render::names_for(fields, [named], ctx.windows)?;
     let command = &hook_render::render(&argv, ctx.windows, &names)?;
     let guarded = &match wrapped {
-        Some(wrapped) => hook_render::render(&wrapped, ctx.windows, &names)?,
+        Some(wrapped) if ctx.windows => {
+            hook_render::guarded(&argv, &wrapped, &mut names)?.unwrap_or_else(|| command.clone())
+        }
+        Some(wrapped) => hook_render::render(&wrapped, false, &names)?,
         None => command.clone(),
     };
     let env = PyVal::Dict(hook_env(ctx)?);

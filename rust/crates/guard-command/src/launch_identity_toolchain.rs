@@ -7,38 +7,15 @@
 //! file identity of each program it can choose.
 
 use std::fs;
-use std::io::{ErrorKind, Read};
+use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use crate::launch_identity_common::sha256_hex;
+use crate::launch_identity_common::{settings_text, sha256_hex};
 
-const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
 const MAX_TOOLCHAINS: usize = 1024;
-
-/// The text of a settings file, empty when there is none. `None` when it is
-/// there but can not be read in full.
-fn settings_text(path: &Path) -> Option<String> {
-    let metadata = match fs::metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            return Some(String::new())
-        }
-        Err(_) => return None,
-    };
-    if !metadata.is_file() || metadata.len() > MAX_SETTINGS_BYTES {
-        return None;
-    }
-    let mut text = String::new();
-    fs::File::open(path)
-        .ok()?
-        .take(MAX_SETTINGS_BYTES + 1)
-        .read_to_string(&mut text)
-        .ok()?;
-    (text.len() as u64 <= MAX_SETTINGS_BYTES).then_some(text)
-}
 
 /// The identity of one toolchain's program, null when it has none. Replacing
 /// or rewriting the file changes it.
@@ -59,6 +36,16 @@ fn program_state(program: &Path) -> Option<Value> {
         [metadata.ctime(), metadata.ctime_nsec()],
         metadata.mode(),
     ]))
+}
+
+/// What a toolchain folder runs for `tool`: the tool itself and the programs
+/// cargo starts from the same folder.
+fn programs_state(toolchain: &Path, tool: &str) -> Option<Value> {
+    [tool, "cargo", "rustc", "rustdoc"]
+        .iter()
+        .map(|name| program_state(&toolchain.join("bin").join(name)))
+        .collect::<Option<Vec<_>>>()
+        .map(Value::Array)
 }
 
 /// Whether `program`, started as `tool`, is rustup standing in for the tool.
@@ -132,7 +119,7 @@ pub(super) fn toolchain_digest(
         Ok(entries) => {
             for entry in entries {
                 let entry = entry.ok()?;
-                let state = program_state(&entry.path().join("bin").join(tool))?;
+                let state = programs_state(&entry.path(), tool)?;
                 programs.push((entry.file_name().to_str()?.to_owned(), state));
                 if programs.len() > MAX_TOOLCHAINS {
                     return None;
@@ -144,7 +131,7 @@ pub(super) fn toolchain_digest(
     }
     programs.sort_by(|left, right| left.0.cmp(&right.0));
     for folder in folders {
-        let state = program_state(&folder.join("bin").join(tool))?;
+        let state = programs_state(&folder, tool)?;
         programs.push((folder.to_str()?.to_owned(), state));
     }
     let defaults = settings_text(&rustup_home.join("settings.toml"))?;

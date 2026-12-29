@@ -126,6 +126,40 @@ pub(crate) fn unwrap_windows(tokens: Vec<String>) -> Vec<String> {
     batch_file::unwrap(tokens)
 }
 
+/// The name of the Windows guard's file that both shells read as one word.
+#[cfg(windows)]
+pub(crate) fn short_name_windows(file: &str) -> Option<String> {
+    batch_file::short_name(file)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn short_name_windows(_file: &str) -> Option<String> {
+    None
+}
+
+/// Write the file a guarded Windows `command` runs behind; false when that
+/// fails.
+#[cfg(windows)]
+pub(crate) fn publish_windows(command: &str) -> bool {
+    batch_file::publish(command)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn publish_windows(_command: &str) -> bool {
+    true
+}
+
+/// True for a Windows hook whose guard file is gone or changed.
+#[cfg(windows)]
+pub(crate) fn is_lost_windows(command: &str) -> bool {
+    batch_file::is_lost(command)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn is_lost_windows(_command: &str) -> bool {
+    false
+}
+
 /// `argv` behind the Windows guard, or `None` when this machine cannot run it.
 #[cfg(windows)]
 pub(crate) fn wrap_windows(argv: &[String]) -> Option<Vec<String>> {

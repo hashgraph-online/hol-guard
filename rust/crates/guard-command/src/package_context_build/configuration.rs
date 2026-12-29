@@ -394,17 +394,28 @@ pub(super) fn configuration_material(
             )?;
         }
     }
-    for (path, npmrc) in user_configuration_paths(fs, manager, input.environment, input.workspace)?
-    {
+    let user_files = user_configuration_paths(fs, manager, input.environment, input.workspace)?;
+    for (index, (path, npmrc)) in user_files.iter().enumerate() {
+        // Files of one name play different parts, such as npm's own and its
+        // global settings, so two that trade contents must not look the same.
+        let name = PyPath::new(path).name().to_owned();
+        let earlier = user_files[..index]
+            .iter()
+            .filter(|(path, _)| PyPath::new(path).name() == name)
+            .count();
+        let label = match earlier {
+            0 => "user".to_owned(),
+            _ => format!("user-{}", earlier + 1),
+        };
         let inspect = Inspect {
-            normalize_npmrc: npmrc,
+            normalize_npmrc: *npmrc,
             dynamic_code: false,
         };
         append_optional_config(
             fs,
             files,
-            &path,
-            "user",
+            path,
+            &label,
             Bucket::Registry,
             inspect,
             &mut collected,

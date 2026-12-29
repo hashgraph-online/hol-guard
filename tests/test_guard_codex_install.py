@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import json
 import os
 import shlex
@@ -35,6 +34,7 @@ from tests.codex_hook_integrity_fixtures import (
     validate_regular_file,
     write_hook_manifest,
 )
+from tests.codex_hook_line_support import decode_bridge_config_argument, registered_hook_tokens
 from tests.codex_hook_paths_support import hook_manifest_path, hook_secret_path
 from tests.codex_install_flow_support import current_launch
 from tests.codex_toml_support import dump_toml
@@ -181,7 +181,7 @@ def test_guard_codex_hook_command_uses_lightweight_authenticated_daemon_bridge(t
             guard_home=guard_home,
         )
     )
-    tokens = shlex.split(command)
+    tokens = registered_hook_tokens(command)
     if os.name != "nt":
         # The shell guard stops the call when Guard's own hook cannot answer.
         assert tokens[:2] == ["/bin/sh", "-c"]
@@ -194,8 +194,7 @@ def test_guard_codex_hook_command_uses_lightweight_authenticated_daemon_bridge(t
     else:
         # A batch file in Guard's own folder does the same on Windows.
         assert Path(tokens[0]) == guard_home / "native-runtime" / "codex-hook-guard-v1.cmd"
-        encoded = tokens[3] + "=" * (-len(tokens[3]) % 4)
-        tokens = [*tokens[1:3], base64.urlsafe_b64decode(encoded).decode("utf-8")]
+        tokens = [*tokens[1:3], decode_bridge_config_argument(tokens[3])]
     bridge_config = json.loads(tokens[2])
 
     assert len(tokens) == 3

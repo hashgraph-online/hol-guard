@@ -112,9 +112,16 @@ mod live {
         }
 
         /// As Codex starts a hook when the session uses the command prompt,
-        /// with the quoting of either of its versions.
+        /// with the quoting of either of its versions. A word with a space is
+        /// registered under its short name.
         fn prompt(&self, input: &str, raw: bool) -> Output {
-            let line = self.argv.join(" ");
+            use guard_runtime_windows_process::short_path_name;
+
+            let word = |word: &String| match word.contains(' ') {
+                true => short_path_name(word).unwrap_or_else(|| word.clone()),
+                false => word.clone(),
+            };
+            let line = self.argv.iter().map(word).collect::<Vec<_>>().join(" ");
             let mut command = Command::new(&Programs::find().unwrap().shell);
             command.arg("/C");
             match raw {
@@ -199,28 +206,65 @@ mod live {
         }
     }
 
-    #[test]
-    fn a_hook_is_put_behind_the_file_and_read_back() {
-        let root = tempfile::tempdir().unwrap();
-        let home = root.path().join("home");
-        let argv = [
-            root.path().join("g.exe").to_str().unwrap().to_owned(),
+    /// Guard's argv for a home below `root`, which exists.
+    fn plain_argv(root: &std::path::Path, home: &str) -> (PathBuf, Vec<String>) {
+        let home = root.join(home);
+        fs::create_dir_all(&home).unwrap();
+        let argv = vec![
+            root.join("g.exe").to_str().unwrap().to_owned(),
             "codex-hook-bridge".to_owned(),
             argument(home.to_str().unwrap()),
         ];
+        (home, argv)
+    }
+
+    #[test]
+    fn a_hook_line_is_the_same_before_and_after_its_file_is_written() {
+        let root = tempfile::tempdir().unwrap();
+        let (home, argv) = plain_argv(root.path(), "home");
         let wrapped = wrap(&argv).expect("a guarded hook");
-        assert_eq!(
-            fs::read_to_string(&wrapped[0]).unwrap(),
-            script(Programs::find().unwrap()).unwrap()
-        );
+        let line = wrapped.join(" ");
+        assert!(!home.join("native-runtime").exists(), "only a dry run");
+        assert!(is_missing(&line) && is_lost(&line));
+
+        assert!(publish(&line));
+        let written = fs::read_to_string(&wrapped[0]).unwrap();
+        assert_eq!(written, script(Programs::find().unwrap()).unwrap());
         assert_eq!(wrap(&argv), Some(wrapped.clone()));
         assert_eq!(unwrap(wrapped.clone()), argv);
+        assert!(!is_missing(&line) && !is_lost(&line));
+        assert!(is_missing(&argv.join(" ")) && !is_lost(&argv.join(" ")));
 
-        assert!(!is_missing(&wrapped.join(" ")));
-        assert!(is_missing(&argv.join(" ")));
         fs::write(&wrapped[0], "@exit /b 0").unwrap();
-        assert!(is_missing(&wrapped.join(" ")));
+        assert!(is_missing(&line) && is_lost(&line));
+        assert!(publish(&line) && !is_lost(&line), "put right again");
         fs::remove_file(&wrapped[0]).unwrap();
-        assert!(is_missing(&wrapped.join(" ")));
+        assert!(is_missing(&line) && is_lost(&line));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_written_is_reported() {
+        let root = tempfile::tempdir().unwrap();
+        let (home, argv) = plain_argv(root.path(), "home");
+        fs::write(home.join("native-runtime"), "not a folder").unwrap();
+        assert!(!publish(&wrap(&argv).unwrap().join(" ")));
+        assert!(publish(&argv.join(" ")), "a plain hook needs no file");
+    }
+
+    #[test]
+    fn a_home_with_a_space_is_named_by_its_short_name() {
+        let root = tempfile::tempdir().unwrap();
+        let (_, argv) = plain_argv(root.path(), "guard home");
+        let wrapped = wrap(&argv).unwrap();
+        let Some(short) = short_name(&wrapped[0]).filter(|name| !name.contains(' ')) else {
+            // The volume keeps no short names, so the plain hook stays.
+            assert!(!is_missing(&argv.join(" ")));
+            return;
+        };
+        let line = format!("{short} {}", argv.join(" "));
+        assert!(is_lost(&line), "recognised without its file");
+        assert!(publish(&line));
+        assert!(!is_lost(&line) && !is_missing(&line));
+        assert_eq!(short_name(&wrapped[0]), Some(short), "the name stays");
     }
 }

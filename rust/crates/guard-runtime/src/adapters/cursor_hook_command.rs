@@ -253,22 +253,24 @@ impl Syntax {
 
     /// Split one hook command, reading legacy POSIX-quoted Windows entries with shell quoting.
     pub(crate) fn split_hook(&mut self, command: &str) -> Option<Vec<String>> {
+        let tokens = self.split_registered(command)?;
+        Some(match self.windows {
+            true => crate::codex_hook_fail_closed::unwrap_windows(tokens),
+            false => crate::codex_hook_fail_closed::unwrap(tokens),
+        })
+    }
+
+    /// The words of one hook command as registered, with any guard around it.
+    pub(crate) fn split_registered(&mut self, command: &str) -> Option<Vec<String>> {
         let leading = command.trim_start_matches(py_space);
-        if !self.windows {
-            return shlex_split(command).map(crate::codex_hook_fail_closed::unwrap);
-        }
-        if leading.starts_with('\'') {
+        if !self.windows || leading.starts_with('\'') {
             return shlex_split(command);
         }
-        let tokens = if leading.starts_with('&') {
-            split_powershell(command)?
-        } else {
-            split_windows(command)?
-                .into_iter()
-                .map(|token| self.expand(token))
-                .collect()
-        };
-        Some(crate::codex_hook_fail_closed::unwrap_windows(tokens))
+        if leading.starts_with('&') {
+            return split_powershell(command);
+        }
+        let tokens = split_windows(command)?;
+        Some(tokens.into_iter().map(|token| self.expand(token)).collect())
     }
 
     /// `split_cursor_hook_command`.

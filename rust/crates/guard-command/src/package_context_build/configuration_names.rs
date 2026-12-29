@@ -2,6 +2,7 @@
 //! and the text patterns that mark dynamic configuration.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -106,8 +107,8 @@ pub(super) fn manager_names(manager: &str) -> Names {
     }
 }
 
-/// `_user_configuration_paths`: path, label is always `user`, and whether the
-/// file is an npmrc.
+/// `_user_configuration_paths`: path and whether the file is an npmrc, in a fixed
+/// order.
 pub(super) fn user_configuration_paths(
     fs: &Fs,
     manager: &str,
@@ -170,9 +171,23 @@ pub(super) fn user_configuration_paths(
     }
     paths.extend(named_configuration_paths(fs, manager, environment)?);
     if cfg!(windows) {
-        paths.extend(windows_configuration_paths(fs, manager, environment)?);
+        paths.extend(windows_configuration_paths(
+            fs,
+            manager,
+            environment,
+            &home,
+        )?);
     } else {
-        paths.extend(unix_configuration_paths(fs, manager, environment, &home)?);
+        paths.extend(unix_configuration_paths(
+            fs,
+            manager,
+            environment,
+            &home,
+            workspace,
+        )?);
+    }
+    if manager == "yarn" {
+        paths.extend(renamed_yarn_files(fs, environment, &home, workspace));
     }
     let mut unique: Vec<(String, bool)> = Vec::new();
     for (path, npmrc) in paths {
@@ -213,8 +228,39 @@ fn named_configuration_paths(
     Ok(paths)
 }
 
+/// The files Yarn reads in place of `.yarnrc.yml` when the environment gives
+/// that file another name: one in the home folder, and one in each folder from
+/// the one it starts in upwards.
+fn renamed_yarn_files(
+    fs: &Fs,
+    environment: &BTreeMap<String, String>,
+    home: &str,
+    workspace: &str,
+) -> Vec<(String, bool)> {
+    let mut paths = Vec::new();
+    for (name, value) in environment.iter().filter(|(_, value)| !value.is_empty()) {
+        if name != "YARN_RC_FILENAME"
+            && !(cfg!(windows) && name.eq_ignore_ascii_case("YARN_RC_FILENAME"))
+        {
+            continue;
+        }
+        let folders = [home, fs.cwd(), workspace];
+        for folder in folders.iter().flat_map(|base| Path::new(base).ancestors()) {
+            let folder = folder.to_string_lossy();
+            paths.push((PyPath::new(&folder).join(value).to_string(), false));
+        }
+    }
+    paths
+}
+
 /// File names, each with whether the file is an npmrc.
 type FileNames = &'static [(&'static str, bool)];
+
+const PNPM_FILES: FileNames = &[
+    ("pnpm/rc", true),
+    ("pnpm/auth.ini", true),
+    ("pnpm/config.yaml", false),
+];
 
 /// Per-user locations the managers read on macOS and Linux, besides the ones
 /// above. Files only an administrator can write are not among them.
@@ -223,16 +269,23 @@ fn unix_configuration_paths(
     manager: &str,
     environment: &BTreeMap<String, String>,
     home: &str,
+    workspace: &str,
 ) -> Built<Vec<(String, bool)>> {
     let (in_home, in_config): (FileNames, FileNames) = match manager {
         "pnpm" => (
-            &[("Library/Preferences/pnpm/rc", true)],
-            &[("pnpm/rc", true)],
+            &[
+                ("Library/Preferences/pnpm/rc", true),
+                ("Library/Preferences/pnpm/auth.ini", true),
+                ("Library/Preferences/pnpm/config.yaml", false),
+            ],
+            PNPM_FILES,
         ),
         "yarn" => (&[(".yarnrc", false), (".yarnrc.yml", false)], &[]),
         "bun" | "bunx" => (&[(".bunfig.toml", false)], &[(".bunfig.toml", false)]),
         // pip leaves its per-user files out when the environment names one.
-        _ if PYTHON_MANAGERS.contains(&manager) && names_a_pip_file(fs, environment)? => {
+        _ if PYTHON_MANAGERS.contains(&manager)
+            && names_a_pip_file(fs, environment, workspace)? =>
+        {
             (&[], &[("uv/uv.toml", false)])
         }
         _ if PYTHON_MANAGERS.contains(&manager) => (
@@ -262,12 +315,23 @@ fn unix_configuration_paths(
     Ok(paths)
 }
 
-fn names_a_pip_file(fs: &Fs, environment: &BTreeMap<String, String>) -> Built<bool> {
+/// Whether the environment names a pip file that is there from both folders
+/// pip may start in. With a file in only one of them, pip may still read its
+/// per-user files.
+fn names_a_pip_file(
+    fs: &Fs,
+    environment: &BTreeMap<String, String>,
+    workspace: &str,
+) -> Built<bool> {
     match environment
         .get("PIP_CONFIG_FILE")
         .filter(|value| !value.is_empty())
     {
-        Some(value) => fs.exists(&fs.expanduser(value)?),
+        Some(value) => {
+            let file = fs.expanduser(value)?;
+            let from = |base: &str| fs.exists(&PyPath::new(base).join(&file).to_string());
+            Ok(from(fs.cwd())? && from(workspace)?)
+        }
         None => Ok(false),
     }
 }
@@ -277,6 +341,7 @@ fn windows_configuration_paths(
     fs: &Fs,
     manager: &str,
     environment: &BTreeMap<String, String>,
+    home: &str,
 ) -> Built<Vec<(String, bool)>> {
     let candidates: &[(&str, &str, bool)] = if JS_MANAGERS.contains(&manager) {
         &[("HOME", ".npmrc", true), ("APPDATA", "npm/etc/npmrc", true)]
@@ -291,7 +356,49 @@ fn windows_configuration_paths(
     } else {
         &[]
     };
+    // pnpm falls back to `.config` in the home folder without `LOCALAPPDATA`.
+    let own: &[(&str, FileNames)] = match manager {
+        "pnpm" => &[
+            ("XDG_CONFIG_HOME", PNPM_FILES),
+            (
+                "LOCALAPPDATA",
+                &[
+                    ("pnpm/config/rc", true),
+                    ("pnpm/config/auth.ini", true),
+                    ("pnpm/config/config.yaml", false),
+                ],
+            ),
+            (
+                "",
+                &[
+                    (".config/pnpm/rc", true),
+                    (".config/pnpm/auth.ini", true),
+                    (".config/pnpm/config.yaml", false),
+                ],
+            ),
+        ],
+        "yarn" => &[
+            ("HOME", &[(".yarnrc", false), (".yarnrc.yml", false)]),
+            ("", &[(".yarnrc", false), (".yarnrc.yml", false)]),
+        ],
+        "bun" | "bunx" => &[
+            ("XDG_CONFIG_HOME", &[(".bunfig.toml", false)]),
+            ("HOME", &[(".bunfig.toml", false)]),
+            ("", &[(".bunfig.toml", false)]),
+        ],
+        _ => &[],
+    };
     let mut paths = Vec::new();
+    for (variable, files) in own {
+        let base = match environment.get(*variable).filter(|value| !value.is_empty()) {
+            Some(value) => fs.expanduser(value)?,
+            None if variable.is_empty() => home.to_owned(),
+            None => continue,
+        };
+        for (relative, npmrc) in *files {
+            paths.push((PyPath::new(&base).join(relative).to_string(), *npmrc));
+        }
+    }
     for (variable, relative, npmrc) in candidates {
         if let Some(base) = environment.get(*variable).filter(|value| !value.is_empty()) {
             let base = fs.expanduser(base)?;

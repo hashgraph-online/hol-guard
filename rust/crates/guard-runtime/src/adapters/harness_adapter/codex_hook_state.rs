@@ -50,6 +50,11 @@ pub(super) fn decide(
     let [pre, permission, prompt, post, start] = EVENTS.map(|(event, ..)| matched(event));
     let managed = pre && permission && prompt && post && start;
     let shell = pre && permission;
+    // Without its file the hook cannot start, and Codex then runs the call.
+    let guard_lost = ctx.windows
+        && hooks.is_some_and(|hooks| {
+            stopping_hook(hooks, crate::codex_hook_fail_closed::is_lost_windows)
+        });
     let valid = integrity
         .iter()
         .any(|(key, value)| key == "integrity_status" && value.as_str() == Some("valid"));
@@ -65,7 +70,7 @@ pub(super) fn decide(
     });
     let config = text(fields, "config_path")?;
     let hooks = text(fields, "hooks_path")?;
-    let shell_active = enabled && shell && valid;
+    let shell_active = enabled && shell && valid && !guard_lost;
     let trust_stale = match read.get("toml_hooks") {
         Some(PyVal::Dict(hooks)) => {
             let tokens = tokens.ok_or(Failure::Invalid)?;
@@ -145,20 +150,28 @@ pub(super) fn flag_warning(flag: &str) -> &'static str {
 /// A Guard stopping hook in the form that lets a call proceed when Guard
 /// cannot run.
 pub(super) fn unguarded_stopping_hook(ctx: &Ctx, hooks: &Entries) -> bool {
-    let unguarded = |handler: &PyVal| {
+    stopping_hook(
+        hooks,
+        match ctx.windows {
+            true => crate::codex_hook_fail_closed::is_unguarded_windows,
+            false => crate::codex_hook_fail_closed::is_unguarded,
+        },
+    )
+}
+
+/// Whether the command of any stopping hook is one that `wanted` names.
+fn stopping_hook(hooks: &Entries, wanted: fn(&str) -> bool) -> bool {
+    let found = |handler: &PyVal| {
         handler
             .as_dict()
             .and_then(|handler| get(handler, "command"))
             .and_then(PyVal::as_str)
-            .is_some_and(|command| match ctx.windows {
-                true => crate::codex_hook_fail_closed::is_unguarded_windows(command),
-                false => crate::codex_hook_fail_closed::is_unguarded(command),
-            })
+            .is_some_and(wanted)
     };
     ["PreToolUse", "PermissionRequest"].iter().any(|event| {
         groups(hooks, event).iter().any(|group| {
             let handlers = group.as_dict().and_then(|group| get(group, "hooks"));
-            matches!(handlers, Some(PyVal::List(handlers)) if handlers.iter().any(unguarded))
+            matches!(handlers, Some(PyVal::List(handlers)) if handlers.iter().any(found))
         })
     })
 }

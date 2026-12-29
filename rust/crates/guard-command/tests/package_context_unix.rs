@@ -131,6 +131,13 @@ fn a_rustup_cargo_is_bound_to_the_toolchain_it_selects() {
     changed(&project, "the project names one");
     project.program("home/.rustup/toolchains/a/bin/cargo", "echo a, updated");
     changed(&project, "an updated toolchain");
+    for program in ["rustc", "rustdoc"] {
+        let file = format!("home/.rustup/toolchains/a/bin/{program}");
+        project.program(&file, "echo a");
+        changed(&project, program);
+        project.program(&file, "echo a, updated");
+        changed(&project, program);
+    }
     project.program("home/.rustup/toolchains/c/bin/cargo", "echo c");
     changed(&project, "a new toolchain");
     project.set("RUSTUP_TOOLCHAIN", "b");
@@ -208,6 +215,10 @@ fn a_settings_file_in_the_home_folder_is_bound() {
     for (manager, file) in [
         ("npm", ".npmrc"),
         ("pnpm", ".config/pnpm/rc"),
+        ("pnpm", ".config/pnpm/auth.ini"),
+        ("pnpm", ".config/pnpm/config.yaml"),
+        ("pnpm", "Library/Preferences/pnpm/auth.ini"),
+        ("pnpm", "Library/Preferences/pnpm/config.yaml"),
         ("yarn", ".yarnrc.yml"),
         ("bun", ".bunfig.toml"),
         ("pip", ".pip/pip.conf"),
@@ -229,4 +240,42 @@ fn a_moved_settings_folder_is_followed_beside_a_named_file() {
     let before = project.context("uv");
     project.write("moved/uv/uv.toml", "index-url = \"https://two.example/\"\n");
     assert_ne!(project.context("uv"), before);
+}
+
+#[test]
+fn a_renamed_yarn_file_is_bound_wherever_yarn_reads_it() {
+    for file in ["home/.team.yml", "work/.team.yml", ".team.yml"] {
+        let mut project = Project::new();
+        project.set("YARN_RC_FILENAME", ".team.yml");
+        let before = project.context("yarn");
+        project.write(file, "npmRegistryServer: https://two.example/\n");
+        assert_ne!(project.context("yarn"), before, "{file}");
+    }
+}
+
+#[test]
+fn a_pip_file_found_from_one_folder_only_keeps_the_home_files_bound() {
+    for file in ["work/pip.conf", "pip.conf"] {
+        let mut project = Project::new();
+        project.set("PIP_CONFIG_FILE", "pip.conf");
+        project.write(file, "[global]\n");
+        let before = project.context("pip");
+        project.write("home/.pip/pip.conf", "[global]\nno-cache-dir = true\n");
+        assert_ne!(project.context("pip"), before, "{file}");
+    }
+}
+
+#[test]
+fn two_settings_files_that_trade_contents_are_another_context() {
+    let mut project = Project::new();
+    project.set("NPM_CONFIG_USERCONFIG", &text(&project.at("a/npmrc")));
+    project.set("NPM_CONFIG_GLOBALCONFIG", &text(&project.at("b/npmrc")));
+    let one = "registry=https://one.example/\n";
+    let two = "registry=https://two.example/\n";
+    project.write("a/npmrc", one);
+    project.write("b/npmrc", two);
+    let before = project.context("npm");
+    project.write("a/npmrc", two);
+    project.write("b/npmrc", one);
+    assert_ne!(project.context("npm"), before);
 }

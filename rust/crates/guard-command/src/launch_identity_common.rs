@@ -1,11 +1,36 @@
 //! Native launch-identity material and shell-tokenizer argv rules shared
 //! by the Unix implementation and the non-Unix stub.
 
+use std::io::{ErrorKind, Read};
 use std::path::Path;
 
 use guard_contracts::write_canonical_json;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+
+const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
+
+/// The text of a settings file, empty when there is none. `None` when it is
+/// there but can not be read in full.
+pub(crate) fn settings_text(path: &Path) -> Option<String> {
+    let metadata = match std::fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Some(String::new())
+        }
+        Err(_) => return None,
+    };
+    if !metadata.is_file() || metadata.len() > MAX_SETTINGS_BYTES {
+        return None;
+    }
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_SETTINGS_BYTES + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    (text.len() as u64 <= MAX_SETTINGS_BYTES).then_some(text)
+}
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
