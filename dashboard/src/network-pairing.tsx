@@ -117,6 +117,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }
   const [inviteText, setInviteText] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState<"request" | "join" | null>(null);
+  const [manual, setManual] = useState(false);
   const [received, setReceived] = useState(false);
   const [profilePending, setProfilePending] = useState(false);
   const onInviteSetup = useCallback((saving: boolean) => {
@@ -150,6 +151,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }
   }, []);
 
   async function requestInvite() {
+    setManual(false);
     setPending("request");
     setError("");
     try {
@@ -215,11 +217,12 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }
         ) : null}
       </section>}
       {(request || hasInvite) && <section ref={focusInvite} tabIndex={-1} className="border-t border-brand-dark/15 pt-5" aria-label="Check the owner’s invite">
-        {!inactive && request && relayAddress && !inviteText && <InviteCheck
-          keyPackage={request.key_package} address={relayAddress} onReceive={receiveInvite} />}
-        {!received && <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}
+        {request && relayAddress && !manual && !inviteText && <InviteCheck inactive={inactive}
+          keyPackage={request.key_package} address={relayAddress} onReceive={receiveInvite}
+          onManual={() => setManual(true)} />}
+        {!received && (manual || !request || !relayAddress || !!inviteText) && <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}
           value={inviteText} disabled={busy}
-          onChange={text => { setInviteText(text); setConfirmed(false); setError(""); }} />}
+          onChange={text => { setManual(true); setInviteText(text); setConfirmed(false); setError(""); }} />}
         {inviteText && !invite ? <p className="mt-2 text-sm text-brand-dark/80" role="status">Paste the complete invite from the owner.</p> : null}
         {invite && expired ? <p className="mt-2 text-sm text-brand-dark/80" role="status">This invite has expired. Ask the owner for a fresh one.</p> : null}
         {invite && !expired && <OwnerCheck received={received} name={invite.display_name}

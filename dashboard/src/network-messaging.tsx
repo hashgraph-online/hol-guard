@@ -8,6 +8,13 @@ import { useNetworkDraft } from "./use-network-draft";
 
 const validCard = (value: string) => /^[A-Za-z0-9_-]{1,2048}$/.test(value);
 
+export function ConnectDevices({ onConnect }: { onConnect: () => void }) {
+  return <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white p-3 text-sm text-slate-700">
+    <p>This device can’t send notes yet. Connect both devices to share encrypted notes.</p>
+    <ActionButton variant="outline" onClick={onConnect}>Connect devices</ActionButton>
+  </div>;
+}
+
 export function NetworkMessaging({ network, startSetup, recipients, refresh, cloudProfile, status }: {
   startSetup?: boolean;
   network: string; recipients?: AgentNetworkContextRecipient[]; refresh: () => Promise<boolean>;

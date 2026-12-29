@@ -10,7 +10,7 @@ import { ActionButton, Badge, SectionLabel } from "./approval-center-primitives"
 import { NetworkUnavailable } from "./network-unavailable";
 import { acknowledgeAgentNetworkRecovery, createAgentNetwork, fetchAgentNetworkAgents, fetchAgentNetworkAudit, fetchAgentNetworkContextProposals, fetchAgentNetworkRecovery, fetchAgentNetworkStatus, registerAgentNetworkAgent, updateAgentNetworkAgent, type AgentNetworkAgent, type AgentNetworkAuditRecord, type AgentNetworkContextProposal, type AgentNetworkLocalStatus, type AgentNetworkRecovery } from "./guard-api";
 import { NetworkWorkPanel } from "./network-work-panel";
-import { NetworkMessaging } from "./network-messaging";
+import { ConnectDevices, NetworkMessaging } from "./network-messaging";
 import { NetworkContextPanel, type ContextWorkspaceScope } from "./network-context-panel";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 import { DesktopAppHints, type LocalApps } from "./network-app-checks";
@@ -417,11 +417,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     </p>}
     {savedNetwork && <Activity mode={selectedNetwork && activeTab === 'swarm' ? 'visible' : 'hidden'} key={JSON.stringify([enrollmentScope, savedNetwork.network_id, savedNetwork.device_enrollment_ref])}>
       <section className="space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-3 sm:p-8" aria-label="Cluster overview">
-        {needsPeer && savedNetwork.messaging_setup &&
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white p-3 text-sm text-slate-700">
-            <p>This device can’t send notes yet. Connect both devices to share encrypted notes.</p>
-            <ActionButton variant="outline" onClick={() => showContext({ connect: true })}>Connect devices</ActionButton>
-          </div>}
+        {needsPeer && savedNetwork.messaging_setup && <ConnectDevices onConnect={() => showContext({ connect: true })} />}
         <div className="flex flex-wrap items-center gap-3">
           {canAdd && <ActionButton type="button" onClick={() => openAgentPicker(route)} variant={roster.some(a => a.state === "local") ? "outline" : "primary"}>Add an agent</ActionButton>}
           {savedNetwork.can_invite && <InviteShortcut key={savedNetwork.network_id} />}

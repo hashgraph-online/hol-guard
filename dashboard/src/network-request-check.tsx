@@ -17,7 +17,7 @@ export function OwnerCheck({ received, name, expiresAt, fingerprint, confirmed, 
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     // The check button disappears on delivery. Leave manual entry focus alone.
-    if (received) heading.current?.focus();
+    if (received && document.hasFocus() && document.activeElement === document.body) heading.current?.focus();
   }, [received]);
   return <div className="rounded-lg bg-surface-2 p-4 text-sm text-slate-700">
     <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold text-brand-dark">Check the owner’s code</h3>
@@ -33,22 +33,32 @@ export function OwnerCheck({ received, name, expiresAt, fingerprint, confirmed, 
   </div>;
 }
 
-export function InviteCheck({ keyPackage, address, onReceive }: {
+export function InviteCheck({ keyPackage, address, inactive, onReceive, onManual }: {
   keyPackage: string;
   address: string;
+  inactive?: boolean;
   onReceive: (text: string) => void;
+  onManual: () => void;
 }) {
   const [attempt, retry] = useState(0);
   const [phase, setPhase] = useState<"waiting" | "checking" | "paused" | "failed">("waiting");
+  const stopped = phase === "failed" || phase === "paused";
+  const deadline = useRef(Date.now() + 10 * 60_000);
 
-  // A manual paste or discarded request must win over an in-flight preview.
+  // Switching to manual input unmounts this checker before any clipboard or file read.
   useLayoutEffect(() => {
+    if (inactive || stopped) return;
     const controller = new AbortController();
-    const deadline = Date.now() + 10 * 60_000;
     let timer: number;
+    function pause() {
+      controller.abort();
+      window.clearTimeout(timer);
+      setPhase("paused");
+    }
+    const expiry = window.setTimeout(pause, Math.max(0, deadline.current - Date.now()));
     async function check() {
       if (controller.signal.aborted) return;
-      if (Date.now() >= deadline) return setPhase("paused");
+      if (Date.now() >= deadline.current) return pause();
       if (document.hidden) {
         timer = window.setTimeout(check, 5000);
         return;
@@ -58,11 +68,7 @@ export function InviteCheck({ keyPackage, address, onReceive }: {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
         const result = await previewClusterInvite(keyPackage, address, signal);
         if (controller.signal.aborted) return;
-        if (document.hidden) {
-          setPhase("waiting");
-          timer = window.setTimeout(check, 5000);
-          return;
-        }
+        if (Date.now() >= deadline.current) return pause();
         if (result.invite) {
           const text = JSON.stringify(result.invite);
           if (!readInvite(text)) throw new Error("Invalid invitation");
@@ -78,18 +84,22 @@ export function InviteCheck({ keyPackage, address, onReceive }: {
     timer = window.setTimeout(check, attempt ? 0 : 5000);
     return () => {
       controller.abort();
+      window.clearTimeout(expiry);
       window.clearTimeout(timer);
     };
-  }, [keyPackage, address, attempt, onReceive]);
+  }, [keyPackage, address, attempt, inactive, stopped, onReceive]);
 
-  const stopped = phase === "failed" || phase === "paused";
+  let status = "Guard checks for your invite automatically. You’ll review it before joining.";
+  if (phase === "failed") status = "Guard couldn’t check for an invite. Try again or enter it yourself.";
+  if (phase === "paused") status = "Still waiting? Resume checking or enter your invite.";
   return <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-    <p role="status">{phase === "failed" ? "Guard couldn’t check for an invite. Try again or paste it below."
-      : phase === "paused" ? "Still waiting? Resume checking or paste the invite below."
-      : "Guard checks for your invite automatically. You’ll review it before joining."}</p>
-    <ActionButton variant="outline" disabled={phase === "checking"} onClick={() => retry(n => n + 1)}>
-      {stopped ? "Resume checking" : "Check for invite"}
-    </ActionButton>
+    <p role="status">{status}</p>
+    <ActionButton variant="outline" disabled={phase === "checking"} onClick={() => {
+      if (stopped) deadline.current = Date.now() + 10 * 60_000;
+      setPhase("waiting");
+      retry(n => n + 1);
+    }}>{stopped ? "Resume checking" : "Check for invite"}</ActionButton>
+    <ActionButton variant="quiet" onClick={onManual}>Enter invite instead</ActionButton>
   </div>;
 }
 
