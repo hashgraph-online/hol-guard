@@ -1,4 +1,4 @@
-use super::prints_only;
+use super::{git_grep_reads, prints_only};
 
 #[test]
 fn commands_that_only_print_are_taken() {
@@ -6,6 +6,12 @@ fn commands_that_only_print_are_taken() {
         "echo '== rows'",
         "echo",
         "printf '%s\\n' a b",
+        "printf '%-20s|%5.1f%%\\n' 3 2.5",
+        "printf '%03d\\n' 7 -12",
+        "printf '== rows ==\\n'",
+        "printf \"done\\n\"",
+        "printf '\\033[32mok\\033[0m\\n'",
+        "printf '\\e[1m%s\\n' ok",
         "cut -d'|' -f2 a.txt",
         "tr -d ' '",
         "nl -ba a.txt",
@@ -27,6 +33,17 @@ fn forms_that_write_start_programs_or_set_variables_are_not_taken() {
         "printf -v PATH ./bin",
         "printf '-v' PATH ./bin",
         "printf *",
+        "printf %n PATH",
+        "printf 'abc%5n' PATH",
+        "printf '%ln' PATH",
+        "printf '\\045n' PATH",
+        "printf '\\x25n' PATH",
+        "printf '\\033%n' PATH",
+        "printf '%d' PATH=1",
+        "printf '%d' 'a[$(./run)]'",
+        "printf '%*s' PATH=1 x",
+        "printf '%(%F)T' -1",
+        "printf '%'",
         "sort -o pkg/a.py a.txt",
         "sort -uo pkg/a.py a.txt",
         "sort a.txt -opkg/a.py",
@@ -51,5 +68,46 @@ fn forms_that_write_start_programs_or_set_variables_are_not_taken() {
         "tee pkg/a.py",
     ] {
         assert!(!prints_only(segment), "{segment}");
+    }
+}
+
+#[test]
+fn a_git_grep_that_only_prints_is_taken() {
+    for segment in [
+        "git grep -n 'def main'",
+        "git grep -e '[A-Z]'",
+        "git grep -nE '[a-z]+|x*' -- src",
+        "git grep \"?x\"",
+        "git grep --text x",
+        "git grep x -- src/*.py",
+        "git grep -c x HEAD -- a.py",
+    ] {
+        assert!(git_grep_reads(segment), "{segment}");
+    }
+}
+
+#[test]
+fn a_git_grep_that_may_start_a_program_is_not_taken() {
+    for segment in [
+        "git grep -O./run x",
+        "git grep '-O./run' x",
+        "git grep -nO x",
+        "git grep --open-files-in-pager=./run x",
+        "git grep --op x",
+        "git grep --textconv x",
+        "git grep --textc x",
+        "git grep --tex x",
+        "git grep --no-index x",
+        "git grep --no-ind x",
+        "git grep --untracked x",
+        "git grep --unt x",
+        "git grep ?O x",
+        "git grep -* x",
+        "git grep {-O,x} a",
+        "git grep ''* x",
+        "git grep $X x",
+        "git grep \"$X\" x",
+    ] {
+        assert!(!git_grep_reads(segment), "{segment}");
     }
 }

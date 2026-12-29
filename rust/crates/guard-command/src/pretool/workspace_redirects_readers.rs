@@ -79,10 +79,6 @@ const GIT_READS: &[&str] = &[
 /// Git also takes any unambiguous abbreviation of them (`--out=`).
 const GIT_STARTS_OR_WRITES: &[&str] = &["--output", "--ext-diff"];
 
-/// `git grep` opens the files it finds in a program with `-O` (also in a
-/// cluster of short options, `-nO`) or this option.
-const GIT_GREP_STARTS: &[&str] = &["--open-files-in-pager"];
-
 /// Options that make ripgrep start a preprocessor, a decompressor (also as
 /// `-z` in a cluster of short options, `-nz`) or the hostname helper it runs
 /// while setting up hyperlinks, whether or not hyperlinks are on.
@@ -183,8 +179,9 @@ fn shell_words(segment: &str) -> Vec<String> {
         .collect()
 }
 
-/// Programs that only print their own words, read after the program.
-const PRINTERS: &[&str] = &["echo", "printf"];
+/// Programs that only print their own words, read after the program. `printf`
+/// is not here: `printf -v PATH ./bin` changes what a later command runs.
+const PRINTERS: &[&str] = &["echo"];
 
 /// Whether `projected` is Python fed on standard input standing next to
 /// plain readers, before it or after it.
@@ -330,7 +327,7 @@ fn reader(segment: &str) -> bool {
         return true;
     }
     if program == "git" && words.get(1).is_some_and(|verb| verb == "grep") {
-        return git_grep_reads(&words[2..]);
+        return filters::git_grep_reads(segment);
     }
     let blocked = match program {
         "git"
@@ -352,21 +349,6 @@ fn reader(segment: &str) -> bool {
                 && !word.starts_with("--")
                 && word.starts_with('-')
                 && word.contains('z'))
-    })
-}
-
-/// Whether `git grep` with these words starts no program. An unquoted
-/// wildcard could expand to the option, so a word that opens with one counts.
-fn git_grep_reads(words: &[String]) -> bool {
-    !words.iter().any(|word| {
-        let name = word.split('=').next().unwrap_or_default();
-        word.starts_with(['*', '?', '['])
-            || (name.len() > 2
-                && name.starts_with("--")
-                && GIT_GREP_STARTS
-                    .iter()
-                    .any(|option| option.starts_with(name)))
-            || (word.starts_with('-') && !word.starts_with("--") && word.contains('O'))
     })
 }
 

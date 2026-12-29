@@ -50,6 +50,7 @@ fn a_reader_is_granted_the_one_file_it_names() {
         format!("grep -n error {shown}"),
         format!("tail -n 5 {shown} | head -2"),
         format!("sed -n 1,5p {shown}"),
+        format!("sed -n 1,5p {shown} | sed 's/a/b/' | awk '{{print $1}}'"),
     ] {
         assert_eq!(
             grants(&command, &workspace),
@@ -71,6 +72,11 @@ fn a_command_that_could_change_the_file_is_not_admitted() {
         format!("sed -i.bak s/a/b/ {shown}"),
         format!("sed -n -i 1,2p {shown}"),
         format!("sed s/a/b/ {shown} -i"),
+        format!("sed -n 1p {shown} | sed 's/a/b/w {shown}.out'"),
+        format!("sed -n 1p {shown} | /usr/bin/sed 's/a/b/w {shown}.out'"),
+        format!("sed -n 1p {shown} | sed -n 'w {shown}.out'"),
+        format!("sed -n 1p {shown} | sed 's/a/b/e'"),
+        format!("sed -n 1p {shown} | awk '{{print > \"{shown}.out\"}}'"),
         format!("sort -o {shown} notes.txt"),
         format!("chmod 600 {shown}"),
     ] {

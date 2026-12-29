@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 
 /// Programs that only read the files they are handed. `sort -o`, `uniq`'s
 /// second operand and `find -delete` write, so none of those programs is here.
-/// `sed` is, but [`granted`] takes it only when it writes nothing.
+/// `sed` is, but [`granted`] takes it only beside steps that write nothing.
 const READERS: &[&str] = &[
     "cat",
     "cmp",
@@ -172,8 +172,10 @@ pub(super) fn granted(
     program: &str,
     workspace: &Path,
 ) -> Vec<(String, PathBuf)> {
-    // The read proof also admits an edit in place of a workspace file.
-    if program == "sed" && !crate::pretool::safe_reads::sed_writes_nothing(&segment.arguments) {
+    // The read proof also admits an edit in place of a workspace file, and it
+    // reads this segment alone: in `sed -n 1p LOG | sed 's/a/b/w OUT'` the
+    // later step names a file to write that no reach check sees.
+    if program == "sed" && !model.segments.iter().all(script_writes_nothing) {
         return Vec::new();
     }
     let found: Vec<(String, PathBuf)> = segment
@@ -191,6 +193,19 @@ pub(super) fn granted(
         return Vec::new();
     }
     found
+}
+
+/// Whether `segment` is not a `sed` or an `awk` whose script could write a
+/// file or start a program. Their scripts name such a file inside one word.
+fn script_writes_nothing(segment: &CommandSegmentV1) -> bool {
+    let program = segment.executable.as_deref().unwrap_or_default();
+    match program.rsplit('/').next().unwrap_or_default() {
+        "sed" | "gsed" => crate::pretool::safe_reads::sed_writes_nothing(&segment.arguments),
+        "awk" | "gawk" | "mawk" | "nawk" => {
+            crate::pretool::awk_reads::prints_only(&segment.arguments)
+        }
+        _ => true,
+    }
 }
 
 fn read_proof_accepts(
