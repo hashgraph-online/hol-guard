@@ -35,18 +35,20 @@ pub(in crate::pretool) fn read_only_cd_walk(
     let Some(separators) = separators(model) else {
         return false;
     };
-    // The sibling-checkout cases need only sequential and success-chained
-    // reads. Leave failure branches and pipelines to the existing proofs;
-    // in particular, do not widen the existing failed-cd fallback decision.
+    // The sibling-checkout cases need only sequential, success-chained and
+    // piped reads. A pipeline stage runs in the directory the shell is in, so
+    // it is proved like any other read. Leave failure branches to the existing
+    // proofs; in particular, do not widen the existing failed-cd fallback
+    // decision.
     if !separators
         .iter()
-        .all(|separator| matches!(separator.as_str(), "&&" | ";"))
+        .all(|separator| matches!(separator.as_str(), "&&" | ";" | "|"))
     {
         return false;
     }
     let mut possible = vec![start.to_owned()];
     let mut changes = 0usize;
-    for segment in &model.segments {
+    for (index, segment) in model.segments.iter().enumerate() {
         if !changes_directory(segment) {
             let proved = possible.iter().all(|cwd| {
                 let there = PathContext {
@@ -59,6 +61,11 @@ pub(in crate::pretool) fn read_only_cd_walk(
                 return false;
             }
             continue;
+        }
+        // A `cd` that is a stage of a pipeline moves only that stage.
+        let piped = |at: usize| separators.get(at).is_some_and(|joined| joined == "|");
+        if piped(index) || index.checked_sub(1).is_some_and(piped) {
+            return false;
         }
         // `pushd`, `popd` and a step with no known program move in ways the
         // walk does not model. `cd -` goes back to `$OLDPWD`, not to a folder

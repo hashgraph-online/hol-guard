@@ -105,6 +105,11 @@ fn a_read_chain_that_changes_directory_twice_outside_the_session_is_allowed() {
         format!("cd {tool}; cd .. && git status --short"),
         format!("cd {tool} && ls; cd .. && git log --oneline -1"),
         format!("cd {tool} && cat src/lib.rs; cd .. && git diff --stat"),
+        // A pipeline after the second change of directory.
+        format!("cd {tool}; cd {s}; git status --short | head -5"),
+        format!("cd {tool}; cat src/lib.rs; cd {s}; git log --oneline -3 | cat"),
+        format!("cd {tool}; cat src/lib.rs | head -3; cd ..; cat tool/src/lib.rs | grep pub"),
+        format!("cat tool/src/lib.rs; cd {tool}; cd .. && cat .gitignore | tail -2"),
     ];
     for harness in ["claude-code", "codex"] {
         for command in &commands {
@@ -135,6 +140,14 @@ fn a_directory_walk_still_reviews_what_it_cannot_prove() {
         format!("cd {tool}; cd - && git status --short"),
         format!("cd {tool}; pushd .. && git status --short"),
         format!("cd {tool}; cd $(echo ..) && git status --short"),
+        // The same credential, system-directory and write steps, piped.
+        format!("cd {tool}; cd {s}; cat .env | head -1"),
+        format!("cd {tool}; cd {s}; cat tool/src/lib.rs | tee notes.txt"),
+        format!("cd {tool}; cd {s}; cat tool/src/lib.rs | sh"),
+        format!("cd {tool}; cd /etc; cat passwd | head -1"),
+        // A piped `cd` moves only its own stage.
+        format!("cd {tool}; cd .. | cat; git status --short | head -1"),
+        format!("cd {tool}; ls | cd ..; git status --short | head -1"),
         // A background step runs beside the rest.
         format!("cd {tool} & cd .. && git status --short"),
     ];
