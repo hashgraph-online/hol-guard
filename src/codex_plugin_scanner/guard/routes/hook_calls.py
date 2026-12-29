@@ -267,7 +267,8 @@ def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
         home_dir = _server(store, decoded).home_dir
         if not isinstance(home_dir, Path) or decoded.get("home_dir") != str(home_dir):
             raise LibraryCallError("invalid_arguments")
-        return {"prepared_protocol": 1, "cwd": _process_directory(), "projected_hook_payload": True}
+        probe = offline_availability()["workspace_steps"]["protocol"]["live"]["probe"]
+        return {**probe, "cwd": _process_directory()}
     return _codex_live_decision(store, decoded, prepared_by_edge=True)
 
 
@@ -449,7 +450,7 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
             live_result=result,
         )
     result.pop("review_admission_handled", None)
-    return {"status": 200 if result.get("completed") is True else 409, "body": dict(result), "no_store": False}
+    return {**live["reply"][int(result.get("completed") is True)], "body": dict(result)}
 
 
 HOOK_CALLS = {

@@ -15,6 +15,7 @@ def decode_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str, Any
 
     from ..library_calls import LibraryCallError
     from ..native_daemon_manage import load_guard_daemon_auth_token
+    from ..native_hook_availability import offline_availability
 
     message = args.get("message")
     signature = args.get("signature")
@@ -44,9 +45,8 @@ def decode_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str, Any
     # The key is shared. Check the signed step before dispatch. Earlier
     # producers omitted it. Even a null verdict ends the review attempt.
     if "projected_review" in decoded:
-        expected_step = "settle" if "fresh_review" in decoded else "review"
-        if not isinstance(review, dict):
-            expected_step = "skip"
+        steps = offline_availability()["workspace_steps"]["protocol"]["live"]["steps"]
+        expected_step = steps[int(isinstance(review, dict))][int("fresh_review" in decoded)]
         if decoded.setdefault("worker_step", expected_step) != expected_step:
             raise LibraryCallError("invalid_arguments")
     elif "worker_step" in decoded:

@@ -247,7 +247,7 @@ fn complete_prepared(
             }
             body.remove("review_admission_handled");
             Some((
-                if completed { 200 } else { 409 },
+                crate::daemon_edge::live_completion_status(completed),
                 Value::Object(body),
                 false,
             ))
@@ -298,7 +298,9 @@ fn codex_live_with_native_preparation(
         return None;
     }
     let probe = call_codex_live_prepared(config, json!({"home_dir": home, "probe": true})).ok()?;
-    if probe["prepared_protocol"] != 1 || probe["cwd"] != original["host"]["cwd"] {
+    if probe["prepared_protocol"] != crate::daemon_edge::LIVE_PREPARED_PROTOCOL
+        || probe["cwd"] != original["host"]["cwd"]
+    {
         return None;
     }
     let now = now_isoformat()?;

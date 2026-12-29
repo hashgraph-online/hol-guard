@@ -42,6 +42,25 @@ use reads::{NativeReads, Outcome};
 const FRESH_REVIEW_BUDGET_MS: u64 = 1_450;
 const FRESH_REVIEW_EVENT: &str = "PreToolUse";
 
+const LIVE_PREPARED_PROTOCOL: u64 = 1;
+
+// Presence is significant even when the recorded verdict is null.
+fn live_worker_step(projected: bool, answered: bool) -> &'static str {
+    match (projected, answered) {
+        (false, _) => "skip",
+        (true, true) => "settle",
+        (true, false) => "review",
+    }
+}
+
+fn live_completion_status(completed: bool) -> u16 {
+    if completed {
+        200
+    } else {
+        409
+    }
+}
+
 /// Earlier daemons requested an observation only on readiness. Their
 /// preparation call still expects an empty success or a complete refusal.
 pub(crate) fn workspace_library_protocol() -> serde_json::Value {
@@ -52,6 +71,15 @@ pub(crate) fn workspace_library_protocol() -> serde_json::Value {
         "prepared": {"prepared": true},
         "live": {
             "budget_ms": FRESH_REVIEW_BUDGET_MS,
+            "probe": {"prepared_protocol": LIVE_PREPARED_PROTOCOL, "projected_hook_payload": true},
+            "steps": [
+                [live_worker_step(false, false), live_worker_step(false, true)],
+                [live_worker_step(true, false), live_worker_step(true, true)]
+            ],
+            "reply": [
+                {"status": live_completion_status(false), "no_store": false},
+                {"status": live_completion_status(true), "no_store": false}
+            ],
             "projection": ["$edge", [true], ["$review", [true], ["$payload", [true],
                 ["event_name", [FRESH_REVIEW_EVENT],
                     ["worker_route", [crate::hook_worker_route::DEFAULT], "review", null], null],

@@ -168,11 +168,10 @@ pub(super) fn signed_prepared_args(
     // Bind the step to this exact request. Omit it at the forwarding limit
     // just as an earlier producer would.
     if let Some(review) = message.get("projected_review") {
-        let route = match (review.is_object(), message.get("fresh_review")) {
-            (false, _) => "skip",
-            (true, Some(_)) => "settle",
-            (true, None) => "review",
-        };
+        let route = crate::daemon_edge::live_worker_step(
+            review.is_object(),
+            message.get("fresh_review").is_some(),
+        );
         message["worker_step"] = json!(route);
     }
     let mut encoded = serde_json::to_string(&message).map_err(|_| CallError::NoAnswer)?;

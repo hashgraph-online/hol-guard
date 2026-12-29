@@ -1329,6 +1329,9 @@
       "prepared": {"prepared": true},
       "live": {
         "budget_ms": 1450,
+        "probe": {"prepared_protocol": 1, "projected_hook_payload": true},
+        "steps": [["skip", "skip"], ["review", "settle"]],
+        "reply": [{"status": 409, "no_store": false}, {"status": 200, "no_store": false}],
         "projection": ["$edge", [true], ["$review", [true], ["$payload", [true],
           ["event_name", ["PreToolUse"], ["worker_route", ["hook_review"], "review", null], null],
           null], null], null]
