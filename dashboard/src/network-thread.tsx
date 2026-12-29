@@ -396,7 +396,7 @@ export default function OverviewConversation({
                 </select>
               )}
               {received(attachment) && !localOnly && <p role="alert">Remove this note or start fresh local sessions for everyone.</p>}
-              <p>{received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : "Each selected agent keeps the note. Other chats with project access can see it."}</p>
+              <p>{received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : order.length === 1 ? "This note stays in the selected project. Other chats with project access can see it." : "Each agent saves a copy. Other chats with project access can see it."}</p>
               <ActionButton
                 variant="quiet"
                 onClick={() => {
