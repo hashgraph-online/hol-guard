@@ -1614,8 +1614,26 @@ mod skill_identity_inspect;
 mod skill_identity_platform;
 mod skill_identity_walk;
 mod skill_workflow_preflight_op;
+mod sqlite_store_approval_schema;
+mod sqlite_store_auxiliary_schema;
+mod sqlite_store_command_activity_schema;
+mod sqlite_store_complete_schema_engine;
+mod sqlite_store_general_schema;
+#[cfg(test)]
+mod sqlite_store_local_cli_legacy_oracle;
+#[cfg(test)]
+mod sqlite_store_local_cli_regroup;
+mod sqlite_store_local_cli_schema;
+mod sqlite_store_maintenance_schema;
 mod sqlite_store_probe;
+mod sqlite_store_receipt_schema;
 mod sqlite_store_salvage;
+#[cfg(test)]
+mod sqlite_store_schema_extended_phase_tests;
+#[cfg(test)]
+mod sqlite_store_schema_phase_tests;
+mod sqlite_store_shadow_schema;
+mod sqlite_store_workspace_workflow_schema;
 #[cfg(unix)]
 mod state_directory_lock;
 mod storage_retention;
