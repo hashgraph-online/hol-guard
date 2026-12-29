@@ -86,7 +86,10 @@ fn dangling_quarantine_marker_is_still_unavailable() {
     let marker = home.path().join(QUARANTINE_PENDING_FILE);
     std::os::unix::fs::symlink(home.path().join("missing"), &marker).unwrap();
     assert_eq!(poll(&path, &["a"]), Err(PollError::Unavailable));
-    assert!(fs::symlink_metadata(marker).unwrap().file_type().is_symlink());
+    assert!(fs::symlink_metadata(marker)
+        .unwrap()
+        .file_type()
+        .is_symlink());
 }
 
 #[test]

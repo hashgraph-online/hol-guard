@@ -68,20 +68,20 @@ fn snapshot(
     args: &crate::guard_store_args::Args<'_>,
     remaining: std::time::Duration,
 ) -> Result<Value, PollError> {
-    use crate::hook_evidence_store_gate::{hold_launch_approval_storage_gate, StorageGatePollError};
+    use crate::hook_evidence_store_gate::{
+        hold_launch_approval_storage_gate, StorageGatePollError,
+    };
     use crate::local_store_read::{schema_version, SUPPORTED_SCHEMA_VERSION};
     use rusqlite::{Connection, OpenFlags};
 
     let budget = remaining.min(std::time::Duration::from_millis(250));
     let started = std::time::Instant::now();
-    let _gate = hold_launch_approval_storage_gate(
-        path.parent().ok_or(PollError::Unavailable)?,
-        budget,
-    )
-    .map_err(|error| match error {
-        StorageGatePollError::Busy => PollError::Busy,
-        StorageGatePollError::Unavailable => PollError::Unavailable,
-    })?;
+    let _gate =
+        hold_launch_approval_storage_gate(path.parent().ok_or(PollError::Unavailable)?, budget)
+            .map_err(|error| match error {
+                StorageGatePollError::Busy => PollError::Busy,
+                StorageGatePollError::Unavailable => PollError::Unavailable,
+            })?;
     let mut connection = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
