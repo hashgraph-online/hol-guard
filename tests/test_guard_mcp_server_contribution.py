@@ -1827,7 +1827,11 @@ def test_aetherhub_contribution_is_external_opt_in_and_reviews_mutating_tools() 
     assert payload["id"] == "mcp.aetherhub"
     assert payload["trustClass"] == "external"
     assert payload["activation"] == "opt-in"
-    assert payload["launch"] == {"kind": "package-launcher", "command": "uvx", "package": "aetherhub"}
+    assert payload["launch"] == {
+        "kind": "package-launcher",
+        "command": "uvx",
+        "package": "aetherhub==0.5.5",
+    }
     declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
     assert len(declared) == len(payload["tools"])
     assert "allow" not in declared.values()

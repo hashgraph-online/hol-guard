@@ -21,7 +21,7 @@
   "launch": {
     "kind": "package-launcher",
     "command": "uvx",
-    "package": "aetherhub"
+    "package": "aetherhub==0.5.5"
   },
   "riskClasses": [
     "external-command-execution",
@@ -48,7 +48,7 @@
   "referenceUrls": [
     "https://github.com/mingzi206-gh/AetherHub",
     "https://github.com/mingzi206-gh/AetherHub/blob/main/SECURITY.md",
-    "https://pypi.org/project/aetherhub/"
+    "https://pypi.org/project/aetherhub/0.5.5/"
   ],
   "saferAlternatives": [
     "Use read-only tools (aetherhub_status, aetherhub_compute_status, aetherhub_list_models, aetherhub_inspect_and_plan, aetherhub_job_status, aetherhub_test_tools) before approving any GPU allocation or deployment.",
