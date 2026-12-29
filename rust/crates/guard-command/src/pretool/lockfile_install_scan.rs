@@ -2,6 +2,7 @@
 //! user configuration, and any workspace root above the project that could
 //! make the manager install somewhere else.
 
+use super::yaml_lines::starts_a_key;
 use super::Manager;
 use crate::jsonc::{loads_jsonc_pairs_checked, JsoncError, JsoncPairs};
 use std::collections::HashSet;
@@ -307,8 +308,10 @@ fn pnpm_lock_registry_only(text: &str) -> bool {
     let mut scalar_parent = None;
     text.lines().all(|line| {
         let trimmed = line.trim();
-        let key_line = starts_a_key(line, &mut scalar_parent);
-        if trimmed.contains(['\\', '\t']) || trimmed.starts_with(['?', '&', '*', '!']) {
+        let Some(key_line) = starts_a_key(line, &mut scalar_parent) else {
+            return false;
+        };
+        if trimmed.contains(['\\', '\t', '\r']) || trimmed.starts_with(['?', '&', '*', '!']) {
             return false;
         }
         if trimmed.contains("tarball") || names_protocol(trimmed, "file:", key_line) {
@@ -361,27 +364,6 @@ fn names_protocol(line: &str, protocol: &str, key_line: bool) -> bool {
         !(longer_name && (rest.is_empty() || rest.starts_with(' '))
             || at == 0 && key_line && (rest.is_empty() || version))
     })
-}
-
-/// Whether a key can start on `line`, rather than more of a value begun above.
-/// `parent` holds the indent that such a value has to stay deeper than. Anything
-/// but a plain key with nothing after it may begin a value of several lines.
-fn starts_a_key(line: &str, parent: &mut Option<usize>) -> bool {
-    let trimmed = line.trim();
-    let indent = line.len() - line.trim_start().len();
-    if trimmed.is_empty() || parent.is_some_and(|parent| indent > parent) {
-        return false;
-    }
-    let plain = |c: char| c.is_ascii_alphanumeric() || "@/._-+()".contains(c);
-    *parent = match trimmed.split_once(':') {
-        Some((key, rest)) if !key.starts_with('-') && key.chars().all(plain) => {
-            (!rest.is_empty()).then_some(indent)
-        }
-        _ if trimmed.starts_with("- ") => Some(indent),
-        // A value may start on its own line, level with the lines after it.
-        _ => indent.checked_sub(1),
-    };
-    true
 }
 
 fn parse(text: &str, deadline: Option<Instant>) -> Option<JsoncPairs> {

@@ -269,7 +269,13 @@ fn packages_named_after_a_file_or_a_link_still_proceed() {
     let named = PNPM_LOCK.replace(
         "  left-pad@1.3.0: {}",
         "  left-pad@1.3.0:
+    deprecated: |-
+      This package isn't maintained: use another.
+      > see the notes
+    engines: {node: '>=18', npm: '>=9'}
+    cpu: [x64, arm64]
     dependencies:
+      '@types/node': 22.0.0
       get-caller-file: 2.0.5
       terminal-link: 3.0.0
       vfile: 6.0.3
@@ -320,6 +326,31 @@ fn a_local_source_folded_over_lines_stays_reviewed() {
             "next-quote",
             "\n          'a: b\n          link: 1/../../left-pad'",
         ),
+        (
+            "less-indented-header",
+            "\n              >-\n           link: 1pkg",
+        ),
+        (
+            "less-indented-literal",
+            "\n              |\n           link: 1pkg",
+        ),
+        (
+            "less-indented-quote",
+            "\n              '\n           link: 1pkg'",
+        ),
+        ("quote-at-key-indent", "'\n        link: 1pkg'"),
+        ("double-quote-at-key-indent", "\"\n        link: 1pkg\""),
+        ("quote-in-flow", "{a: \"'\", b: '}\n        link: 1pkg'}"),
+        ("marked-quote", "!!str '\n        link: 1pkg'"),
+        (
+            "comment-then-quote",
+            "# a\n          '\n        link: 1pkg'",
+        ),
+        (
+            "list-then-quote",
+            "\n          -\n            '\n        link: 1pkg'",
+        ),
+        ("carriage-return", "a\r        b: '\n        link: 1pkg'"),
         ("unspaced", "\n          link:../left-pad"),
     ] {
         let lock = PNPM_LOCK
