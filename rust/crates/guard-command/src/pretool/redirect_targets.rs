@@ -72,9 +72,12 @@ pub(super) fn files_in_made_folders(
     context: PathContext<'_>,
 ) -> bool {
     use crate::pretool::chain_temporary::{peers_beside_directory_makes, temporary_file_target};
+    use crate::pretool::chain_temporary_cd::without_leading_cd;
     use crate::pretool::safe_writes::temporary_directories::new_temporary_file;
     !targets.is_empty()
-        && peers_beside_directory_makes(model)
+        && (peers_beside_directory_makes(model)
+            // Every target below is absolute, so a leading `cd` moves none.
+            || without_leading_cd(model).is_some_and(|rest| peers_beside_directory_makes(&rest)))
         && targets.iter().all(|target| {
             new_temporary_file(target, context)
                 || (bounded_write(target, context)

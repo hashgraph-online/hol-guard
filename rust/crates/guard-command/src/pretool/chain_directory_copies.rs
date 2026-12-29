@@ -30,6 +30,15 @@ use std::path::{Path, PathBuf};
 /// notes/keys` would follow. A GitHub read, or a step that otherwise only
 /// reads, may stand beside them. Copies keep the plain peers.
 pub(in crate::pretool) fn mkdir_chain(model: &CanonicalCommandV1) -> bool {
+    // A leading `cd` moves no folder that is named by its absolute path.
+    let absolute = |segment: &CommandSegmentV1| {
+        segment.executable.as_deref() != Some("mkdir")
+            || crate::pretool::segment_proof::makes_absolute_folders(segment)
+    };
+    if let Some(rest) = crate::pretool::chain_temporary_cd::without_leading_cd(model) {
+        return rest.segments.iter().all(absolute)
+            && (rest.segments.len() == 1 || mkdir_chain(&rest));
+    }
     let named = |name: &str| {
         model
             .segments

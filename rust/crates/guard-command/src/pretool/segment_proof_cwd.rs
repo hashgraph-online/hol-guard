@@ -312,9 +312,19 @@ fn read_in_context(
     context: PathContext<'_>,
 ) -> bool {
     let segment = &model.segments[index];
-    !cwd_effectful_segment(segment)
+    (!cwd_effectful_segment(segment) || makes_absolute_folders(segment))
         && exact_safe_segment_with_context(model, segment, allow_git_helper_context, context)
         && operands::named_here(segment, context)
+}
+
+/// `mkdir -p /tmp/run`: every folder is named from the root, so the step makes
+/// the same folders whichever directory the shell is in.
+pub(in crate::pretool) fn makes_absolute_folders(segment: &crate::CommandSegmentV1) -> bool {
+    segment.executable.as_deref() == Some("mkdir")
+        && segment
+            .arguments
+            .iter()
+            .all(|word| word == "-p" || word.starts_with('/'))
 }
 
 fn gap_closes_subshell(model: &CanonicalCommandV1, index: usize) -> bool {

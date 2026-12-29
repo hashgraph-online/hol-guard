@@ -58,6 +58,9 @@ pub(super) struct RedirectProjection {
     init_chain: bool,
     /// The literal targets the removed redirects write.
     pub(super) written: Vec<String>,
+    /// Those of them [`files_in_made_folders`] took, which later steps of the
+    /// line may show.
+    pub(super) saved: Vec<String>,
     /// Every redirect removed was an inert sink: a descriptor copy (`2>&1`)
     /// or a write to `/dev/null`. No file is opened and no standard input is
     /// supplied, so the projected text runs exactly the programs the raw text
@@ -433,6 +436,11 @@ pub(super) fn project_list(
         git_chain,
         scratch_writes,
         init_chain,
+        saved: if made_folders {
+            targets.clone()
+        } else {
+            Vec::new()
+        },
         written: targets,
         sink_log: false,
         windows_log: false,

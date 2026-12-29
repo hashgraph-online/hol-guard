@@ -274,6 +274,35 @@ pub(super) fn absent_temporary_read_target(
         && temporary_file_target(value, home_dir, cwd)
 }
 
+thread_local! {
+    /// The files the line being judged saves into a temporary folder it also
+    /// makes; see [`with_saved_files`].
+    static SAVED_FILES: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Run `evaluate` with `files` standing for what redirects taken out of the
+/// text save. The caller has proven that no step of the line can put a link on
+/// the way to one.
+pub(super) fn with_saved_files<T>(files: &[String], evaluate: impl FnOnce() -> T) -> T {
+    struct Restore(Vec<String>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SAVED_FILES.with(|slot| *slot.borrow_mut() = std::mem::take(&mut self.0));
+        }
+    }
+    let _restore = Restore(SAVED_FILES.with(|slot| slot.replace(files.to_vec())));
+    evaluate()
+}
+
+/// A file the same line saves into a temporary folder that is still missing:
+/// `mkdir -p /tmp/run && git log > /tmp/run/log.txt; wc -l /tmp/run/log.txt`.
+/// Any other file in a missing folder keeps its review.
+pub(super) fn saved_in_missing_folder(value: &str, context: super::PathContext<'_>) -> bool {
+    SAVED_FILES.with(|slot| slot.borrow().iter().any(|file| file == value))
+        && super::safe_writes::temporary_directories::new_temporary_file(value, context)
+}
+
 /// A read of an absent temporary file relies on the chain not creating a link
 /// at that path first, so it is only proven beside plain peers. `mkdir` makes
 /// directories and never links, and `rm` only removes names, so either may

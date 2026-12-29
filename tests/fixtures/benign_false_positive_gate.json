@@ -35569,6 +35569,150 @@
       "expect": "not_allow"
     },
     {
+      "id": "git-read-saved-into-a-folder-made-in-the-same-line",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p /tmp/hg-gate-saved-log && git log --oneline -5 > /tmp/hg-gate-saved-log/x.log"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-read-saved-into-a-made-folder-then-shown",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p /tmp/hg-gate-saved-show && git log -5 > /tmp/hg-gate-saved-show/x.log 2>&1; tail -5 /tmp/hg-gate-saved-show/x.log"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "github-read-saved-into-a-made-folder-then-filtered",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p /tmp/hg-gate-saved-pull && gh api repos/o/r/pulls/7 > /tmp/hg-gate-saved-pull/x.json; jq -c . /tmp/hg-gate-saved-pull/x.json"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "cd-then-git-read-saved-into-a-made-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd . && mkdir -p /tmp/hg-gate-saved-cd && git log -5 > /tmp/hg-gate-saved-cd/x.log && tail -5 /tmp/hg-gate-saved-cd/x.log"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-file-this-line-never-saved-in-a-made-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p /tmp/hg-gate-saved-other && git log -5 > /tmp/hg-gate-saved-other/x.log; cat /tmp/hg-gate-saved-other/notes.txt"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-read-saved-through-a-link-in-a-made-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p /tmp/hg-gate-saved-link && ln -s ~/.ssh /tmp/hg-gate-saved-link/k && git log -5 > /tmp/hg-gate-saved-link/k/config"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-read-saved-into-a-made-folder-then-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p /tmp/hg-gate-saved-run && git log -5 > /tmp/hg-gate-saved-run/x.sh && sh /tmp/hg-gate-saved-run/x.sh"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-read-saved-above-a-made-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p /tmp/hg-gate-saved-up && git log -5 > /tmp/hg-gate-saved-up/../../etc/hosts"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-copied-tree-in-temporary-folder-then-write",
       "fix_area": "shell",
       "harnesses": [

@@ -7697,6 +7697,10 @@
     "expectation": "allow",
     "sha256": "f9bb8290ab6e7c30216877e2bfd8c420c56ccfc523e91af2b07c9eb4d3fbd84c"
    },
+   "omp-native-git-read-saved-into-a-new-temporary-folder": {
+    "expectation": "allow",
+    "sha256": "dfe01822ce85fdac8b9183c37823b60eae3a9255691cbbda87d0db0d443c1d48"
+   },
    "contained-entry-new-temp-folder-behind-link-denied": {
     "expectation": "block",
     "sha256": "caa85c3001785ebdd450c01c952f7c0eb4f3e71615a659f6caed8f59c7d4b3aa",
