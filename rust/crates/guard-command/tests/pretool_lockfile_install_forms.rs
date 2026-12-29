@@ -262,3 +262,33 @@ fn an_install_for_a_lockfile_the_project_lacks_names_the_one_it_has() {
         );
     }
 }
+
+#[test]
+fn packages_named_after_a_file_or_a_link_still_proceed() {
+    let lab = Lab::new();
+    let named = PNPM_LOCK.replace(
+        "  left-pad@1.3.0: {}",
+        "  left-pad@1.3.0:
+    dependencies:
+      file: 0.2.2
+      get-caller-file: 2.0.5
+      link: 2.1.1
+      terminal-link: 3.0.0
+      vfile: 6.0.3
+    transitivePeerDependencies:
+      - jsonfile",
+    );
+    assert_ne!(named, PNPM_LOCK);
+    let project = lab.project(
+        "pnpm-names",
+        &[("package.json", PACKAGE_JSON), ("pnpm-lock.yaml", &named)],
+    );
+    for command in [
+        PNPM.to_owned(),
+        format!("{PNPM} --reporter=append-only"),
+        format!("{PNPM} --offline 2>&1 | tail -5"),
+    ] {
+        let result = lab.classify(&project, &command, &[]);
+        assert_eq!(result.reason_code, ALLOWED, "{command}");
+    }
+}
