@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import type { AgentNetworkJoinRequest } from "./guard-api";
+import { previewClusterInvite, readInvite } from "./network-enrollment-api";
 import { sha256 } from "./network-digest";
 
 export function OwnerCode({ fingerprint }: { fingerprint: string }) {
@@ -16,7 +17,7 @@ export function OwnerCheck({ received, name, expiresAt, fingerprint, confirmed, 
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     // The check button disappears on delivery. Leave manual entry focus alone.
-    if (received) heading.current?.focus();
+    if (received && document.hasFocus() && document.activeElement === document.body) heading.current?.focus();
   }, [received]);
   return <div className="rounded-lg bg-surface-2 p-4 text-sm text-slate-700">
     <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold text-brand-dark">Check the owner’s code</h3>
@@ -32,20 +33,73 @@ export function OwnerCheck({ received, name, expiresAt, fingerprint, confirmed, 
   </div>;
 }
 
-export function InviteCheck({ checking, waiting, disabled, onCheck }: {
-  checking: boolean;
-  waiting: boolean | "more";
-  disabled: boolean;
-  onCheck: () => void;
+export function InviteCheck({ keyPackage, address, inactive, onReceive, onManual }: {
+  keyPackage: string;
+  address: string;
+  inactive?: boolean;
+  onReceive: (text: string) => void;
+  onManual: () => void;
 }) {
-  let label = "Check for invite";
-  if (checking) label = "Checking…";
-  else if (waiting === "more") label = "Keep checking";
-  return <div className="mb-4">
-    <ActionButton variant="outline" disabled={disabled} onClick={onCheck}>{label}</ActionButton>
-    {waiting && !checking && <p role="status" className="mt-2 text-sm">{waiting === "more"
-      ? "Your invite may be further down the list. Keep checking to continue."
-      : "No invite yet. Check again after the owner approves your request."}</p>}
+  const [attempt, retry] = useState(0);
+  const [phase, setPhase] = useState<"waiting" | "checking" | "paused" | "failed">("waiting");
+  const stopped = phase === "failed" || phase === "paused";
+  const deadline = useRef(Date.now() + 10 * 60_000);
+
+  // Switching to manual input unmounts this checker before any clipboard or file read.
+  useLayoutEffect(() => {
+    if (inactive || stopped) return;
+    const controller = new AbortController();
+    let timer: number;
+    function pause() {
+      controller.abort();
+      window.clearTimeout(timer);
+      setPhase("paused");
+    }
+    const expiry = window.setTimeout(pause, Math.max(0, deadline.current - Date.now()));
+    async function check() {
+      if (controller.signal.aborted) return;
+      if (Date.now() >= deadline.current) return pause();
+      if (document.hidden) {
+        timer = window.setTimeout(check, 5000);
+        return;
+      }
+      setPhase("checking");
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
+        const result = await previewClusterInvite(keyPackage, address, signal);
+        if (controller.signal.aborted) return;
+        if (Date.now() >= deadline.current) return pause();
+        if (result.invite) {
+          const text = JSON.stringify(result.invite);
+          if (!readInvite(text)) throw new Error("Invalid invitation");
+          onReceive(text);
+          return;
+        }
+        setPhase("waiting");
+        timer = window.setTimeout(check, result.more ? 5000 : 15000);
+      } catch {
+        if (!controller.signal.aborted) setPhase("failed");
+      }
+    }
+    timer = window.setTimeout(check, attempt ? 0 : 5000);
+    return () => {
+      controller.abort();
+      window.clearTimeout(expiry);
+      window.clearTimeout(timer);
+    };
+  }, [keyPackage, address, attempt, inactive, stopped, onReceive]);
+
+  let status = "Guard checks for your invite automatically. You’ll review it before joining.";
+  if (phase === "failed") status = "Guard couldn’t check for an invite. Try again or enter it yourself.";
+  if (phase === "paused") status = "Still waiting? Resume checking or enter your invite.";
+  return <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+    <p role="status">{status}</p>
+    <ActionButton variant="outline" disabled={phase === "checking"} onClick={() => {
+      if (stopped) deadline.current = Date.now() + 10 * 60_000;
+      setPhase("waiting");
+      retry(n => n + 1);
+    }}>{stopped ? "Resume checking" : "Check for invite"}</ActionButton>
+    <ActionButton variant="quiet" onClick={onManual}>Enter invite instead</ActionButton>
   </div>;
 }
 

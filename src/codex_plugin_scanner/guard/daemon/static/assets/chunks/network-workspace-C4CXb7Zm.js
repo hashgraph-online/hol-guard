@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-iXyJH49G.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-D7R37VE4.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-sWlj1Vpg.js","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-BNVW40OE.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-CBgdfl09.js","assets/chunks/network-thread-tvKXzJgm.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-iXyJH49G.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-D7R37VE4.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-DJQYaWEO.js","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-BNVW40OE.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-CBgdfl09.js","assets/chunks/network-thread-ykIduHpU.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, n as harnessDisplayName, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, p as updateAgentNetworkWork, q as fetchWithGuardAuth, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, s as ask, t as parseContextScope, v as normalizeHarnessSlug, x as isConnectableAppHarness, y as listContextAgentSessions, z as registerAgentNetworkAgent, D as lazyWorkspace, S as SettingsSaveProofModal, E as prepareAgentNetworkContext, F as submitAgentNetworkHookEffect, G as AgentNetworkContextApprovalStaleError, I as fetchSettings, J as ConfirmDialog, K as previewAgentNetworkContext, L as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, M as createAgentNetworkJoinRequest, N as connectAgentNetworkRelay, O as prepareAgentNetworkInvite, P as applyAgentNetworkMembershipUpdate, Q as refreshAgentNetworkKeys, R as listAgentNetworkMembershipUpdates, U as clusterDevices, V as removeClusterDevice, a as HiMiniCommandLine, W as fetchAgentNetworkStatus, X as fetchAgentNetworkContextProposals, Y as fetchAgentNetworkAgents, Z as fetchAgentNetworkAudit, $ as fetchAgentNetworkRecovery, a0 as NetworkUnavailable, a1 as WorkspacePageHeader, a2 as HiMiniBeaker, a3 as SectionLabel, a4 as acknowledgeAgentNetworkRecovery, a5 as createAgentNetwork, a6 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-vvdpaul5.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
@@ -652,10 +652,11 @@ function readInvite(input) {
     return null;
   }
 }
-async function previewClusterInvite(keyPackage, address) {
+async function previewClusterInvite(keyPackage, address, signal) {
   const response = await fetchWithGuardAuth("/v1/agent-network/invite-preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal,
     body: JSON.stringify({ key_package: keyPackage, relay_uaid: address })
   });
   if (!response.ok) throw new Error("Invite check failed");
@@ -911,8 +912,8 @@ function projectSessions(sessions, started) {
   }
   return { ids, next };
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-sWlj1Vpg.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-sWlj1Vpg.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DJQYaWEO.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DJQYaWEO.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
 const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster, network, receipt) {
@@ -2404,7 +2405,13 @@ function useNetworkDraft(dirty) {
   }, [dirty]);
 }
 const validCard = (value) => /^[A-Za-z0-9_-]{1,2048}$/.test(value);
-function NetworkMessaging({ network, recipients, refresh, cloudProfile, status }) {
+function ConnectDevices({ onConnect }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white p-3 text-sm text-slate-700", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "This device can’t send notes yet. Connect both devices to share encrypted notes." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: onConnect, children: "Connect devices" })
+  ] });
+}
+function NetworkMessaging({ network, startSetup, recipients, refresh, cloudProfile, status }) {
   const id = reactExports.useId();
   const [local, setLocal] = reactExports.useState("");
   const [peer, setPeer] = reactExports.useState("");
@@ -2473,6 +2480,12 @@ function NetworkMessaging({ network, recipients, refresh, cloudProfile, status }
       setBusy(false);
     }
   }
+  const started = reactExports.useRef(false);
+  reactExports.useEffect(() => {
+    if (!startSetup || started.current) return;
+    started.current = true;
+    void run("start");
+  }, [startSetup]);
   const enroll = profile && status?.enrollment_available && status?.enrollment_auth === "cloud_dpop_v1";
   const recipientExists = recipients?.some((r) => r.key_id === saved);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-3 space-y-3 text-sm text-slate-700", children: [
@@ -3274,7 +3287,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-sWlj1Vpg.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DJQYaWEO.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
 function NetworkContextPanel({ answer, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -4163,7 +4176,7 @@ function OwnerCode({ fingerprint }) {
 function OwnerCheck({ received, name, expiresAt, fingerprint, confirmed, disabled, onConfirm }) {
   const heading = reactExports.useRef(null);
   reactExports.useEffect(() => {
-    if (received) heading.current?.focus();
+    if (received && document.hasFocus() && document.activeElement === document.body) heading.current?.focus();
   }, [received]);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-lg bg-surface-2 p-4 text-sm text-slate-700", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { ref: heading, tabIndex: -1, className: "text-lg font-semibold text-brand-dark", children: "Check the owner’s code" }),
@@ -4191,13 +4204,64 @@ function OwnerCheck({ received, name, expiresAt, fingerprint, confirmed, disable
     ] })
   ] });
 }
-function InviteCheck({ checking, waiting, disabled, onCheck }) {
-  let label2 = "Check for invite";
-  if (checking) label2 = "Checking…";
-  else if (waiting === "more") label2 = "Keep checking";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-4", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled, onClick: onCheck, children: label2 }),
-    waiting && !checking && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-2 text-sm", children: waiting === "more" ? "Your invite may be further down the list. Keep checking to continue." : "No invite yet. Check again after the owner approves your request." })
+function InviteCheck({ keyPackage, address, inactive, onReceive, onManual }) {
+  const [attempt, retry] = reactExports.useState(0);
+  const [phase, setPhase] = reactExports.useState("waiting");
+  const stopped = phase === "failed" || phase === "paused";
+  const deadline = reactExports.useRef(Date.now() + 10 * 6e4);
+  reactExports.useLayoutEffect(() => {
+    if (inactive || stopped) return;
+    const controller = new AbortController();
+    let timer;
+    function pause() {
+      controller.abort();
+      window.clearTimeout(timer);
+      setPhase("paused");
+    }
+    const expiry = window.setTimeout(pause, Math.max(0, deadline.current - Date.now()));
+    async function check() {
+      if (controller.signal.aborted) return;
+      if (Date.now() >= deadline.current) return pause();
+      if (document.hidden) {
+        timer = window.setTimeout(check, 5e3);
+        return;
+      }
+      setPhase("checking");
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(2e4)]);
+        const result = await previewClusterInvite(keyPackage, address, signal);
+        if (controller.signal.aborted) return;
+        if (Date.now() >= deadline.current) return pause();
+        if (result.invite) {
+          const text = JSON.stringify(result.invite);
+          if (!readInvite(text)) throw new Error("Invalid invitation");
+          onReceive(text);
+          return;
+        }
+        setPhase("waiting");
+        timer = window.setTimeout(check, result.more ? 5e3 : 15e3);
+      } catch {
+        if (!controller.signal.aborted) setPhase("failed");
+      }
+    }
+    timer = window.setTimeout(check, attempt ? 0 : 5e3);
+    return () => {
+      controller.abort();
+      window.clearTimeout(expiry);
+      window.clearTimeout(timer);
+    };
+  }, [keyPackage, address, attempt, inactive, stopped, onReceive]);
+  let status = "Guard checks for your invite automatically. You’ll review it before joining.";
+  if (phase === "failed") status = "Guard couldn’t check for an invite. Try again or enter it yourself.";
+  if (phase === "paused") status = "Still waiting? Resume checking or enter your invite.";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-4 flex flex-wrap items-center gap-2 text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: status }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: phase === "checking", onClick: () => {
+      if (stopped) deadline.current = Date.now() + 10 * 6e4;
+      setPhase("waiting");
+      retry((n) => n + 1);
+    }, children: stopped ? "Resume checking" : "Check for invite" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: onManual, children: "Enter invite instead" })
   ] });
 }
 function RequestCheck({ request, onConfirm, verified, disabled }) {
@@ -4321,14 +4385,14 @@ function useExpired(deadline) {
   });
   return expired;
 }
-function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
+function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }) {
   const [request, setRequest] = reactExports.useState(null);
   const [connectedAddress, setConnectedAddress] = reactExports.useState();
   const [connecting, setConnecting] = reactExports.useState(false);
   const [inviteText, setInviteText] = reactExports.useState("");
   const [confirmed, setConfirmed] = reactExports.useState(false);
   const [pending, setPending] = reactExports.useState(null);
-  const [waiting, setWaiting] = reactExports.useState(false);
+  const [manual, setManual] = reactExports.useState(false);
   const [received, setReceived] = reactExports.useState(false);
   const [profilePending, setProfilePending] = reactExports.useState(false);
   const onInviteSetup = reactExports.useCallback((saving) => {
@@ -4349,33 +4413,15 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
     if (node instanceof HTMLButtonElement) returnToInvite.current = false;
   }, []);
   const relayAddress = request?.relay_uaid ?? connectedAddress;
-  const requestHint = request && relayAddress && !request.relay_uaid ? "Your join request changed. Share the updated request privately and compare the new code with the owner." : relayAddress ? "Automatic updates are available. Send your request privately to the owner. Open their reply here, on this device." : "Send this request privately to the owner. You can join without a pairing code. To share notes later, open Shared context → Set up messaging on both devices.";
-  async function checkInvite() {
-    if (!request || !relayAddress || busy || inviteText) return;
-    setPending("check");
+  const requestHint = request && relayAddress && !request.relay_uaid ? "Your join request changed. Share the updated request privately and compare the new code with the owner." : relayAddress ? "Send your request privately to the owner. Keep this page open to receive their invite." : "Send this request privately to the owner. You can join without a pairing code. To share notes later, open Shared context → Set up messaging on both devices.";
+  const receiveInvite = reactExports.useCallback((text) => {
     setConfirmed(false);
-    setWaiting(false);
     setError("");
-    try {
-      let result = await previewClusterInvite(request.key_package, relayAddress);
-      for (let page = 1; page < 3 && !result.invite && result.more === true; page++) {
-        result = await previewClusterInvite(request.key_package, relayAddress);
-      }
-      if (!result.invite) {
-        setWaiting(result.more === true ? "more" : true);
-        return;
-      }
-      const text = JSON.stringify(result.invite);
-      if (!readInvite(text)) throw new Error("Invalid invitation");
-      setReceived(true);
-      setInviteText(text);
-    } catch {
-      setError("Couldn’t check for an invite. Try again or ask the owner to share it privately.");
-    } finally {
-      setPending(null);
-    }
-  }
+    setReceived(true);
+    setInviteText(text);
+  }, []);
   async function requestInvite() {
+    setManual(false);
     setPending("request");
     setError("");
     try {
@@ -4437,16 +4483,17 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
       ] }) : null
     ] }),
     (request || hasInvite) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { ref: focusInvite, tabIndex: -1, className: "border-t border-brand-dark/15 pt-5", "aria-label": "Check the owner’s invite", children: [
-      request && relayAddress && !inviteText && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      request && relayAddress && !manual && !inviteText && /* @__PURE__ */ jsxRuntimeExports.jsx(
         InviteCheck,
         {
-          checking: pending === "check",
-          waiting,
-          disabled: busy,
-          onCheck: () => void checkInvite()
+          inactive,
+          keyPackage: request.key_package,
+          address: relayAddress,
+          onReceive: receiveInvite,
+          onManual: () => setManual(true)
         }
       ),
-      !received && pending !== "check" && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      !received && (manual || !request || !relayAddress || !!inviteText) && /* @__PURE__ */ jsxRuntimeExports.jsx(
         TransferInput,
         {
           id: "network-invite",
@@ -4455,9 +4502,9 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
           value: inviteText,
           disabled: busy,
           onChange: (text) => {
+            setManual(true);
             setInviteText(text);
             setConfirmed(false);
-            setWaiting(false);
             setError("");
           }
         }
@@ -4485,7 +4532,6 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
           setInviteText("");
           setError("");
           setReceived(false);
-          setWaiting(false);
         }, children: "Stop and discard" })
       ] }),
       invite && profiles && !pending && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: profiles.cloudProfile, inviteExpired: expired, onInviteSetup }) })
@@ -4555,7 +4601,7 @@ function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, epoch }
     } else if (expired) {
       inviteStatus = "This invite expired. Check membership before inviting the device again.";
     } else if (prepared.inviteQueued) {
-      inviteStatus = "Encrypted invite queued. Ask the member to choose Check for invite before " + deadline + ".";
+      inviteStatus = "Encrypted invite queued. Ask the member to keep their join request open until the invite arrives. It expires at " + deadline + ".";
     } else {
       inviteStatus = "Send this invite privately to the member before " + deadline + ".";
     }
@@ -5227,7 +5273,7 @@ function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manag
     ] }, current.agent_id + ":" + current.fingerprint_prefix))
   ] });
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-tvKXzJgm.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-ykIduHpU.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -5247,7 +5293,10 @@ function NetworkWorkspace(props) {
   const contextTab = reactExports.useRef(null);
   const workspaceNode = reactExports.useRef(null);
   function openContext(project, suggestion, answer) {
-    setSection({ route, tab: "context", project, suggestion, answer, owner: enrollmentScope });
+    showContext({ project, suggestion, answer });
+  }
+  function showContext(options) {
+    setSection({ route, tab: "context", ...options, owner: enrollmentScope });
     refreshNetworkStatus();
     contextTab.current?.focus();
   }
@@ -5272,7 +5321,7 @@ function NetworkWorkspace(props) {
   const [section, setSection] = reactExports.useState();
   const route = props.route ?? "/clusters";
   reactExports.useLayoutEffect(() => {
-    if (section?.answer) setSection((current) => current === section ? { ...current, answer: void 0 } : current);
+    if (section?.answer || section?.connect) setSection((current) => current === section ? { ...current, answer: void 0, connect: false } : current);
   }, [section]);
   const uncertain = reactExports.useSyncExternalStore(subscribeSetup, () => unconfirmedSetup.has(route), () => false);
   const encodedId = route.startsWith("/clusters/") ? route.slice("/clusters/".length) : null;
@@ -5564,6 +5613,7 @@ function NetworkWorkspace(props) {
     !uncertain && route === "/clusters/join" && status?.enabled && !status.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
       NetworkJoinPanel,
       {
+        inactive: statusUnavailable,
         onJoined: (id) => currentScope.current === enrollmentScope ? openNetwork(id) : refreshNetworkStatus(),
         onUnconfirmed: () => currentScope.current === enrollmentScope ? checkUnconfirmedSetup() : refreshNetworkStatus(),
         profiles: status.enrollment_auth === "cloud_dpop_v1" ? { cloudProfile: props.cloudProfile } : void 0
@@ -5644,6 +5694,7 @@ function NetworkWorkspace(props) {
     showMembershipFirst && membership,
     routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: status ? "This Cluster is no longer on this device." : "Checking membership…" }),
     savedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Activity, { mode: selectedNetwork && activeTab === "swarm" ? "visible" : "hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-3 sm:p-8", "aria-label": "Cluster overview", children: [
+      needsPeer && savedNetwork.messaging_setup && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectDevices, { onConnect: () => showContext({ connect: true }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
         canAdd && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: () => openAgentPicker(route), variant: roster.some((a) => a.state === "local") ? "outline" : "primary", children: "Add an agent" }),
         savedNetwork.can_invite && /* @__PURE__ */ jsxRuntimeExports.jsx(InviteShortcut, {}, savedNetwork.network_id)
@@ -5676,10 +5727,6 @@ function NetworkWorkspace(props) {
         },
         savedNetwork.network_id
       ),
-      needsPeer && savedNetwork.messaging_setup && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2 border-t border-blue-100 pt-3 text-sm text-slate-700", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Once both devices have joined, connect them to share notes." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => openContext(), children: "Connect devices" })
-      ] }),
       savedNetwork.mls_epoch_update_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: keyStatus(savedNetwork) })
     ] }) }, JSON.stringify([enrollmentScope, savedNetwork.network_id, savedNetwork.device_enrollment_ref])),
     !firstUse && activeTab !== "swarm" && (!routeNetworkId || selectedNetwork || contextUnavailable) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { hidden: contextUnavailable, inert: contextUnavailable, className: selectedNetwork && activeTab === "agents" ? "sr-only" : "rounded-2xl border border-brand-dark/10 bg-white p-3 sm:p-6", children: [
@@ -5698,6 +5745,7 @@ function NetworkWorkspace(props) {
         {
           network: contextNetwork.network_id,
           recipients: contextNetwork.context_recipients,
+          startSetup: !!needsPeer && !contextUnavailable && section?.owner === enrollmentScope && section.route === route && section.connect,
           refresh: refreshNetworkStatus,
           status: status ?? void 0,
           cloudProfile: props.cloudProfile

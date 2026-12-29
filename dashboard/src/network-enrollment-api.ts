@@ -48,10 +48,11 @@ export function readInvite(input: string): AgentNetworkJoinInvite | null {
   }
 }
 
-export async function previewClusterInvite(keyPackage: string, address: string): Promise<{ invite: AgentNetworkJoinInvite | null; more?: boolean }> {
+export async function previewClusterInvite(keyPackage: string, address: string, signal?: AbortSignal): Promise<{ invite: AgentNetworkJoinInvite | null; more?: boolean }> {
   const response = await fetchWithGuardAuth("/v1/agent-network/invite-preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal,
     body: JSON.stringify({ key_package: keyPackage, relay_uaid: address }),
   });
   if (!response.ok) throw new Error("Invite check failed");
