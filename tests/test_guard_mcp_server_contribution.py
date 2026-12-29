@@ -852,10 +852,10 @@ def test_tisty_contribution_is_external_opt_in_and_gates_tools() -> None:
     assert len(declared) == len(payload["tools"])
     assert "allow" not in declared.values()
     assert declared == {
-        "workspace_catch_up": "inherit",
+        "workspace_resume": "inherit",
         "workspace_search": "inherit",
         "workspace_read": "inherit",
-        "workspace_guide": "inherit",
+        "workspace_help": "inherit",
         "task_create": "review",
         "task_update": "review",
         "task_edit_steps": "review",
