@@ -8,7 +8,8 @@ import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type
 import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
-import { NetworkContextComposer, sameProject } from "./network-context-composer";
+import { sameProject } from "./network-note-draft";
+import { NetworkContextComposer } from "./network-context-composer";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 import type { NetworkWorkPreview } from "./guard-api";
 

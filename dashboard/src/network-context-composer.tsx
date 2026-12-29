@@ -6,29 +6,14 @@ import { AgentNetworkContextApprovalStaleError, fetchWithGuardAuth, prepareAgent
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
-import { deviceProfiles, NetworkAccessError, type DeviceProfilePage } from "./network-enrollment-api";
-import { profileLabels } from "./network-choice-labels";
-import { noteByteLimit, noteSize } from "./network-note-draft";
-import { LocalClusterNoteDraft } from "./network-local-note-draft";
+import { matchesNetwork, sameProject, noteByteLimit, noteSize } from "./network-note-draft";
+import { LocalClusterNoteDraft, useNoteSender } from "./network-local-note-draft";
 import { useNetworkDraft } from "./use-network-draft";
-import type { NetworkSenderSelection } from "./guard-api";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 import { approvedNoteText } from "./context-assistance/proposals-api";
 
 type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
 type Delivery = Pick<AgentNetworkPendingContextSend, "binding" | "recipient_uaid" | "message_id">;
-
-export function sameProject(scope: ContextWorkspaceScope, prior?: ContextWorkspaceScope) {
-  return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app
-    && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
-}
-
-function matchesNetwork(binding: unknown, networkId: string): binding is AgentNetworkContextApproval {
-  const value = binding as Partial<AgentNetworkContextApproval> | null;
-  return value?.network_id === networkId && typeof value.recipient_key_id === "string" &&
-    !!value.recipient_key_id && typeof value.effect_digest === "string" && /^[a-f0-9]{64}$/.test(value.effect_digest);
-}
-
 class DraftError extends Error {}
 
 export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
@@ -51,28 +36,6 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   // reply from the old draft must never start another request.
   const composer = useRef<HTMLDivElement>(null);
   const [recipient, setRecipient] = useState<AgentNetworkContextRecipient>();
-  const [sender, setSender] = useState<NetworkSenderSelection>();
-  const [profiles, setProfiles] = useState<DeviceProfilePage>();
-  const [loadingNames, setLoadingNames] = useState(false);
-  const label = profileLabels(profiles?.profiles);
-  async function loadNames() {
-    setLoadingNames(true);
-    setError(null);
-    try {
-      const page = await deviceProfiles({ action: "list" });
-      const local = page.profiles.filter(p => p.thisDevice);
-      if (!local.length) setError("Set up a work name on this device in Profiles first.");
-      else if (sender) setError("Names refreshed. Choose a work name again or send with your device only.");
-      setProfiles({ ...page, profiles: local });
-      setSender(undefined);
-    } catch (error) {
-      setError(error instanceof NetworkAccessError
-        ? error.message + " A work name is optional."
-        : "Guard couldn’t refresh work names. Check your Cloud connection and try again.");
-    } finally {
-      setLoadingNames(false);
-    }
-  }
   const [project, setProject] = useState<ContextWorkspaceScope>();
   const [text, setText] = useState(answer ?? "");
   const [work, setWork] = useState<typeof initialWork | null>(null);
@@ -84,6 +47,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   const [canceled, setCanceled] = useState(false);
   const [state, setState] = useState<DeliveryState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { sender, setSender, profiles, label, loadingNames, loadNames } = useNoteSender(setError);
   const [review, setReview] = useState<{ epoch: typeof epoch } | null>(null);
   const confirm = review !== null;
   const [busy, setBusy] = useState(false);
@@ -107,7 +71,10 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   useImperativeHandle(draftRef, (): "busy" | "draft" | "empty" => busy || confirm ? "busy" : hasDraft ? "draft" : "empty");
   const title = useRef<HTMLHeadingElement>(null);
   const fromAnswer = useRef(!!answer);
-  useLayoutEffect(() => { if (answer) title.current?.focus(); }, [answer]);
+  useLayoutEffect(() => {
+    if (!text) fromAnswer.current = false;
+    else if (answer) title.current?.focus();
+  }, [answer, text]);
   const previousReceipt = useRef(receipt);
   useLayoutEffect(() => {
     // A pending send replaces its trigger. Keep the keyboard near the result

@@ -72,16 +72,10 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     if (section?.answer) setSection(current => current === section ? { ...current, answer: undefined } : current);
   }, [section]);
   const uncertain = useSyncExternalStore(subscribeSetup, () => unconfirmedSetup.has(route), () => false);
+  const encodedId = route.startsWith("/clusters/") ? route.slice("/clusters/".length) : null;
   let routeNetworkId: string | null = null;
-  if (route.startsWith('/clusters/')) {
-    const encodedId = route.slice('/clusters/'.length);
-    if (!['new', 'join'].includes(encodedId)) {
-      try {
-        routeNetworkId = decodeURIComponent(encodedId);
-      } catch {
-        routeNetworkId = null;
-      }
-    }
+  if (encodedId !== null && encodedId !== "new" && encodedId !== "join") {
+    try { routeNetworkId = decodeURIComponent(encodedId); } catch { /* Invalid Cluster URL. */ }
   }
   const localNetworks = status?.local_networks ?? [];
   const networkLabel = networkLabels(localNetworks);
