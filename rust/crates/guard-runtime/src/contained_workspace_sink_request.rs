@@ -1,15 +1,9 @@
 //! The call snapshot the resident hands the sink: read once, checked, removed.
 
-use std::fs::File;
-use std::io::Read;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-
-use nix::fcntl::{openat, OFlag};
-use nix::sys::stat::Mode;
 use sha2::{Digest, Sha256};
 
 use crate::hook_direct::contained::request::{
-    MAX_REQUEST_BYTES, REQUEST_DIRECTORY_PREFIX, REQUEST_FILE_NAME, REQUEST_SCHEMA,
+    with_snapshot, MAX_REQUEST_BYTES, REQUEST_DIRECTORY_PREFIX, REQUEST_FILE_NAME, REQUEST_SCHEMA,
 };
 
 use super::*;
@@ -37,48 +31,18 @@ pub(super) fn read_request(
     {
         return Err(Failure::unauthorized_at("request_file_shape"));
     }
-    let raw = read_private_request(parent)
-        .ok_or_else(|| Failure::unauthorized_at("request_unreadable"))?;
-    let payload = decode_request(&raw, digest, workspace)
-        .ok_or_else(|| Failure::unauthorized_at("request_digest_or_workspace"))?;
-    // A validated request is single-use.
-    let _ = std::fs::remove_file(path);
-    let _ = std::fs::remove_dir(parent);
-    Ok(payload)
-}
-
-/// The bytes of `request.json` in the owner-only `directory`, read without
-/// following a link at either level.
-fn read_private_request(directory: &Path) -> Option<Vec<u8>> {
-    let uid = nix::unistd::getuid().as_raw();
-    let directory = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(directory)
-        .ok()?;
-    let status = directory.metadata().ok()?;
-    if !status.is_dir() || status.mode() & 0o777 != 0o700 || status.uid() != uid {
-        return None;
-    }
-    let descriptor = openat(
-        &directory,
-        REQUEST_FILE_NAME,
-        OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC | OFlag::O_NONBLOCK,
-        Mode::empty(),
-    )
-    .ok()?;
-    let file = File::from(descriptor);
-    let status = file.metadata().ok()?;
-    let limit = u64::try_from(MAX_REQUEST_BYTES).ok()?;
-    if !status.is_file() || status.mode() & 0o777 != 0o600 || status.uid() != uid {
-        return None;
-    }
-    if status.len() > limit {
-        return None;
-    }
-    let mut raw = Vec::new();
-    file.take(limit + 1).read_to_end(&mut raw).ok()?;
-    (raw.len() <= MAX_REQUEST_BYTES).then_some(raw)
+    let mut site = "request_unreadable";
+    with_snapshot(path, true, |raw| {
+        if raw.len() > MAX_REQUEST_BYTES {
+            return None;
+        }
+        let payload = decode_request(&raw, digest, workspace);
+        if payload.is_none() {
+            site = "request_digest_or_workspace";
+        }
+        payload
+    })
+    .ok_or_else(|| Failure::unauthorized_at(site))
 }
 
 /// The call in a snapshot whose digest is `digest`, written for `workspace`.

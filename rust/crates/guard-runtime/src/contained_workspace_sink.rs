@@ -272,6 +272,14 @@ fn sink(
         .ok()
         .filter(|path| path.is_dir())
         .ok_or_else(|| Failure::unauthorized_at("workspace_not_a_folder"))?;
+    if std::env::current_dir()
+        .and_then(std::fs::canonicalize)
+        .ok()
+        .as_ref()
+        != Some(&workspace)
+    {
+        return Err(Failure::unauthorized_at("request_digest_or_workspace"));
+    }
     let payload = read_request(
         &arguments.request_file,
         &arguments.request_sha256,
