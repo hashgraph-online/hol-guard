@@ -12,6 +12,8 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::pretool::PathContext;
 
+#[path = "native_command_unmodeled_written_apart.rs"]
+mod apart;
 #[path = "native_command_unmodeled_written_compares.rs"]
 mod compares;
 #[path = "native_command_unmodeled_written_folders.rs"]
@@ -45,7 +47,7 @@ use launch::{changes_nothing, launch, unquoted_path};
 /// could replace the file, and a launch this reader cannot pick the file out
 /// of.
 pub(super) fn runs_only_scripts_it_wrote(text: &str, context: PathContext<'_>) -> bool {
-    let Some(steps) = steps(&launch::with_leading_settings(text)) else {
+    let Some(steps) = read_steps(text) else {
         return false;
     };
     let mut launched = false;
@@ -65,6 +67,22 @@ pub(super) fn runs_only_scripts_it_wrote(text: &str, context: PathContext<'_>) -
         launched = true;
     }
     launched
+}
+
+/// The steps of the text, with its leading settings filled in and each value a
+/// plain command prints read as the `:` it amounts to for the files.
+fn read_steps(text: &str) -> Option<Vec<Step>> {
+    steps(&apart::without_kept_output(
+        &launch::with_leading_settings(text),
+        launch::only_prints_or_looks,
+    ))
+}
+
+/// Whether the step at `at` removes or copies files that are plainly not the
+/// script at `path`.
+fn leaves_the_script(steps: &[Step], at: usize, path: &str, context: PathContext<'_>) -> bool {
+    let folders = folders::standing(steps, at, context);
+    apart::changes_only_others(&steps[at], path, folders.as_deref())
 }
 
 /// Whether the launch at `index` runs the text an earlier step wrote.
@@ -96,9 +114,12 @@ fn runs(
     // when `out/g` is missing, so an absent operand proves nothing there.
     let searches_path = run.interpreter == "node"
         || (matches!(run.interpreter, "bash" | "sh" | "zsh") && !path.contains('/'));
-    let places_nothing = steps[..write]
-        .iter()
-        .all(|step| prepares_nothing(step) || launch::runs_spelled_text(step, path));
+    let places_nothing = steps[..write].iter().enumerate().all(|(at, step)| {
+        prepares_nothing(step)
+            || launch::runs_spelled_text(step, path)
+            || apart::only_removes(&step.words)
+            || leaves_the_script(steps, at, path, context)
+    });
     // Every file the path can name has to pass: a `cd` before the write may
     // have failed and left the shell where it was.
     let body = &steps[write].body;
@@ -112,9 +133,10 @@ fn runs(
     let unchanged_since_read = !searches_path
         && places_nothing
         && every(&|place| absent(place) || spelled && holds(place, body));
-    // An `echo` or `ls` on the way counts only while it is still that
+    // An `echo`, `ls` or `cp` on the way counts only while it is still that
     // program.
     let before = &steps[..index];
+    let read_by_name = |step: &Step| changes_nothing(step) || apart::is_read_here(&step.words);
     // A script path that is itself a link can lead to the log another launch
     // prints to, which would then empty the script before it runs.
     let repeats = steps.iter().any(|step| step.repeats);
@@ -125,7 +147,7 @@ fn runs(
     let kept = (!logs || every(&|place| !launch::is_a_link(place)))
         && (only_on_success || places_nothing)
         && launch::loops_keep_the_script(steps, index, path)
-        && (!before.iter().any(changes_nothing) || launch::names_keep_their_meaning(before));
+        && (!before.iter().any(read_by_name) || launch::names_keep_their_meaning(before));
     kept.then_some(if only_on_success || unchanged_since_read {
         Runs::Spelled
     } else {
@@ -182,7 +204,11 @@ fn written_just_before(
                 moved = true;
                 joined_by = step.joined_by.as_str();
             }
-            None if !keeps_the_script(step, path) => return None,
+            None if !keeps_the_script(step, path)
+                && !leaves_the_script(steps, index, path, context) =>
+            {
+                return None
+            }
             _ => joined_by = step.joined_by.as_str(),
         }
     }
@@ -205,9 +231,9 @@ fn keeps_the_script(step: &Step, path: &str) -> bool {
 }
 
 /// Whether a step before the write cannot leave a file at the script's path:
-/// another heredoc write the command spells, a step that changes nothing,
-/// `mkdir`, which makes only directories, a plain setting, or a `cd` into a
-/// plain directory, which only moves the shell.
+/// another heredoc write the command spells, a step that changes nothing or
+/// only fetches, `mkdir`, which makes only directories, a plain setting, or a
+/// `cd` into a plain directory, which only moves the shell.
 /// A relative script path after a `cd` is looked for by [`folders::places`] in
 /// every folder the shell can be in by then. The absent-file proof is read
 /// before anything runs, so any other step, such as `cp old.py g.py && chmod 444 g.py`, could place a file
@@ -216,7 +242,7 @@ fn keeps_the_script(step: &Step, path: &str) -> bool {
 /// A `mkdir` counts only with plain operands: a quote, an expansion or a
 /// redirect could run something else, such as `mkdir "$(cp old.py g.py)"`.
 fn prepares_nothing(step: &Step) -> bool {
-    if step.writes.is_some() || changes_nothing(step) {
+    if step.writes.is_some() || changes_nothing(step) || apart::only_fetches(&step.words) {
         return true;
     }
     let Some((program, rest)) = step.words.split_first() else {
