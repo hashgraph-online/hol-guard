@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect } from "react";
+import { useCallback, useState, useEffect, useLayoutEffect } from "react";
 import {
   contextAgentAvailability,
   listContextAgentSessions,
@@ -6,12 +6,23 @@ import {
   type ContextWorkspaceScope,
 } from "./context-assistance/workspaces-api";
 import { connectorStatus, type ChatSnapshot } from "./network-cloud-connector";
-import { projectSessions } from "./network-project-sessions";
+import { projectSessions, readProjectStatus } from "./network-project-sessions";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { fetchSettings } from "./guard-api";
 
 export const cloud = (p: ContextWorkspaceScope | undefined): p is ContextWorkspaceScope =>
   p?.app === "grok-bot" || p?.app === "muse-cloud";
+
+export function useConnectorTeam(chats: ContextWorkspaceScope[], next?: ContextWorkspaceScope) {
+  // Keep the panel that owns the one-time address mounted across polling refreshes.
+  const [pinned, setPinned] = useState<string>();
+  const [managing, setManaging] = useState(0);
+  const nextChat = chats.find((chat) => chat.scope_id === pinned) ?? next;
+  const id = nextChat?.scope_id;
+  const onSetup = useCallback((active: boolean) => setPinned(active ? id : undefined), [id]);
+  const onManage = useCallback((active: boolean) => setManaging((n) => n + (active ? 1 : -1)), []);
+  return { nextChat, onSetup, onManage, connecting: !!pinned || managing > 0 };
+}
 
 export function useWaitingBots(
   network: string,
@@ -19,7 +30,9 @@ export function useWaitingBots(
   selected: (ContextWorkspaceScope | undefined)[],
   sessions: Map<string, string>,
 ) {
-  const bots = selected.filter(cloud);
+  const ordered = selected.filter(cloud);
+  // Poll by scope so changing who speaks first preserves each panel and its feedback.
+  const bots = [...ordered].sort((a, b) => a.scope_id.localeCompare(b.scope_id));
   const key = JSON.stringify([network, device, ...bots.map((p) => [p.scope_id, sessions.get(p.scope_id)])]);
   const [checkResult, setCheckResult] = useState<{ key: string; states: string[]; next?: number; chats: Map<string, ChatSnapshot> }>();
   useEffect(() => {
@@ -76,13 +89,16 @@ export function useWaitingBots(
     };
   }, [network, device, key]);
   const states = checkResult?.key === key ? checkResult.states : [];
+  const matching = (state: string) => ordered.filter((p) => states[bots.indexOf(p)] === state);
+  const disconnected = matching("disconnected");
+  const pending = checkResult?.key === key ? checkResult.next : undefined;
   return {
     snapshots: checkResult?.key === key ? checkResult.chats : undefined,
     checking: (bots.length > 0 && !states.length),
-    missing: bots.filter((_, i) => states[i] === "idle"),
-    disconnected: bots.filter((_, i) => states[i] === "disconnected"),
-    next: checkResult?.key === key && checkResult.next !== undefined ? bots[checkResult.next] : undefined,
-    retrying: bots.filter((_, i) => states[i] === "unknown"),
+    missing: matching("idle"),
+    disconnected,
+    next: pending !== undefined && states[pending] === "unknown" ? bots[pending] : disconnected[0],
+    retrying: matching("unknown"),
   };
 }
 
@@ -96,6 +112,7 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
   const [loaded, setLoaded] = useState(false);
   useLayoutEffect(() => { setLoaded(false); }, [enabled]);
   const [projects, setProjects] = useState<ContextWorkspaceScope[]>([]);
+  const [allProjects, setAllProjects] = useState<ContextWorkspaceScope[]>([]);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -108,8 +125,8 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
       const current = ++request;
       try {
         const [all, active, settings] = await Promise.all([
-          listContextWorkspaces(signal),
-          contextAgentAvailability(signal),
+          readProjectStatus(listContextWorkspaces, signal),
+          readProjectStatus(contextAgentAvailability, signal),
           nativeSetup ? fetchSettings() : undefined,
         ]);
         if (signal.aborted || current !== request) return;
@@ -128,6 +145,7 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
           }
         }
         setSessions(ids);
+        setAllProjects(all);
         setProjects(
           all.filter(
             (p) =>
@@ -160,6 +178,6 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
     failed,
     retry: () => reload((v) => v + 1),
     sessions, open, occupied,
-    connection: nativeSetup ? { approval, refresh: () => reload((v) => v + 1) } : undefined,
+    connection: nativeSetup ? { approval, allProjects, refresh: () => reload((v) => v + 1) } : undefined,
   };
 }

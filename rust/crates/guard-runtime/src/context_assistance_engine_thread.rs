@@ -104,7 +104,7 @@ pub(super) fn record_key(network: &str) -> String {
     format!("cluster_round_v1_{:x}", Sha256::digest(network.as_bytes()))
 }
 
-fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
+pub(super) fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
     let record = draft::transcript(home, &record_key(network))?;
     if record.is_null() {
         return Ok(Value::Null);
@@ -192,15 +192,22 @@ impl Engine {
         }
         Ok(())
     }
-    pub(super) fn turn_due(&self, session: &str) -> Option<&str> {
-        self.threads
-            .values()
-            .find(|t| {
+    pub(super) fn turn_due(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        session: &str,
+    ) -> Option<&str> {
+        let network = self
+            .threads
+            .iter()
+            .find(|(_, t)| {
                 t.participants
                     .get(t.replies.len())
                     .is_some_and(|(s, _)| s == session)
             })
-            .map(|t| t.id.as_str())
+            .map(|(network, _)| network.clone())?;
+        self.check_thread(runtime, &network).ok()?;
+        self.threads.get(&network).map(|t| t.id.as_str())
     }
     pub(super) fn thread_for(&self, session: &str) -> Option<String> {
         self.threads

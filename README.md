@@ -48,6 +48,11 @@ Run it locally without an account. Use the CLI and local dashboard to manage pro
 </p>
 <!-- hol-sponsors:end -->
 
+<p align="center">
+<a href="https://hol.org/ans/kickoff?from=hol-guard&amp;at=readme"><img src="https://raw.githubusercontent.com/hashgraph-online/awesome-blood/6bf8645f3695defb32cc01a788546cf28c1b4d0a/assets/ans-community-kickoff.png" alt="ANS Community Kickoff, a free online event on January 13, 2027, 12–2 PM ET. RSVP on Luma." width="720"></a><br>
+<sub>Hosted by the Agent Name Service (ANS) Technical Steering Committee and HOL.</sub>
+</p>
+
 ## Install HOL Guard
 
 Requires Python 3.10 or newer, [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html), and a matching native runtime. Check the [platform support and Windows ARM64 setup notes](docs/guard/get-started.md#platform-support) before installing.

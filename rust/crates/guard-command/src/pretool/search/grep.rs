@@ -469,8 +469,9 @@ pub(super) fn absent_target(value: &str, context: ReadContext<'_>) -> bool {
 fn recursive_file_operand(value: &str, context: ReadContext<'_>) -> bool {
     !value.contains(['*', '?', '['])
         && (!value.starts_with('~') || context.shell_home_matches)
-        && tree::expanded_operand(value, context)
+        && (tree::expanded_operand(value, context)
             .is_some_and(|path| std::fs::metadata(path).is_ok_and(|meta| meta.is_file()))
+            || crate::pretool::chain_temporary::saved_in_missing_folder(value, context))
         && !unsafe_search_value(SearchValueRole::Path, value, context)
 }
 

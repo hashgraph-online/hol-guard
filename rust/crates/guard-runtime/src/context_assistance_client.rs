@@ -11,6 +11,8 @@ use serde_json::{json, Map, Value};
 
 #[path = "context_assistance_client_calls.rs"]
 mod calls;
+#[cfg(all(feature = "agent_network_mls", target_os = "macos"))]
+pub(crate) use calls::agent_until;
 pub(crate) use calls::{agent, runner_authority, state_dir};
 
 pub(crate) const CODE_PREFIX: &str = "native_context_assistance_";
