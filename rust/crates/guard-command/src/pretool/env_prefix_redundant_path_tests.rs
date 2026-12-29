@@ -180,6 +180,10 @@ fn a_setting_that_could_change_a_program_stays() {
         "export PATH=\"$HOME/.cargo/bin:$PATH\"; ls; export -p | head",
         "export PATH=\"$HOME/.cargo/bin:$PATH\"; set | head",
         "export PATH=\"$HOME/.cargo/bin:$PATH\"; which -a git",
+        "PATH=\"$PATH:$HOME/.cargo/bin\"; type -Pa git",
+        "export PATH=\"$HOME/.cargo/bin:$PATH\"; echo \"$_\"",
+        "if true; then\nPATH=$PATH\nfi\nls",
+        "if ls; then export PATH=\"$HOME/.cargo/bin:$PATH\"; else ls; fi",
         "HOME=/elsewhere; export PATH=\"$HOME/.cargo/bin:$PATH\"; ls",
         "unset HOME; export PATH=\"$HOME/.cargo/bin:$PATH\"; ls",
         // Dropping these would change when the rest runs, or what it reads.

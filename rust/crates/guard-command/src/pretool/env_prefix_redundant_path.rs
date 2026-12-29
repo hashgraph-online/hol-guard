@@ -150,7 +150,12 @@ fn without_settings(
                     .iter()
                     .position(|token| !token.is_control)?;
             let after = joint(&chars[tokens[setting].end..tokens[word].start])?;
-            if at != index || before == Joint::And && after != Joint::And {
+            // `then PATH=...; fi` holds nothing else, and an empty body is no
+            // command at all.
+            let closes = ["then", "do", "else", "elif", "fi", "done", "esac", "}"]
+                .iter()
+                .any(|closer| spells(&chars, tokens.get(word), closer));
+            if closes || at != index || before == Joint::And && after != Joint::And {
                 return None;
             }
             removed.push((tokens[index].start, tokens[word].start));
@@ -203,7 +208,8 @@ fn joint(gap: &[char]) -> Option<Joint> {
 }
 
 /// Whether the text reads the search path as a value, sets it again, reads
-/// the setting's exit status, or moves the home the value was read against.
+/// what the setting left in `$?` or `$_`, or moves the home the value was read
+/// against.
 /// Such text is not the same without the setting.
 fn reads_setting(text: &str) -> bool {
     const PRINTS_SETTINGS: [&str; 7] = [
@@ -217,7 +223,12 @@ fn reads_setting(text: &str) -> bool {
         before != Some('$') && !before.is_some_and(name) && !after.is_some_and(name)
     });
     let every_place = words(text).any(|word| word == "which" || word == "type")
-        && text.split_whitespace().any(|word| word.starts_with("-a"));
+        && text.split_whitespace().any(|word| {
+            word == "--all"
+                || word
+                    .strip_prefix('-')
+                    .is_some_and(|flags| !flags.starts_with('-') && flags.contains('a'))
+        });
     // `export`, `export -p` and a bare `set` print every setting.
     let prints_all = text.split([';', '\n', '&', '|', '(', ')']).any(|step| {
         let mut step = step.split_whitespace();
@@ -230,9 +241,11 @@ fn reads_setting(text: &str) -> bool {
     moves_home
         || every_place
         || prints_all
-        || ["$?", "${?", "$path", "${path", "path=", "path+="]
-            .iter()
-            .any(|spelled| text.contains(spelled))
+        || [
+            "$?", "${?", "$_", "${_", "LINENO", "$path", "${path", "path=", "path+=",
+        ]
+        .iter()
+        .any(|spelled| text.contains(spelled))
         || text.split(|c: char| !name(c)).any(|word| word == "PATH")
         || words(text).any(|word| PRINTS_SETTINGS.contains(&word.as_str()))
 }
