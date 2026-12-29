@@ -55,7 +55,7 @@ fn print_may_assign(text: &str) -> bool {
         }
         match word.value.strip_prefix('-') {
             None | Some("" | "-") => return false,
-            Some(options) if options.bytes().all(|byte| b"nrlNRE".contains(&byte)) => {}
+            Some(options) if options.bytes().all(|byte| b"nrlNReE".contains(&byte)) => {}
             Some(_) => return true,
         }
     }
@@ -319,9 +319,10 @@ fn shell_words(text: &str) -> Vec<ShellWord> {
             }
             '\'' if !double => single = !single,
             '"' if !single => double = !double,
-            // A backslash-newline is a line continuation; the shell drops both.
+            // A backslash-newline is a line continuation; the shell drops both,
+            // and no word starts there.
             '\\' if !single => match characters.next() {
-                Some('\n') => {}
+                Some('\n') => continue,
                 escaped => word.value.extend(escaped),
             },
             '$' | '`' if !single => {
@@ -391,6 +392,9 @@ mod tests {
             "print ready",
             "print -r -- ready -v",
             "print -n 'a b'",
+            "print -R -e ready",
+            "print -n \\\n ready",
+            "printf \\\n '%s' ready",
             "print",
         ] {
             assert!(!may_assign(text), "{text}");
@@ -399,6 +403,8 @@ mod tests {
             "print -v PATH .",
             "print -rv PATH .",
             "print -n -v PATH .",
+            "print -n \\\n -v PATH ''",
+            "printf \\\n -v PATH ''",
             "print -f '%d' PATH=1",
             "print -P x",
             "print -C PATH=1 x",
