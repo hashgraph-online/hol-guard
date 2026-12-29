@@ -1843,15 +1843,15 @@ def test_aetherhub_contribution_is_external_opt_in_and_reviews_mutating_tools() 
         "aetherhub_cloud_task",
         "aetherhub_auth_flow",
         "aetherhub_infer",
+        "aetherhub_inspect_and_plan",
+        "aetherhub_test_tools",
         "other",
     )
     inherit_tools = (
         "aetherhub_status",
         "aetherhub_compute_status",
         "aetherhub_list_models",
-        "aetherhub_inspect_and_plan",
         "aetherhub_job_status",
-        "aetherhub_test_tools",
     )
     assert declared == {
         **dict.fromkeys(review_tools, "review"),
@@ -1897,15 +1897,15 @@ def test_aetherhub_defaults_are_inert_until_local_enablement() -> None:
         "aetherhub_cloud_task",
         "aetherhub_auth_flow",
         "aetherhub_infer",
+        "aetherhub_inspect_and_plan",
+        "aetherhub_test_tools",
         "unlisted_future_tool",
     )
     inherit_tools = (
         "aetherhub_status",
         "aetherhub_compute_status",
         "aetherhub_list_models",
-        "aetherhub_inspect_and_plan",
         "aetherhub_job_status",
-        "aetherhub_test_tools",
     )
     for tool_name in (*review_tools, *inherit_tools):
         artifact = call(tool_name)

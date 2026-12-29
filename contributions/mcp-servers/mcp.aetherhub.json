@@ -3,7 +3,7 @@
   "id": "mcp.aetherhub",
   "version": "1.0.0",
   "name": "AetherHub MCP",
-  "description": "Reviews AetherHub MCP tools that allocate or release cloud GPUs (ModelScope, Radeon Cloud, Kaggle, Colab), deploy or stop local/SSH/cloud models, run remote cloud tasks, start OAuth/vault auth flows, or send prompts to cloud models. Read-only status, catalog, and planning tools inherit your policy; unlisted tools are reviewed. Off until you turn it on.",
+  "description": "Reviews AetherHub MCP tools that allocate or release cloud GPUs (ModelScope, Radeon Cloud, Kaggle, Colab), deploy or stop local/SSH/cloud models, run remote cloud tasks, start OAuth/vault auth flows, inspect remote model sources, probe live models, or send prompts to cloud models. Read-only status and catalog tools inherit your policy; unlisted tools are reviewed. Off until you turn it on.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -33,9 +33,9 @@
     { "name": "aetherhub_status", "state": "inherit" },
     { "name": "aetherhub_compute_status", "state": "inherit" },
     { "name": "aetherhub_list_models", "state": "inherit" },
-    { "name": "aetherhub_inspect_and_plan", "state": "inherit" },
+    { "name": "aetherhub_inspect_and_plan", "state": "review" },
     { "name": "aetherhub_job_status", "state": "inherit" },
-    { "name": "aetherhub_test_tools", "state": "inherit" },
+    { "name": "aetherhub_test_tools", "state": "review" },
     { "name": "aetherhub_deploy", "state": "review" },
     { "name": "aetherhub_stop_service", "state": "review" },
     { "name": "aetherhub_compute_acquire", "state": "review" },
@@ -51,7 +51,7 @@
     "https://pypi.org/project/aetherhub/0.5.5/"
   ],
   "saferAlternatives": [
-    "Use read-only tools (aetherhub_status, aetherhub_compute_status, aetherhub_list_models, aetherhub_inspect_and_plan, aetherhub_job_status, aetherhub_test_tools) before approving any GPU allocation or deployment.",
+    "Use read-only status and catalog tools before approving GPU allocation or deployment. Review model inspection and live readiness probes before allowing those requests.",
     "Keep aetherhub_deploy, aetherhub_compute_acquire, aetherhub_colab_runtimes, aetherhub_cloud_task, aetherhub_auth_flow, and aetherhub_infer on Review so paid GPU usage, remote commands, and prompt egress require confirmation."
   ]
 }
