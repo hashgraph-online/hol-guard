@@ -17,6 +17,7 @@ from types import TracebackType
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bench_browser_relay import PLAYWRIGHT, start
+from browser_lane_windows import program
 from warm_path_probes import _ProxySession
 
 WIDTHS = (1280, 360)
@@ -27,7 +28,7 @@ class Person:
     def __init__(self, env: dict[str, str], folder: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
         argv = ["npx", "-y", PLAYWRIGHT, "--isolated", "--headless", "--output-dir", str(folder)]
-        self._session = _ProxySession(argv, env, folder, folder / "person.stderr")
+        self._session = _ProxySession(program(argv, env), env, folder, folder / "person.stderr")
         self._next = 1
         start(self._session)
 

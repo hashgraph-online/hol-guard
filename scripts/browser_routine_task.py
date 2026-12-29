@@ -28,7 +28,7 @@ import browser_card_ceiling
 from browser_check_steps import Bench
 from browser_fixture_person import Person, control, without_links
 from browser_fixture_sites import Page, Seen, Sites, html, serving, unresolved
-from browser_lane_drivers import DRIVERS, Driver
+from browser_lane_drivers import DRIVERS, Driver, NoElementError
 from browser_lane_home import TOOLS, lane
 from browser_live_session import ASK_FIRST, OTHER, SHOP, THIRD
 
@@ -151,14 +151,19 @@ def steps(at: SiteBench, driver: Driver, sites: Sites, host: str, picture: str) 
     rows: list[dict[str, object]] = []
     snapshot = ""
     for number, (does, what) in enumerate(TASK, 1):
-        if does == "open":
-            call = driver.open(sites.url(host, what))
-        elif does == "read":
-            call = driver.read()
-        elif does == "type":
-            call = driver.type(snapshot, what, "bowl")
-        else:
-            call = driver.click(snapshot, what)
+        try:
+            if does == "open":
+                call = driver.open(sites.url(host, what))
+            elif does == "read":
+                call = driver.read()
+            elif does == "type":
+                call = driver.type(snapshot, what, "bowl")
+            else:
+                call = driver.click(snapshot, what)
+        except NoElementError as error:
+            # A failed step, so the report still tells what every step before it did.
+            rows.append({"answer": str(error), "step": f"{does} {what}", "went": False, "asks": []})
+            break
         outcome = at.attempt(*call, lambda _: True, picture=f"{picture}-{number:02}")
         if does == "read":
             snapshot = outcome.answer.text

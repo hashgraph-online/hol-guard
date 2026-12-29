@@ -9290,6 +9290,14 @@
     "expectation": "block",
     "sha256": "f916d301349fb29ce0c58251755157da2b33e58f934565a00137a63c54f814f3"
    },
+   "browser-quiet-driver-looks-after-open": {
+    "expectation": "allow",
+    "sha256": "225f17d150f3c22e64f9fd0a2b5f6460c3caed52b78df15cbbc2ad8ec6e26fab"
+   },
+   "browser-blocked-driver-script-reads-cookie-after-open": {
+    "expectation": "block",
+    "sha256": "3e0dd847aa4880ada41cacfd39ae800cac43fad53d5038e4368fa5960fef7325"
+   },
    "browser-blocked-upload-environment-file": {
     "expectation": "block",
     "sha256": "99c495df50f6887e0a08de416b63dec93eaf814d2ede0bef203d58911083506b"

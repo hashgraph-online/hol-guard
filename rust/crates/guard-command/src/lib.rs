@@ -49,6 +49,8 @@ pub mod browser_driver_compile;
 pub mod browser_driver_enablement;
 pub mod browser_driver_match;
 pub mod browser_driver_observe;
+pub mod browser_driver_pages;
+pub mod browser_driver_step;
 mod browser_element_target;
 pub mod browser_first_party_drivers;
 pub mod browser_frame_scope;
