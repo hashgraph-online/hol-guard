@@ -18,22 +18,86 @@ pub(super) fn printf_sets_variable(segment: &CommandSegmentV1) -> bool {
 /// Whether a step may leave a shell variable changed for the steps after it.
 /// The command word alone does not show it: `2>/dev/null printf -v PATH .` and
 /// `time printf -v PATH .` start with another word, and `echo $((PATH=1))`
-/// assigns through its operand, as `test -v 'path[PATH=1]'` does in zsh.
+/// assigns through its operand, as `test -t PATH=1` does in zsh. Whatever a
+/// name holds is worked out in turn, so only a plain number is a safe operand
+/// where the shell reads arithmetic.
 pub(super) fn step_may_assign(segment: &CommandSegmentV1) -> bool {
-    let reads_a_subscript = segment.executable.as_deref() == Some("test")
-        && segment.arguments.iter().any(|argument| argument == "-v");
-    reads_a_subscript
-        || printf_sets_variable(segment)
-        || super::shell_arithmetic::arithmetic_assigns(&segment.text)
+    let not_a_number = |word: &ShellWord| word.expands || !plain_number(&word.value);
+    match segment
+        .executable
+        .as_deref()
+        .map(super::executable_basename)
+    {
+        Some("printf") if printf_may_assign(&segment.text, not_a_number) => return true,
+        Some("test" | "[" | "[[") if test_may_assign(&segment.text) => return true,
+        _ => {}
+    }
+    super::shell_arithmetic::arithmetic_assigns(&segment.text)
         || super::shell_flow::expansion_assigns(&segment.text)
         || super::control_flow_flatten::command_word_changes_shell_state(&segment.text)
 }
 
-/// Whether the `printf` in `text` may assign a variable: `-v NAME` before the format or `--`,
-/// or a `%n` conversion. zsh works out a numeric conversion's argument as arithmetic, so an
-/// `=` there (`printf %d PATH=1`) counts as well. Quotes are removed (`"-"v` is `-v`) and redirections dropped wherever
-/// they stand; another leading option, an expanded format or a mixed redirect word counts.
+/// Whether a `test` hands the shell an operand it may work out as arithmetic
+/// or as a subscript: `-v` with more than a name, or `-t` or a numeric
+/// comparison with more than a number.
+fn test_may_assign(text: &str) -> bool {
+    let words = shell_words(text);
+    let Some(at) = words
+        .iter()
+        .position(|word| matches!(word.value.as_str(), "test" | "[" | "[["))
+    else {
+        return true;
+    };
+    let Some(words) = operands(&words[at + 1..]) else {
+        return true;
+    };
+    let number = |word: &&ShellWord| !word.expands && plain_number(&word.value);
+    let name = |word: &&ShellWord| {
+        !word.expands
+            && word
+                .value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    };
+    words.iter().enumerate().any(|(index, word)| {
+        let next = words.get(index + 1);
+        match word.value.as_str() {
+            "-v" => next.is_some_and(|word| !name(word)),
+            "-t" => next.is_some_and(|word| !number(word)),
+            "-eq" | "-ne" | "-lt" | "-le" | "-gt" | "-ge" => {
+                next.is_some_and(|word| !number(word)) || index > 0 && !number(&words[index - 1])
+            }
+            _ => false,
+        }
+    })
+}
+
+/// A decimal number with at most one sign and one point.
+fn plain_number(value: &str) -> bool {
+    let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
+    digits.bytes().any(|byte| byte.is_ascii_digit())
+        && digits
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || byte == b'.')
+        && digits.matches('.').count() < 2
+}
+
+/// Whether the `printf` in `text` may assign a variable: `-v NAME` before the
+/// format or `--`, or a `%n` conversion. zsh works out a numeric conversion's
+/// operand as arithmetic, so one that spells an assignment
+/// (`printf %d PATH=1`, `printf %d PATH++`) counts as well. Quotes are removed
+/// (`"-"v` is `-v`) and redirections dropped wherever they stand; another
+/// leading option, an expanded format or a mixed redirect word counts.
 pub(super) fn printf_assigns(text: &str) -> bool {
+    printf_may_assign(text, |word| {
+        let substitution = word.expands && word.value.starts_with(['`', '$']);
+        !substitution && ["=", "++", "--"].iter().any(|at| word.value.contains(at))
+    })
+}
+
+/// As [`printf_assigns`], with `assigns` judging each operand the shell works
+/// out as arithmetic.
+fn printf_may_assign(text: &str, assigns: impl Fn(&ShellWord) -> bool) -> bool {
     let words = shell_words(text);
     let Some(at) = words
         .iter()
@@ -41,19 +105,50 @@ pub(super) fn printf_assigns(text: &str) -> bool {
     else {
         return true;
     };
-    let words = &words[at + 1..];
-    format_of(words).is_none_or(|format| {
-        format.is_some_and(|format| {
-            let argument_assigns = || {
-                words
-                    .iter()
-                    .any(|word| !std::ptr::eq(word, format) && word.value.contains('='))
-            };
-            format.expands
-                || format_counts(&format.value)
-                || (!prints_text(&format.value) && argument_assigns())
-        })
-    })
+    let Some(arguments) = format_and_operands(&words[at + 1..]) else {
+        return true;
+    };
+    let Some((format, operands)) = arguments.split_first() else {
+        return false;
+    };
+    if format.expands || format_counts(&format.value) {
+        return true;
+    }
+    let numeric = numeric_operands(&format.value);
+    // The format repeats until every operand is used.
+    !numeric.is_empty()
+        && operands
+            .iter()
+            .enumerate()
+            .any(|(index, word)| numeric[index % numeric.len()] && assigns(word))
+}
+
+/// For each operand one pass of a printf format takes, whether the shell reads
+/// it as a number: a `*` width or precision, or a conversion that does not
+/// print text. A format that numbers its operands (`%2$d`) reads as one number
+/// for all of them.
+fn numeric_operands(format: &str) -> Vec<bool> {
+    let mut operands = Vec::new();
+    let mut characters = format.chars();
+    while characters.any(|character| character == '%') {
+        for character in characters.by_ref() {
+            match character {
+                '*' => operands.push(true),
+                '$' => return vec![true],
+                '%' => break,
+                's' | 'b' | 'q' | 'c' => {
+                    operands.push(false);
+                    break;
+                }
+                character if "-+ #'0123456789.hjlLtz".contains(character) => {}
+                _ => {
+                    operands.push(true);
+                    break;
+                }
+            }
+        }
+    }
+    operands
 }
 
 /// Whether a `printf` among the `words` of `text` may bind a name. One that
@@ -77,8 +172,8 @@ pub(super) fn each_printf_only_prints(text: &str, expected: usize) -> bool {
     starts.len() == expected
         && starts.into_iter().all(|at| {
             matches!(
-                format_of(&words[at + 1..]),
-                Some(Some(format)) if !format.expands && prints_text(&format.value)
+                format_and_operands(&words[at + 1..]).as_deref(),
+                Some([format, ..]) if !format.expands && prints_text(&format.value)
             )
         })
 }
@@ -98,9 +193,23 @@ fn prints_text(format: &str) -> bool {
     true
 }
 
-/// The format among the words after `printf`, `Some(None)` when there is
-/// none, or `None` when an option or a redirection leaves it unread.
-fn format_of(words: &[ShellWord]) -> Option<Option<&ShellWord>> {
+/// The format and its operands among the words after `printf`, empty when
+/// there is no format, or `None` when an option or a redirection leaves it
+/// unread.
+fn format_and_operands(words: &[ShellWord]) -> Option<Vec<&ShellWord>> {
+    let mut arguments = operands(words)?;
+    let first = arguments.first();
+    if first.is_some_and(|word| word.value == "--" && !word.expands) {
+        arguments.remove(0);
+    } else if first.is_some_and(|word| word.value.starts_with('-')) {
+        return None;
+    }
+    Some(arguments)
+}
+
+/// `words` without their redirections, or `None` when a word mixes one with
+/// other text.
+fn operands(words: &[ShellWord]) -> Option<Vec<&ShellWord>> {
     let mut arguments = Vec::new();
     let mut rest = words.iter();
     while let Some(word) = rest.next() {
@@ -118,14 +227,7 @@ fn format_of(words: &[ShellWord]) -> Option<Option<&ShellWord>> {
             _ => return None,
         }
     }
-    let mut arguments = arguments.into_iter();
-    let mut format = arguments.next();
-    if format.is_some_and(|word| word.value == "--" && !word.expands) {
-        format = arguments.next();
-    } else if format.is_some_and(|word| word.value.starts_with('-')) {
-        return None;
-    }
-    Some(format)
+    Some(arguments)
 }
 
 /// A word of shell text with its quoting removed.
