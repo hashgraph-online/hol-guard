@@ -63,6 +63,45 @@ fn directory_parts(
     super::safe_reads::and_chained_cds(model, context)
 }
 
+/// Whether a Git step could start a helper that nothing looks for where the
+/// step runs. The execution-context floor follows every `cd` for the
+/// inspections it names; the rest, such as `git apply --check`, are probed
+/// only where [`runs_helpers`] looks.
+pub(super) fn leaves_a_helper_unprobed(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> bool {
+    (0..model.segments.len()).any(|index| {
+        let child = super::fanout_reads::git_xargs_child(model, index);
+        let step = child.as_ref().unwrap_or(&model.segments[index]);
+        (child.is_some() || !super::git_read_floor::may_inspect(&step.arguments))
+            && segment_runs_helpers(step, context)
+    }) && !follows_every_cd(model, context)
+}
+
+/// Whether [`runs_helpers`] judges every step of `model` in each directory it
+/// can run in. A `cd` that [`directory_parts`] cannot split at, such as the
+/// second one in `cd <a>; ls && cd <b> && git apply --check`, leaves the steps
+/// after it probed where the command started.
+fn follows_every_cd(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    let rest = super::segment_proof::after_read_prefix(model, context);
+    let model = rest.as_ref().unwrap_or(model);
+    if let Some(parts) = directory_parts(model, context) {
+        return parts.iter().all(|(part, cwd)| {
+            let there = PathContext {
+                cwd: cwd.as_deref().or(context.cwd),
+                ..context
+            };
+            follows_every_cd(part, there)
+        });
+    }
+    let moves = |segment: &crate::CommandSegmentV1| segment.executable.as_deref() == Some("cd");
+    let mut segments = model.segments.iter();
+    let leads = segments.next().is_some_and(moves);
+    !segments.any(moves)
+        && (!leads || super::segment_proof::git_read_cwd_compound_context(model, context).is_some())
+}
+
 /// Whether this segment's one `-C` route lands where Git discovers no
 /// repository.
 ///

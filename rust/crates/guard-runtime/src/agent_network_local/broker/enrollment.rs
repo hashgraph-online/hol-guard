@@ -137,6 +137,44 @@ impl Drop for PendingPair {
     }
 }
 
+// Private messaging has no registration receipt or billing intent. Keep the
+// Cluster and device reference local, and recheck both before saving the grant.
+pub(super) fn private_inbox(home: &Path, body: &Value, owner: &Owner, payload: &Value) -> Reply {
+    gate(home)?;
+    let invalid = || (502, json!({"error":"broker_pairing_invalid"}));
+    let changed = || (409, json!({"error":"network_selection_changed"}));
+    let network = body["network_id"].as_str().ok_or_else(changed)?;
+    let reference = body["agent_ref"]
+        .as_str()
+        .filter(|id| id.starts_with("device:"))
+        .ok_or_else(changed)?;
+    Intent::select(home, body, owner)?;
+    let raw = owner.request(home, Action::Pair, payload)?;
+    owner.verify(home)?;
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Inbox {
+        runtime_id: String,
+        #[serde(flatten)]
+        pair: PendingPair,
+    }
+    let Inbox { runtime_id, pair } = serde_json::from_slice(&raw).map_err(|_| invalid())?;
+    if !is_uuid(&runtime_id) || !is_uuid(&pair.grant_id) || !not_expired(&pair.expires_at) {
+        return Err(invalid());
+    }
+    complete_pairing(
+        home,
+        &pair.pairing_code,
+        Some((
+            &runtime_id,
+            &pair.grant_id,
+            owner,
+            PairTarget::Device { network, reference },
+        )),
+    )?;
+    Ok(json!({"state":"paired"}))
+}
+
 pub(super) fn pair_enrollment(home: &Path, body: &Value) -> Reply {
     gate(home)?;
     if body.get("agent_ref").is_some() {
@@ -180,7 +218,12 @@ pub(super) fn pair_enrollment(home: &Path, body: &Value) -> Reply {
     let mut paired = complete_pairing(
         home,
         &pending.pairing_code,
-        Some((runtime_id, &pending.grant_id, &access, &intent)),
+        Some((
+            runtime_id,
+            &pending.grant_id,
+            &access,
+            PairTarget::Enrollment(&intent),
+        )),
     )?;
     // A housekeeping write failure cannot undo an already stored credential.
     if intent.finish(home, runtime_id).is_err() {

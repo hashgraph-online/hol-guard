@@ -150,7 +150,7 @@ pub(super) fn git_after_later_cd(model: &CanonicalCommandV1) -> bool {
 
 /// Whether Git arguments may name an inspection operation. Global options that
 /// relocate or reconfigure Git count as inspections, so they stay reviewed.
-fn may_inspect(arguments: &[String]) -> bool {
+pub(in crate::pretool) fn may_inspect(arguments: &[String]) -> bool {
     let mut index = 0;
     while let Some(argument) = arguments.get(index) {
         match argument.as_str() {
