@@ -338,7 +338,7 @@ def test_a_replacement_for_a_frozen_service_goes_on_only_while_the_first_call_do
     hunt = hook_hold.ServiceHunt(guard_home, frozen=True)
     running = [11]
     monkeypatch.setattr(hunt, "_hooks", lambda: running)
-    monkeypatch.setattr(hook_hold, "_exists", lambda pid: pid in running)
+    monkeypatch.setattr(hook_hold.processes, "exists", lambda pid: pid in running)
     try:
         hunt._hold()
         assert sent == [(service.pid, signal.SIGSTOP)]

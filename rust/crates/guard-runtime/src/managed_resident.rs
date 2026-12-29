@@ -77,9 +77,7 @@ use crate::resident_state::{
     token_from_state,
 };
 
-pub(crate) fn client_stream(state_base: &Path) -> Result<(), String> {
-    client_stream::run(state_base)
-}
+pub(crate) use client_stream::route as client_stream_route;
 
 /// Start this runtime's resident, if no client is already holding one, and
 /// keep it up for a bounded window so a session's first hook does not pay

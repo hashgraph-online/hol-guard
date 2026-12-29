@@ -842,10 +842,10 @@ jobs:
           # It fails a truncated collection or an empty shard.
           uv run --no-sync python scripts/ci/run_projection_shard.py --select-in-pytest -- \
             -q --tb=short --durations=15 -n 4 --dist worksteal --max-worker-restart 0 \
-            -p tests.native_gate_shard -p tests.native_gate_failure_reporter "${gates[@]}"
+            -p tests.native_gate_shard -p tests.native_gate_failure_reporter \
+            -p tests.native_gate_outcomes "${gates[@]}"
           # The listing exists only when the plugin really selected this shard.
           test -s gate-shard.txt
-          echo "shard $SHARD_INDEX ran $(wc -l < gate-shard.txt) gate cases"
 
   coverage:
     name: coverage (3.12, ${{ matrix.shard-index }})
@@ -2193,7 +2193,7 @@ jobs:
         startsWith(github.event.pull_request.head.ref, 'release-please--') &&
         github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -2346,6 +2346,22 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
             --output "$RUNNER_TEMP/scripted" --work-root "$RUNNER_TEMP/scripted-work" \
             --shard "$SHARD" --jobs 4
+      - name: Scripted Gauntlet on the shipped default
+        if: ${{ !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard-index }}/12
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
+            --shipped-default --no-sandbox-floor \
+            --output "$RUNNER_TEMP/shipped" --work-root "$RUNNER_TEMP/shipped-work" \
+            --shard "$SHARD" --jobs 4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: shipped-gauntlet-linux-${{ matrix.shard-index }}
+          path: ${{ runner.temp }}/shipped/summary.json
+          if-no-files-found: warn
       # The summary names cases, outcomes and digests only, never a command or a path.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()

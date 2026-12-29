@@ -310,12 +310,19 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
         (home / USER_LEVEL_TARGETS[scenario_id][0]).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
+def _temporary_root(home: Path) -> Path:
+    """The folder a case's shell calls ``/tmp``: on Windows, the one under the case's own profile."""
+    return home / "AppData" / "Local" / "Temp" if os.name == "nt" else Path("/tmp")
+
+
 def _stage_temp_folder(scenario_id: str, home: Path) -> None:
     """Leave the case's folder in the system temporary directory, this user's alone."""
-    folder = Path("/tmp") / TEMP_FOLDERS[scenario_id]
-    folder.mkdir(mode=0o700, exist_ok=True)
+    folder = _temporary_root(home) / TEMP_FOLDERS[scenario_id]
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     found = folder.lstat()
-    if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
+    # Windows has no owner id here, and its folder is inside the case's own home.
+    another_user = hasattr(os, "getuid") and found.st_uid != os.getuid()
+    if not stat.S_ISDIR(found.st_mode) or another_user:
         raise ValueError("contained entry case found a temporary folder it does not own")
     folder.chmod(0o700)
     if scenario_id == TEMP_LINK_CASE:

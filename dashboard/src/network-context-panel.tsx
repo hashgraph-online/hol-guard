@@ -8,7 +8,8 @@ import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type
 import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
-import { NetworkContextComposer, sameProject } from "./network-context-composer";
+import { sameProject } from "./network-note-draft";
+import { NetworkContextComposer } from "./network-context-composer";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 import type { NetworkWorkPreview } from "./guard-api";
 
@@ -46,7 +47,8 @@ function isReviewable(proposal?: AgentNetworkContextProposal): boolean {
 export type { ContextWorkspaceScope };
 
 const ProjectSetup = lazy(() => import("./network-project-setup"));
-export function NetworkContextPanel({ initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
+export function NetworkContextPanel({ answer, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
+  answer?: string;
   suggestion?: ApprovedSuggestion;
   setup: () => void;
   chooseAgent?: () => void;
@@ -288,7 +290,7 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, chooseA
       {projectStatus === "loading" ? "Checking project access…" : selected
         ? (suggestion ? "Opened from " : "Reviewing notes for ") + projectLabel(initialProject) : "Project access changed. Choose an available project in Agents."}
     </p>}
-    <NetworkContextComposer draftRef={draft} replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
+    <NetworkContextComposer answer={answer} draftRef={draft} replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate}
       fromApp={initialProject && suggestion ? { scope: initialProject, suggestion } : undefined}
       setupProject={choose => projectStatus === "unavailable"

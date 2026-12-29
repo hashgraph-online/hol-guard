@@ -259,6 +259,25 @@ fn an_installed_tool_the_runner_would_not_start_is_reviewed() {
 /// Starting an installed tool, or asking the runner about itself, fetches
 /// nothing, with or without a settings file.
 #[test]
+fn a_fetch_spelled_as_the_resolved_launcher_is_reviewed() {
+    let fixture = Fixture::new(true);
+    for program in [
+        "/opt/node/bin/npx",
+        r"C:\Program Files\nodejs\npx.CMD",
+        r"C:\Program Files\nodejs\npx.cmd",
+        r"C:\tools\bun\bunx.exe",
+    ] {
+        let verdict = fixture.decide(Some("omp"), &[program, "--yes", "left-pad@1.3.0"]);
+        assert_eq!(verdict.action, "review", "{program}");
+        assert_eq!(verdict.risk_signals, [HELD_SIGNAL], "{program}");
+    }
+    let verdict = fixture.decide(Some("omp"), &[r"C:\tools\bun\bun.exe", "x", "left-pad"]);
+    assert_eq!(verdict.action, "review");
+    let verdict = fixture.decide(Some("omp"), &[r"C:\nodejs\npm.CMD", "--version"]);
+    assert_eq!(verdict.action, "allow");
+}
+
+#[test]
 fn a_run_that_fetches_nothing_stays_quiet_beside_a_settings_file() {
     let mut fixture = Fixture::new(true);
     std::fs::write(fixture.home.path().join(".npmrc"), "fund=false\n").unwrap();

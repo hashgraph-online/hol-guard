@@ -2,7 +2,6 @@ use super::*;
 #[cfg(unix)]
 use base64::Engine;
 use serde_json::Value;
-#[cfg(unix)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const VECTORS: &str = include_str!("../../../../tests/fixtures/portable-project-identity.v1.json");
@@ -10,7 +9,6 @@ const VECTORS: &str = include_str!("../../../../tests/fixtures/portable-project-
 const SCHEMA: &str = "guard.portable-project-identity.vectors.v1";
 
 /// A fresh canonical directory (`/var` is a link on macOS).
-#[cfg(unix)]
 fn scratch(label: &str) -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let path = std::env::temp_dir().join(format!(
@@ -92,13 +90,11 @@ fn the_corpus_holds_sixty_config_variants() {
     assert_eq!(corpus, 60);
 }
 
-#[cfg(unix)]
 fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().expect("parent")).expect("parent dir");
     fs::write(path, text).expect("write");
 }
 
-#[cfg(unix)]
 fn repository(root: &Path) {
     let remote = "https://github.com/example/cached.git";
     write(
@@ -338,6 +334,24 @@ fn a_relative_workspace_python_would_rewrite_is_unknown() {
         resolve_relative("dangling", &cwd),
         PortableIdentity::Unknown
     );
+    fs::remove_dir_all(&root).ok();
+}
+
+/// Saved package approvals are looked up under an opaque label. Windows
+/// refuses its colons as an invalid name; an unsettled answer there dropped
+/// every saved approval while keeping saved blocks.
+#[test]
+fn an_opaque_package_label_reads_the_project_around_it() {
+    let root = scratch("opaque-label");
+    let cwd = root.to_str().expect("utf-8").trim_start_matches(r"\\?\");
+    let label = format!("package-request-workspace:v2:{}", "a".repeat(64));
+    assert_eq!(resolve_relative(&label, cwd), PortableIdentity::Absent);
+
+    repository(&root);
+    assert!(matches!(
+        resolve_relative(&label, cwd),
+        PortableIdentity::Identity(_)
+    ));
     fs::remove_dir_all(&root).ok();
 }
 

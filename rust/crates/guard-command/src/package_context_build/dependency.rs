@@ -95,7 +95,14 @@ pub(super) fn dependency_material(
             configured
         };
         for relative in paths {
-            let mut resolved = resolve_within_workspace(fs, workspace, &relative)?;
+            // Windows clients may spell a manifest `sub\package.json`. A path
+            // that cannot be modelled is reported missing.
+            let modelled = super::windows_paths::model(&relative);
+            let relative = modelled.clone().unwrap_or(relative);
+            let mut resolved = match modelled {
+                Some(_) => resolve_within_workspace(fs, workspace, &relative)?,
+                None => None,
+            };
             if let Some(path) = &resolved {
                 if !fs.exists(path)? {
                     resolved = None;

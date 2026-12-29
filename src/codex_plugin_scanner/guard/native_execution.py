@@ -72,6 +72,7 @@ def _resident_request(
     record_success: bool = True,
     record_resilience: bool = True,
     status: NativeRuntimeStatus | None = None,
+    expected_runtime_sha256: str | None = None,
     diagnostic: bool = False,
     idle_only: bool = False,
     deadline_monotonic: float | None = None,
@@ -94,6 +95,8 @@ def _resident_request(
     if status is None:
         status = native_runtime_status()
     if not status.available or not status.compatible or status.identity is None or status.capabilities is None:
+        return None
+    if expected_runtime_sha256 is not None and expected_runtime_sha256 != status.identity.sha256:
         return None
     features = set(status.capabilities.features)
     if _RESIDENT_PROTOCOL_FEATURE not in features or required_feature not in features:
@@ -125,6 +128,8 @@ def _resident_request(
         send = partial(send, deadline_monotonic=deadline_monotonic)
     if idle_only:
         send = partial(send, idle_only=True, deadline_monotonic=deadline_monotonic)
+    if expected_runtime_sha256 is not None:
+        send = partial(send, expected_runtime_sha256=expected_runtime_sha256)
     if on_send is not None:
         on_send()
     response = send(

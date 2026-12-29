@@ -101,6 +101,16 @@ fn fetch_routes_reject_programs_rewrites_and_refspecs() {
         ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
     ];
     assert!(!fetch_config_routes_execution(&config(&base)));
+    // What `git clone --depth 1` and `--single-branch` configure.
+    for single in [
+        "+refs/heads/main:refs/remotes/origin/main",
+        "refs/heads/fix/a.b:refs/remotes/origin/fix/a.b",
+    ] {
+        assert!(
+            !fetch_config_routes_execution(&config(&[base[0], ("remote.origin.fetch", single)])),
+            "{single}"
+        );
+    }
     // Rules that only exchange one GitHub spelling for another.
     for rewrite in [
         ("url.https://github.com/.insteadof", "git@github.com:"),
@@ -136,6 +146,15 @@ fn fetch_routes_reject_programs_rewrites_and_refspecs() {
         ("url.https://github.com/.insteadof", "https://evil.example/"),
         ("remote.origin.fetch", "+refs/*:refs/*"),
         ("remote.origin.fetch", "refs/heads/main:refs/heads/main"),
+        (
+            "remote.origin.fetch",
+            "+refs/heads/main:refs/remotes/origin/other",
+        ),
+        (
+            "remote.origin.fetch",
+            "+refs/heads/main:refs/remotes/upstream/main",
+        ),
+        ("remote.origin.fetch", "+refs/tags/v1:refs/tags/v1"),
         ("remote.origin.mirror", "true"),
         ("fetch.recursesubmodules", "yes"),
         ("remote.origin.tagopt", "--tags"),

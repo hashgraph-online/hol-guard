@@ -76,10 +76,17 @@ pub(super) fn rejudge(
     context: super::super::PathContext<'_>,
     judge: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
-    if !matches!(
-        raw.minimum_action.as_str(),
-        "allow" | "warn" | "sandbox-required"
-    ) {
+    // Windows already reviews these lines as commands nobody vouches for. The review stays; it
+    // only says what is true of the text that runs later, as it does on other systems.
+    let named_on_windows = cfg!(windows)
+        && raw.minimum_action == "review"
+        && raw.reason_code == "native_command_review_required";
+    if !named_on_windows
+        && !matches!(
+            raw.minimum_action.as_str(),
+            "allow" | "warn" | "sandbox-required"
+        )
+    {
         return raw;
     }
     let Some(command) = super::extract_generic_signals(payload)
@@ -93,6 +100,9 @@ pub(super) fn rejudge(
     let Some(projections) = later_text_written_out(&command) else {
         return floor::unresolved(raw);
     };
+    if named_on_windows {
+        return raw;
+    }
     let mut verdict = raw;
     for projected in projections {
         let judged = judge(&super::payload_with_command(payload, &command, &projected));

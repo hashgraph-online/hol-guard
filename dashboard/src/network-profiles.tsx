@@ -5,7 +5,7 @@ import { HiMiniComputerDesktop } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { ProfileDevices } from "./network-profile-devices";
-import { profileLabels } from "./network-choice-labels";
+import { profileLabels, workNameProblem } from "./network-choice-labels";
 import { deviceProfiles, NetworkAccessError, NetworkAuthorizationUnavailable, NetworkConsentRequired,
   type DeviceProfilePage, type ProfileAction } from "./network-enrollment-api";
 
@@ -55,9 +55,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   const name = draft ?? original;
   useNetworkDraft(!!draft?.trim() && (!page || draft.trim() !== original));
   const duplicate = page?.profiles.some(p => p.id !== target?.id && p.name.normalize("NFC") === name.trim().normalize("NFC"));
-  const problem = name.trim().length > 80 ? "Shorten your work name to 80 characters or fewer."
-    : /[\p{Cc}\p{Bidi_Control}]/u.test(name.trim()) ? "Retype your name without hidden formatting or control characters."
-    : duplicate ? "You already have a profile with this name. Choose a different name." : "";
+  const problem = workNameProblem(name) || (duplicate ? "You already have a profile with this name. Choose a different name." : "");
   const canSave = !pending && !!name.trim() && !problem && name.trim() !== target?.name;
 
   useEffect(() => {

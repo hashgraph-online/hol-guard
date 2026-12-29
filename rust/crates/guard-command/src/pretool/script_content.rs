@@ -19,10 +19,12 @@ mod brokered;
 mod entry_harm;
 pub(in crate::pretool) use brokered::carries_network;
 pub use brokered::{register_network_broker_probe, NetworkBrokerProbe};
+mod compiled_modules;
 mod constant_import;
 mod destructive_git;
 pub(in crate::pretool) mod docstrings;
 pub(in crate::pretool) mod fed;
+pub(in crate::pretool) mod fed_folder;
 pub(in crate::pretool) mod host_reach;
 mod launch;
 pub(in crate::pretool) mod launched_jobs;
@@ -828,11 +830,22 @@ fn assess_programs(
         let moved = segments[..index].iter().any(launch::changes_directory);
         let reachable = |path: &str| !moved || Path::new(path).is_absolute();
         let elsewhere = moved && !launch::enters_own_directory(&segments[..index], context);
+        // A step reader may have followed the `cd` for a fed program.
+        let followed = (elsewhere
+            && !remote
+            && language == Language::Python
+            && matches!(program, Program::Stdin))
+        .then(fed_folder::held)
+        .flatten();
+        let elsewhere = elsewhere && followed.is_none();
         // Imports resolve against the working directory for inline source,
         // and inside the container for a remote program, so they are not read.
         let imports_from = || {
             (!elsewhere && !remote)
-                .then(|| context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok()))
+                .then(|| match &followed {
+                    Some(folder) => Some(folder.clone()),
+                    None => context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok()),
+                })
                 .flatten()
         };
         let inline = matches!(program, Program::Inline(_)) && !remote;
@@ -1254,7 +1267,11 @@ fn read_graph_files(
                     for path in paths.iter().chain(&added) {
                         imports.extend(python_imports(&code, path, directory));
                     }
-                    (imports, true)
+                    let named = imports_named(&code);
+                    let compiled = std::iter::once(root)
+                        .chain(paths.iter().chain(&added).map(PathBuf::as_path))
+                        .any(|path| compiled_modules::beside(&named, path, directory));
+                    (imports, !compiled)
                 }
             };
             // A relative import that does not resolve is code this scan never
@@ -1364,6 +1381,22 @@ fn package_main(directory: &Path) -> Option<String> {
 /// the launched script's directory (`sys.path[0]`), a relative one from the
 /// importing module's package, one parent up for each dot past the first.
 fn python_imports(source: &str, root: &Path, directory: &Path) -> Vec<PathBuf> {
+    imports_named(source)
+        .into_iter()
+        .flat_map(|(dots, module)| {
+            let base = match dots {
+                0 => Some(root),
+                _ => directory.ancestors().nth(dots - 1),
+            };
+            base.map(|base| python_module_files(base, &module))
+                .unwrap_or_default()
+        })
+        .flat_map(linked_modules::locations)
+        .collect()
+}
+
+/// The modules a Python source names: the dots before the name, and the name.
+fn imports_named(source: &str) -> Vec<(usize, String)> {
     let listed = |names: &str| -> Vec<String> {
         // A comment may follow each line of a multi-line list.
         names
@@ -1411,15 +1444,6 @@ fn python_imports(source: &str, root: &Path, directory: &Path) -> Vec<PathBuf> {
                     !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
                 })
         })
-        .flat_map(|(dots, module)| {
-            let base = match dots {
-                0 => Some(root),
-                _ => directory.ancestors().nth(dots - 1),
-            };
-            base.map(|base| python_module_files(base, &module))
-                .unwrap_or_default()
-        })
-        .flat_map(linked_modules::locations)
         .collect()
 }
 

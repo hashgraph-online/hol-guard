@@ -16,7 +16,15 @@ runs:
         case "$RUNNER_OS" in
           Linux) sudo ip address add "$address/32" dev lo ;;
           macOS) sudo ifconfig lo0 alias "$address" 255.255.255.255 ;;
+          Windows) netsh interface ipv4 add address "Loopback Pseudo-Interface 1" "$address" 255.255.255.255 ;;
           *) echo "no stand-in address on $RUNNER_OS" >&2; exit 1 ;;
         esac
-        echo "$address $name" | sudo tee -a /etc/hosts >/dev/null
-        python3 -I -c 'import socket, sys; found = {row[4][0] for row in socket.getaddrinfo(sys.argv[1], 443, type=socket.SOCK_STREAM)}; assert found == {sys.argv[2]}, found' "$name" "$address"
+        if [ "$RUNNER_OS" = Windows ]; then
+          python=python
+          # The leading line end keeps the entry apart from a last line that has none.
+          printf '\r\n%s %s\r\n' "$address" "$name" >> "$(cygpath -u "$SYSTEMROOT")/System32/drivers/etc/hosts"
+        else
+          python=python3
+          echo "$address $name" | sudo tee -a /etc/hosts >/dev/null
+        fi
+        "$python" -I -c 'import socket, sys; found = {row[4][0] for row in socket.getaddrinfo(sys.argv[1], 443, type=socket.SOCK_STREAM)}; assert found == {sys.argv[2]}, found' "$name" "$address"

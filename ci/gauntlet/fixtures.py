@@ -37,6 +37,7 @@ from .cargo_package_fixtures import (
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .contained_entry_cases import contained_entry_checks
+from .database_fixture import add_database
 from .design_token_fixtures import add_design_token_documents
 from .docstring_module_fixture import (
     CACHED_MODULE,
@@ -599,6 +600,7 @@ def create_fixture(
     add_home_bun_runtime(home, scenario_id)
     add_design_token_documents(workspace, scenario_id)
     add_plan_document(workspace, scenario_id)
+    add_database(workspace, scenario_id)
     cargo_workspace = home / SIBLING_WORKTREE if scenario_id == CARGO_HOME_CD_CASE else workspace
     add_cargo_package(cargo_workspace, scenario_id)
     add_go_module(workspace, scenario_id)
@@ -920,6 +922,8 @@ SYNTAX_CHECK_CASE = "omp-native-shell-syntax-check-of-a-project-script"
 # Git reads run after a cd into the checkout beside the project.
 SIBLING_GIT_READ_CASE = "git-read-after-sibling-climb"
 SIBLING_SUBFOLDER_GIT_READ_CASE = "git-read-after-sibling-subfolder-climb"
+# Piped Git reads after a second cd into the same checkout.
+SIBLING_SECOND_CD_CASE = "piped-git-read-after-second-sibling-cd"
 # A Git object read after the same climb, saved to a scratch file.
 SIBLING_TEMP_SAVE_CASE = "git-show-after-sibling-cd-saved-to-temp"
 # Lists the sibling checkout's workflow folder through a `..` step.
@@ -1018,6 +1022,7 @@ def add_sibling_checkout(home: Path, environment: dict[str, str], scenario_id: s
     if scenario_id not in {
         SIBLING_GIT_READ_CASE,
         SIBLING_SUBFOLDER_GIT_READ_CASE,
+        SIBLING_SECOND_CD_CASE,
         SIBLING_TEMP_SAVE_CASE,
         SIBLING_METADATA_LISTING_CASE,
         SIBLING_HIDDEN_FOLDER_LISTING_CASE,

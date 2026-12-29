@@ -33,6 +33,7 @@ from .commands_dispatch_contained import (
 from .commands_parser_helpers import *
 from .install_failure import report_install_failure
 from .network_status_command import load_network_status_payload
+from .protect_approvals import _write_shim_execution_output
 from .update_preload import emit_update_result
 
 _EPHEMERAL_SIGNED_APPROVAL_PLACEHOLDER = _protect_output._EPHEMERAL_SIGNED_APPROVAL_PLACEHOLDER
@@ -467,6 +468,8 @@ def _run_guard_protect_command(
         as_json = bool(getattr(args, "json", False))
         output_payload = payload if as_json else _protect_payload_for_human_output(payload, guard_home=guard_home)
         _emit("protect", output_payload, as_json)
+    else:
+        _write_shim_execution_output(payload)
     return exit_code
 
 

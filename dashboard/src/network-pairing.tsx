@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
 import { InviteCheck, OwnerCheck, OwnerCode, RequestCheck } from "./network-request-check";
-import { joinAgentNetwork, maxInviteLength, NetworkInviteProfileMismatch, NetworkInviteRejected, previewClusterInvite, readInvite } from "./network-enrollment-api";
+import { joinAgentNetwork, maxInviteLength, NetworkInviteProfileMismatch, NetworkInviteRejected, readInvite } from "./network-enrollment-api";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { useNetworkDraft } from "./use-network-draft";
 import { ActionButton } from "./approval-center-primitives";
@@ -105,7 +105,8 @@ function useExpired(deadline: number) {
   return expired;
 }
 
-export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
+export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }: {
+  inactive?: boolean;
   onJoined: (networkId: string) => void;
   onUnconfirmed: () => void;
   profiles?: { cloudProfile?: GuardCloudUserProfile | null };
@@ -115,8 +116,8 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   const [connecting, setConnecting] = useState(false);
   const [inviteText, setInviteText] = useState("");
   const [confirmed, setConfirmed] = useState(false);
-  const [pending, setPending] = useState<"request" | "check" | "join" | null>(null);
-  const [waiting, setWaiting] = useState<boolean | "more">(false);
+  const [pending, setPending] = useState<"request" | "join" | null>(null);
+  const [manual, setManual] = useState(false);
   const [received, setReceived] = useState(false);
   const [profilePending, setProfilePending] = useState(false);
   const onInviteSetup = useCallback((saving: boolean) => {
@@ -139,36 +140,18 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   const relayAddress = request?.relay_uaid ?? connectedAddress;
   const requestHint = request && relayAddress && !request.relay_uaid
     ? "Your join request changed. Share the updated request privately and compare the new code with the owner."
-    : relayAddress ? "Automatic updates are available. Send your request privately to the owner. Open their reply here, on this device."
+    : relayAddress ? "Send your request privately to the owner. Keep this page open to receive their invite."
     : "Send this request privately to the owner. You can join without a pairing code. To share notes later, open Shared context → Set up messaging on both devices.";
 
-  async function checkInvite() {
-    if (!request || !relayAddress || busy || inviteText) return;
-    setPending("check");
+  const receiveInvite = useCallback((text: string) => {
     setConfirmed(false);
-    setWaiting(false);
     setError("");
-    try {
-      let result = await previewClusterInvite(request.key_package, relayAddress);
-      for (let page = 1; page < 3 && !result.invite && result.more === true; page++) {
-        result = await previewClusterInvite(request.key_package, relayAddress);
-      }
-      if (!result.invite) {
-        setWaiting(result.more === true ? "more" : true);
-        return;
-      }
-      const text = JSON.stringify(result.invite);
-      if (!readInvite(text)) throw new Error("Invalid invitation");
-      setReceived(true);
-      setInviteText(text);
-    } catch {
-      setError("Couldn’t check for an invite. Try again or ask the owner to share it privately.");
-    } finally {
-      setPending(null);
-    }
-  }
+    setReceived(true);
+    setInviteText(text);
+  }, []);
 
   async function requestInvite() {
+    setManual(false);
     setPending("request");
     setError("");
     try {
@@ -234,11 +217,12 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
         ) : null}
       </section>}
       {(request || hasInvite) && <section ref={focusInvite} tabIndex={-1} className="border-t border-brand-dark/15 pt-5" aria-label="Check the owner’s invite">
-        {request && relayAddress && !inviteText && <InviteCheck checking={pending === "check"}
-          waiting={waiting} disabled={busy} onCheck={() => void checkInvite()} />}
-        {!received && pending !== "check" && <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}
+        {request && relayAddress && !manual && !inviteText && <InviteCheck inactive={inactive}
+          keyPackage={request.key_package} address={relayAddress} onReceive={receiveInvite}
+          onManual={() => setManual(true)} />}
+        {!received && (manual || !request || !relayAddress || !!inviteText) && <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}
           value={inviteText} disabled={busy}
-          onChange={text => { setInviteText(text); setConfirmed(false); setWaiting(false); setError(""); }} />}
+          onChange={text => { setManual(true); setInviteText(text); setConfirmed(false); setError(""); }} />}
         {inviteText && !invite ? <p className="mt-2 text-sm text-brand-dark/80" role="status">Paste the complete invite from the owner.</p> : null}
         {invite && expired ? <p className="mt-2 text-sm text-brand-dark/80" role="status">This invite has expired. Ask the owner for a fresh one.</p> : null}
         {invite && !expired && <OwnerCheck received={received} name={invite.display_name}
@@ -250,7 +234,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
           </ActionButton>
           <ActionButton variant="quiet" disabled={busy} onClick={() => {
             setRequest(null); setHasInvite(false); setConfirmed(false); setInviteText(""); setError("");
-            setReceived(false); setWaiting(false);
+            setReceived(false);
           }}>Stop and discard</ActionButton>
         </div>
         {invite && profiles && !pending && <div className="mt-4">
@@ -318,7 +302,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
     } else if (expired) {
       inviteStatus = "This invite expired. Check membership before inviting the device again.";
     } else if (prepared.inviteQueued) {
-      inviteStatus = "Encrypted invite queued. Ask the member to choose Check for invite before " + deadline + ".";
+      inviteStatus = "Encrypted invite queued. Ask the member to keep their join request open until the invite arrives. It expires at " + deadline + ".";
     } else {
       inviteStatus = "Send this invite privately to the member before " + deadline + ".";
     }

@@ -14,6 +14,7 @@ export type ContextWorkspaceScope = {
   scope_id: string; workspace: string; app: string; policy_revision: string;
   sources: ContextSource[]; retained_contexts: number; revoked: boolean;
   native_policy_facts?: boolean;
+  received_note_networks?: string[];
   network_context_admission?: boolean;
   network_execution_verified?: boolean;
   network_context_workspace_id?: string | null;
@@ -47,6 +48,7 @@ export function parseContextScope(value: unknown): ContextWorkspaceScope {
       || !value.sources.every((source) => object(source) && text(source.source_id) && text(source.path)
         && digest(source.sha256) && count(source.documents))) invalid();
   if (value.native_policy_facts !== undefined && typeof value.native_policy_facts !== "boolean") invalid();
+  if (value.received_note_networks !== undefined && (!Array.isArray(value.received_note_networks) || !value.received_note_networks.every(text))) invalid();
   if (value.network_context_admission !== undefined && typeof value.network_context_admission !== "boolean") invalid();
   if (value.network_execution_verified !== undefined && typeof value.network_execution_verified !== "boolean") invalid();
   if (value.network_context_workspace_id != null && typeof value.network_context_workspace_id !== "string") invalid();

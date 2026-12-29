@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from tests.codex_hook_line_support import decode_bridge_config_argument, split_windows_hook_line
 from tests.codex_hook_registration_support import (
     exact_legacy_hook_bindings,
     is_live_guard_codex_hook_command,
@@ -57,14 +58,6 @@ def encode_hook_config_argument(config_json: str, *, windows: bool) -> str:
     if not windows:
         return config_json
     return base64.urlsafe_b64encode(config_json.encode("utf-8")).decode("ascii").rstrip("=")
-
-
-def decode_bridge_config_argument(argument: str) -> str:
-    """Test-side inverse of the renderer; the runtime's own decoder is native."""
-
-    if argument.startswith("{"):
-        return argument
-    return base64.urlsafe_b64decode(argument + "=" * (-len(argument) % 4)).decode("utf-8")
 
 
 def _rendered(argv: list[str], *, windows: bool) -> str:
@@ -244,3 +237,11 @@ def test_frozen_bridge_tokens_accept_the_platform_config_form(windows: bool) -> 
 
     assert is_live_guard_codex_hook_command(command(argument), windows=windows)
     assert not is_live_guard_codex_hook_command(command("not-json!"), windows=windows)
+
+
+def test_the_line_reader_gives_back_the_words_of_both_windows_forms() -> None:
+    argv = [_PYTHON, "codex-hook-bridge", _config_json(windows=True)]
+    assert split_windows_hook_line(_rendered(argv, windows=True)) == argv
+    spaced = [_SPACED_PYTHON, *argv[1:]]
+    assert split_windows_hook_line(_powershell_call(spaced)) == spaced
+    assert decode_bridge_config_argument(argv[2]) == json.dumps(_CONFIG, separators=(",", ":"))

@@ -123,3 +123,37 @@ fn a_recursive_grep_through_a_parent_still_reviews_a_tree_or_a_secret() {
         );
     }
 }
+
+/// The shell turns an unquoted brace list into words of its own, so all but
+/// the first are files the search opens. Quoted, it is a repetition count.
+#[test]
+fn a_brace_list_as_the_pattern_is_read_as_the_files_it_names() {
+    let f = fixture();
+    for command in [
+        "grep -n {members,/etc/hosts} ../Cargo.toml",
+        "grep -n -e {members,/etc/hosts} ../Cargo.toml",
+        "cat ../Cargo.toml | grep {members,/etc/hosts}",
+        "cat ../Cargo.toml | grep -n \"a b\"{x,/etc/hosts}",
+        "cat ../Cargo.toml | grep {{members,x},/etc/hosts}",
+        // Quoting beside one pattern says nothing about the next.
+        "cat ../Cargo.toml | grep -e \"x$\" -e {x,/etc/hosts}",
+        // The expansion hides the quoting of every word here.
+        "cat ../Cargo.toml | grep -e \"$NAME\" -e {x,/etc/hosts}",
+    ] {
+        let r = run(&f, SRC, command);
+        assert_ne!(r.minimum_action, "allow", "{command}: {}", r.reason_code);
+    }
+    for command in [
+        "grep -nE 'm{1,3}embers' ../Cargo.toml",
+        "grep -nE \"^.{1,80}$\" ../Cargo.toml",
+        "cat ../Cargo.toml | grep -oE '[a-z]{1,3}'",
+        "grep -nE \"m{1,3}embers$\" ../Cargo.toml",
+        "grep -nE \".{1,3}$\" ../Cargo.toml",
+        "grep -nE \"(.{1,3}$)|members$\" ../Cargo.toml",
+        "grep -n m\\{1,3\\}embers ../Cargo.toml",
+        "for f in ../Cargo.toml; do grep -nE \"m{1,3}\" \"$f\"; done",
+    ] {
+        let r = run(&f, SRC, command);
+        assert_eq!(r.minimum_action, "allow", "{command}: {}", r.reason_code);
+    }
+}

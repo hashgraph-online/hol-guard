@@ -15,6 +15,7 @@ pub(super) fn run() -> Result<(), String> {
     if let Some(result) = hook_commands::route(&args)
         .or_else(|| claude_question_save_command::route(&args))
         .or_else(|| release_commands::route(&args))
+        .or_else(|| managed_resident::client_stream_route(&args))
     {
         return result;
     }
@@ -806,11 +807,6 @@ pub(super) fn run() -> Result<(), String> {
                 timeout,
             )?;
             write_bytes_response(&response)
-        }
-        [command, flag, state_dir]
-            if command == "resident-client-stream" && flag == "--stdin" =>
-        {
-            managed_resident::client_stream(std::path::Path::new(state_dir))
         }
         [command, flag, state_dir, retire_flag, hold_flag, guard_home]
             if command == "resident-stop"

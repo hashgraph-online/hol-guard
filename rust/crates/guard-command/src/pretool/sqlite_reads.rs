@@ -191,10 +191,13 @@ fn option_name(argument: &str) -> Option<&str> {
     (!name.is_empty() && !name.contains('=')).then_some(name)
 }
 
-/// A plain path to the database the query reads. A URI filename carries its
-/// own open mode and may name a second file through `?vfs=`, and `:memory:`
-/// and `""` are not paths at all, so none of them is proven here.
+/// A plain path to the database the query reads. A URI filename is read
+/// only as `file:PATH?mode=ro`; any other may name a second file through
+/// `?vfs=`. `:memory:` and `""` are not paths at all.
 fn database_argument(value: &str, context: super::PathContext<'_>) -> bool {
+    if super::sqlite_dot_reads::read_only_uri(value, context) {
+        return true;
+    }
     let lowered = value.to_ascii_lowercase();
     if value.is_empty()
         || value.starts_with('-')

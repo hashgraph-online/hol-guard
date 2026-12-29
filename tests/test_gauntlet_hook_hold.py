@@ -134,3 +134,16 @@ def test_a_last_look_that_fails_still_lets_a_frozen_service_go(tmp_path: Path, m
     assert hunt._stop.is_set()
     assert not hunt._thread.is_alive()
     assert (101, signal.SIGCONT) in sent
+
+
+def test_a_stall_that_is_not_applied_leaves_the_rules_file_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nobody calls ``finish`` for it, so a lock taken then would never be given back."""
+
+    def lock(_rules: Path) -> None:
+        raise AssertionError("the rules file was locked")
+
+    monkeypatch.setattr(hook_fault_cases, "services", lambda _home: [])
+    monkeypatch.setattr(hook_fault_cases, "StalledFile", lock)
+    assert hook_fault_cases._HeldRules(tmp_path).start() == {"applied": False}

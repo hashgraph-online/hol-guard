@@ -48,10 +48,11 @@ export function readInvite(input: string): AgentNetworkJoinInvite | null {
   }
 }
 
-export async function previewClusterInvite(keyPackage: string, address: string): Promise<{ invite: AgentNetworkJoinInvite | null; more?: boolean }> {
+export async function previewClusterInvite(keyPackage: string, address: string, signal?: AbortSignal): Promise<{ invite: AgentNetworkJoinInvite | null; more?: boolean }> {
   const response = await fetchWithGuardAuth("/v1/agent-network/invite-preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal,
     body: JSON.stringify({ key_package: keyPackage, relay_uaid: address }),
   });
   if (!response.ok) throw new Error("Invite check failed");
@@ -129,6 +130,16 @@ export async function profileDevices(scope: string, profile_id: string, input: D
   return result;
 }
 
+export async function connectPrivateInbox(page: DeviceProfilePage, profileId: string, network_id: string, agent_ref: string) {
+  const profile = page.profiles.find(p => p.id === profileId && p.thisDevice);
+  if (!profile) throw new NetworkSelectionChanged();
+  const result = await enrollmentRequest<{ state: string }>("pair", {
+    profile_version: 1, action: "private_inbox", scope: page.scope, profile_id: profile.id,
+    expected_name: profile.name, network_id, agent_ref,
+  });
+  if (result.state !== "paired") throw new NetworkSelectionChanged();
+}
+
 export async function deviceProfiles(input: ProfileAction) {
   const result = await enrollmentRequest<DeviceProfilePage>("pair", { profile_version: 1, ...input });
   if (!Array.isArray(result.profiles) || !result.account || !result.scope ||
@@ -169,6 +180,7 @@ async function enrollmentRequest<T>(action: "quote" | "register" | "registration
   if (reason === "broker_network_unavailable" || reason === "broker_unavailable") {
     throw new NetworkAccessError("service", "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access.");
   }
+  if (reason === "network_reply_profile_mismatch") throw new NetworkInviteProfileMismatch();
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
   if (reason === "network_run_ended") throw new NetworkRunEnded();
   if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();

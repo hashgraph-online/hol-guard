@@ -195,6 +195,13 @@ impl Probe {
             .join("git/attributes")
     }
 
+    /// Whether `name` is not a symbolic ref. Git answers 1, and prints
+    /// nothing, for a direct ref and for one that does not exist yet.
+    pub(super) fn ref_is_direct(&self, name: &str) -> bool {
+        self.run(true, &["symbolic-ref", "--quiet", name], TEXT_LIMIT)
+            .is_some_and(|(status, _)| status.code() == Some(1))
+    }
+
     /// Everything a successful query prints, or `None`.
     pub(super) fn output(&self, arguments: &[&str]) -> Option<Vec<u8>> {
         let (status, output) = self.run(true, arguments, CONFIG_LIMIT)?;

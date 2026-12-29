@@ -6,8 +6,10 @@
 //! the copy back only over a file that did not change meanwhile.
 
 use crate::windows_chains::*;
-use guard_command::contained_entry;
+use guard_command::contained_expectation::workspace_chain;
+use guard_command::hook_responses::contained_execution_profile;
 use guard_command::pretool::windows_container::answering;
+use guard_command::pretool::windows_workspace::admitted;
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use guard_contracts::PreToolResultV1;
 use serde_json::json;
@@ -50,9 +52,7 @@ impl Bench {
     }
 
     pub fn judge(&self, harness: &str, on: bool, command: &str) -> PreToolResultV1 {
-        let names = on.then(|| "claude-code".to_owned()).into_iter().collect();
-        let gate = contained_entry::Gate::new(names).unwrap();
-        contained_entry::write(self.guard_home.path(), &gate).unwrap();
+        set_switch(self.guard_home.path(), on);
         let environment = guard_contracts::GuardExecutionEnvironmentV1 {
             path: std::env::var("PATH").unwrap_or_default(),
             environment_digest: "0".repeat(64),
@@ -76,7 +76,27 @@ impl Bench {
     }
 
     pub fn sandboxed(&self, command: &str) -> bool {
-        self.weigh("claude-code", true, command) == ("sandbox-required".into(), WORKSPACE.into())
+        let result = self.judge("claude-code", true, command);
+        let sandboxed =
+            result.minimum_action == "sandbox-required" && result.reason_code == WORKSPACE;
+        // An answer the runner cannot act on ends in an error, not in a run.
+        assert!(!sandboxed || self.runs(command, &result), "{command}");
+        sandboxed
+    }
+
+    /// Whether the runner reads a list in `command` under the route the
+    /// answer names, as it does right before it starts the sandbox.
+    fn runs(&self, command: &str, result: &PreToolResultV1) -> bool {
+        let receipt = json!({
+            "decision": result.decision,
+            "policy_action": result.policy_action,
+            "reason_code": result.reason_code,
+            "reason": result.reason,
+            "required_execution_profile": contained_execution_profile(&result.reason_code),
+            "command_binding_digest": "bound",
+        });
+        let route = workspace_chain(receipt.as_object().unwrap()).unwrap();
+        admitted(command, &self.work, self.home.to_str(), route == "boxed").is_some()
     }
 }
 

@@ -1,6 +1,6 @@
 {
  "schema_version": 1,
- "comment": "Every non-Unix behaviour arm in rust/crates/*/src \u2014 `#[cfg(..)]` attribute or `cfg!(..)` expression \u2014 with the verdict a reviewer gave it. scripts/ci/platform_arm_inventory.py keeps this list honest.",
+ "comment": "Every non-Unix behaviour arm in rust/crates/*/src — `#[cfg(..)]` attribute or `cfg!(..)` expression — with the verdict a reviewer gave it. scripts/ci/platform_arm_inventory.py keeps this list honest.",
  "arms": [
   {
    "file": "rust/crates/guard-command/src/adapters/hook/hook_adapter_paths.rs",
@@ -161,6 +161,14 @@
    "item": "fn single_link_file -- non-Unix block",
    "cfg": "all(not(unix), not(windows))",
    "body": "bf7c0e200453"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "On Unix `~` prefers the client's HOME over its home directory. Windows takes the profile directory the client reports, so HOME is left out here; npm's own HOME lookup is bound separately in configuration_names.rs. tests/package_context_windows.rs builds contexts on the Windows native-tests job.",
+   "file": "rust/crates/guard-command/src/package_context_build/fs.rs",
+   "item": "fn new -- cfg! expression",
+   "cfg": "unix",
+   "body": "9f3366fdb85b"
   },
   {
    "file": "rust/crates/guard-command/src/package_intent_parser/local_files.rs",
@@ -332,35 +340,19 @@
   },
   {
    "verdict": "windows-unsupported",
-   "note": "Windows has no owner-and-mode check for the folders between the home and an ordinary tool folder, so this fallback does not admit that folder and the cd keeps its review. Conservative: the same command reviews as it did before this fallback.",
-   "file": "rust/crates/guard-command/src/pretool/directory_targets_notes.rs",
-   "item": "fn owner_only_below_home(_directory: &Path, _home: &Path) -> bool",
-   "cfg": "not(unix)",
-   "body": "d0005ea10080"
-  },
-  {
-   "verdict": "windows-unsupported",
-   "note": "Windows does not admit the ordinary tool-folder fallback, so this arm proves no folder ownership and the cd keeps its review. Conservative: the same command reviews as it did before this fallback.",
-   "file": "rust/crates/guard-command/src/pretool/directory_targets_owner_chain.rs",
-   "item": "fn owner_only_directory(_folder: &Path, _home: &Path) -> bool",
-   "cfg": "not(unix)",
-   "body": "ec03d1a4e37b"
-  },
-  {
-   "verdict": "windows-unsupported",
-   "note": "Windows does not admit the ordinary tool-folder fallback, so this arm proves no descendant chain and the cd keeps its review. Conservative: the same command reviews as it did before this fallback.",
-   "file": "rust/crates/guard-command/src/pretool/directory_targets_owner_chain.rs",
-   "item": "fn descendant_directories_owner_only(_base: &Path, _canonical: &Path, _home: &Path) -> bool",
-   "cfg": "not(unix)",
-   "body": "0324dd139045"
-  },
-  {
-   "verdict": "windows-unsupported",
    "note": "Off Unix every `cd` counts as one that may fail, so the read sequences keep proving the tail in the original directory as well. That is the behaviour before this relief: stricter, never looser. Windows directory search rights are ACLs that resolving `<dir>\\.` does not check, so the Unix probe is not a proof there.",
    "file": "rust/crates/guard-command/src/pretool/entered_directory.rs",
    "item": "fn enterable_directory -- cfg! expression",
    "cfg": "unix",
    "body": "faaa2d18c7ac"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Never reached on Windows: without_redundant_path returns None there first, so a PATH setting keeps the answer it had. The arm gives the refusing value, and env_prefix_redundant_path_windows_tests.rs proves the early return.",
+   "file": "rust/crates/guard-command/src/pretool/env_prefix_redundant_path.rs",
+   "item": "fn open_to_all(_: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "f5136f2f8cd5"
   },
   {
    "verdict": "windows-equivalent",
@@ -1388,7 +1380,7 @@
   },
   {
    "verdict": "windows-unsupported",
-   "note": "Correct platform difference: non-Unix builds bind 'launch_identity' to launch_identity_stub.rs, which mirrors the Unix module's API and reports launch identity as non-reusable, matching the local_supply_chain handling of package approvals. On Unix the real launch_identity.rs arm is selected and compiled by this crate's host build; the stub is exercised by the Windows producer compile, so both arms are built in CI.",
+   "note": "Correct platform difference: non-Unix builds bind 'launch_identity' to launch_identity_stub.rs, which mirrors the Unix module's API and reports launch identity as non-reusable. The exception is a package manager launch on Windows whose program, Node and script are all bound by launch_identity_windows_entrypoint.rs, proven by tests/package_context_windows.rs. On Unix the real launch_identity.rs arm is selected and compiled by this crate's host build; the stub is exercised by the Windows producer compile, so both arms are built in CI.",
    "file": "rust/crates/guard-command-build/src/lib.rs",
    "item": "pub mod launch_identity",
    "cfg": "not(unix)",
@@ -3267,20 +3259,20 @@
    "body": "d27b2ebbdb53"
   },
   {
+   "verdict": "other-platform",
+   "note": "The reason code the `build` arm for other hosts returns; paired with the arm below.",
    "file": "rust/crates/guard-runtime/src/package_context_build_op.rs",
    "item": "const UNSUPPORTED_PLATFORM: &str",
-   "verdict": "windows-unsupported",
-   "note": "The reason code the non-Unix `build` returns; paired with the arm below.",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "e00cc7e6730b"
   },
   {
+   "verdict": "other-platform",
+   "note": "Only Unix and Windows have a path model for the package context. Windows takes the shared `build` arm; any other host fails closed with this answer.",
    "file": "rust/crates/guard-runtime/src/package_context_build_op.rs",
    "item": "fn build(_request: &PackageContextBuildRequestV1) -> Result<PackageContextBuildContextV1, Failure>",
-   "verdict": "windows-unsupported",
-   "note": "The native path model is POSIX, so a Windows host fails closed with `native_package_context_build_unsupported_platform` rather than guessing at Windows path semantics.",
-   "cfg": "not(unix)",
-   "body": "06e2eeef401b"
+   "cfg": "not(any(unix, windows))",
+   "body": "b57fd8957e41"
   },
   {
    "verdict": "posix-primitive",
