@@ -191,10 +191,9 @@ def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float 
             )
     verification = {
         "contained_expectation": "contained-verification-v1",
-        "contained_run_directory": "contained-verification-v1",
+        "contained_scope_receipt": "contained-scope-receipt-v1",
         "contained_plan_matches": "contained-plan-binding-v1",
         "contained_execution_step": "contained-execution-step-v1",
-        "contained_wrapper_scope": "contained-wrapper-scope-v1",
         "contained_program": "contained-program-v2",
         "contained_resolved_program": "contained-program-v2",
     }
@@ -217,7 +216,8 @@ def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float 
         receipt_step = operation == "contained_expectation" and "step" in wire_input
         if receipt_step:
             feature = "contained-receipt-step-v1"
-        if receipt_step or operation == "contained_execution_step" or _verified_selection(status, feature) is None:
+        standalone = operation in {"contained_execution_step", "contained_scope_receipt"}
+        if receipt_step or standalone or _verified_selection(status, feature) is None:
             return runtime_answer(
                 feature,
                 "contained-verification",

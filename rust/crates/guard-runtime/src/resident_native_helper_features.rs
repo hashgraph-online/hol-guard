@@ -288,6 +288,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "contained-verification-v1",
     "contained-plan-binding-v1",
     "contained-wrapper-scope-v1",
+    "contained-scope-receipt-v1",
     "contained-execution-step-v1",
     "contained-receipt-step-v1",
     "contained-program-v2",

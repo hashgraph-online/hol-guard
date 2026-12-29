@@ -21,6 +21,9 @@ pub(crate) fn verify(bytes: &[u8]) -> Result<Value, String> {
     let request: Verification =
         serde_json::from_slice(bytes).map_err(|_| "Invalid verification request".to_owned())?;
     match request.operation.as_str() {
+        "contained_scope_receipt" => {
+            Ok(crate::contained_run_directory::receipt_scope(request.input))
+        }
         "contained_execution_step" => Ok(crate::contained_wrapper_plan_op::execution_step(
             &request.input,
         )),

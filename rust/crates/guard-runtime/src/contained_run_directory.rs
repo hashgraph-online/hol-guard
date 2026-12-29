@@ -109,6 +109,42 @@ pub(crate) fn directory_request(input: &Value) -> Value {
     })
 }
 
+/// Resolve a single scope under the original receipt. A plain allow cannot
+/// authorize either rewrite. The resulting command still needs a fresh ask.
+pub(crate) fn receipt_scope(mut input: Value) -> Value {
+    let plan = (|| {
+        let fields = input.as_object_mut()?;
+        let receipt = fields.remove("receipt")?;
+        let route = guard_command::contained_expectation::route(receipt.as_object()?);
+        if !matches!(route, "workspace" | "contained") || fields.contains_key("route") {
+            return None;
+        }
+        match fields.remove("scope")?.as_str()? {
+            "wrapper" => {
+                fields.insert("route".into(), json!(route));
+                Some(wrapper_scope(&input))
+            }
+            "directory" => {
+                let mut answer = directory_request(&input);
+                let value = answer.get_mut("value")?.as_object_mut()?;
+                let bounded = value.remove("bounded")?.as_bool()?;
+                value.insert(
+                    "reauthorize_root".into(),
+                    json!(bounded && route == "workspace"),
+                );
+                Some(answer)
+            }
+            _ => None,
+        }
+    })();
+    plan.unwrap_or_else(|| {
+        json!({
+            "reason_code": "contained_run_authorization_failed",
+            "message": "Guard could not authorize this contained run.",
+        })
+    })
+}
+
 /// Recompute the peel after the live answer. Never carry the wrapper's
 /// receipt across a project boundary, even if the child is below workspace.
 pub(crate) fn wrapper_scope(input: &Value) -> Value {

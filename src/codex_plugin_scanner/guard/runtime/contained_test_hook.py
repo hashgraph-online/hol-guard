@@ -86,12 +86,10 @@ def run_authorized_contained_test(
                 return stepped
     if "cwd" in tool_input:
         receipt = settled_authority(authorize, payload)
-        if (route := receipt_route(receipt)) not in ("workspace", "contained"):
-            raise _reject(receipt)
-        root, bounded, rooted, changed = directory_plan(payload, workspace=workspace, home=home_dir)
-        if route == "workspace":
+        root, retry, rooted, changed = directory_plan(payload, receipt=receipt, workspace=workspace, home=home_dir)
+        if retry:
             # Reauthorize the rooted call before falling back to the explicit directory change.
-            first = settled_authority(authorize, rooted) if bounded else None
+            first = settled_authority(authorize, rooted)
             if receipt_matches(first) and isinstance(first, Mapping):
                 rooted_input = rooted["tool_input"]
                 command = str(rooted_input["command"]) if isinstance(rooted_input, dict) else None
@@ -187,11 +185,9 @@ def run_authorized_contained_test(
         # The wrapped original must carry the receipt; the core is then
         # re-authorized in its resolved directory by the recursive call.
         receipt = settled_authority(authorize, payload)
-        if (route := receipt_route(receipt)) not in ("workspace", "contained"):
-            raise _reject(receipt)
         core, directory, output = peeled
         workspace, action = wrapper_scope(
-            tool_input["command"], core, directory, workspace=workspace, cwd=cwd, home=home_dir, route=route
+            tool_input["command"], core, directory, workspace=workspace, cwd=cwd, home=home_dir, receipt=receipt
         )
         if action == "workspace":
             if not isinstance(receipt, Mapping):

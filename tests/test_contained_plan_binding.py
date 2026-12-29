@@ -183,7 +183,17 @@ def test_wrapper_rechecks_the_live_directory_and_command(tmp_path: Path) -> None
 
     def scope(core: str, directory: Path) -> tuple[Path, str]:
         return wrapper_scope(
-            "pytest -q | head -5", core, directory, workspace=workspace, cwd=workspace, home=None, route="contained"
+            "pytest -q | head -5",
+            core,
+            directory,
+            workspace=workspace,
+            cwd=workspace,
+            home=None,
+            receipt={
+                "decision": "deny",
+                "policy_action": "sandbox-required",
+                "required_execution_profile": "pytest-readonly-v2",
+            },
         )
 
     assert scope("pytest -q", workspace) == (workspace, "wrapped")

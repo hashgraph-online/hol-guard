@@ -187,13 +187,19 @@ def carried_receipt(response: object, issued: Mapping[str, object] | None) -> ob
     return response
 
 
+def _scope_receipt(response: object) -> dict[str, object]:
+    if not isinstance(response, Mapping) or authority_unavailable(response):
+        raise _reject(response)
+    return _project(response, "route")
+
+
 def wrapper_scope(
-    command: str, core: str, directory: Path, *, workspace: Path, cwd: Path, home: Path | None, route: str
+    command: str, core: str, directory: Path, *, workspace: Path, cwd: Path, home: Path | None, receipt: object
 ) -> tuple[Path, str]:
     from ..native_restricted_pytest import restricted_native
 
     reply = restricted_native(
-        "contained_wrapper_scope",
+        "contained_scope_receipt",
         {
             "command": command,
             "core": core,
@@ -201,7 +207,8 @@ def wrapper_scope(
             "workspace": workspace,
             "cwd": cwd,
             "home": home,
-            "route": route,
+            "scope": "wrapper",
+            "receipt": _scope_receipt(receipt),
         },
         dict,
     )
@@ -219,7 +226,7 @@ def wrapper_scope(
 
 
 def directory_plan(
-    payload: dict[str, object], *, workspace: Path, home: Path | None
+    payload: dict[str, object], *, receipt: object, workspace: Path, home: Path | None
 ) -> tuple[Path, bool, dict[str, object], dict[str, object]]:
     """Decode both authorization forms from one native directory resolution."""
     from ..native_restricted_pytest import restricted_native
@@ -233,16 +240,24 @@ def directory_plan(
     ):
         raise _reject()
     answer = restricted_native(
-        "contained_run_directory",
-        {"cwd": source.get("cwd"), "command": source.get("command"), "workspace": workspace, "home": home},
+        "contained_scope_receipt",
+        {
+            "scope": "directory",
+            "receipt": _scope_receipt(receipt),
+            "cwd": source.get("cwd"),
+            "command": source.get("command"),
+            "workspace": workspace,
+            "home": home,
+        },
         dict,
     )
-    root, bounded, command = answer.get("root"), answer.get("bounded"), answer.get("command")
+    root, retry, command = answer.get("root"), answer.get("reauthorize_root"), answer.get("command")
     if (
-        not isinstance(root, str)
+        set(answer) != {"root", "reauthorize_root", "command"}
+        or not isinstance(root, str)
         or not Path(root).is_absolute()
         or "\x00" in root
-        or not isinstance(bounded, bool)
+        or not isinstance(retry, bool)
         or not isinstance(command, str)
         or not command
         or "\x00" in command
@@ -251,7 +266,7 @@ def directory_plan(
     rest = {key: value for key, value in source.items() if key != "cwd"}
     rooted = {**payload, "cwd": root, "tool_input": rest}
     changed = {**payload, "tool_input": {**rest, "command": command}}
-    return Path(root), bounded, rooted, changed
+    return Path(root), retry, rooted, changed
 
 
 class PlanBudget:

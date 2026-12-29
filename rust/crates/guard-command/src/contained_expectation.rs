@@ -176,7 +176,8 @@ fn evidence(input: &Value) -> Result<&'static str, RestrictedPytestError> {
     }
 }
 
-fn route(receipt: &Map<String, Value>) -> &'static str {
+/// Classify a projected live receipt before resolving any contained directory.
+pub fn route(receipt: &Map<String, Value>) -> &'static str {
     if workspace_receipt(receipt) {
         "workspace"
     } else if contained_receipt(receipt) {
