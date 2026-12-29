@@ -57,9 +57,13 @@ const REBINDS: &[&str] = &[
     "unset",
 ];
 
+/// Characters whose presence leaves open which word the shell ends up with: a
+/// pattern takes the name of a file, a brace list becomes several words.
+const UNSETTLED: &[char] = &['*', '?', '[', '{', '<', '>'];
+
 /// Words that stand before a command and change nothing about it.
 const KEYWORDS: &[&str] = &[
-    "!", "do", "done", "elif", "else", "fi", "if", "then", "time", "until", "while",
+    "!", "{", "}", "do", "done", "elif", "else", "fi", "if", "then", "time", "until", "while",
 ];
 
 impl CompiledNativeCommandControls {
@@ -183,7 +187,7 @@ fn with_alarms_as_timeouts(text: &str) -> Option<String> {
 /// as an argument changes nothing here, whatever it spells.
 fn gives_perl_another_meaning(shell: &str) -> bool {
     redefines(shell, |name| name == "perl")
-        || split_unquoted(shell, |next| ";&|(){}\n".contains(next))
+        || split_unquoted(shell, |next| ";&|()\n".contains(next))
             .is_none_or(|commands| commands.into_iter().any(rebinds))
 }
 
@@ -210,6 +214,12 @@ fn rebinds(command: &str) -> bool {
     }) {
         return true;
     }
+    // `{PATH}>x` stores the number of the file it opens.
+    if words.iter().any(|(word, _)| {
+        word.starts_with('{') && ["}<", "}>"].iter().any(|open| word.contains(open))
+    }) {
+        return true;
+    }
     let mut words = words.into_iter().skip_while(|(word, _)| {
         KEYWORDS.contains(&word.as_str()) || assigned(word).is_some_and(harmless)
     });
@@ -217,7 +227,10 @@ fn rebinds(command: &str) -> bool {
         return false;
     };
     // A redirect, or an option of `time`, may stand before the command.
-    if expands || first.starts_with('-') || first.contains(['<', '>']) {
+    if expands
+        || first.starts_with('-')
+        || (first != "[" && first != "[[" && first.contains(UNSETTLED))
+    {
         return true;
     }
     let mut rest = words.map(|(word, _)| word);
@@ -239,7 +252,7 @@ fn rebinds(command: &str) -> bool {
         "wait" => rest.any(|word| word != "$!" && !word.bytes().all(|b| b.is_ascii_digit())),
         "printf" => rest
             .find(|word| word != "--")
-            .is_some_and(|word| sets_from_format(&word)),
+            .is_none_or(|word| sets_from_format(&word)),
         "for" => !rest.next().is_some_and(|name| harmless(&name)),
         name => REBINDS.contains(&name) || assigned(name).is_some(),
     }
@@ -250,6 +263,7 @@ fn rebinds(command: &str) -> bool {
 fn sets_from_format(format: &str) -> bool {
     format.starts_with("-v")
         || format.contains(['$', '`'])
+        || format.contains(UNSETTLED)
         || format.split('%').skip(1).any(|directive| {
             directive
                 .trim_start_matches(|c: char| c.is_ascii_digit() || "#+- '0.*hlLjzt".contains(c))
