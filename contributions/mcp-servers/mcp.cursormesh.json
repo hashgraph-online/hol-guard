@@ -44,7 +44,7 @@
     { "name": "scroll", "state": "inherit" },
     { "name": "wait_for", "state": "inherit" },
     { "name": "notify_user", "state": "inherit" },
-    { "name": "release_cursor", "state": "inherit" }
+    { "name": "release_cursor", "state": "review" }
   ],
   "referenceUrls": [
     "https://cursormesh.app/",
