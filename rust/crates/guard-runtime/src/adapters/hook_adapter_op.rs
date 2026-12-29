@@ -44,6 +44,7 @@ pub(crate) fn transport() -> Value {
         "live": {
             "input": codex_live_input::FEATURE,
             "projection": codex_live_input::PROJECTION_FEATURE,
+            "legacy_rows": crate::hook_artifact_compose_codex_live_allow::legacy_row_layout(),
             "split_on": ["native_hook_adapter_request_too_large", codex_live_input::INPUT_UNREPRESENTABLE, RESPONSE_TOO_LARGE],
             "reserve": 64 * 1024,
         },

@@ -253,21 +253,18 @@ def review_codex_live_allow(
         if workspace_value is not None and not isinstance(workspace_value, str):
             return None
     else:
-        request_mapping = _mapping(request) or {}
-        previous_mapping = _mapping(previous) or {}
-        workspace_value = request_mapping.get("workspace")
-        facts = {
-            "resolution_action": _text(request_mapping.get("resolution_action")),
-            "artifact_hash": _text(request_mapping.get("artifact_hash")),
-            "row_request_id": _text(request_mapping.get("request_id")),
-            "stored_envelope": _mapping(request_mapping.get("action_envelope_json")),
-            "previous_resolution_action": _text(previous_mapping.get("resolution_action")),
-            "previous_status": _text(previous_mapping.get("status")),
-            "request_id": request_id,
-            "authority_resolved": authority_resolved,
-            "hook_event_name": None,
-            "fresh_envelope": None,
-        }
+        rows = (_mapping(request) or {}, _mapping(previous) or {})
+        layout = _LIVE["legacy_rows"]
+
+        def read(column: object) -> object:
+            if not isinstance(column, list):
+                return column
+            source, name, kind = column
+            return {"text": _text, "object": _mapping}[kind](rows[source].get(name))
+
+        workspace_value = read(layout["workspace"])
+        facts = {name: read(column) for name, column in layout["facts"].items()}
+        facts.update(request_id=request_id, authority_resolved=authority_resolved)
     workspace = Path(workspace_value) if isinstance(workspace_value, str) and workspace_value else None
     try:
         if prepared is not None and "original_input" in prepared:

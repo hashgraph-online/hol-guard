@@ -417,6 +417,21 @@
     "live": {
       "input": "hook-adapter-codex-live-input-v1",
       "projection": "hook-adapter-codex-live-projection-v1",
+      "legacy_rows": {
+        "workspace": [0, "workspace", "text"],
+        "facts": {
+          "resolution_action": [0, "resolution_action", "text"],
+          "artifact_hash": [0, "artifact_hash", "text"],
+          "row_request_id": [0, "request_id", "text"],
+          "stored_envelope": [0, "action_envelope_json", "object"],
+          "previous_resolution_action": [1, "resolution_action", "text"],
+          "previous_status": [1, "status", "text"],
+          "request_id": null,
+          "authority_resolved": false,
+          "hook_event_name": null,
+          "fresh_envelope": null
+        }
+      },
       "split_on": ["native_hook_adapter_request_too_large", "native_hook_adapter_raw_input_unrepresentable", "native_hook_adapter_response_too_large"],
       "reserve": 65536
     },
