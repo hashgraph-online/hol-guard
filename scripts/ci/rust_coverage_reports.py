@@ -17,6 +17,12 @@ from scripts.ci import wait_for_pytest_shards as api
 PARTITIONS = ("core", "command", "runtime-1", "runtime-2")
 SCHEMA = "hol-guard.rust-coverage.v1"
 REPORT = "rust-lcov.info"
+# Attempt-qualified job inventory pages can time out for the full 100 rows.
+# Smaller pages preserve the complete, bounded inventory and its provenance.
+JOBS_PAGE_SIZE = 20
+JOBS_TIMEOUT_SECONDS = 20.0
+# The Sonar job has 15 minutes total; leave ten for setup, download, merge and analysis.
+SELECTION_TIMEOUT_SECONDS = 300.0
 # The merged report passed 64 MiB in December 2026; most of it is function names, so it grows with the source.
 MAX_REPORT_BYTES = 256 * 1024 * 1024
 
@@ -71,7 +77,16 @@ def select(repository: str, run_id: int, attempt: int, *, fetch=api.github_json)
     ):
         raise ValueError("Rust coverage workflow identity mismatch")
     names = frozenset(f"Rust coverage ({p})" for p in PARTITIONS)
-    origins = provenance._original_executions(base, run_id, attempt, run["head_sha"], fetch, required=names)
+    origins = provenance._original_executions(
+        base,
+        run_id,
+        attempt,
+        run["head_sha"],
+        fetch,
+        required=names,
+        jobs_page_size=JOBS_PAGE_SIZE,
+        jobs_timeout_seconds=JOBS_TIMEOUT_SECONDS,
+    )
     artifacts = provenance._pages(f"{base}/artifacts", "artifacts", fetch)
     selected = []
     for partition in PARTITIONS:
@@ -115,14 +130,29 @@ def select(repository: str, run_id: int, attempt: int, *, fetch=api.github_json)
     return {"schema": SCHEMA, "source_sha": run["head_sha"], "run_id": run_id, "partitions": selected}
 
 
-def select_with_retries(repository: str, run_id: int, attempt: int, *, fetch=api.github_json, sleep=time.sleep) -> dict:
+def select_with_retries(
+    repository: str, run_id: int, attempt: int, *, fetch=api.github_json, sleep=time.sleep, clock=time.monotonic
+) -> dict:
+    deadline = clock() + SELECTION_TIMEOUT_SECONDS
+
+    def remaining() -> float:
+        budget = deadline - clock()
+        if budget <= 0:
+            raise api.ShardWaitError("Timed out selecting complete Rust coverage")
+        return budget
+
+    def bounded_fetch(path: str, timeout: float) -> object:
+        result = fetch(path, min(timeout, remaining()))
+        remaining()
+        return result
+
     for retry in range(4):
         try:
-            return select(repository, run_id, attempt, fetch=fetch)
+            return select(repository, run_id, attempt, fetch=bounded_fetch)
         except (api.TransientApiError, provenance._InventoryPendingError):
             if retry == 3:
                 raise
-            sleep(2**retry)
+            sleep(min(2**retry, remaining()))
     raise AssertionError("unreachable")
 
 
