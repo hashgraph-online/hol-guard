@@ -98,6 +98,15 @@ fn text_that_may_read_home_differently_is_left_alone() {
         "e=E; declare \"-n\" ref=HOM$e; ref=/srv/other; python3 ~/tools/check.py",
         "e=E; t=HOM$e=5; declare -i n=t; python3 ~/tools/check.py",
         "e=E; t=HOM$e=5; let t; python3 ~/tools/check.py",
+        "e=E; OPTIND=HOM$e=5; MODE=fast ~/tools/build",
+        "e=E; export OPTIND=HOM$e=5; ~/tools/build",
+        "e=E; for SECONDS in HOM$e=5; do ~/tools/build; done",
+        "e=E; declare -a n='([HOM$e=5]=x)'; MODE=fast ~/tools/build",
+        "e=E; readonly -a n='([HOM$e=5]=x)'; ~/tools/build",
+        "e=E; v=\"([HOM$e=5]=x)\"; declare n=$v; ~/tools/build",
+        "e=E; t=HOM$e=5; a[t]=x; ~/tools/build",
+        "e=E; t=HOM$e=5; echo ${a[t]}; ~/tools/build",
+        "e=E; t=HOM$e=5; echo ${e:t}; ~/tools/build",
         // The path may be split into several words.
         "IFS=/; python3 $HOME/tools/check.py",
         "IFS=/; python3 /srv/people/ada/tools/check.py $HOME/notes.md",
@@ -163,6 +172,14 @@ fn settings_may_stand_before_a_home_program() {
         (
             "declare -r MODE=fast; ~/tools/build",
             format!("declare -r MODE=fast; {HOME}/tools/build"),
+        ),
+        (
+            "export MODE=$1; ~/tools/build ${MODE:-fast} ${MODE:0:3}",
+            format!("export MODE=$1; {HOME}/tools/build ${{MODE:-fast}} ${{MODE:0:3}}"),
+        ),
+        (
+            "[ -f notes.md ] && ~/tools/build '<<<' <<< '<<<'",
+            format!("[ -f notes.md ] && {HOME}/tools/build '<<<' <<< '<<<'"),
         ),
     ] {
         assert_eq!(in_full(typed, HOME), Some(full), "{typed}");

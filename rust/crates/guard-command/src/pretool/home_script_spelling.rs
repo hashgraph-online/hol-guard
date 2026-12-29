@@ -11,7 +11,7 @@
 
 use super::nested_spelling::plain;
 use super::script_content::{first_operand, NODE_VALUE_OPTIONS, PYTHON_VALUE_OPTIONS};
-use super::simple_commands::{commands_and_redirects, Redirect, Simple, Word};
+use super::simple_commands::{commands_and_redirects, feeds_no_program, Redirect, Simple, Word};
 
 /// Interpreters whose first operand is the script they run.
 const SHELLS: &[&str] = &["bash", "dash", "ksh", "node", "nodejs", "sh", "zsh"];
@@ -33,8 +33,26 @@ const SETTERS: &[&str] = &[
     "unset",
 ];
 
-/// The setters among them that give a name attributes.
-const DECLARERS: &[&str] = &["declare", "local", "typeset"];
+/// The setters among them that may give a name attributes.
+const DECLARERS: &[&str] = &["declare", "export", "local", "readonly", "typeset"];
+
+/// Names whose value a shell works out as arithmetic when it is set.
+const NUMBERS: &[&str] = &[
+    "BASHPID",
+    "COLUMNS",
+    "EPOCHSECONDS",
+    "EUID",
+    "HISTCMD",
+    "HISTSIZE",
+    "LINENO",
+    "LINES",
+    "OPTIND",
+    "PPID",
+    "RANDOM",
+    "SECONDS",
+    "SRANDOM",
+    "UID",
+];
 
 /// `command` with every home path in it written out, when it runs a script or
 /// a program below `home`. `None` when it runs none, and when any part of the
@@ -48,13 +66,9 @@ pub(in crate::pretool) fn in_full(command: &str, home: &str) -> Option<String> {
         return None;
     }
     let (commands, redirects) = commands_and_redirects(command)?;
-    // The scan leaves out a here-string that feeds no program of its own, and
-    // a command inside that text would go unseen below.
-    let fed: usize = commands
-        .iter()
-        .map(|simple| simple.here_strings.len())
-        .sum();
-    if command.matches("<<<").count() != fed {
+    // A command inside a here-string that feeds no program of its own would go
+    // unseen below, and arithmetic may hold an assignment spelled in a value.
+    if feeds_no_program(command) || works_out_a_number(command) {
         return None;
     }
     if commands.iter().any(|simple| unsettled(simple, command))
@@ -290,22 +304,46 @@ fn unsettled(simple: &Simple, text: &str) -> bool {
     };
     let program = unquoted(spelling);
     (program.contains('$') && below_home(spelling).is_none())
+        // `a[n]=x` works out `n`.
+        || (program.contains('[') && program != "[")
         || UNSETTLED.contains(&program.as_str())
         || (program == "printf" && words.next().is_some_and(may_name_a_variable))
         || (SETTERS.contains(&program.as_str())
             && !words.all(|word| {
                 sets_a_plain_name(word)
-                    && !(DECLARERS.contains(&program.as_str()) && sets_through_a_value(word))
+                    && (!DECLARERS.contains(&program.as_str())
+                        || declares_plainly(&program, &unquoted(word)))
             }))
 }
 
-/// Whether `word` is an option group that lets a later value name what is set:
-/// `-n` makes a name stand for another, and `-i` works a value out as
-/// arithmetic, which may hold an assignment of its own.
-fn sets_through_a_value(word: &str) -> bool {
-    unquoted(word)
-        .strip_prefix('-')
-        .is_some_and(|options| options.contains(['n', 'i']))
+/// Whether an operand of a declaring command makes no array, number or second
+/// name for another variable. `declare` reads an array out of a value too, so
+/// a value of its own has to be literal; `export` never does.
+fn declares_plainly(program: &str, word: &str) -> bool {
+    match word.strip_prefix('-') {
+        Some(options) => options.chars().all(|c| "gplrux".contains(c)),
+        None => matches!(program, "export" | "readonly") || !word.contains(['$', '[', '(']),
+    }
+}
+
+/// Whether the shell may work out a number somewhere in `text`: in a variable
+/// that holds one, in a subscript or in the offset of `${name:offset}`.
+fn works_out_a_number(text: &str) -> bool {
+    let plain = unquoted(text);
+    let counts = |inner: &str| {
+        inner.contains('[')
+            || inner.split_once(':').is_some_and(|(_, rest)| {
+                !rest.starts_with(['-', '=', '?', '+'])
+                    && rest.contains(|c: char| c.is_ascii_alphabetic() || c == '_')
+            })
+    };
+    plain
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|name| NUMBERS.contains(&name))
+        || plain
+            .split("${")
+            .skip(1)
+            .any(|rest| counts(rest.split('}').next().unwrap_or(rest)))
 }
 
 /// Whether `word` is a setting such as `MODE=fast`.
