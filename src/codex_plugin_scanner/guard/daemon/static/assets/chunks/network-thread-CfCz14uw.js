@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-B7TpqTmG.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-PNBEHcFC.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-rORmTNtO.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-BNbg4sZG.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, _ as __vitePreload, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-PNBEHcFC.js";
+import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-BNbg4sZG.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./connect-guard-cloud-button-vvdpaul5.js";
 import "./app-catalog-QSejsdJy.js";
@@ -443,7 +443,7 @@ function ThreadRecipients({ projects, sessions, recipients, change, connecting }
     ] })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-B7TpqTmG.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-rORmTNtO.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -594,16 +594,15 @@ function useWaitingBots(network, device, selected, sessions) {
       const observedAt = performance.now();
       const started = Date.now();
       const rows = await listContextAgentSessions(signal).catch(() => null);
-      const live = rows && projectSessions(rows, started).ids;
       const chats = /* @__PURE__ */ new Map();
       const active = await Promise.all(
         bots.map(async (p) => {
-          if (!live || !rows) return "unknown";
+          if (!rows) return "unknown";
           try {
             const status = await connectorStatus(network, device, p, signal);
             const session = rows.find((s) => s.session_id === status.session_id && s.expires_in_seconds * 1e3 > Date.now() - started);
             chats.set(p.scope_id, { status, session, observedAt });
-            if (status.state !== "open" || !session || live.get(p.scope_id) !== status.session_id || status.session_id !== sessions.get(p.scope_id))
+            if (status.state !== "open" || !session || session.phase !== "authorized" || session.scope_id !== p.scope_id)
               return "disconnected";
             if (status.waiting) return "ready";
             return "idle";
@@ -631,7 +630,14 @@ function useWaitingBots(network, device, selected, sessions) {
   const matching = (state) => ordered.filter((p) => states[bots.indexOf(p)] === state);
   const disconnected = matching("disconnected");
   const pending = checkResult?.key === key ? checkResult.next : void 0;
+  const targets = new Map(sessions);
+  bots.forEach((p, i) => {
+    const id = checkResult?.chats.get(p.scope_id)?.session?.session_id;
+    if (id && (states[i] === "ready" || states[i] === "idle")) targets.set(p.scope_id, id);
+    else targets.delete(p.scope_id);
+  });
   return {
+    targets,
     snapshots: checkResult?.key === key ? checkResult.chats : void 0,
     checking: bots.length > 0 && !states.length,
     missing: matching("idle"),
@@ -765,15 +771,15 @@ function OverviewConversation({
   const [gate, setGate] = reactExports.useState();
   const selected = choices.map(({ scope_id, app }) => projects.find((p) => p.scope_id === scope_id && p.app === app));
   const chats = selected.filter(cloud);
-  const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
-  const { missing, disconnected, retrying, checking, snapshots, next } = useWaitingBots(network, device, selected, sessions);
+  const { targets, missing, disconnected, retrying, checking, snapshots, next } = useWaitingBots(network, device, selected, sessions);
+  const recipients = JSON.stringify(order.map((id) => [id, targets.get(id)]));
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
   const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !readFailed && thread !== void 0;
   const { nextChat, onSetup, onManage, connecting } = useConnectorTeam(chats, readyToConnect ? next : void 0);
   const full = occupied + fresh.length > 8;
   const localOnly = fresh.length === choices.length;
-  const valid = readyToConnect && !writing && !connecting && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !loadingNote && (!attachment || !!source && (!received(attachment) || localOnly));
+  const valid = readyToConnect && !writing && !connecting && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && targets.get(p.scope_id)) && !loadingNote && (!attachment || !!source && (!received(attachment) || localOnly));
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
   const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length && !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering && previous && previous.length >= 2 && previous.every((p) => p !== void 0) ? async (app, text) => {
@@ -894,7 +900,7 @@ function OverviewConversation({
           message,
           attachment: received(attachment) ? { ...attachment, text: "" } : attachment,
           participants: selected.map((p) => {
-            const id = sessions.get(p.scope_id);
+            const id = targets.get(p.scope_id);
             return [id, p.scope_id];
           })
         },

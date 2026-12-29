@@ -59,8 +59,8 @@ export default function OverviewConversation({
   const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; recipients: string }>();
   const selected = choices.map(({ scope_id, app }) => projects.find((p) => p.scope_id === scope_id && p.app === app));
   const chats = selected.filter(cloud);
-  const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
-  const { missing, disconnected, retrying, checking, snapshots, next } = useWaitingBots(network, device, selected, sessions);
+  const { targets, missing, disconnected, retrying, checking, snapshots, next } = useWaitingBots(network, device, selected, sessions);
+  const recipients = JSON.stringify(order.map((id) => [id, targets.get(id)]));
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
   const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !readFailed && thread !== undefined;
@@ -71,7 +71,7 @@ export default function OverviewConversation({
   const valid = readyToConnect && !writing && !connecting && rosterReady && !full &&
     new Set(selected.map((p) => p?.app)).size === selected.length &&
     reachable &&
-    selected.every((p) => p && sessions.get(p.scope_id)) &&
+    selected.every((p) => p && targets.get(p.scope_id)) &&
     !loadingNote &&
     (!attachment || (!!source && (!received(attachment) || localOnly)));
   const localProject = selected.find((p) => p?.app === "codex");
@@ -211,7 +211,7 @@ export default function OverviewConversation({
           message,
           attachment: received(attachment) ? { ...attachment, text: "" } : attachment,
           participants: selected.map((p) => {
-            const id = sessions.get(p!.scope_id)!;
+            const id = targets.get(p!.scope_id)!;
             return [id, p!.scope_id];
           }),
         },

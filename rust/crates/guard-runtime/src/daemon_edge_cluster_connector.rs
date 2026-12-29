@@ -41,7 +41,9 @@ pub(super) fn setup(
         return None;
     }
     let ids = local_app_ids(home, network, device, &[app])?;
-    let key = json!([ids, scope]).to_string();
+    let binding = json!({"network": network, "device": device, "app": app,
+                         "scope": scope, "agent": ids.first()?});
+    let key = binding.to_string();
     if action == "connector_status" {
         let links = LINKS.lock().ok()?;
         let Some(link) = links
@@ -121,7 +123,7 @@ pub(super) fn setup(
                         == Some(&ids)
             };
             let mut held = None;
-            let mut ask = |message: Value, deadline: Option<Instant>| {
+            let mut ask = |mut message: Value, deadline: Option<Instant>| {
                 // Without a held lease, timed probes use client_request,
                 // which acquires its lease within the remaining budget.
                 if held.is_none() && deadline.is_none() {
@@ -129,6 +131,9 @@ pub(super) fn setup(
                         .and_then(|dir| HeldLease::acquire(&dir).ok());
                 }
                 let beginning = message["action"] == "begin";
+                if beginning {
+                    message = json!({"action":"begin_connector", "binding":binding});
+                }
                 let result = crate::context_assistance_client::agent_until(
                     &home,
                     message,

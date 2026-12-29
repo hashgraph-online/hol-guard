@@ -47,11 +47,10 @@ export function useWaitingBots(
       const observedAt = performance.now();
       const started = Date.now();
       const rows = await listContextAgentSessions(signal).catch(() => null);
-      const live = rows && projectSessions(rows, started).ids;
       const chats = new Map<string, ChatSnapshot>();
       const active = await Promise.all(
         bots.map(async (p) => {
-          if (!live || !rows) return "unknown";
+          if (!rows) return "unknown";
           try {
             const status = await connectorStatus(network, device, p, signal);
             const session = rows.find((s) => s.session_id === status.session_id &&
@@ -60,8 +59,8 @@ export function useWaitingBots(
             if (
               status.state !== "open" ||
               !session ||
-              live.get(p.scope_id) !== status.session_id ||
-              status.session_id !== sessions.get(p.scope_id)
+              session.phase !== "authorized" ||
+              session.scope_id !== p.scope_id
             )
               return "disconnected";
             if (status.waiting) return "ready";
@@ -92,7 +91,16 @@ export function useWaitingBots(
   const matching = (state: string) => ordered.filter((p) => states[bots.indexOf(p)] === state);
   const disconnected = matching("disconnected");
   const pending = checkResult?.key === key ? checkResult.next : undefined;
+  // Two clusters may use the same folder and app. Only the connector for
+  // this cluster can identify the intended session. Never use a folder match.
+  const targets = new Map(sessions);
+  bots.forEach((p, i) => {
+    const id = checkResult?.chats.get(p.scope_id)?.session?.session_id;
+    if (id && (states[i] === "ready" || states[i] === "idle")) targets.set(p.scope_id, id);
+    else targets.delete(p.scope_id);
+  });
   return {
+    targets,
     snapshots: checkResult?.key === key ? checkResult.chats : undefined,
     checking: (bots.length > 0 && !states.length),
     missing: matching("idle"),
