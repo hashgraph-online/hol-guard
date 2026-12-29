@@ -101,7 +101,18 @@ struct Input {
 
 /// The call the snapshot carries, or the refusal the sink reports.
 pub(crate) fn evaluate(input: &Value) -> Value {
-    match read(input) {
+    answer(read(input, false))
+}
+
+/// The one-shot CLI is the only entry point that may claim a request.
+/// Resident verification and inspection remain read-only.
+pub(crate) fn consume(bytes: &[u8]) -> Result<Value, String> {
+    let input = crate::strict_json::parse(bytes).map_err(|_| REFUSAL.to_owned())?;
+    Ok(answer(read(&input, true)))
+}
+
+fn answer(payload: Option<Map<String, Value>>) -> Value {
+    match payload {
         Some(payload) => json!({ "value": payload }),
         None => json!({
             "reason_code": REFUSED,
@@ -110,7 +121,7 @@ pub(crate) fn evaluate(input: &Value) -> Value {
     }
 }
 
-fn read(input: &Value) -> Option<Map<String, Value>> {
+fn read(input: &Value, consume: bool) -> Option<Map<String, Value>> {
     let input = Input::deserialize(input).ok()?;
     if input.sha256.len() != 64
         || !input
@@ -126,6 +137,18 @@ fn read(input: &Value) -> Option<Map<String, Value>> {
             .to_str()?
             .starts_with(DIRECTORY_PREFIX)
     {
+        return None;
+    }
+    if consume {
+        #[cfg(windows)]
+        use crate::codex_hook_bridge::contain::windows::with_snapshot;
+        #[cfg(unix)]
+        use crate::hook_direct::contained::request::with_snapshot;
+        #[cfg(any(unix, windows))]
+        return with_snapshot(&input.path, true, |raw| {
+            decode(&raw, &input.sha256, &input.workspace)
+        });
+        #[cfg(not(any(unix, windows)))]
         return None;
     }
     let raw = read_snapshot(&input.path)?;

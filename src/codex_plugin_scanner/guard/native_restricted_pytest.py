@@ -189,6 +189,20 @@ def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float 
                 deadline=time.monotonic() + 9.0,
                 selected=selected,
             )
+    if operation == "contained_consume_request":
+        from .mdm.runtime_request import runtime_answer
+
+        # A missing reply may mean the request has already been claimed.
+        # Never retry consumption or send it through the read-only resident.
+        return runtime_answer(
+            "contained-consume-request-v1",
+            "contained-consume-request",
+            wire_input,
+            output_limit=2 * 1024 * 1024,
+            timeout_seconds=9.0,
+            bounded_input=True,
+            allow_bundled_helper=True,
+        )
     verification = {
         "contained_expectation": "contained-verification-v1",
         "contained_scope_receipt": "contained-scope-receipt-v1",

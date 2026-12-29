@@ -53,7 +53,9 @@ def _names_pytest(command: list[str] | None) -> bool:
         return False
 
 
-def read_contained_test_request(path: Path, expected_sha256: str, *, workspace: Path) -> dict[str, object]:
+def read_contained_test_request(
+    path: Path, expected_sha256: str, *, workspace: Path, consume: bool = False
+) -> dict[str, object]:
     """Read one bounded private adapter snapshot, without following its leaf.
 
     Native authority reads it where and as the hook wrote it, at the digest
@@ -63,7 +65,7 @@ def read_contained_test_request(path: Path, expected_sha256: str, *, workspace: 
 
     try:
         return restricted_native(
-            "contained_test_request",
+            "contained_consume_request" if consume else "contained_test_request",
             {"path": path, "sha256": expected_sha256, "workspace": workspace},
             dict,
         )

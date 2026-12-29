@@ -11,7 +11,6 @@ import argparse
 import os
 import sys
 import time
-from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
@@ -133,15 +132,14 @@ def _run_guard_execute_contained_test_command(
             diagnosis["cause"] = cause
         return answer
 
-    request_validated = False
     payload: dict[str, object] | None = None
     try:
         payload = read_contained_test_request(
             Path(args.request_file),
             str(args.request_sha256),
             workspace=workspace,
+            consume=True,
         )
-        request_validated = True
         # A CLI that Desktop has replaced cannot reach the resident that
         # follows the new Core. Say so now instead of after every
         # acknowledgement window has run out.
@@ -169,15 +167,6 @@ def _run_guard_execute_contained_test_command(
             diagnosis=diagnosis,
         )
         return error.exit_code
-    finally:
-        # A validated request is single-use. The sink removes it for every
-        # harness because an OMP or Pi call that moves to the background settles
-        # before its job reads the request, so the extension cannot.
-        if request_validated:
-            with suppress(OSError):
-                request_file = Path(args.request_file)
-                request_file.unlink(missing_ok=True)
-                request_file.parent.rmdir()
 
 
 __all__ = [

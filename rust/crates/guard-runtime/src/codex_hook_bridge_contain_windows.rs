@@ -249,8 +249,20 @@ pub(super) fn write_snapshot(serialized: &[u8]) -> Option<PathBuf> {
 /// sink may set differently. Neither level may be a reparse point, and the
 /// request has to be a plain file with one link.
 pub(crate) fn read_snapshot(path: &Path) -> Option<Vec<u8>> {
+    with_snapshot(path, false, Some)
+}
+
+pub(crate) fn with_snapshot<T>(
+    path: &Path,
+    consume: bool,
+    decode: impl FnOnce(Vec<u8>) -> Option<T>,
+) -> Option<T> {
     use std::io::Read;
     use std::os::windows::fs::OpenOptionsExt;
+    const DELETE: u32 = 0x0001_0000;
+    const FILE_READ_ATTRIBUTES: u32 = 0x80;
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     let directory = path.parent()?;
     let comparable =
@@ -262,8 +274,29 @@ pub(crate) fn read_snapshot(path: &Path) -> Option<Vec<u8>> {
     if !plain(&parent) || !parent.is_dir() {
         return None;
     }
-    let file = std::fs::OpenOptions::new()
-        .read(true)
+    // Pin the directory without delete sharing. Both removals must target
+    // the verified handles, even if the command runs for several minutes.
+    let pinned = if consume {
+        let handle = std::fs::OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES | DELETE)
+            .share_mode(0x3)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(directory)
+            .ok()?;
+        let meta = handle.metadata().ok()?;
+        if !plain(&meta) || !meta.is_dir() {
+            return None;
+        }
+        Some(handle)
+    } else {
+        None
+    };
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    if consume {
+        options.access_mode(GENERIC_READ | DELETE).share_mode(0);
+    }
+    let file = options
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
         .ok()?;
@@ -276,10 +309,17 @@ pub(crate) fn read_snapshot(path: &Path) -> Option<Vec<u8>> {
         return None;
     }
     let mut raw = Vec::new();
-    file.take(super::MAX_REQUEST_BYTES as u64 + 1)
+    (&file)
+        .take(super::MAX_REQUEST_BYTES as u64 + 1)
         .read_to_end(&mut raw)
         .ok()?;
-    Some(raw)
+    let payload = decode(raw)?;
+    if let Some(directory) = pinned {
+        guard_runtime_windows_process::mark_handle_for_delete(&file).ok()?;
+        drop(file);
+        let _ = guard_runtime_windows_process::mark_handle_for_delete(&directory);
+    }
+    Some(payload)
 }
 
 /// Stale-snapshot cleanup on Windows: a snapshot whose call never

@@ -129,10 +129,10 @@ def _run_guard_execute_bound_bash_command(
 
     if guard_home is None or workspace is None or context is None or store is None:
         return 126
-    validated = False
     try:
-        payload = read_contained_test_request(Path(args.request_file), str(args.request_sha256), workspace=workspace)
-        validated = True
+        payload = read_contained_test_request(
+            Path(args.request_file), str(args.request_sha256), workspace=workspace, consume=True
+        )
         return run_bound_bash(
             payload, store=store, workspace=workspace, harness=str(args.harness),
             operation_id=str(args.operation_id), timeout_seconds=args.timeout_seconds,
@@ -150,12 +150,6 @@ def _run_guard_execute_bound_bash_command(
         # Do not expose request contents or integrity-provider diagnostics.
         print("native_bash_sink_unavailable", file=sys.stderr)
         return 125
-    finally:
-        if validated:
-            with suppress(OSError):
-                request_file = Path(args.request_file)
-                request_file.unlink(missing_ok=True)
-                request_file.parent.rmdir()
 
 
 def _run_guard_command_inspection_command(
