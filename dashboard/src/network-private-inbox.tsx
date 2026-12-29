@@ -122,7 +122,10 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
   }
 
   if (listed) return children;
-  if (paired) return <ActionButton disabled={inactive} onClick={done}>{continueLabel ?? "Continue to messaging"}</ActionButton>;
+  if (paired) return <div className="flex flex-wrap gap-3">
+    <ActionButton disabled={inactive} onClick={done}>{continueLabel ?? "Continue to messaging"}</ActionButton>
+    <ActionButton disabled={inactive} variant="quiet" onClick={() => setPaired(false)}>Reconnect this device</ActionButton>
+  </div>;
   return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm">
     <h3 ref={heading} tabIndex={-1} className="font-semibold text-brand-dark">Private messaging</h3>
     <p>Send and receive encrypted messages on this device. Your profile stays out of the public directory.</p>
