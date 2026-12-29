@@ -237,13 +237,24 @@ fn rebinds(command: &str) -> bool {
             .next()
             .is_some_and(|word| matches!(word.as_str(), "-v" | "-V")),
         "wait" => rest.any(|word| word != "$!" && !word.bytes().all(|b| b.is_ascii_digit())),
-        // An expanded first word can turn out to be `-v` and the name it sets.
         "printf" => rest
-            .next()
-            .is_some_and(|word| word.starts_with(['$', '`']) || word.starts_with("-v")),
+            .find(|word| word != "--")
+            .is_some_and(|word| sets_from_format(&word)),
         "for" => !rest.next().is_some_and(|name| harmless(&name)),
         name => REBINDS.contains(&name) || assigned(name).is_some(),
     }
+}
+
+/// Whether `printf` given `format` first may set a variable: `-v` names one,
+/// `%n` stores a count in one, and an expansion can turn out to be either.
+fn sets_from_format(format: &str) -> bool {
+    format.starts_with("-v")
+        || format.contains(['$', '`'])
+        || format.split('%').skip(1).any(|directive| {
+            directive
+                .trim_start_matches(|c: char| c.is_ascii_digit() || "#+- '0.*hlLjzt".contains(c))
+                .starts_with('n')
+        })
 }
 
 /// The name an assignment word such as `A=b` or `A+=b` sets.
