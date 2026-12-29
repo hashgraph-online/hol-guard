@@ -8,13 +8,13 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `5e9b7b5c17`, the 43 remaining Guard Python paths containing `hook` total 11,464 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `39a02a5187`, the 43 remaining Guard Python paths containing `hook` total 11,461 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
   | Worker, routes and server registry | 12 | 3,517 |
   | Native adapters and projections | 10 | 3,233 |
-  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,882 |
+  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,871 |
   | CLI | 4 | 941 |
   | Other entry points, containment and removal | 8 | 1,899 |
 
@@ -23,6 +23,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [x] Compare the packaged worker exception replies with a live 3.63.0 resident for Pi, OMP and the three aliases on macOS arm64. Each returned an unrestricted destination with readable, empty configuration, withheld on invalid configuration and recovered after removal. The 3.62.0 probe returned `absent` in all three states. Its fallback withheld for all five names.
 - [x] Derive repair and inverse subjects during native capture. On macOS arm64, the installed wheel at `24100c2df4` requested a plan and then creation for each kind. At `5e9b7b5c17` both traces showed only creation. Both files reopened with the same plans and subjects. The installed repair checks with current and previous runtimes refused a changed operation or config and recovered after restoration. The inverse check refused a changed journal before creating a file.
+- [x] Verify inverse capture on the installed macOS arm64 wheel at `39a02a5187`. Rust refused changed decoded configuration and accepted the restored request. Reopening preserved the approval subject. The trace showed load and final verification with no separate plan call. All 49 installed verification commands completed successfully. Platform skips still need their own evidence.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
 - [ ] Retire the Python grant transport with the contained launcher. Keep the grant recheck immediately before launch.
 - [x] At `d31039898e`, verify the shared Rust workspace command check with both runtime selections on macOS arm64. Both accepted the original plans and refused altered digests, wrong shells, added scratch roots, changed publish chains and grants with extra capabilities. No publish command ran.
@@ -69,6 +70,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 - [ ] Verify fresh installs and normal upgrades from 3.62.0 before retiring stored entry points. Audit generated launchers, repair and removal for each supported harness. Include frozen forwarding, legacy grants, relative-home refusal before stdin and reviews for independent risks.
 - [x] Verify foreground shutdown on macOS arm64 with both runtime selections at `5e9b7b5c17`. The running paths and digests matched the selected binaries. After a healthy response, SIGINT closed both ports and the residents exited without forced cleanup. The current runtime exited with status 0. The previous runtime exited on signal 2 with both the current client and its original 3.62.0 client. Only the current runtime demonstrated graceful shutdown.
+- [x] Verify foreground SIGINT in a disposable macOS arm64 frozen bundle at `39a02a5187`. Freezing changed the runtime digest through ad hoc signing. After restoring the exact wheel binary in the test bundle, the running digest matched the manifest, health succeeded and shutdown returned 0. This leaves the unmodified distribution and signed candidate unverified.
 - [ ] Verify the removal command's separate daemon stop path. A dry run left the daemon running as expected. The account gate refused the write before shutdown.
 - [ ] Verify interactive CLI confirmation and lifecycle lock handling separately. The installed removal checks exercised the API and CLI dry run. They do not establish successful interactive shutdown.
 - [ ] Repeat the foreground shutdown check against the signed release bundle. Require the bundled runtime path and digest, healthy daemon, and zero exit after SIGINT without forced cleanup. The signed 3.64.0a51 baseline lacks the interrupt handler in this branch. It reached health but exited on signal 2.
