@@ -71,10 +71,16 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   useImperativeHandle(draftRef, (): "busy" | "draft" | "empty" => busy || confirm ? "busy" : hasDraft ? "draft" : "empty");
   const title = useRef<HTMLHeadingElement>(null);
   const fromAnswer = useRef(!!answer);
+  const focusPending = useRef(!!answer);
   useLayoutEffect(() => {
-    if (!text) fromAnswer.current = false;
-    else if (answer) title.current?.focus();
-  }, [answer, text]);
+    if (!text) {
+      fromAnswer.current = false;
+      focusPending.current = false;
+    } else if (focusPending.current && recipients.length && title.current) {
+      title.current.focus();
+      focusPending.current = false;
+    }
+  }, [text, recipients.length]);
   const previousReceipt = useRef(receipt);
   useLayoutEffect(() => {
     // A pending send replaces its trigger. Keep the keyboard near the result

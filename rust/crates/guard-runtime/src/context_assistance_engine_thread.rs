@@ -265,6 +265,8 @@ impl Engine {
             &apps.iter().map(String::as_str).collect::<Vec<_>>(),
         )
         .ok_or(RuntimeError::ScopeDenied)?;
+        self.agents
+            .check_connectors(&network, &device, &participants, &ids)?;
         if self
             .threads
             .get(&network)

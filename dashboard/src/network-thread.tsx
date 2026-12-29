@@ -15,14 +15,14 @@ const received = (a?: Attachment) => !!a?.revision && typeof a.revision === "obj
 type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
 export default function OverviewConversation({
   network, device, apps, nativeSetup,
-  canStart, canStartOmp, rosterReady, team, settings, shareAnswer,
+  canStart, canStartOmp, rosterReady, team, settings, shareAnswer, shareRequest,
 }: {
   network: string; device: string; apps: string[];
   nativeSetup: boolean;
   canStart: boolean;
   canStartOmp?: boolean;
   rosterReady: boolean;
-  shareAnswer: (text: string) => void;
+  shareAnswer: (text: string) => void; shareRequest?: (text: string) => void;
   team?: Recipient[]; settings?: () => void;
 }) {
   const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
@@ -59,8 +59,8 @@ export default function OverviewConversation({
   const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; recipients: string }>();
   const selected = choices.map(({ scope_id, app }) => projects.find((p) => p.scope_id === scope_id && p.app === app));
   const chats = selected.filter(cloud);
-  const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
-  const { missing, disconnected, retrying, checking, snapshots, next } = useWaitingBots(network, device, selected, sessions);
+  const { targets, missing, disconnected, retrying, checking, snapshots, next } = useWaitingBots(network, device, selected, sessions);
+  const recipients = JSON.stringify(order.map((id) => [id, targets.get(id)]));
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
   const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !readFailed && thread !== undefined;
@@ -71,7 +71,7 @@ export default function OverviewConversation({
   const valid = readyToConnect && !writing && !connecting && rosterReady && !full &&
     new Set(selected.map((p) => p?.app)).size === selected.length &&
     reachable &&
-    selected.every((p) => p && sessions.get(p.scope_id)) &&
+    selected.every((p) => p && targets.get(p.scope_id)) &&
     !loadingNote &&
     (!attachment || (!!source && (!received(attachment) || localOnly)));
   const localProject = selected.find((p) => p?.app === "codex");
@@ -211,7 +211,7 @@ export default function OverviewConversation({
           message,
           attachment: received(attachment) ? { ...attachment, text: "" } : attachment,
           participants: selected.map((p) => {
-            const id = sessions.get(p!.scope_id)!;
+            const id = targets.get(p!.scope_id)!;
             return [id, p!.scope_id];
           }),
         },
@@ -309,6 +309,7 @@ export default function OverviewConversation({
           {settings && connection && thread !== undefined && !draft.recovering &&
             <TeamFolder refreshing={!loaded || !rosterReady || readFailed} {...{ network, device, apps, settings, choose }} enough={order.length > 0 || apps.every(app => projects.some(p => p.app === app))} refresh={connection.refresh} focus={() => composer.current?.focus()} />}
           {draft.field}
+          {!choices.length && !attachment && !writing && !connecting && draft.share(shareRequest)}
           {canStart && codex && (available || terminal) && (
             <label className="flex min-h-11 items-center gap-2 text-sm">
               <input type="checkbox" checked={!!terminal}
@@ -319,9 +320,7 @@ export default function OverviewConversation({
           )}
           {tooLong && <p role="alert">Shorten your request before sending.</p>}
           {localProject && !attachment && (!writing ? (
-              <ActionButton variant="outline" onClick={() => setWriting(true)}>
-                Write a brief
-              </ActionButton>
+              <ActionButton variant="outline" onClick={() => setWriting(true)}>Write a brief</ActionButton>
             ) : (
               <div className="space-y-2 rounded-lg bg-slate-50 p-3">
                 <label>
