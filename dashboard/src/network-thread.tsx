@@ -260,8 +260,10 @@ export default function OverviewConversation({
   const enough = projects.length > 0;
   const composing = nativeSetup || enough || !!message || !!order.length || !!brief || draft.recovering;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
-  const sendLabel = missing.length ? "Queue for next check-in"
-    : choices.length === 1 ? "Send to " + name(choices[0].app) : "Send to " + choices.length + " agents";
+  let sendLabel = "Send to " + choices.length + " agents";
+  if (choices.length === 1) sendLabel = "Send to " + name(choices[0].app);
+  if (missing.length) sendLabel = "Queue for next check-in";
+  const noteLocation = order.length === 1 ? "This note stays in the selected project." : "Each agent saves a copy.";
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && hasApps)) return null;
   return (
@@ -396,7 +398,7 @@ export default function OverviewConversation({
                 </select>
               )}
               {received(attachment) && !localOnly && <p role="alert">Remove this note or start fresh local sessions for everyone.</p>}
-              <p>{received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : order.length === 1 ? "This note stays in the selected project. Other chats with project access can see it." : "Each agent saves a copy. Other chats with project access can see it."}</p>
+              <p>{received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : noteLocation + " Other chats with project access can see it."}</p>
               <ActionButton
                 variant="quiet"
                 onClick={() => {
