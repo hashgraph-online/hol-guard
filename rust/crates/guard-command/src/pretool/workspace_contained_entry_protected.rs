@@ -464,6 +464,10 @@ fn search_roots(arguments: &[String], rg: bool, cwd: &Path) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     for argument in search_operands(arguments, rg) {
         let Ok(path) = cwd.join(argument).canonicalize() else {
+            // The shell still expands such a word, whatever else is named.
+            if argument.contains(['*', '?', '[', '{']) {
+                roots.push(wildcard_folder(argument, cwd).unwrap_or_else(|| cwd.to_path_buf()));
+            }
             continue;
         };
         if !path.starts_with(cwd) {
@@ -482,6 +486,10 @@ fn search_roots(arguments: &[String], rg: bool, cwd: &Path) -> Vec<PathBuf> {
     }
     roots
 }
+
+#[path = "workspace_contained_entry_search_wildcard.rs"]
+mod search_wildcard;
+use search_wildcard::wildcard_folder;
 
 #[path = "workspace_contained_entry_search_args.rs"]
 mod search_args;

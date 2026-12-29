@@ -4,7 +4,7 @@ use super::{
     sensitive_path_family, SourcePathDecision, EXTERNAL_SENSITIVE_PARTS,
 };
 use crate::credential_store_names::{
-    hidden_content_read_allowed, lowered_names, narrow_guidance_rule_owns,
+    hidden_content_read_allowed, lowered_names, narrow_guidance_rule_owns, own_cache_file_allowed,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -117,9 +117,12 @@ fn ordinary_hidden_home_file(
     };
     let lexical_names = lowered_names(lexical_relative);
     let candidate_names = lowered_names(candidate_relative);
+    let readable = |names: &[String]| {
+        hidden_content_read_allowed(names) || own_cache_file_allowed(names, candidate)
+    };
     candidate.is_file()
-        && hidden_content_read_allowed(&lexical_names)
-        && hidden_content_read_allowed(&candidate_names)
+        && readable(&lexical_names)
+        && readable(&candidate_names)
         && !narrow_guidance_rule_owns(&lexical_names)
         && !narrow_guidance_rule_owns(&candidate_names)
 }

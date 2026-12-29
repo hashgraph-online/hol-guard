@@ -165,3 +165,46 @@ fn a_credential_store_a_write_or_a_step_out_keeps_its_review_on_windows() {
         }
     }
 }
+
+#[test]
+fn a_named_search_or_a_tool_log_is_read_and_a_store_is_not_on_windows() {
+    let home = home("named-search");
+    let cache = home.path.join(".cache/release-check");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("run.log"), "check finished\n").unwrap();
+    std::fs::write(cache.join("session.json"), "{}\n").unwrap();
+    let direct = home.path.to_str().unwrap().replace('\\', "/");
+    for harness in ["claude-code", "codex", "omp"] {
+        // A temporary folder may hold a space; quoting `~` would keep it as text.
+        for (start, quote) in [("~", ""), (direct.as_str(), "'")] {
+            for command in [
+                format!("cd {quote}{start}/{SKILL}{quote} && grep -n Rules SKILL.md"),
+                format!(
+                    "cd {quote}{start}/{SKILL}{quote} && grep -nE 'Rules|Steps' SKILL.md | head -5"
+                ),
+                format!("tail -20 {quote}{start}/.cache/release-check/run.log{quote}"),
+                format!("cd {quote}{start}/.cache/release-check{quote} && tail -20 run.log"),
+            ] {
+                assert_eq!(
+                    action(&home, harness, &command),
+                    "allow",
+                    "{harness}: {command}"
+                );
+            }
+            for command in [
+                format!("cd {quote}{start}/{SKILL}{quote} && grep -n x .env"),
+                format!("cd {quote}{start}/{SKILL}{quote} && grep -n x ../../../.ssh/id_ed25519"),
+                format!("cd {quote}{start}/{SKILL}{quote} && grep -n x SKILL.md:hidden"),
+                format!(
+                    "cd {quote}{start}/{SKILL}{quote} && grep -n x C:/Windows/win.ini SKILL.md"
+                ),
+                format!("cd {quote}{start}/{SKILL}{quote} && grep -rn x ."),
+                format!("cd {quote}{start}/.codex{quote} && grep -n x auth.json"),
+                format!("cat {quote}{start}/.cache/release-check/session.json{quote}"),
+                format!("cat {quote}{start}/.cache/release-check/run.log:hidden{quote}"),
+            ] {
+                assert!(asks(&home, harness, &command), "{harness}: {command}");
+            }
+        }
+    }
+}
