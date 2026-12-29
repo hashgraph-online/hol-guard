@@ -376,3 +376,52 @@ def test_launch_snapshot_preserves_pending_order_and_returns_only_resolved_rows(
         "pending_request_ids": [],
         "items": [row],
     }
+
+
+@pytest.mark.skipif(os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") != "current", reason="current settlement")
+def test_launch_settlement_rejects_reordered_partial_results_and_recovers(launch_queue):
+    from codex_plugin_scanner.guard.native_hook_availability import offline_availability
+    from codex_plugin_scanner.guard.native_runner_authority import (
+        NativeRunnerAuthorityRefusalError,
+        native_runner_authority,
+    )
+
+    store, enqueue = launch_queue
+    ids = [enqueue(name) for name in ("a", "b", "c", "d")][::-1]
+    request = {
+        "request_ids": ids,
+        "complete": True,
+        "json": False,
+        "tier": "native-or-center",
+        "center_url": "/approvals",
+    }
+
+    def settle(**updates):
+        return native_runner_authority("hook_launch_approval", {**request, **updates}, guard_home=store.guard_home)
+
+    def poll():
+        result = store.wait_launch_approvals(settle()["request_ids"], 0)
+        fields = offline_availability()["launch_settlement_fields"]
+        assert fields == ["request_id", "status", "resolution_action"]
+        result["items"] = [{key: row[key] for key in fields} for row in result["items"]]
+        return result
+
+    for complete, batch in ((False, ids[::2]), (True, ids[1::2])):
+        for key in batch:
+            store.resolve_approval_request(
+                key,
+                resolution_action="block",
+                resolution_scope="artifact",
+                reason=None,
+                resolved_at="2026-01-01T00:00:01+00:00",
+            )
+        result = poll()
+        assert result["resolved"] is complete
+        if complete:
+            assert settle(result=result)["operation"]["status"] == "blocked"
+            continue
+        assert result["pending_request_ids"] == ids[1::2]
+        for key in ("pending_request_ids", "items"):
+            with pytest.raises(NativeRunnerAuthorityRefusalError):
+                settle(result={**result, key: result[key][::-1]})
+            assert settle(result=result)["operation"]["status"] == "waiting_on_approval"

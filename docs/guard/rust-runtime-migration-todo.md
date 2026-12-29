@@ -40,6 +40,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Installed behavior
 
+- [x] Check partial launch approval order on macOS arm64. At `b48f85c2f2`, reversing either group kept the launch blocked but attached reordered evidence. At `fd055474e7`, Rust refused both changes, accepted the original order again and honored the final block. Five installed launch checks passed with the current resident. Two passed with 3.62.0 and three required a newer runtime. The older resident preserved store order but lacked launch settlement.
+
 - [x] Verify approval rechecks with the macOS arm64 wheel at `b48f85c2f2`. The packaged field list matched the Rust runtime. With both 3.63.0 and 3.62.0 residents and their matching policy publishers, the worker refused changed input and accepted the original action. A resolved approval used the call ID, a resumed approval used the stored ID and a malformed status supplied no claim. An unrelated 5.4 MB field stayed out of the request.
 
 - [x] On macOS arm64, the installed launch wait at `24100c2df4` read 129 resolved requests in two resident calls, down from 129 calls at `7c1c8306ff`. The rows matched individual reads in reverse insertion order, including policy scope. One pending request stayed pending. The current selection refused a wrong continuation, duplicate IDs and a pending row in a resolved page. Both 3.63.0 and 3.62.0 preserved the mixed queue order.

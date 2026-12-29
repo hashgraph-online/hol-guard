@@ -70,6 +70,8 @@ Limit workspace approval waits to 600 seconds. Apply the same ceiling inside the
 
 Read launch approval statuses in one read-only snapshot per poll. Query 128 keys at a time and preserve request order up to the resident limit of 4,096 IDs. Release the connection and storage gate before sleeping. Reject oversized requests. Keep missing requests pending. Fetch selected rows at settlement and check their identities, statuses and actions before resuming.
 
+Rust specifies which fields from each approval record may cross the settlement boundary. After a timeout, both the pending IDs and the resolved rows must follow the original request order. Reject a reordered group before attaching evidence to an operation. A later read in the correct order must still work.
+
 Fetch resolved launch rows in request order from the resident that owns the policy. Each page must match the scope and content of individual queue reads. Limit each page to 128 rows and the existing approval queue byte budget, allowing a single larger row within the resident reply limit. Refuse a missing or reopened row and a continuation that names the wrong preceding request. Only use individual reads when the selected resident lacks paging.
 
 Use the packaged Rust contract to select structured output, local review, containment and queue delivery. A worker can request queue delivery only when a tool call has a containment sink and the resident supports the envelope, handoff and queue features. Check these conditions in the same PR as the installed worker and approval flows.
