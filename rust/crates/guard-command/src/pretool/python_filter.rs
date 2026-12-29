@@ -18,6 +18,7 @@
 //!   known, no other step of the command may create a file, and no
 //!   importable entry in it may carry a standard library module's name.
 
+mod json_tool;
 mod names;
 mod program;
 mod spelled;
@@ -43,7 +44,9 @@ pub(super) fn inline_program(
     context: super::PathContext<'_>,
 ) -> bool {
     super::pure_expression::safe_inline_expression(basename, &segment.arguments)
-        || (matches!(basename, "python" | "python3") && safe_filter(model, segment, context))
+        || (matches!(basename, "python" | "python3")
+            && (safe_filter(model, segment, context)
+                || json_tool::reads_only(model, segment, context)))
 }
 
 fn safe_filter(
@@ -54,12 +57,23 @@ fn safe_filter(
     let Some(options) = interpreter_options(&segment.arguments) else {
         return false;
     };
+    program::screened(&segment.arguments[options.program])
+        && loads_only_its_own_modules(&options, model, segment, context)
+}
+
+/// Whether the words reach the interpreter as written and nothing but its own
+/// library answers for the modules it loads.
+fn loads_only_its_own_modules(
+    options: &Options,
+    model: &crate::CanonicalCommandV1,
+    segment: &crate::CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
     ['$', '`'].iter().all(|character| {
         !segment.text.contains(*character)
             || super::shell_literal::literal_everywhere(&segment.text, *character)
     }) && !unquoted_glob(&segment.text)
         && (options.no_site || interpreter_outside_workspace(segment, context))
-        && program::screened(&segment.arguments[options.program])
         && (options.ignores_environment || environment_settled(model, segment, context))
         && (options.safe_path || working_directory_clean(model, segment, context))
 }
@@ -67,6 +81,12 @@ fn safe_filter(
 /// Reads `-I`, `-E`, `-P` and the switches that only change buffering,
 /// bytecode writing or the user site, up to `-c PROGRAM`.
 fn interpreter_options(arguments: &[String]) -> Option<Options> {
+    options_before('c', arguments)
+}
+
+/// The same switches up to `last`, `c` for a program or `m` for a module,
+/// with the index of the word that follows it.
+fn options_before(last: char, arguments: &[String]) -> Option<Options> {
     let mut options = Options::default();
     for (index, argument) in arguments.iter().enumerate() {
         let flags = argument
@@ -82,7 +102,7 @@ fn interpreter_options(arguments: &[String]) -> Option<Options> {
                 'P' => options.safe_path = true,
                 'S' => options.no_site = true,
                 's' | 'B' | 'u' | 'q' => {}
-                'c' if position + 1 == flags.len() && index + 1 < arguments.len() => {
+                _ if flag == last && position + 1 == flags.len() && index + 1 < arguments.len() => {
                     options.program = index + 1;
                     return Some(options);
                 }
