@@ -15,8 +15,23 @@ pub(super) fn printf_sets_variable(segment: &CommandSegmentV1) -> bool {
         && printf_assigns(&segment.text)
 }
 
+/// Whether a step may leave a shell variable changed for the steps after it.
+/// The command word alone does not show it: `2>/dev/null printf -v PATH .` and
+/// `time printf -v PATH .` start with another word, and `echo $((PATH=1))`
+/// assigns through its operand, as `test -v 'path[PATH=1]'` does in zsh.
+pub(super) fn step_may_assign(segment: &CommandSegmentV1) -> bool {
+    let reads_a_subscript = segment.executable.as_deref() == Some("test")
+        && segment.arguments.iter().any(|argument| argument == "-v");
+    reads_a_subscript
+        || printf_sets_variable(segment)
+        || super::shell_arithmetic::arithmetic_assigns(&segment.text)
+        || super::shell_flow::expansion_assigns(&segment.text)
+        || super::control_flow_flatten::command_word_changes_shell_state(&segment.text)
+}
+
 /// Whether the `printf` in `text` may assign a variable: `-v NAME` before the format or `--`,
-/// or a `%n` conversion. Quotes are removed (`"-"v` is `-v`) and redirections dropped wherever
+/// or a `%n` conversion. zsh works out a numeric conversion's argument as arithmetic, so an
+/// `=` there (`printf %d PATH=1`) counts as well. Quotes are removed (`"-"v` is `-v`) and redirections dropped wherever
 /// they stand; another leading option, an expanded format or a mixed redirect word counts.
 pub(super) fn printf_assigns(text: &str) -> bool {
     let words = shell_words(text);
@@ -26,8 +41,19 @@ pub(super) fn printf_assigns(text: &str) -> bool {
     else {
         return true;
     };
-    format_of(&words[at + 1..])
-        .is_none_or(|format| format.is_some_and(|word| word.expands || format_counts(&word.value)))
+    let words = &words[at + 1..];
+    format_of(words).is_none_or(|format| {
+        format.is_some_and(|format| {
+            let argument_assigns = || {
+                words
+                    .iter()
+                    .any(|word| !std::ptr::eq(word, format) && word.value.contains('='))
+            };
+            format.expands
+                || format_counts(&format.value)
+                || (!prints_text(&format.value) && argument_assigns())
+        })
+    })
 }
 
 /// Whether a `printf` among the `words` of `text` may bind a name. One that
