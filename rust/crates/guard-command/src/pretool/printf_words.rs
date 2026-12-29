@@ -29,14 +29,37 @@ pub(super) fn step_may_assign(segment: &CommandSegmentV1) -> bool {
         .map(super::executable_basename)
     {
         Some("printf") if printf_may_assign(&segment.text, not_a_number) => return true,
-        // zsh `print -v NAME` stores its output, and `-f` reads a format.
-        Some("print") => return true,
+        Some("print") if print_may_assign(&segment.text) => return true,
         Some("test" | "[" | "[[") if test_may_assign(&segment.text) => return true,
         _ => {}
     }
     super::shell_arithmetic::arithmetic_assigns(&segment.text)
         || super::shell_flow::expansion_assigns(&segment.text)
         || super::control_flow_flatten::command_word_changes_shell_state(&segment.text)
+}
+
+/// Whether a zsh `print` may store its output (`-v NAME`), read a format
+/// (`-f`) or work out a prompt or a count: an option beyond the ones that only
+/// change how the words are written.
+fn print_may_assign(text: &str) -> bool {
+    let words = shell_words(text);
+    let Some(at) = words.iter().position(|word| word.value == "print") else {
+        return true;
+    };
+    let Some(words) = operands(&words[at + 1..]) else {
+        return true;
+    };
+    for word in words {
+        if word.expands {
+            return true;
+        }
+        match word.value.strip_prefix('-') {
+            None | Some("" | "-") => return false,
+            Some(options) if options.bytes().all(|byte| b"nrlNRE".contains(&byte)) => {}
+            Some(_) => return true,
+        }
+    }
+    false
 }
 
 /// Whether a `test` hands the shell an operand it may work out as arithmetic
@@ -345,4 +368,44 @@ fn format_counts(format: &str) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn may_assign(text: &str) -> bool {
+        let model = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: text.to_owned(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "test".into(),
+        })
+        .unwrap();
+        step_may_assign(&model.segments[0])
+    }
+
+    #[test]
+    fn only_a_print_that_may_store_or_work_out_a_value_counts() {
+        for text in [
+            "print ready",
+            "print -r -- ready -v",
+            "print -n 'a b'",
+            "print",
+        ] {
+            assert!(!may_assign(text), "{text}");
+        }
+        for text in [
+            "print -v PATH .",
+            "print -rv PATH .",
+            "print -n -v PATH .",
+            "print -f '%d' PATH=1",
+            "print -P x",
+            "print -C PATH=1 x",
+            "print $OPTIONS PATH .",
+            "print \"-v\" PATH .",
+        ] {
+            assert!(may_assign(text), "{text}");
+        }
+    }
 }
