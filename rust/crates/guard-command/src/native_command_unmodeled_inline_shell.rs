@@ -13,6 +13,9 @@ use crate::pretool::PathContext;
 use crate::shell_secret_read_support::{OTHER_READERS, SEARCH_READERS};
 use crate::CanonicalCommandV1;
 
+#[path = "native_command_unmodeled_alarm.rs"]
+mod alarm;
+
 /// Runs nothing and prints nothing, so it can stand where a launch stood.
 const STAND_IN: &str = "true";
 const MAX_LAUNCHES: usize = 8;
@@ -54,6 +57,19 @@ impl CompiledNativeCommandControls {
             || self.owned_program(&std::iter::once(name.to_owned()).collect())
     }
 
+    /// What the command observes when what a launch spells is judged as the
+    /// command it is.
+    pub(super) fn launch_observations(
+        &self,
+        command: &CanonicalCommandV1,
+        deadline: Option<std::time::Instant>,
+        context: PathContext<'_>,
+        environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    ) -> Option<(NativeCommandObservationBatchV1, Option<&'static str>)> {
+        self.inline_shell_observations(command, deadline, context, environment)
+            .or_else(|| self.alarm_launch_observations(command, deadline, context, environment))
+    }
+
     /// What the command observes when each literal `bash -c` script is judged
     /// as the command it is, and the text around it with `true` in its place.
     ///
@@ -64,7 +80,7 @@ impl CompiledNativeCommandControls {
     /// matched rule hold for all of it. The floor is never less than review,
     /// and a part that fails evaluation fails the command, so this can only
     /// make the failure answerable.
-    pub(super) fn inline_shell_observations(
+    fn inline_shell_observations(
         &self,
         command: &CanonicalCommandV1,
         deadline: Option<std::time::Instant>,

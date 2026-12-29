@@ -131,9 +131,20 @@ def test_http_routes_authenticate_before_reading_sensitive_post_body(
 def test_http_inspect_command_uses_authenticated_client_route(tmp_path: Path) -> None:
     store = GuardStore(tmp_path / "guard-home")
     daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
-    inspected = {"status": "native_unavailable", "command": "echo ok"}
+    from codex_plugin_scanner.guard.runtime.command_inspection import unavailable_command_inspection
+
+    inspected = unavailable_command_inspection("echo ok")
     inspector = Mock(return_value=inspected)
     daemon._server.extension_control_api.inspect_command = inspector
+
+    def old_worker_body(payload, *, offer):
+        from codex_plugin_scanner.guard.runtime.command_inspection_terminal_wire import VERSION
+
+        assert offer == VERSION
+        return inspector(payload)
+
+    # Keep the authenticated route test pinned to the same old-worker body.
+    daemon._server.extension_control_api.inspect_command_terminal = old_worker_body
     daemon.start()
     try:
         auth_token = load_guard_daemon_auth_token(store.guard_home)

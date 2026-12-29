@@ -60,6 +60,17 @@ SUITES: dict[str, tuple[Target, ...]] = {
                     "hook_removal_sweep::progress::receipt::tests::"
                     "occupied_backup_root_skips_and_acknowledged_finish_retires_only_receipt_data",
                 ),
+                # Native no-follow inverse output removal.
+                (
+                    "--exact",
+                    "transition_files::tests::tests_output_removal::"
+                    "no_follow_inverse_removal_preserves_symlinked_parent_target",
+                ),
+                (
+                    "--exact",
+                    "transition_files::tests::tests_output_removal::"
+                    "no_follow_output_restores_declared_mode_and_removal_is_idempotent",
+                ),
                 # Browser protocol relay.
                 (
                     "browser_relay",

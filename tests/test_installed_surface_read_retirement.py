@@ -141,6 +141,7 @@ def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned
 
     assert_installed_workspace_fix_verification(tmp_path, monkeypatch, _selected_identity)
 
+
 def test_installed_surface_reads_match_legacy_without_switching_runtime(tmp_path: Path) -> None:
     kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
     selected = _selected_identity(kind)
@@ -426,4 +427,15 @@ def test_installed_cloud_cli_status_selects_one_current_snapshot_or_prior_reads(
     assert main(args) == 0
     assert capsys.readouterr().out.rstrip("\n") == cloud_status.render_cloud_status_text(payload)
     assert _sync_state(store) == before
+    assert _selected_identity(kind) == selected
+
+
+def test_installed_workspace_assessment_summary_current_or_prior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.workspace_assessment_sync_installed_support import assert_installed_assessment_summary
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_assessment_summary(tmp_path, monkeypatch, kind, selected)
     assert _selected_identity(kind) == selected

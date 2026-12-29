@@ -280,6 +280,10 @@ pub fn wildcards_reach(pattern: &str, word: &str) -> bool {
     }
 }
 
+#[path = "tool_cache_names.rs"]
+mod tool_cache_names;
+pub use tool_cache_names::own_cache_file_allowed;
+
 /// Download caches. A cache holds third-party bytes a package manager
 /// fetched, which is not what this rule was opened for, and the package
 /// source rule already refuses to treat one as an install root.
@@ -411,13 +415,20 @@ fn tool_configuration_slot(parents: &[String], name: &str) -> bool {
 /// - a tool's own configuration, per [`tool_configuration_slot`];
 /// - a tree a narrower rule already owns, per [`curated_tree_owns`].
 pub fn hidden_content_read_allowed(lowered: &[String]) -> bool {
+    lowered
+        .split_last()
+        .is_some_and(|(_, parents)| !curated_tree_owns(parents))
+        && hidden_file_clears(lowered)
+}
+
+/// Everything [`hidden_content_read_allowed`] asks except who owns the tree.
+fn hidden_file_clears(lowered: &[String]) -> bool {
     let Some((name, parents)) = lowered.split_last() else {
         return false;
     };
     parents.first().is_some_and(|first| first.starts_with('.'))
         && !parents.iter().skip(1).any(|part| part.starts_with('.'))
         && !name.starts_with('.')
-        && !curated_tree_owns(parents)
         && !tool_configuration_slot(parents, name)
         && !program_directory(parents, name)
         && !names_hold_credential_store(lowered)

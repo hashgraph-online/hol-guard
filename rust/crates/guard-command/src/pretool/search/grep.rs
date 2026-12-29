@@ -67,6 +67,8 @@ pub(super) fn safe_stdin_arguments(arguments: &[String], literal_words: &[String
     arguments_pass(arguments, context, true, absent, false)
 }
 
+mod named_files;
+pub(super) use named_files::safe_named_files;
 pub(in crate::pretool) use writes_nothing::{creates_nothing, redirects_to_no_file};
 
 mod exclusion;

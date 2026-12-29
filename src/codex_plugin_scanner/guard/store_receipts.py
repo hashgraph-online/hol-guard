@@ -12,12 +12,16 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 # ruff: noqa: F403,F405
 from .store_base import *
 from .store_base import _canonical_utc_timestamp
 from .store_inventory import inventory_artifact_wire
+
+if TYPE_CHECKING:
+    from .native_runtime_values import NativeRuntimeStatus
 
 _RUNTIME_STATE_KEYS = frozenset({"session_id", "daemon_host", "daemon_port", "started_at", "last_heartbeat_at"})
 
@@ -54,16 +58,32 @@ class StoreReceiptsRuntimeMixin:
         receipt: GuardReceipt,
         *,
         action_envelope: GuardActionEnvelope | None = None,
+        selected_runtime_status: NativeRuntimeStatus | None = None,
     ) -> None:
-        self._native_store_call(
-            "add_receipt",
+        args = {
+            "receipt": _receipt_wire(receipt),
+            "action_envelope": action_envelope.to_dict() if action_envelope is not None else None,
+            "now": _now_iso(),
+            "new_device_id": uuid4().hex,
+            "event_queue_limit": self._guard_event_queue_limit,
+        }
+        if selected_runtime_status is None:
+            self._native_store_call("add_receipt", args)
+        else:
+            self._native_store_call_selected("add_receipt", args, selected_runtime_status=selected_runtime_status)
+
+    def record_headless_receipt_facts(
+        self, facts: Mapping[str, object], *, selected_runtime_status: NativeRuntimeStatus
+    ) -> object:
+        return self._native_store_call_selected(
+            "record_headless_receipt",
             {
-                "receipt": _receipt_wire(receipt),
-                "action_envelope": action_envelope.to_dict() if action_envelope is not None else None,
+                "facts": dict(facts),
                 "now": _now_iso(),
                 "new_device_id": uuid4().hex,
                 "event_queue_limit": self._guard_event_queue_limit,
             },
+            selected_runtime_status=selected_runtime_status,
         )
 
     def record_tool_call_evidence(

@@ -36,6 +36,9 @@ mod codebase_report;
 #[path = "guard_store_workspace_assessment_latest.rs"]
 mod latest;
 
+#[path = "guard_store_workspace_assessment_summary.rs"]
+pub(crate) mod summary;
+
 pub(crate) fn handles(method: &str) -> bool {
     latest::handles(method)
         || matches!(

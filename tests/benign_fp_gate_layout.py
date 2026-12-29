@@ -236,6 +236,8 @@ class BenignFixture:
             "ignore_negation": self.home / "Code" / "ignore-rules" / "billing-api",
             # A checkout whose `.gitignore` re-includes a hidden file in a test fixture.
             "fixture_reinclude": self.home / "Code" / "ignore-rules" / "plugin-kit",
+            # A checkout whose tests folder holds a second name of its credential file.
+            "second_name_app": self.home / "Code" / "chart-kit",
             # A checkout whose committed template leaves its credentials empty.
             "env_template_empty_credentials": self.home / "Code" / "ignore-rules" / "ledger-api",
             # A checkout whose tests folder keeps an environment fixture beside its sources.
