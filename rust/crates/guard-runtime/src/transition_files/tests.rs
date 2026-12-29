@@ -474,3 +474,6 @@ fn install_lease_refuses_a_shared_lock_file() {
         json!({ "ok": false, "error": "codex_hook_transaction_lock_unsafe" })
     );
 }
+
+#[path = "tests_output_removal.rs"]
+mod tests_output_removal;
