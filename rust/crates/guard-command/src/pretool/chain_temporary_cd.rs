@@ -24,7 +24,7 @@ pub(super) fn temporary_peers_after_cd(model: &CanonicalCommandV1) -> bool {
 /// one operand and nothing else: no option such as `-P` or `-`, no wrapper,
 /// no environment setting and no overridden path. A second `cd` stays in the
 /// remainder, where `temporary_peers` refuses it.
-fn without_leading_cd(model: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
+pub(super) fn without_leading_cd(model: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
     let (first, rest) = model.segments.split_first()?;
     let plain_cd = first.executable.as_deref() == Some("cd")
         && first.wrapper_chain.is_empty()
