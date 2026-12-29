@@ -119,6 +119,17 @@ def exercise(daemon: NativeGuardDaemon, project: Path) -> None:
             mismatched = [[sessions[index, first][0], scopes[second]], [sessions[index, second][0], scopes[first]]]
             post(grant, {"input": dict(request, participants=mismatched)}, 403)
             post(grant, {"input": dict(request, device_ref=devices[1 - index]["device_ref"])}, 403)
+            direct = dict(request, participants=[sessions[index, first]])
+            post(grant, {"input": dict(direct, participants=[sessions[1 - index, first]])}, 403)
+            post(grant, {"input": direct})
+            assert not call(index, second).get("cluster_turn")
+            assert not call(1 - index, first).get("cluster_turn")
+            turn = call(index, first)["cluster_thread_id"]
+            assert message in json.dumps(call(index, first, "read_cluster_thread", thread_id=turn))
+            call(index, first, "reply_cluster_thread", thread_id=turn, text="Direct reply")
+            status = {"action": "cluster_thread", "network_id": device["network_id"]}
+            thread = post(context + "/workspace", {"input": status})["result"]["thread"]
+            assert thread["participants"] == [first] and thread["replies"][0]["text"] == "Direct reply"
             post(grant, {"input": request})
             for app in apps:
                 assert not call(1 - index, app).get("cluster_turn")

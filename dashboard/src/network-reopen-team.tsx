@@ -70,7 +70,7 @@ export function ReopenTeam({ thread, network, device, apps, previous, ready, con
   const enabled = ready && team.every((app) => apps.includes(app)) && connection.approval !== undefined;
   if (!pending && !confirm && (!enabled || (occupied && !available && !failed))) return null;
 
-  const label = "Use this team again";
+  const label = team.length === 1 ? `Ask ${name(team[0])} again` : "Use this team again";
   const names = team.map(name).join(" → ");
   function start(path: string) {
     if (available && opened) {
@@ -119,7 +119,7 @@ export function ReopenTeam({ thread, network, device, apps, previous, ready, con
         <summary className="cursor-pointer break-words">Project · <bdi>{folderName(folder)}</bdi></summary>
         <bdi className="break-all">{folder}</bdi>
       </details>
-      <p>{available ? "Use the same reply order." : "Reopen each agent’s own notes."} You choose when to send.</p>
+      <p>{team.length === 1 ? "Use the same project." : available ? "Use the same reply order." : "Reopen each agent’s own notes."} You choose when to send.</p>
       {!available && team.some(app => app === "grok-bot" || app === "muse-cloud") && <p>Cloud accounts stay disconnected.</p>}
       <ActionButton disabled={pending || !enabled || (occupied && !available)} onClick={() => start(folder)}>
         {pending ? "Opening notes…" : label}

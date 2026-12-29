@@ -179,7 +179,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       {others.length > 0 && <button type="button" aria-expanded={expanded} className="min-h-11 font-medium text-blue-700 underline"
         onClick={() => setExpanded(value => !value)}>{expanded ? "Show fewer apps" : "Show all apps"}</button>}
     </div>
-    {openConversation && projects && projects.filter(p => attached.has(p.app) && p.sharing?.notes.propose).length >= 2 &&
+    {openConversation && projects && projects.some(p => attached.has(p.app) && p.sharing?.notes.propose) &&
       <ActionButton onClick={() => openConversation()}>Back to conversation</ActionButton>}
     {nativeSetup && projects && !ready(starterApps) && <div className="rounded-xl bg-white p-4 space-y-2">
       <h4 className="font-semibold">{starterNames}</h4>
@@ -253,6 +253,11 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
             const open = connecting === scope.scope_id;
             return <div key={scope.scope_id} className="mt-3 space-y-2">
               {!open && <p className="break-all">{scope.workspace}</p>}
+              {openConversation && scope.sharing?.notes.propose &&
+                <ActionButton disabled={projectBusy}
+                  onClick={() => openConversation([{ app: scope.app, scope_id: scope.scope_id }])}>
+                  Ask {name}{folders.length > 1 && <span className="sr-only"> in {scope.workspace}</span>}
+                </ActionButton>}
               <ActionButton type="button" variant="outline" disabled={projectBusy} aria-expanded={open}
                 onClick={() => setConnecting(open ? undefined : scope.scope_id)}>
                 {open ? "Hide connection" : authorized.has(scope.scope_id)

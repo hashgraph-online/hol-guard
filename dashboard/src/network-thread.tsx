@@ -25,7 +25,8 @@ export default function OverviewConversation({
   shareAnswer: (text: string) => void; shareRequest?: (text: string) => void;
   team?: Recipient[]; settings?: () => void;
 }) {
-  const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
+  const hasApps = apps.length > 0;
+  const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, hasApps, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
   const [choices, setChoices] = useState<Recipient[]>([]);
   const order = choices.map((p) => p.scope_id);
@@ -39,8 +40,8 @@ export default function OverviewConversation({
   const fresh = choices.filter((p) => sessions.get(p.scope_id) === `start:${p.app}`);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
-  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
-  const draft = useThreadDraft(network, device, composer, thread === undefined && apps.length >= 2 || !!thread?.next && !thread.ended);
+  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || !hasApps);
+  const draft = useThreadDraft(network, device, composer, thread === undefined && hasApps || !!thread?.next && !thread.ended);
   const { message } = draft;
   const [attachment, setAttachment] = useState<Attachment>();
   const [brief, setBrief] = useState("");
@@ -63,7 +64,7 @@ export default function OverviewConversation({
   const recipients = JSON.stringify(order.map((id) => [id, targets.get(id)]));
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
-  const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !readFailed && thread !== undefined;
+  const readyToConnect = loaded && order.length > 0 && selected.every(Boolean) && !failed && !readFailed && thread !== undefined;
   const { nextChat, onSetup, onManage, connecting } = useConnectorTeam(chats, readyToConnect ? next : undefined);
   // Open terminals share the runtime’s eight slots with temporary turns.
   const full = occupied + fresh.length > 8;
@@ -78,7 +79,7 @@ export default function OverviewConversation({
   const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
   const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length &&
     !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering &&
-    previous && previous.length >= 2 && previous.every((p) => p !== undefined)
+    previous && previous.length > 0 && previous.every((p) => p !== undefined)
     ? async (app: string, text: string) => {
         const source = previous.find((p) => p.app === app);
         if (source) return attach(source, { reply: { projects: previous, text } });
@@ -256,11 +257,13 @@ export default function OverviewConversation({
     return true;
   }
   useConfirmedTeam(team, choose);
-  const enough = new Set(projects.map((p) => p.app)).size >= 2;
+  const enough = projects.length > 0;
   const composing = nativeSetup || enough || !!message || !!order.length || !!brief || draft.recovering;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
+  const sendLabel = missing.length ? "Queue for next check-in"
+    : choices.length === 1 ? "Send to " + name(choices[0].app) : "Send to " + choices.length + " agents";
   const tooLong = new TextEncoder().encode(message).length > 4096;
-  if (!composing && !thread && !(failed && apps.length >= 2)) return null;
+  if (!composing && !thread && !(failed && hasApps)) return null;
   return (
     <section aria-label="Group conversation" className="min-w-0 space-y-3 rounded-xl bg-white p-4 text-brand-dark [&_button]:scroll-my-24">
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Ask your agents"}</h4>
@@ -269,15 +272,15 @@ export default function OverviewConversation({
       {error && (
         <p role="alert">{error} <button onClick={() => refresh((v) => v + 1)}>Refresh</button></p>
       )}
-      {apps.length >= 2 && failed && (
+      {hasApps && failed && (
         <p role="alert">
           Couldn’t check project access. <button onClick={retry}>Try again</button>
         </p>
       )}
-      {apps.length >= 2 && readFailed && <p role="status">Checking the conversation again…</p>}
+      {hasApps && readFailed && <p role="status">Checking the conversation again…</p>}
       {composing && (!thread?.next || thread.ended) && (
         <fieldset disabled={busy || !!gate || loadingNote} className="min-w-0 space-y-3">
-          <legend className="text-sm text-slate-600">{enough ? "Choose who replies, in order" : "Your next request"}</legend>
+          <legend className="text-sm text-slate-600">{enough ? "Who should reply?" : "Your next request"}</legend>
           {connection && thread && !thread.next && !choices.length && !writing && !attachment &&
             <ReopenTeam key={thread.thread_id} ready={loaded && rosterReady && !readFailed} {...{ thread, network, device, apps, previous, connection, choose, setBusy }} focus={() => composer.current?.focus()} />}
           {writing && !localProject && (
@@ -393,7 +396,7 @@ export default function OverviewConversation({
                 </select>
               )}
               {received(attachment) && !localOnly && <p role="alert">Remove this note or start fresh local sessions for everyone.</p>}
-              <p>{received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : "Each agent saves a copy. Other chats with project access can see it."}</p>
+              <p>{received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : "Each selected agent keeps the note. Other chats with project access can see it."}</p>
               <ActionButton
                 variant="quiet"
                 onClick={() => {
@@ -405,7 +408,6 @@ export default function OverviewConversation({
               </ActionButton>
             </details>
           )}
-          {enough && order.length === 1 && <p role="status">Choose one more agent to start.</p>}
           {(readyToConnect || nextChat) && <>
             {checking && <p role="status">Checking connections…</p>}
             {retrying.length > 0 && <p role="status">Checking {name(retrying[0].app)} again…</p>}
@@ -422,7 +424,7 @@ export default function OverviewConversation({
                   disabled={!readyToConnect || !rosterReady || connection.approval === undefined}
                   stopDisabled={!rosterReady || connection.approval === undefined}
                   onChange={connection.refresh}
-                  skip={!connecting && order.length > 2 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : undefined}
+                  skip={!connecting && order.length > 1 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : undefined}
                   inline={snapshots?.get(nextChat.scope_id) ?? null}
                 />
               </div>
@@ -443,14 +445,14 @@ export default function OverviewConversation({
                 <p className="text-sm">Guard starts {fresh.map((p) => name(p.app)).join(" and ")} for this request only. {fresh.some((p) => p.app === "codex") && "Codex uses the default login. "}Your plan’s limits apply.</p>
               )}
               <p className="text-sm">
-                {choices.map((p) => name(p.app)).join(" → ")} will receive your request{attachment && ", the note"} and shared replies.{" "}
+                {choices.map((p) => name(p.app)).join(" → ")} will receive your request{attachment && (order.length === 1 ? " and the note" : ", the note")}{order.length > 1 && " and shared replies"}.{" "}
                 {chats.length > 0 && "Cloud providers can see what you share."}
               </p>
               {missing.length > 0 && (
                 <p>Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait.</p>
               )}
               <ActionButton className="w-full sm:w-auto" disabled={!valid || !message.trim() || tooLong} onClick={() => void send()}>
-                {missing.length ? "Queue for next check-in" : "Send to " + order.length + " agents"}
+                {sendLabel}
               </ActionButton>
             </>}
           </>}
@@ -485,7 +487,7 @@ export default function OverviewConversation({
           open
           mode="verify-save"
           gate={gate.config}
-          title={missing.length ? "Queue for next check-in" : "Send to agents"}
+          title={sendLabel}
           detail={selected.map((p) => p && name(p.app)).join(" → ")}
           confirmLabel={missing.length ? "Queue" : "Send"}
           pending={busy}
