@@ -22,7 +22,14 @@ use crate::restricted_command::RestrictedPytestError;
 
 /// `search_path` rides on every restricted request the Python transport sends;
 /// this operation never reads it.
-const FIELDS: [&str; 5] = ["check", "kind", "plan_profile", "command", "search_path"];
+const FIELDS: [&str; 6] = [
+    "check",
+    "kind",
+    "plan_profile",
+    "command",
+    "search_path",
+    "step",
+];
 const INVALID: &str = "contained_expectation_invalid";
 
 fn invalid() -> RestrictedPytestError {
@@ -233,6 +240,9 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
     let reason = reason(kind, plan_profile, program).ok_or_else(invalid)?;
     let profile = crate::hook_responses::contained_execution_profile(reason).ok_or_else(invalid)?;
     let Some(check) = fields.get("check") else {
+        if fields.contains_key("step") {
+            return Err(invalid());
+        }
         return Ok(json!({"reason": reason, "profile": profile}));
     };
     let check = check.as_object().ok_or_else(invalid)?;
@@ -285,7 +295,46 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
     } else {
         "reject"
     };
-    Ok(json!({"outcome": outcome}))
+    let Some(step) = fields.get("step") else {
+        return Ok(json!({"outcome": outcome}));
+    };
+    receipt_step(step, role, outcome)
+}
+
+fn receipt_step(step: &Value, role: &str, outcome: &str) -> Result<Value, RestrictedPytestError> {
+    let step = step
+        .as_object()
+        .filter(|map| map.len() == 2)
+        .ok_or_else(invalid)?;
+    let mode = step
+        .get("mode")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
+    let issued = step
+        .get("issued")
+        .and_then(Value::as_bool)
+        .ok_or_else(invalid)?;
+    let transitions = receipt_transitions();
+    let routes = if issued {
+        &transitions["issued"]
+    } else {
+        &transitions
+    };
+    let edges = routes
+        .get(mode)
+        .and_then(Value::as_object)
+        .ok_or_else(invalid)?;
+    if mode == "issued"
+        || (role == "capability" && mode != "live")
+        || (role == "package" && !matches!(mode, "initial" | "live"))
+    {
+        return Err(invalid());
+    }
+    let action = edges
+        .get(outcome)
+        .and_then(Value::as_str)
+        .unwrap_or("reject");
+    Ok(json!({"action": action}))
 }
 
 /// Dispatch a checked receipt using the plan's mode. An absent edge refuses

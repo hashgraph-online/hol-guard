@@ -69,7 +69,7 @@ def test_receipt_check_only_discloses_resume_presence(monkeypatch: pytest.Monkey
         assert operation == "contained_expectation"
         assert expected is dict
         assert payload["check"]["receipt"] == {**ALLOW, "approval_resume": {}}
-        return {"outcome": "reject"}
+        return {"action": "reject"}
 
     monkeypatch.setattr(native_restricted_pytest, "restricted_native", ask)
     answer = {**ALLOW, "approval_resume": {"id": "private"}, "reason": "private", "command_binding_digest": "x"}
@@ -412,12 +412,14 @@ def test_a_wrapped_retry_stays_in_the_original_project(
         entered.append((workspace, cwd))
         return 0
 
-    def check(_kind, _profile, _command, response, *, role):
+    def check(_kind, _profile, _command, response, *, role, mode="live", issued=False):
         assert role == "planned"
         if response is original_receipt:
-            return "accept"
+            assert mode == "live"
+            return "finish"
         assert response is planned_receipt
-        return "accept" if fresh else "retry_wrapped"
+        assert mode == "initial"
+        return "finish" if fresh else "reject" if issued else "original"
 
     monkeypatch.setattr(sink, "runs_from_workspace", lambda *_args: False)
     monkeypatch.setattr(
@@ -440,10 +442,13 @@ def test_a_wrapped_retry_stays_in_the_original_project(
     monkeypatch.setattr(sink, "check_receipt", check)
     monkeypatch.setattr(sink, "run_restricted_pytest", execute)
 
-    payload = {"cwd": str(workspace), "tool_input": {"command": original}}
-    kwargs = {"workspace": workspace, "authorize": authorize, "timeout_seconds": 30}
+    payload: dict[str, object] = {"cwd": str(workspace), "tool_input": {"command": original}}
+
+    def launch() -> int:
+        return sink.run_authorized_contained_test(payload, workspace=workspace, authorize=authorize, timeout_seconds=30)
+
     if project == "same" or fresh:
-        assert sink.run_authorized_contained_test(payload, **kwargs) == 0
+        assert launch() == 0
         assert entered == [(chosen, directory)]
         expected = [(original, str(workspace)), (core, str(directory))]
         if project == "same":
@@ -451,7 +456,7 @@ def test_a_wrapped_retry_stays_in_the_original_project(
         assert asked == expected
     else:
         with pytest.raises(RestrictedPytestError) as failure:
-            sink.run_authorized_contained_test(payload, **kwargs)
+            launch()
         assert failure.value.reason_code == "contained_run_authorization_failed"
         assert entered == []
         assert asked == [(original, str(workspace)), (core, str(directory))]

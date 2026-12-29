@@ -80,7 +80,14 @@ def _verification_failure(response: object) -> RestrictedPytestError:
 
 
 def check_receipt(
-    kind: str, plan_profile: str | None, command: list[str], response: object, *, role: str = "planned"
+    kind: str,
+    plan_profile: str | None,
+    command: list[str],
+    response: object,
+    *,
+    role: str = "planned",
+    mode: str = "live",
+    issued: bool = False,
 ) -> str:
     """Ask the planner to bind a fresh receipt without forwarding approval details."""
     from ..native_restricted_pytest import restricted_native
@@ -97,17 +104,18 @@ def check_receipt(
                 "plan_profile": plan_profile,
                 "command": command,
                 "check": {"role": role, "receipt": receipt},
+                "step": {"mode": mode, "issued": issued},
             },
             dict,
         )
     except RestrictedPytestError as error:
         raise _verification_failure(response) from error
-    if not isinstance(answer, dict) or set(answer) != {"outcome"}:
+    if not isinstance(answer, dict) or set(answer) != {"action"}:
         raise _verification_failure(response)
-    outcome = answer["outcome"]
-    if not isinstance(outcome, str) or outcome not in AUTHORITY["outcome"]:
+    action = answer["action"]
+    if not isinstance(action, str) or action not in ("finish", "original", "anchor", "reject"):
         raise _verification_failure(response)
-    return outcome
+    return action
 
 
 def _project(response: Mapping[str, object], operation: str, role: str = "") -> dict[str, object]:

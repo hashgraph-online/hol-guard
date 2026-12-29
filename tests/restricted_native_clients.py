@@ -99,6 +99,15 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
     """
 
     assert isinstance(fields, dict)
+    if "step" in fields:
+        from codex_plugin_scanner.guard.runtime.contained_authority import AUTHORITY
+
+        step = fields["step"]
+        routes = AUTHORITY["transitions"]
+        if step["issued"]:
+            routes = routes["issued"]
+        checked = contained_expectation_reply({key: value for key, value in fields.items() if key != "step"})
+        return {"action": routes[step["mode"]].get(checked["outcome"], "reject")}
     if "evidence" in fields:
         request = fields["evidence"]
         role, current = request["role"], request["current"]

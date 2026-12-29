@@ -20,6 +20,34 @@ from codex_plugin_scanner.guard.runtime.restricted_pytest_model import Restricte
 pytestmark = [pytest.mark.native_route_unpinned, pytest.mark.usefixtures("native_hook_force")]
 
 
+def test_receipt_steps_require_a_fresh_parent_answer() -> None:
+    from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt
+
+    receipt = {
+        "decision": "deny",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_node_tool_readonly_containment_required",
+        "required_execution_profile": "node-tool-readonly-v1",
+    }
+    pending = {"decision": "deny", "policy_action": "review"}
+
+    def step(answer: object, mode: str, *, issued: bool = False) -> str:
+        return check_receipt("node_tool", "node-tool-readonly-v1", ["tsc"], answer, mode=mode, issued=issued)
+
+    for issued in (True, False):
+        assert step(receipt, "anchor_required", issued=issued) == "anchor"
+        assert step(receipt, "live", issued=issued) == "finish"
+        assert step(pending, "live", issued=issued) == "reject"
+        assert step({**receipt, "observe_mode": True}, "anchor_required", issued=issued) == "reject"
+    assert step(pending, "initial") == "original"
+    assert step(pending, "anchor") == "anchor"
+    assert step(pending, "anchor_required") == "anchor"
+    assert step(pending, "initial", issued=True) == "reject"
+    assert step(pending, "anchor_required", issued=True) == "reject"
+    with pytest.raises(RestrictedPytestError):
+        step(receipt, "issued")
+
+
 def test_program_read_preserves_the_original_receipt_and_clock() -> None:
     for prefix, settings in (("CI=1", {"CI": "1"}), ("REPORT_DIR=reports", {})):
         core, recheck, seconds, flags = read_program_preflight(f"{prefix} pytest -q")
@@ -88,7 +116,7 @@ def test_wrapped_tool_cannot_drop_the_parent_check(tmp_path: Path) -> None:
     config = child / "tsconfig.json"
     config.write_text("{}", encoding="utf-8")
     argv = ("node", "tsc", "-p", config.name)
-    context = {
+    context: dict[str, Any] = {
         "kind": "node_tool",
         "profile": "node-tool-readonly-v1",
         "workspace": str(tmp_path),
@@ -106,7 +134,8 @@ def test_wrapped_tool_cannot_drop_the_parent_check(tmp_path: Path) -> None:
     assert not contained_plan_matches(request, reply)
     anchored, _, _ = authorization_plan("anchor", argv, **context)
     assert str(config) in anchored
-    assert authorization_plan("runner", argv, **{**context, "wrapped": False})[2] == "anchor"
+    context["wrapped"] = False
+    assert authorization_plan("runner", argv, **context)[2] == "anchor"
 
 
 def test_live_runner_requires_the_original_command_and_every_directory(tmp_path: Path) -> None:
@@ -114,7 +143,7 @@ def test_live_runner_requires_the_original_command_and_every_directory(tmp_path:
     project = caller / "nested project"
     project.mkdir(parents=True)
     argv = ("node", "vitest.mjs", "run", "a file's name.ts")
-    context = {"kind": "vitest", "workspace": str(tmp_path), "cwd": str(caller), "plan": str(project)}
+    context: dict[str, Any] = {"kind": "vitest", "workspace": str(tmp_path), "cwd": str(caller), "plan": str(project)}
     command, directories, mode = authorization_plan("runner", argv, **context)
     assert directories == [str(tmp_path), str(caller), str(project)]
     request = {"operation": "runner", "command": argv, **context}

@@ -361,10 +361,7 @@ def run_authorized_contained_test(
     }
 
     def verify(response: object, role: str, mode: str, argv: tuple[str, ...] = ()) -> None:
-        transitions = AUTHORITY["transitions"]
-        outcome = check_receipt(kind, plan_profile, command, response, role=role)
-        routes = transitions if issued is None else transitions["issued"]
-        action = routes[mode].get(outcome)
+        action = check_receipt(kind, plan_profile, command, response, role=role, mode=mode, issued=issued is not None)
         if action == "finish":
             return
         if wrapped is None:
@@ -380,8 +377,7 @@ def run_authorized_contained_test(
         else:
             raise _reject(response)
         fresh = settled_authority(authorize, retry)
-        outcome = check_receipt(kind, plan_profile, command, fresh, role=role)
-        if transitions["live"].get(outcome) != "finish":
+        if check_receipt(kind, plan_profile, command, fresh, role=role, issued=issued is not None) != "finish":
             raise _reject(fresh)
 
     verify(receipt, "package" if package_test else "planned", "initial")
