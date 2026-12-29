@@ -58,6 +58,7 @@ def test_validates_runnable_example():
         "debug_step_out",
         "debug_read_memory",
         "debug_registers",
+        "debug_status",
         "debug_disassemble",
         "debug_variables",
         "debug_globals",
