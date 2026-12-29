@@ -140,7 +140,14 @@ pub(super) fn without_kept_output(text: &str, prints: impl Fn(&[String]) -> bool
             ])
             && inside.split('|').all(|part| {
                 let words: Vec<String> = part.split_whitespace().map(str::to_owned).collect();
-                !words.is_empty() && prints(&words)
+                // A pattern that starts a word can turn into an option, such as
+                // the `-v` of `printf`, which can run what follows it.
+                !words.is_empty()
+                    && !words.iter().any(|word| {
+                        word.starts_with(['*', '?', '['])
+                            || (word.starts_with('-') && word.contains(['*', '?', '[']))
+                    })
+                    && prints(&words)
             });
         plain.then_some(())
     };

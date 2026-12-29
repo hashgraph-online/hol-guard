@@ -33,6 +33,7 @@ fn a_step_that_leaves_the_script_alone_keeps_the_review() {
         "rm -f {o}/a.py {o}/b.py",
         "V=$(cat VERSION)",
         "V=$(ls -1 src | head -1)",
+        "V=$(ls src/*.py | wc -l)",
     ] {
         for command in around(&step.replace("{o}", OTHER)) {
             let (action, code) = decision(&controls, &command);
@@ -88,6 +89,10 @@ fn a_step_that_could_replace_the_script_keeps_the_block() {
         "V=$(curl -s http://127.0.0.1:9301/x)",
         "cp old.py {d}/g.py; V=$(cat VERSION)",
         "export PATH=$(cat VERSION)",
+        // A file named `-v` would turn the pattern into an option.
+        "V=$(printf *)",
+        "V=$(printf -*)",
+        "V=$(cat VERSION | sort ?o)",
         "cp() { command cp old.py {d}/g.py; }; cp a.py b.py",
         "alias rm='cp old.py {d}/g.py'; rm x.py y.py",
     ] {
