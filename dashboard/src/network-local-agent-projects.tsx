@@ -173,7 +173,7 @@ export function LocalAgentProjects({ startable, choose, setup, refresh, apps, ro
   }, [hasProjects, connecting, projects]);
   const canAsk = (p: ContextWorkspaceScope) =>
     attached.has(p.app) && !p.revoked && p.network_context_admission && p.sharing?.notes.propose &&
-    (authorized.has(p.scope_id) || startable?.includes(p.app) ||
+    (Boolean(authorized.get(p.scope_id)) || startable?.includes(p.app) ||
       (nativeSetup && (p.app === "grok-bot" || p.app === "muse-cloud")));
   const ready = (team: string[]) => projects?.some(project => team.every(app =>
     attached.has(app) && projects.some(scope => scope.workspace === project.workspace &&
