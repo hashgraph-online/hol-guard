@@ -240,7 +240,7 @@ impl Engine {
         (message, accepted): (String, Option<(String, String)>),
         attachment: Option<Selection>,
     ) -> Result<Value, RuntimeError> {
-        if !(2..=8).contains(&participants.len()) || !valid(&message) {
+        if !(1..=8).contains(&participants.len()) || !valid(&message) {
             return Err(RuntimeError::RequestInvalid);
         }
         self.retire_threads(runtime, true);

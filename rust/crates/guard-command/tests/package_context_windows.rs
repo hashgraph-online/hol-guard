@@ -4,6 +4,7 @@
 //! gives the same digest, every bound file changes it, and a launch can only be
 //! reused when the program and script it starts are proven.
 
+mod settings;
 mod toolchain;
 
 use std::collections::BTreeMap;
@@ -73,8 +74,12 @@ impl Project {
     }
 
     fn context_in(&self, workspace: &str, arguments: &[&str]) -> BuiltContext {
+        self.context_of("npx", workspace, arguments)
+    }
+
+    fn context_of(&self, manager: &str, workspace: &str, arguments: &[&str]) -> BuiltContext {
         let metadata: Map<String, Value> = json!({
-            "package_manager": "npx",
+            "package_manager": manager,
             "manifest_paths": ["package.json"],
             "lockfile_paths": ["package-lock.json"],
         })
@@ -85,7 +90,7 @@ impl Project {
         build_package_execution_context(&BuildInput {
             workspace_dir: workspace,
             metadata: &metadata,
-            executable: Some("npx"),
+            executable: Some(manager),
             executable_args: &arguments,
             environment: &self.environment,
             process_cwd: &text(&self.root),

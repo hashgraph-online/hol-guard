@@ -37,6 +37,8 @@ use crate::shell_tokens;
 
 #[path = "launch_identity_node_options.rs"]
 mod node_options;
+#[path = "launch_identity_toolchain.rs"]
+mod toolchain;
 
 // Python constants (approval_context.py :47-51, file_identity.py :23-31,
 // native_context.py :377-388).
@@ -984,12 +986,58 @@ pub fn build_runtime_launch_identity(
         &effective_cwd,
         launch_env,
     );
+    let entrypoint = bind_toolchain(
+        entrypoint,
+        &executable,
+        &executable_identity,
+        launch_args,
+        environment,
+        home_dir,
+        &effective_cwd,
+    );
     json!({
         "argv_sha256": launch_argv_digest(&full_argv),
         "entrypoint": entrypoint,
         "executable": executable_identity,
         "launch_cwd": effective_cwd.to_string_lossy(),
     })
+}
+
+/// Add the selected toolchain to the entrypoint of a rustup proxy. Every other
+/// launch keeps the entrypoint it has.
+fn bind_toolchain(
+    mut entrypoint: Value,
+    executable: &str,
+    executable_identity: &Value,
+    launch_args: &[String],
+    environment: &Map<String, Value>,
+    home_dir: Option<&Path>,
+    launch_cwd: &Path,
+) -> Value {
+    let program = executable_identity.get("path").and_then(Value::as_str);
+    let tool = Path::new(executable).file_name().and_then(|n| n.to_str());
+    let (Some(program), Some(tool)) = (program, tool) else {
+        return entrypoint;
+    };
+    match toolchain::toolchain_digest(
+        Path::new(program),
+        tool,
+        launch_args,
+        environment,
+        home_dir,
+        launch_cwd,
+    ) {
+        Some(None) => entrypoint,
+        Some(Some(digest)) if entrypoint.is_object() => {
+            entrypoint["toolchain_sha256"] = Value::String(digest);
+            entrypoint
+        }
+        _ => unproven_runtime_entrypoint(
+            "rustup-proxy",
+            "toolchain_selection_unresolved",
+            Some(launch_args),
+        ),
+    }
 }
 
 // `_runtime_entrypoint_identity` (:901-986).

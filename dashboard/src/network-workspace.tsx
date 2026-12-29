@@ -465,7 +465,10 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
             continueMessaging={inviteSetup ? reviewClusterRequest : undefined} continueLabel={inviteSetup ? "Return to join request" : undefined}
             selection={!inviteSetup && selectedNetwork ? { choose: openContext, setup: openCigarSettings, apps: props.localApps, failed: rosterState === "failed",
               manageApp: section?.route === route ? section.manageApp : undefined, onManageOpened: () => setSection(s => s === section && s?.manageApp ? { ...s, manageApp: undefined } : s),
-              openConversation: team => setSection({ route, tab: "swarm", owner: enrollmentScope, team }), roster: rosterState === "ready" ? roster : undefined, refresh: () => setRosterRevision(v => v + 1) } : undefined}
+              startable: [...(selectedNetwork.can_start_codex ? ["codex"] : []), ...(selectedNetwork.can_start_omp ? ["omp"] : [])],
+              openConversation: localPicker && !selectedNetwork.mls_epoch_update_required
+                ? team => setSection({ route, tab: "swarm", owner: enrollmentScope, team }) : undefined,
+              roster: rosterState === "ready" ? roster : undefined, refresh: () => setRosterRevision(v => v + 1) } : undefined}
             checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} onNavigate={props.onNavigate} />
           {!selectedNetwork?.local_app_setup && <DesktopAppHints apps={status.desktop_apps} onReview={selectedNetwork ? () => openContext() : undefined} />}
         </div> : null}

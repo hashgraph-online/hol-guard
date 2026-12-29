@@ -74,6 +74,7 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("windows_readonly::python", "--nocapture"),
                 # A hook program that is missing, damaged or stopped still stops the call.
                 ("claude_hook_fail_closed", "--nocapture"),
+                ("codex_hook_fail_closed", "--nocapture"),
                 # `Path` and a missing `HOME`, read as Windows and Git read them.
                 ("hook_env_stamp", "--nocapture"),
                 # The short hook route takes the folders Windows names, and only those.
