@@ -226,15 +226,27 @@ def policy_causes(guard_home: Path) -> Counter[str]:
     return causes
 
 
+# Guard's own stop command may take 30 seconds before it gives up, so this has to be longer.
+STOP_SECONDS = 60
+
+
 def stop_services(cli: Path, env: dict[str, str], home: Path, guard_home: Path, baseline: set[int], root: Path) -> None:
-    subprocess.run(
-        [str(cli), "guard", "daemon", "stop", "--home", str(home), "--guard-home", str(guard_home), "--json"],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
+    began = time.monotonic()
+    try:
+        subprocess.run(
+            [str(cli), "guard", "daemon", "stop", "--home", str(home), "--guard-home", str(guard_home), "--json"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=STOP_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        # What is left is ended below, so a slow stop does not cost the caller its results.
+        print(f"Guard did not stop within {STOP_SECONDS} seconds", file=sys.stderr)
+    else:
+        if (took := time.monotonic() - began) > STOP_SECONDS / 4:
+            print(f"Guard took {took:.0f} seconds to stop", file=sys.stderr)
     leftovers = sorted(guard_pids(baseline, root))
     for pid in leftovers:
         lane_processes.end(pid)

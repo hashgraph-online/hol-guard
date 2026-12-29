@@ -551,3 +551,19 @@ def test_a_home_names_why_its_policy_was_not_published(tmp_path: Path) -> None:
         "code=native_policy_x": 1,
     }
     assert not services.policy_causes(tmp_path / "missing")
+
+
+def test_a_stop_that_hangs_still_ends_what_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def hang(command: list[str], *, timeout: float, **_: object) -> None:
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    alive, ended = {41}, []
+    monkeypatch.setattr(services.subprocess, "run", hang)
+    monkeypatch.setattr(services, "guard_pids", lambda *_: {41})
+    monkeypatch.setattr(services, "alive_pids", lambda: set(alive))
+    monkeypatch.setattr(services.lane_processes, "end", lambda pid, **_: (ended.append(pid), alive.discard(pid)))
+    services.stop_services(tmp_path / "hol-guard", {}, tmp_path, tmp_path / "guard", set(), tmp_path)
+    assert ended == [41]
+    assert "Guard did not stop within" in capsys.readouterr().err
