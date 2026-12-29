@@ -10,13 +10,14 @@ import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 
 const ProjectSetup = lazy(() => import("./network-project-setup"));
 
-export function TeamFolder({ network, device, apps, settings, choose, refresh, focus }: {
+export function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, focus }: {
   network: string;
   device: string;
   apps: string[];
   settings: () => void;
   choose: (team: Recipient[]) => boolean;
   refresh: () => void;
+  refreshing: boolean;
   focus: () => void;
 }) {
   const team = [...new Set(apps)];
@@ -26,7 +27,7 @@ export function TeamFolder({ network, device, apps, settings, choose, refresh, f
     <Suspense fallback={<p>Opening project setup…</p>}>
       <p className="text-sm text-slate-600">Choose a project for {names}.</p>
       <ProjectSetup key={JSON.stringify([network, device, team])} app={team[0]} name={names} settings={settings}
-        team={{ network, device, apps: team }} refreshing={false}
+        team={{ network, device, apps: team }} refreshing={refreshing}
         ready={(_, scopes) => {
           if (scopes && choose(scopes)) requestAnimationFrame(focus);
           refresh();
