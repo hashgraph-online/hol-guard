@@ -539,10 +539,8 @@ def test_summary_markdown_keeps_a_decision_class_from_reshaping_the_report() -> 
 def test_a_home_names_why_its_policy_was_not_published(tmp_path: Path) -> None:
     logs = tmp_path / "logs"
     logs.mkdir()
-    busy = {
-        "event": "native_policy_posture_commit_failed",
-        "detail": "cause=native_policy_snapshot_posture_commit_busy",
-    }
+    detail = "cause=native_policy_snapshot_posture_commit_busy"
+    busy = {"event": "native_policy_posture_commit_failed", "detail": detail}
     other = {"event": "native_policy_publication_failed", "detail": "code=native_policy_x at=module.py:1"}
     quiet = {"event": "daemon_started", "detail": "cause=unrelated"}
     today = "\n".join(json.dumps(row, separators=(",", ":")) for row in (busy, quiet, busy))
