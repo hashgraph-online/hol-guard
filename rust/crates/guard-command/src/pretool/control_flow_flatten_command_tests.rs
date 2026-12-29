@@ -1,11 +1,11 @@
-/// `command` runs the word behind it, so that word says what changes.
+/// `command` before a program changes nothing; before anything else it counts.
 #[test]
-fn the_word_behind_command_says_what_changes() {
+fn command_before_a_program_changes_nothing() {
     for text in [
         "command git status --short",
         "! command git diff --quiet",
-        "command command git log",
-        "command printf '%s' value",
+        "!\tcommand git status",
+        "command\tls docs",
     ] {
         assert!(!super::command_word_changes_shell_state(text), "{text}");
     }
@@ -24,6 +24,14 @@ fn the_word_behind_command_says_what_changes() {
         "command 'cd' app",
         "command GIT_DIR=x",
         "command < file cd app",
+        "command 2>/dev/null cd app",
+        "command cd>/dev/null app",
+        "command 2>/dev/null git status",
+        "command command cd app",
+        "command wait -p PATH",
+        "command compgen -V PATH -W x",
+        "command c$x app",
+        "command gi\\t status",
     ] {
         assert!(super::command_word_changes_shell_state(text), "{text}");
     }

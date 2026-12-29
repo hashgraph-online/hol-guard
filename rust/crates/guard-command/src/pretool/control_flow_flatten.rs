@@ -442,15 +442,17 @@ fn negated_state_change(text: &str) -> bool {
 /// Whether this stage's command word changes what a later command sees, or is
 /// written so the shell rewrites the word before its name is known.
 ///
-/// `command git status` runs `git` past any function of that name, so the word
-/// behind it answers. An option (`command -p`) leaves `command` to answer.
+/// `command git status` runs the program past any function of that name, so
+/// with a program no shell builds in it changes nothing. Any other word behind
+/// `command`, one joined to a redirect included, leaves `command` to answer.
 pub(super) fn command_word_changes_shell_state(stage: &str) -> bool {
-    let named = stage.trim_start();
-    let named = named.strip_prefix("! ").unwrap_or(named).trim_start();
-    if let Some(run) = keyword(named, "command").filter(|run| {
-        run.starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_'))
-    }) {
-        return command_word_changes_shell_state(run);
+    const PROGRAMS: [&str; 9] = [
+        "git", "ls", "cat", "grep", "rg", "head", "tail", "wc", "find",
+    ];
+    let mut words = stage.split_whitespace().skip_while(|word| *word == "!");
+    if words.next() == Some("command") && words.next().is_some_and(|word| PROGRAMS.contains(&word))
+    {
+        return false;
     }
     let head = command_head(stage);
     STATE_CHANGING.contains(&head)
