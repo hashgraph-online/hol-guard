@@ -110,6 +110,127 @@ impl Engine {
         self.save_reviewed_note(runtime, id, &app, &format!("brief:{key}"), text)
     }
 
+    pub(super) fn select_attachment(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+        participants: &[(String, String)],
+        apps: &[String],
+        note: Selection,
+    ) -> Result<Attachment, RuntimeError> {
+        let pos = participants
+            .iter()
+            .position(|(_, scope)| scope == &note.scope_id)
+            .ok_or(RuntimeError::ScopeDenied)?;
+        let text = self.selection_text(runtime, network, &note)?;
+        let source = apps[pos].clone();
+        if note.revision.get("received").is_some() {
+            if participants
+                .iter()
+                .zip(apps)
+                .any(|((id, _), app)| id.strip_prefix("start:") != Some(app.as_str()))
+            {
+                return Err(RuntimeError::ScopeDenied);
+            }
+        } else if !valid(&format!("Shared by {source}\n{}", note.text)) {
+            return Err(RuntimeError::RequestInvalid);
+        }
+        Ok(Attachment {
+            source: source.clone(),
+            received: note.revision.get("received").is_some().then_some(note),
+            text,
+            saved: BTreeSet::from([source]),
+        })
+    }
+
+    pub(super) fn check_received_turn(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+    ) -> Result<bool, RuntimeError> {
+        let thread = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
+        let Some(note) = thread.attachment.as_ref().and_then(|a| a.received.clone()) else {
+            return Ok(false);
+        };
+        if thread
+            .participants
+            .iter()
+            .skip(thread.replies.len())
+            .any(|(session, _)| !self.agents.single_turn(session))
+        {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        if let Err(error) = self.selection_text(runtime, network, &note) {
+            self.remove_thread(runtime, network);
+            return Err(error);
+        }
+        Ok(true)
+    }
+
+    fn selection_text(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+        note: &Selection,
+    ) -> Result<String, RuntimeError> {
+        if note.revision.get("received").is_some() {
+            crate::agent_network_local::require_networks(&self.home)
+                .map_err(|_| RuntimeError::ScopeDenied)?;
+            let scope = self
+                .scopes
+                .get_mut(&note.scope_id)
+                .ok_or(RuntimeError::ScopeDenied)?;
+            policy::refresh_scope(&self.home, scope, runtime)?;
+            scope.root.revalidate()?;
+            if !scope.policy.features.agent_context || scope.app == "dashboard" {
+                return Err(RuntimeError::ScopeDenied);
+            }
+            let current =
+                scope
+                    .graph
+                    .received_notes(runtime, &self.home, network, Some(&note.note_id))?;
+            // Resolve the preview by exact source, digest and document ID. Sending
+            // the text again can exceed the canonical request limit for Unicode.
+            return current
+                .iter()
+                .find(|doc| note.revision == json!({"received":doc["received"]}))
+                .and_then(|doc| doc["text"].as_str())
+                .filter(|text| note.text.is_empty() || note.text == *text)
+                .map(str::to_owned)
+                .ok_or(RuntimeError::ContextStale);
+        }
+        let detail = self.cluster_notes(runtime, &note.scope_id)?;
+        if note.revision != detail["revision"]
+            || !detail["notes"].as_array().is_some_and(|docs| {
+                docs.iter()
+                    .any(|doc| doc["id"] == note.note_id && doc["text"] == note.text)
+            })
+        {
+            return Err(RuntimeError::ContextStale);
+        }
+        Ok(note.text.clone())
+    }
+
+    pub(in super::super) fn thread_notes(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        id: &str,
+        network: Option<&str>,
+    ) -> Result<Value, RuntimeError> {
+        let mut detail = self.cluster_notes(runtime, id)?;
+        if let Some(network) = network {
+            let scope = self.scopes.get(id).ok_or(RuntimeError::ScopeDenied)?;
+            let received = scope
+                .graph
+                .received_notes(runtime, &self.home, network, None)?;
+            detail["notes"]
+                .as_array_mut()
+                .ok_or(RuntimeError::ContextStale)?
+                .extend(received);
+        }
+        Ok(detail)
+    }
+
     fn save_reviewed_note(
         &mut self,
         runtime: &mut VerifiedRuntime,

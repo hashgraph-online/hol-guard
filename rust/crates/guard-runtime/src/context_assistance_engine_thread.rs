@@ -9,7 +9,7 @@ use std::time::Instant;
 #[path = "context_assistance_local_round.rs"]
 mod local;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Selection {
     scope_id: String,
@@ -19,6 +19,7 @@ pub(crate) struct Selection {
 }
 
 struct Attachment {
+    received: Option<Selection>,
     source: String,
     text: String,
     saved: BTreeSet<String>,
@@ -71,15 +72,25 @@ impl Conversation {
         initial: bool,
         sessions: &mut crate::context_assistance_agents::Sessions,
     ) -> Result<(), RuntimeError> {
-        let record = json!({"network":network,"device":self.device,"ids":self.ids,"roots":self.roots,"thread":self.dashboard_view(),"accepted":self.accepted});
+        let record = json!({"network":network,"device":self.device,"ids":self.ids,"roots":self.roots,"thread":self.dashboard_view(true),"accepted":self.accepted});
         if let Some(accepted) = draft::save_round(home, &record_key(network), record, initial)? {
             self.accepted = Some(accepted);
         }
         self.wake(home, sessions);
         Ok(())
     }
-    fn dashboard_view(&self) -> Value {
+    fn dashboard_view(&self, saving: bool) -> Value {
         let mut view = self.view();
+        // Received material remains revocable. Never persist it in the transcript.
+        if saving
+            && self
+                .attachment
+                .as_ref()
+                .is_some_and(|n| n.received.is_some())
+        {
+            view["note"] = Value::Null;
+            view["received_attachment"] = json!(true);
+        }
         view["folders"] = json!(self.folders);
         if self.requested {
             view["requested"] = json!(true);
@@ -104,7 +115,7 @@ pub(super) fn record_key(network: &str) -> String {
     format!("cluster_round_v1_{:x}", Sha256::digest(network.as_bytes()))
 }
 
-fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
+pub(super) fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
     let record = draft::transcript(home, &record_key(network))?;
     if record.is_null() {
         return Ok(Value::Null);
@@ -171,6 +182,7 @@ impl Engine {
         runtime: &mut VerifiedRuntime,
         network: &str,
     ) -> Result<(), RuntimeError> {
+        let received = self.check_received_turn(runtime, network)?;
         let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
         let apps: Vec<_> = t.apps.iter().map(String::as_str).collect();
         if local_app_ids(&self.home, network, &t.device, &apps).as_ref() != Some(&t.ids) {
@@ -178,7 +190,11 @@ impl Engine {
         }
         for ((session, id), app) in t.participants.iter().zip(&t.apps).skip(t.replies.len()) {
             let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
-            policy_current(&self.home, scope, runtime)?;
+            if received {
+                policy::refresh_scope(&self.home, scope, runtime)?;
+            } else {
+                policy_current(&self.home, scope, runtime)?;
+            }
             if scope.revoked
                 || &scope.app != app
                 || !scope.policy.features.agent_context
@@ -192,15 +208,22 @@ impl Engine {
         }
         Ok(())
     }
-    pub(super) fn turn_due(&self, session: &str) -> Option<&str> {
-        self.threads
-            .values()
-            .find(|t| {
+    pub(super) fn turn_due(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        session: &str,
+    ) -> Option<&str> {
+        let network = self
+            .threads
+            .iter()
+            .find(|(_, t)| {
                 t.participants
                     .get(t.replies.len())
                     .is_some_and(|(s, _)| s == session)
             })
-            .map(|t| t.id.as_str())
+            .map(|(network, _)| network.clone())?;
+        self.check_thread(runtime, &network).ok()?;
+        self.threads.get(&network).map(|t| t.id.as_str())
     }
     pub(super) fn thread_for(&self, session: &str) -> Option<String> {
         self.threads
@@ -242,6 +265,8 @@ impl Engine {
             &apps.iter().map(String::as_str).collect::<Vec<_>>(),
         )
         .ok_or(RuntimeError::ScopeDenied)?;
+        self.agents
+            .check_connectors(&network, &device, &participants, &ids)?;
         if self
             .threads
             .get(&network)
@@ -250,35 +275,9 @@ impl Engine {
             return Err(RuntimeError::ScopeDenied);
         }
         let id = hex::encode(crate::encrypted_secret_store::random_bytes(32));
-        // The original proposal disappears at disconnect. Bind the preview
-        // to a single document in the current approved memory instead.
-        let attachment = if let Some(note) = attachment {
-            let pos = participants
-                .iter()
-                .position(|(_, scope)| scope == &note.scope_id)
-                .ok_or(RuntimeError::ScopeDenied)?;
-            let detail = self.cluster_notes(runtime, &note.scope_id)?;
-            if detail["revision"] != note.revision
-                || !detail["notes"].as_array().is_some_and(|docs| {
-                    docs.iter()
-                        .any(|doc| doc["id"] == note.note_id && doc["text"] == note.text)
-                })
-            {
-                return Err(RuntimeError::ContextStale);
-            }
-            let source = apps[pos].clone();
-            let copy = format!("Shared by {source}\n{}", note.text);
-            if !valid(&copy) {
-                return Err(RuntimeError::RequestInvalid);
-            }
-            Some(Attachment {
-                source: source.clone(),
-                text: note.text,
-                saved: BTreeSet::from([source]),
-            })
-        } else {
-            None
-        };
+        let attachment = attachment
+            .map(|note| self.select_attachment(runtime, &network, &participants, &apps, note))
+            .transpose()?;
         #[cfg(unix)]
         let (participants, local) = {
             let mut participants = participants;
@@ -328,7 +327,7 @@ impl Engine {
                 .get_mut(&network)
                 .ok_or(RuntimeError::ScopeDenied)?;
             t.save_and_wake(&self.home, &network, true, &mut self.agents)?;
-            Ok(json!({"thread":t.dashboard_view()}))
+            Ok(json!({"thread":t.dashboard_view(false)}))
         });
         if result.is_err() {
             self.remove_thread(runtime, &network);
@@ -407,7 +406,7 @@ impl Engine {
             return Ok(json!({"thread":previous(self,network)?}));
         }
         self.check_thread(runtime, network)?;
-        Ok(json!({"thread":self.threads[network].dashboard_view()}))
+        Ok(json!({"thread":self.threads[network].dashboard_view(false)}))
     }
     pub(super) fn take_turn(
         &mut self,
@@ -451,7 +450,7 @@ impl Engine {
         if let Some(note) = t
             .attachment
             .as_mut()
-            .filter(|n| !n.saved.contains(&t.apps[pos]))
+            .filter(|n| n.received.is_none() && !n.saved.contains(&t.apps[pos]))
         {
             let copy = format!("Shared by {}\n{}", note.source, note.text);
             save_note(

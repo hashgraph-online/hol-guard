@@ -51,6 +51,7 @@ export type Thread = {
   folders?: string[];
   follow_up_scopes?: string[];
   message: string;
+  received_attachment?: boolean;
   note?: { from: string; text: string };
   participants: string[];
   replies: { app: string; text: string }[];
@@ -70,12 +71,14 @@ export function Transcript({
   busy,
   stop,
   followUp,
+  shareAnswer,
 }: {
   thread: Thread;
   network: string;
   busy: boolean;
   stop: () => Promise<void>;
   followUp?: FollowUp;
+  shareAnswer?: (text: string) => void;
 }) {
   const complete = !thread.next && thread.replies.length > 0;
   const replies = thread.replies.map((reply, index) => {
@@ -87,6 +90,9 @@ export function Transcript({
         <p className="whitespace-pre-wrap leading-relaxed">{reply.text}</p>
         {folder && (
           <SaveReply network={network} thread={thread.thread_id} folder={folder} followUp={followUp} last={last} {...reply} />
+        )}
+        {last && shareAnswer && (
+          <ActionButton variant="outline" onClick={() => shareAnswer(reply.text)}>Share answer…</ActionButton>
         )}
       </div>
     );
@@ -117,6 +123,7 @@ export function Transcript({
         </summary>
         <div className="space-y-4 border-l-2 border-brand-dark/10 pl-3">
           <p className="whitespace-pre-wrap"><strong>You</strong> {thread.message}</p>
+          {thread.received_attachment && <p>A received note was shared for this request only. It stays in the original project.</p>}
           {thread.note && (
             <blockquote className="whitespace-pre-wrap">
               <strong>Note from {name(thread.note.from)}</strong> {thread.note.text}

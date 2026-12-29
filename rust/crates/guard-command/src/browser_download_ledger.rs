@@ -323,7 +323,7 @@ fn operands(segment: &CommandSegment) -> Vec<Cow<'_, str>> {
 
 /// The files `python -m dotted.name` may run from the folder it starts in: the module, a
 /// package's `__main__.py`, and the `__init__.py` of every package on the way.
-fn module_files(name: &str) -> Vec<Cow<'static, str>> {
+pub(crate) fn module_files(name: &str) -> Vec<Cow<'static, str>> {
     let parts: Vec<&str> = name.split('.').collect();
     if parts
         .iter()

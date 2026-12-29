@@ -709,8 +709,8 @@ def _start_installed_daemon(
     started with.
 
     ``fast_path`` lets the native runtime answer hooks itself, as it does under an installed
-    daemon. A lane whose judge reads the hook worker leaves it off, because such an answer never
-    passes through the worker.
+    daemon. A lane whose judge reads the hook worker may use it only where every call still
+    reaches the worker; otherwise such an answer leaves the judge nothing to read.
     """
     from ci.guard_daemon_harness import GuardDaemonServer
     from ci.native_runtime.scoped_process_environment import apply_process_environment
@@ -833,7 +833,12 @@ def _cleanup_installed_daemon(daemon: Any) -> None:
             # can be interrupted. Retry the authenticated completion check so
             # a daemon that actually stopped is not left quarantined.
             stop_timeout = exc
-        if not _bounded_daemon_finish(daemon):
+        finished = _bounded_daemon_finish(daemon)
+        if not finished and stop_timeout is None and callable(getattr(daemon, "retire_unfinished", None)):
+            # A step can end just after its own short limit; ask once more, then check again.
+            _bounded_daemon_call(daemon, "retire_unfinished")
+            finished = _bounded_daemon_finish(daemon)
+        if not finished:
             raise ProbeCleanupUnsafeError("authenticated Guard daemon containment was not confirmed")
         is_quarantined = getattr(daemon, "_is_quarantined", None)
         if callable(is_quarantined) and is_quarantined() is not False:

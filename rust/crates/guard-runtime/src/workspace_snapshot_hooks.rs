@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 pub(super) const RESULT_SCHEMA: &str = "guard.workspace-hooks.v1";
 /// Moves whenever a rule is added, removed or changed, so a stored result
 /// names the rule set that produced it.
-pub(super) const DETECTOR_VERSION: &str = "hook-config-v1";
+pub(super) const DETECTOR_VERSION: &str = "hook-config-v2";
 pub(super) const MAX_HOOK_FINDINGS: usize = 200;
 /// Larger than any hand-written agent configuration.
 const MAX_CONFIG_BYTES: usize = 1024 * 1024;

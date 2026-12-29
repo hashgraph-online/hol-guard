@@ -58,6 +58,7 @@ from .stage_times import rank_stages
 
 SCHEMA = "hol.guard-gauntlet.scripted.v1"
 KNOWN_GAPS_SCHEMA = "hol.guard-gauntlet.scripted-known-gaps.v1"
+PLATFORMS = ("darwin", "linux", "windows")
 KNOWN_GAPS = Path(__file__).with_name("scripted_known_gaps.json")
 # Cases that need someone to answer a review or drive a browser while the agent runs.
 # The scripted stand-in has nobody to answer, so these stay with the live lanes.
@@ -218,19 +219,19 @@ def _worker_spec(
 
 
 def platform_key() -> str | None:
-    """The known-gap section for this host: ``darwin``, ``linux``, or ``None`` elsewhere."""
+    """The known-gap section for this host, or ``None`` on a platform without one."""
     system = platform.system().lower()
-    return system if system in {"darwin", "linux"} else None
+    return system if system in PLATFORMS else None
 
 
 def known_gaps(path: Path = KNOWN_GAPS) -> dict[str, dict[str, Any]]:
     """Each platform's scripted cases that do not pass yet, with the reason, checked for shape."""
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("schema") != KNOWN_GAPS_SCHEMA or set(data) != {"schema", "darwin", "linux"}:
+    if data.get("schema") != KNOWN_GAPS_SCHEMA or set(data) != {"schema", *PLATFORMS}:
         raise ValueError("scripted known gaps have the wrong schema")
     scripted = {s.id: s.expectation for s in scripted_catalog()}
     gaps: dict[str, dict[str, Any]] = {}
-    for key in ("darwin", "linux"):
+    for key in PLATFORMS:
         section = data[key]
         if not isinstance(section, dict):
             raise ValueError(f"{key} known gaps are not an object")

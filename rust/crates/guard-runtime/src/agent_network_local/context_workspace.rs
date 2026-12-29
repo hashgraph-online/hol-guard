@@ -70,6 +70,7 @@ pub(crate) struct CigarNetworkContextAdmission {
 }
 
 pub(crate) struct ReviewedNetworkSource {
+    pub(crate) note_network: Option<String>,
     pub(crate) package_id: String,
     pub(crate) source_digest: String,
 }
@@ -108,6 +109,11 @@ pub(super) fn reviewed_sources(
                         &proposal.package.package_id,
                     ),
                     ReviewedNetworkSource {
+                        note_network: (matches!(
+                            proposal.package.disclosure_class.as_str(),
+                            "summary" | "project"
+                        ))
+                        .then(|| source.network_id.clone()),
                         package_id: proposal.package.package_id.clone(),
                         source_digest: proposal.package.source_digest.clone(),
                     },

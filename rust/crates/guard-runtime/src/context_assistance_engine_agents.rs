@@ -34,6 +34,22 @@ impl Engine {
         let result = match input {
             Input::Discover {} => return Err(RuntimeError::RequestInvalid),
             Input::Begin {} => self.agents.begin(now)?,
+            #[cfg(feature = "agent_network_mls")]
+            Input::BeginConnector { binding } => {
+                if !matches!(binding.app.as_str(), "grok-bot" | "muse-cloud")
+                    || crate::agent_network_local::local_app_ids(
+                        &self.home,
+                        &binding.network,
+                        &binding.device,
+                        &[&binding.app],
+                    )
+                    .as_deref()
+                        != Some(std::slice::from_ref(&binding.agent))
+                {
+                    return Err(RuntimeError::ScopeDenied);
+                }
+                self.agents.begin_connector(now, binding)?
+            }
             input => {
                 let credential = match &input {
                     #[cfg(feature = "agent_network_mls")]
@@ -67,6 +83,13 @@ impl Engine {
                     );
                 }
                 let closing = matches!(&input, Input::Close { .. });
+                #[cfg(feature = "agent_network_mls")]
+                if self.agents.connector(&id).is_some()
+                    && !closing
+                    && !matches!(input, Input::Status { .. })
+                {
+                    return Err(RuntimeError::ScopeDenied);
+                }
                 let result = if closing {
                     self.revoke_agent(runtime, &id)?;
                     json!({"phase":"closed", "tools":[]})
@@ -86,7 +109,7 @@ impl Engine {
                             "app":self.scopes[&scope_id].app,"identity_binding":"human_paired_mcp_process", "harness_route_qualification":"not_established",
                             "tools":self.session_tools(&self.scopes[&scope_id],&id),"sharing":self.scopes[&scope_id].graph.metadata()});
                             #[cfg(feature = "agent_network_mls")]
-                            let status = if let Some(thread_id) = self.turn_due(&id) {
+                            let status = if let Some(thread_id) = self.turn_due(runtime, &id) {
                                 let mut status = status;
                                 status["cluster_turn"] = json!(true);
                                 status["cluster_thread_id"] = json!(thread_id);
@@ -219,6 +242,12 @@ impl Engine {
         }
         policy_current(&self.home, scope, runtime)?;
         let shared = scope.graph.is_shared();
+        #[cfg(feature = "agent_network_mls")]
+        if let Some(binding) = self.agents.connector(&session_id) {
+            if !shared || binding.scope != scope_id || binding.app != scope.app {
+                return Err(RuntimeError::ScopeDenied);
+            }
+        }
         self.agents
             .authorize_mode(&session_id, &scope_id, Instant::now(), shared)?;
         if shared {
@@ -330,6 +359,14 @@ impl Engine {
 
 impl Engine {
     fn session_tools(&self, scope: &Scope, _session: &str) -> Vec<&'static str> {
+        #[cfg(feature = "agent_network_mls")]
+        if self.agents.connector(_session).is_some() {
+            let mut tools = vec!["get_context_status"];
+            if self.thread_for(_session).is_some() {
+                tools.extend(["read_cluster_thread", "reply_cluster_thread"]);
+            }
+            return tools;
+        }
         let mut tools = vec![
             "get_context_status",
             "get_guard_context",

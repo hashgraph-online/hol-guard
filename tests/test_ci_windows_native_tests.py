@@ -116,6 +116,7 @@ def test_every_original_windows_selection_still_runs() -> None:
             (runtime, ("windows_readonly::python", "--nocapture")),
             (runtime, ("claude_hook_fail_closed", "--nocapture")),
             (runtime, ("hook_env_stamp", "--nocapture")),
+            (runtime, ("package_context_build_op", "context_digest::windows_tests", "--nocapture")),
             (contained, ("--exact", f"{publish}a_missing_protected_output_root_is_not_created_even_when_empty")),
             (contained, ("--exact", f"{publish}a_protected_ancestor_of_an_output_root_is_not_created")),
             (contained, ("--exact", f"{publish}an_existing_protected_output_root_can_keep_ordinary_children")),
@@ -129,7 +130,9 @@ def test_every_original_windows_selection_still_runs() -> None:
             (integration, ("pretool_windows_container_probe", "--nocapture")),
             (integration, ("pretool_windows_user_python_base", "--nocapture")),
             (integration, ("pretool_windows_contained_entry", "--nocapture")),
+            (integration, ("pretool_cd_into", "--nocapture")),
             (integration, ("box_layer_paths", "--nocapture")),
+            (integration, ("package_context_windows", "--nocapture")),
             (
                 command_unit,
                 ("--exact", f"{hidden_index}malformed_hidden_index_records_and_uncertain_metadata_keep_review"),

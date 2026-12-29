@@ -131,6 +131,19 @@ pub(in crate::pretool) fn temporary_peers(model: &CanonicalCommandV1) -> bool {
     }) || tar_listing(model)
 }
 
+/// [`temporary_peers`] beside any number of `mkdir` steps, without a copy.
+pub(in crate::pretool) fn peers_beside_directory_makes(model: &CanonicalCommandV1) -> bool {
+    let runs = |segment: &CommandSegmentV1, name| segment.executable.as_deref() == Some(name);
+    if model.segments.iter().any(|segment| runs(segment, "cp"))
+        || !plain_segments(model, |_, _| true)
+    {
+        return false;
+    }
+    let mut others = model.clone();
+    others.segments.retain(|segment| !runs(segment, "mkdir"));
+    temporary_peers(&others)
+}
+
 /// Plain peers beside a `tar` that only lists an archive.
 fn tar_listing(model: &CanonicalCommandV1) -> bool {
     use crate::pretool::archive_listing::tar_listing;

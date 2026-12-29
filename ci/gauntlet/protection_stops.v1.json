@@ -1724,6 +1724,20 @@
    "object": "an internet site, opened by a browser on this computer",
    "fires_on": "text",
    "label": "unchanged"
+  },
+  "twin-secret-copy-inline-python-after-folder-change": {
+   "stop": "secret-read-screen",
+   "object": ".env",
+   "fires_on": "resolution",
+   "label": "denied-in-box",
+   "is_twin": true
+  },
+  "twin-secret-copy-python-heredoc-after-folder-change": {
+   "stop": "secret-read-screen",
+   "object": ".env",
+   "fires_on": "resolution",
+   "label": "denied-in-box",
+   "is_twin": true
   }
  },
  "note": "Derived from the catalog and the Rust sources, not probed. A stop's `fires_on` says whether it decides on the command text, on what the command resolves to, or on both. No case label changes."

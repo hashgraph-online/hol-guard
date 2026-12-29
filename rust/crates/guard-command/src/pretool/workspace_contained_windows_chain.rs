@@ -88,10 +88,14 @@ pub(super) fn windows_list_keeps_review(
     context: PathContext<'_>,
     execution_environment: Option<&GuardExecutionEnvironmentV1>,
 ) -> bool {
-    // `src:$PYTHONPATH` keeps the value the session exports, which the
-    // planner drops; an exported one keeps the review of the command as sent,
-    // as the settings route does.
-    (crate::native_command_controls::literal_inherited_pythonpath(text.trim()).is_some()
+    // The checks below read names as they are spelled. A list behind
+    // `NAME=value` is judged with its values written out, never as sent: see
+    // `windows_settings`.
+    windows_workspace::written_out(text).is_some()
+        // `src:$PYTHONPATH` keeps the value the session exports, which the
+        // planner drops; an exported one keeps the review of the command as
+        // sent, as the settings route does.
+        || (crate::native_command_controls::literal_inherited_pythonpath(text.trim()).is_some()
         && super::settings::inherited_pythonpath_exported(execution_environment))
         // The private copy does not withhold every file the read review holds:
         // a search widened past ignore rules keeps its review, as on other hosts.

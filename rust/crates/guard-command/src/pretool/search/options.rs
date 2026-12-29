@@ -23,15 +23,17 @@ pub(super) fn unsafe_search_value(
                 value,
                 context.home_dir,
                 context.cwd,
-            ) && !super::super::read_paths::home_hidden_content_read(
-                value,
-                context.home_dir,
-                context.cwd,
-            ) && (rooted_operand(value)
-                || value.split(['/', '\\']).any(|part| part == "..")
-                || sensitive_path_argument(value)
-                || glob_can_select_sensitive_path(value)
-                || link_reaches_outside(value, context))
+            ) && !super::super::chain_temporary::saved_in_missing_folder(value, context)
+                && !super::super::read_paths::home_hidden_content_read(
+                    value,
+                    context.home_dir,
+                    context.cwd,
+                )
+                && (rooted_operand(value)
+                    || value.split(['/', '\\']).any(|part| part == "..")
+                    || sensitive_path_argument(value)
+                    || glob_can_select_sensitive_path(value)
+                    || link_reaches_outside(value, context))
         }
         SearchValueRole::RgGlob if value.starts_with('!') => false,
         SearchValueRole::Glob | SearchValueRole::RgGlob | SearchValueRole::Path => {

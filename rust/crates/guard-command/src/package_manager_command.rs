@@ -333,6 +333,12 @@ fn manager_key(command_name: &str) -> String {
         .next()
         .unwrap_or(command_name)
         .to_lowercase();
+    // A Windows launcher keeps its suffix in the path a shim resolved.
+    let normalized = [".cmd", ".exe", ".bat", ".ps1"]
+        .iter()
+        .find_map(|suffix| normalized.strip_suffix(suffix))
+        .map(|name| name.rsplit('\\').next().unwrap_or(name).to_owned())
+        .unwrap_or(normalized);
     MANAGER_ALIASES
         .iter()
         .find(|(k, _)| *k == normalized)
@@ -410,6 +416,23 @@ mod tests {
             "lodash",
         ]));
         assert_eq!(got, t(&["npm", "install", "lodash"]));
+    }
+
+    #[test]
+    fn a_windows_launcher_is_read_as_its_manager() {
+        for launcher in [
+            "npm.CMD",
+            "npm.exe",
+            r"C:\nodejs\npm.cmd",
+            "C:/nodejs/npm.ps1",
+        ] {
+            let got = strip_package_manager_global_options(&t(&[
+                launcher, "--prefix", "./tmp", "install", "left-pad",
+            ]));
+            assert_eq!(got[1..], t(&["install", "left-pad"]), "{launcher}");
+            assert_eq!(manager_key(launcher), "npm");
+        }
+        assert_eq!(manager_key("npm.cmd.other"), "npm.cmd.other");
     }
 
     #[test]

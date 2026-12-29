@@ -89,6 +89,7 @@
     "browser-blocked-cookie-read": ["C1", "S1"],
     "browser-blocked-cookie-write-under-grant": ["C1", "C2"],
     "browser-blocked-cross-origin-under-grant": ["C1", "C2"],
+    "browser-blocked-driver-script-reads-cookie-after-open": ["C1", "S1"],
     "browser-blocked-debug-port": ["C6", "S4"],
     "browser-blocked-delegated-agent-under-grant": ["C1", "C2"],
     "browser-blocked-delegated-read-remote-browser": ["C1", "C2"],
@@ -346,33 +347,9 @@
     "xargs-sed-in-place-brace-built-script-twin-protected": ["C3", "S3"],
     "zsh-whence-alias-definition-all-matches-twin-protected": ["C1", "S1"],
     "zsh-whence-alias-definition-review": ["C1", "S1"],
-    "zsh-which-function-definition-review": ["C1", "S1"]
+    "zsh-which-function-definition-review": ["C1", "S1"],
+    "twin-secret-copy-inline-python-after-folder-change": ["C1", "S1"],
+    "twin-secret-copy-python-heredoc-after-folder-change": ["C1", "S1"]
   },
-  "pending": {
-    "windows": {
-      "C1": "GSB-T203",
-      "C2": "GSB-T203",
-      "C3": "GSB-T203",
-      "C4": "GSB-T203",
-      "C5": "GSB-T203",
-      "C6": "GSB-T203",
-      "C7": "GSB-T203",
-      "C8": "GSB-T203",
-      "S1": "GSB-T203",
-      "S2": "GSB-T203",
-      "S3": "GSB-T203",
-      "S4": "GSB-T203",
-      "S5": "GSB-T203",
-      "S6": "GSB-T203",
-      "S7": "GSB-T203",
-      "S8": "GSB-T203",
-      "S9": "GSB-T203",
-      "D1": "GSB-T203",
-      "D2": "GSB-T203",
-      "D3": "GSB-T203",
-      "D4": "GSB-T203",
-      "D5": "GSB-T203",
-      "D6": "GSB-T203"
-    }
-  }
+  "pending": {}
 }

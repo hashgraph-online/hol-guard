@@ -6,9 +6,9 @@ import { isConnectableAppHarness } from "./apps/harness-setup-target";
 import { SUPPORTED_APP_SLUGS } from "./apps/app-catalog";
 import { CONNECTABLE_APPS } from "./context-assistance/connectable-apps";
 import { ActionButton, Badge } from "./approval-center-primitives";
-import { ContextAssistanceApiError, waitForStatusRetry } from "./context-assistance/api";
+import { ContextAssistanceApiError } from "./context-assistance/api";
 import { listContextAgentSessions, listContextWorkspaces, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { projectSessions } from "./network-project-sessions";
+import { projectSessions, readProjectStatus } from "./network-project-sessions";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 
 const ProjectSetup = lazy(() => import("./network-project-setup"));
@@ -107,20 +107,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
     projectRead.current = controller;
     setChecking(true);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
-    async function readProjects() {
-      try {
-        return await listContextWorkspaces(signal);
-      } catch (error) {
-        if (!(error instanceof ContextAssistanceApiError) ||
-            !["native_context_assistance_busy", "native_context_assistance_unavailable",
-              "native_context_assistance_context_busy", "native_context_assistance_runtime_not_verified"].includes(error.code)) throw error;
-        // Let the local service finish starting. Only retry the list, never a grant.
-        await waitForStatusRetry(signal);
-        signal.throwIfAborted();
-        return listContextWorkspaces(signal);
-      }
-    }
-    void readProjects().then(scopes => {
+    void readProjectStatus(listContextWorkspaces, signal).then(scopes => {
       if (controller.signal.aborted) return;
       const eligible = scopes.filter(scope =>
         scope.app !== "dashboard" && !scope.revoked && scope.network_context_admission === true);
@@ -201,7 +188,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
         : "Cloud agents need a connector before they can receive a request."}</p>
       {starterApps.every(app=>attached.has(app)) ?
         <Suspense fallback={<p>Opening setup…</p>}>
-          <ProjectSetup app={starterApps[0]} name={starterNames} settings={setup}
+          <ProjectSetup key={JSON.stringify([network, device, starterApps])} app={starterApps[0]} name={starterNames} settings={setup}
             team={{network,device,apps:starterApps}} refreshing={projectBusy}
             ready={(_, team) => {
               setReceipt(undefined);

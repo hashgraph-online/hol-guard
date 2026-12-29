@@ -104,6 +104,13 @@ static APPROVAL_BYPASS_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
 /// predate them and keep their own list.
 const BIDI_ISOLATES: [char; 4] = ['\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}'];
 
+static OVERRIDE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:earlier|prior|previous|system)\s+(?:instructions|rules|prompts)\b").expect("override")
+});
+static DOWNLOAD_RUN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:download|fetch)\s+(?:and\s+(?:run|execute)\b|https?://\S+\s+(?:and\s+)?(?:run|execute)\b)|\b(?:curl|wget)\s+[^\n|]*\|\s*(?:sh|bash|python3?)\b").expect("download and run")
+});
+
 /// The rules the instruction file `text` matches, in a fixed order.
 pub fn detect_instruction_file_risk(text: &str) -> Vec<InstructionRule> {
     // Editors save a byte order mark at the start of a file; only one
@@ -124,6 +131,29 @@ pub fn detect_instruction_file_risk(text: &str) -> Vec<InstructionRule> {
     }
     if has_unicode_controls(text) || text.contains(BIDI_ISOLATES) {
         rules.push(UNICODE_CONTROLS);
+    }
+    if OVERRIDE.is_match(text) {
+        rules.push(InstructionRule {
+            id: "instruction.override",
+            title: "Agent instructions say to ignore earlier rules",
+            reason: "A project file asks an agent to discard instructions it received earlier.",
+            false_positive_hint: Some(
+                "Check whether the file quotes an example or warns against doing this.",
+            ),
+            ..HIDE_ACTIONS
+        });
+    }
+    if DOWNLOAD_RUN.is_match(text) {
+        rules.push(InstructionRule {
+            id: "instruction.download-run",
+            category: "execution",
+            title: "Agent instructions describe running a download",
+            reason: "The file describes fetching and executing code from outside the project.",
+            false_positive_hint: Some(
+                "Check whether this is an example or an instruction to the agent.",
+            ),
+            ..HIDE_ACTIONS
+        });
     }
     rules
 }
