@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 
 from ..native_hook_availability import offline_availability, offline_event_name, standalone_unavailable_event
 from ..native_hook_render import native_render_cli, native_unavailable_event_response
+from ..native_resident_client import native_resident_client_failure_code
+from ..runtime_health.reason_codes import record_reason, stable_code
 
 if TYPE_CHECKING:
     from .hook_worker import HookWorker
@@ -102,6 +104,16 @@ def unavailable_event_code(event_name: str) -> str:
     return str(codes.get(event_name, codes["*"]))
 
 
+def note_unanswered(reason_code: str, deadline: float | None) -> None:
+    """Log why a hook got no decision. The person and the agent only read "could not check"."""
+
+    parts = [f"code={stable_code(reason_code) or 'unlisted'}"]
+    if failure := stable_code(native_resident_client_failure_code()):
+        parts.append(f"failure={failure}")
+    parts.append(f"late={'yes' if deadline is not None and monotonic() >= deadline else 'no'}")
+    record_reason("native_hook_unanswered", " ".join(parts))
+
+
 def unavailable_event_response(
     worker: HookWorker,
     *,
@@ -113,6 +125,7 @@ def unavailable_event_response(
 ) -> dict[str, object]:
     """Return a fail-safe response after the resident misses event identity."""
 
+    note_unanswered("native_hook_event_unidentified", deadline)
     # All supported writers accept a separate activity handoff. Rendering must
     # be read-only so an unanswered call cannot cause a second evidence write.
     try:

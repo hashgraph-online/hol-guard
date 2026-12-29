@@ -59,6 +59,7 @@ _UNDECIDED = (
     "could not finish checking",
     "could not finish reviewing",
     "could not prepare the native policy",
+    "could not check this action right now",
 )
 _UNDECIDED_TRIES = 5
 _UNDECIDED_PAUSE_SECONDS = 2.0

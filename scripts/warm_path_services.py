@@ -33,8 +33,11 @@ _RESIDENT_ROLES = {
     "resident-client-stream": "resident-client-stream",
     "resident-client": "resident-client",
 }
-# The codes Guard logs when it could not finish publishing its policy, never the text around them.
-_POLICY_CAUSE = re.compile(r"native_policy_(?:posture_commit|publication)_failed.{0,80}?\b((?:cause|code)=[a-z0-9_]+)")
+# The codes Guard logs when it could not publish its policy or answer a hook, never the text around them.
+_POLICY_CAUSE = re.compile(
+    r"native_policy_(?:posture_commit|publication)_failed.{0,80}?\b((?:cause|code)=[a-z0-9_]+)"
+    r"|native_hook_unanswered.{0,80}?\b(code=[a-z0-9_]+(?: failure=[a-z0-9_:-]+)?(?: late=(?:yes|no))?)"
+)
 _HOOK_TOKENS = frozenset({"hook", "hook-client", "pre-tool"})
 
 
@@ -215,12 +218,13 @@ def ensure_daemon(cli: Path, env: dict[str, str], home: Path, guard_home: Path, 
 
 
 def policy_causes(guard_home: Path) -> Counter[str]:
-    """How often this home's daemon log names each reason its policy was not published."""
+    """How often this home's daemon log names each reason it had no policy or no answer."""
 
     causes: Counter[str] = Counter()
     for log in sorted((guard_home / "logs").glob("daemon.log*")):
         try:
-            causes.update(_POLICY_CAUSE.findall(log.read_text(encoding="utf-8", errors="replace")))
+            text = log.read_text(encoding="utf-8", errors="replace")
+            causes.update(policy or f"unanswered {hook}" for policy, hook in _POLICY_CAUSE.findall(text))
         except OSError:
             causes["log=unreadable"] += 1
     return causes
@@ -257,4 +261,4 @@ def stop_services(cli: Path, env: dict[str, str], home: Path, guard_home: Path, 
         lane_processes.end(pid, force=True)
     if causes := policy_causes(guard_home):
         named = ", ".join(f"{cause} x{count}" for cause, count in sorted(causes.items()))
-        print(f"Guard could not publish its policy: {named}", file=sys.stderr)
+        print(f"Guard could not publish its policy or answer: {named}", file=sys.stderr)

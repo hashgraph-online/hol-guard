@@ -18,7 +18,7 @@ from ..native_resident_revival import native_unavailable_reason
 from ..resident_evidence_dispatch import dispatch_hook_evidence, frame_edge_facts
 from ..resident_evidence_edge import writer_steps
 from .hook_fail_closed import fail_closed_response
-from .hook_worker_unavailable import current_outage_response
+from .hook_worker_unavailable import current_outage_response, note_unanswered
 
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
@@ -151,6 +151,7 @@ def _record_unavailable_native(
 ) -> dict[str, object]:
     failure_code = native_resident_client_failure_code()
     reason_deadline = structured_outage.deadline if deadline is None and structured_outage is not None else deadline
+    note_unanswered(reason_code, reason_deadline)
     reason_fields = unavailable_reason_fields(reason, failure_code, reason_deadline)
     # Rendering the base fail-safe can outlive review. The workspace lookup
     # gets only the time left in the hook budget.

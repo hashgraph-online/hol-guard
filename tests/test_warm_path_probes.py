@@ -542,13 +542,15 @@ def test_a_home_names_why_its_policy_was_not_published(tmp_path: Path) -> None:
     detail = "cause=native_policy_snapshot_posture_commit_busy"
     busy = {"event": "native_policy_posture_commit_failed", "detail": detail}
     other = {"event": "native_policy_publication_failed", "detail": "code=native_policy_x at=module.py:1"}
+    late = {"event": "native_hook_unanswered", "detail": "code=native_review_deadline_exceeded late=yes"}
     quiet = {"event": "daemon_started", "detail": "cause=unrelated"}
-    today = "\n".join(json.dumps(row, separators=(",", ":")) for row in (busy, quiet, busy))
+    today = "\n".join(json.dumps(row, separators=(",", ":")) for row in (busy, quiet, busy, late))
     (logs / "daemon.log").write_text(today, encoding="utf-8")
     (logs / "daemon.log.2026-12-25").write_text(json.dumps(other, separators=(",", ":")), encoding="utf-8")
     assert services.policy_causes(tmp_path) == {
         detail: 2,
         "code=native_policy_x": 1,
+        "unanswered code=native_review_deadline_exceeded late=yes": 1,
     }
     assert not services.policy_causes(tmp_path / "missing")
 
