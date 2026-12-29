@@ -12,6 +12,7 @@ macOS and Windows too. Nothing here changes product behavior.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -32,6 +33,8 @@ _RESIDENT_ROLES = {
     "resident-client-stream": "resident-client-stream",
     "resident-client": "resident-client",
 }
+# The codes Guard logs when it could not finish publishing its policy, never the text around them.
+_POLICY_CAUSE = re.compile(r"native_policy_(?:posture_commit|publication)_failed.{0,80}?\b((?:cause|code)=[a-z0-9_]+)")
 _HOOK_TOKENS = frozenset({"hook", "hook-client", "pre-tool"})
 
 
@@ -211,6 +214,18 @@ def ensure_daemon(cli: Path, env: dict[str, str], home: Path, guard_home: Path, 
     return {"status": status, "elapsed_ms": elapsed_ms}
 
 
+def policy_causes(guard_home: Path) -> Counter[str]:
+    """How often this home's daemon log names each reason its policy was not published."""
+
+    causes: Counter[str] = Counter()
+    for log in sorted((guard_home / "logs").glob("daemon.log*")):
+        try:
+            causes.update(_POLICY_CAUSE.findall(log.read_text(encoding="utf-8", errors="replace")))
+        except OSError:
+            causes["log=unreadable"] += 1
+    return causes
+
+
 def stop_services(cli: Path, env: dict[str, str], home: Path, guard_home: Path, baseline: set[int], root: Path) -> None:
     subprocess.run(
         [str(cli), "guard", "daemon", "stop", "--home", str(home), "--guard-home", str(guard_home), "--json"],
@@ -228,3 +243,6 @@ def stop_services(cli: Path, env: dict[str, str], home: Path, guard_home: Path, 
         time.sleep(0.1)
     for pid in alive_pids() & set(leftovers):
         lane_processes.end(pid, force=True)
+    if causes := policy_causes(guard_home):
+        named = ", ".join(f"{cause} x{count}" for cause, count in sorted(causes.items()))
+        print(f"Guard could not publish its policy: {named}", file=sys.stderr)
