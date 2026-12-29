@@ -304,6 +304,16 @@ def test_findings_are_read_only_for_the_summarized_worktrees(
         return original(guard, keys)
 
     monkeypatch.setattr(reads, "latest_assessed_runs", spy)
+    # This is the retained previous-runtime read contract, verified even when
+    # the selected test runtime advertises the newer batched summary.
+    real_store_call = guard_store._native_store_call
+
+    def previous_route(method: str, args: dict[str, object], **kwargs):
+        if method == "workspace_assessment_summary":
+            return {"kind": "legacy_projection_required"}
+        return real_store_call(method, args, **kwargs)
+
+    monkeypatch.setattr(guard_store, "_native_store_call", previous_route)
 
     built = sync.build_workspace_assessment_sync(guard_store, now=NOW)
 

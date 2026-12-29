@@ -41,6 +41,11 @@ pub(crate) const SELF_COMMITTING_READS: &[&str] = &[
 /// and still give the answer the resident would: every snapshot, and every
 /// read whose writes all go through the store connection.
 pub(crate) fn answerable_in_isolation(method: &str) -> bool {
+    // The new summary must use the original resident reads if a foreign
+    // owner does not know it. Never widen that to local isolated execution.
+    if method == crate::guard_store_state_ops::assessment_summary::METHOD {
+        return false;
+    }
     match method_kind(method) {
         Some(Kind::Snapshot) => true,
         Some(Kind::Read) => !SELF_COMMITTING_READS.contains(&method),
@@ -128,6 +133,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "list_workspace_assessment_runs"
         | "latest_workspace_assessment_run"
         | "list_latest_assessed_workspace_runs"
+        | crate::guard_store_state_ops::assessment_summary::METHOD
         | "workspace_assessment_feed_digest"
         | "get_runtime_state"
         | "read_local_cli_grant"
