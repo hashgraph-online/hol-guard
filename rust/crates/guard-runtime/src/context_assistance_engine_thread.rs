@@ -9,7 +9,7 @@ use std::time::Instant;
 #[path = "context_assistance_local_round.rs"]
 mod local;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Selection {
     scope_id: String,
@@ -19,6 +19,7 @@ pub(crate) struct Selection {
 }
 
 struct Attachment {
+    received: Option<Selection>,
     source: String,
     text: String,
     saved: BTreeSet<String>,
@@ -80,6 +81,14 @@ impl Conversation {
     }
     fn dashboard_view(&self) -> Value {
         let mut view = self.view();
+        // Received material remains revocable. Never persist it in the transcript.
+        if self
+            .attachment
+            .as_ref()
+            .is_some_and(|n| n.received.is_some())
+        {
+            view["note"] = Value::Null;
+        }
         view["folders"] = json!(self.folders);
         if self.requested {
             view["requested"] = json!(true);
@@ -172,6 +181,13 @@ impl Engine {
         network: &str,
     ) -> Result<(), RuntimeError> {
         let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
+        if let Some(note) = t.attachment.as_ref().and_then(|a| a.received.clone()) {
+            if let Err(error) = self.check_selection(runtime, network, &note) {
+                self.remove_thread(runtime, network);
+                return Err(error);
+            }
+        }
+        let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
         let apps: Vec<_> = t.apps.iter().map(String::as_str).collect();
         if local_app_ids(&self.home, network, &t.device, &apps).as_ref() != Some(&t.ids) {
             return Err(RuntimeError::ScopeDenied);
@@ -257,35 +273,9 @@ impl Engine {
             return Err(RuntimeError::ScopeDenied);
         }
         let id = hex::encode(crate::encrypted_secret_store::random_bytes(32));
-        // The original proposal disappears at disconnect. Bind the preview
-        // to a single document in the current approved memory instead.
-        let attachment = if let Some(note) = attachment {
-            let pos = participants
-                .iter()
-                .position(|(_, scope)| scope == &note.scope_id)
-                .ok_or(RuntimeError::ScopeDenied)?;
-            let detail = self.cluster_notes(runtime, &note.scope_id)?;
-            if detail["revision"] != note.revision
-                || !detail["notes"].as_array().is_some_and(|docs| {
-                    docs.iter()
-                        .any(|doc| doc["id"] == note.note_id && doc["text"] == note.text)
-                })
-            {
-                return Err(RuntimeError::ContextStale);
-            }
-            let source = apps[pos].clone();
-            let copy = format!("Shared by {source}\n{}", note.text);
-            if !valid(&copy) {
-                return Err(RuntimeError::RequestInvalid);
-            }
-            Some(Attachment {
-                source: source.clone(),
-                text: note.text,
-                saved: BTreeSet::from([source]),
-            })
-        } else {
-            None
-        };
+        let attachment = attachment
+            .map(|note| self.select_attachment(runtime, &network, &participants, &apps, note))
+            .transpose()?;
         #[cfg(unix)]
         let (participants, local) = {
             let mut participants = participants;
@@ -458,7 +448,7 @@ impl Engine {
         if let Some(note) = t
             .attachment
             .as_mut()
-            .filter(|n| !n.saved.contains(&t.apps[pos]))
+            .filter(|n| n.received.is_none() && !n.saved.contains(&t.apps[pos]))
         {
             let copy = format!("Shared by {}\n{}", note.source, note.text);
             save_note(

@@ -166,6 +166,42 @@ impl Backend {
         }
         Ok(json!({"revision":self.note_revision,"notes":self.notes}))
     }
+    #[cfg(feature = "agent_network_mls")]
+    pub(super) fn received_notes(
+        &self,
+        runtime: &VerifiedRuntime,
+        home: &std::path::Path,
+        network: &str,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let (Some(Mode::Shared(domain)), Some(workspace)) =
+            (&self.mode, self.network_workspace_id.as_deref())
+        else {
+            return Ok(Vec::new());
+        };
+        let mut notes = Vec::new();
+        let mut bytes = 0;
+        for (source, approved) in
+            crate::agent_network_local::reviewed_workspace_sources(home, workspace)
+        {
+            if approved.note_network.as_deref() != Some(network)
+                || !self.network_sources.contains(&source)
+            {
+                continue;
+            }
+            let docs =
+                runtime.reviewed_network_documents(domain, &source, &approved.source_digest)?;
+            for doc in docs.values() {
+                if notes.len() >= 32 || bytes + doc.text.len() > 32768 {
+                    continue;
+                }
+                bytes += doc.text.len();
+                notes.push(
+                    json!({"id": doc.id, "text": doc.text, "received":approved.source_digest}),
+                );
+            }
+        }
+        Ok(notes)
+    }
     pub(super) fn include_notes(&self, mut sources: BTreeSet<String>) -> BTreeSet<String> {
         if self.access.read {
             sources.insert("guard:notes".into());

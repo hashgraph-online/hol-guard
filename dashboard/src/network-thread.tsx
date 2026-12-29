@@ -11,6 +11,7 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 import { cloud, useConnectorTeam, useWaitingBots, useProjects } from "./network-thread-connections";
 import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript } from "./network-thread-transcript";
+const received = (a: Attachment) => !!a.revision && typeof a.revision === "object" && "received" in a.revision;
 type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
 export default function OverviewConversation({
   network, device, apps, nativeSetup,
@@ -118,7 +119,7 @@ export default function OverviewConversation({
       const signal = AbortSignal.timeout(12000);
       const result = await requestContextWorkspace(
         "workspace",
-        { action: "cluster_notes", scope_id: project.scope_id },
+        { action: "cluster_notes", scope_id: project.scope_id, network_id: draft || reply ? undefined : network },
         undefined,
         signal,
       );
@@ -132,7 +133,7 @@ export default function OverviewConversation({
         )
         .map((note) => ({
           scope_id: project.scope_id,
-          revision: result.revision,
+          revision: typeof note.received === "string" ? { received: note.received } : result.revision,
           note_id: note.id,
           text: note.text,
         }))
@@ -296,8 +297,7 @@ export default function OverviewConversation({
               onClick={() => {
                 setChoices(choices.filter((_, i) => selected[i]));
                 if (!source) {
-                  setAttachment(undefined);
-                  setNotes([]);
+                  setAttachment(undefined); setNotes([]);
                 }
                 setNoteError("");
               }}
@@ -364,7 +364,7 @@ export default function OverviewConversation({
             selected.map(
               (p) =>
                 p &&
-                !!p.sharing?.notes.documents &&
+                (!!p.sharing?.notes.documents || p.has_received_notes) &&
                 !attachment && (
                   <ActionButton key={p.scope_id} variant="outline" onClick={() => void attach(p)}>
                     Choose a note from {name(p.app)}
@@ -376,7 +376,7 @@ export default function OverviewConversation({
           {attachment && (
             <details open key={attachment.scope_id} className="group space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
               <summary className="cursor-pointer break-words font-semibold">
-                {source ? "Note from " + name(source.app) : "Source disconnected"}
+                {source ? (received(attachment) ? "Received note in " : "Note from ") + name(source.app) : "Source disconnected"}
                 <span className="block truncate font-normal group-open:hidden">{attachment.text}</span>
               </summary>
               <blockquote className="whitespace-pre-wrap break-words">{attachment.text}</blockquote>
@@ -389,11 +389,11 @@ export default function OverviewConversation({
                 >
                   <option disabled value="">Choose another note</option>
                   {notes.filter((n) => n.note_id !== attachment.note_id).map((note) => (
-                    <option key={note.note_id} value={note.note_id}>{note.text.slice(0, 80)}</option>
+                    <option key={note.note_id} value={note.note_id}>{received(note) && "Received · "}{note.text.slice(0, 80)}</option>
                   ))}
                 </select>
               )}
-              <p>Each agent saves a copy. Other chats with project access can see it.</p>
+              <p>{received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : "Each agent saves a copy. Other chats with project access can see it."}</p>
               <ActionButton
                 variant="quiet"
                 onClick={() => {
