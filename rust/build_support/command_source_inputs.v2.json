@@ -581,6 +581,7 @@
       "src/pretool/clone_siblings.rs",
       "src/pretool/closed_input.rs",
       "src/pretool/command_sequences.rs",
+      "src/pretool/command_sequences_cd_reach.rs",
       "src/pretool/command_sequences_cd_walk.rs",
       "src/pretool/compound_reason.rs",
       "src/pretool/config_memo.rs",

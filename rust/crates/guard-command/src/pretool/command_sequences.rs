@@ -112,8 +112,9 @@ pub(in crate::pretool) fn exact_safe_sequence(
         && (cd_then_read_sequence(model, allow_git_helper_context, context)
             || and_chained_cd_reads(model, allow_git_helper_context, context)
             || and_chained_cd_reads_before_report(model, allow_git_helper_context, context)
-            || cd_walk::read_only_cd_walk(model, allow_git_helper_context, context)
             || created_file_probe(model, context))
+        // Reads each step once where it runs, so it keeps its own bound.
+        || cd_walk::read_only_cd_walk(model, allow_git_helper_context, context)
 }
 
 /// The verified directory a leading plain `cd <dir>` moves to.

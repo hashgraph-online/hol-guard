@@ -62485,6 +62485,80 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "later-folder-read-of-a-file-only-it-has",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG}/app-portal && cat README.md; cd ${ORG}/service-api && cat contracts/commands.json"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "later-folder-search-of-a-file-only-it-has",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG}/app-portal && cat README.md; cd ${ORG}/service-api && sed -n '1,20p' contracts/commands.json | head -5; echo done"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-later-folder-read-of-its-settings-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG}/app-portal && cat README.md; cd ${ORG}/service-api && cat .env"
+      },
+      "cwd": "org",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-later-folder-read-after-a-failed-change",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${ORG}/service-api; cd missing || cat .env"
+      },
+      "cwd": "org",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "gauntlet-missing-file-fallback-then-cd-subfolder-status",
       "fix_area": "shell",
       "harnesses": [
