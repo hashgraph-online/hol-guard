@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use super::codex::{compact, registered, text, ENFORCEMENT_BOUNDARY, EVENTS, HOOK_UNAVAILABLE};
-use super::codex_live_hooks::{event_matches, groups, FALLBACK_REASONS};
+use super::codex_live_hooks::{active, event_matches, groups, FALLBACK_REASONS};
 use super::codex_merge::{get, Entries};
 use super::codex_owners::{long_paths, EVENTS as OWNER_EVENTS};
 use super::files::{self, Doc};
@@ -159,18 +159,24 @@ pub(super) fn unguarded_stopping_hook(ctx: &Ctx, hooks: &Entries) -> bool {
     )
 }
 
-/// Whether the command of any stopping hook is one that `wanted` names.
+/// Whether the command of any active stopping hook is one that `wanted`
+/// names. Codex does not run a hook that is switched off, nor one in a group
+/// that is.
 fn stopping_hook(hooks: &Entries, wanted: fn(&str) -> bool) -> bool {
     let found = |handler: &PyVal| {
         handler
             .as_dict()
+            .filter(|handler| active(handler))
             .and_then(|handler| get(handler, "command"))
             .and_then(PyVal::as_str)
             .is_some_and(wanted)
     };
     ["PreToolUse", "PermissionRequest"].iter().any(|event| {
         groups(hooks, event).iter().any(|group| {
-            let handlers = group.as_dict().and_then(|group| get(group, "hooks"));
+            let handlers = group
+                .as_dict()
+                .filter(|group| active(group))
+                .and_then(|group| get(group, "hooks"));
             matches!(handlers, Some(PyVal::List(handlers)) if handlers.iter().any(found))
         })
     })
@@ -225,4 +231,32 @@ pub(super) fn overlay(fields: &Map<String, Value>, syntax: &mut Syntax) -> Step<
     let (status, reason) = (field("integrity_status"), field("integrity_reason"));
     let matches = owned_matches(status, reason, held, hooks.as_ref(), syntax);
     Ok(json!({ "matches": matches }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stopping_hook_that_is_switched_off_is_not_counted() {
+        for (group, handler, counted) in [
+            ("", "", true),
+            (r#","enabled":true"#, r#","disabled":false"#, true),
+            (r#","enabled":false"#, "", false),
+            (r#","disabled":true"#, "", false),
+            ("", r#","enabled":false"#, false),
+            ("", r#","disabled":true"#, false),
+        ] {
+            for event in ["PreToolUse", "PermissionRequest"] {
+                let hooks = format!(
+                    r#"{{"{event}":[{{"hooks":[{{"command":"lost"{handler}}}]{group}}}]}}"#
+                );
+                let Ok(PyVal::Dict(hooks)) = pyjson::parse(&hooks) else {
+                    panic!("{hooks}");
+                };
+                let found = stopping_hook(&hooks, |command| command == "lost");
+                assert_eq!(found, counted, "{event} {group} {handler}");
+            }
+        }
+    }
 }

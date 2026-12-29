@@ -278,7 +278,10 @@ mod live {
     #[test]
     fn a_home_with_a_space_is_named_by_its_short_name() {
         let root = tempfile::tempdir().unwrap();
-        let (_, argv) = plain_argv(root.path(), "guard home");
+        // The temporary folder may itself stand under a short name, and only
+        // a home under its long name is given one.
+        let long = guard_runtime_windows_process::long_path_name(root.path().to_str().unwrap());
+        let (_, argv) = plain_argv(std::path::Path::new(&long.unwrap()), "guard home");
         let wrapped = wrap(&argv).unwrap();
         let Some(short) = short_name(&wrapped[0]).filter(|name| !name.contains(' ')) else {
             // The volume keeps no short names, so the plain hook stays.
