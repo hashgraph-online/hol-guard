@@ -93,25 +93,14 @@ pub(super) fn link_state(
     expected: Option<&ExpectedGrant>,
     capabilities: &Value,
 ) -> Outcome<()> {
-    let stateful = capabilities.as_array().is_some_and(|names| {
-        names.iter().any(|name| {
-            name.as_str()
-                .is_some_and(|name| name.starts_with("state-dir-"))
-        })
-    });
-    let Some(state) = expected
-        .filter(|_| stateful)
-        .and_then(|expected| expected.state_dir.as_deref())
-        .map(Path::new)
+    let Some(state) =
+        expected.and_then(|grant| local_cli_hook_grant_plan::state_link(grant, capabilities))
     else {
         return Ok(());
     };
     let name = state
         .file_name()
         .ok_or_else(|| Failure::invalid(INVALID_PLAN))?;
-    if !std::fs::symlink_metadata(state).is_ok_and(|meta| meta.file_type().is_dir()) {
-        return Ok(());
-    }
     std::os::unix::fs::symlink(state, private.join("home").join(name)).map_err(|_| {
         Failure::new(
             SANDBOX_UNAVAILABLE,

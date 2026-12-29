@@ -59,6 +59,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Combined verification
 
+At `4c89b4263f`, all 31 installed verification commands exited successfully on macOS arm64 with version-specific skips. The upgrade check started a 3.62.0 resident before installing the current shim. In a separate check, losing the final policy revision reply blocked the action and a retry used the saved approval once. The current daemon exited with status 0 on interrupt. The previous daemon stopped on the signal. Interactive shutdown and signed release verification remain open.
+
 At `6b2ccb1c71`, a live 3.62.0 resident rejected the current launcher environment after the Cline installer had changed six hooks. The installed two-process launcher check failed with `native_transition_invalid` on that build and passed at `6d82c3a354`. On the latter macOS arm64 wheel, a busy Cline owner left all six hooks, ten managed files and the user file unchanged. An immediate retry still found the owner busy. After release, installation and removal succeeded. The three ownership gates and 31 installed checks completed with version-specific skips.
 
 The hosted run at `8aaea4a06f` passed both Windows runtime selections, including the process lifetime and read-only grant checks. A store timeout escaped the final policy binding read in the replay job. With the source fix and the `6d82c3a354` runtime, all six trust-reset replays passed. Dropping the second revision reply during an unleased review blocked delivery. Retrying used the saved approval once. Repeat on the final installed build.

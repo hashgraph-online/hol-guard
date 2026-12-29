@@ -388,18 +388,31 @@ def test_sink_keeps_the_base_sandbox_when_the_store_cannot_answer(
     assert seen["launched"] == 1
 
 
-def _state_plan(*capabilities: str) -> dict[str, object]:
-    return {"capabilities": list(capabilities)}
+def _link(
+    monkeypatch: pytest.MonkeyPatch, home: Path, private: Path, grant: client.ContainedGrant | None, capability: str
+) -> None:
+    monkeypatch.setattr(lookup, "decided_grant", lambda *args, **kwargs: grant)
+    state = lookup.require_unchanged(
+        grant,
+        COMMAND,
+        workspace=private,
+        home=home,
+        expected=lookup.expected_grant(grant, home) if grant else None,
+        effective_capabilities=[capability],
+    )
+    lookup.link_state_dir(private, state)
 
 
-def test_state_directory_is_linked_where_the_private_home_looks_for_it(tmp_path: Path) -> None:
+def test_state_directory_is_linked_where_the_private_home_looks_for_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     home = tmp_path / "home"
     state = home / ".lanectl"
     state.mkdir(parents=True)
     private = tmp_path / "private"
     private.mkdir()
     stateful = client.ContainedGrant("local-cli.lanectl", HASH, "lanectl", ("state-dir-read",))
-    lookup.link_state_dir(private, _state_plan("state-dir-read"), lookup.expected_grant(stateful, home))
+    _link(monkeypatch, home, private, stateful, "state-dir-read")
     link = private / ".lanectl"
     assert link.is_symlink()
     assert link.resolve() == state.resolve()
@@ -407,25 +420,25 @@ def test_state_directory_is_linked_where_the_private_home_looks_for_it(tmp_path:
 
 @pytest.mark.parametrize("kind", ["no-capability-in-plan", "no-grant", "no-state-capability", "missing", "link"])
 def test_state_directory_is_not_linked_without_the_grant_a_directory_and_a_capability(
-    tmp_path: Path, kind: str
+    tmp_path: Path, kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     home = tmp_path / "home"
     home.mkdir()
     private = tmp_path / "private"
     private.mkdir()
     stateful = client.ContainedGrant("local-cli.lanectl", HASH, "lanectl", ("state-dir-read",))
-    expected = lookup.expected_grant(stateful, home)
-    plan_value = _state_plan("state-dir-read")
+    grant: client.ContainedGrant | None = stateful
+    capability = "state-dir-read"
     if kind != "missing":
         (home / ".lanectl").mkdir()
     if kind == "link":
         (home / ".lanectl").rmdir()
         (home / ".lanectl").symlink_to(tmp_path)
     if kind == "no-capability-in-plan":
-        plan_value = _state_plan("loopback-network")
+        capability = "loopback-network"
     if kind == "no-grant":
-        expected = None  # type: ignore[assignment]
+        grant = None
     if kind == "no-state-capability":
-        expected = lookup.expected_grant(CONTAINED, home)
-    lookup.link_state_dir(private, plan_value, expected)
+        grant = CONTAINED
+    _link(monkeypatch, home, private, grant, capability)
     assert list(private.iterdir()) == []

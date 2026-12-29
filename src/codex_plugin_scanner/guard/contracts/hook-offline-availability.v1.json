@@ -985,7 +985,7 @@
         "changed": "The local CLI grant changed before launch.",
         "blocked": "This device blocked the local CLI this command launches."
       },
-      "plan_feature": "local-cli-hook-grant-plan-v2",
+      "plan_feature": "local-cli-hook-grant-plan-v3",
       "plan_command": "local-cli-hook-grant-plan",
       "workspace": {
         "fields": [

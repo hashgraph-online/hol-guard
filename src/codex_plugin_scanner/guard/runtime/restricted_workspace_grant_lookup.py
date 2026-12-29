@@ -13,7 +13,7 @@ stops the run.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import asdict
@@ -32,7 +32,6 @@ if TYPE_CHECKING:
 _WIRE = offline_availability()["resident_transport"]["local_cli"]
 GRANT_CHANGED: str = _WIRE["failures"]["changed"]
 GRANT_BLOCKED: str = _WIRE["failures"]["blocked"]
-_STATE_CAPABILITIES = frozenset(_WIRE["state_capabilities"])
 # What a store that cannot answer raises: a store failure, a resident that is
 # out of reach, or an expired operation deadline.
 _STORE_UNANSWERED = (sqlite3.Error, ValueError, RuntimeError, OSError, TimeoutError)
@@ -147,17 +146,24 @@ def expected_grant(grant: ContainedGrant, home: Path) -> ExpectedGrant:
 
 
 def require_unchanged(
-    first: ContainedGrant | None, command: str, *, workspace: Path, home: Path, expected: ExpectedGrant | None = None
-) -> None:
+    first: ContainedGrant | None,
+    command: str,
+    *,
+    workspace: Path,
+    home: Path,
+    expected: ExpectedGrant | None = None,
+    effective_capabilities: object = None,
+) -> Path | None:
     """Ask the store again after the second receipt and bind every grant field."""
     try:
         now = decided_grant(command, workspace=workspace, home=home)
     except RestrictedPytestError:
         raise RestrictedPytestError(PYTEST_INVALID_COMMAND_REASON_CODE, GRANT_CHANGED) from None
     if first is None and now is None:
-        return
+        return None
     result = _grant_plan(
         "recheck",
+        effective_capabilities=effective_capabilities,
         home=str(home.absolute()),
         state_dir=None if expected is None else expected.state_dir,
         first=None if first is None else asdict(first),
@@ -165,25 +171,12 @@ def require_unchanged(
     )
     if result.get("unchanged") is not True:
         raise RestrictedPytestError(PYTEST_INVALID_COMMAND_REASON_CODE, GRANT_CHANGED)
+    if result.get("link_state") is True and expected is not None and expected.state_dir is not None:
+        return Path(expected.state_dir)
+    return None
 
 
-def link_state_dir(private_home: Path, plan: Mapping[str, object], expected: ExpectedGrant | None) -> None:
-    """Make the CLI state directory reachable where the CLI looks for it.
-
-    The run's `HOME` is the private home, so a link there to the one directory
-    the grant opened lets the CLI find its saved state while the rest of the
-    real home stays out of reach. Nothing is linked without a state capability
-    in the plan, or for a directory that does not exist yet or is itself a link.
-    """
-    capabilities = plan.get("capabilities")
-    if (
-        expected is None
-        or expected.state_dir is None
-        or not isinstance(capabilities, list)
-        or not _STATE_CAPABILITIES.intersection(capabilities)
-    ):
-        return
-    state = Path(expected.state_dir)
-    if state.is_symlink() or not state.is_dir():
-        return
-    (private_home / state.name).symlink_to(state, target_is_directory=True)
+def link_state_dir(private_home: Path, state: Path | None) -> None:
+    """Recheck the file type immediately before creating the native plan's link."""
+    if state is not None and not state.is_symlink() and state.is_dir():
+        (private_home / state.name).symlink_to(state, target_is_directory=True)

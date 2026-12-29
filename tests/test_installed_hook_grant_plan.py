@@ -116,6 +116,37 @@ def test_state_grant_is_bound_to_both_receipts(tmp_path: Path, monkeypatch: pyte
                 lookup.require_unchanged(grant, command, workspace=workspace, home=home, expected=expected)
 
             recheck()
+
+            def target(*capabilities: str) -> Path | None:
+                return lookup.require_unchanged(
+                    grant,
+                    command,
+                    workspace=workspace,
+                    home=home,
+                    expected=expected,
+                    effective_capabilities=list(capabilities),
+                )
+
+            assert target() is None
+            assert target("state-dir-write") is None
+            assert target("state-dir-read", "state-dir-read") is None
+            selected = target("state-dir-read")
+            assert selected == state.resolve()
+            private = tmp_path / "private"
+            private.mkdir()
+            lookup.link_state_dir(private, selected)
+            link = private / state.name
+            assert link.is_symlink() and link.resolve() == selected
+            link.unlink()
+            state.rmdir()
+            state.symlink_to(workspace, target_is_directory=True)
+            lookup.link_state_dir(private, selected)
+            assert not list(private.iterdir())
+            with pytest.raises(lookup.RestrictedPytestError, match=lookup.GRANT_CHANGED):
+                target("state-dir-read")
+            state.unlink()
+            state.mkdir()
+            assert target("state-dir-read") == selected
             other = tmp_path / "other"
             other.mkdir()
             alias = tmp_path / "alias"

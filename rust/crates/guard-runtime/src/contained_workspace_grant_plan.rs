@@ -15,23 +15,8 @@ use serde_json::{Map, Value};
 use crate::contained_workspace_sink::WORKSPACE_PROFILE as BASE_PROFILE;
 
 pub(crate) const GRANT_PROFILE: &str = "workspace-contained-grant-v1";
-const GRANT_CAPABILITIES: [&str; 3] = ["loopback-network", "state-dir-read", "state-dir-write"];
 
 pub(crate) use crate::local_cli_hook_grant_plan::ExpectedGrant;
-
-fn canonical(items: &[Value]) -> Option<Vec<&str>> {
-    let names: Vec<&str> = items
-        .iter()
-        .map(|item| {
-            item.as_str()
-                .filter(|name| GRANT_CAPABILITIES.contains(name))
-        })
-        .collect::<Option<_>>()?;
-    names
-        .windows(2)
-        .all(|pair| pair[0] < pair[1])
-        .then_some(names)
-}
 
 /// The plan's script read roots once its grant fields check out against
 /// `expected`; `None` refuses the plan.
@@ -40,25 +25,17 @@ pub(crate) fn grant_script_roots(
     expected: Option<&ExpectedGrant>,
 ) -> Option<Value> {
     let roots = plan.get("read_only_roots")?.as_array()?;
-    let capabilities = canonical(plan.get("capabilities")?.as_array()?)?;
+    let capabilities = plan.get("capabilities")?;
     let profile = plan.get("profile_version")?.as_str()?;
     let hash = plan.get("grant_identity_hash")?;
     let Some(expected) = expected else {
-        return (profile == BASE_PROFILE && hash.is_null() && capabilities.is_empty())
+        return (profile == BASE_PROFILE && hash.is_null() && capabilities.as_array()?.is_empty())
             .then(|| Value::Array(roots.clone()));
     };
-    if profile != GRANT_PROFILE
-        || hash.as_str() != Some(expected.identity_hash.as_str())
-        || !capabilities
-            .iter()
-            .all(|name| expected.capabilities.iter().any(|item| item == name))
-    {
+    if profile != GRANT_PROFILE || hash.as_str() != Some(expected.identity_hash.as_str()) {
         return None;
     }
-    let stateful = capabilities
-        .iter()
-        .any(|name| *name == "state-dir-read" || *name == "state-dir-write");
-    if !stateful {
+    if !expected.stateful(capabilities)? {
         return Some(Value::Array(roots.clone()));
     }
     let (last, scripts) = roots.split_last()?;

@@ -2,12 +2,13 @@
 //! The store is queried separately at both receipts. This command never issues
 //! a grant and cannot write a link or change the store.
 
-use crate::local_cli_hook_contained::grant_capabilities;
+use crate::local_cli_hook_contained::{grant_capabilities, STATE_CAPABILITIES};
 use serde_json::{json, Value};
 use std::path::Path;
 
 pub(crate) const LEGACY_FEATURE: &str = "local-cli-hook-grant-plan-v1";
-pub(crate) const FEATURE: &str = "local-cli-hook-grant-plan-v2";
+pub(crate) const WIDENING_FEATURE: &str = "local-cli-hook-grant-plan-v2";
+pub(crate) const FEATURE: &str = "local-cli-hook-grant-plan-v3";
 pub(crate) const COMMAND: &str = "local-cli-hook-grant-plan";
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -25,7 +26,7 @@ pub(crate) fn expected(grant: &Value, home: &str) -> Option<ExpectedGrant> {
     #[cfg(unix)]
     let state_dir = if capabilities
         .iter()
-        .any(|item| item.starts_with("state-dir-"))
+        .any(|item| STATE_CAPABILITIES.contains(&item.as_str()))
     {
         guard_command::restricted_pytest::workspace_grant_state_dir(
             grant["name"].as_str()?,
@@ -45,6 +46,36 @@ pub(crate) fn expected(grant: &Value, home: &str) -> Option<ExpectedGrant> {
         capabilities,
         state_dir,
     })
+}
+
+impl ExpectedGrant {
+    /// A backend may narrow a grant. Reject malformed plans and any expansion.
+    pub(crate) fn stateful(&self, capabilities: &Value) -> Option<bool> {
+        capabilities.as_array()?;
+        let effective = grant_capabilities(capabilities).ok()?;
+        if !effective
+            .iter()
+            .all(|name| self.capabilities.contains(name))
+        {
+            return None;
+        }
+        Some(
+            effective
+                .iter()
+                .any(|name| STATE_CAPABILITIES.contains(&name.as_str())),
+        )
+    }
+}
+
+pub(crate) fn state_link<'a>(grant: &'a ExpectedGrant, capabilities: &Value) -> Option<&'a Path> {
+    if !grant.stateful(capabilities)? {
+        return None;
+    }
+    let state = Path::new(grant.state_dir.as_deref()?);
+    (state.is_absolute()
+        && state.file_name().is_some()
+        && std::fs::symlink_metadata(state).is_ok_and(|meta| meta.is_dir()))
+    .then_some(state)
 }
 
 pub(crate) fn unchanged(first: Option<&Value>, now: Option<&Value>) -> bool {
@@ -71,10 +102,18 @@ pub(crate) fn plan(input: &[u8]) -> Result<Value, String> {
             let now = request.get("now").ok_or(invalid)?;
             // Re-resolve after the second receipt. The home or the state
             // directory may have changed even if the store row did not.
-            let same = unchanged(Some(first), Some(now))
-                && expected(now, home)
-                    .is_some_and(|grant| request.get("state_dir") == Some(&json!(grant.state_dir)));
-            Ok(json!({"unchanged": same}))
+            let confirmed = expected(now, home).filter(|grant| {
+                unchanged(Some(first), Some(now))
+                    && request.get("state_dir") == Some(&json!(grant.state_dir))
+            });
+            let mut answer = json!({"unchanged": confirmed.is_some()});
+            if let Some(capabilities) = request.get("effective_capabilities") {
+                answer["link_state"] = json!(confirmed
+                    .as_ref()
+                    .and_then(|grant| state_link(grant, capabilities))
+                    .is_some());
+            }
+            Ok(answer)
         }
         _ => Err(invalid.into()),
     }

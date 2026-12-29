@@ -212,8 +212,16 @@ def run_workspace_contained(
     def recheck() -> None:
         require_unchanged(grant, command, workspace=workspace, home=home, expected=expected)
 
+    state = None
     if not publish:
-        recheck()
+        state = require_unchanged(
+            grant,
+            command,
+            workspace=workspace,
+            home=home,
+            expected=expected,
+            effective_capabilities=plan.get("capabilities"),
+        )
     sandbox_command = plan["command"]
     prefix = plan["prefix_command"]
     if not isinstance(sandbox_command, list):
@@ -234,7 +242,7 @@ def run_workspace_contained(
         private_tmp = private_root / "tmp"
         private_home.mkdir(mode=0o700)
         private_tmp.mkdir(mode=0o700)
-        link_state_dir(private_home, plan, expected)
+        link_state_dir(private_home, state)
         link_private_caches(private_tmp, exec_roots)
 
         git_data = GitDataWatch()

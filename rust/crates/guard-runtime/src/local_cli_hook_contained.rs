@@ -36,7 +36,7 @@ pub(crate) const GRANT_REASON: &str = concat!(
 
 pub(crate) const GRANT_CHANGED: &str = "The local CLI grant changed before launch.";
 pub(crate) const GRANT_BLOCKED: &str = "This device blocked the local CLI this command launches.";
-const STATE_CAPABILITIES: [&str; 2] = ["state-dir-read", "state-dir-write"];
+pub(crate) const STATE_CAPABILITIES: [&str; 2] = ["state-dir-read", "state-dir-write"];
 /// Every capability a grant may turn on, in their canonical order.
 pub(crate) const GRANT_CAPABILITIES: [&str; 3] = [
     "loopback-network",
