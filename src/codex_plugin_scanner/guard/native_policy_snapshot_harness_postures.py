@@ -27,6 +27,7 @@ import json
 import time
 from collections.abc import Collection, Mapping
 from pathlib import Path
+from typing import Any
 
 from .native_policy_snapshot_codec import _strict_json_loads_v3
 from .native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, NativePolicySnapshotError
@@ -177,6 +178,21 @@ def commit_native_harness_postures(
     if reply != {"harness_postures": postures}:
         raise NativePolicySnapshotError("native_policy_snapshot_posture_commit_failed")
     return postures
+
+
+def settled_state_directory(
+    publisher: Any, observed: object, refused: tuple[int, int] | None
+) -> tuple[int, int] | None:
+    """A new sample of the state folder when only the folder moved since the resident answered.
+
+    The folder is sampled first. A resident that restarts afterwards moves it again, and the
+    commit, which compares both the folder and every resident file, refuses.
+    """
+    directory = publisher._resident_directory_fingerprint()
+    if directory not in (None, refused) and publisher._current_resident_fingerprint() == observed:
+        return directory
+    record_reason("native_policy_resident_replaced", f"during=commit folder_moved={directory != refused}".lower())
+    return None
 
 
 def binding_with_harness_postures(binding: dict[str, object], postures: Mapping[str, str]) -> dict[str, object]:
