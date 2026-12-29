@@ -409,6 +409,7 @@ pub(super) fn project() -> Result<Value, String> {
         "authority_repair": crate::transition_files::repair_transport(),
         "launch_approval_outage": crate::hook_launch_approval::outage(),
         "manifest_refusals": crate::codex_hook_manifest_refusal::transport(),
+        "hook_observations": crate::policy_snapshot_publish::transitions::hook_observation_transport(),
         "event_fields": facts::CLI_EVENT_KEYS,
         "payload_facts": facts::transport(),
         "claude_entry": crate::harness_adapter::claude_session_start_owned::entry_plan(),

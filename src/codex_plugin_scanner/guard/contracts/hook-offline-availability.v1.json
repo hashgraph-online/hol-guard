@@ -95,6 +95,25 @@
       "authority_repair_codex_only"
     ]
   },
+  "hook_observations": {
+    "feature": "native-policy-snapshot-direct-lane-hook-observations-v1",
+    "fields": ["home_dir", "harness_postures", "contained_sink_command", "integrity_key_b64", "integrity_key_id"],
+    "limits": {
+      "path_bytes": 4096,
+      "postures": 32,
+      "harness_bytes": 64,
+      "sink_args": 8,
+      "argument_bytes": 16384,
+      "encoded_key_bytes": 2048,
+      "raw_key_bytes": 1536,
+      "key_id_bytes": 256
+    },
+    "legacy": {
+      "schema": "guard-policy-optional-facts.v1",
+      "command": "policy-publisher-transitions",
+      "feature": "native-policy-optional-facts-v1"
+    }
+  },
   "manifest_refusals": {
     "manifest": {
       "codex_hook_manifest_missing": [

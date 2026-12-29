@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 pub const DIRECT_LANE_MAX_WORKSPACES: usize = 512;
 pub const DIRECT_LANE_MAX_HARNESS_POSTURES: usize = 32;
+pub(crate) const DIRECT_LANE_MAX_HARNESS_KEY_BYTES: usize = 64;
 pub const DIRECT_LANE_HARNESS_POSTURES: &[&str] = &["protected", "extra_careful", "watch"];
 pub const DIRECT_LANE_MAX_INPUTS: usize = 256;
 pub const DIRECT_LANE_MAX_PATH_BYTES: usize = 4096;
@@ -382,7 +383,7 @@ pub(crate) fn harness_postures_valid(postures: &BTreeMap<String, String>) -> boo
     postures.len() <= DIRECT_LANE_MAX_HARNESS_POSTURES
         && postures.iter().all(|(harness, posture)| {
             !harness.is_empty()
-                && harness.len() <= 64
+                && harness.len() <= DIRECT_LANE_MAX_HARNESS_KEY_BYTES
                 && DIRECT_LANE_HARNESS_POSTURES.contains(&posture.as_str())
         })
 }

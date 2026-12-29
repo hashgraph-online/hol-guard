@@ -59,6 +59,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ## Verification history
 
+The hosted run at `4c89b4263f` finished with 310 passes, 42 skips and no unresolved review threads. Both Windows selections passed the process and grant checks. Repeat on the combined revision with the Rust state directory and publisher changes.
+
 At `3481513ca6`, the Rust grant recheck and the native workspace launcher share the state directory decision. The installed macOS arm64 wheel passed the two grant checks with both runtime selections. A narrowed plan left the link absent. Replacing the directory with a symlink prevented launch and restoring it allowed the original grant again. The previous request format still returned only the unchanged flag. All 31 installed commands completed with version-specific skips after a local scheduler error required restarting five commands.
 
 ### Combined verification

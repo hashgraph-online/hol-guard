@@ -11,20 +11,13 @@ import os
 import time
 from collections.abc import Mapping, Sequence
 
-DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE = "native-policy-snapshot-direct-lane-hook-observations-v1"
+from .native_hook_availability import offline_availability
 
-_OPTIONAL_FIELDS = frozenset(
-    {"home_dir", "harness_postures", "contained_sink_command", "integrity_key_b64", "integrity_key_id"}
-)
-
-# Framing limits shared with the prior publisher and native direct-lane DTO.
-_MAX_PATH_BYTES = 4096
-_MAX_HARNESS_POSTURES = 32
-_MAX_HARNESS_KEY_BYTES = 64
-_MAX_SINK_ARGS = 8
-_MAX_SINK_ARG_BYTES = 16_384
-_MAX_INTEGRITY_KEY_B64_BYTES = 2048
-_MAX_INTEGRITY_KEY_ID_BYTES = 256
+_TRANSPORT = offline_availability()["hook_observations"]
+DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE: str = _TRANSPORT["feature"]
+_OPTIONAL_FIELDS: frozenset[str] = frozenset(_TRANSPORT["fields"])
+_LIMITS: dict[str, int] = _TRANSPORT["limits"]
+_LEGACY: dict[str, str] = _TRANSPORT["legacy"]
 
 
 def with_direct_hook_state(
@@ -127,15 +120,15 @@ def _observations(
 ) -> dict[str, object]:
     bound: dict[str, object] = {
         **binding,
-        "home_dir": _bounded_text_observation(home_dir, _MAX_PATH_BYTES),
+        "home_dir": _bounded_text_observation(home_dir, _LIMITS["path_bytes"]),
         "harness_postures": (
             {
-                _bounded_text_observation(name, _MAX_HARNESS_KEY_BYTES): _bounded_text_observation(
-                    posture, _MAX_HARNESS_KEY_BYTES
+                _bounded_text_observation(name, _LIMITS["harness_bytes"]): _bounded_text_observation(
+                    posture, _LIMITS["harness_bytes"]
                 )
                 for name, posture in harness_postures.items()
             }
-            if len(harness_postures) <= _MAX_HARNESS_POSTURES
+            if len(harness_postures) <= _LIMITS["postures"]
             else {"": ""}
         ),
         "local_cli_block_rules": local_cli_block_rules,
@@ -143,8 +136,8 @@ def _observations(
     }
     if contained_sink_command is not None:
         bound["contained_sink_command"] = (
-            [_bounded_text_observation(arg, _MAX_SINK_ARG_BYTES) for arg in contained_sink_command]
-            if len(contained_sink_command) <= _MAX_SINK_ARGS
+            [_bounded_text_observation(arg, _LIMITS["argument_bytes"]) for arg in contained_sink_command]
+            if len(contained_sink_command) <= _LIMITS["sink_args"]
             else []
         )
     if integrity_key is not None:
@@ -154,10 +147,10 @@ def _observations(
         # keyring getter; no key is ever created by this transport.
         bound["integrity_key_b64"] = (
             base64.urlsafe_b64encode(key).rstrip(b"=").decode("ascii")
-            if isinstance(key, bytes) and len(key) <= _MAX_INTEGRITY_KEY_B64_BYTES * 3 // 4
+            if isinstance(key, bytes) and len(key) <= _LIMITS["raw_key_bytes"]
             else ""
         )
-        bound["integrity_key_id"] = _bounded_text_observation(key_id, _MAX_INTEGRITY_KEY_ID_BYTES)
+        bound["integrity_key_id"] = _bounded_text_observation(key_id, _LIMITS["key_id_bytes"])
     if connector_setup_notice:
         bound["connector_setup_notice"] = True
     if resident_activity:
@@ -181,13 +174,13 @@ def legacy_hook_state_from_observations(
     # The normalizer needs only length and alphabet membership. Keep the
     # actual master material out of the helper request and response.
     if "integrity_key_b64" in facts:
-        encoded = _bounded_text_observation(facts["integrity_key_b64"], _MAX_INTEGRITY_KEY_B64_BYTES)
+        encoded = _bounded_text_observation(facts["integrity_key_b64"], _LIMITS["encoded_key_bytes"])
         alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
         facts["integrity_key_b64"] = "".join("A" if ch in alphabet else "!" for ch in encoded)
-    schema = "guard-policy-optional-facts.v1"
+    schema = _LEGACY["schema"]
     answer = runtime_answer(
-        "native-policy-optional-facts-v1",
-        "policy-publisher-transitions",
+        _LEGACY["feature"],
+        _LEGACY["command"],
         {"schema": schema, "observations": facts, "single_root_absolute": os.name == "nt" and os.path.isabs("\\")},
         deadline=min(limit, deadline) if deadline is not None else limit,
         output_limit=1024,

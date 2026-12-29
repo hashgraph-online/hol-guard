@@ -14,6 +14,18 @@ const OPTIONAL_FIELDS: [&str; 3] = ["home_dir", "harness_postures", "contained_s
 pub(crate) const COMMAND: &str = "policy-publisher-transitions";
 const SCHEMA: &str = "guard-policy-publisher-transitions.v1";
 
+const KEY_FIELDS: [&str; 2] = ["integrity_key_b64", "integrity_key_id"];
+
+pub(crate) fn hook_observation_transport() -> Value {
+    let fields = [OPTIONAL_FIELDS.as_slice(), KEY_FIELDS.as_slice()].concat();
+    json!({
+        "feature": super::DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE,
+        "fields": fields,
+        "limits": guard_policy_snapshot::direct_lane_hook_observation_limits(),
+        "legacy": {"schema": FACTS_SCHEMA, "command": COMMAND, "feature": FACTS_FEATURE},
+    })
+}
+
 fn tick([acked, renewal_due, requested, retry_ready]: [bool; 4]) -> &'static str {
     if acked && renewal_due {
         "renew"
@@ -234,8 +246,7 @@ pub(crate) fn compile(bytes: &[u8]) -> Result<Value, String> {
         let mut facts = request["observations"].clone();
         if !facts.as_object().is_some_and(|map| {
             map.keys().all(|key| {
-                OPTIONAL_FIELDS.contains(&key.as_str())
-                    || matches!(key.as_str(), "integrity_key_id" | "integrity_key_b64")
+                OPTIONAL_FIELDS.contains(&key.as_str()) || KEY_FIELDS.contains(&key.as_str())
             })
         }) {
             return Err(invalid());
