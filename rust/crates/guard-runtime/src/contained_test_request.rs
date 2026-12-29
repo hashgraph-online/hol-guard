@@ -101,14 +101,24 @@ struct Input {
 
 /// The call the snapshot carries, or the refusal the sink reports.
 pub(crate) fn evaluate(input: &Value) -> Value {
-    answer(read(input, false))
+    answer(read(input, None))
 }
 
 /// The one-shot CLI is the only entry point that may claim a request.
 /// Resident verification and inspection remain read-only.
 pub(crate) fn consume(bytes: &[u8]) -> Result<Value, String> {
-    let input = crate::strict_json::parse(bytes).map_err(|_| REFUSAL.to_owned())?;
-    Ok(answer(read(&input, true)))
+    let mut input = crate::strict_json::parse(bytes).map_err(|_| REFUSAL.to_owned())?;
+    // The helper runs in its installation directory. The CLI captures its
+    // own working directory independently of both the flag and the file.
+    let Some(cwd) = input
+        .as_object_mut()
+        .and_then(|fields| fields.remove("launch_directory"))
+        .as_ref()
+        .and_then(resolved)
+    else {
+        return Ok(answer(None));
+    };
+    Ok(answer(read(&input, Some(&cwd))))
 }
 
 fn answer(payload: Option<Map<String, Value>>) -> Value {
@@ -121,7 +131,7 @@ fn answer(payload: Option<Map<String, Value>>) -> Value {
     }
 }
 
-fn read(input: &Value, consume: bool) -> Option<Map<String, Value>> {
+fn read(input: &Value, launch_directory: Option<&Path>) -> Option<Map<String, Value>> {
     let input = Input::deserialize(input).ok()?;
     if input.sha256.len() != 64
         || !input
@@ -139,15 +149,16 @@ fn read(input: &Value, consume: bool) -> Option<Map<String, Value>> {
     {
         return None;
     }
-    if consume {
+    if let Some(cwd) = launch_directory {
+        if !cwd.is_dir() || input.workspace.canonicalize().ok()? != cwd {
+            return None;
+        }
         #[cfg(windows)]
         use crate::codex_hook_bridge::contain::windows::with_snapshot;
         #[cfg(unix)]
         use crate::hook_direct::contained::request::with_snapshot;
         #[cfg(any(unix, windows))]
-        return with_snapshot(&input.path, true, |raw| {
-            decode(&raw, &input.sha256, &input.workspace)
-        });
+        return with_snapshot(&input.path, true, |raw| decode(&raw, &input.sha256, cwd));
         #[cfg(not(any(unix, windows)))]
         return None;
     }

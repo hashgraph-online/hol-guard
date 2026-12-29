@@ -21,7 +21,7 @@ pytestmark = [pytest.mark.native_route_unpinned, pytest.mark.usefixtures("native
 
 
 @pytest.mark.skipif(os.getenv("HOL_GUARD_TEST_USE_INSTALLED") != "1", reason="requires the packaged claim helper")
-def test_contained_request_has_one_consumer(tmp_path: Path) -> None:
+def test_contained_request_has_one_consumer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import hashlib
     import json
     import tempfile
@@ -56,6 +56,10 @@ def test_contained_request_has_one_consumer(tmp_path: Path) -> None:
 
     with tempfile.TemporaryDirectory(prefix="hol-guard-contained-test-", dir=root) as directory:
         request = write(directory)
+        monkeypatch.chdir(workspace.parent)
+        assert not claim(request)
+        assert request.read_bytes() == raw
+        monkeypatch.chdir(workspace)
         assert not claim(request, "0" * 64)
         alias = request.with_name("alias")
         alias.hardlink_to(request)

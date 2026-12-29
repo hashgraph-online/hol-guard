@@ -36,6 +36,7 @@ def test_dispatch_cleans_validated_requests_even_when_execution_fails(tmp_path, 
     request.write_bytes(raw)
     request.chmod(0o600)
     digest = hashlib.sha256(raw).hexdigest()
+    monkeypatch.chdir(tmp_path)
     with pytest.raises(RestrictedPytestError):
         sink.read_contained_test_request(request, "0" * 64, workspace=tmp_path, consume=True)
     assert request.read_bytes() == raw

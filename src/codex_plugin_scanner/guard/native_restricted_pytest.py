@@ -194,10 +194,14 @@ def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float 
 
         # A missing reply may mean the request has already been claimed.
         # Never retry consumption or send it through the read-only resident.
+        try:
+            launch_directory = os.getcwd()
+        except OSError:
+            return None
         return runtime_answer(
-            "contained-consume-request-v1",
+            "contained-consume-request-v2",
             "contained-consume-request",
-            wire_input,
+            {**wire_input, "launch_directory": launch_directory},
             output_limit=2 * 1024 * 1024,
             timeout_seconds=9.0,
             bounded_input=True,
