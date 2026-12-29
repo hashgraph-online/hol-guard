@@ -10,12 +10,12 @@ from dataclasses import asdict
 from pathlib import Path
 
 import pytest
+from codex_plugin_scanner.checks.manifest_native import _check
 
 from codex_plugin_scanner.checks import category_native
 from codex_plugin_scanner.checks.category_observed_binding import require_observed_checks
 from codex_plugin_scanner.checks.claude_category_binding import claude_bindings
 from codex_plugin_scanner.checks.gemini_category_binding import gemini_bindings
-from codex_plugin_scanner.checks.manifest_native import _check
 
 _RUNTIME = Path(__file__).parents[1] / "rust/crates/guard-runtime"
 
@@ -101,8 +101,15 @@ def test_claude_shared_union_rejects_missing_reordered_or_misbound_findings(wind
 @pytest.mark.parametrize(
     "mode",
     [
-        "commands_pass", "remote_pass", "remote_drop", "remote_reverse", "remote_location",
-        "hook_complete", "message", "title", "remediation",
+        "commands_pass",
+        "remote_pass",
+        "remote_drop",
+        "remote_reverse",
+        "remote_location",
+        "hook_complete",
+        "message",
+        "title",
+        "remediation",
     ],
 )
 def test_gemini_cannot_forge_observed_toml_remote_or_hook_outcomes(mode: str) -> None:
@@ -141,8 +148,9 @@ def _answer(category, wire, checks):
 
 
 def test_claude_actual_bound_category_and_prior_reject_forged_field_score(tmp_path, monkeypatch) -> None:
-    from codex_plugin_scanner.checks import claude
     from tests.scanner_claude_category_fixtures import cases, legacy
+
+    from codex_plugin_scanner.checks import claude
 
     fixtures = cases(tmp_path)
     vectors = _claude_vectors(os.name == "nt")
@@ -150,7 +158,7 @@ def test_claude_actual_bound_category_and_prior_reject_forged_field_score(tmp_pa
         expected = legacy(packages, include, shared)
         vector = vectors[index]
 
-        def run():
+        def run(packages=packages, include=include, shared=shared):
             if shared:
                 return claude.run_shared_claude_checks(packages)
             return claude.run_claude_checks(packages[0], include_components=include)
@@ -158,7 +166,7 @@ def test_claude_actual_bound_category_and_prior_reject_forged_field_score(tmp_pa
         def no_legacy(*args, **kwargs):
             pytest.fail("Current category response invoked compatibility scoring")
 
-        def answer(feature, command, request, **kwargs):
+        def answer(feature, command, request, vector=vector, **kwargs):
             wire = request()
             assert json.loads(wire)["facts"] == vector["facts"]
             kwargs["on_dispatch"]()
@@ -183,7 +191,7 @@ def test_claude_actual_bound_category_and_prior_reject_forged_field_score(tmp_pa
                     else:
                         forged[1]["findings"][0]["remediation"] = "No changes required"
 
-                    def forged_answer(feature, command, request, **kwargs):
+                    def forged_answer(feature, command, request, forged=forged, **kwargs):
                         wire = request()
                         kwargs["on_dispatch"]()
                         return _answer("claude", wire, forged)
@@ -195,8 +203,9 @@ def test_claude_actual_bound_category_and_prior_reject_forged_field_score(tmp_pa
 
 @pytest.mark.parametrize("mode", ["valid", "prior", "predispatch", "limit", "lost", "forged"])
 def test_gemini_actual_bound_invalid_toml_and_insecure_mcp(tmp_path, monkeypatch, mode: str) -> None:
-    from codex_plugin_scanner.checks import gemini
     from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
+
+    from codex_plugin_scanner.checks import gemini
 
     command = "PRIVATE_command.toml"
     (tmp_path / command).write_text("prompt = [unclosed", encoding="utf-8")
@@ -221,7 +230,9 @@ def test_gemini_actual_bound_invalid_toml_and_insecure_mcp(tmp_path, monkeypatch
     if mode == "forged":
         checks[1].update(passed=True, points=5, findings=[], message="Gemini command TOML files parse successfully.")
         checks[-1].update(
-            passed=True, points=4, findings=[],
+            passed=True,
+            points=4,
+            findings=[],
             message="Remote MCP URLs use hardened transports or stay on loopback for local development.",
         )
     calls = []

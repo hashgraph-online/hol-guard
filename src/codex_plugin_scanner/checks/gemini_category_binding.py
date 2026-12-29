@@ -8,7 +8,6 @@ from typing import Any, cast
 from .category_observed_binding import CheckBinding, FindingBinding
 from .ecosystem_common import SEMVER_RE
 
-
 _METADATA = {
     "GEMINI_FIELD_MISSING_NAME": ('Gemini field "name" missing', 'Add "name" to gemini-extension.json.'),
     "GEMINI_FIELD_MISSING_VERSION": ('Gemini field "version" missing', 'Add "version" to gemini-extension.json.'),
@@ -121,9 +120,7 @@ def gemini_bindings(facts: dict[str, object], slots: Sequence[str]) -> tuple[Che
     else:
         command_message = "Gemini command TOML files parse successfully."
     context_message = (
-        f"Gemini manifest context/MCP issues: {len(context)}"
-        if context
-        else "Gemini context and MCP fields are valid."
+        f"Gemini manifest context/MCP issues: {len(context)}" if context else "Gemini context and MCP fields are valid."
     )
     checks = (
         CheckBinding(tuple(fields), message=fields_message),

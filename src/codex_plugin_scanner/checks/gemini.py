@@ -342,9 +342,7 @@ def run_gemini_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
         used_legacy = True
         return _legacy_gemini_checks(package, observation)
 
-    result = run_native_category(
-        "gemini", prepare, compatibility, contracts, allow_captured_fallback=True
-    )
+    result = run_native_category("gemini", prepare, compatibility, contracts, allow_captured_fallback=True)
     if not used_legacy:
         assert prepared is not None
         require_observed_checks(result, gemini_bindings(*prepared))

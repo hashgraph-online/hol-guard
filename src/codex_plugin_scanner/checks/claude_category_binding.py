@@ -8,7 +8,6 @@ from typing import Any, cast
 
 from .category_observed_binding import CheckBinding, FindingBinding
 
-
 _METADATA = {
     "CLAUDE_MANIFEST_MISSING": (
         "Claude manifest is missing",
@@ -190,9 +189,7 @@ def _package_bindings(p: dict[str, Any], slots: Sequence[str]) -> tuple[CheckBin
     checks = (
         CheckBinding(tuple(manifest), message="Claude manifest found" if p["exists"] else "Claude manifest missing"),
         CheckBinding(tuple(fields), message=fields_message),
-        CheckBinding(
-            tuple(marketplace), message=marketplace_message, applicable=p["marketplace"] or bool(marketplace)
-        ),
+        CheckBinding(tuple(marketplace), message=marketplace_message, applicable=p["marketplace"] or bool(marketplace)),
         CheckBinding(tuple(paths), message=paths_message),
     )
     if (components := p["components"]) is not None:
@@ -209,31 +206,36 @@ def _component_binding(c: dict[str, Any], slots: Sequence[str]) -> CheckBinding:
     unchecked = c["default_unchecked"]
     if unchecked:
         add(
-            "CLAUDE_HOOKS_UNCHECKED", c["default_location"],
+            "CLAUDE_HOOKS_UNCHECKED",
+            c["default_location"],
             "The scanner could not safely inspect the plugin's default hook configuration.",
         )
     for hook in c["hooks"]:
         if hook["shape"] == "unreadable":
             unchecked = True
             add(
-                "CLAUDE_HOOKS_UNCHECKED", hook["location"],
+                "CLAUDE_HOOKS_UNCHECKED",
+                hook["location"],
                 "The scanner could not read the hook configuration as a bounded UTF-8 file.",
             )
         elif hook["shape"] != "event_object" or hook["events"] != hook["arrays"]:
             add(
-                "CLAUDE_HOOKS_INVALID", hook["location"],
+                "CLAUDE_HOOKS_INVALID",
+                hook["location"],
                 "Hook files need a top-level hooks object mapping events to matcher arrays.",
             )
     for skill in c["skills"]:
         if not skill["read"]:
             unchecked = True
             add(
-                "CLAUDE_SKILL_UNCHECKED", skill["location"],
+                "CLAUDE_SKILL_UNCHECKED",
+                skill["location"],
                 "The scanner could not read the skill as a bounded UTF-8 file.",
             )
         elif not all(skill[field] for field in ("opening", "closing", "name", "description")):
             add(
-                "CLAUDE_SKILL_FRONTMATTER_INVALID", skill["location"],
+                "CLAUDE_SKILL_FRONTMATTER_INVALID",
+                skill["location"],
                 f"{slots[skill['location']]} is missing name/description frontmatter.",
             )
     message = (

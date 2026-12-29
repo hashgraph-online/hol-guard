@@ -257,9 +257,7 @@ def native_claude_checks(
         used_legacy = True
         return legacy(observations if observations else None)
 
-    result = run_native_category(
-        "claude", prepare, compatibility, contracts, allow_captured_fallback=True
-    )
+    result = run_native_category("claude", prepare, compatibility, contracts, allow_captured_fallback=True)
     if not used_legacy:
         assert prepared is not None
         require_observed_checks(result, claude_bindings(*prepared))
