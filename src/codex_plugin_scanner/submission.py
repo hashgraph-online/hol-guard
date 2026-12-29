@@ -142,10 +142,15 @@ def _manifest_for_submission(plugin_dir: Path, result: ScanResult) -> dict[str, 
                 return loaded
         return None
 
+    manifest = load_manifest(plugin_dir)
+    if manifest is not None and any(
+        package.ecosystem == "codex" and Path(package.root_path).resolve() == resolved_plugin_dir
+        for package in result.packages
+    ):
+        return manifest
     opencode_manifest = _package_json_for("opencode")
     if opencode_manifest is not None:
         return opencode_manifest
-    manifest = load_manifest(plugin_dir)
     if manifest is not None:
         return manifest
     return _package_json_for(None) or {}

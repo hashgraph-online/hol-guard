@@ -583,6 +583,28 @@ def test_codex_plugin_with_opencode_config_keeps_codex_candidate(tmp_path: Path)
     assert {candidate.ecosystem for candidate in candidates} == {Ecosystem.CODEX, Ecosystem.OPENCODE}
 
 
+@pytest.mark.parametrize(
+    "manifest_text",
+    [
+        '{"name":"dual-plugin","version":"1.0.0","description":"Runs in both.","author":{"name":"Acme"}}',
+        '{"name":"dual-plugin","version":"1.0.0","description":"Runs in both.","hooks":"./hooks.json"}',
+        '{"name":"dual-plugin","version":"1.0.0","description":"Runs in both.","mcpServers":"./servers.json"}',
+        "{",
+    ],
+)
+def test_opencode_dependency_keeps_an_authored_or_broken_codex_manifest(tmp_path: Path, manifest_text: str) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps({"name": "dual-package", "devDependencies": {"@opencode/plugin": "^2.0.0"}}), encoding="utf-8"
+    )
+    codex_manifest = tmp_path / ".codex-plugin" / "plugin.json"
+    codex_manifest.parent.mkdir()
+    codex_manifest.write_text(manifest_text, encoding="utf-8")
+
+    candidates = detect_packages(tmp_path)
+
+    assert {candidate.ecosystem for candidate in candidates} == {Ecosystem.CODEX, Ecosystem.OPENCODE}
+
+
 def test_opencode_auto_scan_keeps_codex_skill_security_checks(tmp_path: Path) -> None:
     (tmp_path / "package.json").write_text(
         json.dumps(

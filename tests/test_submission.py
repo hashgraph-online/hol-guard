@@ -94,6 +94,26 @@ def test_resolve_submission_metadata_uses_opencode_package_json(tmp_path: Path) 
     assert metadata.author == "Acme Maintainers"
 
 
+def test_resolve_submission_metadata_uses_an_authored_codex_manifest(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps({"name": "dual-package", "devDependencies": {"@opencode/plugin": "^2.0.0"}}), encoding="utf-8"
+    )
+    codex_manifest = tmp_path / ".codex-plugin" / "plugin.json"
+    codex_manifest.parent.mkdir()
+    codex_manifest.write_text(
+        json.dumps(
+            {"name": "dual-plugin", "version": "1.0.0", "description": "Runs in both.", "author": {"name": "Acme"}}
+        ),
+        encoding="utf-8",
+    )
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off"))
+
+    metadata = resolve_submission_metadata(tmp_path, result, github_repository="acme/other-repo")
+
+    assert metadata.plugin_name == "dual-plugin"
+    assert metadata.author == "Acme"
+
+
 def test_resolve_submission_metadata_prefers_codex_manifest_over_non_opencode_package_json(
     tmp_path: Path,
 ) -> None:
