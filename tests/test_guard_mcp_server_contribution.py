@@ -1817,3 +1817,108 @@ def test_latticelog_defaults_are_inert_until_local_enablement() -> None:
         assert apply_contributed_mcp_decision(enabled, artifact, "allow") is None
         assert apply_contributed_mcp_decision(enabled, artifact, "review") is None
         assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+
+
+def test_aetherhub_contribution_is_external_opt_in_and_reviews_mutating_tools() -> None:
+    """Keep AetherHub external, opt-in, and review-gated for GPU/deploy/cloud-task/auth/egress tools."""
+    manifest = _FILESYSTEM.with_name("mcp.aetherhub.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["id"] == "mcp.aetherhub"
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {"kind": "package-launcher", "command": "uvx", "package": "aetherhub"}
+    declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
+    assert len(declared) == len(payload["tools"])
+    assert "allow" not in declared.values()
+    review_tools = (
+        "aetherhub_deploy",
+        "aetherhub_stop_service",
+        "aetherhub_compute_acquire",
+        "aetherhub_colab_runtimes",
+        "aetherhub_cloud_task",
+        "aetherhub_auth_flow",
+        "aetherhub_infer",
+        "other",
+    )
+    inherit_tools = (
+        "aetherhub_status",
+        "aetherhub_compute_status",
+        "aetherhub_list_models",
+        "aetherhub_inspect_and_plan",
+        "aetherhub_job_status",
+        "aetherhub_test_tools",
+    )
+    assert declared == {
+        **dict.fromkeys(review_tools, "review"),
+        **dict.fromkeys(inherit_tools, "inherit"),
+    }
+    for name in review_tools:
+        assert mcp_tool_state(payload, name) == "review"
+    for name in inherit_tools:
+        assert mcp_tool_state(payload, name) == "inherit"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_aetherhub_defaults_are_inert_until_local_enablement() -> None:
+    """Match uvx aetherhub over stdio and apply review defaults only after local enablement."""
+    catalog_id = "command.mcp-aetherhub"
+    disabled = _AuthorityStore()
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    locally_disabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.DISABLED),))
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="uvx",
+        args=("aetherhub", "mcp"),
+        transport="stdio",
+    )
+
+    def call(tool_name: str):
+        return build_tool_call_artifact(
+            harness="codex",
+            server_name="aetherhub",
+            tool_name=tool_name,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="stdio",
+            server_identity=identity,
+        )
+
+    review_tools = (
+        "aetherhub_deploy",
+        "aetherhub_stop_service",
+        "aetherhub_compute_acquire",
+        "aetherhub_colab_runtimes",
+        "aetherhub_cloud_task",
+        "aetherhub_auth_flow",
+        "aetherhub_infer",
+        "unlisted_future_tool",
+    )
+    inherit_tools = (
+        "aetherhub_status",
+        "aetherhub_compute_status",
+        "aetherhub_list_models",
+        "aetherhub_inspect_and_plan",
+        "aetherhub_job_status",
+        "aetherhub_test_tools",
+    )
+    for tool_name in (*review_tools, *inherit_tools):
+        artifact = call(tool_name)
+        for store in (disabled, cloud_only, locally_disabled):
+            assert apply_contributed_mcp_decision(store, artifact, "allow") is None
+            assert apply_contributed_mcp_decision(store, artifact, "block") is None
+
+    for tool_name in review_tools:
+        artifact = call(tool_name)
+        assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+        decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+        assert decision is not None
+        assert decision[:2] == ("review", "catalog-mcp-extension")
+
+    for tool_name in inherit_tools:
+        artifact = call(tool_name)
+        assert apply_contributed_mcp_decision(enabled, artifact, "allow") is None
+        assert apply_contributed_mcp_decision(enabled, artifact, "review") is None
+        assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+
