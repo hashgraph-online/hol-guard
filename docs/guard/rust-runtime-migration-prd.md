@@ -98,6 +98,8 @@ Rust prepares and signs the next worker step. Check the signature and the messag
 
 On upgrades, the verified packaged client may project the stored continuation and original hook input before contacting an older resident. The resident still owns the live decision and settlement. A refusal ends the attempt. When a resident needs a policy refresh, its matching publisher must supply the policy. Verify that a fresh client can reconnect without replaying the earlier call or relaxing catalog and trust checks. Test a changed request, a fresh denial and a replay as well as a successful approval.
 
+Use one Rust definition for the approval and resume columns needed to recheck an action. A current store reads those columns directly. For an older store, the installed client must forward only the selected fields. Confirm that unrelated data larger than the request limit stays local, a changed action stops before review and a resumed approval retains its original request ID.
+
 If a selected writer cannot accept a contained failure, persist the report with the verified packaged runtime. Confirm that the next compatible writer recovers it exactly once and preserves the cause when the writer reopens.
 
 Include artifact composition and hook removal in the same installed candidate. Rust defines the 11 query shapes, feature requirements and reply types for the composition client. Keep the 256 KiB request limit except for the live precheck, which carries two envelopes and permits 4 MiB. Split a live input only when its representation or size prevents a combined request. A refusal on policy grounds ends the attempt.
