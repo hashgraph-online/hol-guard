@@ -130,6 +130,16 @@ export async function profileDevices(scope: string, profile_id: string, input: D
   return result;
 }
 
+export async function connectPrivateInbox(page: DeviceProfilePage, profileId: string, network_id: string, agent_ref: string) {
+  const profile = page.profiles.find(p => p.id === profileId && p.thisDevice);
+  if (!profile) throw new NetworkSelectionChanged();
+  const result = await enrollmentRequest<{ state: string }>("pair", {
+    profile_version: 1, action: "private_inbox", scope: page.scope, profile_id: profile.id,
+    expected_name: profile.name, network_id, agent_ref,
+  });
+  if (result.state !== "paired") throw new NetworkSelectionChanged();
+}
+
 export async function deviceProfiles(input: ProfileAction) {
   const result = await enrollmentRequest<DeviceProfilePage>("pair", { profile_version: 1, ...input });
   if (!Array.isArray(result.profiles) || !result.account || !result.scope ||

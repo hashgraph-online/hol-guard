@@ -1,3 +1,4 @@
+import { PrivateInbox } from "./network-private-inbox";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { actionLabel, secondaryLabel, credits, enrollmentError, EnrollmentSignIn } from "./network-enrollment-copy";
 import { lazyWorkspace } from "./lazy-workspace";
@@ -21,6 +22,12 @@ const LocalTask = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-w
 type EnrollmentProps = { inactive?: boolean; selection?: LocalSelection; scope?: string; initialAgent?: string; suggestion?: string; onNavigate?: (path: string) => void; checks?: AppChecks; provisioned?: boolean; continueLabel?: string; continueMessaging?: () => void; signInFirst?: "required" | "offer" };
 export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
+  const cluster = status.local_networks?.find(n => n.network_id === props.scope);
+  if (props.continueMessaging && cluster && isDeviceRef(cluster.device_enrollment_ref) && status.enrollment_available) {
+    return <PrivateInbox key={cluster.network_id + cluster.device_enrollment_ref}
+      network={cluster.network_id} device={cluster.device_enrollment_ref} suggestion={props.suggestion}
+      inactive={props.inactive} signIn={props.signInFirst === "required"} done={props.continueMessaging} />;
+  }
   return <Enrollment key={props.scope} {...props} provisioned={status.enrollment_available} networks={status.local_networks ?? []} />;
 }
 

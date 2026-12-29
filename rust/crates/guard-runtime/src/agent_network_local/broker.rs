@@ -167,6 +167,11 @@ fn send_exchange(
             Err((503, json!({"error":"broker_network_unavailable"})))
         }
         Ok(BrokerResponse::Refused(409))
+            if matches!(operation, BrokerOperation::StartPairing { .. }) =>
+        {
+            Err((409, json!({"error":"network_selection_changed"})))
+        }
+        Ok(BrokerResponse::Refused(409))
             if matches!(operation, BrokerOperation::Register { .. }) =>
         {
             Err((409, json!({"error":"broker_enrollment_conflict"})))
@@ -185,10 +190,18 @@ fn pair(home: &Path, body: &Value) -> Reply {
     complete_pairing(home, &code, None)
 }
 
+enum PairTarget<'a> {
+    Enrollment(&'a Intent),
+    Device {
+        network: &'a str,
+        reference: &'a str,
+    },
+}
+
 fn complete_pairing(
     home: &Path,
     code: &str,
-    expected_pair: Option<(&str, &str, &Owner, &Intent)>,
+    expected_pair: Option<(&str, &str, &Owner, PairTarget<'_>)>,
 ) -> Reply {
     if !valid_bearer(code, "hol_pair_", 32) {
         return Err((400, json!({"error":"pairing_code_invalid"})));
@@ -209,16 +222,26 @@ fn complete_pairing(
         .ok()
         .filter(|grant: &PairedGrant| {
             grant.validate()
-                && expected_pair.is_none_or(|(runtime_id, grant_id, _, _)| {
-                    grant.runtime_id == runtime_id
-                        && grant.grant_id == grant_id
-                        && grant.relay_uaid.is_some()
-                })
+                && expected_pair
+                    .as_ref()
+                    .is_none_or(|&(runtime_id, grant_id, _, ref target)| {
+                        grant.runtime_id == runtime_id
+                            && grant.grant_id == grant_id
+                            && match target {
+                                PairTarget::Enrollment(_) => grant.relay_uaid.is_some(),
+                                PairTarget::Device { .. } => {
+                                    grant.relay_uaid.as_deref()
+                                        == Some(format!("uaid:cluster:{runtime_id}").as_str())
+                                }
+                            }
+                    })
         })
         .ok_or_else(|| (502, json!({"error":"broker_grant_invalid"})))?;
-    if let Some((_, _, owner, intent)) = expected_pair {
+    if let Some((_, _, owner, target)) = &expected_pair {
         owner.verify(home)?;
-        intent.live(home)?;
+        if let PairTarget::Enrollment(intent) = target {
+            intent.live(home)?;
+        }
     }
     let _config = crate::guard_config_update::io::WriteLock::acquire(home)
         .map_err(|_| (409, json!({"error":"network_state_busy"})))?;
@@ -227,8 +250,19 @@ fn complete_pairing(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     gate(home)?;
     owner_access::check_generation(home, generation)?;
-    if let Some((runtime_id, _, _, intent)) = expected_pair {
-        intent.verify_pair_locked(home, runtime_id)?;
+    match expected_pair {
+        Some((runtime_id, _, _, PairTarget::Enrollment(intent))) => {
+            intent.verify_pair_locked(home, runtime_id)?
+        }
+        Some((_, _, _, PairTarget::Device { network, reference })) => {
+            let state = core::load(home);
+            if !mls_lifecycle::active_member(&state, network)
+                || network_status::device_reference(&state, network).as_deref() != Some(reference)
+            {
+                return Err((409, json!({"error":"network_selection_changed"})));
+            }
+        }
+        None => {}
     }
     // Save the index first. A failed secret write leaves an inactive index
     // entry, which readers ignore and a future pairing can reclaim.
