@@ -91,6 +91,8 @@ fn anything_looser_is_not_read_as_one() {
         "perl -e 'alarm 60; exec @ARGV' -Mx ls",
         "perl -e 'alarm 60; exec @ARGV'x ls",
         "./perl -e 'alarm 60; exec @ARGV' ls",
+        "perl -e 'alarm 60; exec @ARGV' ~/bin/check",
+        "cat <<E \\\n; perl() { ./x; }\nE\nperl -e 'alarm 5; exec @ARGV' ls",
         // No timer, or another one than it seems.
         "perl -e 'alarm60; exec @ARGV' ls",
         "perl -e 'alarm (60; exec @ARGV' ls",

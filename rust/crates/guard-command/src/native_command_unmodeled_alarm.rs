@@ -22,14 +22,15 @@ use crate::CanonicalCommandV1;
 /// other text in the quotes is a Perl program Guard has not read.
 ///
 /// The program has to be a plain word. Perl takes one that starts with `-`
-/// for an option of its own, and hands a single argument holding anything a
-/// shell would read to `sh -c`.
+/// for an option of its own, hands a single argument holding anything a shell
+/// would read to `sh -c`, and splits one at its spaces, which a home folder
+/// written as `~` can hold.
 static LAUNCH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"^(?:/usr/bin/)?perl[ \t]+-e[ \t]*",
         r"(?:'alarm(?:[ \t]+([1-9][0-9]{0,5})|[ \t]*\(([1-9][0-9]{0,5})\));[ \t]*exec[ \t]+@ARGV;?'",
         r#"|"alarm(?:[ \t]+([1-9][0-9]{0,5})|[ \t]*\(([1-9][0-9]{0,5})\));[ \t]*exec[ \t]+@ARGV;?")"#,
-        r"[ \t]+(?:--[ \t]+)?([A-Za-z0-9_/.~][A-Za-z0-9_/.+~-]*)(?:[ \t\n;&|<>)]|$)",
+        r"[ \t]+(?:--[ \t]+)?([A-Za-z0-9_/.][A-Za-z0-9_/.+-]*)(?:[ \t\n;&|<>)]|$)",
     ))
     .expect("static pattern")
 });
@@ -181,6 +182,11 @@ fn body_of(text: &str, at: usize) -> Option<(usize, usize)> {
     let heredoc = heredoc::first_heredoc(opened)?;
     let strips_tabs = opened.starts_with("<<-");
     let start = text.len() - heredoc.body.len();
+    // The shell joins a line that ends in a backslash to the next one, so what
+    // looks like the body there is still a command.
+    if text[..start].ends_with("\\\n") {
+        return None;
+    }
     let mut end = start;
     for line in heredoc.body.split_inclusive('\n') {
         end += line.len();
