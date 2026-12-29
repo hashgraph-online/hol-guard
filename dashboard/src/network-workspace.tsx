@@ -44,8 +44,8 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const currentScope = useRef(enrollmentScope);
   const contextTab = useRef<HTMLButtonElement>(null);
   const workspaceNode = useRef<HTMLDivElement | null>(null);
-  function openContext(project?: ContextWorkspaceScope, suggestion?: ApprovedSuggestion) {
-    setSection({ route, tab: "context", project, suggestion, owner: enrollmentScope });
+  function openContext(project?: ContextWorkspaceScope, suggestion?: ApprovedSuggestion, answer?: string) {
+    setSection({ route, tab: "context", project, suggestion, answer, owner: enrollmentScope });
     refreshNetworkStatus();
     contextTab.current?.focus();
   }
@@ -65,8 +65,12 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const [pairing, setPairing] = useState(false);
   const [agentForm, setAgentForm] = useState(emptyAgentForm);
   useNetworkDraft(!!name || Object.entries(emptyAgentForm).some(([key, value]) => agentForm[key as keyof typeof agentForm] !== value));
-  const [section, setSection] = useState<{ route: string; team?: Pick<ContextWorkspaceScope, "app" | "scope_id">[]; manageApp?: string; project?: ContextWorkspaceScope; inviteSetup?: boolean; owner?: number; suggestion?: ApprovedSuggestion; tab: 'swarm' | 'activity' | 'agents' | 'context' | 'work' | 'policies' | 'audit' }>();
+  const [section, setSection] = useState<{ route: string; team?: Pick<ContextWorkspaceScope, "app" | "scope_id">[]; manageApp?: string; project?: ContextWorkspaceScope; answer?: string; inviteSetup?: boolean; owner?: number; suggestion?: ApprovedSuggestion; tab: 'swarm' | 'activity' | 'agents' | 'context' | 'work' | 'policies' | 'audit' }>();
   const route = props.route ?? '/clusters';
+  // Transfer the answer once. A remount must not restore a discarded or sent draft.
+  useLayoutEffect(() => {
+    if (section?.answer) setSection(current => current === section ? { ...current, answer: undefined } : current);
+  }, [section]);
   const uncertain = useSyncExternalStore(subscribeSetup, () => unconfirmedSetup.has(route), () => false);
   let routeNetworkId: string | null = null;
   if (route.startsWith('/clusters/')) {
@@ -421,7 +425,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           {savedNetwork.can_invite && <InviteShortcut key={savedNetwork.network_id} />}
         </div>
         {status?.enrollment_auth === "cloud_dpop_v1" && !savedNetwork.mls_epoch_update_required && isDeviceRef(savedNetwork.device_enrollment_ref) && savedNetwork.device_enrollment_ref &&
-          <Suspense fallback={null}><OverviewConversation team={section?.route === route && section.owner === enrollmentScope ? section.team : undefined} network={savedNetwork.network_id}
+          <Suspense fallback={null}><OverviewConversation shareAnswer={text => openContext(undefined, undefined, text)} team={section?.route === route && section.owner === enrollmentScope ? section.team : undefined} network={savedNetwork.network_id}
             canStart={savedNetwork.can_start_codex === true} canStartOmp={savedNetwork.can_start_omp === true} settings={localPicker && canAdd && !status?.recovery_required ? openCigarSettings : undefined}
             rosterReady={rosterState==="ready"} nativeSetup={savedNetwork.local_app_setup === true} device={savedNetwork.device_enrollment_ref} apps={roster.filter(a=>a.state==="local").map(a=>a.provider)} /></Suspense>}
         <NetworkSwarm key={savedNetwork.network_id} clusterName={networkLabel(savedNetwork)} agents={roster}
@@ -455,7 +459,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           refresh={refreshNetworkStatus} status={status ?? undefined} cloudProfile={props.cloudProfile} />}
       {activeTab === "agents" && !routeNetworkId && !statusUnavailable && !props.enrollmentAgent &&
         <AgentDestinations status={status} open={openAgentPicker} />}
-      {contextNetwork && <NetworkContextPanel chooseAgent={canAdd && localPicker && !status?.recovery_required ? () => openAgentPicker(route) : undefined} setup={openCigarSettings} suggestion={section?.owner === enrollmentScope ? section.suggestion : undefined} initialProject={section?.owner === enrollmentScope ? section.project : undefined} epoch={sendEpoch} rekeyRequired={contextNetwork.mls_epoch_update_required} key={`${enrollmentScope}:${contextNetwork.network_id}`} proposals={proposals} networkId={contextNetwork.network_id} recipients={selectedNetwork?.context_recipients ?? []} pendingSends={contextNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
+      {contextNetwork && <NetworkContextPanel answer={section?.owner === enrollmentScope && section.route === route ? section.answer : undefined} chooseAgent={canAdd && localPicker && !status?.recovery_required ? () => openAgentPicker(route) : undefined} setup={openCigarSettings} suggestion={section?.owner === enrollmentScope ? section.suggestion : undefined} initialProject={section?.owner === enrollmentScope ? section.project : undefined} epoch={sendEpoch} rekeyRequired={contextNetwork.mls_epoch_update_required} key={`${enrollmentScope}:${contextNetwork.network_id}`} proposals={proposals} networkId={contextNetwork.network_id} recipients={selectedNetwork?.context_recipients ?? []} pendingSends={contextNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
       <NetworkWorkPanel key={routeNetworkId ?? ""} networkId={routeNetworkId} onNavigate={props.onNavigate} active={activeTab === 'work' && (!routeNetworkId || !!selectedNetwork)} />
     </section>
     )}

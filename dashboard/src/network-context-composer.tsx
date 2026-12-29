@@ -31,7 +31,8 @@ function matchesNetwork(binding: unknown, networkId: string): binding is AgentNe
 
 class DraftError extends Error {}
 
-export function NetworkContextComposer({ draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
+export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
+  answer?: string;
   fromApp?: { scope: ContextWorkspaceScope; suggestion: ApprovedSuggestion };
   setupProject?: (choose: (scope: ContextWorkspaceScope) => void) => ReactNode;
   draftRef?: Ref<"busy" | "draft" | "empty">;
@@ -73,7 +74,7 @@ export function NetworkContextComposer({ draftRef, replyRef, fromApp, networkId,
     }
   }
   const [project, setProject] = useState<ContextWorkspaceScope>();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(answer ?? "");
   const [work, setWork] = useState<typeof initialWork | null>(null);
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
   const [expiresAt, setExpiresAt] = useState("");
@@ -105,6 +106,8 @@ export function NetworkContextComposer({ draftRef, replyRef, fromApp, networkId,
   useNetworkDraft(busy || hasDraft);
   useImperativeHandle(draftRef, (): "busy" | "draft" | "empty" => busy || confirm ? "busy" : hasDraft ? "draft" : "empty");
   const title = useRef<HTMLHeadingElement>(null);
+  const fromAnswer = useRef(!!answer);
+  useLayoutEffect(() => { if (answer) title.current?.focus(); }, [answer]);
   const previousReceipt = useRef(receipt);
   useLayoutEffect(() => {
     // A pending send replaces its trigger. Keep the keyboard near the result
@@ -376,7 +379,7 @@ export function NetworkContextComposer({ draftRef, replyRef, fromApp, networkId,
         <ActionButton variant="quiet" onClick={() => { setImportFailed(false); setImporting(fromApp); }}>Check note again</ActionButton>}
     </div>}
     {!binding && !recipients.length && text &&
-      <LocalClusterNoteDraft key={fromApp?.suggestion.proposalId} text={text} discard={() => setText("")} />}
+      <LocalClusterNoteDraft brokerOnly={fromAnswer.current} key={fromApp?.suggestion.proposalId} text={text} discard={() => setText("")} />}
     {incomplete && <p role="alert">Guard couldn’t match some pending sends to this Cluster. Refresh to check again.</p>}
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
