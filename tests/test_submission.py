@@ -230,7 +230,31 @@ def test_resolve_submission_metadata_rejects_non_http_repository(tmp_path: Path)
         github_repository="acme/sample-opencode-plugin",
     )
 
-    assert metadata.plugin_url == "https://github.com/acme/sample-opencode-plugin"
+    assert metadata.plugin_url == ""
+
+
+def test_resolve_submission_metadata_does_not_redirect_rejected_repository(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "repository": "ssh://git@example.com/real/project.git",
+                "homepage": "https://example.com/sample-opencode-plugin",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off"))
+
+    metadata = resolve_submission_metadata(
+        tmp_path,
+        result,
+        github_repository="acme/sample-opencode-plugin",
+    )
+
+    assert metadata.plugin_url == ""
 
 
 def test_submission_payload_and_issue_body_include_registry_data() -> None:

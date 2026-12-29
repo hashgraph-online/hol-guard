@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::check::is_kebab;
 use crate::config::Excludes;
 use crate::model::{Diagnostic, Marketplace, Plugin, Source, SourceKind};
 use crate::walk;
@@ -59,7 +60,15 @@ pub fn detect(root: &Path) -> Result<Detection, String> {
             }
             // Other tools use plugin.json and mcp.json too; only files that
             // name an Agent Plugins schema are sources.
-            _ if agent_plugins_candidate(source.kind) || opencode_plugin_candidate(source.kind) => {
+            _ if agent_plugins_candidate(source.kind) => {}
+            _ if opencode_plugin_candidate(source.kind) => {
+                if has_gui_plugin_manifest(source, &known) {
+                    diagnostics.push(Diagnostic::error(
+                        "manifest_invalid_json",
+                        &source.path,
+                        "The manifest is not a JSON object.",
+                    ));
+                }
             }
             _ => diagnostics.push(Diagnostic::error(
                 "manifest_invalid_json",
@@ -89,10 +98,22 @@ pub fn detect(root: &Path) -> Result<Detection, String> {
         base: base.clone(),
         ..Plugin::default()
     };
-    for source in sources.iter().filter(|source| source.kind.is_plugin_root()) {
-        if source_base(source) != base {
-            continue;
-        }
+    let mut metadata_sources: Vec<&Source> = sources
+        .iter()
+        .filter(|source| source.kind.is_plugin_root() && source_base(source) == base)
+        .collect();
+    metadata_sources.sort_by(|left, right| {
+        left.kind
+            .cmp(&right.kind)
+            .then_with(|| {
+                left.path
+                    .matches('/')
+                    .count()
+                    .cmp(&right.path.matches('/').count())
+            })
+            .then_with(|| left.path.cmp(&right.path))
+    });
+    for source in metadata_sources {
         if let Some(document) = documents.get(&source.path) {
             merge_metadata(&mut plugin, source.kind, document);
         }
@@ -261,6 +282,11 @@ fn opencode_workspace_root(path: &Path) -> &Path {
     }
 }
 
+fn has_gui_plugin_manifest(source: &Source, known: &BTreeSet<String>) -> bool {
+    let root = opencode_workspace_root(Path::new(&source.path));
+    known.contains(&walk::display(&root.join("gui/plugin.toml")))
+}
+
 fn is_opencode_plugin(source: &Source, document: &Value, known: &BTreeSet<String>) -> bool {
     for field in [
         "dependencies",
@@ -276,8 +302,7 @@ fn is_opencode_plugin(source: &Source, document: &Value, known: &BTreeSet<String
             }
         }
     }
-    let root = opencode_workspace_root(Path::new(&source.path));
-    known.contains(&walk::display(&root.join("gui/plugin.toml")))
+    has_gui_plugin_manifest(source, known)
 }
 
 /// The directory a source's manifest describes ("" for the repository root).
@@ -355,6 +380,17 @@ pub(super) fn text(document: &Value, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// npm package names may be scoped (`@scope/name`); runtimes need a
+/// kebab-case plugin name, so strip the scope and reject incompatible names.
+fn opencode_package_name(name: &str) -> Option<String> {
+    let unscoped = name
+        .strip_prefix('@')
+        .and_then(|rest| rest.split_once('/'))
+        .map(|(_, name)| name)
+        .unwrap_or(name);
+    is_kebab(unscoped).then(|| unscoped.to_owned())
+}
+
 fn merge_metadata(plugin: &mut Plugin, kind: SourceKind, document: &Value) {
     let fill = |slot: &mut Option<String>, value: Option<String>| {
         if slot.is_none() {
@@ -365,6 +401,8 @@ fn merge_metadata(plugin: &mut Plugin, kind: SourceKind, document: &Value) {
         // MCP Registry names are reverse-DNS (`io.github.owner/server`); the
         // plugin name is the last segment.
         text(document, "name").map(|name| name.rsplit('/').next().unwrap_or(&name).to_owned())
+    } else if kind == SourceKind::OpencodePlugin {
+        text(document, "name").and_then(|name| opencode_package_name(&name))
     } else {
         text(document, "name")
     };

@@ -648,6 +648,130 @@ fn opencode_nested_package_json_uses_workspace_gui_plugin_toml() {
 }
 
 #[test]
+fn opencode_scoped_package_name_without_dedicated_manifest_is_normalized() {
+    let package = json!({
+        "name": "@acme/sample-plugin",
+        "version": "1.2.3",
+        "description": "Sample OpenCode plugin.",
+        "license": "MIT",
+        "devDependencies": {"@opencode/plugin": "^2.0.0"},
+    });
+    let root = repo(&[
+        ("package.json", &package.to_string()),
+        ("skills/pdf-tools/SKILL.md", SKILL),
+    ]);
+    let check = ok(json!({"command": "check", "root": root_str(&root)}));
+    assert_eq!(check["plugin"]["name"], json!("sample-plugin"), "{check}");
+    let outputs = plan(&root, &["codex"]);
+    assert!(
+        outputs
+            .iter()
+            .any(|output| output.path == "codex/.codex-plugin/plugin.json"),
+        "{outputs:?}"
+    );
+}
+
+#[test]
+fn opencode_incompatible_package_name_falls_back_to_directory() {
+    let package = json!({
+        "name": "Sample_Plugin",
+        "version": "1.2.3",
+        "description": "Sample OpenCode plugin.",
+        "license": "MIT",
+        "devDependencies": {"@opencode/plugin": "^2.0.0"},
+    });
+    let root = repo(&[
+        ("package.json", &package.to_string()),
+        ("skills/pdf-tools/SKILL.md", SKILL),
+    ]);
+    let check = ok(json!({"command": "check", "root": root_str(&root)}));
+    assert_eq!(check["plugin"]["name"], json!("repo"), "{check}");
+}
+
+#[test]
+fn opencode_root_package_json_metadata_wins_over_dot_opencode_package_json() {
+    let root_package = json!({
+        "name": "root-opencode-plugin",
+        "version": "2.0.0",
+        "description": "Root package.",
+        "license": "MIT",
+        "devDependencies": {"@opencode/plugin": "^2.0.0"},
+    });
+    let nested_package = json!({
+        "name": "nested-opencode-plugin",
+        "version": "1.0.0",
+        "description": "Nested package.",
+        "license": "Apache-2.0",
+        "devDependencies": {"@opencode/plugin": "^2.0.0"},
+    });
+    let root = repo(&[
+        ("package.json", &root_package.to_string()),
+        (".opencode/package.json", &nested_package.to_string()),
+    ]);
+    let check = ok(json!({"command": "check", "root": root_str(&root)}));
+    assert_eq!(
+        check["plugin"]["name"],
+        json!("root-opencode-plugin"),
+        "{check}"
+    );
+    assert_eq!(check["plugin"]["version"], json!("2.0.0"), "{check}");
+    assert_eq!(check["plugin"]["license"], json!("MIT"), "{check}");
+}
+
+#[test]
+fn opencode_malformed_package_json_with_gui_marker_is_reported() {
+    let codex = json!({
+        "name": "sample-codex-plugin",
+        "version": "1.2.3",
+        "description": "Sample Codex plugin.",
+        "license": "MIT",
+    });
+    let root = repo(&[
+        ("package.json", "{"),
+        (
+            "gui/plugin.toml",
+            "id = \"sample\"\nname = \"Sample\"\nversion = \"1.2.3\"\n",
+        ),
+        (".codex-plugin/plugin.json", &codex.to_string()),
+    ]);
+    let check = ok(json!({"command": "check", "root": root_str(&root)}));
+    assert!(
+        check["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .any(|diagnostic| {
+                diagnostic["code"] == json!("manifest_invalid_json")
+                    && diagnostic["path"] == json!("package.json")
+            }),
+        "{check}"
+    );
+}
+
+#[test]
+fn opencode_git_repository_url_keeps_github_links() {
+    let package = json!({
+        "name": "sample-opencode-plugin",
+        "version": "1.2.3",
+        "description": "Sample OpenCode plugin.",
+        "license": "MIT",
+        "repository": "git://github.com/acme/tool.git",
+        "devDependencies": {"@opencode/plugin": "^2.0.0"},
+    });
+    let root = repo(&[
+        ("package.json", &package.to_string()),
+        ("skills/pdf-tools/SKILL.md", SKILL),
+    ]);
+    let links = ok(json!({"command": "links", "root": root_str(&root)}));
+    assert_eq!(links["repository"], json!("acme/tool"), "{links}");
+    let commands = links["install"].to_string();
+    assert!(
+        commands.contains("npx skills@1.7.4 add acme/tool"),
+        "{commands}"
+    );
+}
+
+#[test]
 fn an_excluded_folder_does_not_count_toward_the_repository_limit() {
     let root = repo(&[
         (".claude-plugin/plugin.json", MANIFEST),

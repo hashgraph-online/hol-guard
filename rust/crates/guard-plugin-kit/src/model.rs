@@ -210,6 +210,7 @@ pub fn github_full_name(value: &str) -> Option<String> {
     let rest = [
         "https://github.com/",
         "http://github.com/",
+        "git://github.com/",
         "ssh://git@github.com/",
         "git@github.com:",
         "github:",
@@ -250,6 +251,7 @@ mod tests {
             "https://github.com/Acme/Widget",
             "https://github.com/acme/widget.git",
             "git+https://github.com/acme/widget.git",
+            "git://github.com/acme/widget.git",
             "git@github.com:acme/widget.git",
             "https://github.com/acme/widget/tree/main/plugins/x",
             "acme/widget",

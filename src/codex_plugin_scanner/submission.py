@@ -160,6 +160,8 @@ def _manifest_repository(manifest: dict[str, object]) -> str | None:
     url = value.strip()
     if url[:4].lower() == "git+":
         url = url[4:]
+    if not url:
+        return None
     lowered = url.lower()
     if lowered.startswith("git://github.com/"):
         url = f"https://github.com/{url[len('git://github.com/') :]}"
@@ -169,8 +171,6 @@ def _manifest_repository(manifest: dict[str, object]) -> str | None:
         owner, name = url.split("/", 1)
         if owner and name and all(char.isalnum() or char in "._-" for char in owner + name):
             url = f"https://github.com/{url}"
-    if not url.lower().startswith(("https://", "http://")):
-        return None
     return url
 
 

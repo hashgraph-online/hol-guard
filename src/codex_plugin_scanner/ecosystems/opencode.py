@@ -120,7 +120,16 @@ def _metadata_value(manifest: dict[str, object], key: str) -> str | None:
 def _package_manifest_for_root(root: Path, package_root: Path) -> Path | None:
     for package_path in (package_root / "package.json", package_root / ".opencode" / "package.json"):
         manifest = _load_json_object(root, package_path)
-        if manifest is not None and _is_opencode_package(root, package_path, manifest):
+        if manifest is None:
+            if (
+                path_entry_exists(package_path)
+                and not package_path.is_symlink()
+                and package_path.is_file()
+                and _has_gui_plugin_manifest(root, package_path)
+            ):
+                return package_path
+            continue
+        if _is_opencode_package(root, package_path, manifest):
             return package_path
     return None
 
@@ -207,7 +216,10 @@ class OpenCodeAdapter:
             if package_root in package_roots:
                 continue
             manifest = _load_json_object(root, package_path)
-            if manifest is None or not _is_opencode_package(root, package_path, manifest):
+            if manifest is None:
+                if not _has_gui_plugin_manifest(root, package_path):
+                    continue
+            elif not _is_opencode_package(root, package_path, manifest):
                 continue
             package_roots.add(package_root)
             candidates.append(
@@ -262,7 +274,7 @@ class OpenCodeAdapter:
         if package_path is not None:
             loaded = _load_json_object(root, package_path)
             if loaded is None:
-                if manifest_path == package_path:
+                if manifest_path == package_path or _has_gui_plugin_manifest(root, package_path):
                     package_manifest_error = "invalid-json"
             else:
                 package_manifest = loaded

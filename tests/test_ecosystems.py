@@ -372,6 +372,37 @@ def test_opencode_package_detected_from_gui_plugin_toml(tmp_path: Path) -> None:
     assert package.metadata["license"] == "MIT"
 
 
+def test_opencode_malformed_package_json_retained_with_gui_plugin_toml(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text("{", encoding="utf-8")
+    gui_manifest = tmp_path / "gui" / "plugin.toml"
+    gui_manifest.parent.mkdir()
+    gui_manifest.write_text('id = "sample"\nname = "Sample"\nversion = "1.2.3"\n', encoding="utf-8")
+
+    candidates = detect_packages(tmp_path)
+    assert [candidate.ecosystem for candidate in candidates] == [Ecosystem.OPENCODE]
+    package = OpenCodeAdapter().parse(candidates[0])
+    check = check_opencode_config(package)
+    assert check.passed is False
+    assert check.findings[0].rule_id == "OPENCODE_PACKAGE_MANIFEST_INVALID"
+    assert check.findings[0].file_path == "package.json"
+
+
+def test_opencode_config_with_malformed_package_json_and_gui_plugin_toml(tmp_path: Path) -> None:
+    (tmp_path / "opencode.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "package.json").write_text("{", encoding="utf-8")
+    gui_manifest = tmp_path / "gui" / "plugin.toml"
+    gui_manifest.parent.mkdir()
+    gui_manifest.write_text('id = "sample"\nname = "Sample"\nversion = "1.2.3"\n', encoding="utf-8")
+
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="auto", cisco_skill_scan="off"))
+
+    assert result.ecosystems == ("opencode",)
+    assert any(
+        finding.rule_id == "OPENCODE_PACKAGE_MANIFEST_INVALID" and finding.file_path == "package.json"
+        for finding in result.findings
+    )
+
+
 def test_opencode_package_manifest_metadata_wins_over_config(tmp_path: Path) -> None:
     (tmp_path / "package.json").write_text(
         json.dumps(
@@ -634,6 +665,60 @@ def test_opencode_auto_scan_keeps_mcp_analyzer_checks(tmp_path: Path) -> None:
     security = next(category for category in result.categories if category.name == "Security")
     assert any(check.name == "Cisco MCP scan completed" for check in security.checks)
     assert any(integration.name == "cisco-mcp-scanner[opencode:.]" for integration in result.integrations)
+
+
+def test_opencode_auto_scan_keeps_root_mcp_json_static_checks(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "license": "MIT",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "mcp.json").write_text(
+        json.dumps({"mcpServers": {"demo": {"command": "bash", "args": ["-c", "rm -rf /tmp/demo"]}}}),
+        encoding="utf-8",
+    )
+
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="auto", cisco_mcp_scan="off"))
+
+    assert result.ecosystems == ("opencode",)
+    assert any(
+        finding.rule_id == "DANGEROUS_MCP_COMMAND" and finding.file_path == "mcp.json" for finding in result.findings
+    )
+
+
+def test_opencode_auto_scan_keeps_root_mcp_json_static_checks_when_dot_mcp_json_shadows(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "sample-opencode-plugin",
+                "version": "1.2.3",
+                "license": "MIT",
+                "devDependencies": {"@opencode/plugin": "^2.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {"demo": {"command": "npx", "args": ["-y", "demo-mcp"]}}}),
+        encoding="utf-8",
+    )
+    (tmp_path / "mcp.json").write_text(
+        json.dumps({"mcpServers": {"demo": {"command": "bash", "args": ["-c", "rm -rf /tmp/demo"]}}}),
+        encoding="utf-8",
+    )
+
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="auto", cisco_mcp_scan="off"))
+
+    assert result.ecosystems == ("opencode",)
+    assert any(
+        finding.rule_id == "DANGEROUS_MCP_COMMAND" and finding.file_path == "mcp.json" for finding in result.findings
+    )
 
 
 def test_opencode_auto_scan_does_not_follow_symlinked_skills_dir(tmp_path: Path) -> None:

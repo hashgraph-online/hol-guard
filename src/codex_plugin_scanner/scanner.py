@@ -706,6 +706,14 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                     scan_root_resolved,
                     enabled=True,
                 )
+            root_mcp_config = package_root / "mcp.json"
+            if path_entry_exists(root_mcp_config) and not root_mcp_config.is_symlink():
+                security_checks += _maybe_rebase_checks(
+                    run_mcp_static_checks(package_root, root_mcp_config),
+                    package_root,
+                    scan_root_resolved,
+                    needs_rebase,
+                )
             mcp_config_candidates = [package_root / ".mcp.json", package_root / "mcp.json"]
             if not nested_config_dir.is_symlink():
                 mcp_config_candidates.extend((nested_config_dir / ".mcp.json", nested_config_dir / "mcp.json"))
