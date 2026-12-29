@@ -8,11 +8,11 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `59273b22dd`, the 43 remaining Guard Python paths containing `hook` total 11,480 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `5fc17003af`, the 43 remaining Guard Python paths containing `hook` total 11,481 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
-  | Worker, routes and server registry | 12 | 3,521 |
+  | Worker, routes and server registry | 12 | 3,522 |
   | Native adapters and projections | 10 | 3,233 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,882 |
   | CLI | 4 | 945 |
@@ -28,6 +28,10 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Finish the source and wheel inventory. At `120be076ae`, the ownership check tracks 8,109 lines across 29 Python files for hook control and transport. At `31cd264e29`, the overlapping set of 43 Guard Python paths containing `hook` covers 11,615 lines. At `20d6e76c7a`, the same 43 paths cover 11,640 lines and the combined branch retires 31 modules. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 
 ### Installed behavior
+
+- [x] On macOS arm64 at `5fc17003af`, verify that a null fresh review ends the attempt, with and without a signed step, for both runtime selections. The installed 3.63.0 runtime passed the seven live decision scenarios, including changed inputs and a failed admission followed by a retry.
+- [x] Confirm a forced runtime with a different command catalog blocks before opening a review. At `ac2511fc98`, forcing 3.62.0 blocked all seven scenarios at the initial policy check. At `5fc17003af`, the same refusal left the queue empty. With the pin removed, the bundled runtime created one review in that home. This does not establish that the older catalog can approve the new policy.
+- [x] At `5fc17003af`, reopen the store after combined and split writer submissions with both runtime selections. Each store retained two activity rows. Already recorded activity and discovery did not add rows through the split writer.
 
 - [ ] Verify the complete wrapped retry after a live review. Keep the launcher callback until native execution can consume every live answer.
 - [ ] On the combined wheel, check the Rust receipt transitions with both runtime selections. Verify a local match still requires the parent check for nested tools and a second pending response cannot trigger a third request.

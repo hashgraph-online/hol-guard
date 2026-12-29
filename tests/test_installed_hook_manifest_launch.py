@@ -148,6 +148,82 @@ def test_auto_mode_does_not_save_an_ignored_binary_override(tmp_path: Path, monk
         close_native_residents(guard)
 
 
+@pytest.mark.skipif(
+    os.name != "posix" or os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") != "previous",
+    reason="requires the previous Unix command catalog",
+)
+def test_mismatched_catalog_refuses_before_review_and_auto_recovers(live_hook_root: Path, native_hook_force: Path):
+    home = live_hook_root / "catalog"
+    home.mkdir()
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home),
+        "HOL_GUARD_HOME": str(home / ".hol-guard"),
+        "HOL_GUARD_TEST_KEYRING_FILE": str(home / "fixture.json"),
+        "HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY": "1",
+    }
+    # The first client cannot publish the installed command controls. Retry
+    # in the same home without a pin. Never execute the tool being reviewed.
+    program = """
+import sys, time
+from pathlib import Path
+from codex_plugin_scanner.guard.config import update_guard_settings
+from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.live_process_identity import (
+    CODEX_BROWSER_WAIT_PROCESS_KEY, CODEX_BROWSER_WAIT_TIMEOUT_SECONDS_KEY, current_process_identity
+)
+from codex_plugin_scanner.guard.native_command_control_binding import load_native_command_program_metadata
+from codex_plugin_scanner.guard.native_resident_client import close_native_residents
+from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+from codex_plugin_scanner.guard.store import GuardStore
+
+home = Path.home()
+workspace = home / "workspace"
+scratch = workspace / "scratch"
+scratch.mkdir(parents=True, exist_ok=True)
+store = GuardStore(home / ".hol-guard")
+prior = sys.argv[1] == "previous"
+status = native_runtime_status()
+assert status.compatible and status.identity and status.capabilities
+assert (status.identity.path.resolve() == Path(sys.argv[2]).resolve()) == prior
+metadata = load_native_command_program_metadata()
+assert (metadata.catalog_digest != status.capabilities.catalog_digest) == prior
+if prior:
+    update_guard_settings(store.guard_home, {"blocked_request_mode": "ask"})
+worker = HookWorker(store=store, workspace=workspace)
+try:
+    reply = worker.review_http_payload(
+        payload={
+            "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "call-first",
+            "tool_input": {"command": f"rm -rf {scratch}"}, "cwd": str(workspace),
+            CODEX_BROWSER_WAIT_PROCESS_KEY: current_process_identity(),
+            CODEX_BROWSER_WAIT_TIMEOUT_SECONDS_KEY: 120, "guard_remaining_ms": 60000,
+        },
+        params={}, default_harness="codex", home_dir=home, guard_home=store.guard_home,
+        workspace=workspace, deadline=time.monotonic() + (6 if prior else 30),
+    )
+    assert reply["policy_action"] == ("block" if prior else "review"), reply
+    if prior:
+        assert reply["reason_code"] == "native_pre_tool_unavailable"
+    assert len(store.list_approval_requests(limit=2)) == (0 if prior else 1)
+    assert scratch.is_dir()
+finally:
+    worker.close()
+    close_native_residents(store.guard_home)
+"""
+    for selection in ("previous", "auto"):
+        selected = dict(env)
+        if selection == "previous":
+            selected.update(HOL_GUARD_NATIVE="force", HOL_GUARD_NATIVE_BINARY=str(native_hook_force))
+        subprocess.run(
+            [sys.executable, "-I", "-c", program, selection, str(native_hook_force)],
+            cwd=home,
+            env=selected,
+            check=True,
+            timeout=70,
+        )
+
+
 @pytest.mark.skipif(os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") != "previous", reason="requires previous resident")
 def test_current_shim_install_after_previous_resident_started(live_hook_root: Path, native_hook_force: Path) -> None:
     home = live_hook_root / "launcher home"
