@@ -272,10 +272,10 @@ the agent and an outage to the user, never host execution (ADR 0023, rule 2).
   path. The layer runs behind the per-harness sandbox switch.
 - `enforcement_mode::platform_has_box` keeps returning false for Windows until GSB-T203 passes on a
   Windows host. Only then does a Windows pair enter `ENFORCED_PAIRS`, one harness at a time.
-- `DEFAULT_ON_PAIRS` holds Claude Code and Codex on Windows. That needs the rung 3 evidence of
+- `DEFAULT_ON_PAIRS` holds Claude Code on Windows. That needs the rung 3 evidence of
   [ADR 0034](0034-rollout-ladder-and-floor.md), not GSB-T203: the switch only gives a command that would have been a
-  review a sandboxed run instead, and Guard's own stops stay where they were. Both pairs stay
-  advisory.
+  review a sandboxed run instead, and Guard's own stops stay where they were. The pair
+  stays advisory. Codex on Windows joins once it has the same evidence.
 - On NTFS without the projection feature, large workspaces will hit the journal budget and be held
   more often than on macOS or Linux. Desktop setup recommends a Dev Drive or the projection feature
   and says why. Guard does not raise the budget to hide the cost.

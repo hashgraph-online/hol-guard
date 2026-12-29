@@ -142,6 +142,7 @@ def test_generated_shim_route_uses_protected_fallback_not_real_manager_on_unknow
     assert context["external_archive_binding_required"] is not bound
     assert calls == (["manager"] if bound else [])
 
+
 @pytest.mark.parametrize("failure", ["binding", "payload", "private", "non_object", "status"])
 def test_rejected_required_replies_do_not_reset_resident_failure_streak(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
@@ -190,3 +191,33 @@ def test_optional_parse_keeps_legacy_unbound_null_health_accounting(
     health = native_runtime_health_snapshot("a" * 64, tmp_path)
     assert health.state == "healthy"
     assert health.consecutive_failures == 0
+
+
+def test_a_starting_resident_keeps_the_command_in_its_usual_form(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The fallback names the program by path, so an approval of it never fits the next run."""
+
+    from codex_plugin_scanner.guard import native_context
+
+    home = tmp_path / "guard-home"
+    prepared: list[Path] = []
+    waits: list[float] = []
+
+    def prepare(guard_home: Path) -> bool:
+        prepared.append(guard_home)
+        return True
+
+    def starting(**kwargs: object) -> bytes | None:
+        assert prepared == [home]
+        wait = kwargs["timeout_seconds"]
+        assert isinstance(wait, float)
+        waits.append(wait)
+        # A busy machine needs about twelve seconds for the first start.
+        return _transport_reply(_bound_no_intent)(**kwargs) if wait > 12.0 else None
+
+    monkeypatch.setattr(native_context, "ensure_resident_prerequisite", prepare)
+    monkeypatch.setattr(authority, "native_resident_client_request", starting)
+    arguments = ("--yes", "sample-tool@1.0.0")
+    assert not package_shim_command_requires_external_archive_binding("npx", arguments, guard_home=home)
+    assert len(waits) == 1

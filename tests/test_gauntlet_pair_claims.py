@@ -39,10 +39,10 @@ def test_the_committed_claims_match_the_committed_lists() -> None:
     assert pair_claims.check() == []
     assert pair_claims.listed_pairs() == {
         "DEFAULT_ON_PAIRS": [
+            "claude-code/linux",
             "claude-code/macos",
             "claude-code/windows",
             "codex/macos",
-            "codex/windows",
             "oh-my-pi/macos",
             "omp/macos",
         ],
