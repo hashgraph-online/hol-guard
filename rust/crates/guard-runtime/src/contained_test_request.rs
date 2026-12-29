@@ -163,7 +163,7 @@ fn read(input: &Value, launch_directory: Option<&Path>) -> Option<Map<String, Va
         return None;
     }
     let raw = read_snapshot(&input.path)?;
-    decode(&raw, &input.sha256, &input.workspace)
+    decode(&raw, &input.sha256, &input.workspace.canonicalize().ok()?)
 }
 
 /// The snapshot's bytes, held to the digest the command pins and to the one
@@ -176,10 +176,16 @@ fn decode(raw: &[u8], sha256: &str, workspace: &Path) -> Option<Map<String, Valu
     let text = std::str::from_utf8(raw).ok()?;
     // A repeated key would let two readers of one snapshot see two calls.
     guard_runtime_pyjson::parse_unique(text).ok()?;
-    let Value::Object(mut document) = serde_json::from_str::<Value>(text).ok()? else {
+    let document = serde_json::from_str::<Value>(text).ok()?;
+    checked_payload(document, workspace)
+}
+
+/// Both sinks check the same absolute paths against the resolved launch root.
+/// Keep the original directory binding even if a path changes during the read.
+pub(crate) fn checked_payload(document: Value, workspace: &Path) -> Option<Map<String, Value>> {
+    let Value::Object(mut document) = document else {
         return None;
     };
-    let workspace = workspace.canonicalize().ok()?;
     if document.len() != 3
         || document.get("schema").and_then(Value::as_str) != Some(SCHEMA)
         || resolved(document.get("workspace")?)? != workspace

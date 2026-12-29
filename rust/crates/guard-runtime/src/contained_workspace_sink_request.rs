@@ -3,7 +3,7 @@
 use sha2::{Digest, Sha256};
 
 use crate::hook_direct::contained::request::{
-    with_snapshot, MAX_REQUEST_BYTES, REQUEST_DIRECTORY_PREFIX, REQUEST_FILE_NAME, REQUEST_SCHEMA,
+    with_snapshot, MAX_REQUEST_BYTES, REQUEST_DIRECTORY_PREFIX, REQUEST_FILE_NAME,
 };
 
 use super::*;
@@ -54,38 +54,5 @@ pub(super) fn decode_request(
     if hex::encode(Sha256::digest(raw)) != digest {
         return None;
     }
-    let Value::Object(mut request) = crate::strict_json::parse(raw).ok()? else {
-        return None;
-    };
-    let keys: Vec<&str> = request.keys().map(String::as_str).collect();
-    let mut expected = ["payload", "schema", "workspace"];
-    expected.sort_unstable();
-    let mut sorted = keys.clone();
-    sorted.sort_unstable();
-    if sorted != expected || request.get("schema")?.as_str()? != REQUEST_SCHEMA {
-        return None;
-    }
-    if !same_directory(request.get("workspace")?.as_str()?, workspace) {
-        return None;
-    }
-    let Value::Object(payload) = request.remove("payload")? else {
-        return None;
-    };
-    if let Some(cwd) = payload.get("cwd") {
-        if !same_directory(cwd.as_str()?, workspace) {
-            return None;
-        }
-    }
-    let tool_input = payload.get("tool_input")?.as_object()?;
-    if payload.get("hook_event_name")?.as_str()? != "PreToolUse"
-        || payload.get("tool_name")?.as_str()? != "bash"
-        || !tool_input.get("command")?.is_string()
-    {
-        return None;
-    }
-    Some(payload)
-}
-
-fn same_directory(text: &str, workspace: &Path) -> bool {
-    std::fs::canonicalize(text).is_ok_and(|path| path == workspace)
+    crate::contained_test_request::checked_payload(crate::strict_json::parse(raw).ok()?, workspace)
 }
