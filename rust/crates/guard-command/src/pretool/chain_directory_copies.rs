@@ -37,7 +37,10 @@ pub(in crate::pretool) fn mkdir_chain(model: &CanonicalCommandV1) -> bool {
     };
     if let Some(rest) = crate::pretool::chain_temporary_cd::without_leading_cd(model) {
         return rest.segments.iter().all(absolute)
-            && (rest.segments.len() == 1 || mkdir_chain(&rest));
+            && match rest.segments.as_slice() {
+                [only] => only.executable.as_deref() == Some("mkdir"),
+                _ => mkdir_chain(&rest),
+            };
     }
     let named = |name: &str| {
         model
@@ -50,7 +53,7 @@ pub(in crate::pretool) fn mkdir_chain(model: &CanonicalCommandV1) -> bool {
             || (!named("cp")
                 && super::plain_segments(model, |segment, executable| match executable {
                     "mkdir" => true,
-                    "git" => leaves_work_tree(segment),
+                    "git" => leaves_work_tree(segment) || super::git_read(segment),
                     "find" => {
                         crate::pretool::find_reads::expression_writes_nothing(&segment.arguments)
                     }

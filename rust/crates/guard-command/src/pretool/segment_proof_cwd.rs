@@ -320,11 +320,16 @@ fn read_in_context(
 /// `mkdir -p /tmp/run`: every folder is named from the root, so the step makes
 /// the same folders whichever directory the shell is in.
 pub(in crate::pretool) fn makes_absolute_folders(segment: &crate::CommandSegmentV1) -> bool {
+    let folders = match segment.arguments.as_slice() {
+        [flag, rest @ ..] if matches!(flag.as_str(), "-p" | "--parents") => rest,
+        words => words,
+    };
+    let folders = match folders {
+        [separator, rest @ ..] if separator == "--" => rest,
+        words => words,
+    };
     segment.executable.as_deref() == Some("mkdir")
-        && segment
-            .arguments
-            .iter()
-            .all(|word| word == "-p" || word.starts_with('/'))
+        && folders.iter().all(|folder| folder.starts_with('/'))
 }
 
 fn gap_closes_subshell(model: &CanonicalCommandV1, index: usize) -> bool {
