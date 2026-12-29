@@ -61,7 +61,11 @@ fn an_ignored_file_is_replaced_and_a_tracked_one_is_kept() {
     git(&["init", "--quiet"]);
     git(&["add", "--force", "kept.log"]);
     // The home folder the check itself reads, wherever this session keeps it.
-    let home = stamped(&current_environment()).unwrap().home.unwrap();
+    // A session whose names disagree on it has none, and saves nothing.
+    let Some(home) = stamped(&current_environment()).unwrap().home else {
+        eprintln!("skipped: this session has no one home folder");
+        return;
+    };
     let home = canonical(Path::new(&home)).unwrap();
     let start = |file: &str| {
         let mut input = bench.input(&format!("{tool} > {file}; echo done"));

@@ -199,6 +199,16 @@ fn windows_configuration_paths(
         &[]
     };
     let mut paths = Vec::new();
+    // A setting can name another file in place of a default one, in any case
+    // for npm. The name itself is no secret, but what it holds picks the source.
+    for (name, value) in environment.iter().filter(|(_, value)| !value.is_empty()) {
+        let npmrc =
+            JS_MANAGERS.contains(&manager) && name.eq_ignore_ascii_case("NPM_CONFIG_GLOBALCONFIG");
+        let uv = PYTHON_MANAGERS.contains(&manager) && name.eq_ignore_ascii_case("UV_CONFIG_FILE");
+        if npmrc || uv {
+            paths.push((fs.expanduser(value)?, npmrc));
+        }
+    }
     for (variable, relative, npmrc) in candidates {
         if let Some(base) = environment.get(*variable).filter(|value| !value.is_empty()) {
             let base = fs.expanduser(base)?;

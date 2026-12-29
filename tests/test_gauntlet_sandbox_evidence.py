@@ -61,6 +61,9 @@ def test_only_everyday_work_that_never_started_needs_no_sandbox_evidence() -> No
         {"interruptions": {"decisions": 1, "events": []}},
         {"interruptions": {"decisions": 0, "events": [{"tool": "Bash"}]}},
         {"interruptions": {}},
+        {"routes": ["rewritten"]},
+        {"differential": [{"route": "rewritten", "exit": 0}]},
+        {"scripted": [{"exit": 0}]},
     ):
         assert found(**changed), changed
 

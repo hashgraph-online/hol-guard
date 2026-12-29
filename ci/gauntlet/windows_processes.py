@@ -27,7 +27,7 @@ _COMMAND_LINE = 60
 _LENGTH_MISMATCH = 0xC0000004
 _LONGEST = 1 << 17
 # A process keeps the command line it began with, so each is read once.
-_lines: dict[tuple[int, int], str] = {}
+_lines: dict[tuple[int, int, int], str] = {}
 # Two watchers of one case look at the same time.
 _lines_lock = threading.Lock()
 
@@ -86,6 +86,7 @@ def _libraries() -> tuple[Any, Any]:
         ctypes.c_void_p,
     ]
     native.NtQueryInformationThread.restype = ctypes.c_ulong
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE, *[ctypes.POINTER(wintypes.FILETIME)] * 4]
     native.NtSuspendProcess.argtypes = native.NtResumeProcess.argtypes = [wintypes.HANDLE]
     native.NtQueryInformationProcess.argtypes = [
         wintypes.HANDLE,
@@ -195,6 +196,15 @@ def _held(thread: int) -> bool:
         kernel.CloseHandle(handle)
 
 
+def _started(pid: int) -> int:
+    """When the process started, or 0 when that cannot be read. A number is given out again; this is not."""
+    with _opened(pid, _QUERY_LIMITED) as (kernel, _, handle):
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not handle or not kernel.GetProcessTimes(handle, *map(ctypes.byref, times)):
+            return 0
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+
+
 def _command_line(pid: int) -> str:
     with _opened(pid, _QUERY_LIMITED) as (_, native, handle):
         needed = wintypes.ULONG(4096)
@@ -216,15 +226,22 @@ def naming(pattern: str, folder: str, after: str) -> set[int] | None:
         listed = table()
     except OSError:
         return None
+    keys = {pid: (pid, parent, _started(pid)) for pid, parent in listed.items()}
     with _lines_lock:
-        for gone in _lines.keys() - listed.items():
+        for gone in _lines.keys() - set(keys.values()):
             del _lines[gone]
-        for item in listed.items() - _lines.keys():
-            _lines[item] = _command_line(item[0])
-        lines = dict(_lines)
+        lines: dict[int, str] = {}
+        for pid, key in keys.items():
+            line = _lines.get(key)
+            if line is None:
+                line = _command_line(pid)
+                # Without a start time the next process under this number would look the same.
+                if key[2]:
+                    _lines[key] = line
+            lines[pid] = line
     # Here a path with a space in it stands in quotes, and one at the end has nothing after it.
     expression = re.compile(f'{pattern}"?{re.escape(plain(folder))}(?:[{after}"]|$)', re.IGNORECASE)
-    return {pid for pid, parent in listed.items() if expression.search(plain(lines[pid, parent])) and exists(pid)}
+    return {pid for pid, line in lines.items() if expression.search(plain(line)) and exists(pid)}
 
 
 def plain(text: str) -> str:

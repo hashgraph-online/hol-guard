@@ -17,7 +17,8 @@ from .codex_contained import _NATIVE_FLAGS, _plainly_quoted
 # Evidence writes the operator's home as a placeholder, so a path under it starts with that
 # instead of a drive.
 _ROOT = r"(?:[A-Za-z]:|\{\{operator_home\}\})"
-_PART = r"[^\\/:*?\"<>|'\r\n]+"
+# Characters a shell acts on are left out: a bare word holding one is more than one command.
+_PART = r"[^\\/:*?\"<>|'\r\n;&$()`]+"
 _PYTHON = re.compile(_ROOT + r"(?:[\\/]" + _PART + r")*[\\/]Scripts[\\/]python\.exe", re.IGNORECASE)
 _BOOTSTRAP = re.compile(
     r"import sys;sys\.path\.insert\(0, '(" + _ROOT + r"(?:/" + _PART + r")+)'\);"

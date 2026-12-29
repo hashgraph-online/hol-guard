@@ -118,6 +118,7 @@
     "omp-native-shell-tests-run-through-a-setting": "Guard's Windows sandbox does not read this Python form yet, so the command asks.",
     "omp-native-shell-trap-prints-after-listing": "The command loops over, or takes words from, what another command prints, which Guard's Windows sandbox cannot read, so it asks.",
     "omp-native-sibling-bun-jest-entry": "Bun does not run its tests in Guard's Windows sandbox on the hosted runner.",
+    "omp-native-skill-helper-by-the-home-shortcut": "A shell script needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
     "omp-native-workspace-npm-run-all-scripts": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
     "omp-native-xargs-sed-listed-rename": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
     "pytest-box-git-startup-files-protected": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",

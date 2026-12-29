@@ -10420,6 +10420,10 @@
    {
     "sha256": "94a094093078008d83b7e17d8c5a141392c741f7b1dfb4450e8aa8b50858b715",
     "reason": "Windows runs the scripted cases with the sandbox on, sends shell-line hooks to Git Bash and can stage stalled rules"
+   },
+   {
+    "sha256": "a1ac66a50b5ca44e6ad419eff887e172486f5563b60b853d548c6d00ff5f2636",
+    "reason": "The Windows helper word is read more strictly: a folder name holding a character a shell acts on is not the Python helper. No case is judged more gently."
    }
   ]
  }

@@ -82,6 +82,9 @@ pub(super) fn model_windows(path: &str) -> Option<String> {
     } else {
         (unified, false)
     };
+    if verbatim && unified.split('/').any(changes_without_prefix) {
+        return None;
+    }
     if let Some(rest) = unified.strip_prefix("//") {
         let mut parts = rest.splitn(3, '/');
         let server = parts.next().unwrap_or_default();
@@ -118,6 +121,38 @@ pub(super) fn model_windows_from(path: &str, cwd: &str) -> Option<String> {
         _ => return None,
     };
     Some(format!("{anchor}{}", path.replace('\\', "/")))
+}
+
+/// `normpath` for a model path, where `..` stops at the drive or share as it
+/// does on Windows instead of removing it.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(super) fn normpath_windows(path: &str) -> String {
+    let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    let anchor = if parts.first() == Some(&"UNC:") { 3 } else { 1 }.min(parts.len());
+    let (anchor, rest) = parts.split_at(anchor);
+    let below = super::fs::normpath(&format!("/{}", rest.join("/")));
+    format!("/{}{}", anchor.join("/"), below)
+}
+
+/// Whether Windows reads a component differently once the `\\?\` prefix is
+/// gone: it drops a closing dot or space and gives some names to devices.
+fn changes_without_prefix(part: &str) -> bool {
+    let stem = part.split('.').next().unwrap_or("").trim_end();
+    let numbered = |name: &str| {
+        stem.get(..3)
+            .is_some_and(|start| start.eq_ignore_ascii_case(name))
+            && stem.chars().count() == 4
+            && stem.ends_with(|last: char| {
+                last.is_ascii_digit() || matches!(last, '\u{b9}' | '\u{b2}' | '\u{b3}')
+            })
+    };
+    matches!(part, "." | "..")
+        || part.ends_with(['.', ' '])
+        || ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+            .iter()
+            .any(|name| stem.eq_ignore_ascii_case(name))
+        || numbered("COM")
+        || numbered("LPT")
 }
 
 /// The native spelling of an absolute model path. `None` when it names no
@@ -204,6 +239,12 @@ mod tests {
             r"C:\work\file:stream",
             "file:stream",
             "C:\\a\0b",
+            r"\\?\C:\work.\app",
+            r"\\?\C:\work\app ",
+            r"\\?\C:\work\..\app",
+            r"\\?\C:\work\NUL.txt",
+            r"\\?\C:\work\com1",
+            r"\\?\UNC\server\share\app.",
         ] {
             assert_eq!(model_windows(path), None, "{path:?}");
         }
@@ -218,6 +259,22 @@ mod tests {
             "work",
         ] {
             assert_eq!(native_windows(path), None, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn a_step_up_stops_at_the_drive_or_share() {
+        for (path, expected) in [
+            ("/C:/../project", "/C:/project"),
+            ("/C:/a/../../b/./c", "/C:/b/c"),
+            ("/C:", "/C:/"),
+            (
+                "/UNC:/server/share/../project",
+                "/UNC:/server/share/project",
+            ),
+            ("/UNC:/server/share/a/../../..", "/UNC:/server/share/"),
+        ] {
+            assert_eq!(normpath_windows(path), expected, "{path}");
         }
     }
 

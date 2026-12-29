@@ -69,6 +69,7 @@ def _with(index: int, word: str) -> list[str]:
         _with(0, "D:\\scratch\\venv\\Scripts\\other.exe"),
         _with(0, "scratch\\venv\\Scripts\\python.exe"),
         _with(0, "D:\\scratch\\venv\\python.exe"),
+        *(_with(0, f"D:\\scratch{joined}venv\\Scripts\\python.exe") for joined in (";x\\", "&x\\", "$(x)\\", "`x`\\")),
         _with(0, "D:\\other\\venv\\Scripts\\python.exe"),
         _with(1, "-E"),
         _with(3, _bootstrap("D:/other/venv/Lib/site-packages")),

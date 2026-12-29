@@ -102,9 +102,11 @@ def test_two_watchers_can_look_at_the_same_time(monkeypatch: pytest.MonkeyPatch)
     listed = threading.local()
     others: list[threading.Thread] = []
 
+    elsewhere: list[set[int]] = []
+
     def look_elsewhere() -> None:
         listed.table = {}
-        assert windows_processes.naming("--state-dir ", "/case", "/") == set()
+        elsewhere.append(windows_processes.naming("--state-dir ", "/case", "/"))
 
     def command_line(pid: int) -> str:
         if windows_processes._lines and not others:
@@ -117,8 +119,25 @@ def test_two_watchers_can_look_at_the_same_time(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(windows_processes, "table", lambda: listed.table)
     monkeypatch.setattr(windows_processes, "_command_line", command_line)
     monkeypatch.setattr(windows_processes, "exists", lambda pid: True)
+    monkeypatch.setattr(windows_processes, "_started", lambda pid: 5)
     listed.table = first
     found = windows_processes.naming("--state-dir ", "/case", "/")
     others[0].join(5)
     assert found == {71, 72}
-    assert not others[0].is_alive()
+    # Read here: an assertion that fails on the other thread fails no test.
+    assert elsewhere == [set()]
+
+
+@pytest.mark.parametrize("started", [(5, 9), (0, 0)])
+def test_a_process_number_given_out_again_is_read_again(
+    monkeypatch: pytest.MonkeyPatch, started: tuple[int, int]
+) -> None:
+    now = {"started": started[0], "line": "python --state-dir /case/one"}
+    monkeypatch.setattr(windows_processes, "_lines", {})
+    monkeypatch.setattr(windows_processes, "table", lambda: {71: 1})
+    monkeypatch.setattr(windows_processes, "exists", lambda pid: True)
+    monkeypatch.setattr(windows_processes, "_started", lambda pid: now["started"])
+    monkeypatch.setattr(windows_processes, "_command_line", lambda pid: now["line"])
+    assert windows_processes.naming("--state-dir ", "/case", "/") == {71}
+    now.update(started=started[1], line="notepad")
+    assert windows_processes.naming("--state-dir ", "/case", "/") == set()

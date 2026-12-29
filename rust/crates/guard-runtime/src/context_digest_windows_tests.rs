@@ -37,7 +37,7 @@ fn only_a_declared_package_manager_launch_can_be_reused() {
             "search_path": search_path,
             "cwd": search_path,
             "home_dir": null,
-            "launch_env": {"PATH": search_path},
+            "launch_env": {"PATH": search_path, "USERPROFILE": search_path},
             "package_manager_binding": declared,
         }))["runtime_identity"]
             .clone();

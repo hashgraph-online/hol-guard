@@ -261,6 +261,9 @@ class _HeldRules:
         running = services(self._guard_home)
         for pid in running:
             send_signal(pid, processes.END)
+        if not running:
+            # Nothing calls ``finish`` for a fault that was not applied, so the lock is not taken.
+            return {"applied": False}
         # The lock is only given while nobody else has the file open, so the service has to be gone first.
         deadline = time.monotonic() + _HOLD_SECONDS
         while self._stall is None:
@@ -270,7 +273,7 @@ class _HeldRules:
                 if time.monotonic() > deadline:
                     raise
                 time.sleep(0.05)
-        return {"applied": bool(running)}
+        return {"applied": True}
 
     def finish(self) -> dict[str, Any]:
         if self._stall is not None:

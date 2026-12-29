@@ -11,10 +11,13 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
+use super::content_digest;
 use crate::launch_identity_common::sha256_hex;
+use guard_runtime_windows_process::open_bound_executable_file;
 
 const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
 const MAX_TOOLCHAINS: usize = 256;
+const MAX_TOOLCHAIN_BYTES: u64 = 512 * 1024 * 1024;
 
 /// The one value of a variable, compared without case. `None` when two
 /// spellings disagree; `Some("")` when it is not set.
@@ -69,6 +72,8 @@ fn moves_prefix(name: &str) -> bool {
 
 fn moving_lines(text: &str) -> impl Iterator<Item = &str> {
     text.split(['\r', '\n'])
+        // npm skips these before it looks for a name.
+        .filter(|line| !line.trim_start().starts_with(['#', ';']))
         .filter(|line| moves_prefix(line.split('=').next().unwrap_or("")))
 }
 
@@ -125,6 +130,30 @@ pub(super) fn npm_script(
     }
 }
 
+fn names_folder(text: &str) -> bool {
+    text.contains(['/', '\\']) || text.contains("path")
+}
+
+/// Whether a toolchain file picks a toolchain by its folder, which is outside
+/// the ones rustup lists. A file on one line may be a bare channel name, and
+/// one that does not parse is judged by its text.
+fn selects_folder(text: &str) -> bool {
+    let several = text.trim().lines().count() > 1;
+    let Some(file) = toml::from_str::<toml::Table>(text).ok().filter(|_| several) else {
+        return names_folder(text);
+    };
+    match file.get("toolchain") {
+        None => false,
+        Some(toml::Value::Table(chosen)) => {
+            chosen.contains_key("path")
+                || chosen.get("channel").is_some_and(|channel| {
+                    !channel.as_str().is_some_and(|name| !names_folder(name))
+                })
+        }
+        Some(_) => true,
+    }
+}
+
 /// Digest of everything that selects the toolchain rustup's `cargo.exe` runs,
 /// and of the cargo programs it can select. `Some(None)` when `cargo` is not
 /// rustup's; `None` when the selection can not be told.
@@ -151,17 +180,23 @@ pub(super) fn toolchain_digest(
             chosen.push(settings_text(&folder.join(name))?);
         }
     }
-    // A toolchain named by its folder is outside the ones listed below.
-    let by_folder = |text: &str| text.contains(['/', '\\']) || text.contains("path");
-    if by_folder(named) || chosen.iter().any(|text| by_folder(text)) {
+    if names_folder(named) || chosen.iter().any(|text| selects_folder(text)) {
         return None;
     }
     let mut installed = Vec::new();
+    let mut hashed = 0;
     for entry in std::fs::read_dir(home.join("toolchains")).ok()? {
         let entry = entry.ok()?;
         let program = entry.path().join(r"bin\cargo.exe");
         let state = match std::fs::metadata(&program) {
-            Ok(file) => json!([file.file_size(), file.last_write_time()]),
+            Ok(_) => {
+                let program = program.canonicalize().ok()?;
+                let file = open_bound_executable_file(&program).ok()?;
+                let size = file.metadata().ok()?.file_size();
+                hashed += size;
+                (hashed <= MAX_TOOLCHAIN_BYTES).then_some(())?;
+                json!(content_digest(&file, size).ok()?)
+            }
             Err(error) if error.kind() == ErrorKind::NotFound => Value::Null,
             Err(_) => return None,
         };

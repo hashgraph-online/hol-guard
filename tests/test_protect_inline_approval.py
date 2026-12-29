@@ -347,6 +347,12 @@ def test_a_command_guard_ran_for_the_launcher_keeps_its_output(capsys: pytest.Ca
     captured = capsys.readouterr()
     assert (captured.out, captured.err) == ("Error: Database is locked\n", "")
 
+    # A run that worked is never repeated, so its output stays apart.
+    execution = {"returncode": 0, "stdout": "{}\n", "stderr": "Warning: database is locked\n"}
+    protect_approvals._write_shim_execution_output({"executed": True, "execution": execution})
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("{}\n", "Warning: database is locked\n")
+
     protect_approvals._write_shim_execution_output({"executed": False})
     captured = capsys.readouterr()
     assert (captured.out, captured.err) == ("", "")

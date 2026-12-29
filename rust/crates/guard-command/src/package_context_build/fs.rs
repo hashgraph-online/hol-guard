@@ -213,7 +213,7 @@ impl Fs {
 
     #[cfg(windows)]
     fn resolve_absolute(_path: &str, absolute: &str, strict: bool) -> Result<String, ResolveError> {
-        super::fs_windows::resolve(&normpath(absolute), strict)
+        super::fs_windows::resolve(&super::windows_paths::normpath_windows(absolute), strict)
     }
 
     #[cfg(unix)]

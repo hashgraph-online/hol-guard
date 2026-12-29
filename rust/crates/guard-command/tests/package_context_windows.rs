@@ -4,6 +4,8 @@
 //! gives the same digest, every bound file changes it, and a launch can only be
 //! reused when the program and script it starts are proven.
 
+mod toolchain;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -206,6 +208,18 @@ fn every_bound_file_and_the_arguments_change_the_digest() {
 }
 
 #[test]
+fn a_global_configuration_named_by_a_setting_is_bound() {
+    let mut project = Project::new("selector");
+    project.write("npmrc", "fund=false\n");
+    let file = text(&project.root.join("npmrc"));
+    let name = "npm_config_globalconfig".to_owned();
+    project.environment.insert(name, file);
+    let first = project.context().digest;
+    project.write("npmrc", "fund=true\n");
+    assert_ne!(project.context().digest, first);
+}
+
+#[test]
 fn a_changed_launcher_is_no_longer_portable_and_never_repeats() {
     let project = Project::new("launcher");
     let first = project.context();
@@ -336,6 +350,20 @@ fn a_file_changed_after_the_identity_was_taken_is_not_started() {
 }
 
 #[test]
+fn a_program_overwritten_in_place_is_not_started() {
+    let project = Project::new("inplace");
+    let node = project.root.join(r"tools\node.exe");
+    let before = node.metadata().unwrap().modified().unwrap();
+    let identity = project.launch("npx", &[], true);
+    assert!(resolved_runtime_launch_argv(&identity, &[]).is_some());
+    project.write(r"tools\node.exe", "MZ evil");
+    let file = std::fs::File::options().write(true).open(&node).unwrap();
+    file.set_modified(before).unwrap();
+    drop(file);
+    assert_eq!(resolved_runtime_launch_argv(&identity, &[]), None);
+}
+
+#[test]
 fn an_npm_installed_under_the_profile_is_the_one_bound() {
     let project = Project::new("prefix");
     let own = format!(r"home\roaming\npm\{CLI}");
@@ -381,55 +409,6 @@ fn a_moved_npm_prefix_leaves_the_launch_unproven() {
         project.write(path, plain);
         assert!(project.reusable("npx"), "{path}");
     }
-}
-
-#[test]
-fn a_rustup_cargo_is_bound_to_the_toolchain_it_selects() {
-    let mut project = Project::new("toolchain");
-    project.write(r"tools\cargo.exe", "MZ cargo");
-    let own = project.launch("cargo", &[], true);
-    assert!(runtime_launch_identity_is_reusable(&own));
-    assert!(own["entrypoint"].get("toolchain_sha256").is_none());
-
-    project.write(r"tools\rustup.exe", "MZ cargo");
-    assert!(!project.reusable("cargo"), "no toolchain to be found");
-    project.write(r"home\.rustup\settings.toml", "default_toolchain = \"a\"\n");
-    project.write(r"home\.rustup\toolchains\a\bin\cargo.exe", "MZ a");
-    project.write(r"home\.rustup\toolchains\b\bin\cargo.exe", "MZ b");
-    assert!(project.reusable("cargo"));
-
-    let digest = |project: &Project| {
-        project.launch("cargo", &[], true)["entrypoint"]["toolchain_sha256"]
-            .as_str()
-            .expect("bound toolchain")
-            .to_owned()
-    };
-    let mut seen = vec![digest(&project)];
-    assert_eq!(digest(&project), seen[0], "the same selection repeats");
-    let mut changed = |project: &Project, what: &str| {
-        let now = digest(project);
-        assert!(!seen.contains(&now), "{what}");
-        seen.push(now);
-    };
-    project.write(r"home\.rustup\settings.toml", "default_toolchain = \"b\"\n");
-    changed(&project, "another default");
-    project.write(
-        r"work\rust-toolchain.toml",
-        "[toolchain]\nchannel = \"a\"\n",
-    );
-    changed(&project, "the project names one");
-    project.write(r"home\.rustup\toolchains\a\bin\cargo.exe", "MZ a, updated");
-    changed(&project, "an updated toolchain");
-    project
-        .environment
-        .insert("RUSTUP_TOOLCHAIN".to_owned(), "b".to_owned());
-    changed(&project, "named by the environment");
-
-    project.write(
-        r"work\rust-toolchain.toml",
-        "[toolchain]\npath = \"other\"\n",
-    );
-    assert!(!project.reusable("cargo"), "a toolchain in another folder");
 }
 
 #[test]

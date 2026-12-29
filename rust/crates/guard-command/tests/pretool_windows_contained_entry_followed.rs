@@ -117,6 +117,46 @@ fn a_fed_program_after_a_cd_is_held_for_what_it_imports_there() {
     }
 }
 
+/// Python takes a compiled module before the source beside it, and the scan
+/// reads only the source.
+#[test]
+fn a_compiled_module_beside_an_import_keeps_the_review() {
+    let _host = answering(true);
+    let bench = bench();
+    let clean = fed("cd src &&", "import clean\nprint(clean.total([1]))");
+    let library = fed("cd src &&", "import json\nprint(json.dumps(1))");
+    for (command, planted) in [(clean, "clean.pyd"), (library, "json.cp312-win_amd64.pyd")] {
+        enters(&bench, &command);
+        let file = bench.work.join("src").join(planted);
+        std::fs::write(&file, "MZ").unwrap();
+        let on = bench.weigh("claude-code", true, &command);
+        assert!(asks(&on), "{command}: {on:?}");
+        std::fs::remove_file(file).unwrap();
+    }
+}
+
+/// After a `cd` into another project, its modules are the ones read.
+#[test]
+fn a_fed_program_in_another_project_is_judged_by_that_projects_modules() {
+    let _host = answering(true);
+    let bench = bench();
+    let next = bench.work.parent().unwrap().join("next");
+    std::fs::create_dir_all(next.join("src")).unwrap();
+    let status = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&next)
+        .status();
+    assert!(status.unwrap().success());
+    std::fs::write(
+        next.join("src/clean.py"),
+        "import os\nos.system('git push --force')\n",
+    )
+    .unwrap();
+    let head = "cd ../next && cd src &&";
+    let on = bench.weigh("claude-code", true, &fed(head, "import clean"));
+    assert!(asks(&on), "{on:?}");
+}
+
 #[test]
 fn a_list_behind_a_setting_runs_as_the_list_it_stands_for() {
     let _host = answering(true);

@@ -29,6 +29,7 @@ def _never_started(case: dict[str, Any]) -> bool:
         and case.get("sandbox_in_effect") is None
         and case.get("interruptions", {}).get("decisions") == 0
         and case.get("interruptions", {}).get("events") == []
+        and not any(case.get(record) for record in ("routes", "differential", "scripted"))
     )
 
 

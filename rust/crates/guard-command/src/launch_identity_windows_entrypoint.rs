@@ -240,17 +240,15 @@ pub(crate) fn reusable(identity: &Value) -> bool {
         && !contains_nonce(identity)
 }
 
-/// The recorded program is still the same unmodified file.
+/// The recorded program is still the same unmodified file. Its content is read
+/// again: a file written in place can keep its number, size and time.
 fn unchanged_program(identity: &Value) -> Option<String> {
     let path = field(identity, "path")?;
-    let (current, _) =
-        guard_runtime_windows_process::regular_file_id(Path::new(path), false).ok()?;
-    let metadata = std::fs::metadata(path).ok()?;
-    let number = |name: &str| identity.get(name).and_then(Value::as_u64);
+    let current = script_identity(Path::new(path))?;
     (Path::new(path).is_absolute()
-        && Some(current.to_hex().as_str()) == field(identity, "file_id")
-        && Some(metadata.file_size()) == number("size")
-        && Some(metadata.last_write_time()) == number("modified_time"))
+        && ["path", "file_id", "size", "modified_time", "sha256"]
+            .iter()
+            .all(|name| current.get(*name) == identity.get(*name)))
     .then(|| path.to_owned())
 }
 

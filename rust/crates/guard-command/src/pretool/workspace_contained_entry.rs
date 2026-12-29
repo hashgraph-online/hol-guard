@@ -137,7 +137,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     let (whole, model) = (model, call.model.unwrap_or(model));
     let text = launch_folder::issued_text(call);
     let text = text.as_deref();
-    let _followed = windows::follow_fed_program(text, issued.context);
+    let _followed = windows::follow_fed_program(text, call.context);
     let session = crate::contained_box_view::session_of(call.harness, call.payload);
     let _view = crate::contained_box_view::open_lending(
         call.command_text.unwrap_or_default(),
