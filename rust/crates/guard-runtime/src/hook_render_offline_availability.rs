@@ -408,6 +408,7 @@ pub(super) fn project() -> Result<Value, String> {
         "schema": "hol-guard.hook-offline-availability.v1",
         "authority_repair": crate::transition_files::repair_transport(),
         "launch_approval_outage": crate::hook_launch_approval::outage(),
+        "launch_settlement_fields": crate::hook_launch_approval::settlement_fields(),
         "manifest_refusals": crate::codex_hook_manifest_refusal::transport(),
         "hook_observations": crate::policy_snapshot_publish::transitions::hook_observation_transport(),
         "event_fields": facts::CLI_EVENT_KEYS,

@@ -12,6 +12,7 @@
     "operation": {"status": "blocked"},
     "terminal": {"blocked": true, "launched": false, "launch_command": []}
   },
+  "launch_settlement_fields": ["request_id", "status", "resolution_action"],
   "authority_repair": {
     "seconds": 60,
     "owner_seconds": 5,

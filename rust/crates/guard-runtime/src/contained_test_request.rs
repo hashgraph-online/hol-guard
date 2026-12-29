@@ -3,10 +3,10 @@
 //!
 //! The hook writes the snapshot (`hook_direct_contained_request` on Unix,
 //! `codex_hook_bridge_contain_windows` on Windows) and pins its digest in the
-//! rewritten command. The sink reads it back only where and how the writer
-//! left it, without following a link, at that digest, and only as the one
-//! shape the writer produces, so a call the hook never saw cannot reach a
-//! sandbox. Any other answer refuses the run.
+//! rewritten command. The sink checks the private path, file shape, digest
+//! and launch directory before claiming the snapshot. A caller who supplies
+//! both the bytes and the digest can satisfy those checks. They do not
+//! authenticate the issuer. Execution still requires fresh authorization.
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};

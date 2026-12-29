@@ -104,11 +104,12 @@ def _headless_approval_resolver(
                 )
                 # Send only settlement fields, never the full store records.
                 rows = result.get("items")
+                fields = offline_availability()["launch_settlement_fields"]
                 settlement = {
                     "resolved": result.get("resolved"),
                     "pending_request_ids": result.get("pending_request_ids"),
                     "items": [
-                        {key: row.get(key) for key in ("request_id", "status", "resolution_action")}
+                        {key: row.get(key) for key in fields}
                         if isinstance(row, dict) else None
                         for row in (rows if isinstance(rows, list) else [])
                     ],

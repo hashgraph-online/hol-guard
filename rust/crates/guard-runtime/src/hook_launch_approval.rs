@@ -101,6 +101,15 @@ fn snapshot(
     })
 }
 
+const REQUEST_ID: &str = "request_id";
+const STATUS: &str = "status";
+const ACTION: &str = "resolution_action";
+
+/// The client keeps full approval records local, including during upgrades.
+pub(crate) fn settlement_fields() -> Value {
+    json!([REQUEST_ID, STATUS, ACTION])
+}
+
 /// No second authority call is possible when planning or settlement failed.
 /// Supply the refusal with the package and let the transport bind queued IDs.
 pub(crate) fn outage() -> Value {
@@ -143,47 +152,43 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
     };
     let pending = wait["pending_request_ids"].as_array().ok_or(ERR_INVALID)?;
     let items = wait["items"].as_array().ok_or(ERR_INVALID)?;
-    if wait["resolved"] == false {
-        let url = args["center_url"].as_str().ok_or(ERR_INVALID)?;
-        let pending = pending
-            .iter()
-            .map(|id| id.as_str().filter(|id| seen.remove(id)).ok_or(ERR_INVALID))
-            .collect::<Result<Vec<_>, _>>()?;
-        // Require a disjoint, exhaustive partition before exposing partial evidence.
-        for item in items {
-            let id = item["request_id"].as_str().ok_or(ERR_INVALID)?;
-            if !seen.remove(id)
-                || item["status"] != "resolved"
-                || !matches!(item["resolution_action"].as_str(), Some("allow" | "block"))
-            {
-                return Err(ERR_INVALID);
-            }
-        }
-        if pending.is_empty() || !seen.is_empty() {
+    let resolved = wait["resolved"].as_bool().ok_or(ERR_INVALID)?;
+    if resolved != pending.is_empty() || items.len() + pending.len() != ids.len() {
+        return Err(ERR_INVALID);
+    }
+    let pending = pending
+        .iter()
+        .map(|id| id.as_str().filter(|id| seen.remove(id)).ok_or(ERR_INVALID))
+        .collect::<Result<Vec<_>, _>>()?;
+    // Each store partition must retain the original request order, including
+    // after a timeout. Never attach reordered evidence to an operation.
+    let queued = ids.iter().copied();
+    if !queued
+        .clone()
+        .filter(|id| !seen.contains(id))
+        .eq(pending.iter().copied())
+    {
+        return Err(ERR_INVALID);
+    }
+    let mut blocked = false;
+    for (item, id) in items.iter().zip(queued.filter(|id| seen.contains(id))) {
+        if item[REQUEST_ID] != id || item[STATUS] != "resolved" {
             return Err(ERR_INVALID);
         }
+        match item[ACTION].as_str() {
+            Some("allow") => {}
+            Some("block") => blocked = true,
+            _ => return Err(ERR_INVALID),
+        }
+    }
+    if !resolved {
+        let url = args["center_url"].as_str().ok_or(ERR_INVALID)?;
         let hint = format!(
             "Approval is still pending in the Guard approval center at {url}. Resolve request {}.",
             pending.join(", ")
         );
         return Ok(json!({"patch":{"blocked":true,"review_hint":hint},
             "operation":{"status":"waiting_on_approval","approval_request_ids":ids}}));
-    }
-    // The store poll returns one row per requested ID in request order.
-    // Never expose a mismatched resolved wait to downstream override selection.
-    if wait["resolved"] != true || !pending.is_empty() || items.len() != ids.len() {
-        return Err(ERR_INVALID);
-    }
-    let mut blocked = false;
-    for (item, id) in items.iter().zip(ids) {
-        if item["request_id"] != id || item["status"] != "resolved" {
-            return Err(ERR_INVALID);
-        }
-        match item["resolution_action"].as_str() {
-            Some("allow") => {}
-            Some("block") => blocked = true,
-            _ => return Err(ERR_INVALID),
-        }
     }
     if blocked {
         Ok(json!({"patch":{"blocked":true},"operation":{"status":"blocked"}}))
