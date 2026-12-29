@@ -3,7 +3,7 @@
   "id": "mcp.delphi-debugger",
   "version": "1.0.0",
   "name": "Delphi Debugger MCP",
-  "description": "Reviews delphi-debugger-mcp tools for Delphi / Object Pascal in RAD Studio. Compiles .dproj/.dpr projects and drives a Windows Debug API debugger: launch, attach, breakpoints (including on-hit register/memory writes), stepping, memory and register mutation, and in-process function calls. High-risk mutation tools require review; read-only inspection inherits Guard policy. Off until you turn it on.",
+  "description": "Reviews delphi-debugger-mcp tools for Delphi / Object Pascal in RAD Studio. Compiles .dproj/.dpr projects and drives a Windows Debug API debugger: launch, attach, breakpoints, stepping, process inspection, memory and register mutation, and in-process function calls. Process control and inspection of live values, registers, or memory require review. Off until you turn it on.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -112,7 +112,7 @@
     },
     {
       "name": "debug_registers",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "debug_set_register",
@@ -148,19 +148,19 @@
     },
     {
       "name": "debug_disassemble",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "debug_variables",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "debug_globals",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "debug_fields",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "debug_find_procs",
@@ -179,6 +179,6 @@
   "saferAlternatives": [
     "Set DELPHI_MCP_READONLY=1 so debug_write_memory, debug_set_register, breakpoint write actions, and debug_call refuse instead of mutating the live process.",
     "Use debug_check_environment, debug_status, debug_threads, or debug_modules when their metadata is sufficient for the task.",
-    "Review build, process control, direct memory access, and expression evaluation before use. These operations can execute code, change debugger or process state, or expose sensitive process data."
+    "Review build, process control, expression evaluation, and tools that read live process values, registers, or memory before use. Live reads can expose sensitive process data."
   ]
 }
