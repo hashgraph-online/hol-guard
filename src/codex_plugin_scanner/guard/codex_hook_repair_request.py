@@ -68,8 +68,9 @@ def _decode_repair(answer: dict[str, object], home: Path, config: Path) -> Prepa
     )
 
 
-def _capture(plan: PreparedCodexHookRepair) -> dict[str, object]:
-    return {**transition_context(), "home": os.path.abspath(plan.guard_home), **plan._fields()}
+def _capture(plan: RepairPlan) -> dict[str, object]:
+    context = {} if isinstance(plan, PreparedCodexPublicationInverse) else transition_context()
+    return {**context, "home": os.path.abspath(plan.guard_home), **plan._fields()}
 
 
 def _native_read(
@@ -189,12 +190,8 @@ def load_codex_hook_repair_request(
             plan = _decode_repair(answer, home, config)
     # Rebind the decoded object and reopen the original file after transport.
     with inverse_recovery_budget(deadline_monotonic), hook_validation_deadline(deadline_monotonic):
-        capture: Callable[[], dict[str, object]]
         if isinstance(plan, PreparedCodexPublicationInverse):
             check_inverse_prepare_scope(plan.guard_home)
-            capture = plan.payload
-        else:
-            capture = partial(_capture, plan)
         checked = _native_read(
             path,
             expected_sha256,
@@ -202,7 +199,7 @@ def load_codex_hook_repair_request(
             home=home,
             config=config,
             deadline=deadline_monotonic,
-            capture=capture,
+            capture=partial(_capture, plan),
         )
         if isinstance(plan, PreparedCodexPublicationInverse):
             check_inverse_prepare_scope(plan.guard_home)

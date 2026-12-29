@@ -210,7 +210,9 @@ fn answer(request: &mut Request) -> Result<Value, String> {
         "review_request_file" => review_file::answer(request)?,
         "load_review_plan" => review_file::load_plan(request)?,
         "finalize_review_request" => review_file::finalize(request)?,
-        "finalize_inverse_plan" => review_file::finalize_inverse(request)?,
+        "finalize_inverse_capture" | "finalize_inverse_plan" => {
+            review_file::finalize_inverse(request)?
+        }
         "finalize_repair_plan" => review_file::finalize_repair(request)?,
         "capture_review_plan"
         | "create_checked_review_plan"

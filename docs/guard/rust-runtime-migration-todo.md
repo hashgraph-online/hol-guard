@@ -68,9 +68,10 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] On the macOS arm64 wheel at `7c1c8306ff`, both frozen Cursor commands refused a copied script and a linked script with exit 3 and no output. Restoring the script restored the malformed-input denial. Stalled input produced a bounded denial. The descriptor installed with ordinary and linked hooks directories. The baseline at `4c717e529a` had read both invalid paths through the older command.
 
 - [ ] Verify fresh installs and normal upgrades from 3.62.0 before retiring stored entry points. Audit generated launchers, repair and removal for each supported harness. Include frozen forwarding, legacy grants, relative-home refusal before stdin and reviews for independent risks.
-- [ ] Verify foreground CLI shutdown with both runtime selections. A dry run left the daemon running as expected. The account gate refused the write before shutdown.
+- [x] Verify foreground shutdown on macOS arm64 with both runtime selections at `5e9b7b5c17`. The running paths and digests matched the selected binaries. After a healthy response, SIGINT closed both ports and the residents exited without forced cleanup. The current runtime exited with status 0. The previous runtime exited on signal 2 with both the current client and its original 3.62.0 client. Only the current runtime demonstrated graceful shutdown.
+- [ ] Verify the removal command's separate daemon stop path. A dry run left the daemon running as expected. The account gate refused the write before shutdown.
 - [ ] Verify interactive CLI confirmation and lifecycle lock handling separately. The installed removal checks exercised the API and CLI dry run. They do not establish successful interactive shutdown.
-- [ ] Repeat the foreground shutdown check against the signed release bundle. Require the bundled runtime path and digest, healthy daemon, and zero exit after SIGINT without forced cleanup.
+- [ ] Repeat the foreground shutdown check against the signed release bundle. Require the bundled runtime path and digest, healthy daemon, and zero exit after SIGINT without forced cleanup. The signed 3.64.0a51 baseline lacks the interrupt handler in this branch. It reached health but exited on signal 2.
 - [ ] Verify private handle identity and revocation with the combined package on Windows. The cross-platform pipe tests cover framing and lifetime only.
 
 ### Combined review and merge

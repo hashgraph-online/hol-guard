@@ -115,9 +115,21 @@ pub(super) fn finalize_inverse(request: &Request) -> Result<Value, String> {
     if request.verify_only || kind(request)? != Kind::InverseRequest {
         return Err(invalid());
     }
-    let plan = Value::Object(request.payload.clone().ok_or_else(invalid)?);
+    let context = request.review_context.as_ref().ok_or_else(invalid)?;
+    let capture = request.payload.as_ref().ok_or_else(invalid)?;
+    // Preserve the decoded object's home and config. The independent check
+    // below binds both to the caller's context before reopening the file.
+    let plan = if request.op == "finalize_inverse_capture" {
+        let budget = Budget::parse(context.get("budget")).map_err(str::to_owned)?;
+        match crate::transition_files::build_review_fields(capture, true, &budget) {
+            Ok(mut fields) => fields.remove("plan").ok_or_else(invalid)?,
+            Err(fault) => return Ok(json!({"artifact_error": fault.to_json()})),
+        }
+    } else {
+        Value::Object(capture.clone())
+    };
     let checked = match crate::transition_files::checked_inverse_capture(
-        request.review_context.as_ref().ok_or_else(invalid)?,
+        context,
         request.guard_home.as_deref().ok_or_else(invalid)?,
         request.config_path.as_deref().ok_or_else(invalid)?,
         &plan,

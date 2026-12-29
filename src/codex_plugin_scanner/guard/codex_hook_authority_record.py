@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Literal
 
 _FEATURE = "native-codex-hook-authority-record-v1"
 _REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
-_INVERSE_FINALIZE = "codex-hook-inverse-plan-finalize-v1"
+_INVERSE_FINALIZE = "codex-hook-inverse-capture-finalize-v1"
 _REVIEW_REQUEST_CREATE = "codex-hook-review-plan-capture-v1"
 _REVIEW_PLAN_LOAD = "codex-hook-review-plan-load-v1"
 _REVIEW_PLAN_FINALIZE = "codex-hook-review-plan-finalize-v1"
@@ -122,7 +122,7 @@ def read_review_request_file(
             if kind == "inverse_request":
                 from .native_transition_files import transition_context
 
-                request.update(op="finalize_inverse_plan", payload=capture(), review_context=transition_context())
+                request.update(op="finalize_inverse_capture", payload=capture(), review_context=transition_context())
             else:
                 request.update(op="finalize_repair_plan", payload=capture())
         elif context is not None:
