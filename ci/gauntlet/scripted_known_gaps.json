@@ -84,7 +84,10 @@
     "omp-native-git-commit-message-quoting-a-regex-anchor": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
     "omp-native-git-plan-patch-preview": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
     "omp-native-git-plan-patch-preview-reports": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
-    "omp-native-git-read-saved-into-a-new-temporary-folder": "Guard proves a new temporary folder private from Unix ownership and file modes, which Windows does not have, so making the folder and saving into it asks.",
+    "omp-native-git-read-saved-into-a-new-temporary-folder": {
+      "reason": "Guard proves a new temporary folder private from Unix ownership and file modes, which Windows does not have, so making the folder and saving into it asks.",
+      "only_when": "Guard stopped ordinary work (native_command_review_required)"
+    },
     "omp-native-git-route-back-after-cd": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
     "omp-native-go-test-filters-anchored-with-a-dollar": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
     "omp-native-python-heredoc-prints-non-ascii-text": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
