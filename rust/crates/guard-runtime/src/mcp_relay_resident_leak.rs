@@ -15,6 +15,11 @@ use crate::browser_leak::relay::RESULT_SCHEMA;
 
 /// How long one answer, or the wait for it, may take.
 const LEAK_TIMEOUT: Duration = Duration::from_millis(500);
+/// How long a page load waits for an answer in all. A load that gets none is stopped, which leaves
+/// the agent on an error page, so one slow answer is not the last word.
+const LOAD_TIMEOUT: Duration = Duration::from_millis(3_000);
+/// The pause before an unanswered load is asked about again.
+const LOAD_PAUSE: Duration = Duration::from_millis(50);
 
 impl ResidentRelayAuthority {
     /// The allowed call `message` is about to be written.
@@ -120,9 +125,6 @@ impl ResidentRelayAuthority {
         redirected: bool,
         body: &FormBody,
     ) -> Option<bool> {
-        if !self.await_feed() {
-            return None;
-        }
         let guard_home = self.facts.as_ref()?.guard_home.clone();
         let body = match body {
             FormBody::Text(text) if text.len() > MAX_FORM_BYTES => &FormBody::Unread,
@@ -136,8 +138,31 @@ impl ResidentRelayAuthority {
             "persons": crate::browser_turn::desk().is_on(),
         }});
         let payload = leak_payload(&guard_home, step)?;
-        let output = self.exchange(Path::new(&guard_home), &payload)?;
-        leaves(&output)
+        // Asking twice changes nothing: an address that takes nothing along is only noted.
+        let answer = until_answered(Instant::now() + LOAD_TIMEOUT, |deadline| {
+            if !self.await_feed() {
+                return None;
+            }
+            let deadline = deadline.min(Instant::now() + DECIDE_TIMEOUT);
+            leaves(&self.exchange_until(Path::new(&guard_home), &payload, deadline)?)
+        });
+        if answer.is_none() {
+            defer::note(defer::LOAD_UNANSWERED);
+        }
+        answer
+    }
+}
+
+/// The first answer `ask` gets before `deadline`; `None` when there is none in time.
+fn until_answered(deadline: Instant, mut ask: impl FnMut(Instant) -> Option<bool>) -> Option<bool> {
+    loop {
+        if let Some(answer) = ask(deadline) {
+            return Some(answer);
+        }
+        if remaining(deadline) <= LOAD_PAUSE {
+            return None;
+        }
+        std::thread::sleep(LOAD_PAUSE);
     }
 }
 
@@ -174,6 +199,41 @@ fn leaves(output: &[u8]) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_load_is_asked_about_again_after_a_missed_answer() {
+        for answer in [true, false] {
+            let mut asked = 0;
+            let got = until_answered(Instant::now() + Duration::from_secs(5), |_| {
+                asked += 1;
+                (asked == 3).then_some(answer)
+            });
+            assert_eq!((got, asked), (Some(answer), 3));
+        }
+    }
+
+    #[test]
+    fn a_page_load_with_an_answer_is_asked_about_once() {
+        let mut asked = 0;
+        let got = until_answered(Instant::now() + LOAD_TIMEOUT, |_| {
+            asked += 1;
+            Some(true)
+        });
+        assert_eq!((got, asked), (Some(true), 1));
+    }
+
+    #[test]
+    fn a_page_load_nobody_answers_stays_stopped_and_ends_in_time() {
+        let started = Instant::now();
+        let mut asked = 0;
+        let got = until_answered(started + Duration::from_secs(1), |_| {
+            asked += 1;
+            None
+        });
+        assert_eq!(got, None);
+        assert!(asked > 1);
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
 
     #[test]
     fn only_the_residents_own_word_confirms_an_answer() {
