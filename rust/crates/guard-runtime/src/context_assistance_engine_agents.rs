@@ -101,7 +101,18 @@ impl Engine {
                     if scope.app == "dashboard" || !scope.policy.features.agent_context {
                         return Err(RuntimeError::ScopeDenied);
                     }
-                    policy_current(&self.home, scope, runtime)?;
+                    // Connector status describes the live session, not cached
+                    // context. Drop expired sources before reporting it.
+                    #[cfg(feature = "agent_network_mls")]
+                    let connector_status = matches!(input, Input::Status { .. })
+                        && self.agents.connector(&id).is_some();
+                    #[cfg(not(feature = "agent_network_mls"))]
+                    let connector_status = false;
+                    if connector_status {
+                        policy::refresh_scope(&self.home, scope, runtime)?;
+                    } else {
+                        policy_current(&self.home, scope, runtime)?;
+                    }
                     let shared = scope.graph.is_shared();
                     match input {
                         Input::Status { .. } => {
