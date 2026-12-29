@@ -253,6 +253,42 @@ def test_long_launch_wait_survives_storage_contention(launch_queue, tmp_path):
     assert result["items"][0]["resolution_action"] == "block"
 
 
+def test_launch_wait_preserves_order_and_scopes_across_resident_versions(launch_queue):
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+    from codex_plugin_scanner.guard.native_approval_scope import ApprovalScopeUnavailableError
+
+    store, enqueue = launch_queue
+    first, pending, last = (enqueue(name) for name in ("first", "pending", "last"))
+    for key in (first, last):
+        store.resolve_approval_request(
+            key,
+            resolution_action="block",
+            resolution_scope="artifact",
+            reason=None,
+            resolved_at="2026-01-01T00:00:01+00:00",
+        )
+    expected = [store.get_approval_request(key) for key in (last, first)]
+    assert store.wait_launch_approvals([last, pending, first], 0) == {
+        "resolved": False,
+        "pending_request_ids": [pending],
+        "items": expected,
+    }
+    if os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") == "current":
+        assert runtime_offers("native-launch-approval-rows-v1")
+        read = store._native_approval_read
+        for invalid in (
+            {"request_ids": [last, pending]},
+            {"request_ids": [first, first]},
+            {"request_ids": [last, first], "taken": 1, "after": first},
+        ):
+            with pytest.raises(ApprovalScopeUnavailableError):
+                read("get_launch_approval_rows", invalid)
+        assert read("get_launch_approval_rows", {"request_ids": [last, first], "taken": 1, "after": last}) == {
+            "items": expected[1:],
+            "complete": True,
+        }
+
+
 def test_launch_wait_reads_resident_resolution(launch_queue, monkeypatch):
     from codex_plugin_scanner.guard import native_runtime
 

@@ -21,6 +21,7 @@ _RETRYABLE_READS = frozenset(
         "count_approval_requests",
         "get_approval_extension_allow_hint",
         "get_approval_request",
+        "get_launch_approval_rows",
         "get_next_pending_request",
         "hook_approval_center_origin",
         "list_approval_request_page",
@@ -144,7 +145,7 @@ class StoreApprovalQueriesMixin:
         )
 
     def wait_launch_approvals(self, request_ids: list[str], timeout_seconds: int) -> dict[str, Any]:
-        from .mdm.runtime_request import runtime_answer
+        from .mdm.runtime_request import runtime_answer, runtime_offers
 
         snapshot = runtime_answer(
             "native-launch-approval-wait-v1",
@@ -167,7 +168,14 @@ class StoreApprovalQueriesMixin:
             raise ApprovalScopeUnavailableError
         # Settlement rechecks the returned IDs, statuses and decisions.
         # Never substitute a new poll if a selected row disappeared.
-        rows = [self.get_approval_request(key) for key in resolved]
+        if resolved and runtime_offers("native-launch-approval-rows-v1"):
+            page = self._native_approval_pages("get_launch_approval_rows", {"request_ids": resolved})
+            items = page["items"]
+            if [item.get("request_id") if isinstance(item, dict) else None for item in items] != resolved:
+                raise ApprovalScopeUnavailableError
+            rows = _with_approval_hints(items, self.guard_home)
+        else:
+            rows = [self.get_approval_request(key) for key in resolved]
         return {**snapshot, "items": rows}
 
     def get_approval_request(self, request_id: str, *, derive_scope: bool = True) -> dict[str, object] | None:
@@ -188,7 +196,10 @@ class StoreApprovalQueriesMixin:
         continuation: dict[str, object] = {}
         while True:
             page = self._native_approval_read(method, {**args, **continuation})
-            items.extend(page.pop("items"))
+            batch = page.pop("items")
+            if not batch and not page.get("complete"):
+                raise ApprovalScopeUnavailableError
+            items.extend(batch)
             if page.pop("complete"):
                 return {"items": items, **page}
             continuation = {"after": page.pop("after"), "taken": len(items)}
