@@ -12,6 +12,8 @@
 //! not name, so each one keeps the evaluation failure the command arrived
 //! with. A program spelled as a path does so too for the caller that has no
 //! route left to read it; see [`Handover`].
+use crate::parser_wrappers::syntax_check;
+
 use super::{command_basename, is_assignment, without_redirections, INTERPRETERS, SHELL_PREFIXES};
 
 /// Who is asking whether the words behind a launcher name a program nothing
@@ -266,7 +268,19 @@ fn wrapper_names_its_program(piece: &str) -> bool {
     is_launcher(first)
 }
 
+/// The words of a piece as written, from the command it runs on.
+fn command_words(piece: &str) -> Vec<&str> {
+    piece
+        .split_whitespace()
+        .skip_while(|word| SHELL_PREFIXES.contains(word) && !is_launcher(word))
+        .collect()
+}
+
 fn command_reads_a_program_file(piece: &str) -> bool {
+    // `bash -n deploy.sh` parses the file and runs none of it.
+    if syntax_check::only_checks_syntax(&command_words(piece)) {
+        return false;
+    }
     let words: Vec<&str> = piece
         .split_whitespace()
         .map(|word| word.trim_matches(['\'', '"']))

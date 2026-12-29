@@ -65,3 +65,49 @@ pub(crate) fn syntax_check_script<'a>(
     (checks && !script.starts_with(['-', '+']) && super::names_a_script_file(script))
         .then_some(script.as_str())
 }
+
+/// Whether the raw words of one command are a syntax check, for a scan that
+/// asks which programs a text runs and not which files it opens.
+///
+/// Such a shell runs nothing whichever file it is handed, so this also takes
+/// what the read proof above cannot name: `bash -n a.sh b.sh`, where the
+/// second word is only a parameter of a script that never runs, and
+/// `bash -n "$f"` in a loop over scripts. The quotes are required there: a
+/// bare `$f` could split into `+n` and a script, which runs it.
+pub(crate) fn only_checks_syntax(words: &[&str]) -> bool {
+    let Some((shell, rest)) = words.split_first() else {
+        return false;
+    };
+    let options = rest
+        .iter()
+        .take_while(|word| word.starts_with('-') && **word != "--")
+        .count();
+    let (options, operands) = rest.split_at(options);
+    let bundles =
+        |word: &&str| word.len() > 1 && word[1..].chars().all(|letter| FLAGS.contains(&letter));
+    if !SHELLS.contains(shell)
+        || !options.iter().all(bundles)
+        || !options.iter().any(|word| word.contains('n'))
+    {
+        return false;
+    }
+    let bare = |word: &str| word.trim_matches(['"', '\'']).to_owned();
+    match operands {
+        [script] if script.starts_with("\"$") => {
+            let name = &script[2..];
+            name.strip_suffix('"').is_some_and(|name| {
+                name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
+                    && name
+                        .chars()
+                        .all(|character| character.is_ascii_alphanumeric() || character == '_')
+            })
+        }
+        scripts => {
+            !scripts.is_empty()
+                && scripts.iter().all(|script| {
+                    let script = bare(script);
+                    !script.starts_with('+') && super::names_a_script_file(&script)
+                })
+        }
+    }
+}
