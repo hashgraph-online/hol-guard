@@ -306,7 +306,7 @@ def test_a_job_wrapper_stop_is_judged_like_any_local_cli() -> None:
 
 
 def test_the_text_the_runtime_builds_for_a_local_cli_passes_the_judge() -> None:
-    from codex_plugin_scanner.guard.blocked_request_mode import connector_setup_reason
+    from tests.native_connector_oracles import connector_setup_reason
 
     for ask in (False, True):
         text = connector_setup_reason("lanectl", "cli", ask=ask) + " Review it at http://127.0.0.1:9/approvals/r1."
