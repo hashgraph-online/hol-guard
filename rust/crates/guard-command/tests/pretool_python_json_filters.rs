@@ -89,6 +89,45 @@ fn a_program_that_reaches_past_its_input_keeps_its_review() {
     }
 }
 
+/// `python3 -m json.tool` prints one document, as `jq .` does.
+#[test]
+fn the_json_printer_reads_a_pipe_or_one_file() {
+    let (root, _cleanup) = checkout("printer", &[]);
+    for command in [
+        "cat data.json | python3 -m json.tool",
+        "cat data.json | python3 -m json.tool --indent 2 | head -5",
+        "python3 -m json.tool data.json",
+        "python3 -Im json.tool --sort-keys data.json | head -20",
+        "python3 -m json.tool data.json >/dev/null && echo ok",
+    ] {
+        assert_eq!(action(&root, command), "allow", "{command}");
+    }
+}
+
+#[test]
+fn the_json_printer_keeps_its_review_where_it_may_write_or_load_other_code() {
+    let (root, _cleanup) = checkout("printer-kept", &[]);
+    for command in [
+        "python3 -m json.tool data.json out.json",
+        "python3 -m json.tool {data,out}.json",
+        "python3 -m json.tool *.json",
+        "python3 -m json.tool $FILES",
+        "python3 -m json.tool ~/.aws/credentials",
+        "python3 -m json.tool ~/.docker/config.json",
+        "python3 -m json.tool .env",
+        "python3 -m json.tool data.json > .git/config",
+        "cat data.json | PYTHONPATH=. python3 -m json.tool",
+        "cat data.json | .venv/bin/python3 -m json.tool",
+        "cat data.json | python3 -m json",
+        "cat data.json | python3 -m code",
+    ] {
+        assert_ne!(action(&root, command), "allow", "{command}");
+    }
+    let (root, _cleanup) = checkout("printer-shadowed", &["json/__init__.py"]);
+    let command = "cat data.json | python3 -m json.tool";
+    assert_ne!(action(&root, command), "allow", "{command}");
+}
+
 /// A step that only looks the interpreter up, or asks its version, names
 /// Python without being able to set a variable the filter would read.
 #[test]
