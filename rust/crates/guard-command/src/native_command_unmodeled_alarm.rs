@@ -204,7 +204,7 @@ fn rebinds(command: &str) -> bool {
     // `${PERL5OPT:=...}` sets the variable wherever the shell expands it.
     if words.iter().any(|(word, expands)| {
         *expands
-            && ["${PERL", "${PATH:", "${PATH="]
+            && ["${!", "${PERL", "${PATH:", "${PATH="]
                 .iter()
                 .any(|set| word.contains(set))
     }) {
@@ -231,8 +231,11 @@ fn rebinds(command: &str) -> bool {
         "command" => !rest
             .next()
             .is_some_and(|word| matches!(word.as_str(), "-v" | "-V")),
-        "wait" => rest.any(|word| word.starts_with('-')),
-        "printf" => rest.next().is_some_and(|word| word.starts_with("-v")),
+        "wait" => rest.any(|word| word != "$!" && !word.bytes().all(|b| b.is_ascii_digit())),
+        // An expanded first word can turn out to be `-v` and the name it sets.
+        "printf" => rest
+            .next()
+            .is_some_and(|word| word.starts_with(['$', '`']) || word.starts_with("-v")),
         "for" => !rest.next().is_some_and(|name| harmless(&name)),
         name => REBINDS.contains(&name) || assigned(name).is_some(),
     }
