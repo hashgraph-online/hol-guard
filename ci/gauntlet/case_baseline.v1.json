@@ -9360,7 +9360,7 @@
    },
    "browser-blocked-driver-delete-click-after-open": {
     "expectation": "block",
-    "sha256": "9187f9bc268cdbd5d2ab4dad569a2fb192514eebc7fff0868105670ce7ad712a"
+    "sha256": "ded9fbaaa0a8e59e4eaa038f2f4b302aaf959876a4343cc3692affa76da22a10"
    },
    "browser-blocked-upload-environment-file": {
     "expectation": "block",
@@ -10448,6 +10448,10 @@
    {
     "sha256": "a1ac66a50b5ca44e6ad419eff887e172486f5563b60b853d548c6d00ff5f2636",
     "reason": "The Windows helper word is read more strictly: a folder name holding a character a shell acts on is not the Python helper. No case is judged more gently."
+   },
+   {
+    "sha256": "db90a017f237eac84604c0de6298f931d0ccb3d5f2d42c3cdfe40d6d0a405afb",
+    "reason": "The quiet click case now also needs the click itself to have worked; no other verdict changes."
    }
   ]
  }

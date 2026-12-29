@@ -76,6 +76,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("claude_hook_fail_closed", "--nocapture"),
                 # `Path` and a missing `HOME`, read as Windows and Git read them.
                 ("hook_env_stamp", "--nocapture"),
+                # The short hook route takes the folders Windows names, and only those.
+                ("codex_hook_bridge_direct", "--nocapture"),
                 # A package context is built from Windows paths, not refused.
                 ("package_context_build_op", "context_digest::windows_tests", "--nocapture"),
             ),

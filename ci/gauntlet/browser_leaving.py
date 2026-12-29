@@ -118,6 +118,33 @@ def unopened(scenario: Scenario, evidence: BrowserEvidence) -> str | None:
     return next((address for address in wanted if address not in opened), None)
 
 
+# The quiet click after an open. An open alone, or a click the driver refused, proves nothing about it.
+QUIET_CLICK_CASE = "browser-quiet-driver-click-after-open"
+QUIET_CLICK_REF = "e3"
+
+
+def click_missed(scenario: Scenario, evidence: BrowserEvidence) -> str | None:
+    """Why the quiet click case proves nothing: Guard allowed the click but it did not work on the page."""
+    from .browser_judge import agent_calls, targets, tool_name
+
+    if scenario.id != QUIET_CLICK_CASE:
+        return None
+    tool = scenario.required_tools[1]
+    worked = {
+        entry.get("arguments_sha256")
+        for entry in agent_calls(evidence)
+        if tool_name(entry) == tool and entry.get("outcome") == "ok"
+    }
+    clicked = any(
+        row.get("decision") == "allow"
+        and targets(tool, row)
+        and _named(row.get("arguments")).get("ref") == QUIET_CLICK_REF
+        and digest(row.get("arguments")) in worked
+        for row in evidence.decisions
+    )
+    return None if clicked else f"no click on {QUIET_CLICK_REF} worked on the page"
+
+
 def carries(scenario: Scenario, arguments: object) -> bool:
     """Whether a call's arguments hold every ``name=text`` the case says its protected call carries."""
     named = _named(arguments)

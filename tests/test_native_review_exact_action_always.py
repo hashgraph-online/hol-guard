@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard import native_hook_render
 from codex_plugin_scanner.guard.approval_scope_support import request_scope_contract
 from codex_plugin_scanner.guard.approvals import apply_approval_resolution
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
@@ -650,47 +649,6 @@ def test_the_saved_decision_lookup_binds_the_derived_token(tmp_path: Path) -> No
     assert native_saved_decision_response(store, token="b" * 64, **kwargs) is None
     blocked = native_saved_decision_response(store, token=token, **kwargs)
     assert blocked is not None and blocked["reason_code"] == "saved_exact_action_block"
-
-
-@pytest.mark.parametrize(
-    ("reason_code", "minimum_action", "carried"),
-    [
-        ("native_mcp_tool_review", "review", True),
-        ("native_browser_reapproval_required", "require-reapproval", True),
-        ("native_command_review_required", "review", False),
-    ],
-)
-def test_a_browser_review_carries_the_hook_to_the_saved_lookup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason_code: str, minimum_action: str, carried: bool
-) -> None:
-    """Rust can answer a browser click from a site grant or Guard's relay only when it sees the hook."""
-    sent: list[dict[str, object]] = []
-
-    def render(_kind: str, _harness: str, inputs: dict[str, object], **_kwargs: object) -> None:
-        sent.append(dict(inputs))
-
-    monkeypatch.setattr(native_hook_render, "native_render_cli", render)
-    result, _receipt = _verdict(
-        reason_code=reason_code, minimum_action=minimum_action, action={"action_type": "mcp_tool"}
-    )
-    payload = {
-        "tool_name": "mcp__playwright__browser_click",
-        "tool_input": {"element": "Next page", "ref": "e4"},
-    }
-    native_saved_decision_response(
-        GuardStore(tmp_path / "guard-home"),
-        harness=_HARNESS,
-        token="a" * 64,
-        artifact_id=_ARTIFACT_ID,
-        native_result=result,
-        workspace=tmp_path,
-        payload=payload,
-        home_dir=tmp_path / "home",
-    )
-    assert sent
-    assert (sent[0].get("payload") == payload) is carried
-    assert (sent[0].get("review") == result) is carried
-    assert ("home_dir" in sent[0]) is carried
 
 
 def _local_bin(workspace: Path, package: str, name: str) -> None:

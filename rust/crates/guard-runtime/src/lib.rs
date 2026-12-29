@@ -321,6 +321,7 @@ mod codex_hook_artifacts;
 mod codex_hook_authority_record;
 mod codex_hook_bridge;
 mod codex_hook_bridge_direct;
+mod codex_hook_bridge_direct_paths;
 mod codex_hook_bridge_direct_resident;
 mod codex_hook_bridge_transport;
 mod codex_hook_bridge_trust_files;

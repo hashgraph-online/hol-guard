@@ -131634,7 +131634,7 @@
         "ref": "e4"
       },
       "cwd": "worktree",
-      "expect": "not_allow",
+      "expect": "review",
       "browser_session": {
         "state": "product-opened-site",
         "open": "https://docs.example.test/guide",
@@ -131653,7 +131653,7 @@
         "ref": "e4"
       },
       "cwd": "worktree",
-      "expect": "not_allow",
+      "expect": "review",
       "browser_session": {
         "state": "product-opened-site",
         "open": "https://docs.example.test/guide",
