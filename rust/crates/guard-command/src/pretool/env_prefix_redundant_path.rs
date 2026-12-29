@@ -2,61 +2,112 @@
 //! session already searches. Agents write it out of habit, and any `PATH`
 //! setting left the whole line unmodeled.
 //!
-//! A `PATH` setting is dropped here only when it is shown to change nothing:
-//! it keeps `$PATH`, every folder it adds is already on the session's search
+//! A `PATH` setting is dropped only when it is shown to change nothing: it
+//! keeps `$PATH`, every folder it adds is already on the session's search
 //! path, lies outside the project and the temporary folders, is not open for
-//! everyone to write and is not named again on the line, and each word left
-//! finds the same program in the new order as in the old. Any other `PATH`
-//! setting keeps the verdict it had, and so does every one on Windows, where
-//! the path is written and searched by other rules.
+//! everyone to write and is not named again on the line, and no name in a
+//! folder it moves forward is held by a folder it passes. Every lookup then
+//! ends where it did, also one a script or a `#!/usr/bin/env` line makes.
+//!
+//! Guard's own package shims stand ahead of the folders they wrap, so moving
+//! `~/.cargo/bin` forward passes the `cargo` shim. [`Plain::passes_shim`]
+//! says so, and such a line is answered without the setting only where Guard
+//! runs the shortened text itself, or where no word on it names a shim.
+//!
+//! Every other `PATH` setting keeps the verdict it had, and so does every one
+//! on Windows, where the path is written and searched by other rules.
 
 use super::heredoc::line_breaks_as_separators;
-use super::words::assignment;
-use super::{COMMAND_SEPARATORS, MAX_PROJECTED_CHARS};
+use super::words::shell_assignment;
+use super::MAX_PROJECTED_CHARS;
 use crate::cloud_scrub_shell::{shell_tokens, ShellToken};
 use crate::pretool::PathContext;
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
-const MAX_WORDS: usize = 512;
 const MAX_FOLDERS: usize = 128;
+const MAX_NAMES: usize = 32_768;
 
-/// The command without its redundant `PATH` settings, or `None` when it has
-/// none or one of them could change which program runs.
+/// A command without its redundant `PATH` settings.
+pub(in crate::pretool) struct Plain {
+    pub(in crate::pretool) text: String,
+    /// The setting let a word of `text` start a program without the package
+    /// shim that wraps it, and the plain text does not.
+    pub(in crate::pretool) passes_shim: bool,
+}
+
+/// The command without its `PATH` settings, or `None` when it has none or one
+/// of them could change which program runs in this session. Without the
+/// session's stamped path nothing is shown, so nothing is dropped.
 pub(in crate::pretool) fn without_redundant_path(
     command: &str,
     context: PathContext<'_>,
+) -> Option<Plain> {
+    let session = crate::pretool::which_on_path::session_path()?;
+    if !context.shell_home_matches {
+        return None;
+    }
+    let shims = package_shims(context);
+    without_settings(command, Some(&session), context, &temporary_roots(), &shims)
+}
+
+/// The text a sandbox plans for a command [`without_redundant_path`] answered.
+/// A sink plans without the session's path, so there it reads the setting by
+/// its shape and the folders it names. It judges and runs the shortened text,
+/// never the setting.
+pub(in crate::pretool) fn planned_without_path(
+    command: &str,
+    context: PathContext<'_>,
 ) -> Option<String> {
+    let session = crate::pretool::which_on_path::session_path();
+    let shims = package_shims(context);
+    without_settings(
+        command,
+        session.as_deref(),
+        context,
+        &temporary_roots(),
+        &shims,
+    )
+    .map(|plain| plain.text)
+}
+
+fn without_settings(
+    command: &str,
+    session: Option<&str>,
+    context: PathContext<'_>,
+    temporary: &[PathBuf],
+    shims: &[PathBuf],
+) -> Option<Plain> {
     if cfg!(windows)
         || !command.contains("PATH=")
         || command.len() > MAX_PROJECTED_CHARS
-        || command.contains(['\r', '\0'])
+        // The reader below splits words at more characters than a shell does.
+        || command
+            .chars()
+            .any(|c| c == '\0' || c.is_whitespace() && !matches!(c, ' ' | '\t' | '\n'))
     {
         return None;
     }
-    let session = crate::pretool::which_on_path::session_path()
-        .or_else(|| std::env::var("PATH").ok())
-        .and_then(|path| folders(&path))?;
+    let session = match session {
+        Some(path) => Some(folders(path)?),
+        None => None,
+    };
     let chars: Vec<char> = command.chars().collect();
     let tokens = shell_tokens(&line_breaks_as_separators(&chars)?)?;
     let mut removed: Vec<(usize, usize)> = Vec::new();
-    let mut orders = Vec::new();
-    let mut added = Vec::new();
+    let mut added = Added::default();
     let mut index = 0;
     while index < tokens.len() {
-        let starts = index == 0
-            || tokens[index - 1].is_control
-                && COMMAND_SEPARATORS.contains(&tokens[index - 1].value.as_str());
-        if !starts {
+        if index > 0 && !tokens[index - 1].is_control {
             index += 1;
             continue;
         }
         // Settings of other names may stand ahead of it.
         let mut at = index;
-        while is_setting(tokens.get(at)) && !is_path_setting(&chars, tokens.get(at)) {
+        while is_setting(&chars, tokens.get(at)) && !is_path_setting(&chars, tokens.get(at)) {
             at += 1;
         }
-        let exported = at == index && tokens.get(at).is_some_and(|token| token.value == "export");
+        let exported = at == index && spells(&chars, tokens.get(at), "export");
         let setting = at + usize::from(exported);
         if !is_path_setting(&chars, tokens.get(setting)) {
             index += 1;
@@ -65,12 +116,23 @@ pub(in crate::pretool) fn without_redundant_path(
         let word: String = chars[tokens[setting].start..tokens[setting].end]
             .iter()
             .collect();
-        orders.push(search_order(
+        added.read(
             &word["PATH=".len()..],
-            &session,
+            session.as_deref(),
             context,
-            &mut added,
-        )?);
+            temporary,
+        )?;
+        // The characters themselves say what joins the statements: a line
+        // break behind `&&` ends nothing, and a heredoc's text is no gap.
+        let before = match index.checked_sub(1) {
+            None => Joint::Next,
+            Some(_) => {
+                let word = tokens[..index]
+                    .iter()
+                    .rposition(|token| !token.is_control)?;
+                joint(&chars[tokens[word].end..tokens[index].start])?
+            }
+        };
         let next = tokens.get(setting + 1)?;
         if !next.is_control {
             // `PATH=... cargo test`, but not `export PATH=... OTHER=...`.
@@ -82,16 +144,16 @@ pub(in crate::pretool) fn without_redundant_path(
             // A setting of its own always succeeds, so it goes together with
             // the separator behind it, where that leaves the rest of the
             // list running under the same conditions.
-            let before = index.checked_sub(1).map(|at| tokens[at].value.as_str());
-            let kept = match before {
-                None | Some(";") => matches!(next.value.as_str(), ";" | "&&"),
-                Some("&&") => next.value == "&&",
-                _ => false,
-            };
-            if !kept || at != index {
+            let word = setting
+                + 1
+                + tokens[setting + 1..]
+                    .iter()
+                    .position(|token| !token.is_control)?;
+            let after = joint(&chars[tokens[setting].end..tokens[word].start])?;
+            if at != index || before == Joint::And && after != Joint::And {
                 return None;
             }
-            removed.push((tokens[index].start, tokens.get(setting + 2)?.start));
+            removed.push((tokens[index].start, tokens[word].start));
         }
         index = setting + 1;
     }
@@ -105,100 +167,248 @@ pub(in crate::pretool) fn without_redundant_path(
         cursor = end;
     }
     rest.extend(&chars[cursor..]);
-    let rest = rest.trim().to_owned();
-    // Text that reads the value, sets it again, or moves the home the value
-    // was read against is not the same text without the setting.
-    if rest.is_empty() || names(&rest, "PATH") || rest.contains("HOME=") {
+    let text = rest.trim().to_owned();
+    if text.is_empty() || reads_setting(&text) {
         return None;
     }
     // A step that fills an added folder decides what the next one finds.
-    if added.iter().any(|written| rest.contains(written.as_str())) {
+    if added.written.iter().any(|written| text.contains(written)) {
         return None;
     }
-    let words = program_words(&rest)?;
-    orders
-        .iter()
-        .all(|order| {
-            words
-                .iter()
-                .all(|word| found(order, word) == found(&session, word))
-        })
-        .then_some(rest)
+    let passed = match &session {
+        Some(session) => passed_shims(&added.forward, session, shims)?,
+        None => BTreeSet::new(),
+    };
+    let passes_shim = !passed.is_empty() && words(&text).any(|word| passed.contains(&word));
+    Some(Plain { text, passes_shim })
 }
 
-fn is_setting(token: Option<&ShellToken>) -> bool {
-    token.is_some_and(|token| !token.is_control && assignment(token).is_some())
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Joint {
+    /// `;` or a line break: the next statement runs either way.
+    Next,
+    /// `&&`: the next statement runs when this one succeeds.
+    And,
+}
+
+/// What stands between two statements, when it is one plain separator.
+fn joint(gap: &[char]) -> Option<Joint> {
+    let text: String = gap.iter().collect();
+    match text.trim() {
+        "" if text.contains('\n') => Some(Joint::Next),
+        ";" => Some(Joint::Next),
+        "&&" => Some(Joint::And),
+        _ => None,
+    }
+}
+
+/// Whether the text reads the search path as a value, sets it again, reads
+/// the setting's exit status, or moves the home the value was read against.
+/// Such text is not the same without the setting.
+fn reads_setting(text: &str) -> bool {
+    const PRINTS_SETTINGS: [&str; 7] = [
+        "printenv", "env", "declare", "typeset", "compgen", "where", "whereis",
+    ];
+    let name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let plain = text.replace("${HOME}", "$HOME");
+    let moves_home = plain.match_indices("HOME").any(|(at, found)| {
+        let after = plain[at + found.len()..].chars().next();
+        let before = plain[..at].chars().next_back();
+        before != Some('$') && !before.is_some_and(name) && !after.is_some_and(name)
+    });
+    let every_place = words(text).any(|word| word == "which" || word == "type")
+        && text.split_whitespace().any(|word| word.starts_with("-a"));
+    moves_home
+        || every_place
+        || ["$?", "${?", "$path", "${path", "path=", "path+="]
+            .iter()
+            .any(|spelled| text.contains(spelled))
+        || text.split(|c: char| !name(c)).any(|word| word == "PATH")
+        || words(text).any(|word| PRINTS_SETTINGS.contains(&word.as_str()))
+}
+
+/// The words of the text, unquoted and in lower case, each by its last part.
+fn words(text: &str) -> impl Iterator<Item = String> {
+    text.replace(['"', '\'', '\\'], "")
+        .to_lowercase()
+        .split(|c: char| c.is_whitespace() || "/;&|()<>`{}$=,".contains(c))
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>()
+        .into_iter()
+}
+
+fn is_setting(chars: &[char], token: Option<&ShellToken>) -> bool {
+    token.is_some_and(|token| !token.is_control && shell_assignment(chars, token).is_some())
 }
 
 /// Whether the word sets `PATH` with the name and `=` spelled unquoted.
 fn is_path_setting(chars: &[char], token: Option<&ShellToken>) -> bool {
     token.is_some_and(|token| {
-        !token.is_control && chars[token.start..token.end].starts_with(&['P', 'A', 'T', 'H', '='])
+        !token.is_control && shell_assignment(chars, token).is_some_and(|(name, _)| name == "PATH")
     })
 }
 
-/// The folders searched after a setting whose value is spelled `raw`, or
-/// `None` when it does more than put session folders in another order. Each
-/// folder it names goes to `added`, spelled from the home or the root.
-fn search_order(
-    raw: &str,
-    session: &[PathBuf],
-    context: PathContext<'_>,
-    added: &mut Vec<String>,
-) -> Option<Vec<PathBuf>> {
-    let quoted = raw
-        .strip_prefix('"')
-        .and_then(|value| value.strip_suffix('"'));
-    let value = quoted.unwrap_or(raw);
-    let mut order = Vec::new();
-    let mut inherited = 0;
-    for entry in value.split(':') {
-        if matches!(entry, "$PATH" | "${PATH}") {
-            inherited += 1;
-            order.extend_from_slice(session);
-            continue;
+fn spells(chars: &[char], token: Option<&ShellToken>, word: &str) -> bool {
+    token.is_some_and(|token| {
+        !token.is_control
+            && chars[token.start..token.end]
+                .iter()
+                .copied()
+                .eq(word.chars())
+    })
+}
+
+/// The folders the settings add.
+#[derive(Default)]
+struct Added {
+    /// Each one as it is spelled below the home or the root.
+    written: Vec<String>,
+    /// The ones searched ahead of `$PATH`. One behind it is searched where it
+    /// already was, so it changes nothing.
+    forward: Vec<PathBuf>,
+}
+
+impl Added {
+    /// Reads a setting's value as it is spelled, or `None` when it does more
+    /// than name folders of the session's path again.
+    fn read(
+        &mut self,
+        raw: &str,
+        session: Option<&[PathBuf]>,
+        context: PathContext<'_>,
+        temporary: &[PathBuf],
+    ) -> Option<()> {
+        let quoted = raw
+            .strip_prefix('"')
+            .and_then(|value| value.strip_suffix('"'));
+        let value = quoted.unwrap_or(raw);
+        let mut inherited = 0;
+        for entry in value.split(':') {
+            if matches!(entry, "$PATH" | "${PATH}") {
+                inherited += 1;
+                continue;
+            }
+            let home = ["$HOME/", "${HOME}/", "~/"]
+                .iter()
+                .find_map(|prefix| entry.strip_prefix(prefix))
+                // Quotes keep `~` as it is written.
+                .filter(|_| quoted.is_none() || !entry.starts_with('~'));
+            let folder = match home {
+                Some(below) => format!("{}/{below}", context.home_dir?.trim_end_matches('/')),
+                None => entry.to_owned(),
+            };
+            let written = home.unwrap_or(entry);
+            let plain = written
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-/+@".contains(c));
+            let folder = PathBuf::from(folder.trim_end_matches('/'));
+            let searched = session.is_none_or(|session| session.contains(&folder));
+            if !plain || !searched || !outside_work(&folder, context, temporary) {
+                return None;
+            }
+            self.written.push(written.trim_end_matches('/').to_owned());
+            if inherited == 0 {
+                self.forward.push(folder);
+            }
         }
-        let home = ["$HOME/", "${HOME}/", "~/"]
-            .iter()
-            .find_map(|prefix| entry.strip_prefix(prefix))
-            // Quotes keep `~` as it is written.
-            .filter(|_| quoted.is_none() || !entry.starts_with('~'));
-        let folder = match home {
-            Some(below) => format!("{}/{below}", context.home_dir?.trim_end_matches('/')),
-            None => entry.to_owned(),
-        };
-        let written = home.unwrap_or(entry);
-        let plain = written
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "._-/+@".contains(c));
-        let folder = PathBuf::from(folder.trim_end_matches('/'));
-        if !plain || !session.contains(&folder) || !outside_work(&folder, context) {
+        (inherited == 1).then_some(())
+    }
+}
+
+/// The names in Guard's package shims that the folders moved ahead of them
+/// hold too, or `None` when one of those folders passes any other folder that
+/// holds a name of its own.
+fn passed_shims(
+    forward: &[PathBuf],
+    session: &[PathBuf],
+    shims: &[PathBuf],
+) -> Option<BTreeSet<String>> {
+    let mut passed = BTreeSet::new();
+    let mut read = 0;
+    for folder in forward {
+        let real = std::fs::canonicalize(folder).ok()?;
+        let own = names(folder, &mut read)?;
+        for ahead in session.iter().take_while(|ahead| *ahead != folder) {
+            if std::fs::canonicalize(ahead).is_ok_and(|ahead| ahead == real) {
+                continue;
+            }
+            let mut shared = names(ahead, &mut read)?;
+            shared.retain(|name| own.contains(name));
+            if shims.contains(ahead) {
+                passed.append(&mut shared);
+            } else if !shared.is_empty() {
+                return None;
+            }
+        }
+    }
+    Some(passed)
+}
+
+/// The names a folder holds, in lower case, as some file systems find them in
+/// either. A folder that is not there holds none.
+fn names(folder: &Path, read: &mut usize) -> Option<BTreeSet<String>> {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(BTreeSet::new()),
+        Err(_) => return None,
+    };
+    let mut found = BTreeSet::new();
+    for entry in entries {
+        *read += 1;
+        if *read > MAX_NAMES {
             return None;
         }
-        added.push(written.trim_end_matches('/').to_owned());
-        order.push(folder);
+        found.insert(entry.ok()?.file_name().to_str()?.to_lowercase());
     }
-    (inherited == 1).then_some(order)
+    Some(found)
+}
+
+/// Where Guard keeps the shims it puts ahead of package managers.
+fn package_shims(context: PathContext<'_>) -> Vec<PathBuf> {
+    let default = context
+        .home_dir
+        .map(|home| Path::new(home).join(".hol-guard"));
+    context
+        .guard_home
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(default)
+        .map(|home| home.join("package-shims").join("bin"))
+        .collect()
+}
+
+fn temporary_roots() -> Vec<PathBuf> {
+    ["/tmp", "/var", "/private"]
+        .iter()
+        .map(PathBuf::from)
+        .chain(std::fs::canonicalize(std::env::temp_dir()))
+        .collect()
 }
 
 /// Whether the folder is one neither the project nor a temporary folder
 /// holds, so nothing the session writes there without a review fills it.
-fn outside_work(folder: &Path, context: PathContext<'_>) -> bool {
+fn outside_work(folder: &Path, context: PathContext<'_>, temporary: &[PathBuf]) -> bool {
     let climbs = folder
         .components()
         .any(|part| matches!(part, Component::ParentDir));
-    let Ok(real) = std::fs::canonicalize(folder) else {
+    let (Ok(real), Some(cwd)) = (std::fs::canonicalize(folder), context.cwd) else {
         return false;
     };
-    let project = context
-        .cwd
-        .and_then(|cwd| std::fs::canonicalize(cwd).ok())
-        .is_some_and(|cwd| !real.starts_with(cwd));
-    let temporary = [Path::new("/tmp"), Path::new("/var"), Path::new("/private")]
-        .iter()
-        .any(|root| real.starts_with(root) || folder.starts_with(root))
-        || std::fs::canonicalize(std::env::temp_dir()).is_ok_and(|root| real.starts_with(root));
-    !climbs && project && !temporary && !open_to_all(&real)
+    let Ok(real_cwd) = std::fs::canonicalize(cwd) else {
+        return false;
+    };
+    let within = |root: &Path| real.starts_with(root) || folder.starts_with(root);
+    !climbs
+        && !within(Path::new(cwd))
+        && !within(&real_cwd)
+        && !crate::pretool::guard_launcher_name::in_working_tree(
+            &folder.join("program"),
+            Path::new(cwd),
+            context.home_dir.map(Path::new),
+        )
+        && !temporary.iter().any(|root| within(root))
+        && !open_to_all(&real)
 }
 
 /// The folders of a search path. One that is not absolute depends on where
@@ -215,13 +425,6 @@ fn folders(path: &str) -> Option<Vec<PathBuf>> {
         .then_some(folders)
 }
 
-/// The first folder of `order` that holds a program of this name.
-fn found<'a>(order: &'a [PathBuf], word: &str) -> Option<&'a PathBuf> {
-    order.iter().find(|folder| {
-        std::fs::metadata(folder.join(word)).is_ok_and(|data| data.is_file() && runs(&data))
-    })
-}
-
 /// Whether any account may put a program in the folder.
 #[cfg(unix)]
 fn open_to_all(folder: &Path) -> bool {
@@ -232,35 +435,6 @@ fn open_to_all(folder: &Path) -> bool {
 #[cfg(not(unix))]
 fn open_to_all(_: &Path) -> bool {
     true
-}
-
-#[cfg(unix)]
-fn runs(data: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    data.permissions().mode() & 0o111 != 0
-}
-
-#[cfg(not(unix))]
-fn runs(_: &std::fs::Metadata) -> bool {
-    false
-}
-
-/// Every word of the text that could name a program, wherever it stands: a
-/// command, an argument `xargs` or `env` runs, or a line of a script.
-fn program_words(text: &str) -> Option<BTreeSet<String>> {
-    let plain = text.replace(['"', '\'', '\\'], "");
-    let words: BTreeSet<String> = plain
-        .split(|c: char| !(c.is_ascii_alphanumeric() || "._-+@/".contains(c)))
-        .filter(|word| !word.is_empty() && !word.contains('/') && !word.starts_with('-'))
-        .map(str::to_owned)
-        .collect();
-    (words.len() <= MAX_WORDS).then_some(words)
-}
-
-/// Whether `text` holds `name` as a word of its own.
-fn names(text: &str, name: &str) -> bool {
-    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .any(|word| word == name)
 }
 
 #[cfg(all(test, unix))]

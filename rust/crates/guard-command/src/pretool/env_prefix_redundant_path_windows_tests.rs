@@ -16,7 +16,7 @@ fn a_path_setting_keeps_its_answer_on_windows() {
         r"PATH=C:\Windows\System32;%PATH%; git status",
     ] {
         assert_eq!(
-            without_redundant_path(command, PathContext::default()),
+            without_redundant_path(command, PathContext::default()).map(|plain| plain.text),
             None,
             "{command}"
         );

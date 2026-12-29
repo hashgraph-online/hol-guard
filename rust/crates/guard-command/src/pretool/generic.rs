@@ -189,7 +189,7 @@ pub(super) fn contained_target_steps(
         steps.push(ungrouped);
     }
     let text = steps.last().map_or(command, String::as_str);
-    if let Some(plain) = env_prefix_projection::without_redundant_path(text, context) {
+    if let Some(plain) = env_prefix_projection::planned_without_path(text, context) {
         steps.push(plain);
     }
     let text = steps.last().map_or(command, String::as_str);
@@ -912,12 +912,13 @@ fn evaluate_envelope(
         .command
         .as_deref()
         .filter(|_| !search_scope_proven && !patch_is_data)
+        .filter(|_| tools::command_dialect(signals.tool_name.as_deref()) == "posix")
         .and_then(|command| env_prefix_projection::without_redundant_path(command, context))
     {
         let raw_text = signals.command.as_deref().unwrap_or_default();
-        let plain_payload = payload_with_command(payload, raw_text, &plain);
+        let plain_payload = payload_with_command(payload, raw_text, &plain.text);
         if plain_payload != *payload {
-            return evaluate_envelope(
+            let judged = evaluate_envelope(
                 harness,
                 event,
                 &plain_payload,
@@ -927,6 +928,10 @@ fn evaluate_envelope(
                 execution_environment,
                 project_redirects,
             );
+            // The sandbox runs the plain text, with the shim in its place.
+            if !plain.passes_shim || judged.minimum_action == "sandbox-required" {
+                return judged;
+            }
         }
     }
     // Exporting only Git-config isolation (`GIT_CONFIG_GLOBAL=/dev/null`)
