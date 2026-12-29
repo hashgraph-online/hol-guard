@@ -70,12 +70,14 @@ export function Transcript({
   busy,
   stop,
   followUp,
+  shareAnswer,
 }: {
   thread: Thread;
   network: string;
   busy: boolean;
   stop: () => Promise<void>;
   followUp?: FollowUp;
+  shareAnswer?: (text: string) => void;
 }) {
   const complete = !thread.next && thread.replies.length > 0;
   const replies = thread.replies.map((reply, index) => {
@@ -87,6 +89,9 @@ export function Transcript({
         <p className="whitespace-pre-wrap leading-relaxed">{reply.text}</p>
         {folder && (
           <SaveReply network={network} thread={thread.thread_id} folder={folder} followUp={followUp} last={last} {...reply} />
+        )}
+        {last && shareAnswer && (
+          <ActionButton variant="outline" onClick={() => shareAnswer(reply.text)}>Share answer…</ActionButton>
         )}
       </div>
     );

@@ -14,15 +14,14 @@ import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript
 type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
 export default function OverviewConversation({
   network, device, apps, nativeSetup,
-  canStart, canStartOmp, rosterReady, team, settings,
+  canStart, canStartOmp, rosterReady, team, settings, shareAnswer,
 }: {
-  network: string;
-  device: string;
-  apps: string[];
+  network: string; device: string; apps: string[];
   nativeSetup: boolean;
   canStart: boolean;
   canStartOmp?: boolean;
   rosterReady: boolean;
+  shareAnswer: (text: string) => void;
   team?: Recipient[]; settings?: () => void;
 }) {
   const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
@@ -264,7 +263,8 @@ export default function OverviewConversation({
   return (
     <section aria-label="Group conversation" className="min-w-0 space-y-3 rounded-xl bg-white p-4 text-brand-dark [&_button]:scroll-my-24">
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Ask your agents"}</h4>
-      {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} followUp={followUp} />}
+      {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} followUp={followUp}
+        shareAnswer={!busy && !gate && !loadingNote && !connecting && !writing && !readFailed ? shareAnswer : undefined} />}
       {error && (
         <p role="alert">{error} <button onClick={() => refresh((v) => v + 1)}>Refresh</button></p>
       )}
