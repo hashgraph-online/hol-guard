@@ -82,7 +82,10 @@ fn read_steps(text: &str) -> Option<Vec<Step>> {
 /// script at `path`.
 fn leaves_the_script(steps: &[Step], at: usize, path: &str, context: PathContext<'_>) -> bool {
     let folders = folders::standing(steps, at, context);
-    apart::changes_only_others(&steps[at], path, folders.as_deref())
+    // A later `cd` can still decide where the launch finds the script.
+    folders::places(path, steps, steps.len(), context).is_some_and(|places| {
+        apart::changes_only_others(&steps[at], path, &places, folders.as_deref())
+    })
 }
 
 /// Whether the launch at `index` runs the text an earlier step wrote.
@@ -231,8 +234,8 @@ fn keeps_the_script(step: &Step, path: &str) -> bool {
 }
 
 /// Whether a step before the write cannot leave a file at the script's path:
-/// another heredoc write the command spells, a step that changes nothing or
-/// only fetches, `mkdir`, which makes only directories, a plain setting, or a
+/// another heredoc write the command spells, a step that changes nothing,
+/// `mkdir`, which makes only directories, a plain setting, or a
 /// `cd` into a plain directory, which only moves the shell.
 /// A relative script path after a `cd` is looked for by [`folders::places`] in
 /// every folder the shell can be in by then. The absent-file proof is read
@@ -242,7 +245,7 @@ fn keeps_the_script(step: &Step, path: &str) -> bool {
 /// A `mkdir` counts only with plain operands: a quote, an expansion or a
 /// redirect could run something else, such as `mkdir "$(cp old.py g.py)"`.
 fn prepares_nothing(step: &Step) -> bool {
-    if step.writes.is_some() || changes_nothing(step) || apart::only_fetches(&step.words) {
+    if step.writes.is_some() || changes_nothing(step) {
         return true;
     }
     let Some((program, rest)) = step.words.split_first() else {

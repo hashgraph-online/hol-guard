@@ -12,83 +12,12 @@ use super::launch::{is_a_link, quiet};
 use super::{unquoted_path, Step};
 
 /// Whether this module read the step by the name of its program, which then
-/// has to be that program.
+/// has to be that program. `curl` is left out, since its settings file can send
+/// an answer to any path, and so is Git, whose settings can start a program.
 pub(super) fn is_read_here(words: &[String]) -> bool {
     words
         .first()
-        .is_some_and(|program| matches!(program.as_str(), "curl" | "rm" | "cp"))
-}
-
-/// `curl` options that take no value and write no file.
-const CURL_FLAGS: &str = "sSfLkIig46v";
-
-/// Whether the step prints what a server answers and writes no file. Git is
-/// left out: even `git status` can start a program its settings name.
-pub(super) fn only_fetches(words: &[String]) -> bool {
-    words
-        .split_first()
-        .is_some_and(|(program, rest)| program == "curl" && quiet(words) && prints_an_answer(rest))
-}
-
-/// Whether the operands of a `curl` are options that write no file, and
-/// addresses.
-fn prints_an_answer(operands: &[String]) -> bool {
-    let mut rest = operands.iter();
-    let mut addresses = 0;
-    while let Some(word) = rest.next() {
-        match word.as_str() {
-            "-m" | "--max-time" | "--connect-timeout" => {
-                let number = |value: &String| {
-                    value
-                        .chars()
-                        .all(|character| character.is_ascii_digit() || character == '.')
-                };
-                if !rest.next().is_some_and(number) {
-                    return false;
-                }
-            }
-            "-o" | "--output" => {
-                if rest.next().is_none_or(|target| target != "/dev/null") {
-                    return false;
-                }
-            }
-            // `%output{FILE}` in the format writes that file, and `@FILE` or a
-            // name keeps the format itself out of sight.
-            "-w" | "--write-out" => {
-                let hides =
-                    |format: &String| format.contains("output") || format.contains(['@', '$']);
-                if rest.next().is_none_or(hides) {
-                    return false;
-                }
-            }
-            "--silent" | "--show-error" | "--fail" | "--location" | "--head" => {}
-            word => match word.strip_prefix('-') {
-                Some(letters) => {
-                    if letters.is_empty() || !letters.chars().all(|flag| CURL_FLAGS.contains(flag))
-                    {
-                        return false;
-                    }
-                }
-                None => {
-                    let bare = word.trim_matches(['"', '\'']);
-                    // Outside quotes a name can split into more options.
-                    if word.contains('$')
-                        && !(word.len() > 1 && word.starts_with('"') && word.ends_with('"'))
-                    {
-                        return false;
-                    }
-                    if !["http://", "https://"]
-                        .iter()
-                        .any(|scheme| bare.starts_with(scheme))
-                    {
-                        return false;
-                    }
-                    addresses += 1;
-                }
-            },
-        }
-    }
-    addresses > 0
+        .is_some_and(|program| matches!(program.as_str(), "rm" | "cp"))
 }
 
 /// Whether the step is an `rm` of plainly spelled files. It places nothing,
@@ -107,10 +36,16 @@ fn removed(words: &[String]) -> Option<Vec<String>> {
     (program == "rm" && !files.is_empty()).then_some(files)
 }
 
-/// Whether the step removes or copies files that are plainly not the script
-/// at `path`. `folders` are those the shell can be in at the step, or `None`
-/// where that is unknown and only a full path says which file it names.
-pub(super) fn changes_only_others(step: &Step, path: &str, folders: Option<&[PathBuf]>) -> bool {
+/// Whether the step removes or copies files that are plainly not the script,
+/// which is spelled `path` and stands at one of `places`. `folders` are those
+/// the shell can be in at the step, or `None` where that is unknown and only a
+/// full path says which file it names.
+pub(super) fn changes_only_others(
+    step: &Step,
+    path: &str,
+    places: &[PathBuf],
+    folders: Option<&[PathBuf]>,
+) -> bool {
     if step.writes.is_some() || !quiet(&step.words) {
         return false;
     }
@@ -119,13 +54,10 @@ pub(super) fn changes_only_others(step: &Step, path: &str, folders: Option<&[Pat
         // A folder above the script would take it along, and Node then looks
         // for the script under other names.
         return files.iter().all(|file| {
-            name(file) != script
-                && !path
-                    .split('/')
-                    .any(|part| part.eq_ignore_ascii_case(&name(file)))
-                && !file.split('/').any(|part| part == "..")
-                && !name(file).is_empty()
+            !name(file).is_empty()
                 && name(file) != "."
+                && !file.split('/').any(|part| part == "..")
+                && !places.iter().any(|place| leads_through(place, &name(file)))
         });
     }
     let [program, rest @ ..] = step.words.as_slice() else {
@@ -141,22 +73,49 @@ pub(super) fn changes_only_others(step: &Step, path: &str, folders: Option<&[Pat
     let (Some(from), Some(to)) = (unquoted_path(from), unquoted_path(to)) else {
         return false;
     };
-    // The target may be a folder, which then gains a file of the first name,
-    // and either one may already be a link that leads to the script.
-    let inside = format!("{}/{}", to.trim_end_matches('/'), name(&from));
-    let is_free = |target: &str| match folders {
-        _ if Path::new(target).is_absolute() => !is_a_link(Path::new(target)),
-        Some(folders) => folders
-            .iter()
-            .all(|folder| !is_a_link(&folder.join(target))),
-        None => false,
+    let targets: Vec<PathBuf> = match folders {
+        _ if Path::new(&to).is_absolute() => vec![PathBuf::from(&to)],
+        Some(folders) => folders.iter().map(|folder| folder.join(&to)).collect(),
+        None => return false,
     };
-    name(&from) != script && name(&to) != script && is_free(&to) && is_free(&inside)
+    // A folder gains a file of the first name, and any of these may already be
+    // a link: the target to the script, or the script to the target.
+    let is_free = |target: &PathBuf| {
+        let folder = std::fs::symlink_metadata(target).is_ok_and(|found| found.is_dir());
+        !is_a_link(&if folder {
+            target.join(name_as_written(&from))
+        } else {
+            target.clone()
+        })
+    };
+    name(&from) != script
+        && name(&to) != script
+        && targets.iter().all(is_free)
+        && !places.iter().any(|place| is_a_link(place))
+}
+
+/// Whether `place` is, or lies below, something called `name`, by its own
+/// words or by where the links on its way lead.
+fn leads_through(place: &Path, name: &str) -> bool {
+    let holds = |path: &Path| {
+        path.components()
+            .any(|part| part.as_os_str().to_string_lossy().to_lowercase() == name)
+    };
+    holds(place)
+        || place
+            .ancestors()
+            .skip(1)
+            .find_map(|folder| folder.canonicalize().ok())
+            .is_none_or(|folder| holds(&folder))
+}
+
+fn name_as_written(path: &str) -> &str {
+    let path = path.trim_end_matches('/');
+    path.rsplit('/').next().unwrap_or(path)
 }
 
 fn name(path: &str) -> String {
-    let path = path.trim_end_matches('/');
-    path.rsplit('/').next().unwrap_or(path).to_lowercase()
+    name_as_written(path).to_lowercase()
 }
 
 /// `text` with each line that only keeps what a plain command prints, as in
@@ -170,7 +129,12 @@ pub(super) fn without_kept_output(text: &str, prints: impl Fn(&[String]) -> bool
             .strip_prefix('"')
             .map_or(Some(value), |value| value.strip_suffix('"'))?;
         let inside = value.strip_prefix("$(")?.strip_suffix(')')?;
-        let plain = ordinary_shell_variable(name)
+        // `cp a.py g.py; V` is no name, and its copy must stay in sight.
+        let plain = !name.starts_with(|first: char| first.is_ascii_digit())
+            && name
+                .chars()
+                .all(|part| part.is_ascii_alphanumeric() || part == '_')
+            && ordinary_shell_variable(name)
             && !inside.contains([
                 '$', '`', '(', ')', '<', '>', ';', '&', '\\', '"', '\'', '#', '{', '}',
             ])

@@ -253,7 +253,7 @@ pub(super) fn only_prints_or_looks(words: &[String]) -> bool {
         negated: false,
         repeats: false,
     };
-    changes_nothing(&step) || super::apart::only_fetches(words)
+    changes_nothing(&step)
 }
 
 /// Whether the operands of a `sed` print lines by number, as in

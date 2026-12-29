@@ -33,9 +33,6 @@ fn a_step_that_leaves_the_script_alone_keeps_the_review() {
         "rm -f {o}/a.py {o}/b.py",
         "V=$(cat VERSION)",
         "V=$(ls -1 src | head -1)",
-        "curl -s http://127.0.0.1:9301/x | head -5",
-        "curl -s -m 3 -o /dev/null -w \"%{http_code}\" http://127.0.0.1:9301/x",
-        "for p in 1 2; do curl -s \"http://127.0.0.1:$p/x\"; done",
     ] {
         for command in around(&step.replace("{o}", OTHER)) {
             let (action, code) = decision(&controls, &command);
@@ -85,15 +82,12 @@ fn a_step_that_could_replace_the_script_keeps_the_block() {
         "git grep -O./x one",
         "git checkout other",
         "git -c core.pager=./x log",
+        // The settings file of `curl` can send an answer to any path.
+        "curl -s http://127.0.0.1:9301/x",
         "curl -s http://127.0.0.1:9301/x -o {d}/g.py",
-        "curl -so {d}/g.py http://127.0.0.1:9301/x",
-        "curl -sO http://127.0.0.1:9301/g.py",
-        "curl -K conf http://127.0.0.1:9301/x",
-        "curl -s -D {d}/g.py http://127.0.0.1:9301/x",
-        "curl -s -w '%output{{d}/g.py}x' http://127.0.0.1:9301/x",
-        "curl -s -w @format http://127.0.0.1:9301/x",
-        "curl -s -w \"$F\" http://127.0.0.1:9301/x",
-        "curl -s http://127.0.0.1:9301/$F",
+        "V=$(curl -s http://127.0.0.1:9301/x)",
+        "cp old.py {d}/g.py; V=$(cat VERSION)",
+        "export PATH=$(cat VERSION)",
         "cp() { command cp old.py {d}/g.py; }; cp a.py b.py",
         "alias rm='cp old.py {d}/g.py'; rm x.py y.py",
     ] {
@@ -145,4 +139,51 @@ fn a_copy_onto_a_link_to_the_script_does_not_count() {
     assert!(runs_only_scripts_it_wrote(command, context));
     std::os::unix::fs::symlink(root.path().join("g.py"), root.path().join("b.py")).unwrap();
     assert!(!runs_only_scripts_it_wrote(command, context));
+}
+
+/// Whether the script `g.py` of `root` counts as written with `step` before
+/// its launch from that folder.
+#[cfg(unix)]
+fn counts(root: &std::path::Path, step: &str) -> bool {
+    let context = crate::pretool::PathContext {
+        cwd: root.to_str(),
+        ..crate::pretool::PathContext::default()
+    };
+    let command = format!("cat > g.py <<'PY'\nprint(1)\nPY\n{step}\npython3 g.py");
+    super::super::runs_only_scripts_it_wrote(&command, context)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_over_an_earlier_copy_or_into_a_folder_counts() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("b.py"), "old").unwrap();
+    std::fs::create_dir(root.path().join("backup")).unwrap();
+    assert!(counts(root.path(), "cp old.py b.py"));
+    assert!(counts(root.path(), "cp old.py backup"));
+    assert!(counts(root.path(), "cp old.py backup/"));
+    std::os::unix::fs::symlink(root.path().join("g.py"), root.path().join("backup/old.py"))
+        .unwrap();
+    assert!(!counts(root.path(), "cp old.py backup"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_does_not_count_when_the_script_is_a_link() {
+    let root = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(root.path().join("b.py"), root.path().join("g.py")).unwrap();
+    assert!(!counts(root.path(), "cp old.py b.py"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_removed_folder_that_holds_the_script_does_not_count() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    std::os::unix::fs::symlink(&work, root.path().join("alias")).unwrap();
+    let remove = format!("rm -rf {}", work.display());
+    assert!(counts(&work, "rm -f old.py"));
+    assert!(!counts(&work, &remove));
+    assert!(!counts(&root.path().join("alias"), &remove));
 }
