@@ -131,6 +131,25 @@ fn request(body: &Value, scope: &str) -> Reply {
         return Err((409, json!({"error":"network_selection_changed"})));
     }
     match action {
+        "private_inbox" if valid_name(&body["expected_name"]) => {
+            exact(
+                body,
+                &[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "expected_name",
+                    "network_id",
+                    "agent_ref",
+                ],
+            )?;
+            payload["profileId"] = json!(body["profile_id"]
+                .as_str()
+                .filter(|id| is_uuid(id))
+                .ok_or_else(invalid)?);
+            payload["expectedName"] = body["expected_name"].clone();
+        }
         "create" | "setup" if valid_name(&body["name"]) => {
             if action == "create" {
                 exact(
@@ -277,6 +296,9 @@ pub(super) fn manage(home: &Path, body: &Value) -> Reply {
     let owner = Owner::resolve(home)?;
     let scope = scope(&owner);
     let payload = request(body, &scope)?;
+    if payload["action"] == "private_inbox" {
+        return enrollment::private_inbox(home, body, &owner, &payload);
+    }
     let raw = owner.request(home, Action::Pair, &payload)?;
     owner.verify(home)?;
     let action = payload["action"].as_str().unwrap_or_default();

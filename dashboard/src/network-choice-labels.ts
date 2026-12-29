@@ -1,3 +1,9 @@
+export function workNameProblem(name: string) {
+  if (name.trim().length > 80) return "Shorten your work name to 80 characters or fewer.";
+  if (/[\p{Cc}\p{Bidi_Control}]/u.test(name.trim())) return "Retype your name without hidden formatting or control characters.";
+  return "";
+}
+
 export function isDeviceRef(ref?: string | null): ref is string {
   return typeof ref === "string" && /^device:[a-f0-9]{64}$/.test(ref);
 }
