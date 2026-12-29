@@ -47,12 +47,28 @@ export function confirmedProject(
       && grant.app === app && grant.workspace === path && !grant.revoked)));
 }
 
+export const activeProjects = "Your apps are still connected. To add more, increase the project limit in CIGAR and reconnect your apps.";
+
 export async function needsRoom(signal: AbortSignal, apps?: string[], folder?: string) {
   if (apps && !folder) return false;
   const scopes = await listContextWorkspaces(signal);
   if (!apps || !folder) return scopes.length >= 2;
   const matching = reusableProjects(scopes, apps, folder);
-  return !!matching && scopes.length + apps.length - matching.length > 2;
+  if (!matching || scopes.length + apps.length - matching.length <= 2) return false;
+  return scopes.some(s => s.app !== "dashboard") ? activeProjects : true;
+}
+
+export function notesChange(previous: ContextAssistanceStatus, sending: boolean, extraSlot: boolean) {
+  const old = previous.preferences;
+  return { ...old, enabled: true, runtime_id: "builtin" as const,
+    ...(extraSlot && canExpand(previous) ? {
+      resource_profile: "custom" as const,
+      limits: { ...old.limits, max_active_workspaces: 4 },
+    } : {}),
+    ...(sending ? {} : {
+      features: { ...old.features, agent_context: true, shared_agents: true },
+      storage: { ...old.storage, mode: "sqlite" as const },
+    }) };
 }
 
 export function canExpand(status: ContextAssistanceStatus) {

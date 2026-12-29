@@ -1,6 +1,6 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, I as fetchSettings, a7 as controlContextAssistance, l as listContextWorkspaces, ch as manageContextWorkspace, cg as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
+import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, I as fetchSettings, l as listContextWorkspaces, a7 as controlContextAssistance, ch as manageContextWorkspace, cg as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-DSAeOG5o.js";
-import { c as canExpand, a as projectNames, b as canEnableNotes, n as needsRoom, d as reusableProjects, s as setupClusterTeam, e as confirmedProject } from "./network-workspace-COnAjj1D.js";
+import { c as canExpand, a as projectNames, b as canEnableNotes, n as needsRoom, d as activeProjects, e as notesChange, f as reusableProjects, s as setupClusterTeam, g as confirmedProject } from "./network-workspace-w_zRZOCl.js";
 import { C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./index-DoSb_tty.js";
 import "./workspace-model-BB4u2Iu2.js";
@@ -301,7 +301,8 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       const { features, storage } = status.effective_preferences;
       const capacity = !existing && canExpand(status) && status.effective_enabled && canEnableNotes(status, config.settings) && await needsRoom(signal, team?.apps, folder);
       if (signal.aborted) return;
-      if ((!sending || capacity) && canEnableNotes(status, config.settings) && (capacity || !status.effective_enabled || !features.agent_context || !features.shared_agents || storage.mode !== "sqlite")) {
+      if (capacity === activeProjects) setHelp(activeProjects);
+      else if ((!sending || capacity) && canEnableNotes(status, config.settings) && (capacity || !status.effective_enabled || !features.agent_context || !features.shared_agents || storage.mode !== "sqlite")) {
         setExtraSlot(canExpand(status));
         setGate(config.settings.approval_gate ?? null);
         setPrior(status);
@@ -348,20 +349,15 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       if (!canEnableNotes(status, config.settings) || status.generation !== previous.generation || !sameCigarPreferences(status.preferences, old) || config.settings.approval_gate?.enabled && !proof) {
         throw new Error("Settings changed");
       }
-      const next = {
-        ...old,
-        enabled: true,
-        runtime_id: "builtin",
-        ...extraSlot && canExpand(previous) ? {
-          resource_profile: "custom",
-          limits: { ...old.limits, max_active_workspaces: 4 }
-        } : {},
-        ...sending ? {} : {
-          features: { ...old.features, agent_context: true, shared_agents: true },
-          storage: { ...old.storage, mode: "sqlite" }
-        }
-      };
+      const next = notesChange(previous, sending, extraSlot);
       if (!sameCigarPreferences(old, next)) {
+        if (team && status.effective_enabled && (await listContextWorkspaces(signal)).some((s) => s.app !== "dashboard")) {
+          if (signal.aborted) return;
+          cancel();
+          setHelp(activeProjects);
+          return;
+        }
+        if (signal.aborted) return;
         const saved = await saveCigarPreference(next, proof, signal);
         if (!sameCigarPreferences(saved, next)) throw new Error("Settings changed");
       }

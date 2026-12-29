@@ -12,7 +12,7 @@ import { FolderPickerDialog } from "./context-assistance/folder-picker";
 import { ProjectFilesPicker } from "./context-assistance/project-files-picker";
 import { forgetProject, readRecentProjects, rememberProject } from "./context-assistance/recent-projects";
 import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { canEnableNotes, canExpand, confirmedProject, needsRoom, projectNames, reusableProjects, setupClusterTeam } from "./network-project-sessions";
+import { activeProjects, canEnableNotes, canExpand, confirmedProject, needsRoom, notesChange, projectNames, reusableProjects, setupClusterTeam } from "./network-project-sessions";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
@@ -158,7 +158,6 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     setPath("");
     setStep("idle");
   }
-
   async function start(folder?: string) {
     requestedFolder.current = folder;
     reviewedFolder.current = folder;
@@ -174,7 +173,8 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       const capacity = !existing && canExpand(status) && status.effective_enabled && canEnableNotes(status, config.settings)
         && await needsRoom(signal, team?.apps, folder);
       if (signal.aborted) return;
-      if ((!sending || capacity) && canEnableNotes(status, config.settings) &&
+      if (capacity === activeProjects) setHelp(activeProjects);
+      else if ((!sending || capacity) && canEnableNotes(status, config.settings) &&
           (capacity || !status.effective_enabled || !features.agent_context || !features.shared_agents || storage.mode !== "sqlite")) {
         setExtraSlot(canExpand(status));
         setGate(config.settings.approval_gate ?? null);
@@ -202,7 +202,6 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     }
     setStep("idle");
   }
-
   async function enableNotes(previous: ContextAssistanceStatus, proof?: ContextProof) {
     if (refreshing || step !== "idle") return;
     setStep("checking");
@@ -224,16 +223,16 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
           !sameCigarPreferences(status.preferences, old) || (config.settings.approval_gate?.enabled && !proof)) {
         throw new Error("Settings changed");
       }
-      const next = { ...old, enabled: true, runtime_id: "builtin",
-        ...(extraSlot && canExpand(previous) ? {
-          resource_profile: "custom" as const,
-          limits: { ...old.limits, max_active_workspaces: 4 },
-        } : {}),
-        ...(sending ? {} : {
-          features: { ...old.features, agent_context: true, shared_agents: true },
-          storage: { ...old.storage, mode: "sqlite" as const },
-        }) };
+      const next = notesChange(previous, sending, extraSlot);
       if (!sameCigarPreferences(old, next)) {
+        // Reactivation closes agent projects. Only dashboard picks survive.
+        if (team && status.effective_enabled && (await listContextWorkspaces(signal)).some(s => s.app !== "dashboard")) {
+          if (signal.aborted) return;
+          cancel();
+          setHelp(activeProjects);
+          return;
+        }
+        if (signal.aborted) return;
         const saved = await saveCigarPreference(next, proof, signal);
         if (!sameCigarPreferences(saved, next)) throw new Error("Settings changed");
       }
