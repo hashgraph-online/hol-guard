@@ -183,6 +183,8 @@ fn a_setting_that_could_change_a_program_stays() {
         "PATH=\"$PATH:$HOME/.cargo/bin\"; type -Pa git",
         "export PATH=\"$HOME/.cargo/bin:$PATH\"; echo \"$_\"",
         "if true; then\nPATH=$PATH\nfi\nls",
+        "hash -p /bin/false sh; PATH=$PATH; sh --version",
+        "trap 'ls' DEBUG; export PATH=\"$HOME/.cargo/bin:$PATH\"; git status",
         "if ls; then export PATH=\"$HOME/.cargo/bin:$PATH\"; else ls; fi",
         "HOME=/elsewhere; export PATH=\"$HOME/.cargo/bin:$PATH\"; ls",
         "unset HOME; export PATH=\"$HOME/.cargo/bin:$PATH\"; ls",

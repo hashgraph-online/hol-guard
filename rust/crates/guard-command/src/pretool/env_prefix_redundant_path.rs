@@ -212,8 +212,11 @@ fn joint(gap: &[char]) -> Option<Joint> {
 /// against.
 /// Such text is not the same without the setting.
 fn reads_setting(text: &str) -> bool {
-    const PRINTS_SETTINGS: [&str; 7] = [
-        "printenv", "env", "declare", "typeset", "compgen", "where", "whereis",
+    // The last line holds what a setting itself moves: it empties the table of
+    // programs already looked up and runs a trap.
+    const NOTICES: [&str; 13] = [
+        "printenv", "env", "declare", "typeset", "readonly", "compgen", "where", "whereis",
+        "whence", "hash", "rehash", "unhash", "trap",
     ];
     let name = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let plain = text.replace("${HOME}", "$HOME");
@@ -247,7 +250,7 @@ fn reads_setting(text: &str) -> bool {
         .iter()
         .any(|spelled| text.contains(spelled))
         || text.split(|c: char| !name(c)).any(|word| word == "PATH")
-        || words(text).any(|word| PRINTS_SETTINGS.contains(&word.as_str()))
+        || words(text).any(|word| NOTICES.contains(&word.as_str()))
 }
 
 /// The words of the text, unquoted and in lower case, each by its last part.
