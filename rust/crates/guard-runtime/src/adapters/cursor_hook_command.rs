@@ -260,16 +260,15 @@ impl Syntax {
         if leading.starts_with('\'') {
             return shlex_split(command);
         }
-        if leading.starts_with('&') {
-            return split_powershell(command);
-        }
-        let arguments = split_windows(command)?;
-        Some(
-            arguments
+        let tokens = if leading.starts_with('&') {
+            split_powershell(command)?
+        } else {
+            split_windows(command)?
                 .into_iter()
                 .map(|token| self.expand(token))
-                .collect(),
-        )
+                .collect()
+        };
+        Some(crate::codex_hook_fail_closed::unwrap_windows(tokens))
     }
 
     /// `split_cursor_hook_command`.

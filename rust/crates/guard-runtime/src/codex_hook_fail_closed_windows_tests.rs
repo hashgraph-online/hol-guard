@@ -1,0 +1,226 @@
+#[cfg(windows)]
+use base64::Engine as _;
+
+use super::*;
+
+fn programs() -> Programs {
+    Programs {
+        shell: r"C:\Windows\System32\cmd.exe".to_owned(),
+        ping: r"C:\Windows\System32\PING.EXE".to_owned(),
+        powershell: r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe".to_owned(),
+    }
+}
+
+#[cfg(windows)]
+fn argument(home: &str) -> String {
+    let config = serde_json::json!({ "state_path": format!(r"{home}\daemon-state.json") });
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(config.to_string())
+}
+
+#[test]
+fn the_file_runs_the_program_once_and_every_line_fits() {
+    let text = script(&programs()).unwrap();
+    assert_eq!(text.matches("%2 %3").count(), 1);
+    assert!(text.ends_with("exit /b 2\r\n)\r\n"));
+    assert!(text.is_ascii());
+    assert!(text.lines().all(|line| line.len() < 8_000));
+    // A closing bracket or a pipe in the message would end the block.
+    assert!(!STOPPED.contains(['(', ')', '&', '|', '<', '>', '^', '%', '"']));
+}
+
+#[test]
+fn a_system_path_a_batch_file_would_change_gives_no_file() {
+    for path in [r"C:\Windöws\PING.EXE", r"C:\%A%\PING.EXE"] {
+        let changed = Programs {
+            ping: path.to_owned(),
+            ..programs()
+        };
+        assert_eq!(script(&changed), None, "{path}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn only_the_file_in_the_home_the_hook_names_is_unwrapped() {
+    let argument = argument(r"C:\guard home");
+    let argv = [r"C:\g.exe", "codex-hook-bridge", &argument].map(str::to_owned);
+    let behind = |file: &str| {
+        let mut tokens = vec![file.to_owned()];
+        tokens.extend_from_slice(&argv);
+        tokens
+    };
+    let ours = behind(r"C:\guard home\native-runtime\codex-hook-guard-v1.cmd");
+    assert_eq!(unwrap(ours), argv);
+    for other in [
+        r"C:\elsewhere\native-runtime\codex-hook-guard-v1.cmd",
+        r"C:\guard home\native-runtime\other.cmd",
+    ] {
+        assert_eq!(unwrap(behind(other)), behind(other), "{other}");
+    }
+    assert_eq!(unwrap(argv.to_vec()), argv);
+}
+
+#[cfg(windows)]
+mod live {
+    use std::fs;
+    use std::io::Write as _;
+    use std::os::windows::process::CommandExt as _;
+    use std::path::PathBuf;
+    use std::process::{Command, Output, Stdio};
+
+    use super::*;
+    use crate::harness_adapter::hook_render::powershell_literal;
+
+    /// A Guard home and a stand-in for Guard's program: a copy of the command
+    /// prompt, which runs what it reads.
+    struct Setup {
+        _root: tempfile::TempDir,
+        home: PathBuf,
+        program: PathBuf,
+        argv: Vec<String>,
+    }
+
+    impl Setup {
+        fn new(home: &str, folder: &str) -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let home = root.path().join(home);
+            let state = home.join("native-runtime");
+            fs::create_dir_all(&state).unwrap();
+            fs::write(state.join("policy-snapshot-v3.json"), "{}").unwrap();
+            let folder = root.path().join(folder);
+            fs::create_dir(&folder).unwrap();
+            let program = folder.join("guard.exe");
+            let found = Programs::find().expect("this machine has the programs");
+            fs::copy(&found.shell, &program).unwrap();
+            fs::write(state.join(FILE), script(found).unwrap()).unwrap();
+            let argv = vec![
+                state.join(FILE).to_str().unwrap().to_owned(),
+                program.to_str().unwrap().to_owned(),
+                "codex-hook-bridge".to_owned(),
+                argument(home.to_str().unwrap()),
+            ];
+            Self {
+                _root: root,
+                home,
+                program,
+                argv,
+            }
+        }
+
+        fn watch(&self, line: &str) {
+            fs::write(self.home.join("native-runtime").join(WATCH_FILE), line).unwrap();
+        }
+
+        /// As Codex starts a hook when the session uses the command prompt,
+        /// with the quoting of either of its versions.
+        fn prompt(&self, input: &str, raw: bool) -> Output {
+            let line = self.argv.join(" ");
+            let mut command = Command::new(&Programs::find().unwrap().shell);
+            command.arg("/C");
+            match raw {
+                true => command.raw_arg(format!("\"{line}\"")),
+                false => command.arg(line),
+            };
+            finish(command, input)
+        }
+
+        /// As Codex starts a hook when the session uses PowerShell.
+        fn powershell(&self, input: &str) -> Output {
+            let words: Vec<_> = self.argv.iter().map(|w| powershell_literal(w)).collect();
+            let line = format!(
+                "& {}\nif ($?) {{ exit 0 }}\nif ($LASTEXITCODE) {{ exit $LASTEXITCODE }}\nexit 1",
+                words.join(" ")
+            );
+            let mut command = Command::new(&Programs::find().unwrap().powershell);
+            command.args(["-NoProfile", "-Command", &line]);
+            finish(command, input)
+        }
+    }
+
+    fn finish(mut command: Command, input: &str) -> Output {
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // A program that never reads its input closes the pipe.
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        child.wait_with_output().unwrap()
+    }
+
+    fn assert_stopped(output: &Output, case: &str) {
+        assert_eq!(output.status.code(), Some(2), "{case}");
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(said.contains("the action was stopped"), "{case}: {said}");
+    }
+
+    fn endings(run: impl Fn(&str) -> Output, program: &PathBuf) {
+        let answered = run("echo answered\r\nexit 0\r\n");
+        assert_eq!(answered.status.code(), Some(0));
+        assert!(String::from_utf8_lossy(&answered.stdout).contains("answered"));
+        for code in ["1", "2", "-1", "-1073741819"] {
+            assert_stopped(&run(&format!("exit {code}\r\n")), code);
+        }
+        fs::write(program, "#!/bin/sh\n").unwrap();
+        assert_stopped(&run("{}"), "malformed");
+        fs::remove_file(program).unwrap();
+        assert_stopped(&run("{}"), "missing");
+    }
+
+    #[test]
+    fn every_other_ending_stops_the_call_from_the_command_prompt() {
+        for raw in [true, false] {
+            let setup = Setup::new("home", "runtime");
+            endings(|input| setup.prompt(input, raw), &setup.program);
+        }
+    }
+
+    #[test]
+    fn every_other_ending_stops_the_call_from_powershell() {
+        for (home, folder) in [
+            ("home", "runtime"),
+            ("o'brien & (guard) home", "my (x86) one"),
+        ] {
+            let setup = Setup::new(home, folder);
+            endings(|input| setup.powershell(input), &setup.program);
+        }
+    }
+
+    #[test]
+    fn a_failed_program_stops_nothing_in_watch_only() {
+        let setup = Setup::new("my home", "runtime");
+        fs::write(&setup.program, "#!/bin/sh\n").unwrap();
+        setup.watch("watch 0\n");
+        assert_eq!(setup.powershell("{}").status.code(), Some(0));
+        for line in ["watch\n", "watch 1\n", "watch x\n", "protect 0\n", ""] {
+            setup.watch(line);
+            assert_stopped(&setup.powershell("{}"), line);
+        }
+    }
+
+    #[test]
+    fn a_hook_is_put_behind_the_file_and_read_back() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let argv = [
+            root.path().join("g.exe").to_str().unwrap().to_owned(),
+            "codex-hook-bridge".to_owned(),
+            argument(home.to_str().unwrap()),
+        ];
+        let wrapped = wrap(&argv).expect("a guarded hook");
+        assert_eq!(
+            fs::read_to_string(&wrapped[0]).unwrap(),
+            script(Programs::find().unwrap()).unwrap()
+        );
+        assert_eq!(wrap(&argv), Some(wrapped.clone()));
+        assert_eq!(unwrap(wrapped.clone()), argv);
+
+        assert!(!is_missing(&wrapped.join(" ")));
+        assert!(is_missing(&argv.join(" ")));
+        fs::write(&wrapped[0], "@exit /b 0").unwrap();
+        assert!(is_missing(&wrapped.join(" ")));
+        fs::remove_file(&wrapped[0]).unwrap();
+        assert!(is_missing(&wrapped.join(" ")));
+    }
+}

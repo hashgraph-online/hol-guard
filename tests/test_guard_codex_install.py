@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shlex
@@ -190,6 +191,11 @@ def test_guard_codex_hook_command_uses_lightweight_authenticated_daemon_bridge(t
             str(home_dir / ".codex" / "config.toml"),
         ]
         tokens = tokens[6:]
+    else:
+        # A batch file in Guard's own folder does the same on Windows.
+        assert Path(tokens[0]) == guard_home / "native-runtime" / "codex-hook-guard-v1.cmd"
+        encoded = tokens[3] + "=" * (-len(tokens[3]) % 4)
+        tokens = [*tokens[1:3], base64.urlsafe_b64decode(encoded).decode("utf-8")]
     bridge_config = json.loads(tokens[2])
 
     assert len(tokens) == 3

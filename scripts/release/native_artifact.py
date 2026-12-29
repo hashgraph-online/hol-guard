@@ -30,7 +30,8 @@ except ModuleNotFoundError:
 
 WORKFLOW = ".github/workflows/release-native-prepare.yml"
 PREFIX = "release-native-warm-"
-MAX_ARTIFACT_BYTES = 128 * 1024 * 1024
+# One prepared runtime already comes to about 110 MiB on Linux.
+MAX_ARTIFACT_BYTES = 256 * 1024 * 1024
 MAX_WARM_BYTES = 5 * MAX_ARTIFACT_BYTES
 # Stored ZIP entries add names, headers and a central directory, not a second
 # copy of the binaries. This reserve exceeds the overhead for our three files.

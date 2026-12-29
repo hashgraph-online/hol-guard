@@ -29,8 +29,11 @@ def _tokens(home: Path, event: str) -> list[str]:
 if os.name == "nt":
 
     @pytest.mark.parametrize("event", _EVENTS)
-    def test_windows_keeps_the_direct_command(tmp_path: Path, event: str) -> None:
-        assert _tokens(tmp_path, event)[1] == "codex-hook-bridge"
+    def test_windows_starts_the_batch_guard(tmp_path: Path, event: str) -> None:
+        # The runtime's own Windows tests run the batch file through each shell.
+        tokens = _tokens(tmp_path, event)
+        assert Path(tokens[0]) == tmp_path / ".hol-guard" / "native-runtime" / "codex-hook-guard-v1.cmd"
+        assert tokens[2] == "codex-hook-bridge"
 
 else:
 

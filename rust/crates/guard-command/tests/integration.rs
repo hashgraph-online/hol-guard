@@ -64,6 +64,7 @@ pub mod legacy_dns_control_expansion;
 pub mod manifest_change_vectors;
 pub mod mcp_package_sources;
 pub mod native_command_source_stream;
+pub mod package_context_unix;
 pub mod package_context_vectors;
 pub mod package_context_windows;
 pub mod package_request_redaction_parity;

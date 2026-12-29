@@ -143,22 +143,24 @@ pub(super) fn flag_warning(flag: &str) -> &'static str {
 }
 
 /// A Guard stopping hook in the form that lets a call proceed when Guard
-/// cannot run. Windows registers no shell guard.
+/// cannot run.
 pub(super) fn unguarded_stopping_hook(ctx: &Ctx, hooks: &Entries) -> bool {
     let unguarded = |handler: &PyVal| {
         handler
             .as_dict()
             .and_then(|handler| get(handler, "command"))
             .and_then(PyVal::as_str)
-            .is_some_and(crate::codex_hook_fail_closed::is_unguarded)
-    };
-    !ctx.windows
-        && ["PreToolUse", "PermissionRequest"].iter().any(|event| {
-            groups(hooks, event).iter().any(|group| {
-                let handlers = group.as_dict().and_then(|group| get(group, "hooks"));
-                matches!(handlers, Some(PyVal::List(handlers)) if handlers.iter().any(unguarded))
+            .is_some_and(|command| match ctx.windows {
+                true => crate::codex_hook_fail_closed::is_unguarded_windows(command),
+                false => crate::codex_hook_fail_closed::is_unguarded(command),
             })
+    };
+    ["PreToolUse", "PermissionRequest"].iter().any(|event| {
+        groups(hooks, event).iter().any(|group| {
+            let handlers = group.as_dict().and_then(|group| get(group, "hooks"));
+            matches!(handlers, Some(PyVal::List(handlers)) if handlers.iter().any(unguarded))
         })
+    })
 }
 
 /// `overlay_live_owned_event_matches`: the manifest's recorded matches,

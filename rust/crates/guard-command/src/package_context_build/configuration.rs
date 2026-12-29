@@ -394,7 +394,8 @@ pub(super) fn configuration_material(
             )?;
         }
     }
-    for (path, npmrc) in user_configuration_paths(fs, manager, input.environment)? {
+    for (path, npmrc) in user_configuration_paths(fs, manager, input.environment, input.workspace)?
+    {
         let inspect = Inspect {
             normalize_npmrc: npmrc,
             dynamic_code: false,

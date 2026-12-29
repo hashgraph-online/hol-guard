@@ -334,13 +334,16 @@ fn hook_env(ctx: &Ctx) -> Step<Vec<(String, PyVal)>> {
     Ok(env)
 }
 
-/// The stopping hooks' argv under the shell guard, on macOS and Linux.
+/// The stopping hooks' argv under the guard this system has.
 fn guarded(ctx: &Ctx, argv: &[String]) -> Option<Vec<String>> {
     let [_, command, config] = argv else {
         return None;
     };
-    if ctx.windows || command != NATIVE_HOOK_COMMAND {
+    if command != NATIVE_HOOK_COMMAND {
         return None;
+    }
+    if ctx.windows {
+        return crate::codex_hook_fail_closed::wrap_windows(argv);
     }
     let watch = crate::codex_hook_fail_closed::watch_file(config)?;
     Some(crate::codex_hook_fail_closed::wrap(
@@ -353,9 +356,11 @@ fn guarded(ctx: &Ctx, argv: &[String]) -> Option<Vec<String>> {
 /// `_managed_hook_groups` and `_manifest_event_bindings`, as ordered JSON.
 pub(super) fn groups(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     let argv = strings(fields.get("argv"))?;
-    let names = hook_render::names_for(fields, [&argv[..]], ctx.windows)?;
+    let wrapped = guarded(ctx, &argv);
+    let named = wrapped.as_deref().filter(|_| ctx.windows).unwrap_or(&argv);
+    let names = hook_render::names_for(fields, [named], ctx.windows)?;
     let command = &hook_render::render(&argv, ctx.windows, &names)?;
-    let guarded = &match guarded(ctx, &argv) {
+    let guarded = &match wrapped {
         Some(wrapped) => hook_render::render(&wrapped, ctx.windows, &names)?,
         None => command.clone(),
     };
