@@ -148,6 +148,69 @@ def test_auto_mode_does_not_save_an_ignored_binary_override(tmp_path: Path, monk
         close_native_residents(guard)
 
 
+@pytest.mark.skipif(os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") != "previous", reason="requires previous resident")
+def test_current_shim_install_after_previous_resident_started(live_hook_root: Path, native_hook_force: Path) -> None:
+    home = live_hook_root / "launcher home"
+    home.mkdir()
+    guard = home / ".hol-guard"
+    env = {
+        **{key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if key in os.environ},
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "HOL_GUARD_HOME": str(guard),
+        "HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY": "1",
+    }
+    # Keep the previous client open while a new process selects the installed
+    # renderer. Older residents reject the context.v1 launcher environment.
+    script = """
+import sys
+from pathlib import Path
+from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.native_context import bound_context_digest_home
+from codex_plugin_scanner.guard.native_harness_client import run_op
+from codex_plugin_scanner.guard.native_resident_client import close_native_residents
+from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+from codex_plugin_scanner.guard.shims import install_guard_shim
+
+home = Path.home()
+guard = home / ".hol-guard"
+context = HarnessContext(home_dir=home, guard_home=guard, workspace_dir=None)
+try:
+    with bound_context_digest_home(guard):
+        status = native_runtime_status()
+        assert status.identity
+        if sys.argv[1] == "previous":
+            assert str(status.identity.path) == sys.argv[2]
+            assert run_op("claude-code", "argv", context, which="session_start")["argv"][0] == sys.argv[2]
+            (home / "ready").touch()
+            input()
+        else:
+            assert status.manifest and str(status.identity.path) != sys.argv[2]
+            manifest = install_guard_shim("cline", context)
+            assert Path(manifest["shim_path"]) == guard / "bin" / "guard-cline"
+finally:
+    close_native_residents(guard)
+"""
+    previous = str(native_hook_force)
+    command = [sys.executable, "-I", "-c", script]
+    with subprocess.Popen(
+        [*command, "previous", previous],
+        cwd=home,
+        env={**env, "HOL_GUARD_NATIVE": "force", "HOL_GUARD_NATIVE_BINARY": previous},
+        stdin=subprocess.PIPE,
+    ) as client:
+        try:
+            deadline = time.monotonic() + 30
+            while not (home / "ready").exists():
+                assert client.poll() is None and time.monotonic() < deadline
+                time.sleep(0.05)
+            subprocess.run([*command, "current", previous], cwd=home, env=env, timeout=60, check=True)
+            assert (guard / "bin" / "guard-cline").stat().st_size > 0
+        finally:
+            client.communicate(b"\\n", timeout=30)
+    assert client.returncode == 0
+
+
 def test_refresh_uses_the_packaged_renderer_after_a_previous_resident_started(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

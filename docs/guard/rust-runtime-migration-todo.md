@@ -59,6 +59,10 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Combined verification
 
+At `6b2ccb1c71`, a live 3.62.0 resident rejected the current launcher environment after the Cline installer had changed six hooks. The installed two-process launcher check failed with `native_transition_invalid` on that build and passed at `6d82c3a354`. On the latter macOS arm64 wheel, a busy Cline owner left all six hooks, ten managed files and the user file unchanged. An immediate retry still found the owner busy. After release, installation and removal succeeded. The three ownership gates and 31 installed checks completed with version-specific skips.
+
+The hosted run at `8aaea4a06f` passed both Windows runtime selections, including the process lifetime and read-only grant checks. A store timeout escaped the final policy binding read in the replay job. With the source fix and the `6d82c3a354` runtime, all six trust-reset replays passed. Dropping the second revision reply during an unleased review blocked delivery. Retrying used the saved approval once. Repeat on the final installed build.
+
 The installed macOS arm64 wheel at `6b2ccb1c71` matched 1,276 Guard modules and excluded 31 retired modules. Its packaged outage contract matched the runtime export. For seven harness names and four events, all 28 expired responses matched the standalone renderer. The same-store upgrade passed again. All 31 installed verification commands exited successfully, with version-specific skips. The current daemon exited with status 0 after the interrupt. The previous daemon stopped on the signal with status -2.
 
 The hosted run at `5ddfc37411` caught stale platform inventory entries and a missing integer type for reaped process identifiers. At `6b2ccb1c71`, the local audit accepted all 516 platform entries and the changed adapters passed type checking. Verify both jobs on the next combined push.

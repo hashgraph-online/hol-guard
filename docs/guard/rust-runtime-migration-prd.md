@@ -8,6 +8,10 @@ Finish the hook migration in [PR #11095](https://github.com/hashgraph-online/hol
 
 Review and merge the complete migration as one change. Keep intermediate commits local for verification and rollback. Before pushing a batch, check the platform inventory and type check the changed adapters alongside the installed build. Group review fixes into that push. Evidence from an earlier build applies only to that build.
 
+Include the live upgrade in the same installed verification job. Start the previous resident before a new client installs a launcher. Select a renderer that understands the launcher environment before writing any hook. If a live owner prevents handoff, preserve the existing launchers and managed files byte for byte. Retry after the owner exits and verify removal. Never transfer an open transaction or a held directory lease.
+
+An unleased review needs matching policy bindings before and after review. A lost store reply while reading the local CLI revision leaves the binding unproven. Refuse delivery before spending a claimed approval, and verify that a later review can still use it.
+
 The native renderer and the packaged fallback must accept the same structured outage documents. Compare the installed contract with the runtime output and check expired requests across the supported destinations and aliases. In an upgrade check, start with the previous client and reuse its store, then confirm that a stale process identity cannot resume a review and a later live process still can.
 
 Both outage renderers must use the same Rust list of event fields for read-only requests. Tool contents must stay out of those requests, even if the full payload fits the transport. Preserve the original payload for activity writes. If a reply identifies another event, stop even when its response is missing. If the expected event lacks a response, try the next read-only renderer.

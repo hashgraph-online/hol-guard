@@ -14,6 +14,7 @@ from typing import cast, final
 
 from .mdm.runtime_request import runtime_answer
 from .native_execution import _resident_request
+from .native_guard_store import NativeGuardStoreUnavailable
 from .native_hook_availability import offline_availability, projected_route
 from .native_hook_review_binding import native_hook_review_binding
 from .native_process_stop_scope import native_stdio_lease
@@ -279,7 +280,9 @@ def published_binding_token(publisher: object, *, deadline: float | None = None)
         if not isinstance(guard_home, Path):
             return None
         return native_hook_review_binding(marker, identity, cli_revision, guard_home, deadline=deadline)
-    except (OSError, RuntimeError, TypeError, ValueError, KeyError, IndexError):
+    except (NativeGuardStoreUnavailable, OSError, RuntimeError, TypeError, ValueError, KeyError, IndexError):
+        # A lost revision read leaves the unleased review without binding
+        # proof. The native handoff refuses it before the final spend.
         return None
 
 
