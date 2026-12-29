@@ -14,7 +14,7 @@ import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript
 type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
 export default function OverviewConversation({
   network, device, apps, nativeSetup,
-  canStart, canStartOmp, rosterReady, team,
+  canStart, canStartOmp, rosterReady, team, chooseProject,
 }: {
   network: string;
   device: string;
@@ -24,6 +24,7 @@ export default function OverviewConversation({
   canStartOmp?: boolean;
   rosterReady: boolean;
   team?: Recipient[];
+  chooseProject?: () => void;
 }) {
   const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
@@ -308,6 +309,13 @@ export default function OverviewConversation({
             </ActionButton>
           )}
           {enough && <ThreadRecipients projects={projects} sessions={sessions} recipients={choices} change={choose} connecting={connecting} />}
+          {chooseProject && nativeSetup && rosterReady && apps.length >= 2 && loaded && !failed &&
+            !readFailed && thread === null && !enough && !choices.length && !draft.recovering && (
+              <div className="space-y-2">
+                <p className="text-sm text-slate-600">Your agents are here. Choose a folder for them to work in.</p>
+                <ActionButton onClick={chooseProject}>Choose a project</ActionButton>
+              </div>
+            )}
           {draft.field}
           {canStart && codex && (available || terminal) && (
             <label className="flex min-h-11 items-center gap-2 text-sm">

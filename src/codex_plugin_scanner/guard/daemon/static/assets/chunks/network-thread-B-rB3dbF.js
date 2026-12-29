@@ -1,5 +1,5 @@
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, p as projectSessions } from "./network-workspace-yw2l-Khv.js";
+import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-Cw9CPUcu.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./connect-guard-cloud-button-vvdpaul5.js";
 import "./app-catalog-QSejsdJy.js";
@@ -625,8 +625,8 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
       const current = ++request;
       try {
         const [all, active, settings] = await Promise.all([
-          listContextWorkspaces(signal),
-          contextAgentAvailability(signal),
+          readProjectStatus(listContextWorkspaces, signal),
+          readProjectStatus(contextAgentAvailability, signal),
           nativeSetup ? fetchSettings() : void 0
         ]);
         if (signal.aborted || current !== request) return;
@@ -685,7 +685,8 @@ function OverviewConversation({
   canStart,
   canStartOmp,
   rosterReady,
-  team
+  team,
+  chooseProject
 }) {
   const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
@@ -942,6 +943,10 @@ function OverviewConversation({
         }
       ),
       enough && /* @__PURE__ */ jsxRuntimeExports.jsx(ThreadRecipients, { projects, sessions, recipients: choices, change: choose, connecting }),
+      chooseProject && nativeSetup && rosterReady && apps.length >= 2 && loaded && !failed && !readFailed && thread === null && !enough && !choices.length && !draft.recovering && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Your agents are here. Choose a folder for them to work in." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: chooseProject, children: "Choose a project" })
+      ] }),
       draft.field,
       canStart && codex && (available || terminal) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2 text-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
