@@ -41,6 +41,10 @@ _RESULT_SCHEMA = "guard-hook-render-result.v1"
 _TIMEOUT_SECONDS = 5.0
 _CURSOR_PROBE_TIMEOUT_SECONDS = 9.0
 _MAX_REQUEST_BYTES = 256 * 1024
+# The browser reviews Rust may answer from a site grant or leave to Guard's relay
+# (`hook_direct_site_grant.rs`). Only these carry the hook, so a large file edit keeps
+# its small request; Rust still decides whether the review counts.
+_SITE_GRANT_REVIEW_CODES = ("native_mcp_tool_review", "native_browser_reapproval_required")
 # ``cli_hook_emit`` carries a whole daemon answer as escaped JSON text and
 # ``cursor_shell_route`` carries the edge result the daemon already produced;
 # the resident gives both kinds the larger budget (``hook_render_max_bytes``).
@@ -327,7 +331,7 @@ def native_saved_decision_response(
     if token is None:
         return None
     selector: dict[str, object] = {"check": "action", "artifact_id": artifact_id, "token": token}
-    if payload is not None and native_result.get("reason_code") == "native_mcp_tool_review":
+    if payload is not None and native_result.get("reason_code") in _SITE_GRANT_REVIEW_CODES:
         # The resident derives a site grant's selectors from the hook itself (BP-T065), reading
         # the launch from the hook's home when no lane binds one.
         selector.update(payload=dict(payload), review=dict(native_result))

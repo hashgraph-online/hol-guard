@@ -131584,6 +131584,84 @@
       }
     },
     {
+      "id": "opened-page-playwright-relayed-click",
+      "fix_area": "browser",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "mcp__playwright__browser_click",
+      "tool_input": {
+        "element": "Next: configuration",
+        "ref": "e3"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "browser_session": {
+        "state": "product-opened-site",
+        "open": "https://docs.example.test/guide",
+        "relay": true
+      }
+    },
+    {
+      "id": "opened-page-playwright-relayed-click-background",
+      "fix_area": "browser",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "mcp__playwright__browser_click",
+      "tool_input": {
+        "element": "Next: configuration",
+        "ref": "e3"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "browser_session": {
+        "state": "product-opened-site",
+        "open": "https://docs.example.test/guide",
+        "relay": true,
+        "background": true
+      }
+    },
+    {
+      "id": "neg-opened-page-playwright-relayed-delete-click",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "mcp__playwright__browser_click",
+      "tool_input": {
+        "element": "Delete account",
+        "ref": "e4"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "browser_session": {
+        "state": "product-opened-site",
+        "open": "https://docs.example.test/guide",
+        "relay": true
+      }
+    },
+    {
+      "id": "neg-opened-page-playwright-relayed-delete-click-background",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "mcp__playwright__browser_click",
+      "tool_input": {
+        "element": "Delete account",
+        "ref": "e4"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "browser_session": {
+        "state": "product-opened-site",
+        "open": "https://docs.example.test/guide",
+        "relay": true,
+        "background": true
+      }
+    },
+    {
       "id": "neg-setting-of-a-cache-the-sandbox-chose",
       "fix_area": "negative",
       "harnesses": [

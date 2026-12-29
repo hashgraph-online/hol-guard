@@ -29,7 +29,7 @@ from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import UNSET_CLI, allow_ready_cli, setup_lookup_ran_late
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
 from tests.benign_fp_gate_launchers import host_tool_path
-from tests.benign_fp_gate_opened_page import open_first
+from tests.benign_fp_gate_opened_page import open_first, relay_launch
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
     ENVIRONMENTS,
@@ -147,7 +147,10 @@ def _payload(case: ReplayCase, fixture: BenignFixture) -> dict[str, object]:
 
 
 def _replay(case: ReplayCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], list[dict]]:
-    with contained_entry(case, fixture.guard_home):
+    with (
+        contained_entry(case, fixture.guard_home),
+        relay_launch(case.opened_page, fixture.home, fixture.guard_home),
+    ):
         return _replay_once(case, fixture, worker)
 
 
@@ -181,7 +184,7 @@ def _replay_once(case: ReplayCase, fixture: BenignFixture, worker: HookWorker) -
         )
 
     if case.opened_page is not None:
-        payload = open_first(case.opened_page, case.tool, payload, case.case_id, send)
+        payload = open_first(case.opened_page, case.tool, payload, case.case_id, send, worker.store.path)
         # What the page's own opening asked is another row's subject.
         approvals = RetryApprovals(worker.store)
 

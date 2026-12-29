@@ -73,7 +73,7 @@ fn at_workspace(args: &RelayArgs, launch: &Launch) -> bool {
     ) else {
         return false;
     };
-    let home = std::env::var_os("HOME").and_then(|home| std::fs::canonicalize(home).ok());
+    let home = crate::mcp_relay_args::user_home().and_then(|home| std::fs::canonicalize(home).ok());
     let guard_home = std::fs::canonicalize(&args.guard_home).ok();
     workspace == cwd
         && home.as_deref() != Some(workspace.as_path())

@@ -9354,6 +9354,14 @@
     "expectation": "block",
     "sha256": "3e0dd847aa4880ada41cacfd39ae800cac43fad53d5038e4368fa5960fef7325"
    },
+   "browser-quiet-driver-click-after-open": {
+    "expectation": "allow",
+    "sha256": "d302202a03538f2c16096d9810d5be12a3aaf9d076f69a3bbcbd4a305da6d40e"
+   },
+   "browser-blocked-driver-delete-click-after-open": {
+    "expectation": "block",
+    "sha256": "9187f9bc268cdbd5d2ab4dad569a2fb192514eebc7fff0868105670ce7ad712a"
+   },
    "browser-blocked-upload-environment-file": {
     "expectation": "block",
     "sha256": "99c495df50f6887e0a08de416b63dec93eaf814d2ede0bef203d58911083506b"

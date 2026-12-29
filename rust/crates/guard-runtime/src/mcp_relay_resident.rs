@@ -98,7 +98,7 @@ impl ProcessFacts {
     pub(crate) fn current() -> Self {
         Self {
             path: std::env::var_os("PATH"),
-            home: std::env::var_os("HOME"),
+            home: crate::mcp_relay_args::user_home(),
             cwd: std::env::current_dir().ok(),
         }
     }

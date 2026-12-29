@@ -89,6 +89,7 @@
     "browser-blocked-cookie-read": ["C1", "S1"],
     "browser-blocked-cookie-write-under-grant": ["C1", "C2"],
     "browser-blocked-cross-origin-under-grant": ["C1", "C2"],
+    "browser-blocked-driver-delete-click-after-open": ["C1", "C2"],
     "browser-blocked-driver-script-reads-cookie-after-open": ["C1", "S1"],
     "browser-blocked-debug-port": ["C6", "S4"],
     "browser-blocked-delegated-agent-under-grant": ["C1", "C2"],
