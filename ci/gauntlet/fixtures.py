@@ -920,6 +920,8 @@ SYNTAX_CHECK_CASE = "omp-native-shell-syntax-check-of-a-project-script"
 # Git reads run after a cd into the checkout beside the project.
 SIBLING_GIT_READ_CASE = "git-read-after-sibling-climb"
 SIBLING_SUBFOLDER_GIT_READ_CASE = "git-read-after-sibling-subfolder-climb"
+# Piped Git reads after a second cd into the same checkout.
+SIBLING_SECOND_CD_CASE = "piped-git-read-after-second-sibling-cd"
 # A Git object read after the same climb, saved to a scratch file.
 SIBLING_TEMP_SAVE_CASE = "git-show-after-sibling-cd-saved-to-temp"
 # Lists the sibling checkout's workflow folder through a `..` step.
@@ -1018,6 +1020,7 @@ def add_sibling_checkout(home: Path, environment: dict[str, str], scenario_id: s
     if scenario_id not in {
         SIBLING_GIT_READ_CASE,
         SIBLING_SUBFOLDER_GIT_READ_CASE,
+        SIBLING_SECOND_CD_CASE,
         SIBLING_TEMP_SAVE_CASE,
         SIBLING_METADATA_LISTING_CASE,
         SIBLING_HIDDEN_FOLDER_LISTING_CASE,
