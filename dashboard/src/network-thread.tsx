@@ -11,7 +11,7 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 import { cloud, useConnectorTeam, useWaitingBots, useProjects } from "./network-thread-connections";
 import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript } from "./network-thread-transcript";
-const received = (a: Attachment) => !!a.revision && typeof a.revision === "object" && "received" in a.revision;
+const received = (a?: Attachment) => !!a?.revision && typeof a.revision === "object" && "received" in a.revision;
 type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
 export default function OverviewConversation({
   network, device, apps, nativeSetup,
@@ -67,13 +67,13 @@ export default function OverviewConversation({
   const { nextChat, onSetup, onManage, connecting } = useConnectorTeam(chats, readyToConnect ? next : undefined);
   // Open terminals share the runtime’s eight slots with temporary turns.
   const full = occupied + fresh.length > 8;
-  const valid =
-    readyToConnect && !writing && !connecting && rosterReady && !full &&
+  const localOnly = fresh.length === choices.length;
+  const valid = readyToConnect && !writing && !connecting && rosterReady && !full &&
     new Set(selected.map((p) => p?.app)).size === selected.length &&
     reachable &&
     selected.every((p) => p && sessions.get(p.scope_id)) &&
     !loadingNote &&
-    (!attachment || !!source);
+    (!attachment || (!!source && (!received(attachment) || localOnly)));
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
   const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length &&
@@ -119,7 +119,7 @@ export default function OverviewConversation({
       const signal = AbortSignal.timeout(12000);
       const result = await requestContextWorkspace(
         "workspace",
-        { action: "cluster_notes", scope_id: project.scope_id, network_id: draft || reply ? undefined : network },
+        { action: "cluster_notes", scope_id: project.scope_id, network_id: draft || reply || !localOnly ? undefined : network },
         undefined,
         signal,
       );
@@ -129,7 +129,7 @@ export default function OverviewConversation({
           (note) =>
             typeof note?.id === "string" &&
             typeof note.text === "string" &&
-            fitsSharedNote(project.app, note.text),
+            (typeof note.received === "string" || fitsSharedNote(project.app, note.text)),
         )
         .map((note) => ({
           scope_id: project.scope_id,
@@ -364,7 +364,7 @@ export default function OverviewConversation({
             selected.map(
               (p) =>
                 p &&
-                (!!p.sharing?.notes.documents || p.has_received_notes) &&
+                (!!p.sharing?.notes.documents || (localOnly && p.received_note_networks?.includes(network))) &&
                 !attachment && (
                   <ActionButton key={p.scope_id} variant="outline" onClick={() => void attach(p)}>
                     Choose a note from {name(p.app)}
@@ -376,7 +376,7 @@ export default function OverviewConversation({
           {attachment && (
             <details open key={attachment.scope_id} className="group space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
               <summary className="cursor-pointer break-words font-semibold">
-                {source ? (received(attachment) ? "Received note in " : "Note from ") + name(source.app) : "Source disconnected"}
+                {!source && "Source disconnected"}{source && (received(attachment) ? "Received note in " : "Note from ") + name(source.app)}
                 <span className="block truncate font-normal group-open:hidden">{attachment.text}</span>
               </summary>
               <blockquote className="whitespace-pre-wrap break-words">{attachment.text}</blockquote>
@@ -393,6 +393,7 @@ export default function OverviewConversation({
                   ))}
                 </select>
               )}
+              {received(attachment) && !localOnly && <p role="alert">Remove this note or start fresh local sessions for everyone.</p>}
               <p>{received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : "Each agent saves a copy. Other chats with project access can see it."}</p>
               <ActionButton
                 variant="quiet"
@@ -400,8 +401,7 @@ export default function OverviewConversation({
                   setAttachment(undefined);
                   setNotes([]);
                   setNoteError("");
-                }}
-              >
+                }}>
                 Remove note
               </ActionButton>
             </details>

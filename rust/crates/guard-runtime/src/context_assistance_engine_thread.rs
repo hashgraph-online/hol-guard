@@ -72,22 +72,24 @@ impl Conversation {
         initial: bool,
         sessions: &mut crate::context_assistance_agents::Sessions,
     ) -> Result<(), RuntimeError> {
-        let record = json!({"network":network,"device":self.device,"ids":self.ids,"roots":self.roots,"thread":self.dashboard_view(),"accepted":self.accepted});
+        let record = json!({"network":network,"device":self.device,"ids":self.ids,"roots":self.roots,"thread":self.dashboard_view(true),"accepted":self.accepted});
         if let Some(accepted) = draft::save_round(home, &record_key(network), record, initial)? {
             self.accepted = Some(accepted);
         }
         self.wake(home, sessions);
         Ok(())
     }
-    fn dashboard_view(&self) -> Value {
+    fn dashboard_view(&self, saving: bool) -> Value {
         let mut view = self.view();
         // Received material remains revocable. Never persist it in the transcript.
-        if self
-            .attachment
-            .as_ref()
-            .is_some_and(|n| n.received.is_some())
+        if saving
+            && self
+                .attachment
+                .as_ref()
+                .is_some_and(|n| n.received.is_some())
         {
             view["note"] = Value::Null;
+            view["received_attachment"] = json!(true);
         }
         view["folders"] = json!(self.folders);
         if self.requested {
@@ -194,7 +196,11 @@ impl Engine {
         }
         for ((session, id), app) in t.participants.iter().zip(&t.apps).skip(t.replies.len()) {
             let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
-            policy_current(&self.home, scope, runtime)?;
+            if t.attachment.as_ref().is_some_and(|a| a.received.is_some()) {
+                policy::refresh_scope(&self.home, scope, runtime)?;
+            } else {
+                policy_current(&self.home, scope, runtime)?;
+            }
             if scope.revoked
                 || &scope.app != app
                 || !scope.policy.features.agent_context
@@ -325,7 +331,7 @@ impl Engine {
                 .get_mut(&network)
                 .ok_or(RuntimeError::ScopeDenied)?;
             t.save_and_wake(&self.home, &network, true, &mut self.agents)?;
-            Ok(json!({"thread":t.dashboard_view()}))
+            Ok(json!({"thread":t.dashboard_view(false)}))
         });
         if result.is_err() {
             self.remove_thread(runtime, &network);
@@ -404,7 +410,7 @@ impl Engine {
             return Ok(json!({"thread":previous(self,network)?}));
         }
         self.check_thread(runtime, network)?;
-        Ok(json!({"thread":self.threads[network].dashboard_view()}))
+        Ok(json!({"thread":self.threads[network].dashboard_view(false)}))
     }
     pub(super) fn take_turn(
         &mut self,

@@ -124,7 +124,16 @@ impl Engine {
             .ok_or(RuntimeError::ScopeDenied)?;
         self.check_selection(runtime, network, &note)?;
         let source = apps[pos].clone();
-        if !valid(&format!("Shared by {source}\n{}", note.text)) {
+        if note.revision.get("received").is_some() {
+            if !cfg!(unix)
+                || participants
+                    .iter()
+                    .zip(apps)
+                    .any(|((id, _), app)| id.strip_prefix("start:") != Some(app.as_str()))
+            {
+                return Err(RuntimeError::ScopeDenied);
+            }
+        } else if !valid(&format!("Shared by {source}\n{}", note.text)) {
             return Err(RuntimeError::RequestInvalid);
         }
         Ok(Attachment {
@@ -141,17 +150,37 @@ impl Engine {
         network: &str,
         note: &Selection,
     ) -> Result<(), RuntimeError> {
-        let received = note.revision.get("received").is_some();
-        let detail = self.thread_notes(runtime, &note.scope_id, received.then_some(network))?;
-        if !detail["notes"].as_array().is_some_and(|docs| {
-            docs.iter().any(|doc| {
-                let revision = match doc.get("received") {
-                    Some(digest) => json!({"received":digest}),
-                    None => detail["revision"].clone(),
-                };
-                revision == note.revision && doc["id"] == note.note_id && doc["text"] == note.text
+        if note.revision.get("received").is_some() {
+            crate::agent_network_local::require_networks(&self.home)
+                .map_err(|_| RuntimeError::ScopeDenied)?;
+            let scope = self
+                .scopes
+                .get_mut(&note.scope_id)
+                .ok_or(RuntimeError::ScopeDenied)?;
+            policy::refresh_scope(&self.home, scope, runtime)?;
+            scope.root.revalidate()?;
+            if !scope.policy.features.agent_context || scope.app == "dashboard" {
+                return Err(RuntimeError::ScopeDenied);
+            }
+            let current =
+                scope
+                    .graph
+                    .received_notes(runtime, &self.home, network, Some(&note.note_id))?;
+            return current
+                .iter()
+                .any(|doc| {
+                    doc["text"] == note.text && note.revision == json!({"received":doc["received"]})
+                })
+                .then_some(())
+                .ok_or(RuntimeError::ContextStale);
+        }
+        let detail = self.cluster_notes(runtime, &note.scope_id)?;
+        if note.revision != detail["revision"]
+            || !detail["notes"].as_array().is_some_and(|docs| {
+                docs.iter()
+                    .any(|doc| doc["id"] == note.note_id && doc["text"] == note.text)
             })
-        }) {
+        {
             return Err(RuntimeError::ContextStale);
         }
         Ok(())
@@ -166,7 +195,9 @@ impl Engine {
         let mut detail = self.cluster_notes(runtime, id)?;
         if let Some(network) = network {
             let scope = self.scopes.get(id).ok_or(RuntimeError::ScopeDenied)?;
-            let received = scope.graph.received_notes(runtime, &self.home, network)?;
+            let received = scope
+                .graph
+                .received_notes(runtime, &self.home, network, None)?;
             detail["notes"]
                 .as_array_mut()
                 .ok_or(RuntimeError::ContextStale)?

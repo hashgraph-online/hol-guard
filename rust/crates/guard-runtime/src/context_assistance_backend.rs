@@ -78,6 +78,8 @@ pub(super) struct Backend {
     network_workspace_id: Option<String>,
     #[cfg(feature = "agent_network_mls")]
     network_sources: BTreeSet<String>,
+    #[cfg(feature = "agent_network_mls")]
+    pub(super) note_networks: BTreeSet<String>,
     restored: bool,
     deferred_scope: Option<(
         std::sync::Arc<guard_context_assistance::PreparedEvidenceGeneration>,
@@ -133,6 +135,8 @@ impl Backend {
             network_workspace_id: None,
             #[cfg(feature = "agent_network_mls")]
             network_sources: BTreeSet::new(),
+            #[cfg(feature = "agent_network_mls")]
+            note_networks: BTreeSet::new(),
             restored: false,
             deferred_scope: None,
         }
@@ -165,42 +169,6 @@ impl Backend {
             return Err(RuntimeError::ScopeDenied);
         }
         Ok(json!({"revision":self.note_revision,"notes":self.notes}))
-    }
-    #[cfg(feature = "agent_network_mls")]
-    pub(super) fn received_notes(
-        &self,
-        runtime: &VerifiedRuntime,
-        home: &std::path::Path,
-        network: &str,
-    ) -> Result<Vec<Value>, RuntimeError> {
-        let (Some(Mode::Shared(domain)), Some(workspace)) =
-            (&self.mode, self.network_workspace_id.as_deref())
-        else {
-            return Ok(Vec::new());
-        };
-        let mut notes = Vec::new();
-        let mut bytes = 0;
-        for (source, approved) in
-            crate::agent_network_local::reviewed_workspace_sources(home, workspace)
-        {
-            if approved.note_network.as_deref() != Some(network)
-                || !self.network_sources.contains(&source)
-            {
-                continue;
-            }
-            let docs =
-                runtime.reviewed_network_documents(domain, &source, &approved.source_digest)?;
-            for doc in docs.values() {
-                if notes.len() >= 32 || bytes + doc.text.len() > 32768 {
-                    continue;
-                }
-                bytes += doc.text.len();
-                notes.push(
-                    json!({"id": doc.id, "text": doc.text, "received":approved.source_digest}),
-                );
-            }
-        }
-        Ok(notes)
     }
     pub(super) fn include_notes(&self, mut sources: BTreeSet<String>) -> BTreeSet<String> {
         if self.access.read {

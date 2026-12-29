@@ -371,13 +371,9 @@ impl Engine {
                         #[cfg(feature = "agent_network_mls")]
                         if networks_enabled {
                             let mut result = result;
-                            result["has_received_notes"] = json!(
-                                !scope.revoked
-                                    && scope
-                                        .graph
-                                        .reviewed_sources()
-                                        .is_some_and(|s| !s.is_empty())
-                            );
+                            if !scope.revoked && !scope.graph.note_networks.is_empty() {
+                                result["received_note_networks"] = json!(scope.graph.note_networks);
+                            }
                             result["network_context_admission"] = json!(
                                 !scope.revoked && scope.graph.can_admit_network_context(runtime)
                             );
