@@ -45,7 +45,10 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const contextTab = useRef<HTMLButtonElement>(null);
   const workspaceNode = useRef<HTMLDivElement | null>(null);
   function openContext(project?: ContextWorkspaceScope, suggestion?: ApprovedSuggestion, answer?: string) {
-    setSection({ route, tab: "context", project, suggestion, answer, owner: enrollmentScope });
+    showContext({ project, suggestion, answer });
+  }
+  function showContext(options: Pick<NonNullable<typeof section>, "project" | "suggestion" | "answer" | "connect">) {
+    setSection({ route, tab: "context", ...options, owner: enrollmentScope });
     refreshNetworkStatus();
     contextTab.current?.focus();
   }
@@ -65,11 +68,11 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const [pairing, setPairing] = useState(false);
   const [agentForm, setAgentForm] = useState(emptyAgentForm);
   useNetworkDraft(!!name || Object.entries(emptyAgentForm).some(([key, value]) => agentForm[key as keyof typeof agentForm] !== value));
-  const [section, setSection] = useState<{ route: string; team?: Pick<ContextWorkspaceScope, "app" | "scope_id">[]; manageApp?: string; project?: ContextWorkspaceScope; answer?: string; inviteSetup?: boolean; owner?: number; suggestion?: ApprovedSuggestion; tab: 'swarm' | 'activity' | 'agents' | 'context' | 'work' | 'policies' | 'audit' }>();
+  const [section, setSection] = useState<{ route: string; team?: Pick<ContextWorkspaceScope, "app" | "scope_id">[]; manageApp?: string; project?: ContextWorkspaceScope; answer?: string; connect?: boolean; inviteSetup?: boolean; owner?: number; suggestion?: ApprovedSuggestion; tab: 'swarm' | 'activity' | 'agents' | 'context' | 'work' | 'policies' | 'audit' }>();
   const route = props.route ?? '/clusters';
-  // Transfer the answer once. A remount must not restore a discarded or sent draft.
+  // Transfer the draft or setup click once. Do not replay either on remount.
   useLayoutEffect(() => {
-    if (section?.answer) setSection(current => current === section ? { ...current, answer: undefined } : current);
+    if (section?.answer || section?.connect) setSection(current => current === section ? { ...current, answer: undefined, connect: false } : current);
   }, [section]);
   const uncertain = useSyncExternalStore(subscribeSetup, () => unconfirmedSetup.has(route), () => false);
   const encodedId = route.startsWith("/clusters/") ? route.slice("/clusters/".length) : null;
@@ -365,7 +368,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       </p>}
       {!uncertain && route === "/clusters/join" && status?.enabled && !status.recovery_required && (
         <div hidden={statusUnavailable} inert={statusUnavailable}>
-          <NetworkJoinPanel key={enrollmentScope}
+          <NetworkJoinPanel inactive={statusUnavailable} key={enrollmentScope}
             onJoined={id => currentScope.current === enrollmentScope ? openNetwork(id) : refreshNetworkStatus()}
             onUnconfirmed={() => currentScope.current === enrollmentScope ? checkUnconfirmedSetup() : refreshNetworkStatus()}
             profiles={status.enrollment_auth === "cloud_dpop_v1"
@@ -414,6 +417,11 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     </p>}
     {savedNetwork && <Activity mode={selectedNetwork && activeTab === 'swarm' ? 'visible' : 'hidden'} key={JSON.stringify([enrollmentScope, savedNetwork.network_id, savedNetwork.device_enrollment_ref])}>
       <section className="space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-3 sm:p-8" aria-label="Cluster overview">
+        {needsPeer && savedNetwork.messaging_setup &&
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white p-3 text-sm text-slate-700">
+            <p>This device can’t send notes yet. Connect both devices to share encrypted notes.</p>
+            <ActionButton variant="outline" onClick={() => showContext({ connect: true })}>Connect devices</ActionButton>
+          </div>}
         <div className="flex flex-wrap items-center gap-3">
           {canAdd && <ActionButton type="button" onClick={() => openAgentPicker(route)} variant={roster.some(a => a.state === "local") ? "outline" : "primary"}>Add an agent</ActionButton>}
           {savedNetwork.can_invite && <InviteShortcut key={savedNetwork.network_id} />}
@@ -425,11 +433,6 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
         <NetworkSwarm key={savedNetwork.network_id} clusterName={networkLabel(savedNetwork)} agents={roster}
           canAdd={canAdd} manageApp={localPicker && canAdd ? app => openAgentPicker(route, app) : undefined} retry={() => setRosterRevision(v => v + 1)}
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
-        {needsPeer && savedNetwork.messaging_setup &&
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-blue-100 pt-3 text-sm text-slate-700">
-            <p>Once both devices have joined, connect them to share notes.</p>
-            <ActionButton variant="outline" onClick={() => openContext()}>Connect devices</ActionButton>
-          </div>}
         {savedNetwork.mls_epoch_update_required && <p role="status">{keyStatus(savedNetwork)}</p>}
       </section>
     </Activity>}
@@ -450,6 +453,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       {contextNetwork?.messaging_setup && !contextNetwork.mls_epoch_update_required && !status?.recovery_required &&
         <NetworkMessaging key={enrollmentScope + ":" + contextNetwork.network_id + ":" + contextNetwork.mls_epoch}
           network={contextNetwork.network_id} recipients={contextNetwork.context_recipients}
+          startSetup={!!needsPeer && !contextUnavailable && section?.owner === enrollmentScope && section.route === route && section.connect}
           refresh={refreshNetworkStatus} status={status ?? undefined} cloudProfile={props.cloudProfile} />}
       {activeTab === "agents" && !routeNetworkId && !statusUnavailable && !props.enrollmentAgent &&
         <AgentDestinations status={status} open={openAgentPicker} />}

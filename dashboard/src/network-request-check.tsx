@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import type { AgentNetworkJoinRequest } from "./guard-api";
+import { previewClusterInvite, readInvite } from "./network-enrollment-api";
 import { sha256 } from "./network-digest";
 
 export function OwnerCode({ fingerprint }: { fingerprint: string }) {
@@ -32,20 +33,63 @@ export function OwnerCheck({ received, name, expiresAt, fingerprint, confirmed, 
   </div>;
 }
 
-export function InviteCheck({ checking, waiting, disabled, onCheck }: {
-  checking: boolean;
-  waiting: boolean | "more";
-  disabled: boolean;
-  onCheck: () => void;
+export function InviteCheck({ keyPackage, address, onReceive }: {
+  keyPackage: string;
+  address: string;
+  onReceive: (text: string) => void;
 }) {
-  let label = "Check for invite";
-  if (checking) label = "Checking…";
-  else if (waiting === "more") label = "Keep checking";
-  return <div className="mb-4">
-    <ActionButton variant="outline" disabled={disabled} onClick={onCheck}>{label}</ActionButton>
-    {waiting && !checking && <p role="status" className="mt-2 text-sm">{waiting === "more"
-      ? "Your invite may be further down the list. Keep checking to continue."
-      : "No invite yet. Check again after the owner approves your request."}</p>}
+  const [attempt, retry] = useState(0);
+  const [phase, setPhase] = useState<"waiting" | "checking" | "paused" | "failed">("waiting");
+
+  // A manual paste or discarded request must win over an in-flight preview.
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    const deadline = Date.now() + 10 * 60_000;
+    let timer: number;
+    async function check() {
+      if (controller.signal.aborted) return;
+      if (Date.now() >= deadline) return setPhase("paused");
+      if (document.hidden) {
+        timer = window.setTimeout(check, 5000);
+        return;
+      }
+      setPhase("checking");
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
+        const result = await previewClusterInvite(keyPackage, address, signal);
+        if (controller.signal.aborted) return;
+        if (document.hidden) {
+          setPhase("waiting");
+          timer = window.setTimeout(check, 5000);
+          return;
+        }
+        if (result.invite) {
+          const text = JSON.stringify(result.invite);
+          if (!readInvite(text)) throw new Error("Invalid invitation");
+          onReceive(text);
+          return;
+        }
+        setPhase("waiting");
+        timer = window.setTimeout(check, result.more ? 5000 : 15000);
+      } catch {
+        if (!controller.signal.aborted) setPhase("failed");
+      }
+    }
+    timer = window.setTimeout(check, attempt ? 0 : 5000);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [keyPackage, address, attempt, onReceive]);
+
+  const stopped = phase === "failed" || phase === "paused";
+  return <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+    <p role="status">{phase === "failed" ? "Guard couldn’t check for an invite. Try again or paste it below."
+      : phase === "paused" ? "Still waiting? Resume checking or paste the invite below."
+      : "Guard checks for your invite automatically. You’ll review it before joining."}</p>
+    <ActionButton variant="outline" disabled={phase === "checking"} onClick={() => retry(n => n + 1)}>
+      {stopped ? "Resume checking" : "Check for invite"}
+    </ActionButton>
   </div>;
 }
 
