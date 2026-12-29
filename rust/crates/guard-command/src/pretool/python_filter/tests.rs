@@ -241,8 +241,21 @@ fn a_venv_launcher_symlink_to_system_python_still_counts_as_workspace_python() {
     let launcher = bin.join("python3");
     std::os::unix::fs::symlink(&outside, &launcher).unwrap();
 
-    let workspace = root.join("project");
-    let workspace = workspace.to_str().unwrap();
+    let project = root.join("project");
+    // A command run from a folder below still starts the checkout's own
+    // virtual environment.
+    let below = project.join("tools");
+    std::fs::create_dir_all(&below).unwrap();
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    assert!(!path_outside_workspace(
+        launcher.to_str().unwrap(),
+        below.to_str()
+    ));
+    assert!(path_outside_workspace(
+        outside.to_str().unwrap(),
+        below.to_str()
+    ));
+    let workspace = project.to_str().unwrap();
     // Resolving the final symlink gives a system path; Python nevertheless
     // uses the invoked .venv path to load startup .pth files without -S.
     assert!(!path_outside_workspace(
