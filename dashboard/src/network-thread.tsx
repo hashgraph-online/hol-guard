@@ -209,7 +209,7 @@ export default function OverviewConversation({
           network_id: network,
           device_ref: device,
           message,
-          attachment,
+          attachment: received(attachment) ? { ...attachment, text: "" } : attachment,
           participants: selected.map((p) => {
             const id = sessions.get(p!.scope_id)!;
             return [id, p!.scope_id];

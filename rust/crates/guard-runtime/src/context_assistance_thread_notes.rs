@@ -122,7 +122,7 @@ impl Engine {
             .iter()
             .position(|(_, scope)| scope == &note.scope_id)
             .ok_or(RuntimeError::ScopeDenied)?;
-        self.check_selection(runtime, network, &note)?;
+        let text = self.selection_text(runtime, network, &note)?;
         let source = apps[pos].clone();
         if note.revision.get("received").is_some() {
             if participants
@@ -137,8 +137,8 @@ impl Engine {
         }
         Ok(Attachment {
             source: source.clone(),
-            received: note.revision.get("received").map(|_| note.clone()),
-            text: note.text,
+            received: note.revision.get("received").is_some().then_some(note),
+            text,
             saved: BTreeSet::from([source]),
         })
     }
@@ -160,19 +160,19 @@ impl Engine {
         {
             return Err(RuntimeError::ScopeDenied);
         }
-        if let Err(error) = self.check_selection(runtime, network, &note) {
+        if let Err(error) = self.selection_text(runtime, network, &note) {
             self.remove_thread(runtime, network);
             return Err(error);
         }
         Ok(true)
     }
 
-    fn check_selection(
+    fn selection_text(
         &mut self,
         runtime: &mut VerifiedRuntime,
         network: &str,
         note: &Selection,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<String, RuntimeError> {
         if note.revision.get("received").is_some() {
             crate::agent_network_local::require_networks(&self.home)
                 .map_err(|_| RuntimeError::ScopeDenied)?;
@@ -189,12 +189,14 @@ impl Engine {
                 scope
                     .graph
                     .received_notes(runtime, &self.home, network, Some(&note.note_id))?;
+            // Resolve the preview by exact source, digest and document ID. Sending
+            // the text again can exceed the canonical request limit for Unicode.
             return current
                 .iter()
-                .any(|doc| {
-                    doc["text"] == note.text && note.revision == json!({"received":doc["received"]})
-                })
-                .then_some(())
+                .find(|doc| note.revision == json!({"received":doc["received"]}))
+                .and_then(|doc| doc["text"].as_str())
+                .filter(|text| note.text.is_empty() || note.text == *text)
+                .map(str::to_owned)
                 .ok_or(RuntimeError::ContextStale);
         }
         let detail = self.cluster_notes(runtime, &note.scope_id)?;
@@ -206,7 +208,7 @@ impl Engine {
         {
             return Err(RuntimeError::ContextStale);
         }
-        Ok(())
+        Ok(note.text.clone())
     }
 
     pub(in super::super) fn thread_notes(
