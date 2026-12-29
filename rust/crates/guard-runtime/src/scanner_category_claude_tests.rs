@@ -2,7 +2,8 @@ use super::*;
 use serde_json::json;
 
 const ORACLE: &str = include_str!("../testdata/scanner_category_claude_parity.json");
-const WINDOWS_ORACLE: &str = include_str!("../testdata/scanner_category_claude_windows_parity.json");
+const WINDOWS_ORACLE: &str =
+    include_str!("../testdata/scanner_category_claude_windows_parity.json");
 
 fn vectors() -> Vec<Value> {
     serde_json::from_str(ORACLE).unwrap()
