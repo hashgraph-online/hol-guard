@@ -2212,6 +2212,14 @@
   },
   {
    "verdict": "other-platform",
+   "note": "Only targets outside Unix and Windows reach this refusal. They cannot claim a private request, so the command never starts. Windows validates the snapshot under an exclusive file handle and marks the file for deletion before returning the payload.",
+   "file": "rust/crates/guard-runtime/src/contained_test_request.rs",
+   "item": "fn read -- non-Unix block",
+   "cfg": "not(any(unix, windows))",
+   "body": "cb343b84c5b7"
+  },
+  {
+   "verdict": "other-platform",
    "note": "Neither Unix nor Windows: no hook on such a platform writes a request snapshot, so the sink reads none. `None` refuses the run with `contained_run_authorization_failed` and no sandbox starts. Windows reads through `codex_hook_bridge_contain_windows::read_snapshot`, proven by its Windows unit tests.",
    "file": "rust/crates/guard-runtime/src/contained_test_request.rs",
    "item": "fn read_snapshot(_: &Path) -> Option<Vec<u8>>",

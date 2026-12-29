@@ -20,6 +20,66 @@ from codex_plugin_scanner.guard.runtime.restricted_pytest_model import Restricte
 pytestmark = [pytest.mark.native_route_unpinned, pytest.mark.usefixtures("native_hook_force")]
 
 
+@pytest.mark.skipif(os.getenv("HOL_GUARD_TEST_USE_INSTALLED") != "1", reason="requires the packaged claim helper")
+def test_contained_request_has_one_consumer(tmp_path: Path) -> None:
+    import hashlib
+    import json
+    import tempfile
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from codex_plugin_scanner.guard.runtime.contained_test_request import read_contained_test_request
+    from codex_plugin_scanner.guard.windows_paths import trusted_windows_local_temp
+
+    workspace = tmp_path.resolve()
+    root = trusted_windows_local_temp() if os.name == "nt" else workspace
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "bash", "tool_input": {"command": "pytest -q"}}
+    raw = json.dumps(
+        {"schema": "guard-contained-test-request.v1", "workspace": str(workspace), "payload": payload}
+    ).encode()
+    digest = hashlib.sha256(raw).hexdigest()
+
+    def write(directory: str) -> Path:
+        request = Path(directory) / "request.json"
+        request.write_bytes(raw)
+        request.chmod(0o600)
+        return request
+
+    def claim(path: Path, expected: str = digest) -> bool:
+        try:
+            result = read_contained_test_request(path, expected, workspace=workspace, consume=True)
+        except RestrictedPytestError as error:
+            assert error.reason_code == "contained_run_authorization_failed"
+            return False
+        assert result == payload
+        return True
+
+    with tempfile.TemporaryDirectory(prefix="hol-guard-contained-test-", dir=root) as directory:
+        request = write(directory)
+        assert not claim(request, "0" * 64)
+        alias = request.with_name("alias")
+        alias.hardlink_to(request)
+        assert not claim(request)
+        alias.unlink()
+        assert read_contained_test_request(request, digest, workspace=workspace) == payload
+        assert request.read_bytes() == raw
+
+        start = Barrier(2)
+
+        def race() -> bool:
+            start.wait(timeout=10)
+            return claim(request)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            contenders = [pool.submit(race) for _ in range(2)]
+            assert sum(task.result() for task in contenders) == 1
+        assert not request.exists()
+        assert not claim(request)
+
+    with tempfile.TemporaryDirectory(prefix="hol-guard-contained-test-", dir=root) as directory:
+        assert claim(write(directory))
+
+
 @pytest.mark.skipif(
     os.getenv("HOL_GUARD_TEST_USE_INSTALLED") != "1" or os.getenv("HOL_GUARD_MCP_RUNTIME_KIND") != "current",
     reason="requires the installed runtime with its matching command catalog",
