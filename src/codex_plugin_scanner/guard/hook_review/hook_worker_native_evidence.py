@@ -52,33 +52,19 @@ def final_pre_tool_handoff_supported(host: _HookWorkerNativeHost) -> bool:
     return getattr(type(writer), "supports_final_pre_tool_activity", False) is True
 
 
-def _handoff(
-    host: _HookWorkerNativeHost,
-    *,
-    receipt: Mapping[str, object] | None,
-    receipt_recorded: bool,
-    activity: dict[str, object] | None,
-    activity_recorded: bool = False,
-) -> None:
-    fields = worker_fields(
-        "pre",
-        receipt_recorded=receipt_recorded,
-        activity_recorded=activity_recorded,
-        activity=activity,
-        receipt=receipt,
-    )
-    if frame_edge_facts("pre", fields):
-        return
-    settled = activity is not None and activity.get("settled") is True
-    split = worker_fields("split", **fields)
-    if not writer_steps("pre", {**split, "settled": settled}):
-        return
-    dispatch_writer(host.activity_writer, "pre", fields)
+def _handoff(host: _HookWorkerNativeHost, edge: str, **facts: object) -> list[str]:
+    fields = worker_fields(edge, **facts)
+    if frame_edge_facts(edge, fields):
+        return []
+    steps = writer_steps(f"worker_{edge}", fields)
+    if not steps or dispatch_writer(host.activity_writer, steps[0], fields):
+        return []
+    return steps[1:]
 
 
 def submit_edge_receipt(host: _HookWorkerNativeHost, receipt: Mapping[str, object] | None, *, recorded: bool) -> None:
     if receipt is not None:
-        _handoff(host, receipt=receipt, receipt_recorded=recorded, activity=None)
+        _handoff(host, "pre", receipt=receipt, receipt_recorded=recorded, activity=None, activity_recorded=False)
 
 
 def submit_post_tool_edge(
@@ -91,7 +77,8 @@ def submit_post_tool_edge(
     activity_recorded: bool,
     discovery_recorded: bool = False,
 ) -> None:
-    fields = worker_fields(
+    split = _handoff(
+        host,
         "post",
         payload=payload,
         receipt=receipt,
@@ -100,16 +87,10 @@ def submit_post_tool_edge(
         receipt_recorded=receipt_recorded,
         discovery_recorded=discovery_recorded,
     )
-    if frame_edge_facts("post", fields):
-        return
-    if not writer_steps("post", fields):
-        return
-    if dispatch_writer(host.activity_writer, "post", fields):
-        return
-    for step in writer_steps("fallback", fields):
+    for step in split:
         if step == "receipt":
             submit_edge_receipt(host, receipt, recorded=receipt_recorded)
-        elif step == "post":
+        elif step == "activity":
             host._record_post_tool_activity(
                 harness=harness, event=EVIDENCE_DELIVERY["writer"]["post_event"], payload=payload
             )
@@ -128,6 +109,7 @@ def _record_native_pre_activity(
 ) -> dict[str, object]:
     _handoff(
         host,
+        "pre",
         receipt=receipt,
         receipt_recorded=receipt_recorded,
         activity_recorded=recorded,

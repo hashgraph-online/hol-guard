@@ -13,14 +13,15 @@ use crate::direct_lane::{
 
 /// Transport bounds for a publisher collecting facts before it selects a runtime.
 pub fn direct_lane_hook_observation_limits() -> Value {
+    let encoded_limit = DIRECT_LANE_MAX_INTEGRITY_KEY_B64_BYTES;
     serde_json::json!({
         "path_bytes": DIRECT_LANE_MAX_PATH_BYTES,
         "postures": DIRECT_LANE_MAX_HARNESS_POSTURES,
         "harness_bytes": DIRECT_LANE_MAX_HARNESS_KEY_BYTES,
         "sink_args": DIRECT_LANE_MAX_SINK_ARGS,
         "argument_bytes": DIRECT_LANE_MAX_SINK_ARG_BYTES,
-        "encoded_key_bytes": DIRECT_LANE_MAX_INTEGRITY_KEY_B64_BYTES,
-        "raw_key_bytes": DIRECT_LANE_MAX_INTEGRITY_KEY_B64_BYTES * 3 / 4,
+        "encoded_key_bytes": encoded_limit,
+        "raw_key_bytes": encoded_limit * 3 / 4,
         "key_id_bytes": DIRECT_LANE_MAX_INTEGRITY_KEY_ID_BYTES,
     })
 }

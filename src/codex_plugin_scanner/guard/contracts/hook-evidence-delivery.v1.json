@@ -257,7 +257,9 @@
     "post_event": "PostToolUse",
     "facts": {
       "pre": ["receipt", "activity", "settled"],
-      "post": ["receipt", "payload", "discovery_recorded"]
+      "post": ["receipt", "payload", "discovery_recorded"],
+      "worker_pre": ["receipt", "activity", "receipt_recorded"],
+      "worker_post": ["receipt", "payload", "discovery_recorded"]
     },
     "worker_fields": {
       "activity": {
@@ -293,15 +295,25 @@
       }
     },
     "recovery": ["$identified", [true], ["recovery_owner", ["resident"], ["$keyed", [true], "delegate", "recover"], "recover"], "retain"],
-    "fallback": [
+    "worker_pre": [
       [[false, false, false], []],
       [[false, false, true], []],
-      [[false, true, false], ["post"]],
-      [[false, true, true], []],
-      [[true, false, false], ["receipt"]],
-      [[true, false, true], ["receipt"]],
-      [[true, true, false], ["receipt", "post"]],
-      [[true, true, true], ["receipt"]]
+      [[false, true, false], ["pre"]],
+      [[false, true, true], ["pre"]],
+      [[true, false, false], ["pre"]],
+      [[true, false, true], []],
+      [[true, true, false], ["pre"]],
+      [[true, true, true], ["pre"]]
+    ],
+    "worker_post": [
+      [[false, false, false], []],
+      [[false, false, true], []],
+      [[false, true, false], ["post", "activity"]],
+      [[false, true, true], ["post"]],
+      [[true, false, false], ["post", "receipt"]],
+      [[true, false, true], ["post", "receipt"]],
+      [[true, true, false], ["post", "receipt", "activity"]],
+      [[true, true, true], ["post", "receipt"]]
     ],
     "dispatch": {
       "pre": "submit_hook_edge_evidence",

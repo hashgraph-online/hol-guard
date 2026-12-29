@@ -89,7 +89,7 @@ def writer_profile(runtime: NativeRuntimeStatus | None) -> Mapping[str, Any]:
 def writer_steps(phase: str, fields: Mapping[str, object], routes: Mapping[str, Any] | None = None) -> list[str]:
     """Use the packaged writer order even when only split submissions are available."""
     plan = EVIDENCE_DELIVERY["writer"]
-    receipt, activity, flag = plan["facts"]["post" if phase == "fallback" else phase]
+    receipt, activity, flag = plan["facts"][phase]
     value = fields.get(flag, False)
     if not isinstance(value, bool):
         raise TypeError(f"Expected a boolean for {flag}.")

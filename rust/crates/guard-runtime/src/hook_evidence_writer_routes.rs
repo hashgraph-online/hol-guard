@@ -233,15 +233,33 @@ pub(super) fn project() -> Value {
         "post_event": "PostToolUse",
         "facts": {
             "pre": ["receipt", "activity", "settled"],
-            "post": ["receipt", "payload", "discovery_recorded"]
+            "post": ["receipt", "payload", "discovery_recorded"],
+            "worker_pre": ["receipt", "activity", "receipt_recorded"],
+            "worker_post": ["receipt", "payload", "discovery_recorded"]
         },
         "worker_fields": worker_fields(),
         "recovery": recovery_plan(),
         "transport": transport(),
-        "fallback": rows(|receipt, activity, discovered| {
-            let mut route = post(receipt, activity, discovered);
-            route.retain(|step| matches!(*step, "receipt" | "post"));
-            route
+        // A recorded pre-tool receipt still links a pending activity. A
+        // post-tool frame, by contrast, carries only outstanding values.
+        "worker_pre": rows(|receipt, activity, recorded| {
+            if activity || (receipt && !recorded) { vec!["pre"] } else { vec![] }
+        }),
+        "worker_post": rows(|receipt, activity, discovered| {
+            let route = post(receipt, activity, discovered);
+            if route.is_empty() {
+                return vec![];
+            }
+            // Only a missing combined method permits split delivery.
+            let mut steps = vec!["post"];
+            for step in route {
+                match step {
+                    "receipt" => steps.push("receipt"),
+                    "post" => steps.push("activity"),
+                    _ => {}
+                }
+            }
+            steps
         }),
         "dispatch": {"pre": SUBMIT_EDGE, "post": SUBMIT_POST_EDGE, "activity": SUBMIT_ACTIVITY},
         "frames": frames(),
