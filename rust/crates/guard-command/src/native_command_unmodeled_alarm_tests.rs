@@ -134,6 +134,8 @@ fn anything_looser_is_not_read_as_one() {
         "export PERL5LIB=x; perl -e 'alarm 5; exec @ARGV' ls",
         "trap 'perl() { ls; }' DEBUG\nperl -e 'alarm 5; exec @ARGV' ls",
         "name=PERL5OPT\nexport \"$name=-Mx\"\nperl -e 'alarm 5; exec @ARGV' ls",
+        "declare -n p=PATH; p=./bin:$PATH; perl -e 'alarm 5; exec @ARGV' ls",
+        "typeset -gn p=PATH; p=./bin; perl -e 'alarm 5; exec @ARGV' ls",
         "n=PERL5OPT; printf -v \"$n\" x; perl -e 'alarm 5; exec @ARGV' ls",
         "set -a; : \"${PERL5OPT:=-Mx}\"; perl -e 'alarm 5; exec @ARGV' ls",
         "cat <<E\nx\\\nE\nperl -e 'alarm 5; exec @ARGV' ls\nE\n",

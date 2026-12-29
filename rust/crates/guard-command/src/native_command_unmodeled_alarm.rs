@@ -181,7 +181,7 @@ fn gives_perl_another_meaning(shell: &str) -> bool {
 }
 
 /// Whether a command sets a variable whose name another one supplies, as
-/// `export "$name=value"` does. That name could be one Perl reads.
+/// `export "$name=value"` and `declare -n` do. That name could be one Perl reads.
 fn sets_a_computed_name(shell: &str) -> bool {
     let Some(commands) = split_unquoted(shell, |next| ";&|(){}\n".contains(next)) else {
         return true;
@@ -194,13 +194,19 @@ fn sets_a_computed_name(shell: &str) -> bool {
             .into_iter()
             .filter_map(|word| shell_word(word).map(|(word, _)| word))
             .collect();
-        let sets = words.iter().any(|word| {
-            matches!(
-                word.as_str(),
-                "export" | "declare" | "typeset" | "readonly" | "local" | "read"
-            )
-        }) || (words.iter().any(|word| word == "printf")
-            && words.iter().any(|word| word.starts_with("-v")));
+        let any = |names: &[&str]| words.iter().any(|word| names.contains(&word.as_str()));
+        let option = |letter: char| {
+            words
+                .iter()
+                .any(|word| word.starts_with('-') && word.contains(letter))
+        };
+        let declares = any(&["declare", "typeset", "local"]);
+        // `declare -n other=PATH` makes every later `other=...` set `PATH`.
+        if declares && option('n') {
+            return true;
+        }
+        let sets =
+            declares || any(&["export", "readonly", "read"]) || (any(&["printf"]) && option('v'));
         sets && words.iter().any(|word| {
             word.split('=')
                 .next()
