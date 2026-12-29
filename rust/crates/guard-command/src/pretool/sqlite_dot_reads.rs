@@ -131,9 +131,19 @@ fn read_only_uri_path(value: &str) -> Option<&str> {
     .then_some(path)
 }
 
+/// The file SQLite opens for `path`: on Windows it drops the slash before a
+/// drive letter, so `/C:/data/app.db` is `C:/data/app.db`.
+fn opened_path(path: &str, windows: bool) -> &str {
+    match path.as_bytes() {
+        [b'/', drive, b':', ..] if windows && drive.is_ascii_alphabetic() => &path[1..],
+        _ => path,
+    }
+}
+
 /// Whether `value` opens an existing database read-only through its URI.
 pub(super) fn read_only_uri(value: &str, context: super::PathContext<'_>) -> bool {
     read_only_uri_path(value).is_some_and(|path| {
+        let path = opened_path(path, cfg!(windows));
         !crate::pretool::sensitive_read_path_argument(path)
             && super::read_paths::existing_regular_read_target(path, context.home_dir, context.cwd)
     })
@@ -157,3 +167,21 @@ pub(super) fn script_file_name(argument: &str) -> bool {
 #[cfg(test)]
 #[path = "sqlite_dot_reads_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod uri_tests {
+    use super::{opened_path, read_only_uri_path};
+
+    #[test]
+    fn a_drive_address_names_the_file_sqlite_opens() {
+        for value in [
+            "file:///C:/data/app.db?mode=ro",
+            "file:/C:/data/app.db?mode=ro",
+        ] {
+            let path = read_only_uri_path(value).unwrap();
+            assert_eq!(opened_path(path, true), "C:/data/app.db");
+            assert_eq!(opened_path(path, false), "/C:/data/app.db");
+        }
+        assert_eq!(opened_path("/data/app.db", true), "/data/app.db");
+    }
+}

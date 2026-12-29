@@ -392,9 +392,6 @@ pub(in crate::pretool) fn home_hidden_link_names(
 ///
 /// The listing screen above answers `ls ~/.agents/skills/`; this answers the
 /// read that follows it, `cat ~/.agents/skills/release-check/scripts/run.sh`.
-/// A hidden component used to end that lookup on its own, so an ordinary
-/// source read under a toolchain, a shared skill tree or a repository's own
-/// workflows collected an approval nobody answered.
 ///
 /// What a hidden component has to clear is
 /// [`hidden_content_read_allowed`]: one hidden directory directly below home,
@@ -411,59 +408,63 @@ pub(in crate::pretool) fn home_hidden_content_read(
         return false;
     };
     let lowered = lowered_names(&relative);
-    canonical.is_file()
-        && ((hidden_content_read_allowed(&lowered) && !narrow_guidance_rule_owns(&lowered))
-            || own_cache_file_allowed(&lowered, &canonical)
-            || checkout::committed_file(&canonical, &lowered, home_dir))
+    hidden_file_opens(&canonical, &lowered, home_dir, true)
         && super::super::resolved_location_allowed(&canonical, home_dir, cwd, false)
 }
 
 /// The same screen for a path a caller has already resolved.
 ///
-/// A structured read tool hands its target to the shared resolved-path gate
-/// rather than to a spelling screen, so the canonical path is all there is to
-/// read. That is the stronger starting point: a link has already been followed,
-/// so a name below the home directory cannot stand in for a store somewhere
-/// else. What is left is the same question the spelling screen asks, over the
-/// components the path has after the home prefix.
+/// A structured read tool hands over the canonical path. A link has already
+/// been followed, so a name below the home directory cannot stand in for a
+/// store somewhere else.
 pub(in crate::pretool) fn resolved_home_hidden_content_read(
     canonical: &Path,
     home_dir: Option<&str>,
 ) -> bool {
-    let Some(raw_home) = home_dir else {
-        return false;
-    };
-    let Ok(home) = std::fs::canonicalize(raw_home) else {
-        return false;
-    };
-    let Ok(relative) = canonical.strip_prefix(&home) else {
-        return false;
-    };
-    let lowered = lowered_names(relative);
-    // A listing asks a different question and has its own screen: this rule
-    // answers for the bytes of one file.
+    names_below_home(canonical, home_dir)
+        .is_some_and(|lowered| hidden_file_opens(canonical, &lowered, home_dir, true))
+}
+
+/// The same screen for a script about to run. The text a tool left in its
+/// cache folder may be read, but nothing in that folder may run on it.
+pub(in crate::pretool) fn resolved_home_hidden_script(
+    canonical: &Path,
+    home_dir: Option<&str>,
+) -> bool {
+    names_below_home(canonical, home_dir)
+        .is_some_and(|lowered| hidden_file_opens(canonical, &lowered, home_dir, false))
+}
+
+fn names_below_home(canonical: &Path, home_dir: Option<&str>) -> Option<Vec<String>> {
+    let home = std::fs::canonicalize(home_dir?).ok()?;
+    Some(lowered_names(canonical.strip_prefix(&home).ok()?))
+}
+
+/// A listing asks a different question and has its own screen: this answers
+/// for the bytes of one file.
+fn hidden_file_opens(
+    canonical: &Path,
+    lowered: &[String],
+    home_dir: Option<&str>,
+    reading: bool,
+) -> bool {
+    let named = hidden_content_read_allowed(lowered)
+        || (reading && own_cache_file_allowed(lowered, canonical));
     canonical.is_file()
-        && ((hidden_content_read_allowed(&lowered) && !narrow_guidance_rule_owns(&lowered))
-            || own_cache_file_allowed(&lowered, canonical)
-            || checkout::committed_file(canonical, &lowered, home_dir))
+        && ((named && !narrow_guidance_rule_owns(lowered))
+            || checkout::committed_file(canonical, lowered, home_dir))
 }
 
 /// The listing screen for a path a caller has already resolved.
 ///
-/// A structured read tool handed a directory lists its entries, or says it is
-/// a directory; either way it returns no file's bytes, so the question is the
-/// listing one rather than the content one. The resolved path has already
-/// followed every link, so a name below the home directory cannot stand in
-/// for a store somewhere else, and the store screen still refuses the trees
-/// whose entry names are themselves the secret.
+/// A directory returns no file's bytes, so the question is the listing one.
+/// The path has already followed every link, and the store screen still
+/// refuses the trees whose entry names are themselves the secret.
 pub(in crate::pretool) fn resolved_home_hidden_listing(
     canonical: &Path,
     home_dir: Option<&str>,
 ) -> bool {
-    let Some(raw_home) = home_dir else {
-        return false;
-    };
-    let Ok(home) = std::fs::canonicalize(raw_home) else {
+    let Some(home) = home_dir.and_then(|home| std::fs::canonicalize(home).ok()) else {
         return false;
     };
     let Ok(relative) = canonical.strip_prefix(&home) else {

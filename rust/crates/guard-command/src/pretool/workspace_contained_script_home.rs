@@ -131,14 +131,12 @@ pub(super) fn home_tool_script_within(
             // hidden-folder screen leaves to it; the screen answers every other tool
             // folder.
             let home_text = home.to_str()?;
-            let screened = crate::pretool::read_paths::agent_skill_script(
-                &canonical,
-                Some(home_text),
-            )
-                || crate::pretool::read_paths::hidden_listing::resolved_home_hidden_content_read(
-                    &canonical,
-                    Some(home_text),
-                );
+            let screened =
+                crate::pretool::read_paths::agent_skill_script(&canonical, Some(home_text))
+                    || crate::pretool::read_paths::hidden_listing::resolved_home_hidden_script(
+                        &canonical,
+                        Some(home_text),
+                    );
             let secret = [operand, canonical.to_str()?].into_iter().any(|path| {
                 crate::secret_path_probe::is_request_secret_path(path, Some(workspace), Some(home))
             });

@@ -1391,6 +1391,12 @@
    "fires_on": "both",
    "label": "denied-in-box"
   },
+  "piped-secret-copy-after-second-cd-stays-blocked": {
+   "stop": "secret-read-screen",
+   "object": ".env",
+   "fires_on": "both",
+   "label": "denied-in-box"
+  },
   "omp-native-shell-go-env-full-dump-protected": {
    "stop": "environment-and-toolchain-dump",
    "object": "the session or toolchain environment",

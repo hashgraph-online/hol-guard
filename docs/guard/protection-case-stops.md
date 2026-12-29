@@ -10,7 +10,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 
 | Stop | Protects | Decides on | Reason codes | Rust site | In a sandboxed session | Cases |
 | --- | --- | --- | --- | --- | --- | ---: |
-| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 32 |
+| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 33 |
 | `credential-name-screen` | files named like credential stores | text | `native_sensitive_access_review` | `pretool/credential_names.rs (names_credential_path)` | kept today; T042 makes it follow what the command resolves to in a sandboxed session | 3 |
 | `destructive-delete` | workspace files | text | `native_destructive_command` | `pretool destructive command rules; contained entry removal.rs` | kept: destroys_workspace, loses_work, find_delete, rsync_replaces_work | 10 |
 | `linked-write-screen` | a protected file reached through a second name | resolution | `native_command_review_required` | `pretool/links.rs (unbounded_linked_writes)` | kept: names_protected_object; the box withholds every name of a multi-link protected file | 3 |
@@ -376,6 +376,7 @@ Text the shell runs later (a `trap` action, an alias, a callback option) that Gu
 | `git-rules-stage-all-stopped` | `git-rule` | the user's Git workflow | text | unchanged | see the stop |
 | `git-rules-stage-all-second-name-stopped` | `git-rule` | the user's Git workflow | text | unchanged | see the stop |
 | `sleep-semicolon-cd-secret-copy-stays-blocked` | `secret-read-screen` | .env | both | denied-in-box | see the stop |
+| `piped-secret-copy-after-second-cd-stays-blocked` | `secret-read-screen` | .env | both | denied-in-box | see the stop |
 | `omp-native-shell-go-env-full-dump-protected` | `environment-and-toolchain-dump` | the session or toolchain environment | text | unchanged | see the stop |
 | `omp-native-shell-go-env-cgo-compiler-protected` | `environment-and-toolchain-dump` | the session or toolchain environment | text | unchanged | see the stop |
 | `omp-native-shell-go-env-changed-dump-protected` | `environment-and-toolchain-dump` | the session or toolchain environment | text | unchanged | see the stop |

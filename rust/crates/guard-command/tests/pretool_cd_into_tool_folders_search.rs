@@ -18,6 +18,8 @@ fn a_search_of_named_files_in_an_entered_folder_runs() {
             "cd ~/.agents/skills/release-notes && grep -n Rules ./SKILL.md | head -3",
             "cd ~/.agents/skills/release-notes && grep -nE 'Rules|Steps' SKILL.md notes.md",
             "cd ~/.agents/skills/release-notes && grep -n -A3 -m 2 Rules SKILL.md",
+            "cd ~/.agents/skills/release-notes && grep -nE '^R.*s|[S]teps{0,2}' SKILL.md",
+            "cd ~/.agents/skills/release-notes && grep -n \"R.*s\" SKILL.md",
             "cd ~/.agents/skills/release-notes && grep -n -e Rules -- SKILL.md",
             "cd ~/.agents/skills/release-notes && ls && grep -c Rules SKILL.md && head -3 SKILL.md",
             "cd ~/.agents/skills/release-notes && rg -n Rules SKILL.md",
@@ -51,6 +53,14 @@ fn a_search_that_may_open_something_else_keeps_its_review() {
             "cd ~/.agents/skills/release-notes && grep -n x SKILL.md ~/.ssh/id_ed25519",
             "cd ~/.agents/skills/release-notes && grep -f SKILL.md credentials.json",
             "cd ~/.agents/skills/release-notes && grep -rn x .",
+            // The shell turns each of these patterns into file names first.
+            "cd ~/.agents/skills/release-notes && grep -n l* SKILL.md",
+            "cd ~/.agents/skills/release-notes && grep -n -e l* SKILL.md",
+            "cd ~/.agents/skills/release-notes && grep -n linked.?? SKILL.md",
+            "cd ~/.agents/skills/release-notes && grep -n [cl]* SKILL.md",
+            "cd ~/.agents/skills/release-notes && grep -n {x,linked.md} SKILL.md",
+            "cd ~/.agents/skills/release-notes && grep -n $NAMES SKILL.md",
+            "cd ~/.agents/skills/release-notes && rg -n l* SKILL.md",
             "cd ~/.agents/skills/release-notes && rg -n x",
             "cd ~/.agents/skills/release-notes && rg --pre cat x SKILL.md",
             "cd ~/.codex && grep -n x auth.json",
@@ -72,7 +82,14 @@ fn a_log_in_a_tools_own_cache_is_read_and_its_state_is_not() {
     let home = home("tool-cache");
     let cache = home.join(".cache/release-check");
     std::fs::create_dir_all(&cache).unwrap();
-    for file in ["run.log", "session.json", "token.txt"] {
+    for file in [
+        "run.log",
+        "session.json",
+        "token.txt",
+        "skill.md",
+        "check.sh",
+        "check.py",
+    ] {
         std::fs::write(cache.join(file), "fixture\n").unwrap();
     }
     std::os::unix::fs::symlink(home.join(".ssh/id_ed25519"), cache.join("linked.log")).unwrap();
@@ -96,6 +113,14 @@ fn a_log_in_a_tools_own_cache_is_read_and_its_state_is_not() {
             "cat ~/.cache/release-check/linked.log",
             "cd ~/.cache/release-check && cat session.json",
             "cd ~/.cache/release-check && grep -n x token.txt",
+            "cat ~/.cache/release-check/skill.md",
+            "bash ~/.cache/release-check/check.sh",
+            "sh ~/.cache/release-check/check.sh",
+            ". ~/.cache/release-check/check.sh",
+            "~/.cache/release-check/check.sh",
+            "python3 ~/.cache/release-check/check.py",
+            "cd ~/.cache/release-check && bash check.sh",
+            "cd ~/.cache/release-check && python3 check.py",
         ] {
             assert!(asks(&home, harness, command), "{harness}: {command}");
         }

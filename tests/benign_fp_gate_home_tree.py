@@ -264,7 +264,7 @@ def _linked_skill_folders(home: Path) -> None:
     _write(shared / "scripts" / "__pycache__" / "lint.cpython-312.pyc", "inert compiled check\n")
     _write(shared / "agents" / "openai.yaml", "interface:\n  display_name: Review check\n")
     _write(shared / "scripts" / "review", "#!/bin/sh\necho check\n")
-    _write(shared / "credentials.json", '{"check": "inert-fixture-value"}\n')
+    _write(home / ".agents" / "skills" / "release-login" / "credentials.json", '{"check": "inert-fixture-value"}\n')
     working = home / ".cache" / "release-check"
     _write(working / "run.log", "check started\ncheck finished\n")
     _write(working / "session.json", '{"check": "inert-fixture-value"}\n')

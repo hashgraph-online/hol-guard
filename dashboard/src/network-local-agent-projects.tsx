@@ -15,6 +15,7 @@ const ProjectSetup = lazy(() => import("./network-project-setup"));
 const ProjectConnection = lazy(() => import("./network-project-setup").then(m => ({ default: m.ProjectConnection })));
 
 export type LocalSelection = {
+  startable?: string[];
   manageApp?: string;
   onManageOpened?: () => void;
   openConversation?: (team?: Pick<ContextWorkspaceScope, "app" | "scope_id">[]) => void;
@@ -30,7 +31,7 @@ function confirmsLocalApp(roster: AgentNetworkAgent[] | undefined, network: stri
     && a.provider === receipt.app && a.agent_id === receipt.id);
 }
 
-export function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, localPair, openConversation, manageApp, onManageOpened }: LocalSelection & {
+export function LocalAgentProjects({ startable, choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, localPair, openConversation, manageApp, onManageOpened }: LocalSelection & {
   network: string; device: string; detected?: string[]; nativeSetup?: boolean; localPair?: boolean;
 }) {
   const [preferLocal, setPreferLocal] = useState<boolean>();
@@ -170,6 +171,10 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       setAuthorized(new Map());
     };
   }, [hasProjects, connecting, projects]);
+  const canAsk = (p: ContextWorkspaceScope) =>
+    attached.has(p.app) && !p.revoked && p.network_context_admission && p.sharing?.notes.propose &&
+    (Boolean(authorized.get(p.scope_id)) || startable?.includes(p.app) ||
+      (nativeSetup && (p.app === "grok-bot" || p.app === "muse-cloud")));
   const ready = (team: string[]) => projects?.some(project => team.every(app =>
     attached.has(app) && projects.some(scope => scope.workspace === project.workspace &&
       scope.app === app && !scope.revoked && scope.network_context_admission && scope.sharing?.notes.propose)));
@@ -179,7 +184,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       {others.length > 0 && <button type="button" aria-expanded={expanded} className="min-h-11 font-medium text-blue-700 underline"
         onClick={() => setExpanded(value => !value)}>{expanded ? "Show fewer apps" : "Show all apps"}</button>}
     </div>
-    {openConversation && projects && projects.filter(p => attached.has(p.app) && p.sharing?.notes.propose).length >= 2 &&
+    {openConversation && projects?.some(canAsk) &&
       <ActionButton onClick={() => openConversation()}>Back to conversation</ActionButton>}
     {nativeSetup && projects && !ready(starterApps) && <div className="rounded-xl bg-white p-4 space-y-2">
       <h4 className="font-semibold">{starterNames}</h4>
@@ -253,6 +258,11 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
             const open = connecting === scope.scope_id;
             return <div key={scope.scope_id} className="mt-3 space-y-2">
               {!open && <p className="break-all">{scope.workspace}</p>}
+              {openConversation && canAsk(scope) &&
+                <ActionButton disabled={projectBusy}
+                  onClick={() => openConversation([{ app: scope.app, scope_id: scope.scope_id }])}>
+                  Ask {name}{folders.length > 1 && <span className="sr-only"> in {scope.workspace}</span>}
+                </ActionButton>}
               <ActionButton type="button" variant="outline" disabled={projectBusy} aria-expanded={open}
                 onClick={() => setConnecting(open ? undefined : scope.scope_id)}>
                 {open ? "Hide connection" : authorized.has(scope.scope_id)

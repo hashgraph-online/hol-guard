@@ -119,7 +119,7 @@ pub(crate) fn unguarded(argv: &[String]) -> &[String] {
 
 #[cfg(any(windows, test))]
 #[path = "claude_hook_fail_closed_windows.rs"]
-mod command_prompt;
+pub(crate) mod command_prompt;
 
 #[cfg(all(test, unix))]
 #[path = "claude_hook_fail_closed_tests.rs"]

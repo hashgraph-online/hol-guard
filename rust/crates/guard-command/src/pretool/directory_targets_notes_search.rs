@@ -85,6 +85,18 @@ fn digits(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
+/// Whether the shell hands the program every word of `text` unchanged. An
+/// unquoted `Rul*` becomes the names it matches in the entered folder: the
+/// first is the pattern and the rest are files no check has seen. Text the
+/// word reader cannot split is not proved either.
+fn words_stay_as_written(text: &str) -> bool {
+    crate::pretool::listing_reads::quoted_words(text).is_some_and(|words| {
+        words
+            .iter()
+            .all(|word| !word.unquoted_glob && !word.unquoted_expansion)
+    })
+}
+
 /// Whether the step's direct spelling, with each file written out below
 /// `directory`, is proved from the folder the session is in. Every file must
 /// exist as a regular file: `rg` walks a folder it is given.
@@ -93,6 +105,9 @@ pub(super) fn direct_search_proven(
     directory: &Path,
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
+    if !words_stay_as_written(&step.text) {
+        return false;
+    }
     let Some(positions) = named_search_files(step) else {
         return false;
     };

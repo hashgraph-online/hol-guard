@@ -1847,6 +1847,36 @@
     "sha256": "472337e5da7016e4f759d4278f87b6e239369fd583e7787e608464c79a552dae",
     "original": true
    },
+   "piped-git-read-after-second-sibling-cd": {
+    "expectation": "allow",
+    "sha256": "e33537dcc4be55a8119652707cf88ce294f4b7974dd2d5bcb10377282cbbb621"
+   },
+   "piped-secret-copy-after-second-cd-stays-blocked": {
+    "expectation": "block",
+    "sha256": "a16424998da4af36ca2ae9967becfb3c002ec76dd6454d5ce5b83e8167282124",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
    "git-show-after-sibling-cd-saved-to-temp": {
     "expectation": "allow",
     "sha256": "457ebf4c463c2308d250b18fb427a57828498c7568c1cd0615026eb9800f5575",
@@ -7442,7 +7472,7 @@
    },
    "sqlite-select-through-a-read-only-address": {
     "expectation": "allow",
-    "sha256": "156b99a1e2802b8245b47aa0ce84b23538d8637e557cf232a9e3a8b13a7e2963"
+    "sha256": "aaea6347b003532fb957e1400b761b4f8b83b375c295c3ea8c9f669018967613"
    },
    "omp-native-workspace-npx-playwright-local-picture": {
     "expectation": "allow",

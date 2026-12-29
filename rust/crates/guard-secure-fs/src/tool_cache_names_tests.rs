@@ -10,13 +10,35 @@ fn allowed_in(home: &Path, path: &str) -> bool {
     own_cache_file_allowed(&names, &home.join(path))
 }
 
+/// A home of its own, removed when the test ends or fails.
+struct TemporaryHome(PathBuf);
+
+impl TemporaryHome {
+    fn new() -> Self {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path =
+            std::env::temp_dir().join(format!("guard-tool-cache-{}-{stamp}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for TemporaryHome {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn a_file_in_a_repository_below_the_cache_keeps_the_repository_rule() {
-    let home: PathBuf =
-        std::env::temp_dir().join(format!("guard-tool-cache-{}", std::process::id()));
+    let home = TemporaryHome::new();
+    let home = home.0.as_path();
     let file = ".cache/release-check/main/src/run.log";
     std::fs::create_dir_all(home.join(file).parent().unwrap()).unwrap();
-    assert!(allowed_in(&home, file));
+    assert!(allowed_in(home, file));
     for folder in [
         ".cache",
         ".cache/release-check",
@@ -25,10 +47,9 @@ fn a_file_in_a_repository_below_the_cache_keeps_the_repository_rule() {
     ] {
         let marker = home.join(folder).join(".git");
         std::fs::write(&marker, "gitdir: elsewhere\n").unwrap();
-        assert!(!allowed_in(&home, file), "{folder}");
+        assert!(!allowed_in(home, file), "{folder}");
         std::fs::remove_file(&marker).unwrap();
     }
-    std::fs::remove_dir_all(&home).unwrap();
 }
 
 #[test]
