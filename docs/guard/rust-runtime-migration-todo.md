@@ -8,7 +8,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `5fc17003af`, the 43 remaining Guard Python paths containing `hook` total 11,481 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `89f3624541`, the 43 remaining Guard Python paths containing `hook` total 11,486 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
@@ -16,7 +16,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
   | Native adapters and projections | 10 | 3,233 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,882 |
   | CLI | 4 | 945 |
-  | Other entry points, containment and removal | 8 | 1,899 |
+  | Other entry points, containment and removal | 8 | 1,904 |
 
   Count each path once. The inventory includes compatibility imports and excludes indirect callers whose names omit `hook`. Trace those callers separately.
 
@@ -29,8 +29,14 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Installed behavior
 
-- [x] On macOS arm64 at `5fc17003af`, verify that a null fresh review ends the attempt, with and without a signed step, for both runtime selections. The installed 3.63.0 runtime passed the seven live decision scenarios, including changed inputs and a failed admission followed by a retry.
-- [x] Confirm a forced runtime with a different command catalog blocks before opening a review. At `ac2511fc98`, forcing 3.62.0 blocked all seven scenarios at the initial policy check. At `5fc17003af`, the same refusal left the queue empty. With the pin removed, the bundled runtime created one review in that home. This does not establish that the older catalog can approve the new policy.
+- [x] On the macOS arm64 3.63.0 wheel at `89f3624541`, all 40 verification commands completed successfully, with version-specific skips. Compare 1,276 installed Guard Python files with the source and confirm that 31 retired modules are absent. Two abrupt resident exits each recovered one row and cleared the journals.
+- [x] After a managed removal on each selection at `89f3624541`, repeat the preview and removal against the same store. Both reported an empty scan and preserved the revision, settings, backup and recovery map. The installed removal contract matched the executable.
+- [x] At `89f3624541`, run the grouped TypeScript command under a nested workspace on the current runtime. The parent recheck refused the changed project and the clean retry completed. The wrapped retry after an interactive review remains separate.
+
+- [x] At `5fc17003af` on macOS arm64, reproduce premature retirement by marking a real acknowledgement page as failed. The worker exited after the single conflicting reply. The installed regression failed on that wheel and passed at `89f3624541`.
+
+- [x] On macOS arm64 at `5fc17003af`, verify that a null fresh review ends the attempt, with and without a signed step, for both runtime selections. The installed 3.63.0 runtime passed the seven live decision scenarios at that commit and at `89f3624541`, including changed inputs and a failed admission followed by a retry.
+- [x] Confirm a forced runtime with a different command catalog blocks before opening a review. At `ac2511fc98`, forcing 3.62.0 blocked all seven scenarios at the initial policy check. At `5fc17003af` and `89f3624541`, the same refusal left the queue empty. With the pin removed, the bundled runtime created one review in that home. This does not establish that the older catalog can approve the new policy.
 - [x] At `5fc17003af`, reopen the store after combined and split writer submissions with both runtime selections. Each store retained two activity rows. Already recorded activity and discovery did not add rows through the split writer.
 
 - [ ] Verify the complete wrapped retry after a live review. Keep the launcher callback until native execution can consume every live answer.
@@ -40,7 +46,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] At `3481513ca6` on macOS arm64, pause the first deferred writer after a post-tool timeout and fill both delivery slots. With 3.63.0 and 3.62.0 selected in turn, the next hook returned only a worker failure. An independent dispatch replied before release. The two admitted callbacks ran in reply order and a fresh hook succeeded after release.
 - [ ] Verify writer health, descriptor cancellation and bounded ACK retirement with and without a consumer.
 - [x] At `3481513ca6`, drop the first shutdown reply without a registered consumer on each runtime selection. Neither drain claimed completion. Both confirmed a final page on retry.
-- [ ] Verify the combined wheel waits for outstanding producers. A clean page cannot substitute for a consumer acknowledgement.
+- [x] On macOS arm64 at `89f3624541`, issue a direct request while closing the installed 3.63.0 worker. Three empty pages kept the published consumer pending. Mark the next page failed even though the consumer acknowledged it. The worker requested a clean fifth page before exiting and counted the record once. The installed regression also repeated the acknowledgement in the same epoch. Forced 3.62.0 did not establish a publication for this scenario.
+- [x] Hosted checks on `ac2511fc98` finished with 310 passes, 42 skips and no unresolved review threads. Both Windows runtime selections passed the installed relay checks. This revision predates the shutdown and removal checks.
 - [ ] Confirm the final hosted run. Check shutdown with a counted consumer, an unbound page without a consumer and regressing counters.
 
 ### Upgrades and platform checks

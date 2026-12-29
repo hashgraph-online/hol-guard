@@ -8,6 +8,10 @@ Finish the hook migration in [PR #11095](https://github.com/hashgraph-online/hol
 
 Review and merge the complete migration as one change. Keep intermediate commits local for verification and rollback. Before pushing a batch, check the platform inventory and type check the changed adapters alongside the installed build. Group review fixes into that push. Evidence from an earlier build applies only to that build.
 
+Run the worker shutdown and removal checks on the same installed package. Hold a producer open while retiring its consumer. An empty page must leave shutdown pending until the producer finishes. Reject a failed page even if it carries a positive acknowledgement. Require a clean final page before releasing the writer.
+
+After a managed uninstall, repeat the preview and removal. Both must return the exact empty scan produced by Rust without changing the install revision, settings or backup. Only a complete scan of a nonempty roster can authorize daemon shutdown on the grounds that nothing remains.
+
 Exercise both writer generations on that candidate. A recorded receipt can still link a pending pre-tool activity. After the tool runs, send only outstanding evidence. Split the submission only if the combined writer is absent. A lost reply must never trigger a second write or repeat discovery.
 
 Include the live upgrade in the same installed verification job. Start the previous resident before a new client installs a launcher. Select a renderer that understands the launcher environment before writing any hook. If a live owner prevents handoff, preserve the existing launchers and managed files byte for byte. Retry after the owner exits and verify removal. Never transfer an open transaction or a held directory lease.

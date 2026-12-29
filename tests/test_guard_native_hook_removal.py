@@ -179,3 +179,16 @@ def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(tmp_
     mapping = json.loads(records[0].read_text())
     assert mapping["original_path"] == str(config)
     assert mapping["backup_path"] == str(copy)
+
+    # Both preflight modes must recognize the fresh empty scan. Neither
+    # should dispatch a second uninstall or replace the original backup.
+    settled = config.read_bytes()
+    settled_revision = store.managed_install_revision()
+    for dry_run in (True, False):
+        repeated = remove_all_guard_hooks(context=context, store=store, dry_run=dry_run)
+        assert repeated["status"] == "nothing_to_remove"
+        assert repeated["dry_run"] is dry_run and repeated["harnesses"] == []
+        assert repeated["removed_hook_count"] == 0
+        assert store.managed_install_revision() == settled_revision
+        assert config.read_bytes() == settled and copy.read_bytes() == original
+        assert list(copy.parent.glob(".recovery-*.json")) == records

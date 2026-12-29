@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -25,6 +26,56 @@ pytestmark = [
     pytest.mark.usefixtures("native_hook_force"),
     pytest.mark.native_route_unpinned,
 ]
+
+
+@pytest.mark.skipif(os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") != "current", reason="current consumer")
+def test_published_consumer_requires_a_clean_final_page(tmp_path, monkeypatch):
+    from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceClient
+
+    home = tmp_path.resolve()
+    guard, workspace = home / ".hol-guard", home / "workspace"
+    workspace.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("HOL_GUARD_HOME", str(guard))
+    store = GuardStore(guard, allow_system_keyring=False)
+    writer = ResidentEvidenceClient(store=store)
+    assert writer.start()
+    worker = HookWorker(store=store, workspace=workspace, home_dir=home, activity_writer=writer, daemon_origin=True)
+    try:
+        worker.prepare_workspace_policy(workspace, deadline=time.monotonic() + 15, for_readiness=True)
+        assert worker.policy_snapshot_publisher.direct_evidence_consumer()
+        drain = worker._direct_evidence_drain
+        assert drain is not None
+        transport = drain._transport
+        confirmations = []
+
+        def observing_transport():
+            pair = transport()
+            if pair is None:
+                return None
+            executable, send = pair
+
+            def observe(**kwargs):
+                reply = send(**kwargs)
+                if not reply or not json.loads(kwargs["payload"])["request"]["batch"]["shutdown"]:
+                    return reply
+                page = json.loads(reply)
+                if page.get("observation", {}).get("quiesced") is True:
+                    confirmations.append(page["epoch"])
+                    if len(confirmations) == 1:
+                        # The consumer settled but the enclosing page reports failure.
+                        return json.dumps({**page, "failed": True}).encode()
+                return reply
+
+            return executable, observe
+
+        monkeypatch.setattr(drain, "_transport", observing_transport)
+        assert worker.close(deadline_monotonic=time.monotonic() + 10)
+        assert len(confirmations) == 2 and confirmations[0] == confirmations[1]
+    finally:
+        worker.close()
+        writer.stop(timeout_seconds=8)
+        close_native_residents(guard)
 
 
 @pytest.mark.skipif(os.environ.get("HOL_GUARD_MCP_RUNTIME_KIND") != "current", reason="current queue reply")
@@ -132,6 +183,7 @@ def test_installed_silent_wait_tracks_only_the_linked_review(tmp_path, monkeypat
         )
         assert reply is not None
         request_id = reply["request_id"]
+        assert isinstance(request_id, str) and request_id
         assert store.get_approval_request(request_id) is not None
         assert (store.get_guard_operation_for_approval_request(request_id) is not None) is linked
         assert (store.get_request_resume(request_id) is not None) is linked
@@ -206,12 +258,14 @@ def test_launch_wait_reads_resident_resolution(launch_queue, monkeypatch):
 
     store, enqueue = launch_queue
     selected = native_runtime.native_runtime_status()
+    assert selected.identity is not None and selected.capabilities is not None
     assert selected.identity.path.resolve() == Path(os.environ["HOL_GUARD_NATIVE_BINARY"]).resolve()
     expected = selected.identity.path
     if "native-launch-approval-wait-v1" not in selected.capabilities.features:
         assert os.environ["HOL_GUARD_MCP_RUNTIME_KIND"] == "previous"
         helper = native_runtime.native_bundled_helper_status(deadline_monotonic=time.monotonic() + 10)
         assert helper.manifest and helper.compatible and helper.available
+        assert helper.identity is not None
         expected = helper.identity.path
         assert expected.resolve() != selected.identity.path.resolve()
 
