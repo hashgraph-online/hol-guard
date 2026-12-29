@@ -218,8 +218,18 @@ fn reads_setting(text: &str) -> bool {
     });
     let every_place = words(text).any(|word| word == "which" || word == "type")
         && text.split_whitespace().any(|word| word.starts_with("-a"));
+    // `export`, `export -p` and a bare `set` print every setting.
+    let prints_all = text.split([';', '\n', '&', '|', '(', ')']).any(|step| {
+        let mut step = step.split_whitespace();
+        match step.next() {
+            Some("export") => step.next().is_none_or(|word| word.starts_with(['-', '>'])),
+            Some("set") => step.next().is_none_or(|word| word.starts_with('>')),
+            _ => false,
+        }
+    });
     moves_home
         || every_place
+        || prints_all
         || ["$?", "${?", "$path", "${path", "path=", "path+="]
             .iter()
             .any(|spelled| text.contains(spelled))
@@ -299,6 +309,13 @@ impl Added {
                 None => entry.to_owned(),
             };
             let written = home.unwrap_or(entry);
+            // The same folder again was already looked at.
+            if self
+                .forward
+                .contains(&PathBuf::from(folder.trim_end_matches('/')))
+            {
+                continue;
+            }
             let plain = written
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "._-/+@".contains(c));
@@ -326,11 +343,19 @@ fn passed_shims(
 ) -> Option<BTreeSet<String>> {
     let mut passed = BTreeSet::new();
     let mut read = 0;
+    if forward.is_empty() {
+        return Some(passed);
+    }
+    let reals: Vec<_> = session.iter().map(std::fs::canonicalize).collect();
     for folder in forward {
         let real = std::fs::canonicalize(folder).ok()?;
         let own = names(folder, &mut read)?;
-        for ahead in session.iter().take_while(|ahead| *ahead != folder) {
-            if std::fs::canonicalize(ahead).is_ok_and(|ahead| ahead == real) {
+        for (ahead, ahead_real) in session
+            .iter()
+            .zip(&reals)
+            .take_while(|(ahead, _)| *ahead != folder)
+        {
+            if ahead_real.as_ref().is_ok_and(|ahead| *ahead == real) {
                 continue;
             }
             let mut shared = names(ahead, &mut read)?;

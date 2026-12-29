@@ -123,6 +123,10 @@ fn a_setting_that_repeats_the_session_path_is_dropped() {
             "PATH=~/.cargo/bin:$PATH git log; PATH=~/.cargo/bin:$PATH ls",
             "git log; ls",
         ),
+        (
+            "export PATH=\"$HOME/.cargo/bin:$PATH\"; set -e; export MODE=test; ls",
+            "set -e; export MODE=test; ls",
+        ),
         // Behind `$PATH` it is searched where it already was.
         (
             "export PATH=\"$PATH:$HOME/.local/bin\"; ls ${HOME}/notes .env",
@@ -171,6 +175,10 @@ fn a_setting_that_could_change_a_program_stays() {
         "export PATH=\"$HOME/.cargo/bin:$PATH\"; echo $path",
         "export PATH=\"$HOME/.cargo/bin:$PATH\"; read PATH; ls",
         "export PATH=\"$HOME/.cargo/bin:$PATH\"; printenv",
+        "PATH=$HOME/.cargo/bin:$PATH env",
+        "export PATH=\"$HOME/.cargo/bin:$PATH\"; export",
+        "export PATH=\"$HOME/.cargo/bin:$PATH\"; ls; export -p | head",
+        "export PATH=\"$HOME/.cargo/bin:$PATH\"; set | head",
         "export PATH=\"$HOME/.cargo/bin:$PATH\"; which -a git",
         "HOME=/elsewhere; export PATH=\"$HOME/.cargo/bin:$PATH\"; ls",
         "unset HOME; export PATH=\"$HOME/.cargo/bin:$PATH\"; ls",
