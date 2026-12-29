@@ -184,6 +184,10 @@ pub(super) fn credential_helpers(config: &GitConfig) -> Vec<&str> {
 fn safe_origin_fetch_refspec(value: &str) -> bool {
     let normalized = value.trim();
     normalized.strip_prefix('+').unwrap_or(normalized) == "refs/heads/*:refs/remotes/origin/*"
+        || (normalized
+            .trim_start_matches('+')
+            .starts_with("refs/heads/")
+            && crate::command_compatibility::tracks_same_branch(normalized))
 }
 
 /// `https://github.com/<owner>/<repo>[.git]` with no credentials, query,

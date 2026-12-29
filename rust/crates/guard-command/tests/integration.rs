@@ -224,6 +224,7 @@ pub mod pretool_git_nested_cd_split;
 pub mod pretool_git_nested_repositories;
 pub mod pretool_git_null_hooks;
 pub mod pretool_git_object_reads;
+pub mod pretool_git_ordinary_refresh;
 pub mod pretool_git_outside_cwd;
 pub mod pretool_git_pager_config;
 pub mod pretool_git_pretty_format_reads;

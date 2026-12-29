@@ -126,13 +126,10 @@ pub(super) fn exact_safe_command(
             fetch_pipeline = true;
             continue;
         }
-        // Only a bounded `head`/`tail` of stdin may read the fetch's output.
+        // Only a filter of stdin, such as `tail -3`, `cut -f1` or `grep main`,
+        // may read the fetch's output.
         if fetch_pipeline
-            && !(segment
-                .executable
-                .as_deref()
-                .is_some_and(|value| matches!(super::executable_basename(value), "head" | "tail"))
-                && super::safe_reads::safe_head_tail_stdin_arguments(&segment.arguments)
+            && !(super::segment_proof::stdin_filter_segment(segment)
                 && super::git_worktree::trusted_pipeline_command(
                     segment.executable.as_deref().unwrap_or_default(),
                     context,
