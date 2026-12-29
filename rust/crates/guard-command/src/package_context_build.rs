@@ -20,19 +20,24 @@ use crate::package_execution_context::{
     PackageExecutionContextComponent, PACKAGE_EXECUTION_CONTEXT_VERSION,
 };
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod checkout_reuse_tests;
 mod configuration;
 mod configuration_names;
 mod dependency;
 mod executable;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod executable_tests;
+#[cfg(windows)]
+mod executable_windows;
 mod fs;
-#[cfg(test)]
+#[cfg(windows)]
+mod fs_windows;
+#[cfg(all(test, unix))]
 mod node_options_tests;
 mod ports;
 mod repository;
+mod windows_paths;
 
 pub use ports::{NativePorts, Ports};
 
@@ -161,7 +166,11 @@ pub fn build_with_ports(
         input.process_cwd,
         input.process_home,
         input.process_home_env,
-    );
+    )?;
+    #[cfg(windows)]
+    let environment = &executable_windows::folded_environment(input.environment)?;
+    #[cfg(unix)]
+    let environment = input.environment;
     let workspace = resolve_workspace(&fs, input.workspace_dir)?;
     let metadata = input.metadata;
     let manager =
@@ -204,7 +213,7 @@ pub fn build_with_ports(
         manager: &manager,
         executable: requested_executable.as_deref(),
         arguments: input.executable_args,
-        environment: input.environment,
+        environment,
         fallback_path: input.process_path,
     };
     let (executable_identity, executable_failure) =
@@ -237,7 +246,7 @@ pub fn build_with_ports(
             workspace: &workspace,
             repository_root: repository.root.as_deref(),
             manager: &manager,
-            environment: input.environment,
+            environment,
             lifecycle_scripts_disabled: launch_disables_lifecycle_scripts(
                 &manager,
                 input.executable_args,
@@ -267,8 +276,7 @@ pub fn build_with_ports(
         &configuration.hooks,
     ));
 
-    let values =
-        ports.environment_values(&manager, input.environment, &configuration.referenced)?;
+    let values = ports.environment_values(&manager, environment, &configuration.referenced)?;
     let mut variables = OMap::new();
     for (name, value) in values {
         variables.insert(&name, value.map_or(OValue::Null, OValue::Str));

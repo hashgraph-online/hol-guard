@@ -7,14 +7,16 @@
 //! starts as, and what the note adds to that is judged here: its text, the
 //! file it names and what that file holds already.
 use super::contained_publish::{allowed, clean_evidence};
+use crate::contained_entry::UNFINISHED_ENTRY_REASON;
 use crate::pretool::planted_instructions::plants_hidden_instruction_up_to;
 use crate::pretool::script_content::{fed, text_names_system_file, text_spells_destructive_git};
 use crate::pretool::windows_workspace::{without_notes, Action, Chain, FileStep, Step};
 use crate::pretool::workspace_contained::host_triggers::is_host_trigger;
 use crate::pretool::workspace_contained::{entry, mark_contained, REASON};
-use crate::pretool::{hook_neutering, literal_secrets, PathContext};
+use crate::pretool::{hook_neutering, literal_secrets, PathContext, ENTRY_REASON_TEXT};
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -69,8 +71,13 @@ pub(crate) fn rejudge(
         let projected = super::payload_with_command(payload, &command, text);
         (projected != *payload).then(|| evaluate(&projected))
     };
+    let unfinished = Cell::new(false);
     let sandboxed = |judged: &PreToolResultV1| {
-        judged.minimum_action == "sandbox-required" && judged.reason_code == REASON
+        let sandboxed = judged.minimum_action == "sandbox-required" && judged.reason_code == REASON;
+        if sandboxed && judged.reason == UNFINISHED_ENTRY_REASON {
+            unfinished.set(true);
+        }
+        sandboxed
     };
     // A list that is harmless without its notes needs no sandbox of its own.
     // It says nothing about a project the session does not work in.
@@ -92,6 +99,13 @@ pub(crate) fn rejudge(
     }
     let mut result = raw;
     mark_contained(&mut result);
+    // The words name the route: only the boxed reader takes a note as a step,
+    // see `contained_expectation::workspace_chain`.
+    result.reason = if unfinished.get() {
+        UNFINISHED_ENTRY_REASON.into()
+    } else {
+        ENTRY_REASON_TEXT.into()
+    };
     result
 }
 

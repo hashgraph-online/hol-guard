@@ -113,7 +113,10 @@ pub(super) fn user_configuration_paths(
     manager: &str,
     environment: &BTreeMap<String, String>,
 ) -> Built<Vec<(String, bool)>> {
-    let home = match environment.get("HOME").filter(|value| !value.is_empty()) {
+    // On Windows the profile directory is `USERPROFILE`; npm still prefers
+    // `HOME` when a shell sets it, so both are read below.
+    let home_name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let home = match environment.get(home_name).filter(|value| !value.is_empty()) {
         Some(value) => fs.expanduser(value)?,
         None => fs.home_directory(),
     };
@@ -164,6 +167,9 @@ pub(super) fn user_configuration_paths(
         paths.push((under_home(&[".gemrc"]), false));
         paths.push((under_home(&[".bundle", "config"]), false));
     }
+    if cfg!(windows) {
+        paths.extend(windows_configuration_paths(fs, manager, environment)?);
+    }
     let mut unique: Vec<(String, bool)> = Vec::new();
     for item in paths {
         if !unique.contains(&item) {
@@ -171,4 +177,43 @@ pub(super) fn user_configuration_paths(
         }
     }
     Ok(unique)
+}
+
+/// Locations only Windows builds of the managers read, besides the ones above.
+fn windows_configuration_paths(
+    fs: &Fs,
+    manager: &str,
+    environment: &BTreeMap<String, String>,
+) -> Built<Vec<(String, bool)>> {
+    let candidates: &[(&str, &str, bool)] = if JS_MANAGERS.contains(&manager) {
+        &[("HOME", ".npmrc", true), ("APPDATA", "npm/etc/npmrc", true)]
+    } else if PYTHON_MANAGERS.contains(&manager) {
+        &[
+            ("APPDATA", "pip/pip.ini", false),
+            ("USERPROFILE", "pip/pip.ini", false),
+            ("PROGRAMDATA", "pip/pip.ini", false),
+            ("APPDATA", "uv/uv.toml", false),
+            ("PROGRAMDATA", "uv/uv.toml", false),
+        ]
+    } else {
+        &[]
+    };
+    let mut paths = Vec::new();
+    // A setting can name another file in place of a default one, in any case
+    // for npm. The name itself is no secret, but what it holds picks the source.
+    for (name, value) in environment.iter().filter(|(_, value)| !value.is_empty()) {
+        let npmrc =
+            JS_MANAGERS.contains(&manager) && name.eq_ignore_ascii_case("NPM_CONFIG_GLOBALCONFIG");
+        let uv = PYTHON_MANAGERS.contains(&manager) && name.eq_ignore_ascii_case("UV_CONFIG_FILE");
+        if npmrc || uv {
+            paths.push((fs.expanduser(value)?, npmrc));
+        }
+    }
+    for (variable, relative, npmrc) in candidates {
+        if let Some(base) = environment.get(*variable).filter(|value| !value.is_empty()) {
+            let base = fs.expanduser(base)?;
+            paths.push((PyPath::new(&base).join(relative).to_string(), *npmrc));
+        }
+    }
+    Ok(paths)
 }

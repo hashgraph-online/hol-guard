@@ -229,6 +229,7 @@ mod inline_venv_tests;
 mod launch_roots;
 mod launch_shebang;
 mod mapping;
+mod mapping_digest;
 mod mapping_elf;
 mod mapping_snapshot;
 #[cfg(test)]

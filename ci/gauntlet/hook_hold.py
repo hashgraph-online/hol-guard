@@ -10,14 +10,12 @@ at the service records and at the hook that was hit, which takes next to no time
 
 from __future__ import annotations
 
-import os
-import signal
 import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import hook_fault_cases
+from . import hook_fault_cases, processes
 from .hook_fault_cases import HookHunt
 from .service_absence import AbsenceWatch
 
@@ -48,7 +46,7 @@ class SteadyHookHunt(HookHunt):
         while not self._over.wait(_LOOK_SECONDS):
             with self._lock:
                 # While the hook that was hit is still there, the service goes on, as in ``HookHunt``.
-                if self._held or self._struck is None or not _exists(self._struck):
+                if self._held or self._struck is None or not processes.exists(self._struck):
                     self._hold()
 
     def _strike(self, pid: int) -> None:
@@ -75,7 +73,7 @@ class ServiceHunt(SteadyHookHunt):
 
     def __init__(self, guard_home: Path, *, frozen: bool):
         """Hold the fixture's Guard home and what happens to its service."""
-        super().__init__(guard_home, signal.SIGKILL)
+        super().__init__(guard_home, processes.END)
         self._frozen = frozen
         self._strikes = 0
         self._absence = AbsenceWatch(
@@ -96,7 +94,7 @@ class ServiceHunt(SteadyHookHunt):
         # Guard pauses new starts when replacements freeze as well, and then it stops the next call at
         # once, before its hook can be hit. So only the call that must be stopped meets no live service.
         with self._lock:
-            if not (self._frozen and self._strikes == 1 and self._struck and _exists(self._struck)):
+            if not (self._frozen and self._strikes == 1 and self._struck and processes.exists(self._struck)):
                 super()._hold()
 
     def _strike(self, pid: int) -> None:
@@ -105,7 +103,7 @@ class ServiceHunt(SteadyHookHunt):
             watch = first and self._absence.recognizes(hook_fault_cases.services(self._guard_home) & self._held)
             if not self._frozen:
                 for service in self._held:
-                    hook_fault_cases.send_signal(service, signal.SIGKILL)
+                    hook_fault_cases.send_signal(service, processes.END)
             if watch:
                 self._absence.start(pid, set(self._held))
             if not self._frozen:
@@ -120,21 +118,11 @@ class ServiceHunt(SteadyHookHunt):
             if self._frozen and self._hit:
                 # The lane reads Guard's store next, and a service frozen this long is not trusted again.
                 for pid in self._held:
-                    hook_fault_cases.send_signal(pid, signal.SIGKILL)
+                    hook_fault_cases.send_signal(pid, processes.END)
             super()._release()
 
 
 def steady_hunt(guard_home: Path, *, kill: bool) -> tuple[Callable[[], dict[str, Any]], Callable[[], dict[str, Any]]]:
     """What to do at the pause and after the session, to end or to stall the next two hooks."""
-    hunt = SteadyHookHunt(guard_home, signal.SIGKILL if kill else signal.SIGSTOP)
+    hunt = SteadyHookHunt(guard_home, processes.END if kill else processes.HOLD)
     return hunt.start, hunt.finish
-
-
-def _exists(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True

@@ -91,6 +91,18 @@ fn an_extension_control_preview_keeps_the_deadline_python_grants_it() {
 }
 
 #[test]
+fn a_package_launcher_may_wait_twenty_seconds() {
+    for (budget, wanted) in [(5_000, 5), (20_000, 20), (999_999, 20)] {
+        let payload =
+            format!(r#"{{"operation":"package_intent_parse","deadline_budget_ms":{budget}}}"#);
+        assert_eq!(
+            client_timeout(payload.as_bytes()),
+            Duration::from_secs(wanted)
+        );
+    }
+}
+
+#[test]
 fn client_deadline_is_bounded() {
     assert_eq!(
         client_timeout(br#"{"deadline_budget_ms":999999}"#),

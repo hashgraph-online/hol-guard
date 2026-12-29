@@ -5,7 +5,6 @@
 //! sandbox runs the script as it runs one without it.
 
 use crate::windows_chains::*;
-use guard_command::contained_entry;
 use guard_command::pretool::windows_container::answering;
 use guard_command::pretool::windows_workspace::{
     read_only_script, split, split_boxed, split_with_hosts,
@@ -55,9 +54,7 @@ impl Bench {
     }
 
     fn weigh(&self, on: bool, command: &str) -> (String, String) {
-        let names = on.then(|| "claude-code".to_owned()).into_iter().collect();
-        let gate = contained_entry::Gate::new(names).unwrap();
-        contained_entry::write(self.guard_home.path(), &gate).unwrap();
+        set_switch(self.guard_home.path(), on);
         let environment = guard_contracts::GuardExecutionEnvironmentV1 {
             path: std::env::var("PATH").unwrap_or_default(),
             environment_digest: "0".repeat(64),

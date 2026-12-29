@@ -266,7 +266,6 @@ fn success_only_chain(model: &CanonicalCommandV1, reported: usize) -> bool {
 
 /// Whether the home folder and every folder from it down to `directory` are
 /// owned by the home folder's owner and not writable by anyone else.
-#[cfg(unix)]
 fn owner_only_below_home(directory: &Path, home: &Path) -> bool {
     let Ok(relative) = directory.strip_prefix(home) else {
         return false;
@@ -280,14 +279,6 @@ fn owner_only_below_home(directory: &Path, home: &Path) -> bool {
             folder.push(name);
             owner_chain::owner_only_directory(&folder, home)
         })
-}
-
-/// Windows has no owner-and-mode check for the folders below home, so this
-/// fallback does not admit an ordinary tool folder there and the `cd` keeps
-/// its review.
-#[cfg(not(unix))]
-fn owner_only_below_home(_directory: &Path, _home: &Path) -> bool {
-    false
 }
 
 /// A step whose own proof names every path it opens, whatever folder it runs

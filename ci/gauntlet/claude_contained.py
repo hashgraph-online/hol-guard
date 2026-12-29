@@ -37,6 +37,7 @@ from typing import Any
 
 from .codex_contained import _call_id, _event, posix_python_sink_flags, request_digest
 from .contained_core import CONTAINMENT_PROFILES, declared_own_exit
+from .windows_python_sink import windows_python_sink_flags
 
 HARNESS = "claude-code"
 ROUTED_REASON = "native_contained_execution_routed"
@@ -69,7 +70,9 @@ def python_sink_flags(command: object) -> dict[str, str] | None:
     The hook hands a call to this sink when the runtime's native sink does not reproduce it, such
     as a build run from a directory below the project root.
     """
-    words, _error = posix_python_sink_flags(command) if isinstance(command, str) else (None, None)
+    if not isinstance(command, str):
+        return None
+    words = posix_python_sink_flags(command)[0] or windows_python_sink_flags(command)
     if words is None:
         return None
     pairs = list(zip(words[::2], words[1::2], strict=True))

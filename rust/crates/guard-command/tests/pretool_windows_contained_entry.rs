@@ -46,9 +46,7 @@ impl Bench {
     }
 
     fn switch(&self, on: bool) {
-        let names = on.then(|| HARNESS.to_owned()).into_iter().collect();
-        let gate = contained_entry::Gate::new(names).unwrap();
-        contained_entry::write(self.guard_home.path(), &gate).unwrap();
+        set_switch(self.guard_home.path(), on);
     }
 
     fn weigh(&self, command: &str, late: bool) -> PreToolResultV1 {

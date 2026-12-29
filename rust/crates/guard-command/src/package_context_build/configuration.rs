@@ -170,7 +170,12 @@ fn append_optional_config(
         .flatten();
     let scanned = install_sections.as_deref().unwrap_or(&content);
     for captures in env_reference_regex().captures_iter(scanned) {
-        collected.referenced.insert(captures[1].to_owned());
+        // Windows compares variable names without case.
+        collected.referenced.insert(if cfg!(windows) {
+            captures[1].to_uppercase()
+        } else {
+            captures[1].to_owned()
+        });
     }
     let digest = if PyPath::new(path).name() == "pyproject.toml" {
         manifest_digest(path, &normalized)
