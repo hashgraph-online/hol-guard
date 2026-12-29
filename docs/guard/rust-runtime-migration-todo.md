@@ -8,11 +8,11 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. After the CLI outage change, the 43 remaining Guard Python paths containing `hook` total 11,478 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. After the worker continuation change, the 43 remaining Guard Python paths containing `hook` total 11,473 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
-  | Worker, routes and server registry | 12 | 3,522 |
+  | Worker, routes and server registry | 12 | 3,517 |
   | Native adapters and projections | 10 | 3,233 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,882 |
   | CLI | 4 | 941 |
@@ -52,6 +52,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] At `3481513ca6`, drop the first shutdown reply without a registered consumer on each runtime selection. Neither drain claimed completion. Both confirmed a final page on retry.
 - [x] On macOS arm64 at `89f3624541`, issue a direct request while closing the installed 3.63.0 worker. Three empty pages kept the published consumer pending. Mark the next page failed even though the consumer acknowledged it. The worker requested a clean fifth page before exiting and counted the record once. The installed regression also repeated the acknowledgement in the same epoch. Forced 3.62.0 did not establish a publication for this scenario.
 - [x] Hosted checks on `ac2511fc98` finished with 310 passes, 42 skips and no unresolved review threads. Both Windows runtime selections passed the installed relay checks. This revision predates the shutdown and removal checks.
+- [x] At `5aa8076353`, hosted checks finished with 310 passes, 42 skips and no unresolved threads. Both Windows selections ran the owner-loss and read-only review checks. This revision predates the CLI exception and worker continuation changes.
+- [ ] Verify the Rust worker route table on both runtime selections. Lost question replies and stored continuations must reach review without another question or an approval claim. An ordinary read must retain its original claim behavior.
 - [ ] Confirm the final hosted run. Check shutdown with a counted consumer, an unbound page without a consumer and regressing counters.
 
 ### Upgrades and platform checks

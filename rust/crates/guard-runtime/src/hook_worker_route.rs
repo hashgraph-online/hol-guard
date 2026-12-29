@@ -38,16 +38,22 @@ pub(crate) fn after_lifecycle(route: &'static str) -> &'static str {
 
 pub(crate) fn delivery_plan() -> Value {
     use serde_json::json;
+    // Project the first call and the eventual edge claim together. A
+    // question may have reached the store even if its reply was lost.
+    let delivery = |call: &str, next: &str| {
+        json!({
+            "calls": [call, if next == REVIEW_WITHOUT_CLAIM { "review" } else { call }],
+            "claim": next != REVIEW_WITHOUT_CLAIM
+        })
+    };
+    let mut continuation = delivery("review", REVIEW_WITHOUT_CLAIM);
+    continuation["continuation"] = json!(true);
     json!({
-        (DEFAULT): {"call": "review", "claim": true},
-        (REVIEW_WITHOUT_CLAIM): {"call": "review", "claim": false, "continuation": true},
-        (CURSOR): {"call": "cursor", "claim": true},
-        (PERMISSION): {"call": "permission", "next": after_lifecycle(PERMISSION)},
-        (QUESTION): {
-            "call": "question",
-            "next": after_lifecycle(QUESTION),
-            "after_loss": after_lifecycle(QUESTION)
-        },
+        (DEFAULT): delivery("review", DEFAULT),
+        (REVIEW_WITHOUT_CLAIM): continuation,
+        (CURSOR): delivery("cursor", DEFAULT),
+        (PERMISSION): delivery("permission", after_lifecycle(PERMISSION)),
+        (QUESTION): delivery("question", after_lifecycle(QUESTION)),
     })
 }
 
@@ -90,17 +96,17 @@ mod tests {
     #[test]
     fn question_continuation_cannot_replay_or_claim() {
         let plan = delivery_plan();
-        let next = plan[QUESTION]["next"].as_str().unwrap();
+        assert_eq!(plan[QUESTION]["calls"], json!(["question", "review"]));
+        assert_eq!(plan[QUESTION]["claim"], false);
+        let next = after_lifecycle(QUESTION);
         assert_eq!(next, REVIEW_WITHOUT_CLAIM);
-        assert_eq!(plan[QUESTION]["after_loss"], next);
-        for route in [DEFAULT, CURSOR, PERMISSION, REVIEW_WITHOUT_CLAIM] {
-            assert!(plan[route].get("after_loss").is_none());
-        }
-        assert_eq!(plan[next]["call"], "review");
+        assert_eq!(plan[next]["calls"], json!(["review", "review"]));
         assert_eq!(plan[next]["claim"], false);
         assert_eq!(plan[next]["continuation"], true);
-        assert_eq!(plan[PERMISSION]["next"], DEFAULT);
-        assert_eq!(plan[DEFAULT]["claim"], true);
+        for route in [DEFAULT, CURSOR, PERMISSION] {
+            assert_eq!(plan[route]["calls"][0], plan[route]["calls"][1]);
+            assert_eq!(plan[route]["claim"], true);
+        }
     }
 
     #[test]

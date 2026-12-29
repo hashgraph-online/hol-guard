@@ -371,9 +371,9 @@ def native_worker_event_route(
         return None, None, None
     reply = native.get("worker_response")
     if (
-        delivery["call"] == "permission"
+        delivery["calls"][0] == "permission"
         and isinstance(reply, dict)
-        and reply == permission_prompt_reply(harness, event)
+        and _same_field(reply, permission_prompt_reply(harness, event))
     ):
         return event, route, reply
     return event, route, None

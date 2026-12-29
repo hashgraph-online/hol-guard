@@ -1601,11 +1601,11 @@
     }
   },
   "worker_routes": {
-    "hook_review": {"call": "review", "claim": true},
-    "review_without_claim": {"call": "review", "claim": false, "continuation": true},
-    "cursor_pretool": {"call": "cursor", "claim": true},
-    "permission_passthrough": {"call": "permission", "next": "hook_review"},
-    "claude_question": {"call": "question", "next": "review_without_claim", "after_loss": "review_without_claim"}
+    "hook_review": {"calls": ["review", "review"], "claim": true},
+    "review_without_claim": {"calls": ["review", "review"], "claim": false, "continuation": true},
+    "cursor_pretool": {"calls": ["cursor", "cursor"], "claim": true},
+    "permission_passthrough": {"calls": ["permission", "permission"], "claim": true},
+    "claude_question": {"calls": ["question", "review"], "claim": false}
   },
   "worker_aliases": {
     "pretool": "PreToolUse",

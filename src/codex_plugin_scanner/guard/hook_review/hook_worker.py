@@ -369,8 +369,6 @@ class HookWorker(HookWorkerNativeMixin):
                 if reply is not None:
                     return reply
                 delivery = worker_delivery(worker_route, initial=True)
-        if direct_uncertain and delivery is not None and "after_loss" in delivery:
-            delivery = worker_delivery(delivery["after_loss"])
         if delivery is None or not event_name:
             return unavailable_event_response(
                 self,
@@ -381,13 +379,14 @@ class HookWorker(HookWorkerNativeMixin):
                 workspace=workspace,
                 deadline=deadline,
             )
-        if delivery["call"] == "permission":
+        call = delivery["calls"][int(direct_uncertain)]
+        if call == "permission":
             # Rust packages the exact stateless response for older callers
             # that send only a route. Never settle from an unverified reply.
             expected = permission_prompt_reply(harness, event_name)
             if expected is not None:
                 return expected
-        elif delivery["call"] == "question":
+        elif call == "question":
             from ..native_hook_direct import native_hook_direct
 
             settled = native_hook_direct(
@@ -401,11 +400,7 @@ class HookWorker(HookWorkerNativeMixin):
             )
             if isinstance(settled, Mapping) and settled.get("harness_response") == {}:
                 return {}
-        if "next" in delivery:
-            delivery = worker_delivery(delivery["next"])
-            if delivery is None:
-                raise RuntimeError("invalid native worker continuation")
-        if delivery["call"] == "cursor":
+        elif call == "cursor":
             from ..native_hook_render import native_cursor_shell_route
 
             routed = native_cursor_shell_route(
