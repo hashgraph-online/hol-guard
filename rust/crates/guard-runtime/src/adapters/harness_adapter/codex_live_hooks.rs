@@ -302,7 +302,7 @@ fn owner_message(
 }
 
 /// `_hook_entry_is_active`.
-fn active(entry: &[(String, PyVal)]) -> bool {
+pub(super) fn active(entry: &[(String, PyVal)]) -> bool {
     !matches!(get(entry, "enabled"), Some(PyVal::Bool(false)))
         && !matches!(get(entry, "disabled"), Some(PyVal::Bool(true)))
 }

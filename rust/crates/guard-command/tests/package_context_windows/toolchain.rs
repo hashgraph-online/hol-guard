@@ -39,6 +39,13 @@ fn a_rustup_cargo_is_bound_to_the_toolchain_it_selects() {
     changed(&project, "the project names one");
     project.write(r"home\.rustup\toolchains\a\bin\cargo.exe", "MZ a, updated");
     changed(&project, "an updated toolchain");
+    for program in ["rustc.exe", "rustdoc.exe"] {
+        let file = format!(r"home\.rustup\toolchains\a\bin\{program}");
+        project.write(&file, "MZ a");
+        changed(&project, program);
+        project.write(&file, "MZ a, updated");
+        changed(&project, program);
+    }
     project
         .environment
         .insert("RUSTUP_TOOLCHAIN".to_owned(), "b".to_owned());

@@ -5,17 +5,16 @@
 //! Settings that can not be read, or that choose a place this module does not
 //! follow, leave the launch unproven, so it is asked about again.
 
-use std::io::{ErrorKind, Read};
+use std::io::ErrorKind;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
 use super::content_digest;
-use crate::launch_identity_common::sha256_hex;
+use crate::launch_identity_common::{settings_text, sha256_hex};
 use guard_runtime_windows_process::open_bound_executable_file;
 
-const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
 const MAX_TOOLCHAINS: usize = 256;
 const MAX_TOOLCHAIN_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -41,22 +40,6 @@ pub(super) fn environment_value<'a>(
 
 fn absolute<'a>(launch_env: Option<&'a Value>, name: &str) -> Option<&'a Path> {
     Some(Path::new(environment_value(launch_env, name)?)).filter(|path| path.is_absolute())
-}
-
-/// The text of a settings file, empty when there is none. `None` when it can
-/// not be read whole.
-fn settings_text(path: &Path) -> Option<String> {
-    let file = match std::fs::File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Some(String::new()),
-        Err(_) => return None,
-    };
-    let mut bytes = Vec::new();
-    file.take(MAX_SETTINGS_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    (bytes.len() as u64 <= MAX_SETTINGS_BYTES).then_some(())?;
-    String::from_utf8(bytes).ok()
 }
 
 /// Whether a setting's name moves npm's global prefix or names another
@@ -155,7 +138,7 @@ fn selects_folder(text: &str) -> bool {
 }
 
 /// Digest of everything that selects the toolchain rustup's `cargo.exe` runs,
-/// and of the cargo programs it can select. `Some(None)` when `cargo` is not
+/// and of the programs it can select: each cargo and what cargo starts. `Some(None)` when `cargo` is not
 /// rustup's; `None` when the selection can not be told.
 pub(super) fn toolchain_digest(
     programs: [&Path; 2],
@@ -187,20 +170,23 @@ pub(super) fn toolchain_digest(
     let mut hashed = 0;
     for entry in std::fs::read_dir(home.join("toolchains")).ok()? {
         let entry = entry.ok()?;
-        let program = entry.path().join(r"bin\cargo.exe");
-        let state = match std::fs::metadata(&program) {
-            Ok(_) => {
-                let program = program.canonicalize().ok()?;
-                let file = open_bound_executable_file(&program).ok()?;
-                let size = file.metadata().ok()?.file_size();
-                hashed += size;
-                (hashed <= MAX_TOOLCHAIN_BYTES).then_some(())?;
-                json!(content_digest(&file, size).ok()?)
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => Value::Null,
-            Err(_) => return None,
-        };
-        installed.push((entry.file_name().to_str()?.to_owned(), state));
+        let mut states = Vec::new();
+        for name in ["cargo.exe", "rustc.exe", "rustdoc.exe"] {
+            let program = entry.path().join("bin").join(name);
+            states.push(match std::fs::metadata(&program) {
+                Ok(_) => {
+                    let program = program.canonicalize().ok()?;
+                    let file = open_bound_executable_file(&program).ok()?;
+                    let size = file.metadata().ok()?.file_size();
+                    hashed += size;
+                    (hashed <= MAX_TOOLCHAIN_BYTES).then_some(())?;
+                    json!(content_digest(&file, size).ok()?)
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => Value::Null,
+                Err(_) => return None,
+            });
+        }
+        installed.push((entry.file_name().to_str()?.to_owned(), states));
         if installed.len() > MAX_TOOLCHAINS {
             return None;
         }

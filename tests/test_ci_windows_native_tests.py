@@ -115,6 +115,7 @@ def test_every_original_windows_selection_still_runs() -> None:
             (runtime, ("windows_box", "--nocapture")),
             (runtime, ("windows_readonly::python", "--nocapture")),
             (runtime, ("claude_hook_fail_closed", "--nocapture")),
+            (runtime, ("codex_hook_fail_closed", "--nocapture")),
             (runtime, ("hook_env_stamp", "--nocapture")),
             (runtime, ("package_context_build_op", "context_digest::windows_tests", "--nocapture")),
             (contained, ("--exact", f"{publish}a_missing_protected_output_root_is_not_created_even_when_empty")),
