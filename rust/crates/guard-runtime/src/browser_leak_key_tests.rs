@@ -45,12 +45,10 @@ fn a_review_carries_the_key_of_what_it_was_held_for() {
 #[test]
 fn a_hold_stored_with_the_former_advice_keeps_its_key() {
     let finding = text(bank(), "collect.example.net");
-    let stored = format!(
-        "Guard did not run this step. {} {}",
-        finding.reason(),
-        FORMER_ADVICE[0]
-    );
-    assert_eq!(of_review(REASON_CODE, &stored), of(&finding));
+    for former in FORMER_ADVICE {
+        let stored = format!("Guard did not run this step. {} {former}", finding.reason());
+        assert_eq!(of_review(REASON_CODE, &stored), of(&finding), "{former}");
+    }
 }
 
 #[test]

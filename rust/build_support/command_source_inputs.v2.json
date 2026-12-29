@@ -950,6 +950,7 @@
       "src/pretool/status_facts.rs",
       "src/pretool/lockfile_install.rs",
       "src/pretool/lockfile_install_scan.rs",
+      "src/pretool/lockfile_install_yaml_lines.rs",
       "src/pretool/host_facts.rs",
       "src/pretool/looked_up_program.rs",
       "src/pretool/lookup_reads.rs",

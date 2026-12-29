@@ -1296,16 +1296,18 @@ fn evaluate_envelope(
                 signals.command.as_deref().unwrap_or_default(),
                 &projection.written,
             );
-            evaluate_envelope(
-                harness,
-                event,
-                &projected_payload,
-                controls,
-                deadline,
-                context,
-                execution_environment,
-                false,
-            )
+            super::chain_temporary::with_saved_files(&projection.saved, || {
+                evaluate_envelope(
+                    harness,
+                    event,
+                    &projected_payload,
+                    controls,
+                    deadline,
+                    context,
+                    execution_environment,
+                    false,
+                )
+            })
         };
         // A chain that writes a workspace file beside local Git writes keeps
         // the review unless the Git proof and the written paths both hold.

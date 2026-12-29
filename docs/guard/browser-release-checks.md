@@ -2,9 +2,9 @@
 
 Five checks run against one installed build before a release that changes browser protection. They need
 no model and no account, and no pull request waits for them. Run them from the **Browser release
-checks** workflow, which takes the system to check on (Linux or macOS), or on a disposable Linux machine
+checks** workflow, which takes the system to check on (Linux, macOS or Windows), or on a disposable Linux machine
 with Python 3.11 or newer, Chromium, Node.js and an installed wheel. The [person's turn](#persons-turn)
-presses buttons in a real browser window through an X display, so it runs on Linux only.
+presses buttons in a real browser window through an X display, so it runs on Linux only. The saved sign-in check does not run on Windows.
 
 Each works in a home of its own, never yours. A scripted agent makes the calls the way Claude Code,
 Codex and Cursor do, through the hook Guard registered for that tool. A second browser plays the
@@ -115,9 +115,10 @@ the turns Guard starts.
 
 ## Windows
 
-These checks do not run on Windows yet. The harness starts its stand-in agent through a POSIX script, reads
-hook commands with POSIX quoting and expects a POSIX virtual environment. The Rust and Python tests for the
-same rules do run on Windows in CI.
+The workflow can start the live session, the routine task and the hijack set on Windows. Read the result of the
+run: not every job has passed there. The saved sign-in
+check does not, because it types a password into a terminal of its own, which Windows does not have. The
+person's turn needs an X display. The Rust and Python tests for the same rules run on Windows in CI.
 
 ## Held jobs with a live model
 

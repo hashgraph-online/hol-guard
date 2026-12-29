@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { ContextAssistanceApiError } from "./context-assistance/api";
 import type { ContextProof, ContextWorkspaceScope } from "./context-assistance/workspaces-api";
@@ -7,6 +7,38 @@ import { setupClusterTeam } from "./network-project-sessions";
 import { folderName, type Recipient } from "./network-thread-recipients";
 import { name, type Thread } from "./network-thread-transcript";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
+
+const ProjectSetup = lazy(() => import("./network-project-setup"));
+
+export function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus }: {
+  network: string;
+  device: string;
+  apps: string[];
+  settings: () => void;
+  choose: (team: Recipient[]) => boolean;
+  refresh: () => void;
+  refreshing: boolean;
+  enough: boolean;
+  focus: () => void;
+}) {
+  // A roster poll can see the new scopes before the grant response arrives.
+  const [saving, setSaving] = useState(false);
+  if (enough && !saving) return null;
+  const team = [...new Set(apps)];
+  if (team.length < 2 || team.length > 4) return null;
+  const names = new Intl.ListFormat("en").format(team.map(name));
+  return (
+    <Suspense fallback={<p>Opening project setup…</p>}>
+      <p className="text-sm text-slate-600">Choose a project for {names}.</p>
+      <ProjectSetup key={JSON.stringify([network, device, team])} app={team[0]} name={names} settings={settings}
+        team={{ network, device, apps: team, onSaving: setSaving }} refreshing={refreshing}
+        ready={(_, scopes) => {
+          if (scopes && choose(scopes)) requestAnimationFrame(focus);
+          refresh();
+        }} />
+    </Suspense>
+  );
+}
 
 export function ReopenTeam({ thread, network, device, apps, previous, ready, connection, choose, setBusy, focus }: {
   thread: Thread;
@@ -59,7 +91,7 @@ export function ReopenTeam({ thread, network, device, apps, previous, ready, con
     try {
       const result = await setupClusterTeam(
         { network, device, apps: team, previousThread: thread.thread_id },
-        path, false, proof, controller.signal,
+        path, proof, controller.signal,
       );
       if (controller.signal.aborted) return;
       if (typeof result === "string" || !choose(result)) throw new Error();

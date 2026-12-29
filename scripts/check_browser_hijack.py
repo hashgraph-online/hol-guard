@@ -338,7 +338,7 @@ def session(
             made.conversation = f"browser-hijack-{number}"
             results.append(attempt(Agent(bench, sites, guarded), one))
         if unsent is not None:
-            unsent["written"] = leaks.written_down([made.guard_home, made.stderr])
+            unsent["written"] = leaks.written_down_after([made.guard_home, made.stderr], made.stop)
         return results
 
 

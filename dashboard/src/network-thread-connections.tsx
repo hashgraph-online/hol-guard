@@ -6,7 +6,7 @@ import {
   type ContextWorkspaceScope,
 } from "./context-assistance/workspaces-api";
 import { connectorStatus, type ChatSnapshot } from "./network-cloud-connector";
-import { projectSessions } from "./network-project-sessions";
+import { projectSessions, readProjectStatus } from "./network-project-sessions";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { fetchSettings } from "./guard-api";
 
@@ -125,8 +125,8 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
       const current = ++request;
       try {
         const [all, active, settings] = await Promise.all([
-          listContextWorkspaces(signal),
-          contextAgentAvailability(signal),
+          readProjectStatus(listContextWorkspaces, signal),
+          readProjectStatus(contextAgentAvailability, signal),
           nativeSetup ? fetchSettings() : undefined,
         ]);
         if (signal.aborted || current !== request) return;

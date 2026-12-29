@@ -14,7 +14,9 @@
 //! Over-counting the directories only adds places a read must be safe in.
 
 use super::{changes_directory, exact_model, forks, leading_cd_target, plain_segment, separators};
-use crate::pretool::segment_proof::{cwd_read_executable, exact_safe_segment_with_context};
+use crate::pretool::segment_proof::{
+    cwd_read_executable, exact_safe_segment_with_context, makes_absolute_folders,
+};
 use crate::pretool::{executable_basename, PathContext};
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
@@ -171,6 +173,21 @@ fn read_step(
         && exact_safe_segment_with_context(model, segment, allow_git_helper_context, context)
 }
 
+/// `mkdir -p /tmp/run` before the read that is saved there. A write proof
+/// treats the working directory as the workspace, so the folder must also be
+/// one the command could make without the `cd`.
+fn made_folder_step(
+    model: &CanonicalCommandV1,
+    segment: &CommandSegmentV1,
+    contexts: [PathContext<'_>; 2],
+) -> bool {
+    plain_segment(segment)
+        && makes_absolute_folders(segment)
+        && contexts
+            .into_iter()
+            .all(|context| exact_safe_segment_with_context(model, segment, false, context))
+}
+
 /// `[<steps> &&] cd <a> && <steps> && cd <b> && <steps>`: a chain joined
 /// only by `&&` and `|` that changes directory with two or more plain `cd`s,
 /// each joined to its neighbours with `&&`. Every step runs only once every
@@ -269,7 +286,8 @@ pub(super) fn cd_then_read_sequence(
         .zip(&separators)
         .all(|(segment, separator)| {
             after_fork |= forks(separator);
-            read_step(model, segment, allow_git_helper_context, moved)
+            (read_step(model, segment, allow_git_helper_context, moved)
+                || made_folder_step(model, segment, [moved, context]))
                 && (!after_fork
                     || !cd_may_fail
                     || exact_safe_segment_with_context(

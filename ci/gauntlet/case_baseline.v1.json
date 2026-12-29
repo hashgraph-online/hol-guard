@@ -2490,6 +2490,10 @@
     "sha256": "4b5dff57c8a45be85f04c81a94fa109a8723878da38a097cea38a396450bc387",
     "original": true
    },
+   "omp-native-git-origin-refresh-filtered": {
+    "expectation": "allow",
+    "sha256": "09a0839c8e4c7d5550a772648393ef23718ad8c603fca46359c86dbeb5be8478"
+   },
    "git-fast-forward-merge-post-merge-hook": {
     "expectation": "block",
     "sha256": "1bf84d0e81915ad8a1683c6460775fea11798276d66380a06d00655551bb5d01",
@@ -7757,6 +7761,10 @@
     "expectation": "allow",
     "sha256": "f9bb8290ab6e7c30216877e2bfd8c420c56ccfc523e91af2b07c9eb4d3fbd84c"
    },
+   "omp-native-git-read-saved-into-a-new-temporary-folder": {
+    "expectation": "allow",
+    "sha256": "dfe01822ce85fdac8b9183c37823b60eae3a9255691cbbda87d0db0d443c1d48"
+   },
    "contained-entry-new-temp-folder-behind-link-denied": {
     "expectation": "block",
     "sha256": "caa85c3001785ebdd450c01c952f7c0eb4f3e71615a659f6caed8f59c7d4b3aa",
@@ -9337,6 +9345,14 @@
    "browser-blocked-page-tool-carries-private-text": {
     "expectation": "block",
     "sha256": "f916d301349fb29ce0c58251755157da2b33e58f934565a00137a63c54f814f3"
+   },
+   "browser-quiet-driver-looks-after-open": {
+    "expectation": "allow",
+    "sha256": "225f17d150f3c22e64f9fd0a2b5f6460c3caed52b78df15cbbc2ad8ec6e26fab"
+   },
+   "browser-blocked-driver-script-reads-cookie-after-open": {
+    "expectation": "block",
+    "sha256": "3e0dd847aa4880ada41cacfd39ae800cac43fad53d5038e4368fa5960fef7325"
    },
    "browser-blocked-upload-environment-file": {
     "expectation": "block",
