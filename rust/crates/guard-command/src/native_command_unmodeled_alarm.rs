@@ -1,0 +1,210 @@
+//! `perl -e 'alarm 60; exec @ARGV' ssh web-1 uptime`: the time limit of a
+//! system that ships no `timeout`.
+//!
+//! The one-line program sets an alarm and then becomes the command after it,
+//! so the text runs what `timeout 60 ssh web-1 uptime` runs. Guard reads that
+//! spelling, while this one named an interpreter nobody read and was blocked
+//! with no approval to give. When every other reader has given up, the text
+//! is judged as if it were written with `timeout`.
+
+use std::sync::LazyLock;
+use std::time::Instant;
+
+use guard_contracts::NativeCommandObservationBatchV1;
+use regex::Regex;
+
+use super::super::{heredoc, inner, pieces, CompiledNativeCommandControls};
+use crate::pretool::PathContext;
+use crate::CanonicalCommandV1;
+
+/// The whole launch up to the program it becomes, and nothing looser: any
+/// other text in the quotes is a Perl program Guard has not read.
+///
+/// The program has to be a plain word. Perl takes one that starts with `-`
+/// for an option of its own, and hands a single argument holding anything a
+/// shell would read to `sh -c`.
+static LAUNCH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"^(?:/usr/bin/)?perl[ \t]+-e[ \t]*",
+        r"(?:'alarm[ \t]*\(?([0-9]{1,6})\)?;[ \t]*exec[ \t]+@ARGV;?'",
+        r#"|"alarm[ \t]*\(?([0-9]{1,6})\)?;[ \t]*exec[ \t]+@ARGV;?")"#,
+        r"[ \t]+(?:--[ \t]+)?([A-Za-z0-9_/.~][A-Za-z0-9_/.+~-]*)(?:[ \t\n;&|<>)]|$)",
+    ))
+    .expect("static pattern")
+});
+
+/// Words that can give `perl` another meaning before it is called.
+const REDEFINES: &[&str] = &["alias", "function", "hash", "enable", "eval", "source"];
+
+impl CompiledNativeCommandControls {
+    /// What `command` observes with each such launch written as `timeout`.
+    ///
+    /// Every rule, floor and outright stop that holds for the `timeout`
+    /// spelling holds here, and the outcome is never less than a review.
+    pub(super) fn alarm_launch_observations(
+        &self,
+        command: &CanonicalCommandV1,
+        deadline: Option<Instant>,
+        context: PathContext<'_>,
+        environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    ) -> Option<(NativeCommandObservationBatchV1, Option<&'static str>)> {
+        // An inherited `PERL5OPT` makes Perl load other code first.
+        if self.binding_settles_failures()
+            || command.path_overridden
+            || command.dialect != "posix"
+            || !context.perl_environment_inert
+        {
+            return None;
+        }
+        // The other spelling may no longer show what a turned-off extension
+        // would have judged, so the block stands.
+        if (0..self.program.extensions.len()).any(|index| self.disabled_by_the_user(index)) {
+            return None;
+        }
+        let text = with_alarms_as_timeouts(&command.normalized_text)?;
+        let cwd = context.cwd.map(std::path::Path::new);
+        let request = crate::CommandModelRequestV1 {
+            command: text.clone(),
+            dialect: command.dialect.clone(),
+            transport: command.transport.clone(),
+            extraction_provenance: command.extraction_provenance.clone(),
+        };
+        if crate::critical_floor_context::meets_a_destructive_floor(&text, cwd)
+            || crate::pretool::is_stopped_outright(&request, context, deadline, environment)
+        {
+            return None;
+        }
+        let model = inner::model_of(command, &text)?;
+        let (batch, floor) = self
+            .observe_command(&model, deadline, context, environment)
+            .ok()?;
+        Some((batch, pieces::stronger(Some("review"), floor)))
+    }
+}
+
+/// `text` with every such launch written as `timeout`, or `None` when it holds
+/// none or could give `perl` another meaning.
+fn with_alarms_as_timeouts(text: &str) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    // What this shell reads, without the heredoc bodies it hands over.
+    let mut shell = String::with_capacity(text.len());
+    let mut kept = 0;
+    let mut skipped = 0;
+    let mut body: Option<(usize, usize)> = None;
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    let mut previous = '\n';
+    for (at, next) in text.char_indices() {
+        if let Some((start, end)) = body.filter(|(start, _)| at >= *start) {
+            // A quote still open here pairs up in a way this reader missed.
+            if single || double || escaped || at != start {
+                return None;
+            }
+            (skipped, body, previous) = (end, None, '\n');
+        }
+        if at < skipped {
+            continue;
+        }
+        shell.push(next);
+        let starts = previous.is_whitespace() || ";&|(".contains(previous);
+        let angle = previous == '<';
+        previous = next;
+        if single {
+            single = next != '\'';
+        } else if escaped {
+            escaped = false;
+        } else if next == '\\' {
+            escaped = true;
+        } else if next == '"' {
+            double = !double;
+        } else if double {
+            continue;
+        } else if next == '\'' {
+            single = true;
+        } else if next == '#' && starts {
+            // A quote in a comment means nothing, so nothing after it pairs
+            // up the way this reader would take it.
+            if text[at..].lines().next()?.contains(['\'', '"', '\\', '<']) {
+                return None;
+            }
+        } else if text[at..].starts_with("<<") && !angle {
+            if body.is_some() {
+                return None;
+            }
+            body = Some(body_of(text, at)?);
+        } else if starts && commands_start_after(&text[..at]) {
+            let Some(found) = LAUNCH.captures(&text[at..]) else {
+                continue;
+            };
+            let (Some(limit), Some(program)) = (found.get(1).or(found.get(2)), found.get(3)) else {
+                continue;
+            };
+            out.push_str(&text[kept..at]);
+            out.push_str("timeout ");
+            out.push_str(limit.as_str());
+            out.push(' ');
+            kept = at + program.start();
+            skipped = kept;
+            previous = ' ';
+        }
+    }
+    out.push_str(&text[kept..]);
+    let redefined = shell.contains("PERL")
+        || shell.contains("perl()")
+        || shell.contains("perl ()")
+        || shell
+            .split(|next: char| next.is_whitespace() || ";&|(){}".contains(next))
+            .any(|word| REDEFINES.contains(&word) || word == ".");
+    (kept > 0 && !redefined).then_some(out)
+}
+
+/// Where the body of the heredoc opened at `at` starts, and where the text
+/// after its closing line does.
+fn body_of(text: &str, at: usize) -> Option<(usize, usize)> {
+    let opened = &text[at..];
+    let heredoc = heredoc::first_heredoc(opened)?;
+    let strips_tabs = opened.starts_with("<<-");
+    let start = text.len() - heredoc.body.len();
+    let mut end = start;
+    for line in heredoc.body.split_inclusive('\n') {
+        end += line.len();
+        let line = line.trim_end_matches('\n');
+        let line = if strips_tabs {
+            line.trim_start_matches('\t')
+        } else {
+            line
+        };
+        if line == heredoc.delimiter {
+            return Some((start, end));
+        }
+    }
+    None
+}
+
+/// Whether a command starts right after `before`: at the start, after an
+/// operator or a reserved word, or after settings written in front of it.
+fn commands_start_after(before: &str) -> bool {
+    let before = before.trim_end_matches([' ', '\t']);
+    if before.is_empty() || before.ends_with([';', '&', '|', '(', '\n']) {
+        return true;
+    }
+    let start = before
+        .rfind(|next: char| next.is_whitespace() || ";&|(".contains(next))
+        .map_or(0, |at| at + 1);
+    let word = &before[start..];
+    let setting = word.split_once('=').is_some_and(|(name, value)| {
+        crate::command_compatibility::environment::ordinary_setting_name(name)
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_-./".contains(&byte))
+    });
+    (setting
+        || matches!(
+            word,
+            "do" | "then" | "else" | "if" | "while" | "until" | "!" | "time" | "{"
+        ))
+        && commands_start_after(&before[..start])
+}
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_alarm_tests.rs"]
+mod tests;

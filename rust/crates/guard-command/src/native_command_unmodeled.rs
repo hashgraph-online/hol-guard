@@ -331,7 +331,7 @@ impl CompiledNativeCommandControls {
                         });
                     (batch, Some(floor))
                 })
-                .or_else(|| self.inline_shell_observations(command, deadline, context, environment))
+                .or_else(|| self.launch_observations(command, deadline, context, environment))
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
         }

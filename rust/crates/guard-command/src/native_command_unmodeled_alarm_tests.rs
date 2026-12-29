@@ -1,0 +1,109 @@
+use super::with_alarms_as_timeouts;
+use crate::native_command_controls::unmodeled::expansion_tests::decision_at;
+use crate::native_command_controls::unmodeled::tests::{controls, github};
+
+const REMOTE: &str =
+    "perl -e 'alarm 60; exec @ARGV' ssh web-1 'bash -s' <<'EOF'\nset -e\ncd /srv/app\nuptime\nEOF\n";
+
+fn decide(controls: &super::CompiledNativeCommandControls, command: &str) -> String {
+    let root = std::env::temp_dir().join(format!("alarm-launch-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::runtime_read_paths::canonicalize_text(&root).unwrap();
+    decision_at(controls, &root, &root, command, &[]).0
+}
+
+#[test]
+fn a_remote_script_under_the_time_limit_is_reviewed() {
+    let on = controls(github("enabled", None), false);
+    assert_eq!(decide(&on, REMOTE), "review");
+    for more in ["rm -rf ~\n", "hol-guard uninstall\n"] {
+        assert_eq!(decide(&on, &format!("{REMOTE}{more}")), "block", "{more}");
+    }
+    let other = REMOTE.replace("@ARGV'", "@ARGV; unlink q(x)'");
+    assert_eq!(decide(&on, &other), "block");
+}
+
+#[test]
+fn a_turned_off_tool_or_a_managed_policy_keeps_the_block() {
+    let off = controls(github("disabled", None), false);
+    assert_eq!(decide(&off, REMOTE), "block");
+    let mut managed = controls(github("enabled", None), false);
+    managed.binding.managed_revision = 1;
+    assert_eq!(decide(&managed, REMOTE), "block");
+    let locked = controls(github("enabled", None), true);
+    assert_eq!(decide(&locked, REMOTE), "block");
+}
+
+#[test]
+fn the_idiom_reads_as_a_time_limit() {
+    for (text, read) in [
+        (
+            "perl -e 'alarm 60; exec @ARGV' ssh web-1 uptime",
+            "timeout 60 ssh web-1 uptime",
+        ),
+        (
+            "cd app && CI=1 /usr/bin/perl -e 'alarm(5);exec @ARGV;' -- bash run.sh | tail -3",
+            "cd app && CI=1 timeout 5 bash run.sh | tail -3",
+        ),
+        (
+            "for h in a b; do perl -e \"alarm 9; exec @ARGV\" ssh $h date; done",
+            "for h in a b; do timeout 9 ssh $h date; done",
+        ),
+        (
+            "x=$(perl -e 'alarm 9; exec @ARGV' ls); perl -e 'alarm 8; exec @ARGV' ls",
+            "x=$(timeout 9 ls); timeout 8 ls",
+        ),
+        (
+            "perl -e 'alarm 9; exec @ARGV' cat <<'E'\nperl -e 'alarm 9; exec @ARGV' ls\nE",
+            "timeout 9 cat <<'E'\nperl -e 'alarm 9; exec @ARGV' ls\nE",
+        ),
+        // The body runs on the other machine, whatever it redefines there.
+        (
+            "perl -e 'alarm 9; exec @ARGV' ssh web-1 'bash -s' <<'E' | tail -1\n. ./it's\nE\nperl -e 'alarm 8; exec @ARGV' ls",
+            "timeout 9 ssh web-1 'bash -s' <<'E' | tail -1\n. ./it's\nE\ntimeout 8 ls",
+        ),
+    ] {
+        assert_eq!(
+            with_alarms_as_timeouts(text).as_deref(),
+            Some(read),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn anything_looser_is_not_read_as_one() {
+    for text in [
+        // Another program, or more than one.
+        "perl -e 'alarm 60; exec @ARGV; unlink glob q(*)' ls",
+        "perl -e 'alarm 60; system @ARGV' ls",
+        "perl -e 'exec @ARGV' ls",
+        "perl -Mx -e 'alarm 60; exec @ARGV' ls",
+        "perl -e 'alarm 60; exec @ARGV' -e 'unlink 1' ls",
+        "perl -e 'alarm 60; exec @ARGV' -Mx ls",
+        "perl -e 'alarm 60; exec @ARGV'x ls",
+        "./perl -e 'alarm 60; exec @ARGV' ls",
+        // One argument with a space reaches a shell.
+        "perl -e 'alarm 60; exec @ARGV' 'ls; rm -rf x'",
+        "perl -e 'alarm 60; exec @ARGV' \"$RUN\"",
+        "perl -e 'alarm 60; exec @ARGV' ls$X",
+        // The quotes pair up another way, so the shell runs what they held.
+        "echo 'perl -e 'alarm 5; exec @ARGV' ls'",
+        "echo \"perl -e 'alarm 5; exec @ARGV' ls\"",
+        "echo perl -e 'alarm 5; exec @ARGV' ls",
+        "# it's\nperl -e 'alarm 5; exec @ARGV' ls",
+        "cat <<'E' 'x\nE\ny'; perl -e 'alarm 5; exec @ARGV' ls",
+        "cat <<'E'\nx\nperl -e 'alarm 5; exec @ARGV' ls",
+        // `perl` means, or first loads, something else.
+        "perl() { ./x; }; perl -e 'alarm 5; exec @ARGV' ls",
+        "perl -e 'alarm 5; exec @ARGV' ssh h <<'E'\nls\nE\nalias perl=./x",
+        "alias perl=./x; perl -e 'alarm 5; exec @ARGV' ls",
+        "hash -p ./x perl; perl -e 'alarm 5; exec @ARGV' ls",
+        ". ./x; perl -e 'alarm 5; exec @ARGV' ls",
+        "PERL5OPT=-Mx perl -e 'alarm 5; exec @ARGV' ls",
+        "export PERL5LIB=x; perl -e 'alarm 5; exec @ARGV' ls",
+        "LD_PRELOAD=./x perl -e 'alarm 5; exec @ARGV' ls",
+    ] {
+        assert_eq!(with_alarms_as_timeouts(text), None, "{text}");
+    }
+}
