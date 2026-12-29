@@ -13296,6 +13296,60 @@
       "expect": "allow"
     },
     {
+      "id": "pnpm-install-frozen-ignore-scripts",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "pnpm install --frozen-lockfile --ignore-scripts 2>&1 | tail -8"
+      },
+      "cwd": "pnpm_monorepo",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-pnpm-install-frozen-with-scripts",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "pnpm install --frozen-lockfile 2>&1 | tail -8"
+      },
+      "cwd": "pnpm_monorepo",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-pnpm-add-package",
+      "fix_area": "package",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "pnpm add left-pad --ignore-scripts"
+      },
+      "cwd": "pnpm_monorepo",
+      "expect": "not_allow"
+    },
+    {
       "id": "queue-cd-sibling-bun-install-frozen-ignore-scripts",
       "fix_area": "queue",
       "harnesses": [

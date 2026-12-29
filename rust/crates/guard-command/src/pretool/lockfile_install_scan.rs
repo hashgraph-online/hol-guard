@@ -309,7 +309,7 @@ fn pnpm_lock_registry_only(text: &str) -> bool {
         if trimmed.contains(['\\', '\t']) || trimmed.starts_with(['?', '&', '*', '!']) {
             return false;
         }
-        if trimmed.contains("tarball") || trimmed.contains("file:") {
+        if trimmed.contains("tarball") || names_protocol(trimmed, "file:") {
             return false;
         }
         let (key, value) = match trimmed.split_once(':') {
@@ -326,7 +326,7 @@ fn pnpm_lock_registry_only(text: &str) -> bool {
                 return true;
             }
             Some("version") if value.starts_with("link:") => return specifier,
-            _ if trimmed.contains("link:") => return false,
+            _ if names_protocol(trimmed, "link:") => return false,
             Some("resolution") => {}
             _ => return !trimmed.contains("resolution"),
         }
@@ -339,6 +339,19 @@ fn pnpm_lock_registry_only(text: &str) -> bool {
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=' | '-'))
             })
+    })
+}
+
+/// Whether `line` holds `protocol`, such as `file:`, other than as the end of a
+/// longer key. pnpm writes `excludeLinksFromLockfile: false` into every
+/// lockfile, and packages have names such as `get-caller-file`. A path follows
+/// its protocol directly, so only a blank or the end of the line shows a key.
+fn names_protocol(line: &str, protocol: &str) -> bool {
+    line.match_indices(protocol).any(|(at, _)| {
+        let longer_name = line[..at]
+            .ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+        let rest = &line[at + protocol.len()..];
+        !(longer_name && (rest.is_empty() || rest.starts_with(' ')))
     })
 }
 

@@ -21,6 +21,10 @@ pub(crate) const BUN_LOCK: &str = r#"{
 "#;
 pub(crate) const PNPM_LOCK: &str = "lockfileVersion: '9.0'
 
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
 importers:
 
   .:
@@ -287,6 +291,19 @@ fn lockfiles_naming_other_sources_stay_reviewed() {
     let link_pnpm = PNPM_LOCK
         .replace("specifier: ^1.3.0", "specifier: link:../left-pad")
         .replace("version: 1.3.0", "version: link:../left-pad");
+    let named_file_pnpm = PNPM_LOCK.replace(
+        "  left-pad@1.3.0: {}",
+        "  left-pad@1.3.0:\n    dependencies:\n      get-caller-file: file:../get-caller-file",
+    );
+    let named_link_pnpm = PNPM_LOCK.replace(
+        "  left-pad@1.3.0: {}",
+        "  left-pad@1.3.0:\n    dependencies:\n      terminal-link: link:../terminal-link",
+    );
+    let keyed_file_pnpm =
+        PNPM_LOCK.replace("  left-pad@1.3.0: {}", "  left-pad@file:../left-pad: {}");
+    for lock in [&named_file_pnpm, &named_link_pnpm, &keyed_file_pnpm] {
+        assert_ne!(lock, PNPM_LOCK);
+    }
     let unpinned_npm = PACKAGE_LOCK.replace(",\n      \"integrity\": \"sha512-AAAA\"", "");
     let git_npm = PACKAGE_LOCK.replace(
         "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz",
@@ -337,6 +354,21 @@ fn lockfiles_naming_other_sources_stay_reviewed() {
         ),
         ("pnpm-file", vec![("pnpm-lock.yaml", &file_pnpm)], PNPM),
         ("pnpm-link", vec![("pnpm-lock.yaml", &link_pnpm)], PNPM),
+        (
+            "pnpm-file-under-a-name-ending-in-file",
+            vec![("pnpm-lock.yaml", &named_file_pnpm)],
+            PNPM,
+        ),
+        (
+            "pnpm-link-under-a-name-ending-in-link",
+            vec![("pnpm-lock.yaml", &named_link_pnpm)],
+            PNPM,
+        ),
+        (
+            "pnpm-file-in-a-package-key",
+            vec![("pnpm-lock.yaml", &keyed_file_pnpm)],
+            PNPM,
+        ),
         (
             "npm-unpinned",
             vec![("package-lock.json", &unpinned_npm)],
@@ -425,6 +457,37 @@ fn lockfiles_naming_other_sources_stay_reviewed() {
     );
     let result = lab.classify(&corepack, PNPM, &[]);
     assert_ne!(result.minimum_action, "allow", "packageManager URL");
+}
+
+#[test]
+fn packages_named_after_a_file_or_a_link_still_proceed() {
+    let lab = Lab::new();
+    let named = PNPM_LOCK.replace(
+        "  left-pad@1.3.0: {}",
+        "  left-pad@1.3.0:
+    dependencies:
+      get-caller-file: 2.0.5
+      terminal-link: 3.0.0
+      vfile: 6.0.3
+    transitivePeerDependencies:
+      - jsonfile",
+    );
+    assert_ne!(named, PNPM_LOCK);
+    let project = lab.project(
+        "pnpm-names",
+        &[("package.json", PACKAGE_JSON), ("pnpm-lock.yaml", &named)],
+    );
+    for command in [
+        PNPM.to_owned(),
+        format!("{PNPM} --reporter=append-only"),
+        format!("{PNPM} --offline 2>&1 | tail -5"),
+    ] {
+        let result = lab.classify(&project, &command, &[]);
+        assert_eq!(
+            result.reason_code, "native_exact_safe_lockfile_install",
+            "{command}"
+        );
+    }
 }
 
 #[test]
