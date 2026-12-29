@@ -304,12 +304,14 @@ fn pnpm_workspace_inert(path: &Path) -> bool {
 /// refused, and a `link:` version only follows a `workspace:` specifier.
 fn pnpm_lock_registry_only(text: &str) -> bool {
     let mut workspace_specifier = false;
+    let mut scalar_parent = None;
     text.lines().all(|line| {
         let trimmed = line.trim();
+        let key_line = starts_a_key(line, &mut scalar_parent);
         if trimmed.contains(['\\', '\t']) || trimmed.starts_with(['?', '&', '*', '!']) {
             return false;
         }
-        if trimmed.contains("tarball") || names_protocol(trimmed, "file:") {
+        if trimmed.contains("tarball") || names_protocol(trimmed, "file:", key_line) {
             return false;
         }
         let (key, value) = match trimmed.split_once(':') {
@@ -326,7 +328,7 @@ fn pnpm_lock_registry_only(text: &str) -> bool {
                 return true;
             }
             Some("version") if value.starts_with("link:") => return specifier,
-            _ if names_protocol(trimmed, "link:") => return false,
+            _ if names_protocol(trimmed, "link:", key_line) => return false,
             Some("resolution") => {}
             _ => return !trimmed.contains("resolution"),
         }
@@ -346,15 +348,40 @@ fn pnpm_lock_registry_only(text: &str) -> bool {
 /// longer key. pnpm writes `excludeLinksFromLockfile: false` into every
 /// lockfile, and packages have names such as `get-caller-file`. A path follows
 /// its protocol directly, so only a blank or the end of the line shows a key.
-/// A line that starts with the protocol always counts: it may continue a folded
-/// or quoted value from the line above.
-fn names_protocol(line: &str, protocol: &str) -> bool {
+/// A line that starts with the protocol is a package of that name only where a
+/// key can stand, and only with nothing or a version number after it.
+fn names_protocol(line: &str, protocol: &str, key_line: bool) -> bool {
     line.match_indices(protocol).any(|(at, _)| {
         let longer_name = line[..at]
             .ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
         let rest = &line[at + protocol.len()..];
-        !(longer_name && (rest.is_empty() || rest.starts_with(' ')))
+        let version = rest
+            .strip_prefix(' ')
+            .is_some_and(|value| value.starts_with(|c: char| c.is_ascii_digit()));
+        !(longer_name && (rest.is_empty() || rest.starts_with(' '))
+            || at == 0 && key_line && (rest.is_empty() || version))
     })
+}
+
+/// Whether a key can start on `line`, rather than more of a value begun above.
+/// `parent` holds the indent that such a value has to stay deeper than. Anything
+/// but a plain key with nothing after it may begin a value of several lines.
+fn starts_a_key(line: &str, parent: &mut Option<usize>) -> bool {
+    let trimmed = line.trim();
+    let indent = line.len() - line.trim_start().len();
+    if trimmed.is_empty() || parent.is_some_and(|parent| indent > parent) {
+        return false;
+    }
+    let plain = |c: char| c.is_ascii_alphanumeric() || "@/._-+()".contains(c);
+    *parent = match trimmed.split_once(':') {
+        Some((key, rest)) if !key.starts_with('-') && key.chars().all(plain) => {
+            (!rest.is_empty()).then_some(indent)
+        }
+        _ if trimmed.starts_with("- ") => Some(indent),
+        // A value may start on its own line, level with the lines after it.
+        _ => indent.checked_sub(1),
+    };
+    true
 }
 
 fn parse(text: &str, deadline: Option<Instant>) -> Option<JsoncPairs> {

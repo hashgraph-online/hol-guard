@@ -273,10 +273,18 @@ fn packages_named_after_a_file_or_a_link_still_proceed() {
       get-caller-file: 2.0.5
       terminal-link: 3.0.0
       vfile: 6.0.3
+      file: 0.2.2
+      link: 2.1.1
     transitivePeerDependencies:
       - jsonfile",
     );
     assert_ne!(named, PNPM_LOCK);
+    let importer = "      left-pad:\n        specifier: ^1.3.0\n        version: 1.3.0\n";
+    assert!(named.contains(importer));
+    let exact = ["file", "link"]
+        .map(|name| importer.replace("left-pad", name))
+        .concat();
+    let named = named.replace(importer, &format!("{importer}{exact}"));
     let project = lab.project(
         "pnpm-names",
         &[("package.json", PACKAGE_JSON), ("pnpm-lock.yaml", &named)],
@@ -299,6 +307,20 @@ fn a_local_source_folded_over_lines_stays_reviewed() {
         ("literal", "|-\n          link: ../left-pad"),
         ("quoted", "'\n          link: ../left-pad'"),
         ("split", ">-\n          link:\n          ../left-pad"),
+        (
+            "later",
+            ">-\n          a\n          link:\n          ../left-pad",
+        ),
+        ("plain", "a\n          link:\n          ../left-pad"),
+        (
+            "next-line",
+            "\n          >-\n          link:\n          ../left-pad",
+        ),
+        (
+            "next-quote",
+            "\n          'a: b\n          link: 1/../../left-pad'",
+        ),
+        ("unspaced", "\n          link:../left-pad"),
     ] {
         let lock = PNPM_LOCK
             .replace("specifier: ^1.3.0", &format!("specifier: {value}"))
