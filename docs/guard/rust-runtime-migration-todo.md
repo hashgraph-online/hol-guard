@@ -8,19 +8,20 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `d31039898e`, the 43 remaining Guard Python paths containing `hook` total 11,482 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. After the CLI outage change, the 43 remaining Guard Python paths containing `hook` total 11,478 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
   | Worker, routes and server registry | 12 | 3,522 |
   | Native adapters and projections | 10 | 3,233 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,882 |
-  | CLI | 4 | 945 |
+  | CLI | 4 | 941 |
   | Other entry points, containment and removal | 8 | 1,900 |
 
   Count each path once. The inventory includes compatibility imports and excludes indirect callers whose names omit `hook`. Trace those callers separately.
 
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
+- [x] Compare the packaged worker exception replies with a live 3.63.0 resident for Pi, OMP and the three aliases on macOS arm64. Each returned an unrestricted destination with readable, empty configuration, withheld on invalid configuration and recovered after removal. The 3.62.0 probe returned `absent` in all three states. Its fallback withheld for all five names.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
 - [ ] Retire the Python grant transport with the contained launcher. Keep the grant recheck immediately before launch.
 - [x] At `d31039898e`, verify the shared Rust workspace command check with both runtime selections on macOS arm64. Both accepted the original plans and refused altered digests, wrong shells, added scratch roots, changed publish chains and grants with extra capabilities. No publish command ran.

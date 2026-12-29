@@ -58,20 +58,6 @@ def test_cli_missing_worker_withholds_with_an_earlier_resident(monkeypatch: pyte
     }
 
 
-def test_legacy_destination_check_expires_while_rendering(monkeypatch: pytest.MonkeyPatch) -> None:
-    def late(**kwargs: object) -> dict[str, object]:
-        assert kwargs["missing_worker"] is False
-        return {"decision": "allow", "receipt": "late"}
-
-    monkeypatch.setattr(authority, "availability_harness_response", late)
-    response = authority._unavailable_cli_response(
-        "omp", "PostToolUse", "native_hook_worker_exception", destination_checked=True, deadline=0.0
-    )
-    mediation = response["structured_content_mediation"]
-    assert isinstance(mediation, dict) and mediation["action"] == "withhold"
-    assert "receipt" not in response
-
-
 @dataclass
 class _Args(argparse.Namespace):
     harness: str
@@ -103,6 +89,61 @@ def test_worker_failure_delivers_one_native_response(
     assert response["decision"] == "allow"
     assert response["reason_code"] == "native_hook_worker_exception"
     assert response["structured_content_mediation"]["action"] == "withhold"
+
+
+def test_packaged_replies_match_resident_through_config_recovery(
+    live_hook_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard.native_resident_client import close_native_residents
+    from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceClient
+
+    home = live_hook_root / "guard"
+    workspace = live_hook_root / "workspace"
+    workspace.mkdir()
+    monkeypatch.setenv("HOME", str(live_hook_root))
+    monkeypatch.setenv("HOL_GUARD_HOME", str(home))
+    client = ResidentEvidenceClient(store=GuardStore(home))
+    config = workspace / ".hol-guard.toml"
+    replies = authority.OFFLINE_AVAILABILITY["cli_worker"]["legacy"]["PostToolUse"]
+    assert set(replies) == {"pi", "omp", "pi-agent", "pi-coding-agent", "oh-my-pi"}
+    try:
+        assert client.start()
+        for restricted in (False, True, False):
+            if restricted:
+                config.write_text("[broken", encoding="utf-8")
+            else:
+                config.unlink(missing_ok=True)
+            for harness, pair in replies.items():
+                params = {"event_name": "PostToolUse", "workspace": str(workspace)}
+                answer = native_hook_render.native_render_cli("cli_worker_failure", harness, params, guard_home=home)
+                assert answer is not None and answer[0] == "document"
+                assert answer[1] == pair[int(restricted)]
+                assert isinstance(answer[1], dict)
+                assert ("structured_content_mediation" in answer[1]) == restricted
+    finally:
+        client.stop(timeout_seconds=6)
+        close_native_residents(home)
+
+
+def test_legacy_destination_check_expires_before_delivery(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(authority, "native_hook_direct", lambda **kw: None)
+    monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **kw: None)
+    monkeypatch.setattr(authority, "HookWorker", lambda **kw: _OverlayWorker())
+    monkeypatch.setattr(authority, "native_render_cli", lambda *args, **kw: None)
+    monkeypatch.setattr(authority, "structured_outage_overlay", lambda **kw: {})
+    monkeypatch.setattr(authority, "availability_harness_response", lambda **kw: pytest.fail("second render"))
+    response = authority.try_native_hook_authority(
+        payload={"hook_event_name": "PostToolUse"},
+        harness="omp",
+        event_name="PostToolUse",
+        home_dir=tmp_path,
+        guard_home=tmp_path / "guard",
+        store=GuardStore(tmp_path / "guard"),
+        workspace=tmp_path,
+        deadline=0.0,
+    )
+    assert response["structured_content_mediation"]["action"] == "withhold"
+    assert "receipt" not in response
 
 
 def _emit_unavailable(

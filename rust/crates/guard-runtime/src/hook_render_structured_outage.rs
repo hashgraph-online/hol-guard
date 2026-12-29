@@ -5,7 +5,8 @@ use std::path::Path;
 const FAILURE_REASON: &str = "HOL Guard could not complete the native hook decision safely.";
 const EXCEPTION: &str = "native_hook_worker_exception";
 
-pub(super) fn cli_plan() -> Value {
+pub(super) fn cli_plan() -> Result<Value, &'static str> {
+    use crate::hook_direct::pi;
     use crate::policy_store::policy_store_direct_lane::DirectLaneDefer;
 
     // Only retry a known pre-dispatch refusal while the daemon publishes
@@ -22,22 +23,22 @@ pub(super) fn cli_plan() -> Value {
     let deferred = json!(["outcome", ["defer"], retry, "stop"]);
     let within_budget = json!(["$within_budget", [true], deferred, "stop"]);
 
-    // A destination check is only valid through the original review deadline.
-    // Emitting a settled answer has an independent minimum budget.
-    let destination = [false, true].map(|checked| {
-        [false, true].map(|expired| {
-            if checked && expired {
-                "restrict"
-            } else {
-                "keep"
-            }
-        })
-    });
-    json!({
-        "failure_attempts": [
-            ["fallback"],
-            ["cli_worker_failure", "structured_outage", "fallback"]
-        ],
+    // Older residents only answer the destination probe. Package both
+    // complete replies so a second RPC cannot outlive that observation.
+    let mut legacy = Map::new();
+    for host in pi::PI_HARNESSES
+        .into_iter()
+        .chain(pi::PI_ALIASES.map(|(alias, _)| alias))
+    {
+        let event = "PostToolUse";
+        let clear = failure_document(host, event)?;
+        let mut restricted = clear.clone();
+        restricted.extend(pi::outage_overlay(host, event, None));
+        legacy.insert(host.into(), json!([clear, restricted]));
+    }
+    Ok(json!({
+        "failure_render": "cli_worker_failure",
+        "legacy": {"PostToolUse": legacy},
         "reason": FAILURE_REASON,
         "exception": EXCEPTION,
         "unavailable": "native_hook_worker_unavailable",
@@ -45,8 +46,7 @@ pub(super) fn cli_plan() -> Value {
         "retry_route": ["$uncertain", [false], within_budget, "stop"],
         "retry_seconds": 0.25,
         "emit": crate::hook_cli_emit::transport(),
-        "destination": destination,
-    })
+    }))
 }
 
 pub(super) fn workspace(params: &Map<String, Value>) -> Result<Option<&Path>, &'static str> {
@@ -62,6 +62,17 @@ pub(super) fn workspace(params: &Map<String, Value>) -> Result<Option<&Path>, &'
         .transpose()
 }
 
+fn failure_document(harness: &str, event: &str) -> Result<Map<String, Value>, &'static str> {
+    guard_command::hook_responses::fail_closed::response(
+        harness,
+        event,
+        FAILURE_REASON,
+        EXCEPTION,
+        None,
+    )
+    .map_err(|_| "native_hook_render_invalid")
+}
+
 pub(super) fn worker_failure(
     harness: &str,
     params: &Map<String, Value>,
@@ -71,14 +82,7 @@ pub(super) fn worker_failure(
         .get("event_name")
         .and_then(Value::as_str)
         .ok_or("native_hook_render_invalid")?;
-    let mut response = guard_command::hook_responses::fail_closed::response(
-        harness,
-        event,
-        FAILURE_REASON,
-        EXCEPTION,
-        None,
-    )
-    .map_err(|_| "native_hook_render_invalid")?;
+    let mut response = failure_document(harness, event)?;
     // Without a binding or a workspace-aware config check, absence of a
     // managed policy alone cannot clear the destination restriction.
     let outage = unavailable_event(harness, event, store, workspace(params)?)

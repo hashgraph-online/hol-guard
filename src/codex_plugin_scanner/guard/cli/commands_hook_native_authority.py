@@ -8,6 +8,7 @@ import logging
 import sys
 import time
 from contextlib import suppress
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -24,6 +25,7 @@ from ..hook_review.hook_worker import HookWorker
 from ..hook_review.hook_worker_unavailable import structured_outage_overlay
 from ..native_hook_availability import (
     availability_harness_response,
+    canonical_harness,
     canonical_hook_event_name,
     projected_route,
 )
@@ -160,24 +162,18 @@ def _unavailable_cli_response(
     event_name: str,
     reason_code: str,
     *,
-    destination_checked: bool = False,
     guard_home: Path | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
-    reason = _CLI_WORKER["reason"]
-    response = availability_harness_response(
+    return availability_harness_response(
         harness=harness,
         event_name=event_name,
         reason_code=reason_code,
-        reason=reason,
-        missing_worker=not destination_checked,
+        reason=_CLI_WORKER["reason"],
+        missing_worker=True,
         guard_home=guard_home,
         deadline=deadline,
     )
-    expired = deadline is not None and time.monotonic() >= deadline
-    if _CLI_WORKER["destination"][int(destination_checked)][int(expired)] == "restrict":
-        return fail_closed_response(harness, event_name, reason=reason, reason_code=reason_code, missing_worker=True)
-    return response
 
 
 def try_native_hook_authority(
@@ -293,24 +289,14 @@ def try_native_hook_authority(
             event_name=event_name,
         )
         _log_worker_exception(error, harness=harness)
-        checked = False
-        for attempt in _CLI_WORKER["failure_attempts"][int(worker is not None)]:
-            if attempt == "fallback":
-                break
-            if attempt == "structured_outage":
-                checked = not structured_outage_overlay(
-                    harness=harness,
-                    event_name=event_name,
-                    guard_home=guard_home,
-                    workspace=workspace,
-                    deadline=deadline,
-                )
-                continue
+        if worker is not None:
             params = {"event_name": event_name}
             if workspace is not None:
                 params["workspace"] = str(workspace)
             with suppress(OSError, RuntimeError, TypeError, ValueError):
-                rendered = native_render_cli(attempt, harness, params, guard_home=guard_home, deadline=deadline)
+                rendered = native_render_cli(
+                    _CLI_WORKER["failure_render"], harness, params, guard_home=guard_home, deadline=deadline
+                )
                 if (
                     rendered
                     and rendered[0] == "document"
@@ -318,11 +304,21 @@ def try_native_hook_authority(
                     and (deadline is None or time.monotonic() < deadline)
                 ):
                     return rendered[1]
+            legacy = _CLI_WORKER["legacy"].get(event_name, {}).get(canonical_harness(harness))
+            if legacy is not None:
+                overlay = structured_outage_overlay(
+                    harness=harness,
+                    event_name=event_name,
+                    guard_home=guard_home,
+                    workspace=workspace,
+                    deadline=deadline,
+                )
+                expired = deadline is not None and time.monotonic() >= deadline
+                return deepcopy(legacy[int(bool(overlay) or expired)])
         return _unavailable_cli_response(
             harness,
             event_name,
             _CLI_WORKER["exception"],
-            destination_checked=checked,
             guard_home=guard_home,
             deadline=deadline,
         )

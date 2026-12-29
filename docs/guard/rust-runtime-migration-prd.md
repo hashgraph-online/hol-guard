@@ -112,7 +112,7 @@ Rust must decide when an unleased review can spend a saved approval. Missing or 
 
 Keep the original receipt link when a worker hands outstanding activity to the resident after a restart. Use the same Rust field layout for both paths. If a legacy Cursor launch loses an environment variable during capture, return the event-specific native fallback before starting the bridge.
 
-Keep worker failure negotiation and workspace refusal responses in Rust. A daemon can request a compact failure marker. A hook payload cannot opt into it. Older daemons must receive the full refusal even when the resident is unreachable.
+Keep worker failure negotiation and workspace refusal responses in Rust. For a CLI worker exception, prefer the resident's complete reply. When an older resident only exposes the structured destination probe, use the complete replies packaged by Rust. A missing policy without a workspace check cannot clear withholding. Deliver the restricted reply if the check expires. Do not start another render after the probe. A daemon can request a compact failure marker. A hook payload cannot opt into it. Older daemons must receive the full refusal even when the resident is unreachable.
 
 Keep restricted Git inspection in the combined upgrade check. For ordinary and linked repositories, verify that the selected supervisor can run the sandbox before sending a command. An older compatible resident can use the verified bundled supervisor when it lacks that capability. Keep the resident responsible for authorization. Never retry a dispatched command.
 

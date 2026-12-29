@@ -1127,7 +1127,114 @@
       ],
       "stop"
     ],
-    "failure_attempts": [["fallback"], ["cli_worker_failure", "structured_outage", "fallback"]],
+    "failure_render": "cli_worker_failure",
+    "legacy": {
+      "PostToolUse": {
+        "pi": [
+          {
+            "decision": "allow",
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception"
+          },
+          {
+            "decision": "allow",
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception",
+            "structured_content_mediation": {
+              "action": "withhold",
+              "reason_code": "structured_native_edge_unavailable",
+              "schema": "guard-structured-content-mediation.v1"
+            }
+          }
+        ],
+        "omp": [
+          {
+            "decision": "allow",
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception"
+          },
+          {
+            "decision": "allow",
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception",
+            "structured_content_mediation": {
+              "action": "withhold",
+              "reason_code": "structured_native_edge_unavailable",
+              "schema": "guard-structured-content-mediation.v1"
+            }
+          }
+        ],
+        "pi-agent": [
+          {
+            "continue": true,
+            "hookSpecificOutput": {
+              "hookEventName": "PostToolUse"
+            },
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception"
+          },
+          {
+            "continue": true,
+            "hookSpecificOutput": {
+              "hookEventName": "PostToolUse"
+            },
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception",
+            "structured_content_mediation": {
+              "action": "withhold",
+              "reason_code": "structured_native_edge_unavailable",
+              "schema": "guard-structured-content-mediation.v1"
+            }
+          }
+        ],
+        "pi-coding-agent": [
+          {
+            "continue": true,
+            "hookSpecificOutput": {
+              "hookEventName": "PostToolUse"
+            },
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception"
+          },
+          {
+            "continue": true,
+            "hookSpecificOutput": {
+              "hookEventName": "PostToolUse"
+            },
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception",
+            "structured_content_mediation": {
+              "action": "withhold",
+              "reason_code": "structured_native_edge_unavailable",
+              "schema": "guard-structured-content-mediation.v1"
+            }
+          }
+        ],
+        "oh-my-pi": [
+          {
+            "continue": true,
+            "hookSpecificOutput": {
+              "hookEventName": "PostToolUse"
+            },
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception"
+          },
+          {
+            "continue": true,
+            "hookSpecificOutput": {
+              "hookEventName": "PostToolUse"
+            },
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception",
+            "structured_content_mediation": {
+              "action": "withhold",
+              "reason_code": "structured_native_edge_unavailable",
+              "schema": "guard-structured-content-mediation.v1"
+            }
+          }
+        ]
+      }
+    },
     "reason": "HOL Guard could not complete the native hook decision safely.",
     "exception": "native_hook_worker_exception",
     "unavailable": "native_hook_worker_unavailable",
@@ -1160,8 +1267,7 @@
           ]
         ]
       ]
-    },
-    "destination": [["keep", "keep"], ["keep", "restrict"]]
+    }
   },
   "contained_authority": {
     "runner_rechecks": {

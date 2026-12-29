@@ -441,7 +441,7 @@ pub(super) fn project() -> Result<Value, String> {
         "passive_prefix": facts::PASSIVE_PREFIX,
         "activity": super::POST_ACTIVITY,
         "outage_protocol": outage_protocol(),
-        "cli_worker": super::super::structured_outage::cli_plan(),
+        "cli_worker": super::super::structured_outage::cli_plan()?,
         "outage_delivery": outage_delivery(),
         "reason": super::UNAVAILABLE_REASON,
         "codes": {
