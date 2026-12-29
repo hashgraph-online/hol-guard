@@ -12,7 +12,7 @@ import { FolderPickerDialog } from "./context-assistance/folder-picker";
 import { ProjectFilesPicker } from "./context-assistance/project-files-picker";
 import { forgetProject, readRecentProjects, rememberProject } from "./context-assistance/recent-projects";
 import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { canEnableNotes, canExpand, projectNames, reusableProjects, setupClusterTeam } from "./network-project-sessions";
+import { canEnableNotes, canExpand, confirmedProject, needsRoom, projectNames, reusableProjects, setupClusterTeam } from "./network-project-sessions";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
@@ -154,6 +154,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     setConfirm(false);
     setProofError(null);
     restoreFocus.current = true;
+    setReuse([]);
     setPath("");
     setStep("idle");
   }
@@ -171,7 +172,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (signal.aborted) return;
       const { features, storage } = status.effective_preferences;
       const capacity = !existing && canExpand(status) && status.effective_enabled && canEnableNotes(status, config.settings)
-        && (await listContextWorkspaces(signal)).length + (team?.apps.length ?? 1) > 2;
+        && await needsRoom(signal, team?.apps, folder);
       if (signal.aborted) return;
       if ((!sending || capacity) && canEnableNotes(status, config.settings) &&
           (capacity || !status.effective_enabled || !features.agent_context || !features.shared_agents || storage.mode !== "sqlite")) {
@@ -192,6 +193,11 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       }
     } catch {
       if (signal.aborted) return;
+      if (team && folder) {
+        setPath(folder);
+        setStep("unknown");
+        return;
+      }
       setHelp("Couldn’t check project access. Check that CIGAR is running and try again.");
     }
     setStep("idle");
@@ -304,7 +310,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     try {
       if (team && step !== "revoked") {
         team.onSaving?.(true);
-        const result = await setupClusterTeam(team, path, step === "unknown", proof, signal, reuse);
+        const result = await setupClusterTeam(team, path, proof, signal, reuse);
         if (signal.aborted) return;
         if (typeof result==="string") setStep(result); else ready(result[0], result);
         return;
@@ -321,14 +327,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       const grant = receipt.current;
       const scopes = await listContextWorkspaces(signal);
       if (signal.aborted) return;
-      const matches = (s: ContextWorkspaceScope) => (s.sharing?.notes.read ?? false) === notes.read
-        && (s.sharing?.notes.propose ?? false) === notes.propose
-        && s.sources.length === files.length && files.every(file => s.sources.some(source => source.path === file));
-      const confirmed = scopes.find(s => s.workspace === path && s.app === app && !s.revoked
-        && (sending || s.network_context_admission === true)
-        && matches(s) && (!grant || matches(grant))
-        && (!grant || (s.scope_id === grant.scope_id && s.policy_revision === grant.policy_revision
-          && grant.app === app && grant.workspace === path && !grant.revoked)));
+      const confirmed = confirmedProject(scopes, grant, path, app, sending, notes, files);
       if (confirmed) {
         if (!sending && remember && grant && !readRecentProjects().some(item => item.workspace === path)) {
           rememberProject({ workspace: path, app, files: [] });
@@ -362,7 +361,8 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     setStep("unknown");
   }
   const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : team?.apps.length === 4 ? "Choose one folder for all four" : "Choose one folder for all three";
-  const label = team ? reuse.length ? "Use this team" : "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
+  let label = sending ? "Use folder for sending" : "Use project for " + name;
+  if (team) label = reuse.length ? "Use this team" : "Set up separate memories";
   if (prior) {
     const extra = "Make room for more apps. This raises the limit from two to four active projects and can use more memory.";
     const addingRoom = sending || (prior.effective_enabled && prior.effective_preferences.features.agent_context
@@ -409,7 +409,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   else if ((previousFolder || suggestedFolder || shortcut) && !help) setupLabel = "Choose a different folder for " + name;
   if (step === "unknown") return <div>
     <p role="alert">Couldn’t confirm project access. Check the project list before trying again.</p>
-    <ActionButton disabled={refreshing} onClick={() => void save()}>Refresh projects</ActionButton>
+    <ActionButton disabled={refreshing} onClick={() => void (team ? start(path) : save())}>Refresh projects</ActionButton>
     <ActionButton variant="quiet" onClick={cancel}>Cancel project setup</ActionButton>
     <ActionButton variant="quiet" onClick={settings}>Open CIGAR settings in a new tab</ActionButton>
   </div>;
@@ -495,6 +495,6 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     </ActionButton>
     {additional && <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setExpanded(undefined)}>Cancel</ActionButton>}
     <FolderPickerDialog forCluster open={step === "pick"} initialPath={null} onCancel={cancel}
-      onChoose={folder => void chooseFolder(folder)} />
+      onChoose={folder => void (team ? start(folder) : chooseFolder(folder))} />
   </>;
 }

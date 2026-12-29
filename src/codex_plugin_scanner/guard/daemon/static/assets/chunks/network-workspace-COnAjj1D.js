@@ -1,8 +1,8 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-CUJSaWoH.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-D7R37VE4.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-Dgezq9Le.js","assets/chunks/selection-settings-B2IcIlIJ.js","assets/chunks/index-DW9ezCx6.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-BNVW40OE.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-CBgdfl09.js","assets/chunks/network-thread-Bg1RV3Bd.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, n as harnessDisplayName, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, p as updateAgentNetworkWork, q as fetchWithGuardAuth, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, s as parseContextScope, t as ask, v as normalizeHarnessSlug, x as isConnectableAppHarness, y as listContextAgentSessions, z as registerAgentNetworkAgent, D as lazyWorkspace, S as SettingsSaveProofModal, E as prepareAgentNetworkContext, F as submitAgentNetworkHookEffect, G as AgentNetworkContextApprovalStaleError, I as fetchSettings, J as ConfirmDialog, K as previewAgentNetworkContext, L as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, M as createAgentNetworkJoinRequest, N as connectAgentNetworkRelay, O as prepareAgentNetworkInvite, P as applyAgentNetworkMembershipUpdate, Q as refreshAgentNetworkKeys, R as listAgentNetworkMembershipUpdates, U as clusterDevices, V as removeClusterDevice, a as HiMiniCommandLine, W as fetchAgentNetworkStatus, X as fetchAgentNetworkContextProposals, Y as fetchAgentNetworkAgents, Z as fetchAgentNetworkAudit, $ as fetchAgentNetworkRecovery, a0 as NetworkUnavailable, a1 as WorkspacePageHeader, a2 as HiMiniBeaker, a3 as SectionLabel, a4 as acknowledgeAgentNetworkRecovery, a5 as createAgentNetwork, a6 as updateAgentNetworkAgent } from "../guard-dashboard.js";
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-iXyJH49G.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-D7R37VE4.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-zO9IEtbU.js","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-BNVW40OE.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-CBgdfl09.js","assets/chunks/network-thread-tBZw6h1e.js"])))=>i.map(i=>d[i]);
+import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, n as harnessDisplayName, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, p as updateAgentNetworkWork, q as fetchWithGuardAuth, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, s as ask, t as parseContextScope, v as normalizeHarnessSlug, x as isConnectableAppHarness, y as listContextAgentSessions, z as registerAgentNetworkAgent, D as lazyWorkspace, S as SettingsSaveProofModal, E as prepareAgentNetworkContext, F as submitAgentNetworkHookEffect, G as AgentNetworkContextApprovalStaleError, I as fetchSettings, J as ConfirmDialog, K as previewAgentNetworkContext, L as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, M as createAgentNetworkJoinRequest, N as connectAgentNetworkRelay, O as prepareAgentNetworkInvite, P as applyAgentNetworkMembershipUpdate, Q as refreshAgentNetworkKeys, R as listAgentNetworkMembershipUpdates, U as clusterDevices, V as removeClusterDevice, a as HiMiniCommandLine, W as fetchAgentNetworkStatus, X as fetchAgentNetworkContextProposals, Y as fetchAgentNetworkAgents, Z as fetchAgentNetworkAudit, $ as fetchAgentNetworkRecovery, a0 as NetworkUnavailable, a1 as WorkspacePageHeader, a2 as HiMiniBeaker, a3 as SectionLabel, a4 as acknowledgeAgentNetworkRecovery, a5 as createAgentNetwork, a6 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-vvdpaul5.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
-import { C as CONNECTABLE_APPS, a as approvedNoteText, Q as QRCode } from "./index-DW9ezCx6.js";
+import { C as CONNECTABLE_APPS, a as approvedNoteText, Q as QRCode } from "./index-DoSb_tty.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-Cg5mW65z.js";
 function isDeviceRef(ref) {
   return typeof ref === "string" && /^device:[a-f0-9]{64}$/.test(ref);
@@ -383,7 +383,7 @@ function NetworkAgentRecord({ agent, change, cluster }) {
     ] })
   ] });
 }
-const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-CUJSaWoH.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
+const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-iXyJH49G.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
 const controls = {
   awaiting_approval: ["cancel"],
   approved: ["cancel"],
@@ -822,6 +822,17 @@ async function readProjectStatus(read, signal) {
 function canEnableNotes(status, settings) {
   return !status.job && !status.restriction && !status.diagnostic && status.verification_permitted && status.capabilities?.shared_agents && status.capabilities.private_persistence && (!status.preferences.runtime_id || status.preferences.runtime_id === "builtin") && !settings.managed_locked_settings?.some((k) => k === "context_assistance" || k.startsWith("context_assistance."));
 }
+function confirmedProject(scopes, grant, path, app, sending, notes, files) {
+  const matches = (s) => (s.sharing?.notes.read ?? false) === notes.read && (s.sharing?.notes.propose ?? false) === notes.propose && s.sources.length === files.length && files.every((file) => s.sources.some((source) => source.path === file));
+  return scopes.find((s) => s.workspace === path && s.app === app && !s.revoked && (sending || s.network_context_admission === true) && matches(s) && (!grant || matches(grant)) && (!grant || s.scope_id === grant.scope_id && s.policy_revision === grant.policy_revision && grant.app === app && grant.workspace === path && !grant.revoked));
+}
+async function needsRoom(signal, apps, folder) {
+  if (apps && !folder) return false;
+  const scopes = await listContextWorkspaces(signal);
+  if (!apps || !folder) return scopes.length >= 2;
+  const matching = reusableProjects(scopes, apps, folder);
+  return !!matching && scopes.length + apps.length - matching.length > 2;
+}
 function canExpand(status) {
   return status.preferences.resource_profile === "balanced" && status.preferences.limits.max_active_workspaces === 2;
 }
@@ -836,23 +847,14 @@ function reusableProjects(scopes, apps, path) {
   if (!matches.every(usableProject) || new Set(matches.map((s) => s.app)).size !== matches.length) return null;
   return matches;
 }
-async function setupClusterTeam(team, path, refresh, proof, signal, reuse = []) {
+async function setupClusterTeam(team, path, proof, signal, reuse = []) {
   const missing = team.apps.filter((app) => !reuse.some((s) => s.app === app));
   const unchanged = (scopes2) => reuse.every((old) => scopes2.some((s) => s.app === old.app && s.scope_id === old.scope_id && s.policy_revision === old.policy_revision));
-  if (!refresh && reuse.length) {
+  if (reuse.length) {
     const current = reusableProjects(await listContextWorkspaces(signal), team.apps, path);
     if (!current || !unchanged(current) || current.length !== reuse.length) return "unknown";
   }
-  let receipt;
-  if (!refresh && missing.length === 1) {
-    receipt = parseContextScope(await ask("workspace-grant", {
-      action: "grant",
-      workspace: path,
-      app: missing[0],
-      sources: [],
-      shared_notes: { read: true, propose: true }
-    }, proof, signal));
-  } else if (!refresh && missing.length > 1) {
+  if (missing.length) {
     const result = await ask(
       "workspace-grant",
       {
@@ -876,9 +878,7 @@ async function setupClusterTeam(team, path, refresh, proof, signal, reuse = []) 
   const scopes = (await listContextWorkspaces(signal)).filter(
     (s) => s.workspace === path && team.apps.includes(s.app)
   );
-  if (receipt && !scopes.some((s) => s.app === missing[0] && s.scope_id === receipt.scope_id && s.policy_revision === receipt.policy_revision)) return "unknown";
   if (!unchanged(scopes) || !reusableProjects(scopes, team.apps, path)) return "unknown";
-  if (refresh && scopes.length === reuse.length && missing.length) return "review";
   const confirmed = team.apps.map((id) => scopes.find((s) => s.app === id));
   return confirmed[0] && confirmed.every((scope) => scope !== void 0) ? confirmed : "unknown";
 }
@@ -893,8 +893,8 @@ function projectSessions(sessions, started) {
   }
   return { ids, next };
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Dgezq9Le.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Dgezq9Le.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-zO9IEtbU.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-zO9IEtbU.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
 const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster, network, receipt) {
@@ -1074,7 +1074,8 @@ function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, netw
             if (openConversation) openConversation(team?.map(({ app, scope_id }) => ({ app, scope_id })));
             else loadProjects();
           }
-        }
+        },
+        JSON.stringify([network, device, starterApps])
       ) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
         ActionButton,
         {
@@ -3246,7 +3247,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Dgezq9Le.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-zO9IEtbU.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
 function NetworkContextPanel({ initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -5198,7 +5199,7 @@ function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manag
     ] }, current.agent_id + ":" + current.fingerprint_prefix))
   ] });
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-Bg1RV3Bd.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-tBZw6h1e.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -5769,8 +5770,10 @@ export {
   canEnableNotes as b,
   canExpand as c,
   reusableProjects as d,
+  confirmedProject as e,
+  networkWorkspace as f,
   localName as l,
-  networkWorkspace as n,
+  needsRoom as n,
   projectSessions as p,
   readProjectStatus as r,
   setupClusterTeam as s

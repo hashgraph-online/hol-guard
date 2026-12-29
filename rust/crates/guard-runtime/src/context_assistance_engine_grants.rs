@@ -14,7 +14,9 @@ impl Engine {
         previous_thread: Option<&str>,
     ) -> Result<Value, RuntimeError> {
         let names: Vec<_> = apps.iter().map(String::as_str).collect();
-        if !(2..=4).contains(&apps.len())
+        // Completing a team may need just one new project. Keep the same
+        // no-eviction capacity check even for that last app.
+        if !(1..=4).contains(&apps.len())
             || names.iter().collect::<BTreeSet<_>>().len() != apps.len()
             || crate::agent_network_local::local_app_ids(&self.home, network, device, &names)
                 .is_none()

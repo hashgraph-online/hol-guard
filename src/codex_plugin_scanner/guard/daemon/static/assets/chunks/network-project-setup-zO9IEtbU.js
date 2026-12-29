@@ -1,8 +1,8 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, I as fetchSettings, l as listContextWorkspaces, a7 as controlContextAssistance, ch as manageContextWorkspace, cg as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-B2IcIlIJ.js";
-import { c as canExpand, a as projectNames, b as canEnableNotes, d as reusableProjects, s as setupClusterTeam } from "./network-workspace-a4zbp2wH.js";
+import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, I as fetchSettings, a7 as controlContextAssistance, l as listContextWorkspaces, ch as manageContextWorkspace, cg as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
+import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-DSAeOG5o.js";
+import { c as canExpand, a as projectNames, b as canEnableNotes, n as needsRoom, d as reusableProjects, s as setupClusterTeam, e as confirmedProject } from "./network-workspace-COnAjj1D.js";
 import { C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
-import "./index-DW9ezCx6.js";
+import "./index-DoSb_tty.js";
 import "./workspace-model-BB4u2Iu2.js";
 import "./connect-guard-cloud-button-vvdpaul5.js";
 import "./app-catalog-QSejsdJy.js";
@@ -283,6 +283,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     setConfirm(false);
     setProofError(null);
     restoreFocus.current = true;
+    setReuse([]);
     setPath("");
     setStep("idle");
   }
@@ -298,7 +299,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       const [status, config] = await Promise.all([fetchContextAssistance(signal), fetchSettings({ signal })]);
       if (signal.aborted) return;
       const { features, storage } = status.effective_preferences;
-      const capacity = !existing && canExpand(status) && status.effective_enabled && canEnableNotes(status, config.settings) && (await listContextWorkspaces(signal)).length + (team?.apps.length ?? 1) > 2;
+      const capacity = !existing && canExpand(status) && status.effective_enabled && canEnableNotes(status, config.settings) && await needsRoom(signal, team?.apps, folder);
       if (signal.aborted) return;
       if ((!sending || capacity) && canEnableNotes(status, config.settings) && (capacity || !status.effective_enabled || !features.agent_context || !features.shared_agents || storage.mode !== "sqlite")) {
         setExtraSlot(canExpand(status));
@@ -318,6 +319,11 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       }
     } catch {
       if (signal.aborted) return;
+      if (team && folder) {
+        setPath(folder);
+        setStep("unknown");
+        return;
+      }
       setHelp("Couldn’t check project access. Check that CIGAR is running and try again.");
     }
     setStep("idle");
@@ -435,7 +441,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     try {
       if (team && step !== "revoked") {
         team.onSaving?.(true);
-        const result = await setupClusterTeam(team, path, step === "unknown", proof, signal, reuse);
+        const result = await setupClusterTeam(team, path, proof, signal, reuse);
         if (signal.aborted) return;
         if (typeof result === "string") setStep(result);
         else ready(result[0], result);
@@ -453,8 +459,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       const grant = receipt.current;
       const scopes = await listContextWorkspaces(signal);
       if (signal.aborted) return;
-      const matches = (s) => (s.sharing?.notes.read ?? false) === notes.read && (s.sharing?.notes.propose ?? false) === notes.propose && s.sources.length === files.length && files.every((file) => s.sources.some((source) => source.path === file));
-      const confirmed = scopes.find((s) => s.workspace === path && s.app === app && !s.revoked && (sending || s.network_context_admission === true) && matches(s) && (!grant || matches(grant)) && (!grant || s.scope_id === grant.scope_id && s.policy_revision === grant.policy_revision && grant.app === app && grant.workspace === path && !grant.revoked));
+      const confirmed = confirmedProject(scopes, grant, path, app, sending, notes, files);
       if (confirmed) {
         if (!sending && remember && grant && !readRecentProjects().some((item) => item.workspace === path)) {
           rememberProject({ workspace: path, app, files: [] });
@@ -489,7 +494,8 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     setStep("unknown");
   }
   const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : team?.apps.length === 4 ? "Choose one folder for all four" : "Choose one folder for all three";
-  const label = team ? reuse.length ? "Use this team" : "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
+  let label = sending ? "Use folder for sending" : "Use project for " + name;
+  if (team) label = reuse.length ? "Use this team" : "Set up separate memories";
   if (prior) {
     const extra = "Make room for more apps. This raises the limit from two to four active projects and can use more memory.";
     const addingRoom = sending || prior.effective_enabled && prior.effective_preferences.features.agent_context && prior.effective_preferences.features.shared_agents && prior.effective_preferences.storage.mode === "sqlite";
@@ -558,7 +564,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   else if ((previousFolder || suggestedFolder || shortcut) && !help) setupLabel = "Choose a different folder for " + name;
   if (step === "unknown") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t confirm project access. Check the project list before trying again." }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing, onClick: () => void save(), children: "Refresh projects" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing, onClick: () => void (team ? start(path) : save()), children: "Refresh projects" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: cancel, children: "Cancel project setup" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: settings, children: "Open CIGAR settings in a new tab" })
   ] });
@@ -743,7 +749,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         open: step === "pick",
         initialPath: null,
         onCancel: cancel,
-        onChoose: (folder) => void chooseFolder(folder)
+        onChoose: (folder) => void (team ? start(folder) : chooseFolder(folder))
       }
     )
   ] });
