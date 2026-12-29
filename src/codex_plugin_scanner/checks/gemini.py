@@ -14,9 +14,17 @@ else:
 from ..ecosystems.gemini import HOOKS_CONFIG
 from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult, Finding, Severity
-from ..path_support import is_safe_relative_path
+from .category_native import CheckContract, run_native_category
 from .ecosystem_common import SEMVER_RE
-from .security import check_mcp_transport_urls
+from .gemini_category_facts import (
+    GeminiObservation,
+    command_observation,
+    context_observation,
+    mcp_urls,
+    nonblank_text,
+    prepare_gemini_observation,
+)
+from .security_mcp_transport import check_mcp_transport_facts, check_mcp_transport_urls
 
 
 def _finding(
@@ -38,15 +46,19 @@ def _finding(
     )
 
 
-def check_manifest_required_fields(package: NormalizedPackage) -> CheckResult:
+def check_manifest_required_fields(
+    package: NormalizedPackage, *, observation: GeminiObservation | None = None
+) -> CheckResult:
     manifest = package.raw_manifest
     missing: list[str] = []
-    for field in ("name", "version"):
-        value = manifest.get(field)
-        if not isinstance(value, str) or not value.strip():
+    name_present = (
+        observation.name_present if observation is not None else nonblank_text(manifest.get("name")) is not None
+    )
+    version = observation.version if observation is not None else nonblank_text(manifest.get("version"))
+    for field, present in (("name", name_present), ("version", version is not None)):
+        if not present:
             missing.append(field)
-    version = manifest.get("version")
-    if isinstance(version, str) and version.strip() and not SEMVER_RE.match(version):
+    if version is not None and not SEMVER_RE.match(version):
         missing.append("version-semver")
     if not missing:
         return CheckResult(
@@ -89,9 +101,8 @@ def check_manifest_required_fields(package: NormalizedPackage) -> CheckResult:
     )
 
 
-def check_commands_toml(package: NormalizedPackage) -> CheckResult:
-    root = package.root_path
-    command_paths = package.components.get("commands", ())
+def check_commands_toml(package: NormalizedPackage, *, observation: GeminiObservation | None = None) -> CheckResult:
+    command_paths = observation.paths if observation is not None else package.components.get("commands", ())
     if not command_paths:
         return CheckResult(
             name="Gemini command TOML files parse",
@@ -102,11 +113,13 @@ def check_commands_toml(package: NormalizedPackage) -> CheckResult:
             applicable=False,
         )
     issues: list[Finding] = []
-    for relative_path in command_paths:
-        path = root / relative_path
-        try:
-            tomllib.loads(path.read_text(encoding="utf-8"))
-        except Exception:
+    valid = (
+        observation.command_valid
+        if observation is not None
+        else command_observation(package, command_paths, tomllib.loads)
+    )
+    for relative_path, parsed in zip(command_paths, valid, strict=True):
+        if not parsed:
             issues.append(
                 _finding(
                     "GEMINI_COMMAND_TOML_INVALID",
@@ -134,13 +147,15 @@ def check_commands_toml(package: NormalizedPackage) -> CheckResult:
     )
 
 
-def check_context_and_mcp(package: NormalizedPackage) -> CheckResult:
+def check_context_and_mcp(package: NormalizedPackage, *, observation: GeminiObservation | None = None) -> CheckResult:
     manifest = package.raw_manifest
-    root = package.root_path
     findings: list[Finding] = []
-    context_file = manifest.get("contextFileName")
-    if isinstance(context_file, str) and context_file.strip():
-        if not is_safe_relative_path(root, context_file):
+    context_file = (
+        observation.context_path if observation is not None else nonblank_text(manifest.get("contextFileName"))
+    )
+    state = observation.context if observation is not None else context_observation(package, context_file)
+    if context_file is not None:
+        if state == "unsafe":
             findings.append(
                 _finding(
                     "GEMINI_CONTEXT_FILE_UNSAFE",
@@ -150,7 +165,7 @@ def check_context_and_mcp(package: NormalizedPackage) -> CheckResult:
                     file_path="gemini-extension.json",
                 )
             )
-        elif not (root / context_file).exists():
+        elif state == "missing":
             findings.append(
                 _finding(
                     "GEMINI_CONTEXT_FILE_MISSING",
@@ -162,7 +177,12 @@ def check_context_and_mcp(package: NormalizedPackage) -> CheckResult:
                 )
             )
     mcp_servers = manifest.get("mcpServers")
-    if mcp_servers is not None and not isinstance(mcp_servers, dict):
+    mcp_invalid = (
+        observation.mcp == "invalid"
+        if observation is not None
+        else mcp_servers is not None and not isinstance(mcp_servers, dict)
+    )
+    if mcp_invalid:
         findings.append(
             _finding(
                 "GEMINI_MCP_SERVERS_INVALID",
@@ -173,9 +193,15 @@ def check_context_and_mcp(package: NormalizedPackage) -> CheckResult:
             )
         )
     exclude_tools = manifest.get("excludeTools")
-    if exclude_tools is not None and (
-        not isinstance(exclude_tools, list) or not all(isinstance(item, str) for item in exclude_tools)
-    ):
+    exclude_valid = (
+        observation.exclude_tools_valid
+        if observation is not None
+        else (
+            exclude_tools is None
+            or (isinstance(exclude_tools, list) and all(isinstance(item, str) for item in exclude_tools))
+        )
+    )
+    if not exclude_valid:
         findings.append(
             _finding(
                 "GEMINI_EXCLUDE_TOOLS_INVALID",
@@ -204,15 +230,18 @@ def check_context_and_mcp(package: NormalizedPackage) -> CheckResult:
     )
 
 
-def run_gemini_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
-    """Run Gemini ecosystem checks."""
-
+def _legacy_gemini_checks(
+    package: NormalizedPackage, observation: GeminiObservation | None = None
+) -> tuple[CheckResult, ...]:
     checks = (
-        check_manifest_required_fields(package),
-        check_commands_toml(package),
-        check_context_and_mcp(package),
+        check_manifest_required_fields(package, observation=observation),
+        check_commands_toml(package, observation=observation),
+        check_context_and_mcp(package, observation=observation),
     )
-    if package.metadata.get("hooks_incomplete") == "true":
+    hooks_incomplete = (
+        observation.hooks_incomplete if observation is not None else package.metadata.get("hooks_incomplete") == "true"
+    )
+    if hooks_incomplete:
         checks += (
             CheckResult(
                 name="Gemini extension hook configuration",
@@ -233,14 +262,80 @@ def run_gemini_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
                 ),
             ),
         )
+    if observation is not None:
+        if observation.mcp == "object":
+            return (*checks, check_mcp_transport_facts(observation.transport_hardened, "gemini-extension.json"))
+        return checks
     servers = package.raw_manifest.get("mcpServers")
     if not isinstance(servers, dict):
         return checks
-    urls = [
-        url
-        for server in servers.values()
-        if isinstance(server, dict)
-        for key in ("url", "httpUrl")
-        if isinstance(url := server.get(key), str)
-    ]
-    return (*checks, check_mcp_transport_urls(urls, "gemini-extension.json"))
+    return (*checks, check_mcp_transport_urls(mcp_urls(servers), "gemini-extension.json"))
+
+
+def _contracts(observation: GeminiObservation) -> tuple[CheckContract, ...]:
+    contracts = (
+        CheckContract(
+            "Gemini manifest required fields",
+            5,
+            {
+                "GEMINI_FIELD_MISSING_NAME": "medium",
+                "GEMINI_FIELD_MISSING_VERSION": "medium",
+                "GEMINI_VERSION_BAD_SEMVER": "low",
+            },
+        ),
+        CheckContract(
+            "Gemini command TOML files parse",
+            5,
+            {"GEMINI_COMMAND_TOML_INVALID": "medium"},
+            applicable=bool(observation.command_valid),
+        ),
+        CheckContract(
+            "Gemini context and MCP shape",
+            5,
+            {
+                "GEMINI_CONTEXT_FILE_UNSAFE": "medium",
+                "GEMINI_CONTEXT_FILE_MISSING": "low",
+                "GEMINI_MCP_SERVERS_INVALID": "medium",
+                "GEMINI_EXCLUDE_TOOLS_INVALID": "low",
+            },
+        ),
+    )
+    if observation.hooks_incomplete:
+        contracts += (
+            CheckContract(
+                "Gemini extension hook configuration", 0, {"GEMINI_HOOKS_UNCHECKED": "info"}, completed=False
+            ),
+        )
+    if observation.mcp == "object":
+        contracts += (
+            CheckContract(
+                "MCP remote transports are hardened",
+                4,
+                {"MCP_REMOTE_URL_INSECURE": "high"},
+                finding_category="security",
+                applicable=bool(observation.transport_hardened),
+            ),
+        )
+    return contracts
+
+
+def run_gemini_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
+    """Run the complete category once on the selected native scanner when supported."""
+    observation: GeminiObservation | None = None
+
+    def prepare() -> tuple[dict[str, object], tuple[str, ...]] | None:
+        nonlocal observation
+        observation = prepare_gemini_observation(package, tomllib.loads)
+        return observation.request() if observation is not None else None
+
+    def contracts() -> tuple[CheckContract, ...]:
+        assert observation is not None
+        return _contracts(observation)
+
+    return run_native_category(
+        "gemini",
+        prepare,
+        lambda: _legacy_gemini_checks(package, observation),
+        contracts,
+        allow_captured_fallback=True,
+    )
