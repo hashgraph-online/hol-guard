@@ -1,6 +1,8 @@
 //! Ordinary refreshes of a proven GitHub `origin`: a single-branch clone, a
 //! refresh that fills in shallow history and one whose output is filtered.
 
+#![cfg(unix)]
+
 use crate::pretool_git_session_ops::session;
 
 const REFRESH: &str = "native_exact_safe_git_origin_refresh";
