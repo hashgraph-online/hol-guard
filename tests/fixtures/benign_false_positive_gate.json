@@ -111754,6 +111754,69 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-worktree-add-cd-redirect-before-printf-assign",
+      "fix_area": "git-sibling-worktree",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git worktree add --detach ../wt-chain-redirect-before-printf-assign HEAD && cd ../wt-chain-redirect-before-printf-assign && 2>/dev/null printf -v PATH . && git status --short"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-worktree-add-cd-timed-printf-assign",
+      "fix_area": "git-sibling-worktree",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git worktree add --detach ../wt-chain-timed-printf-assign HEAD && cd ../wt-chain-timed-printf-assign && time printf -v PATH . && git status --short"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-worktree-add-cd-arithmetic-assign",
+      "fix_area": "git-sibling-worktree",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git worktree add --detach ../wt-chain-arithmetic-assign HEAD && cd ../wt-chain-arithmetic-assign && echo $((PATH=1)) && git status --short"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "worktree-add-cd-timed-read",
+      "fix_area": "git-sibling-worktree",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git worktree add --detach ../wt-chain-timed-read HEAD && cd ../wt-chain-timed-read && time cat README.md && git status --short"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
       "id": "neg-worktree-add-cd-checkout-existing-branch",
       "fix_area": "git-sibling-worktree",
       "harnesses": [
