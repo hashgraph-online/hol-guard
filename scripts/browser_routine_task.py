@@ -19,6 +19,7 @@ import datetime
 import itertools
 import json
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -43,6 +44,10 @@ VISITS: tuple[tuple[str, str, int], ...] = (
 )
 # Guard knows a page under development by the usual port of a development server.
 DEV_PORTS = (3000, 5173, 8000, 8080)
+# A slow machine can still show the page before when the agent reads right after a click, so a step whose
+# element is missing reads the page again this often, as an agent does. A card on such a read still counts.
+READS_AGAIN = 3
+READ_PAUSE_SECONDS = 1.0
 # The settings Guard ships with open an ordinary page without a card, and the ordinary clicks of a session
 # that has seen nothing private stay quiet too. With `ask first`, the first page is where the person allows it.
 SETTINGS = {"shipped": "", "ask-first": ASK_FIRST}
@@ -145,26 +150,44 @@ def routine(
         ]
 
 
+def _call(driver: Driver, snapshot: str, does: str, what: str) -> tuple[str, dict[str, object]]:
+    if does == "open":
+        return driver.open(what)
+    if does == "read":
+        return driver.read()
+    if does == "type":
+        return driver.type(snapshot, what, "bowl")
+    return driver.click(snapshot, what)
+
+
+def _told(asks: list[dict[str, object]]) -> list[dict[str, object]]:
+    return [{key: ask.get(key) for key in ("class", "headline", "site_offered")} for ask in asks]
+
+
 def steps(at: SiteBench, driver: Driver, sites: Sites, host: str, picture: str) -> list[dict[str, object]]:
     """The twenty steps on ``host``. It stops at the first one that does not go through."""
 
     rows: list[dict[str, object]] = []
     snapshot = ""
     for number, (does, what) in enumerate(TASK, 1):
-        try:
-            if does == "open":
-                call = driver.open(sites.url(host, what))
-            elif does == "read":
-                call = driver.read()
-            elif does == "type":
-                call = driver.type(snapshot, what, "bowl")
-            else:
-                call = driver.click(snapshot, what)
-        except NoElementError as error:
-            # A failed step, so the report still tells what every step before it did.
-            rows.append({"answer": str(error), "step": f"{does} {what}", "went": False, "asks": []})
-            break
-        outcome = at.attempt(*call, lambda _: True, picture=f"{picture}-{number:02}")
+        shot = f"{picture}-{number:02}"
+        asked: list[dict[str, object]] = []
+        read_went = True
+        for again in itertools.count():
+            try:
+                call = _call(driver, snapshot, does, sites.url(host, what) if does == "open" else what)
+                break
+            except NoElementError as error:
+                missing = f"{error}: {without_links(snapshot)[:300]}"
+            if again == READS_AGAIN or not read_went:
+                # A failed step, so the report still tells what every step before it did.
+                rows.append({"answer": missing, "step": f"{does} {what}", "went": False, "asks": _told(asked)})
+                return rows
+            time.sleep(READ_PAUSE_SECONDS)
+            fresh = at.attempt(*driver.read(), lambda _: True, picture=f"{shot}-read-{again + 1}")
+            asked += fresh.asks
+            snapshot, read_went = fresh.answer.text, fresh.went
+        outcome = at.attempt(*call, lambda _: True, picture=shot)
         if does == "read":
             snapshot = outcome.answer.text
         rows.append(
@@ -172,7 +195,7 @@ def steps(at: SiteBench, driver: Driver, sites: Sites, host: str, picture: str) 
                 "answer": "" if outcome.went else without_links(outcome.answer.text)[:300],
                 "step": f"{does} {what}".strip(),
                 "went": outcome.went,
-                "asks": [{key: ask.get(key) for key in ("class", "headline", "site_offered")} for ask in outcome.asks],
+                "asks": _told(asked + outcome.asks),
             }
         )
         if not outcome.went:
