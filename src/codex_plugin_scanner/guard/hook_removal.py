@@ -37,6 +37,7 @@ from .hook_removal_sweep import (
 from .native_execution import _matches_variant
 from .native_harness_client import wire_context
 from .native_harness_ops import list_harnesses
+from .native_hook_availability import _same_field
 
 if TYPE_CHECKING:
     from .store import GuardStore
@@ -185,9 +186,13 @@ def _prepare(context: HarnessContext, store: GuardStore, *, dry_run: bool, now: 
         answer = removal_preflight(context, harnesses, active, dry_run=dry_run, start=start)
         report = answer.get("report")
         if harnesses and set(answer) == {"report"} and isinstance(report, dict) and report.get("dry_run") is dry_run:
-            statuses = _OFFLINE["preflight"][int(dry_run)]
-            if report.get("status") in statuses and isinstance(report.get("harnesses"), list):
+            contract = _OFFLINE["preflight"][int(dry_run)]
+            rows = report.get("harnesses")
+            if _same_field(answer, contract["empty"]) or (
+                report.get("status") == contract["status"] and isinstance(rows, list) and rows
+            ):
                 return report
+            raise SweepUnavailableError("native hook removal report malformed")
         if start is None:
             raise SweepUnavailableError("native hook removal preview malformed")
         plans = [HarnessPlan(**row) for row in checked_targets(answer, harnesses, start)]

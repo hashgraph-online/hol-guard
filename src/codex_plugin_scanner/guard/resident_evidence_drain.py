@@ -231,6 +231,7 @@ class ResidentEvidenceDrain:
             self._apply_legacy_health_reply(decoded, ack, check)
         next_wait_seconds = None
         status = decoded.get("consumer")
+        confirmed = False
         if native_observation:
             observed = decoded.get("observation")
             if not isinstance(observed, dict) or not self._apply_observation(observed):
@@ -240,9 +241,8 @@ class ResidentEvidenceDrain:
                 wait = observed.get("next_wait_seconds")
                 if isinstance(wait, float) and 0 <= wait <= max(_IDLE_INTERVAL_MAX_SECONDS, self._interval_seconds):
                     next_wait_seconds = wait
-            if requires_consumer_proof:
-                return more, next_wait_seconds
-            source = "page"
+            source = _RETIREMENT["observed_source"][int(requires_consumer_proof)]
+            confirmed = observed.get("quiesced") is True
             counted = observed.get("quiesced") is not False
         else:
             sources = _RETIREMENT["source"][int(attempted is not None)][int(consumer is not None)]
@@ -265,6 +265,7 @@ class ResidentEvidenceDrain:
                     counted = _RETIREMENT["omitted_totals"][int(same_epoch)][int(nonzero)]
         if shutdown:
             facts = {
+                "confirmed": confirmed,
                 "counted": counted,
                 "unopposed": "legacy_quiesced" not in decoded or decoded["legacy_quiesced"] is True,
                 "quiet": isinstance(status, dict) and status.get("quiesced") is True,
@@ -344,8 +345,6 @@ class ResidentEvidenceDrain:
         self.pages += delta["pages"]
         self.records += delta["records"]
         self.failures += delta["failures"]
-        if value.get("quiesced") is not None:
-            self._consumer_quiesced = value["quiesced"]
         return True
 
     def _observe_native_totals(self, epoch: object, raw_totals: object, deadline: float) -> bool:

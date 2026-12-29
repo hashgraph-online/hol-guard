@@ -68,6 +68,22 @@ pub(super) fn post_state(request: &PlanRequest) -> Result<Value, String> {
     }))
 }
 
+// The terminal success response can authorize daemon shutdown. Use the
+// identical envelope for the scanner and the disconnected client check.
+fn empty_scan(dry_run: bool) -> Value {
+    let mut report = json!({
+        "dry_run": dry_run,
+        "status": "nothing_to_remove",
+        "harnesses": [],
+        "removed_hook_count": 0,
+        "reinstall_command": REINSTALL_COMMAND,
+    });
+    if !dry_run {
+        report["backup_dir"] = Value::Null;
+    }
+    json!({"report": report})
+}
+
 pub(crate) fn answer(
     request: &PlanRequest,
     dry_run: bool,
@@ -82,23 +98,13 @@ pub(crate) fn answer(
     if unavailable && !dry_run {
         return Ok(json!({ "report": incomplete_report(&rows) }));
     }
-    if dry_run || rows.is_empty() {
-        let status = if rows.is_empty() {
-            "nothing_to_remove"
-        } else {
-            "planned"
-        };
-        let mut report = json!({
-            "dry_run": dry_run,
-            "status": status,
-            "harnesses": rows,
-            "removed_hook_count": 0,
-            "reinstall_command": REINSTALL_COMMAND,
-        });
-        if !dry_run {
-            report["backup_dir"] = Value::Null;
-        }
-        return Ok(json!({ "report": report }));
+    if rows.is_empty() {
+        return Ok(empty_scan(dry_run));
+    }
+    if dry_run {
+        let mut preview = preview_report();
+        preview["harnesses"] = json!(rows);
+        return Ok(json!({"report": preview}));
     }
     match start {
         Some(start) => start.prepare(&rows),
@@ -129,6 +135,13 @@ fn unknown_reasons(managed: bool) -> Vec<&'static str> {
     } else {
         vec!["hook_scan_unavailable"]
     }
+}
+
+fn preview_report() -> Value {
+    json!({
+        "dry_run": true, "status": "planned", "removed_hook_count": 0,
+        "reinstall_command": REINSTALL_COMMAND,
+    })
 }
 
 fn partial_report() -> Value {
@@ -201,12 +214,12 @@ pub(crate) fn offline_reports() -> Value {
         "cli": super::super::control::cli_contract(),
         "transport": super::super::controller::transport(),
         "presence": crate::hook_removal_presence::terminal_contract(),
-        "preflight": [["nothing_to_remove", "partial"], ["nothing_to_remove", "planned"]],
+        "preflight": [
+            {"empty": empty_scan(false), "status": partial_report()["status"]},
+            {"empty": empty_scan(true), "status": preview_report()["status"]},
+        ],
         "unknown_reasons": [unknown_reasons(false), unknown_reasons(true)],
-        "preview": {
-            "dry_run": true, "status": "planned", "removed_hook_count": 0,
-            "reinstall_command": REINSTALL_COMMAND,
-        },
+        "preview": preview_report(),
         "partial": partial_report(),
         "failures": {
             "scan": {"report": {}, "row": {"adapter_uninstall": "skipped", "backup_error": SCAN_ERROR}},

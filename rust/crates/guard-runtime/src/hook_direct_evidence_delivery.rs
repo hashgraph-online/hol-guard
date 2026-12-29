@@ -145,7 +145,9 @@ fn retirement() -> Value {
         "source": source,
         "finish": finish,
         "retry_seconds": 0.01,
+        "observed_source": ["page", "publication"],
         "proof": {
+            "publication": ["confirmed", "complete", "healthy"],
             "page": ["unopposed", "counted", "complete", "healthy"],
             "consumer": ["quiet", "counted", "complete", "healthy"],
             "candidate": ["legacy_quiet", "counted", "complete", "healthy"]

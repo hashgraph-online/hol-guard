@@ -140,7 +140,22 @@
     },
     "nonterminal": 3
   },
-  "preflight": [["nothing_to_remove", "partial"], ["nothing_to_remove", "planned"]],
+  "preflight": [
+    {
+      "empty": {"report": {
+        "dry_run": false, "status": "nothing_to_remove", "harnesses": [],
+        "removed_hook_count": 0, "reinstall_command": "hol-guard install --all", "backup_dir": null
+      }},
+      "status": "partial"
+    },
+    {
+      "empty": {"report": {
+        "dry_run": true, "status": "nothing_to_remove", "harnesses": [],
+        "removed_hook_count": 0, "reinstall_command": "hol-guard install --all"
+      }},
+      "status": "planned"
+    }
+  ],
   "unknown_reasons": [
     [
       "hook_scan_unavailable"
