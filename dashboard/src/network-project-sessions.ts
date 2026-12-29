@@ -1,3 +1,4 @@
+import { ContextAssistanceApiError, waitForStatusRetry } from "./context-assistance/api";
 import type { ContextAssistanceStatus } from "./context-assistance/types";
 import type { GuardSettings } from "./guard-types";
 import {
@@ -8,6 +9,20 @@ import {
   type ContextAgentSession,
   type ContextWorkspaceScope,
 } from "./context-assistance/workspaces-api";
+
+export async function readProjectStatus<T>(read: (signal: AbortSignal) => Promise<T>, signal: AbortSignal) {
+  try {
+    return await read(signal);
+  } catch (error) {
+    if (!(error instanceof ContextAssistanceApiError) ||
+        !["native_context_assistance_busy", "native_context_assistance_unavailable",
+          "native_context_assistance_context_busy", "native_context_assistance_runtime_not_verified"].includes(error.code)) throw error;
+    // Let the local service finish starting. Only retry reads, never a grant.
+    await waitForStatusRetry(signal);
+    signal.throwIfAborted();
+    return read(signal);
+  }
+}
 
 export function canEnableNotes(status: ContextAssistanceStatus, settings: GuardSettings) {
   return !status.job && !status.restriction && !status.diagnostic && status.verification_permitted
