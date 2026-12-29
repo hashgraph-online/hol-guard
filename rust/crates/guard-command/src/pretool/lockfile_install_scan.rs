@@ -343,16 +343,17 @@ fn pnpm_lock_registry_only(text: &str) -> bool {
 }
 
 /// Whether `line` holds `protocol`, such as `file:`, other than as the end of a
-/// key. pnpm writes `excludeLinksFromLockfile: false` into every lockfile, and
-/// packages have names such as `file` and `get-caller-file`. A path follows its
-/// protocol directly, so only a blank or the end of the line shows a key.
+/// longer key. pnpm writes `excludeLinksFromLockfile: false` into every
+/// lockfile, and packages have names such as `get-caller-file`. A path follows
+/// its protocol directly, so only a blank or the end of the line shows a key.
+/// A line that starts with the protocol always counts: it may continue a folded
+/// or quoted value from the line above.
 fn names_protocol(line: &str, protocol: &str) -> bool {
     line.match_indices(protocol).any(|(at, _)| {
-        let ends_a_name = at == 0
-            || line[..at]
-                .ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+        let longer_name = line[..at]
+            .ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
         let rest = &line[at + protocol.len()..];
-        !(ends_a_name && (rest.is_empty() || rest.starts_with(' ')))
+        !(longer_name && (rest.is_empty() || rest.starts_with(' ')))
     })
 }
 

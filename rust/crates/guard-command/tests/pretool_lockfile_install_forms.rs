@@ -270,9 +270,7 @@ fn packages_named_after_a_file_or_a_link_still_proceed() {
         "  left-pad@1.3.0: {}",
         "  left-pad@1.3.0:
     dependencies:
-      file: 0.2.2
       get-caller-file: 2.0.5
-      link: 2.1.1
       terminal-link: 3.0.0
       vfile: 6.0.3
     transitivePeerDependencies:
@@ -290,5 +288,27 @@ fn packages_named_after_a_file_or_a_link_still_proceed() {
     ] {
         let result = lab.classify(&project, &command, &[]);
         assert_eq!(result.reason_code, ALLOWED, "{command}");
+    }
+}
+
+#[test]
+fn a_local_source_folded_over_lines_stays_reviewed() {
+    let lab = Lab::new();
+    for (name, value) in [
+        ("folded", ">-\n          link: ../left-pad"),
+        ("literal", "|-\n          link: ../left-pad"),
+        ("quoted", "'\n          link: ../left-pad'"),
+        ("split", ">-\n          link:\n          ../left-pad"),
+    ] {
+        let lock = PNPM_LOCK
+            .replace("specifier: ^1.3.0", &format!("specifier: {value}"))
+            .replace("version: 1.3.0", &format!("version: {value}"));
+        assert_ne!(lock, PNPM_LOCK);
+        let project = lab.project(
+            name,
+            &[("package.json", PACKAGE_JSON), ("pnpm-lock.yaml", &lock)],
+        );
+        let result = lab.classify(&project, PNPM, &[]);
+        assert_ne!(result.minimum_action, "allow", "{name}");
     }
 }
