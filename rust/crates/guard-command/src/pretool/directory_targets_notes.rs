@@ -15,11 +15,14 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
+#[path = "directory_targets_notes_search.rs"]
+mod named_search;
 #[path = "directory_targets_notes_operands.rs"]
 mod operands;
 #[path = "directory_targets_owner_chain.rs"]
 mod owner_chain;
 use crate::pretool::metadata_reads::inert_format;
+use named_search::{direct_search_proven, named_search_files};
 use operands::file_operands;
 use owner_chain::{spelled_route_leaves_owner_chain, unresolved_operand_leaves_owner_chain};
 
@@ -29,9 +32,10 @@ use owner_chain::{spelled_route_leaves_owner_chain, unresolved_operand_leaves_ow
 ///
 /// `cd ~/.agents/skills/release-notes && cat SKILL.md` reads what `cat
 /// ~/.agents/skills/release-notes/SKILL.md` reads, and each of those readers
-/// is proved on the path it opens. A search, a Git read or a program is
-/// judged by the folder it runs in, so it keeps the review the direct form
-/// has.
+/// is proved on the path it opens. A `grep` or `rg` of named files is proved
+/// the same way, on the direct spelling of each file. Any other search, a Git
+/// read or a program is judged by the folder it runs in, so it keeps the
+/// review the direct form has.
 pub(crate) fn verified_home_directory_target(
     model: &CanonicalCommandV1,
     value: &str,
@@ -44,7 +48,14 @@ pub(crate) fn verified_home_directory_target(
         let reported =
             super::super::contained_wrapper::trailing_report_steps(model, &model.segments, 1);
         let steps = steps.get(..steps.len().saturating_sub(reported))?;
-        if steps.is_empty() || !steps.iter().all(prints_named_files) {
+        let searches_files = |step: &CommandSegmentV1| {
+            plain_step(step) && !prints_named_files(step) && named_search_files(step).is_some()
+        };
+        if steps.is_empty()
+            || !steps
+                .iter()
+                .all(|step| prints_named_files(step) || searches_files(step))
+        {
             return None;
         }
         // A `;` or `||` can run the later read in the original directory
@@ -85,6 +96,12 @@ pub(crate) fn verified_home_directory_target(
         if steps.iter().any(|step| {
             resolves_outside_visible_names(&directory, Path::new(&entered), step, context)
         }) {
+            return None;
+        }
+        if steps
+            .iter()
+            .any(|step| searches_files(step) && !direct_search_proven(step, &directory, context))
+        {
             return None;
         }
         let directory = directory.to_str()?;
@@ -281,11 +298,15 @@ fn owner_only_below_home(directory: &Path, home: &Path) -> bool {
         })
 }
 
+/// A step with no setting, moved `PATH` or wrapper in front of its program.
+fn plain_step(step: &CommandSegmentV1) -> bool {
+    step.environment_names.is_empty() && !step.path_overridden && step.wrapper_chain.is_empty()
+}
+
 /// A step whose own proof names every path it opens, whatever folder it runs
 /// in: a listing or a printer, or a `grep` that filters its standard input.
 fn prints_named_files(step: &CommandSegmentV1) -> bool {
-    if !step.environment_names.is_empty() || step.path_overridden || !step.wrapper_chain.is_empty()
-    {
+    if !plain_step(step) {
         return false;
     }
     match step.executable.as_deref() {

@@ -108,6 +108,37 @@ pub(super) const UNSAFE_FUNCTIONS: &[&str] = &[
 /// wherever they appear, even as a column name.
 pub(super) const TABLE_FUNCTIONS: &[&str] = &["fsdir", "sqlite_dbpage", "zipfile"];
 
+/// The path of `file:PATH?mode=ro`, which opens an existing database without
+/// writing to it, as `-readonly PATH` does.
+///
+/// `immutable=1` may stand beside the mode. Any other parameter, a `%`
+/// escape, a `#` fragment or a host after `//` would let the text name
+/// something other than the path it shows.
+fn read_only_uri_path(value: &str) -> Option<&str> {
+    let (path, query) = value.strip_prefix("file:")?.split_once('?')?;
+    let path = if path.starts_with("//") {
+        path.strip_prefix("//")
+            .filter(|rest| rest.starts_with('/') && !rest.starts_with("//"))?
+    } else {
+        path
+    };
+    (matches!(
+        query,
+        "mode=ro" | "mode=ro&immutable=1" | "immutable=1&mode=ro"
+    ) && !path.is_empty()
+        && !path.starts_with(['~', '-', ':'])
+        && !path.contains(['%', '#', '&', '*', '[', '\\']))
+    .then_some(path)
+}
+
+/// Whether `value` opens an existing database read-only through its URI.
+pub(super) fn read_only_uri(value: &str, context: super::PathContext<'_>) -> bool {
+    read_only_uri_path(value).is_some_and(|path| {
+        !crate::pretool::sensitive_read_path_argument(path)
+            && super::read_paths::existing_regular_read_target(path, context.home_dir, context.cwd)
+    })
+}
+
 /// Suffixes the CLI reads a command-line argument by as a script to run.
 const SCRIPT_SUFFIXES: &[&str] = &[".clitest", ".sql", ".txt"];
 

@@ -11,6 +11,7 @@ mod glob_class;
 pub(super) mod grep;
 mod hidden_root;
 mod hint;
+mod named_files;
 mod names_only;
 mod options;
 mod packaged_file;
@@ -44,6 +45,7 @@ pub(super) fn agent_search_root(target: &str, home_dir: Option<&str>, cwd: Optio
 pub(super) use git_metadata::safe_git_entry;
 pub(super) use grep::creates_nothing;
 use options::unsafe_search_value;
+pub(super) use named_files::safe_named_file_search;
 pub(super) use rg::{rg_hidden_whitelist_reason, safe_rg_stdin_arguments};
 pub(super) use rg_exclusions::{rg_excluding_words, rg_sensitive_reach_reason};
 pub(super) use sibling::named_path as sibling_repository_named_file;

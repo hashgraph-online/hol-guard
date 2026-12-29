@@ -7436,6 +7436,14 @@
      ]
     }
    },
+   "omp-native-shell-searches-an-entered-skill-folder-and-a-tool-log": {
+    "expectation": "allow",
+    "sha256": "4ec941cd102bfc430a50f10e67681ee4195665bbb435d3ed846476a99f20982b"
+   },
+   "sqlite-select-through-a-read-only-address": {
+    "expectation": "allow",
+    "sha256": "156b99a1e2802b8245b47aa0ce84b23538d8637e557cf232a9e3a8b13a7e2963"
+   },
    "omp-native-workspace-npx-playwright-local-picture": {
     "expectation": "allow",
     "sha256": "b8073918c816565ed10fe1fd7c7f931b37672449cec8248bdafbd207feeaaf8c"

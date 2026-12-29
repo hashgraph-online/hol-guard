@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use crate::credential_store_names::{
     clears_store_screen, hidden_content_read_allowed, lowered_names, narrow_guidance_rule_owns,
+    own_cache_file_allowed,
 };
 pub(super) use crate::credential_store_names::{CREDENTIAL_STORE_NAMES, HARNESS_HOME_NAMES};
 
@@ -412,6 +413,7 @@ pub(in crate::pretool) fn home_hidden_content_read(
     let lowered = lowered_names(&relative);
     canonical.is_file()
         && ((hidden_content_read_allowed(&lowered) && !narrow_guidance_rule_owns(&lowered))
+            || own_cache_file_allowed(&lowered, &canonical)
             || checkout::committed_file(&canonical, &lowered, home_dir))
         && super::super::resolved_location_allowed(&canonical, home_dir, cwd, false)
 }
@@ -442,6 +444,7 @@ pub(in crate::pretool) fn resolved_home_hidden_content_read(
     // answers for the bytes of one file.
     canonical.is_file()
         && ((hidden_content_read_allowed(&lowered) && !narrow_guidance_rule_owns(&lowered))
+            || own_cache_file_allowed(&lowered, canonical)
             || checkout::committed_file(canonical, &lowered, home_dir))
 }
 
