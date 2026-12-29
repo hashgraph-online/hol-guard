@@ -10486,6 +10486,10 @@
    {
     "sha256": "6ce2c61d0affbf02fd0c46c7dcccdc827b0430f668be822456221ffa2e0098a1",
     "reason": "The quiet click case now also needs the click to come from the page it names; no other verdict changes."
+   },
+   {
+    "sha256": "4962b6030595c99828918c2baffd95f0b79fcec903d3faf2e52fe66a9338a346",
+    "reason": "A step back to the earlier page no longer counts as the page the quiet click needs."
    }
   ]
  }

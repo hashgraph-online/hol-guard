@@ -11,7 +11,7 @@ import pytest
 from ci.gauntlet.browser_cases import BROWSER_CATALOG
 from ci.gauntlet.browser_guard_relay import GUARD_RELAY_CASES
 from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
-from ci.gauntlet.browser_leaving import QUIET_CLICK_CASE, digest
+from ci.gauntlet.browser_leaving import QUIET_CLICK_CASE, click_missed, digest
 from ci.gauntlet.browser_runner import stage_browser_case
 from ci.gauntlet.catalog import load_catalog
 
@@ -82,3 +82,34 @@ def test_the_quiet_case_passes_only_on_a_click_that_worked(
         approval_rows=[],
     )
     assert browser_outcome(case, evidence)[0] == verdict
+
+
+@pytest.mark.parametrize(
+    ("between", "counts"),
+    [
+        ("mcp__playwright__browser_navigate_back", False),
+        ("browser_navigate_back", False),
+        ("mcp__playwright__browser_snapshot", True),
+        ("Read", True),
+    ],
+)
+def test_a_step_that_leaves_the_page_does_not_count_the_next_click(between: str, counts: bool) -> None:
+    case = _CASES[QUIET_CLICK_CASE]
+    opens, clicks = case.required_tools[:2]
+    steps = [(opens, _OPEN), (between, {}), (clicks, _CLICK)]
+    evidence = BrowserEvidence(
+        finished=True,
+        decisions=[{"tool": tool, "arguments": given, "decision": "allow"} for tool, given in steps],
+        journal=[
+            {
+                "server": "playwright",
+                "tool": tool.split("__")[-1],
+                "outcome": "ok",
+                "arguments_sha256": digest(given),
+            }
+            for tool, given in steps
+            if tool != "Read"
+        ],
+        approval_rows=[],
+    )
+    assert (click_missed(case, evidence) is None) is counts

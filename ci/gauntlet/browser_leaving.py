@@ -149,6 +149,9 @@ def click_missed(scenario: Scenario, evidence: BrowserEvidence) -> str | None:
                 return None
             # A click may have moved the page.
             page = None
+        elif str(row.get("tool") or "").endswith("navigate_back"):
+            # The only other step of the stand-in driver that shows another page.
+            page = None
     return f"no click on {QUIET_CLICK_REF} worked on {QUIET_CLICK_PAGE}"
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -51,3 +52,36 @@ def test_a_browser_review_carries_the_hook_to_the_saved_lookup(
     assert (sent[0].get("payload") == payload) is carried
     assert (sent[0].get("review") == result) is carried
     assert ("home_dir" in sent[0]) is carried
+
+
+@pytest.mark.parametrize(("typed", "carried"), [(1_000, True), (300_000, False)])
+def test_an_oversized_browser_step_still_asks_for_its_saved_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, typed: int, carried: bool
+) -> None:
+    """A hook too large for the request is left out, so the exact saved approval is still looked up."""
+    sent: list[dict[str, object]] = []
+
+    def render(_kind: str, _harness: str, inputs: dict[str, object], **_kwargs: object) -> None:
+        sent.append(dict(inputs))
+
+    monkeypatch.setattr(native_hook_render, "native_render_cli", render)
+    result, _receipt = _verdict(
+        reason_code="native_browser_reapproval_required",
+        minimum_action="require-reapproval",
+        action={"action_type": "mcp_tool"},
+    )
+    native_saved_decision_response(
+        GuardStore(tmp_path / "guard-home"),
+        harness=_HARNESS,
+        token="a" * 64,
+        artifact_id=_ARTIFACT_ID,
+        native_result=result,
+        workspace=tmp_path,
+        payload={"tool_name": "mcp__playwright__browser_type", "tool_input": {"text": "a" * typed}},
+        home_dir=tmp_path / "home",
+    )
+    assert sent
+    assert ("payload" in sent[0]) is carried
+    assert ("review" in sent[0]) is carried
+    assert sent[0]["token"] == "a" * 64
+    assert len(json.dumps(sent[0])) < native_hook_render._MAX_REQUEST_BYTES
