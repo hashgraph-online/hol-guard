@@ -15,7 +15,9 @@ from ..ecosystems.gemini import HOOKS_CONFIG
 from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult, Finding, Severity
 from .category_native import CheckContract, run_native_category
+from .category_observed_binding import require_observed_checks
 from .ecosystem_common import SEMVER_RE
+from .gemini_category_binding import gemini_bindings
 from .gemini_category_facts import (
     GeminiObservation,
     command_observation,
@@ -322,20 +324,28 @@ def _contracts(observation: GeminiObservation) -> tuple[CheckContract, ...]:
 def run_gemini_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
     """Run the complete category once on the selected native scanner when supported."""
     observation: GeminiObservation | None = None
+    prepared: tuple[dict[str, object], tuple[str, ...]] | None = None
+    used_legacy = False
 
     def prepare() -> tuple[dict[str, object], tuple[str, ...]] | None:
-        nonlocal observation
+        nonlocal observation, prepared
         observation = prepare_gemini_observation(package, tomllib.loads)
-        return observation.request() if observation is not None else None
+        prepared = observation.request() if observation is not None else None
+        return prepared
 
     def contracts() -> tuple[CheckContract, ...]:
         assert observation is not None
         return _contracts(observation)
 
-    return run_native_category(
-        "gemini",
-        prepare,
-        lambda: _legacy_gemini_checks(package, observation),
-        contracts,
-        allow_captured_fallback=True,
+    def compatibility() -> tuple[CheckResult, ...]:
+        nonlocal used_legacy
+        used_legacy = True
+        return _legacy_gemini_checks(package, observation)
+
+    result = run_native_category(
+        "gemini", prepare, compatibility, contracts, allow_captured_fallback=True
     )
+    if not used_legacy:
+        assert prepared is not None
+        require_observed_checks(result, gemini_bindings(*prepared))
+    return result
