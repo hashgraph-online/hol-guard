@@ -83,12 +83,7 @@ impl Conversation {
     fn dashboard_view(&self, saving: bool) -> Value {
         let mut view = self.view();
         // Received material remains revocable. Never persist it in the transcript.
-        if saving
-            && self
-                .attachment
-                .as_ref()
-                .is_some_and(|n| n.received.is_some())
-        {
+        if saving && self.has_received_note() {
             view["note"] = Value::Null;
             view["received_attachment"] = json!(true);
         }
@@ -474,6 +469,11 @@ impl Engine {
                     t.replies.pop();
                     return Err(error);
                 }
+                // A completed turn can acknowledge retries without retaining
+                // the received note or requiring it to remain available.
+                if t.replies.len() == t.participants.len() && t.has_received_note() {
+                    t.attachment = None;
+                }
             } else if t.replies[pos] != arguments.text {
                 return Err(RuntimeError::ScopeDenied);
             }
@@ -492,7 +492,7 @@ impl Engine {
                 .as_secs());
         }
         view["your_turn"] = json!(pos == t.replies.len());
-        if pos < t.replies.len() && t.attachment.as_ref().is_some_and(|n| n.received.is_some()) {
+        if pos < t.replies.len() && t.has_received_note() {
             view["note"] = Value::Null;
         }
         Ok(view)

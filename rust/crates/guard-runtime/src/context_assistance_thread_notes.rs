@@ -1,6 +1,14 @@
 //! Save only the reviewed brief or reply to the selected project's memory.
 use super::*;
 
+impl Conversation {
+    pub(super) fn has_received_note(&self) -> bool {
+        self.attachment
+            .as_ref()
+            .is_some_and(|n| n.received.is_some())
+    }
+}
+
 impl Engine {
     // Only a separate dashboard grant can promote a reply to project memory.
     // Resolve the original project from the encrypted transcript, even after

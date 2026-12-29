@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-gkunxqui.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-ox4BJjOx.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-BKB4AJkF.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-Bh1HmJAT.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, _ as __vitePreload, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-ox4BJjOx.js";
+import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-Bh1HmJAT.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./connect-guard-cloud-button-vvdpaul5.js";
 import "./app-catalog-QSejsdJy.js";
@@ -444,7 +444,7 @@ function ThreadRecipients({ projects, sessions, recipients, change, connecting }
     ] })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-gkunxqui.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BKB4AJkF.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -727,6 +727,32 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
   };
 }
 const received = (a) => !!a?.revision && typeof a.revision === "object" && "received" in a.revision;
+function NotePreview({ attachment, notes, app, setAttachment }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer break-words font-semibold", children: [
+      !app && "Source disconnected",
+      app && (received(attachment) ? "Received note in " : "Note from ") + name(app),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block truncate font-normal group-open:hidden", children: attachment.text })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("blockquote", { className: "whitespace-pre-wrap break-words", children: attachment.text }),
+    notes.length > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "select",
+      {
+        className: "block w-full rounded-lg border p-2",
+        "aria-label": "Change attached note",
+        value: "",
+        onChange: (e) => setAttachment(notes.find((note) => note.note_id === e.target.value)),
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("option", { disabled: true, value: "", children: "Choose another note" }),
+          notes.filter((n) => n.note_id !== attachment.note_id).map((note) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: note.note_id, children: [
+            received(note) && "Received · ",
+            note.text.slice(0, 80)
+          ] }, note.note_id))
+        ]
+      }
+    )
+  ] });
+}
 function OverviewConversation({
   network,
   device,
@@ -898,6 +924,7 @@ function OverviewConversation({
         return;
       }
       const participants = order.map((id) => [targets.get(id), id]);
+      const approvedAudience = consent ? participants : void 0;
       const result = await draft.track(ask(
         "workspace-grant",
         {
@@ -906,7 +933,7 @@ function OverviewConversation({
           network_id: network,
           device_ref: device,
           message,
-          attachment: received(attachment) ? { ...attachment, text: "", approved_audience: consent ? participants : void 0 } : attachment,
+          attachment: received(attachment) ? { ...attachment, text: "", approved_audience: approvedAudience } : attachment,
           participants
         },
         proof
@@ -1075,28 +1102,7 @@ function OverviewConversation({
       loadingNote && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Opening note…" }),
       noteError && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: noteError }),
       attachment && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { open: true, className: "group space-y-2 rounded-lg bg-slate-50 p-3 text-sm", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer break-words font-semibold", children: [
-          !source && "Source disconnected",
-          source && (received(attachment) ? "Received note in " : "Note from ") + name(source.app),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block truncate font-normal group-open:hidden", children: attachment.text })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("blockquote", { className: "whitespace-pre-wrap break-words", children: attachment.text }),
-        notes.length > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "select",
-          {
-            className: "block w-full rounded-lg border p-2",
-            "aria-label": "Change attached note",
-            value: "",
-            onChange: (e) => setAttachment(notes.find((note) => note.note_id === e.target.value)),
-            children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { disabled: true, value: "", children: "Choose another note" }),
-              notes.filter((n) => n.note_id !== attachment.note_id).map((note) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: note.note_id, children: [
-                received(note) && "Received · ",
-                note.text.slice(0, 80)
-              ] }, note.note_id))
-            ]
-          }
-        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(NotePreview, { attachment, notes, app: source?.app, setAttachment }),
         received(attachment) && !canForward && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Start a fresh session for each local agent or remove this note." }),
         consent && canForward && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-start gap-2", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(

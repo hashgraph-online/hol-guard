@@ -108,7 +108,6 @@ export function ProjectConnection({ scope, name, settings, checking, reload, dra
     <ActionButton type="button" variant="quiet" disabled={checking} onClick={() => setEnding("review")}>Change or end project access</ActionButton>
   </>;
 }
-
 export default function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder: suggestion, previousFolder, additional, onExpand, team }: {
   team?: {network:string;device:string;apps:string[]; onSaving?: (saving: boolean) => void};
   additional?: boolean; onExpand?: () => void;
@@ -170,11 +169,11 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       const [status, config] = await Promise.all([fetchContextAssistance(signal), fetchSettings({ signal })]);
       if (signal.aborted) return;
       const { features, storage } = status.effective_preferences;
-      const capacity = !existing && canExpand(status) && status.effective_enabled && canEnableNotes(status, config.settings)
+      const capacity = !existing && canExpand(status) && status.effective_enabled && canEnableNotes(status, config.settings, sending)
         && await needsRoom(signal, team?.apps, folder);
       if (signal.aborted) return;
       if (capacity === activeProjects) setHelp(activeProjects);
-      else if (canEnableNotes(status, config.settings) &&
+      else if (canEnableNotes(status, config.settings, sending) &&
           (capacity || !status.effective_enabled || (!sending && (!features.agent_context || !features.shared_agents || storage.mode !== "sqlite")))) {
         setExtraSlot(canExpand(status) && (!sending || !!capacity));
         setGate(config.settings.approval_gate ?? null);
@@ -219,7 +218,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         return;
       }
       const old = previous.preferences;
-      if (!canEnableNotes(status, config.settings) || status.generation !== previous.generation ||
+      if (!canEnableNotes(status, config.settings, sending) || status.generation !== previous.generation ||
           !sameCigarPreferences(status.preferences, old) || (config.settings.approval_gate?.enabled && !proof)) {
         throw new Error("Settings changed");
       }
@@ -366,12 +365,13 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     const extra = "Make room for more apps. This raises the limit from two to four active projects and can use more memory.";
     const addingRoom = prior.effective_enabled && (sending || (prior.effective_preferences.features.agent_context
       && prior.effective_preferences.features.shared_agents && prior.effective_preferences.storage.mode === "sqlite"));
+    const heading = sending ? "Turn on project notes to send your message" : "Use project notes with " + name + "?";
     const action = addingRoom ? "Make room for " + name : "Turn on project notes";
     const detail = sending ? "Guard uses CIGAR on this device to send encrypted notes. Only the message you approve will be sent. No project files are included." :
       "This turns on CIGAR for supported apps on this device. Paired sessions of the same app can share project context. Guard saves evidence locally for " +
       prior.preferences.storage.retention_hours + " hours. Existing connections may need to reconnect.";
     return <div className="space-y-2 py-2">
-      <h5 className="font-semibold">{addingRoom ? "Make room for your agents" : sending ? "Turn on project notes to send your message" : "Use project notes with " + name + "?"}</h5>
+      <h5 className="font-semibold">{addingRoom ? "Make room for your agents" : heading}</h5>
       <p>{addingRoom ? extra + " Existing connections may need to reconnect." : detail}</p>
       {!sending && !addingRoom && canExpand(prior) && <label className="flex min-h-11 items-center gap-2">
         <input type="checkbox" checked={extraSlot} disabled={!!team || step !== "idle" || confirm}
