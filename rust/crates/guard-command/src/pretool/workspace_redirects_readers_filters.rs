@@ -47,12 +47,14 @@ pub(super) fn prints_only(segment: &str) -> bool {
 /// assigns and a subscript can run a command, so those take plain numbers
 /// only. zsh reads the format's escapes before its conversions, so an escape
 /// that can spell `%` is not taken; the one that starts a colour is. A
-/// conversion not known here is refused.
+/// conversion not known here is refused. A format with values left over starts
+/// again from its first conversion.
 fn printf_only_prints(format: &str, values: &[String]) -> bool {
     if format.starts_with('-') {
         return false;
     }
-    let mut numbers = false;
+    // One entry for each value the format takes: whether it is a number.
+    let mut takes_number = Vec::new();
     let mut characters = format.chars();
     while let Some(character) = characters.next() {
         if character == '\\' {
@@ -73,21 +75,25 @@ fn printf_only_prints(format: &str, values: &[String]) -> bool {
         }
         let conversion = characters.find(|next| match next {
             '*' => {
-                numbers = true;
+                takes_number.push(true);
                 false
             }
             '-' | '+' | ' ' | '#' | '.' | '0'..='9' => false,
             _ => true,
         });
         match conversion {
-            Some('s' | 'b' | 'c' | 'q' | '%') => {}
+            Some('%') => {}
+            Some('s' | 'b' | 'c' | 'q') => takes_number.push(false),
             Some('d' | 'i' | 'o' | 'u' | 'x' | 'X' | 'e' | 'E' | 'f' | 'F' | 'g' | 'G') => {
-                numbers = true;
+                takes_number.push(true);
             }
             _ => return false,
         }
     }
-    !numbers || values.iter().all(|value| plain_number(value))
+    values
+        .iter()
+        .zip(takes_number.iter().cycle())
+        .all(|(value, number)| !number || plain_number(value))
 }
 
 fn plain_number(value: &str) -> bool {
@@ -98,42 +104,24 @@ fn plain_number(value: &str) -> bool {
             .all(|character| character.is_ascii_digit() || character == '.')
 }
 
-/// Options that make `git grep` do more than search the tracked files: the
-/// pager it opens the files it finds in, the text converter the configuration
-/// names for a file, and a search of files Git does not track, where a local
-/// credential file stands.
-const GIT_GREP_REFUSED: [&str; 4] = [
-    "--open-files-in-pager",
-    "--textconv",
-    "--no-index",
-    "--untracked",
-];
-
-/// Whether `segment`, a `git grep`, only searches tracked files. Git takes any
-/// unambiguous abbreviation of a long option, though `--text` is an option of
-/// its own that only prints. `-O` also counts inside a cluster (`-nO`). A
-/// quoted wildcard is the pattern's; an unquoted one is taken only in a word
-/// whose first character keeps every expansion from being an option.
+/// Whether `segment`, a `git grep`, only searches tracked files of this
+/// repository. The options are the closed list a direct `git grep` is held to,
+/// so opening matches in a program, text converters, untracked files and
+/// submodules are all outside it. A quoted wildcard is the pattern's; an
+/// unquoted one is taken only in a word whose first character keeps every
+/// expansion from being an option.
 pub(super) fn git_grep_reads(segment: &str) -> bool {
-    quoted_words(segment).is_some_and(|words| {
-        words.iter().skip(2).all(|word| {
-            let value = word.value.as_str();
-            let name = value.split('=').next().unwrap_or_default();
-            let ordinary_start = value.starts_with(|first: char| {
-                first.is_ascii_alphanumeric() || matches!(first, '.' | '/' | '_')
-            });
-            let refused = if name.starts_with("--") {
-                name.len() > 2
-                    && name != "--text"
-                    && GIT_GREP_REFUSED
-                        .iter()
-                        .any(|option| option.starts_with(name))
-            } else {
-                value.starts_with('-') && value.contains('O')
-            };
-            !word.unquoted_expansion && (!word.unquoted_glob || ordinary_start) && !refused
-        })
-    })
+    let Some(words) = quoted_words(segment) else {
+        return false;
+    };
+    let literal = words.iter().skip(2).all(|word| {
+        let ordinary_start = word.value.starts_with(|first: char| {
+            first.is_ascii_alphanumeric() || matches!(first, '.' | '/' | '_')
+        });
+        !word.unquoted_expansion && (!word.unquoted_glob || ordinary_start)
+    });
+    let arguments: Vec<String> = words.into_iter().skip(2).map(|word| word.value).collect();
+    literal && crate::pretool::git_grep::targets(&arguments).is_some()
 }
 
 /// Whether `word` may name an output file, a temporary folder or a program

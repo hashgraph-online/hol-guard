@@ -52,6 +52,7 @@ fn anything_that_writes_starts_programs_or_follows_keeps_the_chain_bar() {
         "python3 -; printf -v PATH ./bin",
         "ls; python3 -; printf %n PATH; git status",
         "git grep --no-index x; python3 -",
+        "git grep --recurse-submodules x; python3 -",
         "ls | sort -o pkg/x.py; python3 -",
         "awk '{print > \"pkg/x.py\"}' a.txt; python3 -",
         "ls | tee pkg/x.py; python3 -",
