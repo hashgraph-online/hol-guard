@@ -84,6 +84,7 @@ def test_category_bound_transport_and_no_ambiguous_replay(mode, monkeypatch) -> 
     def transport(feature, command, build, **options):
         assert feature == "native-scanner-gemini-category-v1"
         assert command == "scanner-category-validation"
+        assert options["bounded_input"] is True
         if mode == "prior":
             return None
         wire = build()
@@ -118,5 +119,10 @@ def test_category_bound_transport_and_no_ambiguous_replay(mode, monkeypatch) -> 
             native.run_native_category("gemini", prepare, legacy, (contract,), allow_captured_fallback=True)
             == expected
         )
-        assert fallback == ([0] if mode == "prior" else [1] if mode in ("predispatch", "limit") else [])
+        expected_fallback = []
+        if mode == "prior":
+            expected_fallback = [0]
+        elif mode in ("predispatch", "limit"):
+            expected_fallback = [1]
+        assert fallback == expected_fallback
     assert reads == ([] if mode == "prior" else [1])

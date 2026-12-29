@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import replace
 from pathlib import Path
 from zipfile import ZipFile
@@ -15,6 +16,7 @@ from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.models import ScanOptions, ScanResult
 from codex_plugin_scanner.scanner import scan_plugin
+from tests.scanner_claude_category_fixtures import cases, legacy, oracle_vectors
 
 
 def _fixture(root: Path, category: str) -> NormalizedPackage:
@@ -93,6 +95,18 @@ def assert_installed_categories(
         claude._legacy_run_claude_checks(fixtures[0]),
         gemini._legacy_gemini_checks(fixtures[1]),
     )
+    oracle_root = tmp_path / "claude-marketplace"
+    oracle_name = "scanner_category_claude_parity.json"
+    if os.name == "nt":
+        oracle_name = "scanner_category_claude_windows_parity.json"
+    oracle_path = Path(__file__).parents[1] / "rust/crates/guard-runtime/testdata" / oracle_name
+    assert json.loads(json.dumps(oracle_vectors(oracle_root))) == json.loads(oracle_path.read_text(encoding="utf-8"))
+    oracle_cases = cases(oracle_root)
+    marketplace_packages, marketplace_include, marketplace_shared = oracle_cases[4]
+    shared_packages, shared_include, shared = oracle_cases[7]
+    assert not marketplace_shared and shared
+    expected_marketplace = legacy(marketplace_packages, marketplace_include, marketplace_shared)
+    expected_shared = legacy(shared_packages, shared_include, shared)
     multi = tmp_path / "multi"
     _multi_category(multi)
     scan_options = ScanOptions(ecosystem="auto", cisco_skill_scan="off", cisco_mcp_scan="off")
@@ -108,7 +122,7 @@ def assert_installed_categories(
             assert Path(path).resolve() == selected_binary
             wire = kwargs["input_text"]
             assert isinstance(wire, str)
-            for private in ("private-", "example.invalid", str(tmp_path)):
+            for private in ("private-", "PRIVATE_", "example.invalid", str(tmp_path)):
                 assert private not in wire
             request = json.loads(wire)
             calls.append(request["category"])
@@ -121,13 +135,18 @@ def assert_installed_categories(
         patches.setattr(native_runtime, "_run_native_process", observe)
         if kind == "current":
             patches.setattr(claude, "_legacy_run_claude_checks", no_legacy)
+            patches.setattr(claude, "_legacy_run_shared_claude_checks", no_legacy)
             patches.setattr(gemini, "_legacy_gemini_checks", no_legacy)
         result = (
             claude.run_claude_checks(fixtures[0]),
             gemini.run_gemini_checks(fixtures[1]),
         )
         actual_scan = _stable(scan_plugin(multi, scan_options))
+        marketplace = claude.run_claude_checks(marketplace_packages[0], include_components=marketplace_include)
+        shared_marketplace = claude.run_shared_claude_checks(shared_packages)
+    assert marketplace == expected_marketplace
+    assert shared_marketplace == expected_shared
     assert actual_scan == expected_scan
     assert result == expected
-    assert calls == (list(categories) * 2 if kind == "current" else [])
+    assert calls == (list(categories) * 2 + ["claude", "claude"] if kind == "current" else [])
     assert Path(category_native.__file__).resolve().is_relative_to(package)

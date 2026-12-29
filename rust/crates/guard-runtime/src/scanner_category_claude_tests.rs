@@ -2,6 +2,7 @@ use super::*;
 use serde_json::json;
 
 const ORACLE: &str = include_str!("../testdata/scanner_category_claude_parity.json");
+const WINDOWS_ORACLE: &str = include_str!("../testdata/scanner_category_claude_windows_parity.json");
 
 fn vectors() -> Vec<Value> {
     serde_json::from_str(ORACLE).unwrap()
@@ -9,13 +10,16 @@ fn vectors() -> Vec<Value> {
 
 #[test]
 fn whole_category_and_shared_aggregate_match_legacy_python() {
-    for (index, vector) in vectors().into_iter().enumerate() {
-        let slots = vector["slot_count"].as_u64().unwrap() as usize;
-        assert_eq!(
-            evaluate(vector["facts"].clone(), slots).unwrap(),
-            vector["checks"],
-            "vector {index}"
-        );
+    for (platform, oracle) in [("posix", ORACLE), ("windows", WINDOWS_ORACLE)] {
+        let cases: Vec<Value> = serde_json::from_str(oracle).unwrap();
+        for (index, vector) in cases.into_iter().enumerate() {
+            let slots = vector["slot_count"].as_u64().unwrap() as usize;
+            assert_eq!(
+                evaluate(vector["facts"].clone(), slots).unwrap(),
+                vector["checks"],
+                "{platform} vector {index}"
+            );
+        }
     }
 }
 

@@ -31,7 +31,15 @@ class GeminiObservation:
     def request(self) -> tuple[dict[str, object], tuple[str, ...]]:
         decimal = None
         if self.version is not None:
-            decimal = "".join("0" if c.isdecimal() else c if c in ".\n" else "x" for c in self.version)
+            chars: list[str] = []
+            for char in self.version:
+                if char.isdecimal():
+                    chars.append("0")
+                elif char in ".\n":
+                    chars.append(char)
+                else:
+                    chars.append("x")
+            decimal = "".join(chars)
         return (
             {
                 "name_present": self.name_present,
@@ -106,6 +114,12 @@ def prepare_gemini_observation(
     command_valid = command_observation(package, paths, parse_toml)
     context_state = context_observation(package, context)
     transport_hardened = tuple(mcp_transport_url_hardened(url) for url in urls)
+    if isinstance(servers, dict):
+        mcp = "object"
+    elif servers is None:
+        mcp = "absent"
+    else:
+        mcp = "invalid"
     return GeminiObservation(
         name_present=nonblank_text(manifest.get("name")) is not None,
         version=version,
@@ -113,7 +127,7 @@ def prepare_gemini_observation(
         command_valid=command_valid,
         context_path=context,
         context=context_state,
-        mcp="object" if isinstance(servers, dict) else "absent" if servers is None else "invalid",
+        mcp=mcp,
         exclude_tools_valid=_exclude_tools_valid(manifest.get("excludeTools")),
         hooks_incomplete=package.metadata.get("hooks_incomplete") == "true",
         transport_hardened=transport_hardened,

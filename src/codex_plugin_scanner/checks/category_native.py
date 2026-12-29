@@ -164,6 +164,7 @@ def run_native_category(
         output_limit=_RESULT_LIMIT + 1,
         deadline=deadline,
         on_dispatch=mark_dispatched,
+        bounded_input=True,
     )
     if response is None:
         if dispatched or (captured and not allow_captured_fallback):

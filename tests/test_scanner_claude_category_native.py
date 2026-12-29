@@ -15,7 +15,10 @@ from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 from tests.scanner_claude_category_fixtures import cases, legacy, oracle_vectors
 
 _FEATURE = "native-scanner-claude-category-v1"
-_ORACLE = Path(__file__).parents[1] / "rust/crates/guard-runtime/testdata/scanner_category_claude_parity.json"
+_ORACLE_NAME = "scanner_category_claude_parity.json"
+if os.name == "nt":
+    _ORACLE_NAME = "scanner_category_claude_windows_parity.json"
+_ORACLE = Path(__file__).parents[1] / "rust/crates/guard-runtime/testdata" / _ORACLE_NAME
 
 
 def test_finite_facts_match_frozen_legacy_oracle_without_source_text(tmp_path: Path) -> None:
@@ -228,7 +231,7 @@ def test_component_observation_preserves_unreadable_and_relative_labels(tmp_path
     assert [(finding.rule_id, finding.file_path) for finding in result.findings] == [
         ("CLAUDE_HOOKS_UNCHECKED", "hooks/hooks.json"),
         ("CLAUDE_HOOKS_UNCHECKED", "./hooks/bad-utf8.json"),
-        ("CLAUDE_HOOKS_INVALID", "hooks/mixed.json"),
+        ("CLAUDE_HOOKS_INVALID", str(Path("hooks/mixed.json"))),
         ("CLAUDE_SKILL_UNCHECKED", "./skills/bad-utf8.md"),
     ]
 
