@@ -175,7 +175,9 @@ pub(super) fn interpreter_outside_workspace(
 }
 
 /// Compares resolved paths: a `..` step or a link could otherwise name a
-/// workspace interpreter by a path that does not start with the cwd.
+/// workspace interpreter by a path that does not start with the cwd. The
+/// workspace is the checkout around the cwd, so a virtual environment at its
+/// top is inside for a command run from a folder below.
 fn path_outside_workspace(executable: &str, cwd: Option<&str>) -> bool {
     if !executable.contains('/') {
         return true;
@@ -198,14 +200,16 @@ fn path_outside_workspace(executable: &str, cwd: Option<&str>) -> bool {
                 std::fs::canonicalize(cwd),
             ) {
                 (Ok(interpreter), Ok(invocation_parent), Ok(resolved_cwd)) => {
+                    let workspace = super::venv_program_path::nearest_checkout(&resolved_cwd)
+                        .unwrap_or(resolved_cwd);
                     // CPython chooses a virtual environment from the invoked
                     // path, even when .venv/bin/python3 links to /usr/bin.
                     // The final canonical executable alone cannot prove that
                     // workspace .pth startup files will be skipped.
                     !path.starts_with(std::path::Path::new(cwd))
-                        && !path.starts_with(&resolved_cwd)
-                        && !invocation_parent.starts_with(&resolved_cwd)
-                        && !interpreter.starts_with(&resolved_cwd)
+                        && !path.starts_with(&workspace)
+                        && !invocation_parent.starts_with(&workspace)
+                        && !interpreter.starts_with(&workspace)
                 }
                 _ => false,
             }
