@@ -266,7 +266,7 @@ fn complete_pairing(
                 .iter()
                 .find(|item| item.network_id == network)
                 .and_then(|item| item.membership_routing.as_ref())
-                .is_some_and(|route| route.runtime_id != runtime_id)
+                .is_some_and(|route| !route.uses_runtime(runtime_id))
             {
                 return Err((409, json!({"error":"network_reply_profile_mismatch"})));
             }
