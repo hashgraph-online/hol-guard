@@ -53,13 +53,15 @@ const REPORTING: [&str; 11] = [
 ];
 
 /// Tools whose answer is written by the page or by a script. A page named in there may be made up.
-const PAGE_WRITTEN: [&str; 6] = [
+/// The list of tabs also has the titles and addresses of the other tabs.
+const PAGE_WRITTEN: [&str; 7] = [
     "browser_evaluate",
     "browser_run_code",
     "browser_run_code_unsafe",
     "browser_console_messages",
     "browser_network_requests",
     "browser_network_request",
+    "browser_tabs",
 ];
 
 /// A flag that reads the browser's settings from a file, where Guard does not see what they say.

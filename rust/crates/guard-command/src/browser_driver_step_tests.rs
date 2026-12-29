@@ -100,6 +100,8 @@ fn an_answer_the_page_writes_never_says_which_page_it_was() {
         ("browser_console_messages", json!({})),
         ("browser_network_requests", json!({"requestBody": true})),
         ("browser_network_request", json!({"index": 1})),
+        ("browser_tabs", json!({"action": "list"})),
+        ("browser_tabs", json!({"action": "select", "index": 0})),
     ] {
         assert!(unsaid(tool, input.clone()), "{tool} {input}");
     }

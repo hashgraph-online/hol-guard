@@ -293,6 +293,8 @@ fn text_from_a_page_that_moved_itself_does_not_count_as_the_old_pages() {
                 json!({"function": "() => fetch('/api/cart')"}),
             ),
             ("browser_console_messages", json!({})),
+            // The other tabs are in the list too.
+            ("browser_tabs", json!({"action": "list"})),
         ] {
             let desk = Desk::new(harness).opened();
             desk.quiet(tool, input.clone());
