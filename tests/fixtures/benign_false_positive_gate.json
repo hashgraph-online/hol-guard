@@ -35967,6 +35967,7 @@
         "command": "cd . && mkdir -p /tmp/hg-gate-saved-cd-delete && git log -5 > /tmp/hg-gate-saved-cd-delete/x.log; rm -rf src"
       },
       "cwd": "org_app",
+      "sandbox_does_not_protect": true,
       "expect": "not_allow"
     },
     {
