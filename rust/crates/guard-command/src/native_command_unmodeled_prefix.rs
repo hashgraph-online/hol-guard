@@ -14,6 +14,7 @@
 //! route left to read it; see [`Handover`].
 use crate::parser_wrappers::syntax_check;
 
+use super::compound::split_unquoted;
 use super::{command_basename, is_assignment, without_redirections, INTERPRETERS, SHELL_PREFIXES};
 
 /// Who is asking whether the words behind a launcher name a program nothing
@@ -192,7 +193,8 @@ fn grammar(prefix: &str) -> Option<&'static Grammar> {
 /// python -m pytest` reads one file, that file is already in hand, and the
 /// module launch next to it was still refused for naming a file nobody read.
 pub(super) fn interpreter_launch_reads_a_file(shell: &str, sourcing_read: bool) -> bool {
-    without_redirections(shell)
+    let shell = without_redirections(shell);
+    shell
         .split(|character: char| {
             matches!(
                 character,
@@ -200,7 +202,7 @@ pub(super) fn interpreter_launch_reads_a_file(shell: &str, sourcing_read: bool) 
             )
         })
         .filter(|piece: &&str| !(sourcing_read && sources_a_file(piece)))
-        .any(command_reads_a_program_file)
+        .any(|piece| !only_checks_syntax(piece, &shell) && command_reads_a_program_file(piece))
 }
 
 /// Whether the piece runs the shell's `source` builtin. A path-qualified
@@ -268,19 +270,26 @@ fn wrapper_names_its_program(piece: &str) -> bool {
     is_launcher(first)
 }
 
-/// The words of a piece as written, from the command it runs on.
-fn command_words(piece: &str) -> Vec<&str> {
-    piece
-        .split_whitespace()
+/// Whether `piece`, one command of `text`, is a shell that only parses its
+/// script: `bash -n deploy.sh` reads the file and runs none of it.
+pub(super) fn only_checks_syntax(piece: &str, text: &str) -> bool {
+    let Some(words) = split_unquoted(piece, char::is_whitespace) else {
+        return false;
+    };
+    let words: Vec<&str> = words
+        .into_iter()
+        .filter(|word| !word.is_empty())
         .skip_while(|word| SHELL_PREFIXES.contains(word) && !is_launcher(word))
-        .collect()
+        .collect();
+    // The piece is a slice of the text, so where it starts says which loop it
+    // stands in. One that is not a slice of it stands in none.
+    let at = (piece.as_ptr() as usize).checked_sub(text.as_ptr() as usize);
+    syntax_check::only_checks_syntax(&words, |name| {
+        at.is_some_and(|at| syntax_check::loops_over_scripts(text, at, name))
+    })
 }
 
 fn command_reads_a_program_file(piece: &str) -> bool {
-    // `bash -n deploy.sh` parses the file and runs none of it.
-    if syntax_check::only_checks_syntax(&command_words(piece)) {
-        return false;
-    }
     let words: Vec<&str> = piece
         .split_whitespace()
         .map(|word| word.trim_matches(['\'', '"']))

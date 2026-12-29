@@ -15,6 +15,8 @@ fn a_syntax_check_beside_other_steps_keeps_the_review() {
         "if bash -n a.sh; then echo ok; fi",
         "for f in a.sh b.sh; do bash -n \"$f\" && echo \"$f\"; done",
         "for f in scripts/*.sh; do bash -n \"$f\"; done",
+        "for f in a.sh b.sh; do [ -f \"$f\" ] && bash -n \"$f\" && echo \"${f%.sh}\"; done",
+        "bash -n \"./pre -flight.sh\"",
     ] {
         for command in [
             format!("{check}\npython3 - <<'PY'\nprint(1)\nPY"),
@@ -62,6 +64,47 @@ fn a_shell_that_may_run_its_script_keeps_the_block() {
             ("block", FAILED),
             "{command}"
         );
+    }
+}
+
+/// Quoted, a name is one word, but `+n` in it turns the check off and the
+/// shell then runs its input.
+#[test]
+fn a_name_the_text_does_not_show_to_hold_a_script_keeps_the_block() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "bash -n \"$f\"",
+        "f=+n; bash -n \"$f\"",
+        "for f in +n; do bash -n \"$f\"; done",
+        "for f in *; do bash -n \"$f\"; done",
+        "for f in $LIST; do bash -n \"$f\"; done",
+        "for f; do bash -n \"$f\"; done",
+        "for f in a.sh; do f=+n; bash -n \"$f\"; done",
+        "for f in a.sh; do read f; bash -n \"$f\"; done",
+        "for f in a.sh; do echo \"${f:=+n}\"; bash -n \"$f\"; done",
+        "for f in a.sh; do eval \"$x\"; bash -n \"$f\"; done",
+        "for f in a.sh; do echo \"$f\"; done; bash -n \"$f\"",
+        "bash -n \"$f\"; for f in a.sh; do echo \"$f\"; done",
+        "for g in a.sh; do bash -n \"$f\"; done",
+    ] {
+        let command = format!("cat > notes.txt <<'E'\nhello\nE\n{command}");
+        let (action, code) = decision(&controls, &command);
+        assert_eq!(
+            (action.as_str(), code.as_str()),
+            ("block", FAILED),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_node_check_and_a_shell_check_in_one_loop_are_not_blocked() {
+    let controls = controls(serde_json::json!([]), false);
+    for command in [
+        "for n in 1 2; do node --check app.js; bash -n setup.sh; done",
+        "for f in a.sh b.sh; do node --check app.js && bash -n \"$f\"; done",
+    ] {
+        assert_ne!(decision(&controls, command).0, "block", "{command}");
     }
 }
 

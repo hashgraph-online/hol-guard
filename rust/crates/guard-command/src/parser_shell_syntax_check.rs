@@ -73,8 +73,10 @@ pub(crate) fn syntax_check_script<'a>(
 /// what the read proof above cannot name: `bash -n a.sh b.sh`, where the
 /// second word is only a parameter of a script that never runs, and
 /// `bash -n "$f"` in a loop over scripts. The quotes are required there: a
-/// bare `$f` could split into `+n` and a script, which runs it.
-pub(crate) fn only_checks_syntax(words: &[&str]) -> bool {
+/// bare `$f` could split into `+n` and a script, which runs it. Quoted, the
+/// name can still hold `+n` alone, which turns the check off and leaves the
+/// shell reading its input, so `holds_a_script` has to vouch for the name.
+pub(crate) fn only_checks_syntax(words: &[&str], holds_a_script: impl Fn(&str) -> bool) -> bool {
     let Some((shell, rest)) = words.split_first() else {
         return false;
     };
@@ -95,12 +97,8 @@ pub(crate) fn only_checks_syntax(words: &[&str]) -> bool {
     match operands {
         [script] if script.starts_with("\"$") => {
             let name = &script[2..];
-            name.strip_suffix('"').is_some_and(|name| {
-                name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
-                    && name
-                        .chars()
-                        .all(|character| character.is_ascii_alphanumeric() || character == '_')
-            })
+            name.strip_suffix('"')
+                .is_some_and(|name| is_a_name(name) && holds_a_script(name))
         }
         scripts => {
             !scripts.is_empty()
@@ -110,4 +108,68 @@ pub(crate) fn only_checks_syntax(words: &[&str]) -> bool {
                 })
         }
     }
+}
+
+fn is_a_name(name: &str) -> bool {
+    name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
+        && name.chars().all(in_a_name)
+}
+
+fn in_a_name(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '_'
+}
+
+/// Whether `name` holds one of the scripts a `for` loop of `text` lists, for a
+/// command that starts at byte `at` inside that loop.
+///
+/// The loop has to be the first place the text spells the name and the only
+/// one that could set it, and each listed word has to start the way a path
+/// does. A leading `*` is refused with `-` and `+`, since a file can be called
+/// `+n`. A text that runs other text (`eval`, `source`) could set the name
+/// without spelling it.
+pub(crate) fn loops_over_scripts(text: &str, at: usize, name: &str) -> bool {
+    let mut spelled = text.match_indices(name).filter(|(start, _)| {
+        let before = text[..*start].chars().next_back();
+        let after = text[start + name.len()..].chars().next();
+        !before.is_some_and(|before| in_a_name(before) || before == '-')
+            && !after.is_some_and(in_a_name)
+    });
+    let Some((start, _)) = spelled.next() else {
+        return false;
+    };
+    let only_read = |(start, _): (usize, &str)| {
+        let rest = &text[start + name.len()..];
+        text[..start].ends_with('$')
+            || (text[..start].ends_with("${") && rest.starts_with(['}', '%', '#', '/']))
+    };
+    let header = text[..start].trim_end_matches([' ', '\t']);
+    let opens_a_loop = header.len() < start
+        && header.strip_suffix("for").is_some_and(|before| {
+            before.is_empty() || before.ends_with([' ', '\t', '\n', ';', '&', '|', '(', '{'])
+        });
+    let Some(body) = text.get(start + name.len()..at) else {
+        return false;
+    };
+    let Some((list, steps)) = body.split_once([';', '\n']) else {
+        return false;
+    };
+    let mut list = list.split_whitespace();
+    let listed = list.next() == Some("in");
+    let scripts: Vec<&str> = list.map(|word| word.trim_matches(['"', '\''])).collect();
+    let words = |text: &str, sought: &[&str]| {
+        text.split(|character: char| character.is_whitespace() || ";&|(){}`".contains(character))
+            .any(|word| sought.contains(&word.trim_matches(['"', '\'', '\\'])))
+    };
+    opens_a_loop
+        && listed
+        && !scripts.is_empty()
+        && scripts.iter().all(|script| {
+            script.starts_with(|first: char| in_a_name(first) || matches!(first, '.' | '/'))
+                && script
+                    .chars()
+                    .all(|character| in_a_name(character) || "./-+@*?".contains(character))
+        })
+        && spelled.all(only_read)
+        && !words(steps, &["done"])
+        && !words(text, &["eval", "source", "."])
 }
