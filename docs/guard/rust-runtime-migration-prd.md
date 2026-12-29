@@ -8,6 +8,8 @@ Finish the hook migration in [PR #11095](https://github.com/hashgraph-online/hol
 
 Review and merge the complete migration as one change. Keep intermediate commits local for verification and rollback. Before pushing a batch, check the platform inventory and type check the changed adapters alongside the installed build. Group review fixes into that push. Evidence from an earlier build applies only to that build.
 
+Test both frozen Cursor command names with the same installed runtime. A previously accepted path still needs a managed script check in Rust before the bridge reads stdin. A copied script outside the managed layout must exit with status 3 and no output. Read the legacy constants as data and keep the event deadline in force. A synchronous launch must require the same script checks as a persistent launch.
+
 Run the worker shutdown and removal checks on the same installed package. Hold a producer open while retiring its consumer. An empty page must leave shutdown pending until the producer finishes. Reject a failed page even if it carries a positive acknowledgement. Require a clean final page before releasing the writer.
 
 After a managed uninstall, repeat the preview and removal. Both must return the exact empty scan produced by Rust without changing the install revision, settings or backup. Only a complete scan of a nonempty roster can authorize daemon shutdown on the grounds that nothing remains.

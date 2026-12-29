@@ -359,17 +359,31 @@ def test_frozen_cursor_launch_reads_the_managed_client_without_running_it(
     refused = run(unmanaged)
     assert refused.returncode == 3, refused.stderr
     assert refused.stdout == ""
-    bridge_refused = subprocess.run(
-        managed_launch(unmanaged),
-        input="invalid JSON",
-        capture_output=True,
-        text=True,
-        env=bridge_env,
-        timeout=5,
-        check=False,
-    )
-    assert bridge_refused.returncode == 3, bridge_refused.stderr
-    assert bridge_refused.stdout == ""
+
+    def check_refusal(path: Path) -> None:
+        # Keep stdin open to distinguish path refusal from an input timeout.
+        with subprocess.Popen(
+            managed_launch(path), stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=bridge_env
+        ) as child:
+            try:
+                assert child.wait(timeout=5) == 3
+                assert child.stdout is not None and child.stdout.read() == b""
+            finally:
+                if child.poll() is None:
+                    child.kill()
+
+    check_refusal(unmanaged)
+    if os.name != "nt":
+        script.unlink()
+        try:
+            script.symlink_to(unmanaged)
+            check_refusal(script)
+        finally:
+            script.unlink(missing_ok=True)
+            script.write_bytes(unmanaged.read_bytes())
+        recovered = run(script)
+        assert recovered.returncode == 2, recovered.stderr
+        assert json.loads(recovered.stdout) == answer
 
 
 @pytest.mark.parametrize(

@@ -8,7 +8,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. After the worker continuation change, the 43 remaining Guard Python paths containing `hook` total 11,473 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `7c1c8306ff`, the 43 remaining Guard Python paths containing `hook` total 11,472 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
@@ -16,7 +16,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
   | Native adapters and projections | 10 | 3,233 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,882 |
   | CLI | 4 | 941 |
-  | Other entry points, containment and removal | 8 | 1,900 |
+  | Other entry points, containment and removal | 8 | 1,899 |
 
   Count each path once. The inventory includes compatibility imports and excludes indirect callers whose names omit `hook`. Trace those callers separately.
 
@@ -55,9 +55,13 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] At `5aa8076353`, hosted checks finished with 310 passes, 42 skips and no unresolved threads. Both Windows selections ran the owner-loss and read-only review checks. This revision predates the CLI exception and worker continuation changes.
 - [x] At `4c717e529a`, trace the installed worker on macOS arm64 with both runtime selections. A fresh question made one lifecycle call. Lost question replies and stored continuations reached review without another question or an approval claim. A read kept its normal claim behavior. The 3.62.0 runtime did not publish the current policy, so this verifies routing only on that selection.
 - [x] The CLI wheel at `ebe31a25e5` completed 46 verification commands. The combined worker wheel at `4c717e529a` completed 20 focused follow-up commands with version-specific skips. Both matched 1,276 source files, excluded 31 retired modules and recovered one row after each of two abrupt resident exits.
+- [x] At `a1f780f914`, hosted CI finished with 310 passes, 42 skips and no unresolved review threads. The installed Windows checks for each runtime selection included the read-only grant and owner-loss cases. This run predates the frozen Cursor change.
+- [x] The macOS arm64 wheel at `7c1c8306ff` completed 48 verification commands with version-specific skips. All 1,276 Guard Python files matched the source and 31 retired modules were absent. Both abrupt resident exits recovered one row and cleared the journals. The current consumer waited through four empty pages and one failed page before settling one record.
 - [ ] Confirm the final hosted run. Check shutdown with a counted consumer, an unbound page without a consumer and regressing counters.
 
 ### Upgrades and platform checks
+
+- [x] On the macOS arm64 wheel at `7c1c8306ff`, both frozen Cursor commands refused a copied script and a linked script with exit 3 and no output. Restoring the script restored the malformed-input denial. Stalled input produced a bounded denial. The descriptor installed with ordinary and linked hooks directories. The baseline at `4c717e529a` had read both invalid paths through the older command.
 
 - [ ] Verify fresh installs and normal upgrades from 3.62.0 before retiring stored entry points. Audit generated launchers, repair and removal for each supported harness. Include frozen forwarding, legacy grants, relative-home refusal before stdin and reviews for independent risks.
 - [ ] Verify foreground CLI shutdown with both runtime selections. A dry run left the daemon running as expected. The account gate refused the write before shutdown.
