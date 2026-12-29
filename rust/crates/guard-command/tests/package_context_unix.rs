@@ -244,12 +244,46 @@ fn a_moved_settings_folder_is_followed_beside_a_named_file() {
 
 #[test]
 fn a_renamed_yarn_file_is_bound_wherever_yarn_reads_it() {
-    for file in ["home/.team.yml", "work/.team.yml", ".team.yml"] {
-        let mut project = Project::new();
-        project.set("YARN_RC_FILENAME", ".team.yml");
-        let before = project.context("yarn");
-        project.write(file, "npmRegistryServer: https://two.example/\n");
-        assert_ne!(project.context("yarn"), before, "{file}");
+    for name in ["YARN_RC_FILENAME", "yarn_rc_filename", "Yarn_Rc_Filename"] {
+        for file in ["home/.team.yml", "work/.team.yml", ".team.yml"] {
+            let mut project = Project::new();
+            project.set(name, ".team.yml");
+            let before = project.context("yarn");
+            project.write(file, "npmRegistryServer: https://two.example/\n");
+            assert_ne!(project.context("yarn"), before, "{name}: {file}");
+        }
+    }
+}
+
+#[test]
+fn a_renamed_yarn_file_above_the_home_folder_is_left_out() {
+    let mut project = Project::new();
+    project.set("HOME", &text(&project.at("people/alice")));
+    project.set("YARN_RC_FILENAME", ".team.yml");
+    project.write("people/alice/.keep", "");
+    let before = project.context("yarn");
+    project.write(
+        "people/.team.yml",
+        "npmRegistryServer: https://two.example/\n",
+    );
+    assert_eq!(project.context("yarn"), before, "Yarn does not read it");
+    project.write("people/alice/.team.yml", "enableScripts: false\n");
+    assert_ne!(project.context("yarn"), before);
+}
+
+#[test]
+fn registry_paths_that_differ_in_case_are_other_settings() {
+    for (manager, file) in [
+        ("npm", "home/.npmrc"),
+        ("npm", "work/.npmrc"),
+        ("pnpm", "home/.config/pnpm/auth.ini"),
+        ("pnpm", "home/Library/Preferences/pnpm/auth.ini"),
+    ] {
+        let project = Project::new();
+        project.write(file, "//registry.example/Team/:always-auth=true\n");
+        let before = project.context(manager);
+        project.write(file, "//registry.example/team/:always-auth=true\n");
+        assert_ne!(project.context(manager), before, "{manager} {file}");
     }
 }
 

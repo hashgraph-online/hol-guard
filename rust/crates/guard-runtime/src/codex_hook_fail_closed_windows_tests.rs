@@ -218,12 +218,34 @@ mod live {
         (home, argv)
     }
 
+    /// A hook line of `words`, with a word that holds a space quoted.
+    fn hook_line(words: &[String]) -> String {
+        let quoted = words.iter().map(|word| match word.contains(' ') {
+            true => format!("\"{word}\""),
+            false => word.clone(),
+        });
+        quoted.collect::<Vec<_>>().join(" ")
+    }
+
+    /// Two roots that exist, the second with a space in its path.
+    fn roots(folder: &tempfile::TempDir) -> [PathBuf; 2] {
+        let roots = [folder.path().join("root"), folder.path().join("a root")];
+        roots.iter().for_each(|root| fs::create_dir(root).unwrap());
+        roots
+    }
+
     #[test]
     fn a_hook_line_is_the_same_before_and_after_its_file_is_written() {
-        let root = tempfile::tempdir().unwrap();
-        let (home, argv) = plain_argv(root.path(), "home");
+        let folder = tempfile::tempdir().unwrap();
+        for root in roots(&folder) {
+            hook_line_stays_the_same(&root);
+        }
+    }
+
+    fn hook_line_stays_the_same(root: &std::path::Path) {
+        let (home, argv) = plain_argv(root, "home");
         let wrapped = wrap(&argv).expect("a guarded hook");
-        let line = wrapped.join(" ");
+        let line = hook_line(&wrapped);
         assert!(!home.join("native-runtime").exists(), "only a dry run");
         assert!(is_missing(&line) && is_lost(&line));
 
@@ -233,7 +255,7 @@ mod live {
         assert_eq!(wrap(&argv), Some(wrapped.clone()));
         assert_eq!(unwrap(wrapped.clone()), argv);
         assert!(!is_missing(&line) && !is_lost(&line));
-        assert!(is_missing(&argv.join(" ")) && !is_lost(&argv.join(" ")));
+        assert!(is_missing(&hook_line(&argv)) && !is_lost(&hook_line(&argv)));
 
         fs::write(&wrapped[0], "@exit /b 0").unwrap();
         assert!(is_missing(&line) && is_lost(&line));
@@ -244,11 +266,13 @@ mod live {
 
     #[test]
     fn a_file_that_cannot_be_written_is_reported() {
-        let root = tempfile::tempdir().unwrap();
-        let (home, argv) = plain_argv(root.path(), "home");
-        fs::write(home.join("native-runtime"), "not a folder").unwrap();
-        assert!(!publish(&wrap(&argv).unwrap().join(" ")));
-        assert!(publish(&argv.join(" ")), "a plain hook needs no file");
+        let folder = tempfile::tempdir().unwrap();
+        for root in roots(&folder) {
+            let (home, argv) = plain_argv(&root, "home");
+            fs::write(home.join("native-runtime"), "not a folder").unwrap();
+            assert!(!publish(&hook_line(&wrap(&argv).unwrap())));
+            assert!(publish(&hook_line(&argv)), "a plain hook needs no file");
+        }
     }
 
     #[test]
@@ -258,10 +282,10 @@ mod live {
         let wrapped = wrap(&argv).unwrap();
         let Some(short) = short_name(&wrapped[0]).filter(|name| !name.contains(' ')) else {
             // The volume keeps no short names, so the plain hook stays.
-            assert!(!is_missing(&argv.join(" ")));
+            assert!(!is_missing(&hook_line(&argv)));
             return;
         };
-        let line = format!("{short} {}", argv.join(" "));
+        let line = format!("{short} {}", hook_line(&argv));
         assert!(is_lost(&line), "recognised without its file");
         assert!(publish(&line));
         assert!(!is_lost(&line) && !is_missing(&line));

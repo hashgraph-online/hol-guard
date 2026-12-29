@@ -127,7 +127,7 @@ pub(super) fn decide(
         )
         .set(
             "protection_active",
-            PyVal::Bool(enabled && managed && valid),
+            PyVal::Bool(enabled && managed && valid && !guard_lost),
         )
         .set("hook_trust_stale", PyVal::Bool(trust_stale));
     for (key, value) in integrity {

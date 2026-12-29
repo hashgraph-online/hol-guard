@@ -99,6 +99,19 @@ fn root_label(root: &str, workspace: &str, repository_root: Option<&str>) -> Str
     "configuration".to_owned()
 }
 
+/// A key as npm tells it from another. The name of a setting is compared
+/// without regard to letter case; a registry's path or a scope in front of it
+/// keeps its own, since `/Team/` and `/team/` hold different settings.
+fn npmrc_key(key: &str) -> String {
+    if !key.contains(['/', '@']) {
+        return key.to_lowercase();
+    }
+    match key.rsplit_once(':') {
+        Some((place, name)) if !name.contains('/') => format!("{place}:{}", name.to_lowercase()),
+        _ => key.to_owned(),
+    }
+}
+
 /// `_normalize_npmrc`.
 fn normalize_npmrc(content: &str) -> String {
     let mut values: BTreeMap<String, String> = BTreeMap::new();
@@ -110,7 +123,8 @@ fn normalize_npmrc(content: &str) -> String {
         let Some((key, value)) = stripped.split_once('=') else {
             continue;
         };
-        values.insert(py_strip(key).to_lowercase(), py_strip(value).to_owned());
+        let key = npmrc_key(py_strip(key));
+        values.insert(key, py_strip(value).to_owned());
     }
     let mut map = OMap::new();
     for (key, value) in values {

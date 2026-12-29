@@ -239,13 +239,14 @@ fn renamed_yarn_files(
 ) -> Vec<(String, bool)> {
     let mut paths = Vec::new();
     for (name, value) in environment.iter().filter(|(_, value)| !value.is_empty()) {
-        if name != "YARN_RC_FILENAME"
-            && !(cfg!(windows) && name.eq_ignore_ascii_case("YARN_RC_FILENAME"))
-        {
+        // Yarn takes this name in any case, on every system.
+        if !name.eq_ignore_ascii_case("YARN_RC_FILENAME") {
             continue;
         }
-        let folders = [home, fs.cwd(), workspace];
-        for folder in folders.iter().flat_map(|base| Path::new(base).ancestors()) {
+        // Only the folders it starts in are searched upwards, not the home one.
+        let searched = [fs.cwd(), workspace];
+        let upwards = searched.iter().flat_map(|base| Path::new(base).ancestors());
+        for folder in std::iter::once(Path::new(home)).chain(upwards) {
             let folder = folder.to_string_lossy();
             paths.push((PyPath::new(&folder).join(value).to_string(), false));
         }
