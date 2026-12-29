@@ -81,10 +81,11 @@ pub struct ServerLaunch {
 pub fn server_launch(command: &str, args: &[String]) -> Option<ServerLaunch> {
     let command = command.trim();
     let program = command.rsplit(['/', '\\']).next()?;
-    let program = program
-        .strip_suffix(".cmd")
-        .or_else(|| program.strip_suffix(".exe"))
-        .unwrap_or(program);
+    // Windows spells the ending either way: its own list of them says `.CMD`.
+    let program = match program.rsplit_once('.') {
+        Some((name, end)) if ["cmd", "exe"].iter().any(|it| end.eq_ignore_ascii_case(it)) => name,
+        _ => program,
+    };
     if !LAUNCHERS.contains(&program) {
         let bare = !command.contains(['/', '\\']) && !program.is_empty();
         return bare.then(|| ServerLaunch {

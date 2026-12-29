@@ -238,8 +238,12 @@ impl PageGate {
         self
     }
 
-    /// Decides page loads until the connection ends or the browser breaks the protocol.
+    /// Decides page loads until the connection ends or the browser breaks the protocol. A page may
+    /// stay quiet for as long as it likes.
     pub(crate) fn run(mut self, decider: &mut dyn RelayDecider) {
+        if self.reader.wait_without_limit().is_err() {
+            return self.writer.shutdown();
+        }
         while let Ok(message) = self.next_message() {
             if self.handle(&message, decider).is_err() {
                 // The driver loses its browser with the gate, so say which step ended it.

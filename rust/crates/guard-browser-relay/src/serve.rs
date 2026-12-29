@@ -383,7 +383,6 @@ fn relay(
 /// no driver stays connected to a browser whose page loads nobody decides.
 fn run_gated(pump: Pump, gate: PageGate, decider: &DeciderFactory) -> io::Result<()> {
     let gate_socket = gate.socket()?;
-    gate_socket.set_read_timeout(None)?;
     let tied = [pump.client.try_clone()?, pump.upstream.try_clone()?];
     std::thread::scope(|scope| {
         let watching = std::thread::Builder::new()

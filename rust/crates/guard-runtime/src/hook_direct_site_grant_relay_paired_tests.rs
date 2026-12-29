@@ -302,3 +302,110 @@ fn a_call_to_the_person_is_left_only_to_a_relay_that_lists_the_tool() {
     let call = attached.make("guard_ask_person", json!({"reason": "second-factor"}));
     assert!(!call.selectors().relay);
 }
+
+/// The resident, asked the way the daemon asks it when the direct lane passes a call on.
+struct Resident {
+    store: crate::policy_store::PolicySnapshotStore,
+    snapshot: Value,
+}
+
+impl Resident {
+    fn new(lane: &Lane) -> Self {
+        use crate::policy_store::tests::{install_test_key, signed_snapshot};
+        let home = Path::new(&lane.home);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(home, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let key = install_test_key(home, 41);
+        let store = crate::policy_store::PolicySnapshotStore::new(home, &"a".repeat(64)).unwrap();
+        let snapshot = serde_json::to_value(signed_snapshot(1, &key, home)).unwrap();
+        let schema = guard_policy_snapshot::POLICY_SNAPSHOT_PUSH_SCHEMA;
+        store
+            .push(&json!({"schema": schema, "snapshot": snapshot}))
+            .unwrap();
+        Self { store, snapshot }
+    }
+
+    /// The action the resident answered for `call`.
+    fn answer(&self, lane: &Lane, call: &Call, event: &str, recording_only: bool) -> String {
+        let mut payload = call.payload.clone();
+        payload.insert("hook_event_name".to_owned(), json!(event));
+        let envelope = json!({
+            "schema": guard_contracts::GUARD_HOOK_ENVELOPE_V2_SCHEMA,
+            "request_id": "daemon-route",
+            "harness": HARNESS,
+            "event": event,
+            "raw_payload": payload,
+            "deadline_budget_ms": 5000,
+            "policy_generation": 1,
+            "policy_snapshot": self.snapshot,
+            "source": {
+                "cwd": lane.workspace,
+                "home_dir": lane.home,
+                "guard_home": lane.home,
+                "source_ref_external_allowed": false,
+            },
+            "recording_only": recording_only,
+        });
+        let answer = crate::resident_ops::evaluate_resident_bytes(
+            &serde_json::to_vec(&envelope).unwrap(),
+            Some(&self.store),
+        )
+        .unwrap();
+        let answer: Value = serde_json::from_slice(&answer).unwrap();
+        let action = answer.pointer("/result/minimum_action");
+        action.and_then(Value::as_str).unwrap_or("none").to_owned()
+    }
+}
+
+/// The relay's step after it allowed the opening navigation of `lane`.
+fn relay_opened(lane: &Lane, input: &Value) {
+    let server = hook_server_identity_hash(HARNESS, "playwright");
+    let arguments = input.as_object().unwrap();
+    let digest = call_digest(HARNESS, &server, "browser_navigate", arguments).unwrap();
+    pair_allowed(Path::new(&lane.home), &digest, "relay-a", &server);
+}
+
+#[test]
+fn a_session_the_daemon_answers_pairs_as_one_the_direct_lane_answers() {
+    let input = json!({"url": "https://docs.example.test/guide"});
+    let paired = |name: &str, relayed: bool, event: &str, recording_only: bool| {
+        let lane = Lane::new(name);
+        if !relayed {
+            declare(Path::new(&lane.home), "npx", &["@playwright/mcp"]);
+        }
+        let resident = Resident::new(&lane);
+        let navigate = lane.make("browser_navigate", input.clone());
+        let action = resident.answer(&lane, &navigate, event, recording_only);
+        relay_opened(&lane, &input);
+        // The launch is put back, so the click tells only whether the session was handed over.
+        declare_relayed(Path::new(&lane.home), &lane.home);
+        (action, lane.click().selectors().relay)
+    };
+    let (action, relay) = paired("relay-daemon-open", true, "PreToolUse", false);
+    assert!(matches!(action.as_str(), "allow" | "warn"), "{action}");
+    assert!(
+        relay,
+        "the click is asked about, although a relay decides it"
+    );
+
+    // Watch decides nothing, a finished call opens nothing, and a driver Guard does not start has
+    // no relay to hand the session to.
+    assert!(!paired("relay-daemon-watch", true, "PreToolUse", true).1);
+    assert!(!paired("relay-daemon-after", true, "PostToolUse", false).1);
+    assert!(!paired("relay-daemon-direct", false, "PreToolUse", false).1);
+}
+
+#[test]
+fn a_navigation_the_daemon_sends_to_review_hands_nothing_over() {
+    let lane = Lane::new("relay-daemon-held");
+    let resident = Resident::new(&lane);
+    let input = json!({"url": "file:///etc/hosts"});
+    let navigate = lane.make("browser_navigate", input.clone());
+    let action = resident.answer(&lane, &navigate, "PreToolUse", false);
+    assert!(!matches!(action.as_str(), "allow" | "warn"), "{action}");
+    relay_opened(&lane, &input);
+    assert!(!lane.click().selectors().relay);
+}
