@@ -180,6 +180,7 @@ async function enrollmentRequest<T>(action: "quote" | "register" | "registration
   if (reason === "broker_network_unavailable" || reason === "broker_unavailable") {
     throw new NetworkAccessError("service", "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access.");
   }
+  if (reason === "network_reply_profile_mismatch") throw new NetworkInviteProfileMismatch();
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
   if (reason === "network_run_ended") throw new NetworkRunEnded();
   if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();

@@ -254,12 +254,21 @@ fn complete_pairing(
         Some((runtime_id, _, _, PairTarget::Enrollment(intent))) => {
             intent.verify_pair_locked(home, runtime_id)?
         }
-        Some((_, _, _, PairTarget::Device { network, reference })) => {
+        Some((runtime_id, _, _, PairTarget::Device { network, reference })) => {
             let state = core::load(home);
             if !mls_lifecycle::active_member(&state, network)
                 || network_status::device_reference(&state, network).as_deref() != Some(reference)
             {
                 return Err((409, json!({"error":"network_selection_changed"})));
+            }
+            if state
+                .networks
+                .iter()
+                .find(|item| item.network_id == network)
+                .and_then(|item| item.membership_routing.as_ref())
+                .is_some_and(|route| route.runtime_id != runtime_id)
+            {
+                return Err((409, json!({"error":"network_reply_profile_mismatch"})));
             }
         }
         None => {}

@@ -1,13 +1,35 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
-import { profileLabels } from "./network-choice-labels";
-import { connectPrivateInbox, deviceProfiles, NetworkConsentRequired, NetworkSelectionChanged, type DeviceProfilePage } from "./network-enrollment-api";
+import type { AgentNetworkLocalStatus } from "./guard-api";
+import { useNetworkDraft } from "./use-network-draft";
+import { isDeviceRef, profileLabels, workNameProblem } from "./network-choice-labels";
+import { connectPrivateInbox, deviceProfiles, NetworkInviteProfileMismatch, NetworkConsentRequired, NetworkSelectionChanged, type DeviceProfilePage } from "./network-enrollment-api";
 import { enrollmentError } from "./network-enrollment-copy";
 
-export function PrivateInbox({ network, device, suggestion, inactive, signIn, done }: {
-  network: string; device: string; suggestion?: string; inactive?: boolean; signIn: boolean; done: () => void;
+type MessagingProps = {
+  children: ReactNode; suggestion?: string; inactive?: boolean; continueLabel?: string;
+  refreshCluster?: () => Promise<boolean>;
+};
+
+export function MessagingSetup(props: MessagingProps & {
+  status: AgentNetworkLocalStatus; scope?: string; continueMessaging?: () => void; signInFirst?: string;
 }) {
+  const cluster = props.status.local_networks?.find(n => n.network_id === props.scope);
+  if (!props.continueMessaging || !props.status.enrollment_available || !cluster ||
+      !isDeviceRef(cluster.device_enrollment_ref)) return props.children;
+  return <PrivateInbox {...props} key={cluster.network_id + cluster.device_enrollment_ref}
+    network={cluster.network_id} device={cluster.device_enrollment_ref}
+    signIn={props.signInFirst === "required"} done={props.continueMessaging} />;
+}
+
+function PrivateInbox({ network, device, suggestion, inactive, signIn, done, refreshCluster, continueLabel, children }: MessagingProps & {
+  network: string; device: string; signIn: boolean; done: () => void;
+}) {
+  const [listed, showListed] = useState(false);
+  const [paired, setPaired] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const problemId = useId();
   const [consent, setConsent] = useState(signIn);
   const [page, setPage] = useState<DeviceProfilePage>();
   const [selected, select] = useState("");
@@ -21,8 +43,16 @@ export function PrivateInbox({ network, device, suggestion, inactive, signIn, do
   const first = page?.profiles.length === 0;
   const label = profileLabels(approved);
 
+  const problem = workNameProblem(name);
+  const needsApproval = page && !first && !approved.length;
+  useNetworkDraft(!listed && !paired && (busy || ((!page || first) && !!draft?.trim())));
+
   useEffect(() => {
-    if (inactive || consent) return;
+    if (continueLabel) heading.current?.focus();
+  }, [continueLabel]);
+
+  useEffect(() => {
+    if (inactive || consent || paired || listed) return;
     const id = ++version.current;
     setError("");
     setBusy(false);
@@ -37,56 +67,88 @@ export function PrivateInbox({ network, device, suggestion, inactive, signIn, do
       else setError(enrollmentError(reason, false));
     });
     return () => { version.current++; };
-  }, [inactive, consent, revision]);
+  }, [inactive, consent, revision, paired, listed]);
 
   async function connect() {
-    if (!page || busy || inactive) return;
+    if (!page || busy || inactive || (first && (!name.trim() || problem))) return;
+    let creating = first;
     const id = version.current;
     setBusy(true);
     setError("");
     try {
       const current = first ? await deviceProfiles({ action: "setup", scope: page.scope, name: name.trim() }) : page;
       if (id !== version.current) return;
-      if (first && current.profiles[0].name !== name.trim()) {
+      creating = false;
+      if (first) {
         setPage(current);
         select(current.profiles[0].id);
+      }
+      if (first && current.profiles[0].name !== name.trim()) {
         setError("Your profile changed. Check the name and connect again.");
         return;
       }
       await connectPrivateInbox(current, first ? current.profiles[0].id : selected, network, device);
-      if (id === version.current) done();
+      if (id !== version.current) return;
+      setPaired(true);
+      done();
     } catch (reason) {
       if (id !== version.current) return;
       if (reason instanceof NetworkConsentRequired) setConsent(true);
-      else if (reason instanceof NetworkSelectionChanged) {
+      else if (reason instanceof NetworkInviteProfileMismatch) {
+        setError("This Cluster uses a different profile. Choose the one you joined with, or reconnect your listed agent.");
+      } else if (reason instanceof NetworkSelectionChanged) {
         setPage(undefined);
         setError("Your profile or device access changed. Refresh to check who you’re connecting as.");
-      } else setError(enrollmentError(reason, false));
+      } else {
+        if (creating) setPage(undefined);
+        setError(enrollmentError(reason, false));
+      }
     } finally {
       if (id === version.current) setBusy(false);
     }
   }
 
+  async function refresh() {
+    const id = version.current;
+    setBusy(true);
+    try {
+      if (refreshCluster && !await refreshCluster()) throw new Error();
+      if (id === version.current) reload(n => n + 1);
+    } catch {
+      if (id === version.current) setError("Guard couldn’t refresh this Cluster. Try again.");
+    } finally {
+      if (id === version.current) setBusy(false);
+    }
+  }
+
+  if (listed) return children;
+  if (paired) return <ActionButton disabled={inactive} onClick={done}>{continueLabel ?? "Continue to messaging"}</ActionButton>;
   return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm">
-    <h3 className="font-semibold text-brand-dark">Private messaging</h3>
+    <h3 ref={heading} tabIndex={-1} className="font-semibold text-brand-dark">Private messaging</h3>
     <p>Send and receive encrypted messages on this device. Your profile stays out of the public directory.</p>
-    {consent ? <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => setConsent(false)} />
-      : !page ? !error && <p role="status">Checking your profile…</p>
-      : !first && !approved.length ? <p>Open Profiles in the Agents tab and request approval from a device you’ve already connected.</p>
-      : <form className="space-y-3" onSubmit={event => { event.preventDefault(); void connect(); }}>
-        {first ? <label className="block">Your name in Clusters
+    {consent && <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => setConsent(false)} />}
+    {!consent && !page && !error && <p role="status">Checking your profile…</p>}
+    {!consent && needsApproval && <p>Open Profiles in the Agents tab and request approval from a device you’ve already connected.</p>}
+    {!consent && page && !needsApproval &&
+      <form className="space-y-3" onSubmit={event => { event.preventDefault(); void connect(); }}>
+        {first && <label className="block">Your name in Clusters
           <input className="mt-1 block w-full rounded-lg border p-2" autoComplete="name" required maxLength={80}
-            disabled={busy} value={name} onChange={event => rename(event.target.value)} /></label>
-          : approved.length === 1 ? <p>Connect as <strong>{approved[0].name}</strong></p>
-          : <label>Profile <select disabled={busy} value={selected} onChange={event => select(event.target.value)}>
-            {approved.map(p => <option key={p.id} value={p.id}>{label(p)}</option>)}
-          </select></label>}
-        <ActionButton type="submit" disabled={inactive || busy || (first ? !name.trim() : !selected)}>
+            aria-invalid={!!problem} aria-describedby={problem ? problemId : undefined}
+            disabled={busy} value={name} onChange={event => rename(event.target.value)} /></label>}
+        {first && problem && <p role="alert" id={problemId}>{problem}</p>}
+        {approved.length === 1 && <p>Connect as <strong>{approved[0].name}</strong></p>}
+        {approved.length > 1 && <label>Profile <select disabled={busy} value={selected} onChange={event => select(event.target.value)}>
+          {approved.map(p => <option key={p.id} value={p.id}>{label(p)}</option>)}
+        </select></label>}
+        <ActionButton type="submit" disabled={inactive || busy || (first ? !name.trim() || !!problem : !selected)}>
           {busy ? "Connecting…" : "Connect this device"}
         </ActionButton>
       </form>}
     {error && <p role="alert">{error}</p>}
-    {!consent && ((!page && error) || (page && !first && !approved.length)) &&
-      <ActionButton variant="quiet" onClick={() => reload(n => n + 1)}>Refresh profile</ActionButton>}
+    {!consent && ((!page && error) || needsApproval) &&
+      <ActionButton variant="quiet" disabled={inactive || busy} onClick={refresh}>Refresh profile</ActionButton>}
+    {!consent && <ActionButton variant="quiet" disabled={inactive || busy} onClick={() => showListed(true)}>
+      Reconnect a listed agent
+    </ActionButton>}
   </section>;
 }
