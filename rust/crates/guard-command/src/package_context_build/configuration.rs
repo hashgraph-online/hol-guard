@@ -99,6 +99,19 @@ fn root_label(root: &str, workspace: &str, repository_root: Option<&str>) -> Str
     "configuration".to_owned()
 }
 
+/// A key as npm tells it from another. The name of a setting is compared
+/// without regard to letter case; a registry's path or a scope in front of it
+/// keeps its own, since `/Team/` and `/team/` hold different settings.
+fn npmrc_key(key: &str) -> String {
+    if !key.contains(['/', '@']) {
+        return key.to_lowercase();
+    }
+    match key.rsplit_once(':') {
+        Some((place, name)) if !name.contains('/') => format!("{place}:{}", name.to_lowercase()),
+        _ => key.to_owned(),
+    }
+}
+
 /// `_normalize_npmrc`.
 fn normalize_npmrc(content: &str) -> String {
     let mut values: BTreeMap<String, String> = BTreeMap::new();
@@ -110,7 +123,8 @@ fn normalize_npmrc(content: &str) -> String {
         let Some((key, value)) = stripped.split_once('=') else {
             continue;
         };
-        values.insert(py_strip(key).to_lowercase(), py_strip(value).to_owned());
+        let key = npmrc_key(py_strip(key));
+        values.insert(key, py_strip(value).to_owned());
     }
     let mut map = OMap::new();
     for (key, value) in values {
@@ -394,16 +408,28 @@ pub(super) fn configuration_material(
             )?;
         }
     }
-    for (path, npmrc) in user_configuration_paths(fs, manager, input.environment)? {
+    let user_files = user_configuration_paths(fs, manager, input.environment, input.workspace)?;
+    for (index, (path, npmrc)) in user_files.iter().enumerate() {
+        // Files of one name play different parts, such as npm's own and its
+        // global settings, so two that trade contents must not look the same.
+        let name = PyPath::new(path).name().to_owned();
+        let earlier = user_files[..index]
+            .iter()
+            .filter(|(path, _)| PyPath::new(path).name() == name)
+            .count();
+        let label = match earlier {
+            0 => "user".to_owned(),
+            _ => format!("user-{}", earlier + 1),
+        };
         let inspect = Inspect {
-            normalize_npmrc: npmrc,
+            normalize_npmrc: *npmrc,
             dynamic_code: false,
         };
         append_optional_config(
             fs,
             files,
-            &path,
-            "user",
+            path,
+            &label,
             Bucket::Registry,
             inspect,
             &mut collected,

@@ -112,6 +112,11 @@ impl Fs {
         })
     }
 
+    /// The folder the request came from, in the path model.
+    pub(super) fn cwd(&self) -> &str {
+        &self.cwd
+    }
+
     /// A path from the request, the environment or a file, in the path model.
     pub(super) fn input(&self, path: &str) -> Built<String> {
         windows_paths::model_from(path, &self.cwd)

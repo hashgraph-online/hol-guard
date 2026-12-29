@@ -277,6 +277,7 @@
       "src/launch_identity_common.rs",
       "src/launch_identity_node_options.rs",
       "src/launch_identity_stub.rs",
+      "src/launch_identity_toolchain.rs",
       "src/launch_identity_windows.rs",
       "src/launch_identity_windows_entrypoint.rs",
       "src/launch_identity_windows_launcher.rs",

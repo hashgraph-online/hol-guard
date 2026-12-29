@@ -15,9 +15,10 @@ Each cell counts the entries that test the tag:
 
 - `catalog`: every entry, whichever lane runs it, live lanes included. The installed contract counts
   the browser replay rows it runs as well as its own cases.
-- `linux`, `darwin`: entries the scripted driver runs in CI on that platform. Linux runs on every pull
-  request; macOS runs nightly.
-- `windows`: no scripted lane yet.
+- `linux`, `darwin`, `windows`: entries the scripted driver runs in CI on that platform. Linux runs on
+  the release pull request, macOS runs nightly, and Windows runs in the release workflow. Ordinary
+  work that Windows does not finish yet is listed in `ci/gauntlet/scripted_known_gaps.json`; no
+  protection case is listed there.
 
 An empty cell names the plan item that fills it. The coverage command fails on an empty cell with no
 plan item, and on a cell that names a plan item but is no longer empty, so the pending list only
