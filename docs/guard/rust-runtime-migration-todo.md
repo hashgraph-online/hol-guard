@@ -8,7 +8,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `39a02a5187`, the 43 remaining Guard Python paths containing `hook` total 11,461 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `b939354cf7`, the 43 remaining Guard Python paths containing `hook` total 11,457 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
@@ -16,7 +16,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
   | Native adapters and projections | 10 | 3,233 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,871 |
   | CLI | 4 | 941 |
-  | Other entry points, containment and removal | 8 | 1,899 |
+  | Other entry points, containment and removal | 8 | 1,895 |
 
   Count each path once. The inventory includes compatibility imports and excludes indirect callers whose names omit `hook`. Trace those callers separately.
 
@@ -25,6 +25,10 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] Derive repair and inverse subjects during native capture. On macOS arm64, the installed wheel at `24100c2df4` requested a plan and then creation for each kind. At `5e9b7b5c17` both traces showed only creation. Both files reopened with the same plans and subjects. The installed repair checks with current and previous runtimes refused a changed operation or config and recovered after restoration. The inverse check refused a changed journal before creating a file.
 - [x] Verify inverse capture on the installed macOS arm64 wheel at `39a02a5187`. Rust refused changed decoded configuration and accepted the restored request. Reopening preserved the approval subject. The trace showed load and final verification with no separate plan call. All 49 installed verification commands completed successfully. Platform skips still need their own evidence.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
+- [x] Bind wrapper and directory planning to the original receipt in Rust. On macOS arm64 at `a3c423d2f3`, both runtime selections refused invalid receipts and retargeted aliases, then recovered. The nested TypeScript and Vitest runs passed. A separate TypeScript call with a tool-level working directory required review on both the previous build and this one. Neither executed it.
+- [x] Check request claims on macOS arm64 at `b939354cf7` with the current and prior runtimes. Both refused a bad digest and a hard link, preserved the file on inspection, admitted one of two concurrent claims, refused replay and consumed a fresh request. The installed CLI ran two fresh TypeScript requests and refused both replays. All 51 verification commands passed after retrying a slot check and a timing-sensitive evidence drain.
+- [x] Verify that dropping the tool directory on a repeated Bash request keeps the queue ID but invalidates the old scope. All eight installed review cases passed after the test checked stale refusal and used the refreshed scope for the block.
+- [ ] Verify native single-use request claims on all supported platforms. Cover concurrent consumers, inspection, incorrect digest, hard links, replay and a fresh request.
 - [ ] Retire the Python grant transport with the contained launcher. Keep the grant recheck immediately before launch.
 - [x] At `d31039898e`, verify the shared Rust workspace command check with both runtime selections on macOS arm64. Both accepted the original plans and refused altered digests, wrong shells, added scratch roots, changed publish chains and grants with extra capabilities. No publish command ran.
 - [ ] Confirm every saved launcher has a replacement before deleting the compatibility imports and repeat the owner-loss check after retirement.
@@ -71,6 +75,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Verify fresh installs and normal upgrades from 3.62.0 before retiring stored entry points. Audit generated launchers, repair and removal for each supported harness. Include frozen forwarding, legacy grants, relative-home refusal before stdin and reviews for independent risks.
 - [x] Verify foreground shutdown on macOS arm64 with both runtime selections at `5e9b7b5c17`. The running paths and digests matched the selected binaries. After a healthy response, SIGINT closed both ports and the residents exited without forced cleanup. The current runtime exited with status 0. The previous runtime exited on signal 2 with both the current client and its original 3.62.0 client. Only the current runtime demonstrated graceful shutdown.
 - [x] Verify foreground SIGINT in a disposable macOS arm64 frozen bundle at `39a02a5187`. Freezing changed the runtime digest through ad hoc signing. After restoring the exact wheel binary in the test bundle, the running digest matched the manifest, health succeeded and shutdown returned 0. This leaves the unmodified distribution and signed candidate unverified.
+- [x] Repeat the frozen check from a clean build at `39a02a5187` using the release workflow’s manifest sealing and verification scripts. With the packaged binary unchanged, both manifests were resealed and the runtime verifier passed. The foreground daemon became healthy and exited with status 0 after SIGINT. This was a local ad hoc build.
 - [ ] Verify the removal command's separate daemon stop path. A dry run left the daemon running as expected. The account gate refused the write before shutdown.
 - [ ] Verify interactive CLI confirmation and lifecycle lock handling separately. The installed removal checks exercised the API and CLI dry run. They do not establish successful interactive shutdown.
 - [ ] Repeat the foreground shutdown check against the signed release bundle. Require the bundled runtime path and digest, healthy daemon, and zero exit after SIGINT without forced cleanup. The signed 3.64.0a51 baseline lacks the interrupt handler in this branch. It reached health but exited on signal 2.

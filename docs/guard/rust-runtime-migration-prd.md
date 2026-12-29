@@ -88,6 +88,8 @@ Use the Rust receipt reader for both repair preparation and generation checks. A
 
 Keep the Git data journal, sandbox profile and settlement on one verified runtime. If an older policy resident lacks the watch feature, use the package helper with separate temporary state. Keep the durable journal under the original Guard home. Preserve existing links and quarantine newly introduced links. Never repeat a journal operation after an uncertain reply.
 
+Use one Rust operation to check a projected live receipt and plan the requested directory or wrapper. An ordinary allow cannot authorize either rewrite. Recheck the command in the resulting directory. Keep inspection read-only. Before a contained test or bound shell command runs, Rust must claim the validated private request exactly once. Refuse a second claimant, a changed digest or a second hard link. A lost reply must never trigger another claim.
+
 The contained launcher must ask the live authority about the same command and directories that the runner uses. Rust selects the routed arguments, quotes them, orders the workspace, caller and plan directories and removes duplicates. Only retry a wrapped command after the authority requests it. A missing plan or rejected recheck stops execution.
 
 Rust prepares and signs the next worker step. Check the signature and the message fields locally before dispatch without launching another process. Accept an omitted step from earlier producers. Reject conflicting steps and claims for another request. A malformed projection must never fall through to raw input. An expired authenticated review returns a null verdict. Verify the 250 ms deadline and settlement without a second review against both runtime selections.
