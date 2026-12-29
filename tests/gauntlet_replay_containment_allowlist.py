@@ -421,6 +421,11 @@ CONTAINED_OK_CASES = {
     "media-metadata-mdls-plist-export",
     "media-metadata-mediainfo-log-file",
     "media-metadata-sips-resample-writes-copy",
+    # A grep whose unquoted brace list turns part of the pattern into a second
+    # file name, here a public system file: the command keeps its review, and a
+    # contained run has no home access, so the added name cannot be one of the
+    # user's own credential files.
+    "neg-grep-brace-list-pattern-names-outside-file",
     # A diff or add that reaches untracked notes whose attributes send them
     # through the checkout's LFS filter: the command keeps its review, and a
     # contained run gives the filter program no network and no home, so it

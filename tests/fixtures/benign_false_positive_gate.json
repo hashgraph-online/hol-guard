@@ -8649,6 +8649,23 @@
       "contained_ok": true
     },
     {
+      "id": "grep-quoted-repetition-count-with-leading-dot-and-line-end",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat app.log | grep -nE \".{1,3}$\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "neg-grep-brace-list-pattern-names-outside-file",
       "fix_area": "shell",
       "harnesses": [

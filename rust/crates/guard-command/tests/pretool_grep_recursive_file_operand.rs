@@ -135,8 +135,10 @@ fn a_brace_list_as_the_pattern_is_read_as_the_files_it_names() {
         "cat ../Cargo.toml | grep {members,/etc/hosts}",
         "cat ../Cargo.toml | grep -n \"a b\"{x,/etc/hosts}",
         "cat ../Cargo.toml | grep {{members,x},/etc/hosts}",
-        // The `$` hides the quoting of every word here.
+        // Quoting beside one pattern says nothing about the next.
         "cat ../Cargo.toml | grep -e \"x$\" -e {x,/etc/hosts}",
+        // The expansion hides the quoting of every word here.
+        "cat ../Cargo.toml | grep -e \"$NAME\" -e {x,/etc/hosts}",
     ] {
         let r = run(&f, SRC, command);
         assert_ne!(r.minimum_action, "allow", "{command}: {}", r.reason_code);
@@ -146,6 +148,8 @@ fn a_brace_list_as_the_pattern_is_read_as_the_files_it_names() {
         "grep -nE \"^.{1,80}$\" ../Cargo.toml",
         "cat ../Cargo.toml | grep -oE '[a-z]{1,3}'",
         "grep -nE \"m{1,3}embers$\" ../Cargo.toml",
+        "grep -nE \".{1,3}$\" ../Cargo.toml",
+        "grep -nE \"(.{1,3}$)|members$\" ../Cargo.toml",
         "grep -n m\\{1,3\\}embers ../Cargo.toml",
         "for f in ../Cargo.toml; do grep -nE \"m{1,3}\" \"$f\"; done",
     ] {

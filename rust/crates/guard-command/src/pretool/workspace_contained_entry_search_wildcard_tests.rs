@@ -31,6 +31,7 @@ fn a_wildcard_in_the_last_part_searches_only_its_folder() {
         search_roots(&words("-rn x notes.txt ci/checks/*.py"), false, &ws),
         vec![folder]
     );
+    std::fs::remove_dir_all(&ws).expect("remove workspace");
 }
 
 #[test]
@@ -61,4 +62,5 @@ fn an_uncertain_wildcard_searches_the_whole_project() {
             "{operand}"
         );
     }
+    std::fs::remove_dir_all(&ws).expect("remove workspace");
 }

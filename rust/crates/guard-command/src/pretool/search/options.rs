@@ -83,8 +83,8 @@ pub(super) fn unsafe_search_value(
 /// Whether an unquoted pattern holds a brace list, `{a,b}` or `{1..3}`, that
 /// the shell turns into words of its own.
 ///
-/// `literal_words` is empty when the command holds a `$` or an escape its
-/// reader does not follow, as `"m{1,3}$"` does. The quoting is unknown then,
+/// `literal_words` is empty when the command holds an expansion or an escape
+/// its reader does not follow, as `"$name{1,3}"` does. The quoting is unknown then,
 /// so a repetition count such as `{1,3}` is still read as one, unless the
 /// word starts the way a path outside the folder does.
 fn names_files_in_braces(literal_words: &[String], value: &str) -> bool {
