@@ -65,6 +65,15 @@ fn the_idiom_reads_as_a_time_limit() {
             "echo \u{a0}x; perl -e 'alarm (9); exec @ARGV' ls",
             "echo \u{a0}x; timeout 9 ls",
         ),
+        // What another program is handed sets nothing here.
+        (
+            "set -e; export GH_TOKEN=x; echo declare -n; printf '%s' -v \"$x\"; command -v ls; perl -e 'alarm 9; exec @ARGV' ssh web-1 'echo ${PERL5OPT:-none}; export PATH=/x'",
+            "set -e; export GH_TOKEN=x; echo declare -n; printf '%s' -v \"$x\"; command -v ls; timeout 9 ssh web-1 'echo ${PERL5OPT:-none}; export PATH=/x'",
+        ),
+        (
+            "for h in a b; do\n  if perl -e 'alarm 9; exec @ARGV' ls \"$h\"; then echo ok; fi\ndone",
+            "for h in a b; do\n  if timeout 9 ls \"$h\"; then echo ok; fi\ndone",
+        ),
         // Nothing joins the lines of a body whose delimiter is quoted.
         (
             "perl -e 'alarm 9; exec @ARGV' ssh web-1 'bash -s' <<'E'\nls \\\n-l\nE\n",
@@ -139,6 +148,16 @@ fn anything_looser_is_not_read_as_one() {
         "n=PERL5OPT; printf -v \"$n\" x; perl -e 'alarm 5; exec @ARGV' ls",
         "set -a; : \"${PERL5OPT:=-Mx}\"; perl -e 'alarm 5; exec @ARGV' ls",
         "cat <<E\nx\\\nE\nperl -e 'alarm 5; exec @ARGV' ls\nE\n",
+        "o=-n; declare $o p=PATH; p=./bin; perl -e 'alarm 5; exec @ARGV' ls",
+        "e=export; $e PATH=./bin; perl -e 'alarm 5; exec @ARGV' ls",
+        "n=PATH; mapfile -t \"$n\" < x; perl -e 'alarm 5; exec @ARGV' ls",
+        "n=PATH; getopts a \"$n\"; perl -e 'alarm 5; exec @ARGV' ls",
+        "n=PATH; unset \"$n\"; perl -e 'alarm 5; exec @ARGV' ls",
+        ">x export PATH=./bin; perl -e 'alarm 5; exec @ARGV' ls",
+        "export>x PATH=./bin; perl -e 'alarm 5; exec @ARGV' ls",
+        "for PATH in ./bin; do perl -e 'alarm 5; exec @ARGV' ls; done",
+        "if ls; then PATH=./bin; fi; perl -e 'alarm 5; exec @ARGV' ls",
+        "command export PATH=./bin; perl -e 'alarm 5; exec @ARGV' ls",
         "export PATH=./bin:$PATH; perl -e 'alarm 5; exec @ARGV' ls",
         "export \"PATH\"=./bin; perl -e 'alarm 5; exec @ARGV' ls",
         "PATH+=:./bin; perl -e 'alarm 5; exec @ARGV' ls",

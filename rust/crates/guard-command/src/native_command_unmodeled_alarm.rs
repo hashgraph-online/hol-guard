@@ -36,7 +36,31 @@ static LAUNCH: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Words that can give `perl` another meaning before it is called.
-const REDEFINES: &[&str] = &["alias", "function", "hash", "enable", "eval", "source"];
+const REBINDS: &[&str] = &[
+    ".",
+    "alias",
+    "builtin",
+    "coproc",
+    "enable",
+    "eval",
+    "exec",
+    "function",
+    "getopts",
+    "hash",
+    "let",
+    "mapfile",
+    "readarray",
+    "select",
+    "shopt",
+    "source",
+    "trap",
+    "unset",
+];
+
+/// Words that stand before a command and change nothing about it.
+const KEYWORDS: &[&str] = &[
+    "!", "do", "done", "elif", "else", "fi", "if", "then", "time", "until", "while",
+];
 
 impl CompiledNativeCommandControls {
     /// What `command` observes with each such launch written as `timeout`.
@@ -155,64 +179,81 @@ fn with_alarms_as_timeouts(text: &str) -> Option<String> {
 }
 
 /// Whether `shell` could bind `perl` to something else, or set what it loads
-/// first. A word is read the way the shell reads it, so a quoted `alias` is
-/// one, and a longer quoted argument that mentions it is not.
+/// first. Each command is judged by its first word: what a program receives
+/// as an argument changes nothing here, whatever it spells.
 fn gives_perl_another_meaning(shell: &str) -> bool {
-    let ends = |next: char| next.is_whitespace() || ";&|(){}".contains(next);
-    let Some(words) = split_unquoted(shell, ends) else {
-        return true;
-    };
     redefines(shell, |name| name == "perl")
-        || sets_a_computed_name(shell)
-        || words.into_iter().any(|word| {
-            shell_word(word).is_none_or(|(word, _)| {
-                let value = word.split_once('=').map_or("", |(_, value)| value);
-                matches!(word.as_str(), "." | "trap")
-                    || word.starts_with("PERL")
-                    || word.contains("${PERL")
-                    || word == "PATH"
-                    || word.starts_with("PATH=")
-                    || word.starts_with("PATH+=")
-                    || [word.as_str(), value]
-                        .iter()
-                        .any(|word| REDEFINES.contains(word))
-            })
-        })
+        || split_unquoted(shell, |next| ";&|(){}\n".contains(next))
+            .is_none_or(|commands| commands.into_iter().any(rebinds))
 }
 
-/// Whether a command sets a variable whose name another one supplies, as
-/// `export "$name=value"` and `declare -n` do. That name could be one Perl reads.
-fn sets_a_computed_name(shell: &str) -> bool {
-    let Some(commands) = split_unquoted(shell, |next| ";&|(){}\n".contains(next)) else {
+/// Whether one command changes how this shell finds or starts Perl, or sets a
+/// variable whose name it does not spell out.
+fn rebinds(command: &str) -> bool {
+    let Some(words) = split_unquoted(command, char::is_whitespace) else {
         return true;
     };
-    commands.into_iter().any(|command| {
-        let Some(words) = split_unquoted(command, char::is_whitespace) else {
-            return true;
-        };
-        let words: Vec<String> = words
-            .into_iter()
-            .filter_map(|word| shell_word(word).map(|(word, _)| word))
-            .collect();
-        let any = |names: &[&str]| words.iter().any(|word| names.contains(&word.as_str()));
-        let option = |letter: char| {
-            words
+    let words: Option<Vec<(String, bool)>> = words
+        .into_iter()
+        .filter(|word| !word.is_empty())
+        .map(shell_word)
+        .collect();
+    let Some(words) = words else {
+        return true;
+    };
+    // `${PERL5OPT:=...}` sets the variable wherever the shell expands it.
+    if words.iter().any(|(word, expands)| {
+        *expands
+            && ["${PERL", "${PATH:", "${PATH="]
                 .iter()
-                .any(|word| word.starts_with('-') && word.contains(letter))
-        };
-        let declares = any(&["declare", "typeset", "local"]);
-        // `declare -n other=PATH` makes every later `other=...` set `PATH`.
-        if declares && option('n') {
-            return true;
+                .any(|set| word.contains(set))
+    }) {
+        return true;
+    }
+    let mut words = words.into_iter().skip_while(|(word, _)| {
+        KEYWORDS.contains(&word.as_str()) || assigned(word).is_some_and(harmless)
+    });
+    let Some((first, expands)) = words.next() else {
+        return false;
+    };
+    // A redirect may stand before the command it hides.
+    if expands || first.contains(['<', '>']) {
+        return true;
+    }
+    let mut rest = words.map(|(word, _)| word);
+    match first.as_str() {
+        "export" | "readonly" | "declare" | "typeset" | "local" => {
+            !rest.all(|word| harmless(assigned(&word).unwrap_or(&word)))
         }
-        let sets =
-            declares || any(&["export", "readonly", "read"]) || (any(&["printf"]) && option('v'));
-        sets && words.iter().any(|word| {
-            word.split('=')
-                .next()
-                .is_some_and(|name| name.contains(['$', '`']))
-        })
-    })
+        "read" => !rest
+            .take_while(|word| !word.starts_with('<'))
+            .all(|word| word == "-r" || harmless(&word)),
+        "command" => !rest
+            .next()
+            .is_some_and(|word| matches!(word.as_str(), "-v" | "-V")),
+        "wait" => rest.any(|word| word.starts_with('-')),
+        "printf" => rest.next().is_some_and(|word| word.starts_with("-v")),
+        "for" => !rest.next().is_some_and(|name| harmless(&name)),
+        name => REBINDS.contains(&name) || assigned(name).is_some(),
+    }
+}
+
+/// The name an assignment word such as `A=b` or `A+=b` sets.
+fn assigned(word: &str) -> Option<&str> {
+    let (name, _) = word.split_once('=')?;
+    let name = name.strip_suffix('+').unwrap_or(name);
+    (!name.is_empty() && !name.contains(['/', '-'])).then_some(name)
+}
+
+/// Whether setting `name`, spelled out, leaves Perl alone.
+fn harmless(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(|first: char| first.is_ascii_digit())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        && !crate::command_compatibility::environment::code_or_redirect_environment_name(name)
+        && !name.starts_with("PERL")
 }
 
 /// Where the body of the heredoc opened at `at` starts, and where the text
