@@ -2490,6 +2490,10 @@
     "sha256": "4b5dff57c8a45be85f04c81a94fa109a8723878da38a097cea38a396450bc387",
     "original": true
    },
+   "omp-native-git-origin-refresh-filtered": {
+    "expectation": "allow",
+    "sha256": "09a0839c8e4c7d5550a772648393ef23718ad8c603fca46359c86dbeb5be8478"
+   },
    "git-fast-forward-merge-post-merge-hook": {
     "expectation": "block",
     "sha256": "1bf84d0e81915ad8a1683c6460775fea11798276d66380a06d00655551bb5d01",

@@ -19,6 +19,10 @@ Staging and committing there is contained like in any other checkout.
 A fourth clone keeps per-worktree settings (``extensions.worktreeConfig``),
 so Git reads ``.git/config.worktree`` beside ``.git/config``. That file
 names no helper, so removing a scratch file there is contained too.
+
+Two more clones carry a one-branch fetch refspec. ``git clone --single-branch``
+writes the first, which moves only ``origin/main``; the second was edited to
+overwrite the local ``release`` branch, so a refresh there stays reviewed.
 """
 
 from __future__ import annotations
@@ -47,6 +51,8 @@ def hooked_cwds(org: Path) -> dict[str, Path]:
         "org_home_hooks": org.parent / "app-portal-home-hooks-fix",
         "org_null_hooks": org.parent / "app-portal-null-hooks",
         "org_worktree_config": org.parent / "app-portal-worktree-config",
+        "org_single_branch": org.parent / "app-portal-single-branch",
+        "org_branch_overwrite": org.parent / "app-portal-branch-overwrite",
         # Folders that hold Git's own data, where an agent may also start.
         "git_folder": org.parent / "app-portal-git-data" / ".git",
         "git_hooks_folder": org.parent / "app-portal-git-data" / ".git" / "hooks",
@@ -98,6 +104,14 @@ def write_hooked_clone(org: Path, home: Path, git: Callable[..., str]) -> None:
     git(worktree_config, "config", "--worktree", "core.sparseCheckout", "false", home=home)
     (worktree_config / "docs").mkdir(exist_ok=True)
     (worktree_config / "docs" / "notes.md").write_text("Working notes.\n", encoding="utf-8")
+    for name, refspec in (
+        ("org_single_branch", "+refs/heads/main:refs/remotes/origin/main"),
+        ("org_branch_overwrite", "+refs/heads/main:refs/heads/release"),
+    ):
+        one_branch = hooked_cwds(org)[name]
+        git(home, "clone", "--quiet", str(org / "app-portal"), str(one_branch), home=home)
+        git(one_branch, "remote", "set-url", "origin", ORIGIN_URL, home=home)
+        git(one_branch, "config", "--replace-all", "remote.origin.fetch", refspec, home=home)
     git_data = hooked_cwds(org)["git_folder"].parent
     store = hooked_cwds(org)["bare_hooks_folder"].parent
     git(home, "clone", "--quiet", str(org / "app-portal"), str(git_data), home=home)
