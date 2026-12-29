@@ -19,7 +19,7 @@
   "launch": {
     "kind": "package-launcher",
     "command": "npx",
-    "package": "@cursormesh/mcp-bridge"
+    "package": "@cursormesh/mcp-bridge@0.1.5"
   },
   "riskClasses": [
     "browser-automation",
