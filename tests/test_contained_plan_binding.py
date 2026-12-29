@@ -24,6 +24,8 @@ pytestmark = [pytest.mark.native_route_unpinned, pytest.mark.usefixtures("native
 def test_contained_request_has_one_consumer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import hashlib
     import json
+    import subprocess
+    import sys
     import tempfile
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
@@ -59,6 +61,38 @@ def test_contained_request_has_one_consumer(tmp_path: Path, monkeypatch: pytest.
         monkeypatch.chdir(workspace.parent)
         assert not claim(request)
         assert request.read_bytes() == raw
+        if os.getenv("HOL_GUARD_MCP_RUNTIME_KIND") == "current" and sys.platform in {"linux", "darwin"}:
+            guard = workspace / ".hol-guard"
+            guard.mkdir(mode=0o700)
+            other = workspace / "other"
+            other.mkdir()
+            options = [
+                "--harness",
+                "omp",
+                "--guard-home",
+                str(guard),
+                "--workspace",
+                str(workspace),
+                "--request-file",
+                str(request),
+                "--request-sha256",
+                digest,
+                "--home",
+                str(workspace),
+            ]
+            for entry in (
+                [sys.executable, "-I", "-m", "codex_plugin_scanner.cli", "guard", "execute-contained-test"],
+                [os.environ["HOL_GUARD_NATIVE_BINARY"], "contained-workspace-sink"],
+            ):
+                result = subprocess.run(
+                    [*entry, *options],
+                    cwd=other,
+                    env={**os.environ, "HOME": str(workspace), "HOL_GUARD_HOME": str(guard)},
+                    capture_output=True,
+                    timeout=45,
+                )
+                assert result.returncode == 126, result.stderr
+                assert request.read_bytes() == raw
         monkeypatch.chdir(workspace)
         assert not claim(request, "0" * 64)
         alias = request.with_name("alias")
