@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..models import CheckResult, Finding, Severity
 from ..path_support import resolves_within_root
-from .code_syntax import python_dynamic_calls, script_without_comments
+from .code_syntax import python_dynamic_calls, script_that_can_run
 
 CODE_EXTS = {".py", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs"}
 EXCLUDED_DIRS = {"node_modules", ".git", "dist", ".next", "coverage", "__pycache__", ".venv", "venv"}
@@ -229,7 +229,7 @@ def _has_direct_eval_call(content: str) -> bool:
     return bool(EXPLICIT_GLOBAL_EVAL_RE.search(content))
 
 
-def _dynamic_calls(content: str, *, python: bool) -> tuple[bool, bool]:
+def _dynamic_calls(content: str, *, python: bool, markup: bool = True) -> tuple[bool, bool]:
     """Whether a file calls ``eval`` and whether it calls ``new Function``."""
     if "eval" not in content and "Function" not in content:
         return False, False
@@ -241,7 +241,7 @@ def _dynamic_calls(content: str, *, python: bool) -> tuple[bool, bool]:
         if calls is None:
             return direct, constructor
         return calls.direct_eval, calls.script_constructor and constructor
-    code = script_without_comments(content)
+    code = script_that_can_run(content, markup=markup)
     if code is not None:
         labelled = _mask_dynamic_call_labels(code, script_comments=True)
     return _has_direct_eval_call(labelled), bool(FUNCTION_RE.search(labelled))
@@ -254,7 +254,7 @@ def check_no_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> Ch
             content = fpath.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        direct, constructor = _dynamic_calls(content, python=fpath.suffix == ".py")
+        direct, constructor = _dynamic_calls(content, python=fpath.suffix == ".py", markup=fpath.suffix != ".ts")
         if direct:
             findings.append(f"{fpath.relative_to(plugin_dir)}: eval()")
         if constructor:
@@ -289,7 +289,7 @@ def check_no_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> Ch
 
 
 def _script_code(path: Path, content: str) -> str:
-    code = None if path.suffix == ".py" else script_without_comments(content)
+    code = None if path.suffix == ".py" else script_that_can_run(content, markup=path.suffix != ".ts")
     return content if code is None else code
 
 

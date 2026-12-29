@@ -28,8 +28,28 @@ _READS_OWN_TEXT_RE = re.compile(
 _FINDS_OWN_SOURCE_RE = re.compile(r"__file__|getsource|get_source")
 _READS_TEXT_RE = re.compile(r"read|open|getsource|get_source|getline")
 _RUNS_TEXT_RE = re.compile(r"""\bexec\b|(?<!\.)\bcompile\b|builtins\.compile|["']-c["']""")
+# The same for a script. ``pattern.exec(text)`` only searches, so a member named
+# ``exec`` counts where the file names a module that starts processes.
+_SCRIPT_TEXT_SINK_RE = re.compile(
+    r"(?<![a-z])eval|Function|\.\s*constructor|constructor(?!\s*\()|setTimeout|setInterval|setImmediate|execScript"
+    r"|\bvm\b|runIn\w*Context|_compile\b|requireFromString|evaluate\w*"
+    r"|(?<![.\w$])exec\w*\s*\(|exec(?:Sync|File\w*|a)\b|spawn|\bfork\b|\bBun\b|\bzx\b|shelljs|\$`"
+    r"|Deno\s*\.\s*(?:Command|run)\b|Worker|Blob|createObjectURL|postMessage"
+    r"|innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|srcdoc|setAttribute|dangerouslySet"
+    r"|createElement|(?:add|execute|inject|insert)\w*Script|(?:textContent|innerText|\.\s*text)\s*=(?!=)"
+    r"|(?:write|append|output|send|render)\w*\s*(?:\?\.\s*)?\(|createWriteStream"
+    r"|(?:globalThis|window|global|self|this|Reflect)\s*(?:\?\.\s*)?\["
+)
+# These name a sink inside a string: a module, or the scheme of a script address.
+_SCRIPT_SINK_NAME_RE = re.compile(
+    r"child_process|worker_threads|javascript:|data:(?:[\w.+-]+/|[,;])|[\"'](?:node:)?(?:vm|repl)[\"']"
+)
+_MEMBER_NAME_RE = re.compile(r"[\w$)\]]\s*(?:\?\.\s*)?\[\s*[\"'`]\Z")
+# A script cannot start with the header of a unified diff, so such text never runs.
+_DIFF_TEXT_RE = re.compile(r"--- (?:a/|/dev/null)[^\\\n]*(?:\\n|\n)\+\+\+ (?:b/|/dev/null)[^\\\n]*(?:\\n|\n)@@")
 # Markup and legacy HTML comments follow other rules than script text.
 _MARKUP_RE = re.compile(r"</|/>|<!--|--!?>")
+_LEGACY_COMMENT_RE = re.compile(r"<!--|--!?>")
 _REGEX_AFTER_WORDS = frozenset(
     {"return", "typeof", "instanceof", "in", "case", "do", "else", "void", "delete", "throw"}
 )
@@ -261,9 +281,10 @@ def _template_end(content: str, start: int) -> tuple[int, bool] | None:
 
 
 class _ScriptReader:
-    """Find the comments of one script.
+    """Find the comments of one script, and the text inside its literals.
 
-    Strings, templates and regular expressions are read only to step over them.
+    ``texts`` holds the inside of strings, regular expressions and templates,
+    without their marks and without the code of a ``${`` value.
 
     ``before`` says what a slash would mean at this point: ``"value"`` makes it a
     division, ``"operator"`` starts a regular expression, and ``"unsure"`` stops
@@ -273,6 +294,7 @@ class _ScriptReader:
     def __init__(self, content: str) -> None:
         self.content = content
         self.comments: list[tuple[int, int]] = []
+        self.texts: list[tuple[int, int]] = []
         self.before = "operator"
         self.word = ""
         self.line_broken = False
@@ -286,10 +308,16 @@ class _ScriptReader:
         self.before, self.word = "value", ""
         return end
 
+    def _quoted(self, start: int, end: int | None) -> int | None:
+        if end is not None:
+            self.texts.append((start + 1, end - 1))
+        return self._literal(end)
+
     def _template(self, start: int) -> int | None:
         end = _template_end(self.content, start)
         if end is None:
             return None
+        self.texts.append((start, end[0] - (2 if end[1] else 1)))
         self.word = ""
         if end[1]:
             self.open.append("template")
@@ -307,7 +335,7 @@ class _ScriptReader:
             close = content.find("*/", index + 2)
             return None if close == -1 else self._comment(index, close + 2)
         if self.before == "operator":
-            return self._literal(_regex_end(content, index))
+            return self._quoted(index, _regex_end(content, index))
         # A line end after a value may close the statement, as after ``debugger``.
         if self.before == "unsure" or self.line_broken:
             return None
@@ -358,7 +386,7 @@ class _ScriptReader:
         if character.isspace() or character == "\ufeff":
             return index + 1
         if character in "'\"":
-            return self._literal(_string_end(self.content, index))
+            return self._quoted(index, _string_end(self.content, index))
         if character == "`":
             return self._template(index + 1)
         if character == "/":
@@ -394,16 +422,50 @@ class _ScriptReader:
         return index is not None and not self.open
 
 
-def script_without_comments(content: str) -> str | None:
-    """Blank the comments of a script. Strings stay, since a script can run them."""
-    if _MARKUP_RE.search(content):
+def _blank_spans(content: str, spans: list[tuple[int, int]]) -> str:
+    parts: list[str] = []
+    offset = 0
+    for start, end in spans:
+        parts.extend((content[offset:start], _blank(content[start:end])))
+        offset = end
+    return "".join((*parts, content[offset:]))
+
+
+def _read_script(content: str, *, markup: bool = True) -> _ScriptReader | None:
+    """Read a script. ``markup`` says whether the file type may hold tags as code.
+
+    A plain TypeScript file cannot, so there a mark counts only outside text. The
+    first such mark is always read correctly, since only markup misleads the reader.
+    """
+    if markup and _MARKUP_RE.search(content):
         return None
     reader = _ScriptReader(content)
     if not reader.read():
         return None
-    parts: list[str] = []
-    offset = 0
-    for start, end in reader.comments:
-        parts.extend((content[offset:start], _blank(content[start:end])))
-        offset = end
-    return "".join((*parts, content[offset:]))
+    if not markup and _MARKUP_RE.search(content):
+        code = _blank_spans(content, sorted(reader.comments + reader.texts))
+        if _LEGACY_COMMENT_RE.search(code):
+            return None
+    return reader
+
+
+def script_text_spans(content: str) -> list[tuple[int, int]] | None:
+    """Where a plain TypeScript file holds comments or literal text, in order."""
+    reader = _read_script(content, markup=False)
+    return None if reader is None else sorted(reader.comments + reader.texts)
+
+
+def script_that_can_run(content: str, *, markup: bool = True) -> str | None:
+    """Blank the comments of a script, and its text where nothing in the file could run it.
+
+    Text stays in a file that runs, writes or sends text, as it does for Python.
+    A unified diff is blanked in any file.
+    """
+    reader = _read_script(content, markup=markup)
+    if reader is None:
+        return None
+    code = _blank_spans(content, reader.comments)
+    texts = [span for span in reader.texts if not _MEMBER_NAME_RE.search(content, max(0, span[0] - 40), span[0])]
+    if _SCRIPT_SINK_NAME_RE.search(code) or _SCRIPT_TEXT_SINK_RE.search(_blank_spans(code, texts)):
+        texts = [span for span in texts if _DIFF_TEXT_RE.match(content, *span)]
+    return _blank_spans(code, texts)

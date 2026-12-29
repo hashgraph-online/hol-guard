@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.checks.code_quality import check_no_eval, check_no_shell_injection
-from codex_plugin_scanner.checks.code_syntax import script_without_comments
+from codex_plugin_scanner.checks.code_syntax import script_that_can_run
 
 
 def _eval_found(tmp_path: Path, name: str, source: str) -> bool:
@@ -131,7 +131,6 @@ def test_script_comments_are_quiet(tmp_path: Path, suffix: str, source: str) -> 
         "x = y /* ' */; eval(x) /* ' */;\n",
         "const a = 'b\\\n'; eval(x); const c = 'd';\n",
         "for await (const a of b) /'/.test(a); eval(x); /'/.test(a);\n",
-        "const note = 'Warning: eval(x) is not permitted';\n",
         "const url = 'https://example.invalid'; eval(x);\n",
         "setTimeout('eval(x)', 1);\n",
         "const s = 'eval(x)'; setTimeout(s, 1);\n",
@@ -141,10 +140,60 @@ def test_script_comments_are_quiet(tmp_path: Path, suffix: str, source: str) -> 
         "const run = new Function('a', 'return eval(a)');\n",
         "import('data:text/javascript,eval(x)');\n",
         "#!/usr/bin/env node\neval(x);\n",
+        "const rule = 'eval(a)'; `${eval(x)}`;\n",
+        "const s = 'eval(x)'; [].constructor.constructor(s)();\n",
+        "const s = 'eval(x)'; [].at['constructor']['constructor'](s)();\n",
+        "const s = 'eval(x)'; globalThis['ev' + 'al'](s);\n",
+        "const s = 'eval(x)'; import('node:vm').then((m) => m.runInNewContext(s));\n",
+        "import { spawn } from 'node:child_process';\nspawn('node', ['-e', 'eval(x)']);\n",
+        "import cp from 'child_process';\ncp.exec('node -e \"eval(x)\"');\n",
+        "const s = 'eval(x)'; fs.writeFileSync('out.js', s);\n",
+        "const s = 'eval(x)'; new Worker(s, { eval: true });\n",
+        "const s = 'eval(x)'; page.evaluate(s);\n",
+        "const s = /eval(x)/.source; setTimeout(s, 1);\n",
+        "const DIFF = '--- a/x.js\\n+++ b/x.js\\n@@\\n+eval(a);'; setTimeout('eval(x)', 1);\n",
+        "const s = '--- a/x.js'; setTimeout('eval(x)', 1);\n",
     ),
 )
 def test_script_dynamic_calls_are_found(tmp_path: Path, suffix: str, source: str) -> None:
     assert _eval_found(tmp_path, f"module{suffix}", source)
+
+
+@pytest.mark.parametrize("suffix", (".js", ".ts", ".tsx"))
+@pytest.mark.parametrize(
+    "source",
+    (
+        "const note = 'Warning: eval(x) is not permitted';\n",
+        'const RULES = ["eval("];\nexport default RULES;\n',
+        "const RULE = /\\beval\\s*\\(/;\nexport const found = (text) => RULE.test(text);\n",
+        "const RULE = /eval(x)/;\nexport const found = (text) => RULE.exec(text);\n",
+        "assert(body.includes('eval(input)'));\n",
+        "const text = `call new Function(${name}) here`;\n",
+        "class A { constructor(a) { this.a = a; this.note = 'no eval(x)'; } }\n",
+        "const DIFF =\n  '--- a/x.ts\\n+++ b/x.ts\\n@@\\n+const x = eval(input);\\n';\n"
+        "fs.writeFileSync('notes.txt', 'rule');\n",
+    ),
+)
+def test_script_text_the_file_cannot_run_is_quiet(tmp_path: Path, suffix: str, source: str) -> None:
+    assert not _eval_found(tmp_path, f"module{suffix}", source)
+
+
+@pytest.mark.parametrize(
+    ("name", "source", "found"),
+    (
+        ("a.ts", "// eval(x)\nconst t = '<details></details>';\n", False),
+        ("a.ts", "// eval(x)\nconst t = '<!-- note -->';\n", False),
+        ("a.ts", "const t = '</p>'; eval(x);\n", True),
+        ("a.ts", "<!-- `\neval(x);\n// `\n", True),
+        ("a.ts", "const n = 'eval(x)'; const t = '</details>';\n", False),
+        ("a.tsx", "const n = 'eval(x)'; const t = '</details>';\n", True),
+        ("a.ts", "const t = { data: 1, note: 'eval(x)' };\n", False),
+    ),
+)
+def test_markup_in_text_does_not_hide_how_a_typescript_file_reads(
+    tmp_path: Path, name: str, source: str, found: bool
+) -> None:
+    assert _eval_found(tmp_path, name, source) is found
 
 
 @pytest.mark.parametrize(
@@ -166,6 +215,10 @@ def test_script_dynamic_calls_are_found(tmp_path: Path, suffix: str, source: str
         ('pattern.exec("a" + name);\n', False),
         ('spawn("git", ["log", "a" + name]);\n', False),
         ('// exec("git log " + name)\nrun();\n', False),
+        ('const EXAMPLES = ["execSync(`curl ${url}`)"];\n', False),
+        ("const EXAMPLE = 'exec(\"git log \" + name)';\n", False),
+        ('const EXAMPLES = ["execSync(`curl ${url}`)"];\nexecSync(`curl ${url}`);\n', True),
+        ("const note = `a ${execSync(`curl ${url}`)} b`;\n", True),
     ),
 )
 def test_shell_examples_in_comments_are_quiet(tmp_path: Path, source: str, found: bool) -> None:
@@ -191,15 +244,18 @@ def test_shell_examples_in_comments_are_quiet(tmp_path: Path, source: str, found
     ),
 )
 def test_a_script_that_cannot_be_read_reliably_keeps_the_text_check(source: str) -> None:
-    assert script_without_comments(source) is None
+    assert script_that_can_run(source) is None
 
 
 def test_reading_a_script_keeps_its_length_and_lines() -> None:
     source = "a('b(c'); // d\r\n/* e\n f */ g(/h(/);\n"
-    code = script_without_comments(source)
+    code = script_that_can_run(source)
     assert code is not None
     assert len(code) == len(source)
-    assert code.splitlines() == ["a('b(c');     ", "    ", "      g(/h(/);"]
+    assert code.splitlines() == ["a('   ');     ", "    ", "      g(/  /);"]
+    code = script_that_can_run(source + "setTimeout(a);")
+    assert code is not None
+    assert code.splitlines() == ["a('b(c');     ", "    ", "      g(/h(/);", "setTimeout(a);"]
 
 
 @pytest.mark.parametrize(
