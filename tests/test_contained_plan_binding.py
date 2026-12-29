@@ -20,6 +20,90 @@ from codex_plugin_scanner.guard.runtime.restricted_pytest_model import Restricte
 pytestmark = [pytest.mark.native_route_unpinned, pytest.mark.usefixtures("native_hook_force")]
 
 
+@pytest.mark.skipif(
+    os.getenv("HOL_GUARD_TEST_USE_INSTALLED") != "1" or os.getenv("HOL_GUARD_MCP_RUNTIME_KIND") != "current",
+    reason="requires the installed runtime with its matching command catalog",
+)
+def test_wrapped_package_retry_uses_one_fresh_parent_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import shlex
+    import shutil
+    import sys
+
+    if sys.platform != "darwin" or shutil.which("node") is None:
+        pytest.skip("requires the macOS sandbox and Node")
+
+    from codex_plugin_scanner.guard.cli.commands_hook_native_authority import try_native_hook_authority
+    from codex_plugin_scanner.guard.native_resident_client import close_native_residents
+    from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceClient
+    from codex_plugin_scanner.guard.runtime.contained_test_hook import run_authorized_contained_test
+    from codex_plugin_scanner.guard.runtime.restricted_workspace_grant_lookup import grant_store
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    home = tmp_path.resolve()
+    guard = home / ".hol-guard"
+    guard.mkdir(mode=0o700)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("HOL_GUARD_HOME", str(guard))
+    root = home / "workspace"
+    child = root / "web"
+    child.mkdir(parents=True)
+    (root / "package.json").write_text('{"name":"workspace","private":true}', encoding="utf-8")
+    (child / "example.test.js").write_text("require('node:assert')(process.cwd().endsWith('/web'))", encoding="utf-8")
+    manifest = child / "package.json"
+    valid = b'{"name":"web","private":true,"scripts":{"test":"node --test example.test.js"}}'
+    command = f"cd {shlex.quote(str(child))} && npm test"
+    payload: dict[str, object] = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "bash",
+        "tool_input": {"command": command},
+        "cwd": str(root),
+    }
+    store = GuardStore(guard, allow_system_keyring=False)
+    client = ResidentEvidenceClient(store=store)
+
+    def launch(restore: bool, calls: list[tuple[Path, str]]) -> int:
+        manifest.write_bytes(valid)
+
+        def authorize(request: dict[str, object]) -> object:
+            cwd = Path(str(request["cwd"]))
+            if len(calls) == 1:
+                manifest.write_bytes(b'{"name":"web","private":true}')
+            elif len(calls) == 2 and restore:
+                manifest.write_bytes(valid)
+            answer = try_native_hook_authority(
+                payload={**request, AUTHORITY["receipt_only"]: True},
+                harness="omp",
+                home_dir=home,
+                guard_home=guard,
+                workspace=cwd,
+                store=store,
+                deadline=time.monotonic() + 12,
+                event_name="PreToolUse",
+                direct_answer_seconds=3,
+            )
+            calls.append((cwd, answer["policy_action"]))
+            return answer
+
+        with grant_store(store, harness="omp"):
+            return run_authorized_contained_test(
+                payload, workspace=root, home_dir=home, authorize=authorize, timeout_seconds=45
+            )
+
+    try:
+        assert client.start()
+        calls: list[tuple[Path, str]] = []
+        with pytest.raises(RestrictedPytestError) as error:
+            launch(False, calls)
+        assert error.value.reason_code == "contained_run_authorization_failed"
+        assert calls == [(root, "sandbox-required"), (child, "review"), (root, "review")]
+        calls.clear()
+        assert launch(True, calls) == 0
+        assert calls[:3] == [(root, "sandbox-required"), (child, "review"), (root, "sandbox-required")]
+    finally:
+        client.stop(timeout_seconds=8)
+        close_native_residents(guard)
+
+
 def test_receipt_steps_require_a_fresh_parent_answer() -> None:
     from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt
 

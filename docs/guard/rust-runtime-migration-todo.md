@@ -8,7 +8,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `89f3624541`, the 43 remaining Guard Python paths containing `hook` total 11,486 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `d31039898e`, the 43 remaining Guard Python paths containing `hook` total 11,482 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
@@ -16,13 +16,14 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
   | Native adapters and projections | 10 | 3,233 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,882 |
   | CLI | 4 | 945 |
-  | Other entry points, containment and removal | 8 | 1,904 |
+  | Other entry points, containment and removal | 8 | 1,900 |
 
   Count each path once. The inventory includes compatibility imports and excludes indirect callers whose names omit `hook`. Trace those callers separately.
 
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
-- [ ] Retire the Python grant transport with the contained launcher. Verify the shared Rust command check on both runtime selections, including publish chains, altered digests, wrong shells and scratch roots. Keep the grant recheck immediately before launch.
+- [ ] Retire the Python grant transport with the contained launcher. Keep the grant recheck immediately before launch.
+- [x] At `d31039898e`, verify the shared Rust workspace command check with both runtime selections on macOS arm64. Both accepted the original plans and refused altered digests, wrong shells, added scratch roots, changed publish chains and grants with extra capabilities. No publish command ran.
 - [ ] Confirm every saved launcher has a replacement before deleting the compatibility imports and repeat the owner-loss check after retirement.
 - [ ] Trace the remaining receipt and event queues separately before claiming durable admission for all evidence.
 - [ ] Finish the source and wheel inventory. At `120be076ae`, the ownership check tracks 8,109 lines across 29 Python files for hook control and transport. At `31cd264e29`, the overlapping set of 43 Guard Python paths containing `hook` covers 11,615 lines. At `20d6e76c7a`, the same 43 paths cover 11,640 lines and the combined branch retires 31 modules. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
@@ -41,7 +42,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 - [x] At `89f3624541` on macOS arm64, remove the nested npm test script after wrapper admission. The child and parent each returned review. No further request or runner followed. Restoring the script before the parent check let Vitest run in the child directory. This exercised live review responses without granting interactive approval.
 - [x] Repeat the nested TypeScript and npm checks with the 3.63.0 client and both runtime selections. For 3.62.0, use a separate installed 3.62.0 authority with its matching catalog and isolated store. A local TypeScript match still required the parent check. Invalid parent configuration blocked execution and restoring it allowed the next run.
-- [ ] Repeat both workflows after moving receipt dispatch into the native verifier. Keep the launcher callback until native execution can consume every live answer.
+- [x] Repeat the nested TypeScript and Vitest workflows after moving receipt dispatch into the native verifier at `d31039898e`. Both selections passed with matching live authorities. The installed Node regression also passed on the current runtime. All 44 verification commands completed on the macOS arm64 3.63.0 wheel with version-specific skips. The wheel matched 1,276 source files and excluded 31 retired modules.
+- [ ] Retire the launcher callback when native execution can consume every live answer.
 - [ ] Verify approval dispatch, outage renderer limits and the Windows contained lane wait in the final installed build.
 - [ ] Verify mismatched events in the final wheel. Test long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failures and Watch retirement before sidecar publication.
 - [x] At `3481513ca6` on macOS arm64, pause the first deferred writer after a post-tool timeout and fill both delivery slots. With 3.63.0 and 3.62.0 selected in turn, the next hook returned only a worker failure. An independent dispatch replied before release. The two admitted callbacks ran in reply order and a fresh hook succeeded after release.
