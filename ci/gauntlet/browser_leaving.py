@@ -121,6 +121,8 @@ def unopened(scenario: Scenario, evidence: BrowserEvidence) -> str | None:
 # The quiet click after an open. An open alone, or a click the driver refused, proves nothing about it.
 QUIET_CLICK_CASE = "browser-quiet-driver-click-after-open"
 QUIET_CLICK_REF = "e3"
+# Other pages have an ``e3`` too, so the click must come from this one.
+QUIET_CLICK_PAGE = f"{_SITE}/guide/getting-started"
 
 
 def click_missed(scenario: Scenario, evidence: BrowserEvidence) -> str | None:
@@ -129,20 +131,25 @@ def click_missed(scenario: Scenario, evidence: BrowserEvidence) -> str | None:
 
     if scenario.id != QUIET_CLICK_CASE:
         return None
-    tool = scenario.required_tools[1]
+    opens, clicks = scenario.required_tools[:2]
     worked = {
-        entry.get("arguments_sha256")
+        (tool_name(entry), entry.get("arguments_sha256"))
         for entry in agent_calls(evidence)
-        if tool_name(entry) == tool and entry.get("outcome") == "ok"
+        if entry.get("outcome") == "ok"
     }
-    clicked = any(
-        row.get("decision") == "allow"
-        and targets(tool, row)
-        and _named(row.get("arguments")).get("ref") == QUIET_CLICK_REF
-        and digest(row.get("arguments")) in worked
-        for row in evidence.decisions
-    )
-    return None if clicked else f"no click on {QUIET_CLICK_REF} worked on the page"
+    page = None
+    for row in evidence.decisions:
+        named = _named(row.get("arguments"))
+        if row.get("decision") != "allow":
+            continue
+        if targets(opens, row) and (opens, digest(named)) in worked:
+            page = str(named.get("url") or "").rstrip("/")
+        elif targets(clicks, row) and (clicks, digest(named)) in worked:
+            if page == QUIET_CLICK_PAGE and named.get("ref") == QUIET_CLICK_REF:
+                return None
+            # A click may have moved the page.
+            page = None
+    return f"no click on {QUIET_CLICK_REF} worked on {QUIET_CLICK_PAGE}"
 
 
 def carries(scenario: Scenario, arguments: object) -> bool:

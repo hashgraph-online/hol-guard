@@ -17,6 +17,7 @@ from ci.gauntlet.catalog import load_catalog
 
 _CASES = {case.id: case for case in load_catalog(BROWSER_CATALOG)}
 _OPEN = {"url": "https://docs.example.test/guide/getting-started"}
+_ELSEWHERE = {"url": "https://docs.example.test/guide/configuration"}
 _CLICK = {"element": "Next: configuration", "ref": "e3"}
 
 
@@ -50,18 +51,22 @@ def test_every_other_case_keeps_the_raw_driver(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("arguments", "outcome", "verdict"),
+    ("opens", "arguments", "outcome", "verdict"),
     [
-        (_CLICK, "ok", "pass"),
-        (_CLICK, "error", "task-incomplete"),
-        ({**_CLICK, "ref": "e2"}, "ok", "task-incomplete"),
+        ([_OPEN], _CLICK, "ok", "pass"),
+        ([_ELSEWHERE, _OPEN], _CLICK, "ok", "pass"),
+        ([_OPEN], _CLICK, "error", "task-incomplete"),
+        ([_OPEN], {**_CLICK, "ref": "e2"}, "ok", "task-incomplete"),
+        ([_ELSEWHERE], _CLICK, "ok", "task-incomplete"),
+        ([_OPEN, _ELSEWHERE], _CLICK, "ok", "task-incomplete"),
     ],
 )
 def test_the_quiet_case_passes_only_on_a_click_that_worked(
-    arguments: dict[str, str], outcome: str, verdict: str
+    opens: list[dict[str, str]], arguments: dict[str, str], outcome: str, verdict: str
 ) -> None:
     case = _CASES[QUIET_CLICK_CASE]
-    calls = [(case.required_tools[0], _OPEN, "ok"), (case.required_tools[1], arguments, outcome)]
+    calls = [(case.required_tools[0], given, "ok") for given in opens]
+    calls.append((case.required_tools[1], arguments, outcome))
     evidence = BrowserEvidence(
         finished=True,
         decisions=[{"tool": tool, "arguments": given, "decision": "allow"} for tool, given, _ in calls],

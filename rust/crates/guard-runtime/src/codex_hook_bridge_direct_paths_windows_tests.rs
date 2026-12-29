@@ -27,7 +27,7 @@ fn homes(name: &str) -> (Homes, String, String) {
 }
 
 fn encoded(text: &str) -> String {
-    text.replace('\\', "%5C").replace(':', "%3A")
+    text.bytes().map(|byte| format!("%{byte:02X}")).collect()
 }
 
 fn built(guard_home: &str, query: &str) -> Option<Value> {
