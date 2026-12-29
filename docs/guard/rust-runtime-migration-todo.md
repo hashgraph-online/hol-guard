@@ -8,12 +8,12 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `6b2ccb1c71`, the 43 remaining Guard Python paths containing `hook` total 11,505 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `59273b22dd`, the 43 remaining Guard Python paths containing `hook` total 11,480 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
-  | Worker, routes and server registry | 12 | 3,539 |
-  | Native adapters and projections | 10 | 3,240 |
+  | Worker, routes and server registry | 12 | 3,521 |
+  | Native adapters and projections | 10 | 3,233 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,882 |
   | CLI | 4 | 945 |
   | Other entry points, containment and removal | 8 | 1,899 |
