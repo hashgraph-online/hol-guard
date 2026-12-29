@@ -173,6 +173,22 @@ def test_rejects_duplicate_direct_commands(tmp_path):
         load_mcp_contribution_payloads(tmp_path)
 
 
+def test_aictx_checkpoint_requires_review_after_local_enable():
+    catalog_id = "command.mcp-aictx"
+    call = artifact("aictx", tool="aictx_checkpoint")
+    decide = extension_driver.apply_contributed_mcp_decision
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+
+    assert decide(_AuthorityStore(), call, "allow") is None
+    assert decide(cloud, call, "allow") is None
+    decision = decide(local, call, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
+    assert decide(local, call, "block") is None
+    assert decide(local, artifact("aictx", tool="aictx_status"), "allow") is None
+
+
 def test_komodo_inherits_inventory_and_reviews_operations_after_local_enable():
     catalog_id = "command.mcp-komodo-mcp"
     decide = extension_driver.apply_contributed_mcp_decision
