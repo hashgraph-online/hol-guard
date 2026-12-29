@@ -33,8 +33,10 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] On the combined wheel, check the Rust receipt transitions with both runtime selections. Verify a local match still requires the parent check for nested tools and a second pending response cannot trigger a third request.
 - [ ] Verify approval dispatch, outage renderer limits and the Windows contained lane wait in the final installed build.
 - [ ] Verify mismatched events in the final wheel. Test long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failures and Watch retirement before sidecar publication.
-- [ ] Verify writer health, evidence ordering after reply, descriptor cancellation and bounded ACK retirement with and without a consumer. Saturate the delivery queue. Refuse the affected hook reply without releasing its settled verdict, retain admitted frame order and let unrelated replies proceed without waiting.
-- [ ] Verify the combined wheel waits for outstanding producers and retries lost final pages without a registered consumer. With the source adapter, both selected binaries refused a flush before verifier provisioning and confirmed a clean page after provisioning. A clean page cannot substitute for a consumer acknowledgement.
+- [x] At `3481513ca6` on macOS arm64, pause the first deferred writer after a post-tool timeout and fill both delivery slots. With 3.63.0 and 3.62.0 selected in turn, the next hook returned only a worker failure. An independent dispatch replied before release. The two admitted callbacks ran in reply order and a fresh hook succeeded after release.
+- [ ] Verify writer health, descriptor cancellation and bounded ACK retirement with and without a consumer.
+- [x] At `3481513ca6`, drop the first shutdown reply without a registered consumer on each runtime selection. Neither drain claimed completion. Both confirmed a final page on retry.
+- [ ] Verify the combined wheel waits for outstanding producers. A clean page cannot substitute for a consumer acknowledgement.
 - [ ] Confirm the final hosted run. Check shutdown with a counted consumer, an unbound page without a consumer and regressing counters.
 
 ### Upgrades and platform checks
@@ -56,6 +58,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Verify delayed discovery, clock rollback, cross-writer and direct writes, reservation abandonment, Forget/prune and current/prior durable recovery before enabling new pre-durable discovery retention. Do not mark these new ticket/ordering protections complete on the combined migration. Keep prototype source and historical evidence; the final smaller migration preserves main's counted pre-durable refusal and existing durable store retry/recovery.
 
 ## Verification history
+
+At `3481513ca6`, the Rust grant recheck and the native workspace launcher share the state directory decision. The installed macOS arm64 wheel passed the two grant checks with both runtime selections. A narrowed plan left the link absent. Replacing the directory with a symlink prevented launch and restoring it allowed the original grant again. The previous request format still returned only the unchanged flag. All 31 installed commands completed with version-specific skips after a local scheduler error required restarting five commands.
 
 ### Combined verification
 
