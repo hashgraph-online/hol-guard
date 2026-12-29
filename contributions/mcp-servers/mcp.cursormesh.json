@@ -1,0 +1,64 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.cursormesh",
+  "version": "1.0.0",
+  "name": "CursorMesh",
+  "description": "Local MCP bridge (127.0.0.1:47891) connecting MCP clients to the free CursorMesh Chrome & Edge extension with visible multi-agent AI cursors, colored tab groups, Shadow DOM snapshots, native CDP file uploads, domain allowlist/denylist rules, and an instant STOP button. Requires the browser extension and local pairing token. External and off until enabled.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.jornkbz",
+    "displayName": "CursorMesh",
+    "url": "https://cursormesh.app"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://cursormesh.app",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "@cursormesh/mcp-bridge"
+  },
+  "riskClasses": [
+    "browser-automation",
+    "external-network-read",
+    "external-account-read",
+    "external-shared-state-write",
+    "local-file-read"
+  ],
+  "tools": [
+    { "name": "list_tabs", "state": "review" },
+    { "name": "open_tab", "state": "review" },
+    { "name": "switch_tab", "state": "review" },
+    { "name": "close_tab", "state": "review" },
+    { "name": "navigate", "state": "review" },
+    { "name": "snapshot", "state": "review" },
+    { "name": "screenshot", "state": "review" },
+    { "name": "hover", "state": "inherit" },
+    { "name": "click", "state": "review" },
+    { "name": "fill", "state": "review" },
+    { "name": "press_key", "state": "review" },
+    { "name": "upload_file", "state": "review" },
+    { "name": "scroll", "state": "inherit" },
+    { "name": "wait_for", "state": "inherit" },
+    { "name": "notify_user", "state": "inherit" },
+    { "name": "release_cursor", "state": "inherit" }
+  ],
+  "referenceUrls": [
+    "https://cursormesh.app/",
+    "https://cursormesh.app/docs/",
+    "https://cursormesh.app/docs/#threat-model",
+    "https://cursormesh.app/privacy/",
+    "https://github.com/jornkbz/cursormesh-mcp",
+    "https://www.npmjs.com/package/@cursormesh/mcp-bridge",
+    "https://glama.ai/mcp/servers/jornkbz/cursormesh-mcp"
+  ],
+  "saferAlternatives": [
+    "Run CursorMesh in a dedicated secondary Chrome/Edge profile when browsing untrusted sites.",
+    "Enable Allowlist mode and Agent-group isolation (restrictToAgentGroup) in Side Panel -> Security so agents only see their own tab group and approved domains.",
+    "Keep sensitive-action confirmation enabled and keep upload_file, fill, click, navigate, and tab-inspection tools on Review.",
+    "Use the floating STOP button (or Alt+Shift+X) to immediately halt all active agents."
+  ]
+}
