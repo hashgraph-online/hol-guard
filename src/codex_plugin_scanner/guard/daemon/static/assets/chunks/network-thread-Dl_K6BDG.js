@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-DoZBlOUn.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-w_zRZOCl.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-WkhubX00.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-CGgdcKr2.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, _ as __vitePreload, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-w_zRZOCl.js";
+import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-CGgdcKr2.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./connect-guard-cloud-button-vvdpaul5.js";
 import "./app-catalog-QSejsdJy.js";
@@ -192,7 +192,8 @@ function Transcript({
   network,
   busy,
   stop,
-  followUp
+  followUp,
+  shareAnswer
 }) {
   const complete = !thread.next && thread.replies.length > 0;
   const replies = thread.replies.map((reply, index) => {
@@ -204,7 +205,8 @@ function Transcript({
         name(reply.app)
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "whitespace-pre-wrap leading-relaxed", children: reply.text }),
-      folder && /* @__PURE__ */ jsxRuntimeExports.jsx(SaveReply, { network, thread: thread.thread_id, folder, followUp, last, ...reply })
+      folder && /* @__PURE__ */ jsxRuntimeExports.jsx(SaveReply, { network, thread: thread.thread_id, folder, followUp, last, ...reply }),
+      last && shareAnswer && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => shareAnswer(reply.text), children: "Share answer…" })
     ] }, thread.thread_id + reply.app);
   });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3 [overflow-wrap:anywhere]", children: [
@@ -433,7 +435,7 @@ function ThreadRecipients({ projects, sessions, recipients, change, connecting }
     ] })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DoZBlOUn.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-WkhubX00.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -716,7 +718,8 @@ function OverviewConversation({
   canStartOmp,
   rosterReady,
   team,
-  settings
+  settings,
+  shareAnswer
 }) {
   const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
@@ -932,7 +935,17 @@ function OverviewConversation({
   if (!composing && !thread && !(failed && apps.length >= 2)) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Group conversation", className: "min-w-0 space-y-3 rounded-xl bg-white p-4 text-brand-dark [&_button]:scroll-my-24", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "font-semibold", children: thread ? "Latest conversation" : "Ask your agents" }),
-    thread && /* @__PURE__ */ jsxRuntimeExports.jsx(Transcript, { thread, network, busy, stop, followUp }),
+    thread && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      Transcript,
+      {
+        thread,
+        network,
+        busy,
+        stop,
+        followUp,
+        shareAnswer: !busy && !gate && !loadingNote && !connecting && !writing && !readFailed ? shareAnswer : void 0
+      }
+    ),
     error && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", children: [
       error,
       " ",

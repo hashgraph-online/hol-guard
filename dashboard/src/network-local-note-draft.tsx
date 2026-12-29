@@ -1,8 +1,11 @@
-import { useRef } from "react";
+import type { NetworkSenderSelection } from "./guard-api";
+import { deviceProfiles, NetworkAccessError, type DeviceProfilePage } from "./network-enrollment-api";
+import { profileLabels } from "./network-choice-labels";
+import { useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { useCopyValue } from "./network-transfer";
 
-export function LocalClusterNoteDraft({ text, discard }: { text: string; discard: () => void }) {
+export function LocalClusterNoteDraft({ text, discard, brokerOnly }: { brokerOnly?: boolean; text: string; discard: () => void }) {
   const noteField = useRef<HTMLTextAreaElement>(null);
   const { copy, status } = useCopyValue(text,
     "Note copied. Paste it into the chat you choose.",
@@ -17,12 +20,38 @@ export function LocalClusterNoteDraft({ text, discard }: { text: string; discard
   return <div className="space-y-2">
     <p className="text-sm">Nothing sent. Finish setting up messaging in Shared context to send this note in the Cluster.</p>
     <textarea ref={noteField} aria-label="Unsent note" className="w-full rounded-lg border p-3" rows={4} value={text} readOnly />
-    <p className="text-sm">Read the note before you paste it into a chat. Your agent could follow instructions in it, like editing files it can access.</p>
+    {!brokerOnly && <p className="text-sm">Read the note before you paste it into a chat. Your agent could follow instructions in it, like editing files it can access.</p>}
     <div className="flex flex-wrap gap-2">
-      <ActionButton variant="outline" onClick={copyNote}>Copy note</ActionButton>
+      {!brokerOnly && <ActionButton variant="outline" onClick={copyNote}>Copy note</ActionButton>}
       <ActionButton variant="quiet" onClick={discard}>Discard draft</ActionButton>
     </div>
     <p role="status" className="text-sm empty:sr-only">{status}</p>
     <p className="text-sm">Leaving this screen closes the draft.</p>
   </div>;
+}
+
+export function useNoteSender(setError: (message: string | null) => void) {
+  const [sender, setSender] = useState<NetworkSenderSelection>();
+  const [profiles, setProfiles] = useState<DeviceProfilePage>();
+  const [loadingNames, setLoadingNames] = useState(false);
+  const label = profileLabels(profiles?.profiles);
+  async function loadNames() {
+    setLoadingNames(true);
+    setError(null);
+    try {
+      const page = await deviceProfiles({ action: "list" });
+      const local = page.profiles.filter(p => p.thisDevice);
+      if (!local.length) setError("Set up a work name on this device in Profiles first.");
+      else if (sender) setError("Names refreshed. Choose a work name again or send with your device only.");
+      setProfiles({ ...page, profiles: local });
+      setSender(undefined);
+    } catch (error) {
+      setError(error instanceof NetworkAccessError
+        ? error.message + " A work name is optional."
+        : "Guard couldn’t refresh work names. Check your Cloud connection and try again.");
+    } finally {
+      setLoadingNames(false);
+    }
+  }
+  return { sender, setSender, profiles, label, loadingNames, loadNames };
 }
