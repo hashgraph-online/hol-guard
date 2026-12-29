@@ -306,8 +306,8 @@ export default function OverviewConversation({
             </ActionButton>
           )}
           {enough && <ThreadRecipients projects={projects} sessions={sessions} recipients={choices} change={choose} connecting={connecting} />}
-          {settings && connection && thread !== undefined && !order.length && !draft.recovering &&
-            <TeamFolder refreshing={!loaded || !rosterReady || readFailed} {...{ network, device, apps, settings, choose, enough }} refresh={connection.refresh} focus={() => composer.current?.focus()} />}
+          {settings && connection && thread !== undefined && !draft.recovering &&
+            <TeamFolder refreshing={!loaded || !rosterReady || readFailed} {...{ network, device, apps, settings, choose }} enough={order.length > 0 || apps.every(app => projects.some(p => p.app === app))} refresh={connection.refresh} focus={() => composer.current?.focus()} />}
           {draft.field}
           {canStart && codex && (available || terminal) && (
             <label className="flex min-h-11 items-center gap-2 text-sm">

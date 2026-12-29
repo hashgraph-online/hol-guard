@@ -91,7 +91,7 @@ export function ReopenTeam({ thread, network, device, apps, previous, ready, con
     try {
       const result = await setupClusterTeam(
         { network, device, apps: team, previousThread: thread.thread_id },
-        path, false, proof, controller.signal,
+        path, proof, controller.signal,
       );
       if (controller.signal.aborted) return;
       if (typeof result === "string" || !choose(result)) throw new Error();

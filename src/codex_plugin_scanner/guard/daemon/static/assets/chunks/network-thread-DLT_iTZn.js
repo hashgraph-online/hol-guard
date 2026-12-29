@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-CN98d1A3.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-PMRlsb7N.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-DoZBlOUn.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-w_zRZOCl.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, _ as __vitePreload, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-PMRlsb7N.js";
+import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-w_zRZOCl.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./connect-guard-cloud-button-vvdpaul5.js";
 import "./app-catalog-QSejsdJy.js";
@@ -433,7 +433,7 @@ function ThreadRecipients({ projects, sessions, recipients, change, connecting }
     ] })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CN98d1A3.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DoZBlOUn.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -501,7 +501,6 @@ function ReopenTeam({ thread, network, device, apps, previous, ready, connection
       const result = await setupClusterTeam(
         { network, device, apps: team, previousThread: thread.thread_id },
         path,
-        false,
         proof,
         controller.signal
       );
@@ -972,7 +971,7 @@ function OverviewConversation({
         }
       ),
       enough && /* @__PURE__ */ jsxRuntimeExports.jsx(ThreadRecipients, { projects, sessions, recipients: choices, change: choose, connecting }),
-      settings && connection && thread !== void 0 && !order.length && !draft.recovering && /* @__PURE__ */ jsxRuntimeExports.jsx(TeamFolder, { refreshing: !loaded || !rosterReady || readFailed, ...{ network, device, apps, settings, choose, enough }, refresh: connection.refresh, focus: () => composer.current?.focus() }),
+      settings && connection && thread !== void 0 && !draft.recovering && /* @__PURE__ */ jsxRuntimeExports.jsx(TeamFolder, { refreshing: !loaded || !rosterReady || readFailed, ...{ network, device, apps, settings, choose }, enough: order.length > 0 || apps.every((app) => projects.some((p) => p.app === app)), refresh: connection.refresh, focus: () => composer.current?.focus() }),
       draft.field,
       canStart && codex && (available || terminal) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2 text-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(

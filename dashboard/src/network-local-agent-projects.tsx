@@ -188,7 +188,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
         : "Cloud agents need a connector before they can receive a request."}</p>
       {starterApps.every(app=>attached.has(app)) ?
         <Suspense fallback={<p>Opening setup…</p>}>
-          <ProjectSetup app={starterApps[0]} name={starterNames} settings={setup}
+          <ProjectSetup key={JSON.stringify([network, device, starterApps])} app={starterApps[0]} name={starterNames} settings={setup}
             team={{network,device,apps:starterApps}} refreshing={projectBusy}
             ready={(_, team) => {
               setReceipt(undefined);
