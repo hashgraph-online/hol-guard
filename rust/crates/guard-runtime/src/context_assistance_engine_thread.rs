@@ -39,6 +39,7 @@ pub(super) struct Conversation {
     attachment: Option<Attachment>,
     replies: Vec<String>,
     requested: bool,
+    receipts_only: bool,
     #[cfg(unix)]
     pending_turns: BTreeMap<String, local::Turn>,
     #[cfg(unix)]
@@ -232,11 +233,7 @@ impl Engine {
         .ok_or(RuntimeError::ScopeDenied)?;
         self.agents
             .check_connectors(&network, &device, &participants, &ids)?;
-        if self
-            .threads
-            .get(&network)
-            .is_some_and(|t| t.replies.len() < t.apps.len())
-        {
+        if self.threads.get(&network).is_some_and(|t| !t.ended()) {
             return Err(RuntimeError::ScopeDenied);
         }
         let id = hex::encode(crate::encrypted_secret_store::random_bytes(32));
@@ -280,6 +277,7 @@ impl Engine {
                 attachment,
                 replies: Vec::new(),
                 requested: false,
+                receipts_only: false,
                 #[cfg(unix)]
                 pending_turns: local,
                 #[cfg(unix)]
@@ -306,6 +304,9 @@ impl Engine {
         let Some(_thread) = self.threads.remove(network) else {
             return;
         };
+        self.stop_local_turns(_runtime, &_thread);
+    }
+    fn stop_local_turns(&mut self, _runtime: &mut VerifiedRuntime, _thread: &Conversation) {
         #[cfg(unix)]
         {
             local::cancel(&_thread.stopped);
@@ -322,7 +323,7 @@ impl Engine {
             .iter()
             .filter(|(_, t)| {
                 // A status poll must not discard the last agent's retry receipt.
-                (starting && t.replies.len() == t.apps.len())
+                (starting && t.ended())
                     || t.participants.iter().skip(t.replies.len()).any(|(s, id)| {
                         !self.agents.paired(s, id)
                             || self.scopes.get(id).is_none_or(|scope| scope.revoked)
@@ -346,7 +347,7 @@ impl Engine {
             .threads
             .get(network)
             .ok_or(RuntimeError::ContextStale)?;
-        if t.id != thread || t.replies.len() == t.apps.len() {
+        if t.id != thread || t.ended() {
             return Err(RuntimeError::ContextStale);
         }
         self.remove_thread(runtime, network);
@@ -363,11 +364,7 @@ impl Engine {
         // Read completed rounds through the same identity check used after
         // restart. A replaced team sees no history, while live senders can
         // still retry an identical reply through take_turn.
-        if self
-            .threads
-            .get(network)
-            .is_none_or(|t| t.replies.len() == t.apps.len())
-        {
+        if self.threads.get(network).is_none_or(|t| t.ended()) {
             return Ok(json!({"thread":previous(self,network)?}));
         }
         self.check_thread(runtime, network)?;
@@ -448,11 +445,6 @@ impl Engine {
                     t.replies.pop();
                     return Err(error);
                 }
-                // A completed turn can acknowledge retries without retaining
-                // the received note or requiring it to remain available.
-                if t.replies.len() == t.participants.len() && t.has_received_note() {
-                    t.attachment = None;
-                }
             } else if t.replies[pos] != arguments.text {
                 return Err(RuntimeError::ScopeDenied);
             }
@@ -473,6 +465,9 @@ impl Engine {
         view["your_turn"] = json!(pos == t.replies.len());
         if pos < t.replies.len() && t.has_received_note() {
             view["note"] = Value::Null;
+            if t.ended() {
+                t.keep_receipts();
+            }
         }
         Ok(view)
     }

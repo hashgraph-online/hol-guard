@@ -2,6 +2,19 @@
 use super::*;
 
 impl Conversation {
+    pub(super) fn ended(&self) -> bool {
+        self.receipts_only || self.replies.len() == self.apps.len()
+    }
+
+    pub(super) fn keep_receipts(&mut self) {
+        self.receipts_only = true;
+        self.attachment = None;
+        self.participants.truncate(self.replies.len());
+        self.message.clear();
+        #[cfg(unix)]
+        self.pending_turns.clear();
+    }
+
     pub(super) fn has_received_note(&self) -> bool {
         self.attachment
             .as_ref()
@@ -30,7 +43,7 @@ impl Engine {
             return Ok(false);
         };
         let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
-        if !t.has_received_note() {
+        if !t.receipts_only && !t.has_received_note() {
             return Ok(false);
         }
         let Some((_, text)) = t
@@ -53,6 +66,9 @@ impl Engine {
         runtime: &mut VerifiedRuntime,
         network: &str,
     ) -> Result<(), RuntimeError> {
+        if self.threads.get(network).is_some_and(|t| t.receipts_only) {
+            return Err(RuntimeError::ScopeDenied);
+        }
         let received = self.check_received_turn(runtime, network)?;
         let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
         self.check_team(network, t)?;
@@ -262,7 +278,13 @@ impl Engine {
             }
         }
         if let Err(error) = self.selection_text(runtime, network, &note) {
-            self.remove_thread(runtime, network);
+            if let Some(mut thread) = self.threads.remove(network) {
+                self.stop_local_turns(runtime, &thread);
+                if !thread.replies.is_empty() {
+                    thread.keep_receipts();
+                    self.threads.insert(network.to_owned(), thread);
+                }
+            }
             return Err(error);
         }
         Ok(true)
