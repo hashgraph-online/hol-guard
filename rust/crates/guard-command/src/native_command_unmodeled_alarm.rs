@@ -163,11 +163,13 @@ fn gives_perl_another_meaning(shell: &str) -> bool {
         return true;
     };
     redefines(shell, |name| name == "perl")
+        || sets_a_computed_name(shell)
         || words.into_iter().any(|word| {
             shell_word(word).is_none_or(|(word, _)| {
                 let value = word.split_once('=').map_or("", |(_, value)| value);
-                word == "."
+                matches!(word.as_str(), "." | "trap")
                     || word.starts_with("PERL")
+                    || word.contains("${PERL")
                     || word == "PATH"
                     || word.starts_with("PATH=")
                     || word.starts_with("PATH+=")
@@ -176,6 +178,35 @@ fn gives_perl_another_meaning(shell: &str) -> bool {
                         .any(|word| REDEFINES.contains(word))
             })
         })
+}
+
+/// Whether a command sets a variable whose name another one supplies, as
+/// `export "$name=value"` does. That name could be one Perl reads.
+fn sets_a_computed_name(shell: &str) -> bool {
+    let Some(commands) = split_unquoted(shell, |next| ";&|(){}\n".contains(next)) else {
+        return true;
+    };
+    commands.into_iter().any(|command| {
+        let Some(words) = split_unquoted(command, char::is_whitespace) else {
+            return true;
+        };
+        let words: Vec<String> = words
+            .into_iter()
+            .filter_map(|word| shell_word(word).map(|(word, _)| word))
+            .collect();
+        let sets = words.iter().any(|word| {
+            matches!(
+                word.as_str(),
+                "export" | "declare" | "typeset" | "readonly" | "local" | "read"
+            )
+        }) || (words.iter().any(|word| word == "printf")
+            && words.iter().any(|word| word.starts_with("-v")));
+        sets && words.iter().any(|word| {
+            word.split('=')
+                .next()
+                .is_some_and(|name| name.contains(['$', '`']))
+        })
+    })
 }
 
 /// Where the body of the heredoc opened at `at` starts, and where the text
@@ -201,6 +232,10 @@ fn body_of(text: &str, at: usize) -> Option<(usize, usize)> {
         };
         if line == heredoc.delimiter {
             return Some((start, end));
+        }
+        // Joined to the next line, which then cannot close the body.
+        if !heredoc.quoted && line.ends_with('\\') {
+            return None;
         }
     }
     None

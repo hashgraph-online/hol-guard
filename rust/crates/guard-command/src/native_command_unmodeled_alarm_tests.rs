@@ -65,6 +65,15 @@ fn the_idiom_reads_as_a_time_limit() {
             "echo \u{a0}x; perl -e 'alarm (9); exec @ARGV' ls",
             "echo \u{a0}x; timeout 9 ls",
         ),
+        // Nothing joins the lines of a body whose delimiter is quoted.
+        (
+            "perl -e 'alarm 9; exec @ARGV' ssh web-1 'bash -s' <<'E'\nls \\\n-l\nE\n",
+            "timeout 9 ssh web-1 'bash -s' <<'E'\nls \\\n-l\nE\n",
+        ),
+        (
+            "export A=\"$B\"; read -r x < f; perl -e 'alarm 9; exec @ARGV' ls \"$x\"",
+            "export A=\"$B\"; read -r x < f; timeout 9 ls \"$x\"",
+        ),
         // The body runs on the other machine, whatever it redefines there.
         (
             "perl -e 'alarm 9; exec @ARGV' ssh web-1 'bash -s' <<'E' | tail -1\n. ./it's\nE\nperl -e 'alarm 8; exec @ARGV' ls",
@@ -123,6 +132,11 @@ fn anything_looser_is_not_read_as_one() {
         ". ./x; perl -e 'alarm 5; exec @ARGV' ls",
         "PERL5OPT=-Mx perl -e 'alarm 5; exec @ARGV' ls",
         "export PERL5LIB=x; perl -e 'alarm 5; exec @ARGV' ls",
+        "trap 'perl() { ls; }' DEBUG\nperl -e 'alarm 5; exec @ARGV' ls",
+        "name=PERL5OPT\nexport \"$name=-Mx\"\nperl -e 'alarm 5; exec @ARGV' ls",
+        "n=PERL5OPT; printf -v \"$n\" x; perl -e 'alarm 5; exec @ARGV' ls",
+        "set -a; : \"${PERL5OPT:=-Mx}\"; perl -e 'alarm 5; exec @ARGV' ls",
+        "cat <<E\nx\\\nE\nperl -e 'alarm 5; exec @ARGV' ls\nE\n",
         "export PATH=./bin:$PATH; perl -e 'alarm 5; exec @ARGV' ls",
         "export \"PATH\"=./bin; perl -e 'alarm 5; exec @ARGV' ls",
         "PATH+=:./bin; perl -e 'alarm 5; exec @ARGV' ls",
