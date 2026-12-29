@@ -69,7 +69,7 @@ impl Drop for Fixture {
     }
 }
 
-fn controls() -> guard_command::native_command_controls::CompiledNativeCommandControls {
+pub(crate) fn controls() -> guard_command::native_command_controls::CompiledNativeCommandControls {
     let program = guard_command::native_command_program::packaged_command_program().unwrap();
     let mut binding: guard_contracts::NativeCommandControlBindingV1 =
         serde_json::from_value(json!({

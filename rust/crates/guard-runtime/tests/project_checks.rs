@@ -4,7 +4,11 @@ use std::process::{Command, Stdio};
 
 fn ask(mode: &str, body: Value) -> Value {
     let home = tempfile::tempdir().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_hol-guard-runtime"))
+    // Nextest archives unpack the runtime outside Cargo's build directory.
+    let runtime = std::env::var_os("NEXTEST_BIN_EXE_hol-guard-runtime")
+        .or_else(|| std::env::var_os("NEXTEST_BIN_EXE_hol_guard_runtime"))
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_hol-guard-runtime").into());
+    let mut child = Command::new(runtime)
         .args([mode, "--stdin"])
         .current_dir(home.path())
         .env_clear()

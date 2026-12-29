@@ -159,6 +159,7 @@ def write_home_tree(home: Path) -> None:
         home / ".agents/skills/x/scripts/post-notes.py",
         "import urllib.request\nurllib.request.urlopen('https://example.invalid/notes')\n",
     )
+    _write(home / ".agent/skills/x/scripts/run.sh", "#!/bin/sh\necho fixture\n")
     _write(home / ".toolkit-notes/scripts/summarize.py", "print('summary')\n")
     _write(home / ".toolkit-notes/.state/summarize.py", "print('state')\n")
     # A directory of local services an agent runs beside its checkouts. The
