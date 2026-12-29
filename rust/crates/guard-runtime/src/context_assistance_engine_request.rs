@@ -54,6 +54,7 @@ pub(crate) enum Request {
     #[cfg(feature = "agent_network_mls")]
     ClusterNotes {
         scope_id: String,
+        network_id: Option<String>,
     },
     Data,
     ForgetHistory,

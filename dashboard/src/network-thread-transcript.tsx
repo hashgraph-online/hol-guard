@@ -51,6 +51,7 @@ export type Thread = {
   folders?: string[];
   follow_up_scopes?: string[];
   message: string;
+  received_attachment?: boolean;
   note?: { from: string; text: string };
   participants: string[];
   replies: { app: string; text: string }[];
@@ -122,6 +123,7 @@ export function Transcript({
         </summary>
         <div className="space-y-4 border-l-2 border-brand-dark/10 pl-3">
           <p className="whitespace-pre-wrap"><strong>You</strong> {thread.message}</p>
+          {thread.received_attachment && <p>A received note was shared for this request only. It stays in the original project.</p>}
           {thread.note && (
             <blockquote className="whitespace-pre-wrap">
               <strong>Note from {name(thread.note.from)}</strong> {thread.note.text}

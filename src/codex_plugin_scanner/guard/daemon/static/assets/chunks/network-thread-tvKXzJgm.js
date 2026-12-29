@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-WkhubX00.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-CGgdcKr2.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-sWlj1Vpg.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-CBhepq2L.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, _ as __vitePreload, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-CGgdcKr2.js";
+import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-CBhepq2L.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./connect-guard-cloud-button-vvdpaul5.js";
 import "./app-catalog-QSejsdJy.js";
@@ -234,6 +234,7 @@ function Transcript({
           " ",
           thread.message
         ] }),
+        thread.received_attachment && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "A received note was shared for this request only. It stays in the original project." }),
         thread.note && /* @__PURE__ */ jsxRuntimeExports.jsxs("blockquote", { className: "whitespace-pre-wrap", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { children: [
             "Note from ",
@@ -435,7 +436,7 @@ function ThreadRecipients({ projects, sessions, recipients, change, connecting }
     ] })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-WkhubX00.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-sWlj1Vpg.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -709,6 +710,7 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
     connection: nativeSetup ? { approval, allProjects, refresh: () => reload((v) => v + 1) } : void 0
   };
 }
+const received = (a) => !!a?.revision && typeof a.revision === "object" && "received" in a.revision;
 function OverviewConversation({
   network,
   device,
@@ -762,7 +764,8 @@ function OverviewConversation({
   const readyToConnect = loaded && order.length >= 2 && selected.every(Boolean) && !failed && !readFailed && thread !== void 0;
   const { nextChat, onSetup, onManage, connecting } = useConnectorTeam(chats, readyToConnect ? next : void 0);
   const full = occupied + fresh.length > 8;
-  const valid = readyToConnect && !writing && !connecting && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !loadingNote && (!attachment || !!source);
+  const localOnly = fresh.length === choices.length;
+  const valid = readyToConnect && !writing && !connecting && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !loadingNote && (!attachment || !!source && (!received(attachment) || localOnly));
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
   const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length && !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering && previous && previous.length >= 2 && previous.every((p) => p !== void 0) ? async (app, text) => {
@@ -797,16 +800,16 @@ function OverviewConversation({
       const signal = AbortSignal.timeout(12e3);
       const result = await ask(
         "workspace",
-        { action: "cluster_notes", scope_id: project.scope_id },
+        { action: "cluster_notes", scope_id: project.scope_id, network_id: draft2 || reply || !localOnly ? void 0 : network },
         void 0,
         signal
       );
       if (!Array.isArray(result.notes) || !result.revision) throw new Error();
       const choices2 = result.notes.filter(
-        (note) => typeof note?.id === "string" && typeof note.text === "string" && fitsSharedNote(project.app, note.text)
+        (note) => typeof note?.id === "string" && typeof note.text === "string" && (typeof note.received === "string" || fitsSharedNote(project.app, note.text))
       ).map((note) => ({
         scope_id: project.scope_id,
-        revision: result.revision,
+        revision: typeof note.received === "string" ? { received: note.received } : result.revision,
         note_id: note.id,
         text: note.text
       })).reverse();
@@ -881,7 +884,7 @@ function OverviewConversation({
           network_id: network,
           device_ref: device,
           message,
-          attachment,
+          attachment: received(attachment) ? { ...attachment, text: "" } : attachment,
           participants: selected.map((p) => {
             const id = sessions.get(p.scope_id);
             return [id, p.scope_id];
@@ -1040,7 +1043,7 @@ function OverviewConversation({
         )
       ] })),
       !writing && selected.map(
-        (p) => p && !!p.sharing?.notes.documents && !attachment && /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "outline", onClick: () => void attach(p), children: [
+        (p) => p && (!!p.sharing?.notes.documents || localOnly && p.received_note_networks?.includes(network)) && !attachment && /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "outline", onClick: () => void attach(p), children: [
           "Choose a note from ",
           name(p.app)
         ] }, p.scope_id)
@@ -1049,7 +1052,8 @@ function OverviewConversation({
       noteError && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: noteError }),
       attachment && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { open: true, className: "group space-y-2 rounded-lg bg-slate-50 p-3 text-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer break-words font-semibold", children: [
-          source ? "Note from " + name(source.app) : "Source disconnected",
+          !source && "Source disconnected",
+          source && (received(attachment) ? "Received note in " : "Note from ") + name(source.app),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block truncate font-normal group-open:hidden", children: attachment.text })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("blockquote", { className: "whitespace-pre-wrap break-words", children: attachment.text }),
@@ -1062,11 +1066,15 @@ function OverviewConversation({
             onChange: (e) => setAttachment(notes.find((note) => note.note_id === e.target.value)),
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("option", { disabled: true, value: "", children: "Choose another note" }),
-              notes.filter((n) => n.note_id !== attachment.note_id).map((note) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: note.note_id, children: note.text.slice(0, 80) }, note.note_id))
+              notes.filter((n) => n.note_id !== attachment.note_id).map((note) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: note.note_id, children: [
+                received(note) && "Received · ",
+                note.text.slice(0, 80)
+              ] }, note.note_id))
             ]
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Each agent saves a copy. Other chats with project access can see it." }),
+        received(attachment) && !localOnly && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Remove this note or start fresh local sessions for everyone." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : "Each agent saves a copy. Other chats with project access can see it." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           ActionButton,
           {
