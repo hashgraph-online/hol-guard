@@ -46,6 +46,9 @@ pub(in crate::pretool) fn read_only_cd_walk(
     {
         return false;
     }
+    if crate::pretool::git_helper_context::leaves_a_helper_unprobed(model, context) {
+        return false;
+    }
     let mut possible = vec![start.to_owned()];
     let mut changes = 0usize;
     for (index, segment) in model.segments.iter().enumerate() {

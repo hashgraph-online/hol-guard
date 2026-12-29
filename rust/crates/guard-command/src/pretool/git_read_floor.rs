@@ -160,6 +160,7 @@ use decision::verdict;
 
 #[path = "git_read_floor_prefix.rs"]
 mod prefix;
+pub(super) use prefix::may_inspect;
 use prefix::{after_git_read_prefix, git_after_later_cd, proven_reads};
 #[path = "git_read_floor_split.rs"]
 mod split;

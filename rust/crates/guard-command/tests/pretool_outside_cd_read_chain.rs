@@ -156,3 +156,27 @@ fn a_directory_walk_still_reviews_what_it_cannot_prove() {
         assert_ne!(result.minimum_action, "allow", "{command}");
     }
 }
+
+/// A checkout's `core.fsmonitor` names a program Git starts. It is looked for
+/// in the checkout the chain enters, not only where the command started.
+#[test]
+fn a_git_step_keeps_its_review_where_the_entered_checkout_configures_a_helper() {
+    let (root, session, sibling, _cleanup) = checkouts("helper");
+    let s = quoted_path(&sibling);
+    let tool = quoted_path(&sibling.join("tool"));
+    git(
+        &root,
+        &sibling,
+        &["config", "core.fsmonitor", "./tool/watch.sh"],
+    );
+    for command in [
+        format!("cd {tool}; ls && cd {s} && git apply --check fix.patch"),
+        format!("cd {tool}; ls && cd {s} && cat fix.patch | git apply --check"),
+        format!("cd {tool}; cd {s}; cat fix.patch | git apply --check"),
+        format!("cd {tool}; cd {s}; git status --short | head -5"),
+        format!("cd {tool}; ls && cd {s} && git diff | head -5"),
+    ] {
+        let result = decide(&root, &session, "claude-code", &command);
+        assert_ne!(result.minimum_action, "allow", "{command}");
+    }
+}
