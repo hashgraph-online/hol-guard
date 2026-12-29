@@ -475,6 +475,9 @@ fn only_a_server_every_entry_wraps_in_this_runtimes_relay_reads_as_relayed() {
     };
     let relayed_here = |entry: Value| relayed_with(&at_home(entry), guard_home.path());
     assert!(relayed_here(relayed(own, &wraps)));
+    // Windows finds `npx` under a name that ends in capitals.
+    let windows = ["--command", r"C:\node\npx.CMD", "--arg=@playwright/mcp"];
+    assert!(relayed_here(relayed(own, &windows)));
     let elsewhere = tempfile::tempdir().expect("another home");
     assert!(!relayed_with(
         &at_home(relayed(own, &wraps)),

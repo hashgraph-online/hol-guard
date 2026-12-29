@@ -135,6 +135,8 @@ pub mod browser_driver_ledger;
 mod browser_driver_live_draft;
 mod browser_driver_other_reason;
 mod browser_driver_page_load;
+#[cfg(test)]
+mod browser_driver_pages_tests;
 mod browser_driver_pin;
 mod browser_driver_record;
 mod browser_driver_running;

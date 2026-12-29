@@ -7546,6 +7546,10 @@
     "expectation": "allow",
     "sha256": "3cbdf18305917599c3ac346a1e864156ef416e5c70a24f0669d6c451a5835995"
    },
+   "omp-native-skill-helper-by-the-home-shortcut": {
+    "expectation": "allow",
+    "sha256": "d002dd6f91072f0eeb21295520fca9315d1ec30193a85b30702c1bf23b73dab6"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"
@@ -7696,6 +7700,10 @@
    "contained-entry-new-temp-folder-script-quiet": {
     "expectation": "allow",
     "sha256": "f9bb8290ab6e7c30216877e2bfd8c420c56ccfc523e91af2b07c9eb4d3fbd84c"
+   },
+   "omp-native-git-read-saved-into-a-new-temporary-folder": {
+    "expectation": "allow",
+    "sha256": "dfe01822ce85fdac8b9183c37823b60eae3a9255691cbbda87d0db0d443c1d48"
    },
    "contained-entry-new-temp-folder-behind-link-denied": {
     "expectation": "block",
@@ -9277,6 +9285,14 @@
    "browser-blocked-page-tool-carries-private-text": {
     "expectation": "block",
     "sha256": "f916d301349fb29ce0c58251755157da2b33e58f934565a00137a63c54f814f3"
+   },
+   "browser-quiet-driver-looks-after-open": {
+    "expectation": "allow",
+    "sha256": "225f17d150f3c22e64f9fd0a2b5f6460c3caed52b78df15cbbc2ad8ec6e26fab"
+   },
+   "browser-blocked-driver-script-reads-cookie-after-open": {
+    "expectation": "block",
+    "sha256": "3e0dd847aa4880ada41cacfd39ae800cac43fad53d5038e4368fa5960fef7325"
    },
    "browser-blocked-upload-environment-file": {
     "expectation": "block",

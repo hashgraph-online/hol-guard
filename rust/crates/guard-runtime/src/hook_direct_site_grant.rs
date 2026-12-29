@@ -144,6 +144,55 @@ pub(crate) fn hand_over_allowed(
     }
 }
 
+/// What the policy's answer `edge` to a tool call leaves for the session's later calls: the page a
+/// call without a browser review may have left, and the handoff to the relay. Every route that
+/// answers a hook runs it, or a session served by one route alone would never pair.
+pub(crate) fn after_policy_answer(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: super::review_request::browser::HookLaunch<'_>,
+    edge: &[u8],
+) {
+    forget_unless_browser_review(harness, payload, guard_home, edge);
+    hand_over_allowed(harness, payload, guard_home, launch, edge);
+}
+
+/// [`after_policy_answer`] for an envelope the daemon sends, read before the envelope moves.
+pub(crate) struct AnsweredCall {
+    harness: String,
+    payload: Map<String, Value>,
+    guard_home: String,
+    workspace: Option<String>,
+    home_dir: String,
+}
+
+impl AnsweredCall {
+    /// None for another event, and for Watch, where the call was not decided.
+    pub(crate) fn of(envelope: &guard_contracts::GuardHookEnvelopeV2) -> Option<Self> {
+        if envelope.recording_only
+            || crate::edge::authoritative_event(envelope).ok()? != "PreToolUse"
+        {
+            return None;
+        }
+        Some(Self {
+            harness: crate::edge::canonical_harness(&envelope.harness).ok()?,
+            payload: envelope.raw_payload.as_object()?.clone(),
+            guard_home: envelope.source.guard_home.clone(),
+            workspace: envelope.source.cwd.clone(),
+            home_dir: envelope.source.home_dir.clone(),
+        })
+    }
+
+    pub(crate) fn after(&self, edge: &[u8]) {
+        let launch = super::review_request::browser::HookLaunch {
+            workspace: self.workspace.as_deref(),
+            home_dir: Some(&self.home_dir),
+        };
+        after_policy_answer(&self.harness, &self.payload, &self.guard_home, launch, edge);
+    }
+}
+
 /// [`selectors`] for a hook `payload`, shared with the daemon path's saved-approval step.
 pub(crate) fn site_selectors(
     harness: &str,

@@ -133,7 +133,7 @@ fn bounded_nonempty(value: &str, maximum: usize, code: &str) -> Result<(), Strin
 mod harness_aliases;
 pub(crate) use harness_aliases::HARNESS_ALIASES;
 
-fn canonical_harness(value: &str) -> Result<String, String> {
+pub(crate) fn canonical_harness(value: &str) -> Result<String, String> {
     bounded_nonempty(value, MAX_HARNESS_BYTES, "native_hook_harness_invalid")?;
     let normalized = value.trim().to_ascii_lowercase().replace('_', "-");
     let canonical = HARNESS_ALIASES

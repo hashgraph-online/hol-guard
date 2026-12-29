@@ -61,6 +61,16 @@ pub(crate) fn simple_commands(text: &str) -> Option<Vec<Simple>> {
 
 /// [`simple_commands`], and every redirect in `text` in the order written.
 pub(crate) fn commands_and_redirects(text: &str) -> Option<(Vec<Simple>, Vec<Redirect>)> {
+    scan(text).map(|scan| (scan.found, scan.redirects))
+}
+
+/// Whether `text` holds a here-string that feeds no program of its own, as
+/// `<<< "$(date)"` does. [`simple_commands`] has no command to list it with.
+pub(crate) fn feeds_no_program(text: &str) -> bool {
+    scan(text).is_some_and(|scan| scan.unfed)
+}
+
+fn scan(text: &str) -> Option<Scan<'_>> {
     if text.len() > MAX_CHARS || text.contains("\\\n") {
         return None;
     }
@@ -69,9 +79,10 @@ pub(crate) fn commands_and_redirects(text: &str) -> Option<(Vec<Simple>, Vec<Red
         at: 0,
         found: Vec::new(),
         redirects: Vec::new(),
+        unfed: false,
     };
     scan.list(false, 0)?;
-    Some((scan.found, scan.redirects))
+    Some(scan)
 }
 
 struct Scan<'a> {
@@ -79,6 +90,7 @@ struct Scan<'a> {
     at: usize,
     found: Vec<Simple>,
     redirects: Vec<Redirect>,
+    unfed: bool,
 }
 
 impl Scan<'_> {
@@ -160,6 +172,8 @@ impl Scan<'_> {
         let simple = std::mem::take(current);
         if !simple.words.is_empty() {
             self.found.push(simple);
+        } else {
+            self.unfed |= !simple.here_strings.is_empty();
         }
     }
 

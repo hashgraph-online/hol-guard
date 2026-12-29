@@ -28,6 +28,7 @@ fn descriptor_copy(respelled_copy: bool) -> RedirectProjection {
         scratch_writes: false,
         init_chain: false,
         written: Vec::new(),
+        saved: Vec::new(),
         inert_sinks: true,
         respelled_copy,
         reads_input: false,

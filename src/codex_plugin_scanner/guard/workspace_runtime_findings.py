@@ -168,7 +168,7 @@ def assessment_context_digest(feed_digest: str, runtime_digest: str | None) -> s
     v12: runs check agent instruction files.
     """
 
-    encoded = f"guard.workspace-context.v12\0{feed_digest}\0{runtime_digest or 'unknown'}"
+    encoded = f"guard.workspace-context.v13\0{feed_digest}\0{runtime_digest or 'unknown'}"
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 

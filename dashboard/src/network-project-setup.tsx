@@ -110,9 +110,8 @@ export function ProjectConnection({ scope, name, settings, checking, reload, dra
 }
 
 export default function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder: suggestion, previousFolder, additional, onExpand, team }: {
-  team?: {network:string;device:string;apps:string[]};
-  additional?: boolean;
-  onExpand?: () => void;
+  team?: {network:string;device:string;apps:string[]; onSaving?: (saving: boolean) => void};
+  additional?: boolean; onExpand?: () => void;
   previousFolder?: string;
   existing?: ContextWorkspaceScope;
   suggestedFolder?: string;
@@ -301,6 +300,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     const { signal } = request.current;
     try {
       if (team && step !== "revoked") {
+        team.onSaving?.(true);
         const result=await setupClusterTeam(team,path,step==="unknown",proof,signal);
         if (signal.aborted) return;
         if (typeof result==="string") setStep(result); else ready(result[0], result);
@@ -355,10 +355,10 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         setStep("proof");
         return;
       }
-    }
+    } finally { team?.onSaving?.(false); }
     setStep("unknown");
   }
-  const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : "Choose one folder for all three";
+  const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : team?.apps.length === 4 ? "Choose one folder for all four" : "Choose one folder for all three";
   const label = team ? "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
   function canExpand(status: ContextAssistanceStatus) {
     return status.preferences.resource_profile === "balanced"

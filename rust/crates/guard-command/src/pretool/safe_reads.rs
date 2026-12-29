@@ -187,6 +187,8 @@ pub(super) fn command_read_target(
                     context.cwd,
                 ))
             || (!allow_directory
+                && super::chain_temporary::saved_in_missing_folder(value, context))
+            || (!allow_directory
                 && super::read_paths::home_hidden_content_read(
                     value,
                     context.home_dir,

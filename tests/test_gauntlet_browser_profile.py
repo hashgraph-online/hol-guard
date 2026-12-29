@@ -83,7 +83,11 @@ def test_every_state_preset_is_accepted(fixture: str) -> None:
 
 
 def test_the_opened_site_preset_is_only_for_the_built_in_browsers() -> None:
-    _refused({**QUIET, "browser_fixture": PRODUCT_OPENED_SITE}, "built-in browsers only")
+    other = "mcp__chrome-devtools__take_snapshot"
+    case = {**QUIET, "browser_fixture": PRODUCT_OPENED_SITE}
+    _refused({**case, "required_tools": [other]}, "built-in browsers only")
+    # The reference driver names the page it ended on, so it can stand in this state as well.
+    assert _load(case)[0].required_tools == (SNAPSHOT,)
 
 
 @pytest.mark.parametrize("script", PROVIDER_SCRIPTS)

@@ -419,17 +419,11 @@ fn answer(
     };
     let (edge, fence_wait) = fence::evaluate(envelope, policy_store)?;
     if pre_tool && !recording_only {
-        saved_decision::site_grant::forget_unless_browser_review(
-            &request.harness,
-            &saved_decision_payload,
-            &guard_home,
-            &edge,
-        );
         let launch = saved_decision::review_request::browser::HookLaunch {
             workspace: Some(&workspace),
             home_dir: Some(&request_home),
         };
-        saved_decision::site_grant::hand_over_allowed(
+        saved_decision::site_grant::after_policy_answer(
             &request.harness,
             &saved_decision_payload,
             &guard_home,

@@ -41,7 +41,7 @@ use checks::Run;
 pub(super) const RESULT_SCHEMA: &str = "guard.workspace-plugins.v1";
 /// Moves whenever the files read or a rule set changes, so a stored result
 /// names what produced it.
-pub(super) const DETECTOR_VERSION: &str = "plugin-manifest-v1";
+pub(super) const DETECTOR_VERSION: &str = "plugin-manifest-v2";
 pub(super) const MAX_PLUGIN_FINDINGS: usize = 200;
 /// Larger than any hand-written manifest or plugin configuration.
 const MAX_FILE_BYTES: usize = 1024 * 1024;
