@@ -3,7 +3,7 @@
   "id": "mcp.health-vietnam",
   "version": "1.2.0",
   "name": "Health Vietnam MCP",
-  "description": "Read-only MCP server with 12 informational tools for multilingual medical guides, ICD-10 and WHO ATC, calculators, health quizzes, Vietnam medical and BHYT facilities, and healthcare jobs. Directory queries, calculator inputs, and unknown tools require review. For informational use only. Do not send identifiable health data. Off until enabled.",
+  "description": "Read-only MCP server with 12 informational tools for multilingual medical guides, ICD-10 and WHO ATC, calculators, health quizzes, Vietnam medical and BHYT facilities, and healthcare jobs. Clinical recommendations, directory queries, calculator inputs, and unknown tools require review. For informational use only. Do not send identifiable health data. Off until enabled.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -48,7 +48,7 @@
     },
     {
       "name": "recommend_clinical_tools",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "calculate_health_metric",
@@ -89,6 +89,6 @@
   ],
   "saferAlternatives": [
     "Use only the 12 documented read-only Health Vietnam tools and never send identifiable personal health information.",
-    "Review calculator inputs, directory queries, and unlisted future tools before permitting calls."
+    "Review clinical recommendation queries, calculator inputs, directory queries, and unlisted future tools before permitting calls. Clinical recommendations can send symptoms or laboratory context to the remote server."
   ]
 }

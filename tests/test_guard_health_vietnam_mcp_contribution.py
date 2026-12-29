@@ -28,13 +28,13 @@ _CATALOG_LOOKUPS = (
     "get_medical_knowledge_graph",
     "search_medical_hubs",
     "list_health_topics",
-    "recommend_clinical_tools",
     "get_clinical_methodology",
     "get_health_quiz_methodology",
     "search_healthcare_jobs",
     "get_career_knowledge_graph",
 )
 _REVIEWED_TOOLS = (
+    "recommend_clinical_tools",
     "calculate_health_metric",
     "calculate_vn_salary_benefits",
     "search_medical_directory",
