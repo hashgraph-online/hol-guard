@@ -1,3 +1,5 @@
+import { localName } from "./network-app-checks";
+import { harnessDisplayName } from "./approval-center-utils";
 import { ContextAssistanceApiError, waitForStatusRetry } from "./context-assistance/api";
 import type { ContextAssistanceStatus } from "./context-assistance/types";
 import type { GuardSettings } from "./guard-types";
@@ -31,14 +33,47 @@ export function canEnableNotes(status: ContextAssistanceStatus, settings: GuardS
     && !settings.managed_locked_settings?.some(k => k === "context_assistance" || k.startsWith("context_assistance."));
 }
 
+export function canExpand(status: ContextAssistanceStatus) {
+  return status.preferences.resource_profile === "balanced"
+    && status.preferences.limits.max_active_workspaces === 2;
+}
+
+export function projectNames(scopes: ContextWorkspaceScope[]) {
+  return new Intl.ListFormat("en").format(scopes.map(s => localName(s.app, harnessDisplayName(s.app))));
+}
+
+function usableProject(scope: ContextWorkspaceScope) {
+  return !scope.revoked && scope.network_context_admission && !scope.sources.length &&
+    scope.sharing?.notes.read && scope.sharing.notes.propose;
+}
+
+export function reusableProjects(scopes: ContextWorkspaceScope[], apps: string[], path: string) {
+  const matches = scopes.filter(s => s.workspace === path && apps.includes(s.app));
+  if (!matches.every(usableProject) || new Set(matches.map(s => s.app)).size !== matches.length) return null;
+  return matches;
+}
+
 export async function setupClusterTeam(
   team: { network: string; device: string; apps: string[]; previousThread?: string },
   path: string,
   refresh: boolean,
   proof: ContextProof | undefined,
   signal: AbortSignal,
+  reuse: ContextWorkspaceScope[] = [],
 ) {
-  if (!refresh) {
+  const missing = team.apps.filter(app => !reuse.some(s => s.app === app));
+  const unchanged = (scopes: ContextWorkspaceScope[]) => reuse.every(old =>
+    scopes.some(s => s.app === old.app && s.scope_id === old.scope_id && s.policy_revision === old.policy_revision));
+  if (!refresh && reuse.length) {
+    const current = reusableProjects(await listContextWorkspaces(signal), team.apps, path);
+    if (!current || !unchanged(current) || current.length !== reuse.length) return "unknown";
+  }
+  let receipt: ContextWorkspaceScope | undefined;
+  if (!refresh && missing.length === 1) {
+    receipt = parseContextScope(await requestContextWorkspace("workspace-grant", {
+      action: "grant", workspace: path, app: missing[0], sources: [], shared_notes: { read: true, propose: true },
+    }, proof, signal));
+  } else if (!refresh && missing.length > 1) {
     const result = await requestContextWorkspace(
       "workspace-grant",
       {
@@ -46,7 +81,7 @@ export async function setupClusterTeam(
         network_id: team.network,
         device_ref: team.device,
         workspace: path,
-        apps: team.apps,
+        apps: missing,
         previous_thread: team.previousThread,
       },
       proof,
@@ -66,17 +101,11 @@ export async function setupClusterTeam(
   const scopes = (await listContextWorkspaces(signal)).filter(
     (s) => s.workspace === path && team.apps.includes(s.app),
   );
-  if (refresh && !scopes.length) return "review";
-  const confirmed = team.apps.map((id) =>
-    scopes.find(
-      (s) =>
-        s.app === id &&
-        !s.revoked &&
-        s.network_context_admission &&
-        !s.sources.length &&
-        s.sharing?.notes.propose,
-    ),
-  );
+  if (receipt && !scopes.some(s => s.app === missing[0] && s.scope_id === receipt.scope_id &&
+    s.policy_revision === receipt.policy_revision)) return "unknown";
+  if (!unchanged(scopes) || !reusableProjects(scopes, team.apps, path)) return "unknown";
+  if (refresh && scopes.length === reuse.length && missing.length) return "review";
+  const confirmed = team.apps.map(id => scopes.find(s => s.app === id));
   return confirmed[0] && confirmed.every((scope) => scope !== undefined) ? confirmed : "unknown";
 }
 

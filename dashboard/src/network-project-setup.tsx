@@ -12,7 +12,7 @@ import { FolderPickerDialog } from "./context-assistance/folder-picker";
 import { ProjectFilesPicker } from "./context-assistance/project-files-picker";
 import { forgetProject, readRecentProjects, rememberProject } from "./context-assistance/recent-projects";
 import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { canEnableNotes, setupClusterTeam } from "./network-project-sessions";
+import { canEnableNotes, canExpand, projectNames, reusableProjects, setupClusterTeam } from "./network-project-sessions";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
@@ -134,6 +134,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   const [step, setStep] = useState<"idle" | "checking" | "pick" | "review" | "proof" | "approving" | "saving" | "unknown" | "revoked">("idle");
   const [revokedId, setRevokedId] = useState("");
   const [path, setPath] = useState("");
+  const [reuse, setReuse] = useState<ContextWorkspaceScope[]>([]);
   const [filesAllowed, setFilesAllowed] = useState(false);
   const [showFiles, setShowFiles] = useState(false);
   const [files, setFiles] = useState<string[]>([]);
@@ -265,6 +266,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     setShowFiles(false);
     setFiles([]);
     setPath(folder);
+    setReuse([]);
     setAccessMode(team ? "reply" : undefined);
     setStep("checking");
     request.current = new AbortController();
@@ -272,9 +274,11 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     try {
       const scopes = await listContextWorkspaces(signal);
       if (signal.aborted) return;
-      if (team && scopes.some(s => s.workspace === folder && team.apps.includes(s.app))) {
-        setHelp("One of these agents has used this folder. Choose another folder or set up the remaining agents individually.");
-        setStep("idle");
+      if (team) {
+        const matches = reusableProjects(scopes, team.apps, folder);
+        if (matches) setReuse(matches);
+        else setHelp("Check each agent’s access to this folder before using it together. Existing permissions haven’t changed.");
+        setStep(matches ? "review" : "idle");
         return;
       }
       const active = scopes.find(s => s.workspace === folder && s.app === app && !s.revoked);
@@ -290,7 +294,6 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (!signal.aborted) setStep("unknown");
     }
   }
-
   async function save(proof?: ContextProof) {
     if (!sending && !accessMode && (step === "review" || step === "proof")) return;
     if (refreshing || !path || (step !== "review" && step !== "proof" && step !== "unknown" && step !== "revoked")) return;
@@ -301,7 +304,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     try {
       if (team && step !== "revoked") {
         team.onSaving?.(true);
-        const result=await setupClusterTeam(team,path,step==="unknown",proof,signal);
+        const result = await setupClusterTeam(team, path, step === "unknown", proof, signal, reuse);
         if (signal.aborted) return;
         if (typeof result==="string") setStep(result); else ready(result[0], result);
         return;
@@ -359,11 +362,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     setStep("unknown");
   }
   const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : team?.apps.length === 4 ? "Choose one folder for all four" : "Choose one folder for all three";
-  const label = team ? "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
-  function canExpand(status: ContextAssistanceStatus) {
-    return status.preferences.resource_profile === "balanced"
-      && status.preferences.limits.max_active_workspaces === 2;
-  }
+  const label = team ? reuse.length ? "Use this team" : "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
   if (prior) {
     const extra = "Make room for more apps. This raises the limit from two to four active projects and can use more memory.";
     const addingRoom = sending || (prior.effective_enabled && prior.effective_preferences.features.agent_context
@@ -417,6 +416,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   if (step === "review" || step === "proof" || step === "approving" || step === "saving") return <div className="space-y-2 py-2">
     <p className="break-all font-semibold" dir="auto">{path}</p>
     <p>{detail}</p>
+    {team && reuse.length > 0 && <p>Keep existing memory and permissions for {projectNames(reuse)}.</p>}
     {!sending && (showFiles || files.length > 0) && <p>The app may send excerpts to its provider.</p>}
     {!team && !sending && (filesAllowed ? <details className="space-y-2" onToggle={event => setShowFiles(event.currentTarget.open)}>
       <summary className="cursor-pointer py-2 font-semibold">

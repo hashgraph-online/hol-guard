@@ -1,8 +1,8 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, I as fetchSettings, l as listContextWorkspaces, a7 as controlContextAssistance, ch as manageContextWorkspace, cg as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-DSAeOG5o.js";
-import { c as canEnableNotes, s as setupClusterTeam } from "./network-workspace-PMRlsb7N.js";
+import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-B2IcIlIJ.js";
+import { c as canExpand, a as projectNames, b as canEnableNotes, d as reusableProjects, s as setupClusterTeam } from "./network-workspace-a4zbp2wH.js";
 import { C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
-import "./index-DoSb_tty.js";
+import "./index-DW9ezCx6.js";
 import "./workspace-model-BB4u2Iu2.js";
 import "./connect-guard-cloud-button-vvdpaul5.js";
 import "./app-catalog-QSejsdJy.js";
@@ -263,6 +263,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   const [step, setStep] = reactExports.useState("idle");
   const [revokedId, setRevokedId] = reactExports.useState("");
   const [path, setPath] = reactExports.useState("");
+  const [reuse, setReuse] = reactExports.useState([]);
   const [filesAllowed, setFilesAllowed] = reactExports.useState(false);
   const [showFiles, setShowFiles] = reactExports.useState(false);
   const [files, setFiles] = reactExports.useState([]);
@@ -396,6 +397,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     setShowFiles(false);
     setFiles([]);
     setPath(folder);
+    setReuse([]);
     setAccessMode(team ? "reply" : void 0);
     setStep("checking");
     request.current = new AbortController();
@@ -403,9 +405,11 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     try {
       const scopes = await listContextWorkspaces(signal);
       if (signal.aborted) return;
-      if (team && scopes.some((s) => s.workspace === folder && team.apps.includes(s.app))) {
-        setHelp("One of these agents has used this folder. Choose another folder or set up the remaining agents individually.");
-        setStep("idle");
+      if (team) {
+        const matches = reusableProjects(scopes, team.apps, folder);
+        if (matches) setReuse(matches);
+        else setHelp("Check each agent’s access to this folder before using it together. Existing permissions haven’t changed.");
+        setStep(matches ? "review" : "idle");
         return;
       }
       const active = scopes.find((s) => s.workspace === folder && s.app === app && !s.revoked);
@@ -431,7 +435,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     try {
       if (team && step !== "revoked") {
         team.onSaving?.(true);
-        const result = await setupClusterTeam(team, path, step === "unknown", proof, signal);
+        const result = await setupClusterTeam(team, path, step === "unknown", proof, signal, reuse);
         if (signal.aborted) return;
         if (typeof result === "string") setStep(result);
         else ready(result[0], result);
@@ -485,10 +489,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     setStep("unknown");
   }
   const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : team?.apps.length === 4 ? "Choose one folder for all four" : "Choose one folder for all three";
-  const label = team ? "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
-  function canExpand(status) {
-    return status.preferences.resource_profile === "balanced" && status.preferences.limits.max_active_workspaces === 2;
-  }
+  const label = team ? reuse.length ? "Use this team" : "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
   if (prior) {
     const extra = "Make room for more apps. This raises the limit from two to four active projects and can use more memory.";
     const addingRoom = sending || prior.effective_enabled && prior.effective_preferences.features.agent_context && prior.effective_preferences.features.shared_agents && prior.effective_preferences.storage.mode === "sqlite";
@@ -564,6 +565,11 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   if (step === "review" || step === "proof" || step === "approving" || step === "saving") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 py-2", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-semibold", dir: "auto", children: path }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: detail }),
+    team && reuse.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+      "Keep existing memory and permissions for ",
+      projectNames(reuse),
+      "."
+    ] }),
     !sending && (showFiles || files.length > 0) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "The app may send excerpts to its provider." }),
     !team && !sending && (filesAllowed ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "space-y-2", onToggle: (event) => setShowFiles(event.currentTarget.open), children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-2 font-semibold", children: [
