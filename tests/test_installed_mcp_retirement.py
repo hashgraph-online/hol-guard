@@ -22,12 +22,13 @@ except ImportError:
 
 import codex_plugin_scanner
 from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.guard import native_execution
+from codex_plugin_scanner.guard import blocked_request_mode, native_execution
 from codex_plugin_scanner.guard.cli import commands_mcp_relay_launch as launch
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.mcp_discovery_client import DiscoveredHarnessMcpServer, discover_harness_mcp_servers
 from codex_plugin_scanner.guard.native_command_control_binding import load_native_command_program_metadata
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
+from codex_plugin_scanner.guard.runtime import mcp_connection_identity
 from codex_plugin_scanner.guard.store import GuardStore
 from tests import benign_fp_gate_mcp as mcp_gate
 from tests import benign_fp_gate_mcp_servers as mcp_servers
@@ -39,6 +40,7 @@ from tests.installed_mcp_retirement_support import (
     _assert_incompatible_previous_relay_refused,
     _publication_diagnostic,
 )
+from tests.native_connector_oracles import assert_native_configured_identity_matches_oracle
 from tests.test_guard_benign_false_positive_gate import (
     gate_environment,  # noqa: F401
     isolated_gate_environment,
@@ -77,6 +79,7 @@ def _assert_installed_wheel() -> dict:
         members = set(archive.namelist())
         assert all(f"codex_plugin_scanner/guard/{name}.py" not in members for name in _RETIRED)
         assert not any(name.startswith("tests/legacy_mcp_driver/") for name in members)
+        assert "tests/native_connector_oracles.py" not in members
         assert_retired_composio_absent(members)
         for name in (
             "guard/cli/commands_mcp_relay_launch.py",
@@ -89,6 +92,8 @@ def _assert_installed_wheel() -> dict:
     for name in _RETIRED:
         assert importlib.util.find_spec(f"codex_plugin_scanner.guard.{name}") is None
     assert not any(hasattr(native_execution, name) for name in _RETIRED_RESIDENT_SESSION_CLIENT)
+    assert not hasattr(blocked_request_mode, "connector_setup_reason")
+    assert not hasattr(mcp_connection_identity, "build_mcp_connection_identity")
     return manifest
 
 
@@ -222,6 +227,7 @@ def test_installed_mcp_relay_uses_real_native_decisions(
         else:
             assert launch._previous_stable_relay_executable(tmp_path) == status.identity.path
     fixture, worker = request.getfixturevalue("installed_mcp_environment")
+    assert_native_configured_identity_matches_oracle(tmp_path)
     original = mcp_gate.installer_relay_command
 
     def installed_proxy(case: mcp_gate.McpCase, given_fixture: mcp_gate.McpFixture) -> list[str]:

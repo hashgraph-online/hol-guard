@@ -3,7 +3,8 @@
 use crate::CommandSegmentV1;
 
 /// The words a later step opens as files. A `grep` that filters standard
-/// input opens none, and neither does `echo` or `pwd`. `sed` opens the words
+/// input opens none, and neither does `echo` or `pwd`. A `grep` or `rg` given
+/// files opens those. `sed` opens the words
 /// after its script. After `--`, a dash-prefixed word is a file.
 ///
 /// `head`, `tail`, `sort` and `uniq` use the same option grammar as their
@@ -34,6 +35,12 @@ fn reader_file_operands(step: &CommandSegmentV1) -> Option<Vec<&str>> {
             )
             .then_some(operands)
         }
+        Some("grep" | "rg") => super::named_search::named_search_files(step).map(|positions| {
+            positions
+                .into_iter()
+                .map(|index| step.arguments[index].as_str())
+                .collect()
+        }),
         _ => None,
     }
 }

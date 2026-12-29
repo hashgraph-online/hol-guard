@@ -16,6 +16,7 @@ pub(crate) struct Selection {
     revision: Value,
     note_id: String,
     text: String,
+    approved_audience: Option<Vec<(String, String)>>,
 }
 
 struct Attachment {
@@ -38,6 +39,7 @@ pub(super) struct Conversation {
     attachment: Option<Attachment>,
     replies: Vec<String>,
     requested: bool,
+    receipts_only: bool,
     #[cfg(unix)]
     pending_turns: BTreeMap<String, local::Turn>,
     #[cfg(unix)]
@@ -82,12 +84,7 @@ impl Conversation {
     fn dashboard_view(&self, saving: bool) -> Value {
         let mut view = self.view();
         // Received material remains revocable. Never persist it in the transcript.
-        if saving
-            && self
-                .attachment
-                .as_ref()
-                .is_some_and(|n| n.received.is_some())
-        {
+        if saving && self.has_received_note() {
             view["note"] = Value::Null;
             view["received_attachment"] = json!(true);
         }
@@ -177,37 +174,6 @@ mod notes;
 use notes::save_note;
 
 impl Engine {
-    fn check_thread(
-        &mut self,
-        runtime: &mut VerifiedRuntime,
-        network: &str,
-    ) -> Result<(), RuntimeError> {
-        let received = self.check_received_turn(runtime, network)?;
-        let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
-        let apps: Vec<_> = t.apps.iter().map(String::as_str).collect();
-        if local_app_ids(&self.home, network, &t.device, &apps).as_ref() != Some(&t.ids) {
-            return Err(RuntimeError::ScopeDenied);
-        }
-        for ((session, id), app) in t.participants.iter().zip(&t.apps).skip(t.replies.len()) {
-            let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
-            if received {
-                policy::refresh_scope(&self.home, scope, runtime)?;
-            } else {
-                policy_current(&self.home, scope, runtime)?;
-            }
-            if scope.revoked
-                || &scope.app != app
-                || !scope.policy.features.agent_context
-                || !scope.graph.is_shared()
-                || !scope.graph.access().read
-                || !scope.graph.access().propose
-                || !self.agents.paired(session, id)
-            {
-                return Err(RuntimeError::ScopeDenied);
-            }
-        }
-        Ok(())
-    }
     pub(super) fn turn_due(
         &mut self,
         runtime: &mut VerifiedRuntime,
@@ -267,11 +233,7 @@ impl Engine {
         .ok_or(RuntimeError::ScopeDenied)?;
         self.agents
             .check_connectors(&network, &device, &participants, &ids)?;
-        if self
-            .threads
-            .get(&network)
-            .is_some_and(|t| t.replies.len() < t.apps.len())
-        {
+        if self.threads.get(&network).is_some_and(|t| !t.ended()) {
             return Err(RuntimeError::ScopeDenied);
         }
         let id = hex::encode(crate::encrypted_secret_store::random_bytes(32));
@@ -315,6 +277,7 @@ impl Engine {
                 attachment,
                 replies: Vec::new(),
                 requested: false,
+                receipts_only: false,
                 #[cfg(unix)]
                 pending_turns: local,
                 #[cfg(unix)]
@@ -330,17 +293,26 @@ impl Engine {
             Ok(json!({"thread":t.dashboard_view(false)}))
         });
         if result.is_err() {
-            self.remove_thread(runtime, &network);
+            self.end_thread(runtime, &network, false);
             if let Some(t) = old {
                 self.threads.insert(network, t);
             }
         }
         result
     }
-    fn remove_thread(&mut self, _runtime: &mut VerifiedRuntime, network: &str) {
-        let Some(_thread) = self.threads.remove(network) else {
+    fn end_thread(&mut self, runtime: &mut VerifiedRuntime, network: &str, preserve: bool) {
+        let Some(mut thread) = self.threads.remove(network) else {
             return;
         };
+        self.stop_local_turns(runtime, &thread);
+        // Losing a waiting reader ends delivery, not the other senders' receipts.
+        // Explicit stops, failed starts and replacement rounds discard the session.
+        if preserve && thread.has_received_note() && !thread.replies.is_empty() {
+            thread.keep_receipts();
+            self.threads.insert(network.to_owned(), thread);
+        }
+    }
+    fn stop_local_turns(&mut self, _runtime: &mut VerifiedRuntime, _thread: &Conversation) {
         #[cfg(unix)]
         {
             local::cancel(&_thread.stopped);
@@ -357,7 +329,7 @@ impl Engine {
             .iter()
             .filter(|(_, t)| {
                 // A status poll must not discard the last agent's retry receipt.
-                (starting && t.replies.len() == t.apps.len())
+                (starting && t.ended())
                     || t.participants.iter().skip(t.replies.len()).any(|(s, id)| {
                         !self.agents.paired(s, id)
                             || self.scopes.get(id).is_none_or(|scope| scope.revoked)
@@ -366,7 +338,7 @@ impl Engine {
             .map(|(network, _)| network.clone())
             .collect();
         for network in closed {
-            self.remove_thread(runtime, &network);
+            self.end_thread(runtime, &network, !starting);
         }
     }
     pub(super) fn stop_thread(
@@ -381,10 +353,10 @@ impl Engine {
             .threads
             .get(network)
             .ok_or(RuntimeError::ContextStale)?;
-        if t.id != thread || t.replies.len() == t.apps.len() {
+        if t.id != thread || t.ended() {
             return Err(RuntimeError::ContextStale);
         }
-        self.remove_thread(runtime, network);
+        self.end_thread(runtime, network, false);
         Ok(json!({"stopped":true}))
     }
     pub(super) fn thread_status(
@@ -398,11 +370,7 @@ impl Engine {
         // Read completed rounds through the same identity check used after
         // restart. A replaced team sees no history, while live senders can
         // still retry an identical reply through take_turn.
-        if self
-            .threads
-            .get(network)
-            .is_none_or(|t| t.replies.len() == t.apps.len())
-        {
+        if self.threads.get(network).is_none_or(|t| t.ended()) {
             return Ok(json!({"thread":previous(self,network)?}));
         }
         self.check_thread(runtime, network)?;
@@ -415,7 +383,10 @@ impl Engine {
         input: Input,
     ) -> Result<Value, RuntimeError> {
         let network = self.thread_for(session).ok_or(RuntimeError::ScopeDenied)?;
-        self.check_thread(runtime, &network)?;
+        let retry = self.received_reply_retry(&network, session, &input)?;
+        if !retry {
+            self.check_thread(runtime, &network)?;
+        }
         self.agents.require_live(session, Instant::now())?;
         let t = self
             .threads
@@ -436,7 +407,11 @@ impl Engine {
             .scopes
             .get_mut(scope_id)
             .ok_or(RuntimeError::ScopeDenied)?;
-        policy_current(&self.home, scope, runtime)?;
+        if retry {
+            policy::refresh_scope(&self.home, scope, runtime)?;
+        } else {
+            policy_current(&self.home, scope, runtime)?;
+        }
         if scope.revoked
             || !scope.policy.features.agent_context
             || !scope.graph.access().read
@@ -444,6 +419,9 @@ impl Engine {
             || !self.agents.paired(session, scope_id)
         {
             return Err(RuntimeError::ScopeDenied);
+        }
+        if retry {
+            return Ok(json!({"thread_id":t.id,"your_turn":false,"note":null}));
         }
         // Only the exact note previewed in the dashboard grant can be saved.
         // Neither the prompt nor replies are admitted as approved memory.
@@ -491,6 +469,12 @@ impl Engine {
                 .as_secs());
         }
         view["your_turn"] = json!(pos == t.replies.len());
+        if pos < t.replies.len() && t.has_received_note() {
+            view["note"] = Value::Null;
+            if t.ended() {
+                t.keep_receipts();
+            }
+        }
         Ok(view)
     }
 }

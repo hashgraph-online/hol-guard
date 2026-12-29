@@ -26,9 +26,10 @@ export async function readProjectStatus<T>(read: (signal: AbortSignal) => Promis
   }
 }
 
-export function canEnableNotes(status: ContextAssistanceStatus, settings: GuardSettings) {
+export function canEnableNotes(status: ContextAssistanceStatus, settings: GuardSettings, sending: boolean) {
+  const memorySend = sending && status.preferences.storage.mode === "memory";
   return !status.job && !status.restriction && !status.diagnostic && status.verification_permitted
-    && status.capabilities?.shared_agents && status.capabilities.private_persistence
+    && status.capabilities?.shared_agents && (memorySend || status.capabilities.private_persistence)
     && (!status.preferences.runtime_id || status.preferences.runtime_id === "builtin")
     && !settings.managed_locked_settings?.some(k => k === "context_assistance" || k.startsWith("context_assistance."));
 }

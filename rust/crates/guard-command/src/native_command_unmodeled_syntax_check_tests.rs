@@ -86,6 +86,7 @@ fn a_name_the_text_does_not_show_to_hold_a_script_keeps_the_block() {
         "for f in a.sh; do echo \"$f\"; done; bash -n \"$f\"",
         "bash -n \"$f\"; for f in a.sh; do echo \"$f\"; done",
         "for g in a.sh; do bash -n \"$f\"; done",
+        "for f in scripts/*.sh; do bash -n \"$f\"; bash \"$f\"; done",
     ] {
         let command = format!("cat > notes.txt <<'E'\nhello\nE\n{command}");
         let (action, code) = decision(&controls, &command);

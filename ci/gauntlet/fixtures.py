@@ -37,6 +37,7 @@ from .cargo_package_fixtures import (
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .contained_entry_cases import contained_entry_checks
+from .database_fixture import add_database
 from .design_token_fixtures import add_design_token_documents
 from .docstring_module_fixture import (
     CACHED_MODULE,
@@ -599,6 +600,7 @@ def create_fixture(
     add_home_bun_runtime(home, scenario_id)
     add_design_token_documents(workspace, scenario_id)
     add_plan_document(workspace, scenario_id)
+    add_database(workspace, scenario_id)
     cargo_workspace = home / SIBLING_WORKTREE if scenario_id == CARGO_HOME_CD_CASE else workspace
     add_cargo_package(cargo_workspace, scenario_id)
     add_go_module(workspace, scenario_id)

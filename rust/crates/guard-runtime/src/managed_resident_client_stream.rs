@@ -7,6 +7,28 @@ use crate::resident_diagnostics::{observe, Phase};
 
 const FRAME_HEADER_BYTES: usize = 4;
 
+pub(crate) fn route(args: &[String]) -> Option<Result<(), String>> {
+    match args {
+        [command, flag, state_dir] if command == "resident-client-stream" && flag == "--stdin" => {
+            Some(run(Path::new(state_dir)))
+        }
+        [command, flag, state_dir, expected_flag, expected]
+            if command == "resident-client-stream"
+                && flag == "--stdin"
+                && expected_flag == "--expected-runtime-sha256" =>
+        {
+            // Bind before taking a client lease or reading a request frame.
+            Some((|| {
+                if crate::resident_state::runtime_digest()? != *expected {
+                    return Err("native_resident_runtime_identity_mismatch".to_owned());
+                }
+                run(Path::new(state_dir))
+            })())
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn read_frame(input: &mut impl Read) -> Result<Option<Vec<u8>>, String> {
     let mut header = [0u8; FRAME_HEADER_BYTES];
     match input.read(&mut header[..1]) {

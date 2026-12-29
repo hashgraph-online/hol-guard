@@ -154,20 +154,69 @@ pub(super) fn wanted_version(pack_record_json: Option<&str>) -> i64 {
 
 /// Create what is missing and move the marker forward to `wanted`.
 pub(super) fn ensure_schema(connection: &Connection, wanted: i64) -> Res<()> {
-    connection
-        .execute_batch(
-            "create table if not exists extension_control_schema_migration (
+    match ensure_schema_typed(connection, wanted, false).map_err(store_fault)? {
+        true => Ok(()),
+        false => Err(tampered(INCOMPATIBLE)),
+    }
+}
+
+/// Standalone bootstrap historically uses require_compatible=false and
+/// never activates packs. Invalid/future markers remain untouched; actual
+/// SQLite errors stay typed for the dedicated transaction's error handling.
+#[cfg(test)]
+pub(crate) fn bootstrap_schema(
+    connection: &Connection,
+) -> crate::guard_store_db::StoreResult<bool> {
+    Ok(ensure_schema_typed(connection, SCHEMA_VERSION, true)?)
+}
+
+/// Fresh recovery only: no preexisting authority marker or pack activation.
+pub(crate) fn bootstrap_fresh_schema(
+    connection: &Connection,
+) -> crate::guard_store_db::StoreResult<bool> {
+    if connection
+        .prepare("select 1 from sqlite_schema where name = 'extension_control_schema_migration'")?
+        .exists([])?
+    {
+        return Ok(false);
+    }
+    Ok(ensure_schema_typed(connection, SCHEMA_VERSION, true)?)
+}
+
+fn ensure_schema_typed(
+    connection: &Connection,
+    wanted: i64,
+    preserve_python_text_decode: bool,
+) -> rusqlite::Result<bool> {
+    connection.execute_batch(
+        "create table if not exists extension_control_schema_migration (
             singleton integer primary key check (singleton = 1),
             version integer not null,
             checksum text not null
         )",
-        )
-        .map_err(store_fault)?;
+    )?;
     let marker = connection
         .query_row(
             "select version, checksum from extension_control_schema_migration where singleton = 1",
             [],
             |row| {
+                if preserve_python_text_decode {
+                    // Python sqlite3 decodes both TEXT columns before returning
+                    // the row; invalid UTF-8 is a database read error even in
+                    // non-strict bootstrap. Existing native strict writers
+                    // keep their original incompatible-marker classification.
+                    for column in 0..2 {
+                        if let ValueRef::Text(bytes) = row.get_ref(column)? {
+                            std::str::from_utf8(bytes).map_err(|error| {
+                                rusqlite::Error::FromSqlConversionFailure(
+                                    column,
+                                    rusqlite::types::Type::Text,
+                                    Box::new(error),
+                                )
+                            })?;
+                        }
+                    }
+                }
                 let version = match row.get_ref(0)? {
                     ValueRef::Integer(version) => Some(version),
                     _ => None,
@@ -179,42 +228,38 @@ pub(super) fn ensure_schema(connection: &Connection, wanted: i64) -> Res<()> {
                 Ok((version, checksum))
             },
         )
-        .optional()
-        .map_err(store_fault)?;
+        .optional()?;
     let mut packs = PACK_SCHEMA_VERSIONS.contains(&wanted);
     match marker {
         None => {
-            connection
-                .execute(
-                    "insert into extension_control_schema_migration (singleton, version, checksum) \
+            connection.execute(
+                "insert into extension_control_schema_migration (singleton, version, checksum) \
                      values (1, ?, ?)",
-                    params![wanted, checksum(wanted)],
-                )
-                .map_err(store_fault)?;
+                params![wanted, checksum(wanted)],
+            )?;
         }
         Some((Some(version), Some(found))) if compatible_marker(version, &found) => {
             packs |= PACK_SCHEMA_VERSIONS.contains(&version);
             if version < wanted {
-                connection
-                    .execute(
-                        "update extension_control_schema_migration set version = ?, checksum = ? \
+                connection.execute(
+                    "update extension_control_schema_migration set version = ?, checksum = ? \
                          where singleton = 1",
-                        params![wanted, checksum(wanted)],
-                    )
-                    .map_err(store_fault)?;
+                    params![wanted, checksum(wanted)],
+                )?;
             }
         }
-        Some(_) => return Err(tampered(INCOMPATIBLE)),
+        Some(_) => return Ok(false),
     }
     for table in TABLES {
-        connection.execute_batch(table).map_err(store_fault)?;
+        connection.execute_batch(table)?;
     }
     if packs {
         for table in PACK_TABLES {
-            connection.execute_batch(table).map_err(store_fault)?;
+            connection.execute_batch(table)?;
         }
     }
-    ensure_epoch(connection)
+    ensure_epoch(connection)?;
+    Ok(true)
 }
 
 fn trigger_name(table: &str, event: &str) -> String {
@@ -242,38 +287,30 @@ fn trigger_sql(table: &str, event: &str, rows: Option<&str>) -> String {
 
 /// The counter and every trigger whose table exists; only what is missing is
 /// written.
-fn ensure_epoch(connection: &Connection) -> Res<()> {
+fn ensure_epoch(connection: &Connection) -> rusqlite::Result<()> {
     let present = {
         let mut statement = connection
-            .prepare("select type, name from sqlite_master where type in ('table', 'trigger')")
-            .map_err(store_fault)?;
-        let rows = statement
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(store_fault)?;
-        rows.collect::<Result<BTreeSet<_>, _>>()
-            .map_err(store_fault)?
+            .prepare("select type, name from sqlite_master where type in ('table', 'trigger')")?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.collect::<Result<BTreeSet<_>, _>>()?
     };
     let has = |kind: &str, name: &str| present.contains(&(kind.to_owned(), name.to_owned()));
     if !has("table", "extension_control_authority_epoch") {
-        connection.execute_batch(EPOCH_TABLE).map_err(store_fault)?;
+        connection.execute_batch(EPOCH_TABLE)?;
     }
-    connection
-        .execute(
-            "insert or ignore into extension_control_authority_epoch (singleton, epoch) values (1, 0)",
-            [],
-        )
-        .map_err(store_fault)?;
+    connection.execute(
+        "insert or ignore into extension_control_authority_epoch (singleton, epoch) values (1, 0)",
+        [],
+    )?;
     for (table, rows) in AUTHORITY_INPUT_TABLES {
         if !has("table", table) {
             continue;
         }
         for event in ["insert", "update", "delete"] {
             if !has("trigger", &trigger_name(table, event)) {
-                connection
-                    .execute_batch(&trigger_sql(table, event, rows))
-                    .map_err(store_fault)?;
+                connection.execute_batch(&trigger_sql(table, event, rows))?;
             }
         }
     }
