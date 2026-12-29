@@ -50,9 +50,10 @@ fn test_may_assign(text: &str) -> bool {
     else {
         return true;
     };
-    let Some(words) = operands(&words[at + 1..]) else {
+    let Some(mut words) = operands(&words[at + 1..]) else {
         return true;
     };
+    words.pop_if(|word| matches!(word.value.as_str(), "]" | "]]"));
     let number = |word: &&ShellWord| !word.expands && plain_number(&word.value);
     let name = |word: &&ShellWord| {
         !word.expands
@@ -74,9 +75,16 @@ fn test_may_assign(text: &str) -> bool {
     })
 }
 
-/// A decimal number with at most one sign and one point.
+/// A decimal number with at most one point, or a hexadecimal one (`0x1f`),
+/// with at most one sign.
 fn plain_number(value: &str) -> bool {
     let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
+    if let Some(hex) = digits
+        .strip_prefix("0x")
+        .or_else(|| digits.strip_prefix("0X"))
+    {
+        return !hex.is_empty() && hex.bytes().all(|byte| byte.is_ascii_hexdigit());
+    }
     digits.bytes().any(|byte| byte.is_ascii_digit())
         && digits
             .bytes()
