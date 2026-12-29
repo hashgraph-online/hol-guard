@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-DJQYaWEO.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-C4CXb7Zm.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-B7TpqTmG.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-PNBEHcFC.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, _ as __vitePreload, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-C4CXb7Zm.js";
+import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-PNBEHcFC.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./connect-guard-cloud-button-vvdpaul5.js";
 import "./app-catalog-QSejsdJy.js";
@@ -144,7 +144,14 @@ function useThreadDraft(network, device, composer, waiting) {
       }
     )
   ] });
-  return { message, flush, track, sent, field, recovering: !!offer };
+  function share(review) {
+    if (!review || !message.trim() || offer) return null;
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-1", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: state !== "saved", onClick: () => review(message), children: "Share with another device" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Choose a recipient and review before sending. Your original draft stays here." })
+    ] });
+  }
+  return { message, flush, track, sent, field, share, recovering: !!offer };
 }
 function useTranscript(network, busy) {
   const [thread, setThread] = reactExports.useState();
@@ -436,7 +443,7 @@ function ThreadRecipients({ projects, sessions, recipients, change, connecting }
     ] })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DJQYaWEO.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-B7TpqTmG.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -721,7 +728,8 @@ function OverviewConversation({
   rosterReady,
   team,
   settings,
-  shareAnswer
+  shareAnswer,
+  shareRequest
 }) {
   const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
@@ -989,6 +997,7 @@ function OverviewConversation({
       enough && /* @__PURE__ */ jsxRuntimeExports.jsx(ThreadRecipients, { projects, sessions, recipients: choices, change: choose, connecting }),
       settings && connection && thread !== void 0 && !draft.recovering && /* @__PURE__ */ jsxRuntimeExports.jsx(TeamFolder, { refreshing: !loaded || !rosterReady || readFailed, ...{ network, device, apps, settings, choose }, enough: order.length > 0 || apps.every((app) => projects.some((p) => p.app === app)), refresh: connection.refresh, focus: () => composer.current?.focus() }),
       draft.field,
+      !choices.length && !attachment && !writing && !connecting && draft.share(shareRequest),
       canStart && codex && (available || terminal) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2 text-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
