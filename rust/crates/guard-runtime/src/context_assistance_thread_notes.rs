@@ -10,6 +10,73 @@ impl Conversation {
 }
 
 impl Engine {
+    fn check_team(&self, network: &str, t: &Conversation) -> Result<(), RuntimeError> {
+        let apps: Vec<_> = t.apps.iter().map(String::as_str).collect();
+        if local_app_ids(&self.home, network, &t.device, &apps).as_ref() != Some(&t.ids) {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        Ok(())
+    }
+
+    // A saved reply is a receipt only. Never reopen the note or advance
+    // the waiting participant when a sender repeats the same request.
+    pub(super) fn received_reply_retry(
+        &self,
+        network: &str,
+        session: &str,
+        input: &Input,
+    ) -> Result<bool, RuntimeError> {
+        let Input::ReplyClusterThread { arguments, .. } = input else {
+            return Ok(false);
+        };
+        let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
+        if !t.has_received_note() {
+            return Ok(false);
+        }
+        let Some((_, text)) = t
+            .participants
+            .iter()
+            .zip(&t.replies)
+            .find(|((s, _), _)| s == session)
+        else {
+            return Ok(false);
+        };
+        self.check_team(network, t)?;
+        if text != &arguments.text {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        Ok(true)
+    }
+
+    pub(super) fn check_thread(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+    ) -> Result<(), RuntimeError> {
+        let received = self.check_received_turn(runtime, network)?;
+        let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
+        self.check_team(network, t)?;
+        for ((session, id), app) in t.participants.iter().zip(&t.apps).skip(t.replies.len()) {
+            let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
+            if received {
+                policy::refresh_scope(&self.home, scope, runtime)?;
+            } else {
+                policy_current(&self.home, scope, runtime)?;
+            }
+            if scope.revoked
+                || &scope.app != app
+                || !scope.policy.features.agent_context
+                || !scope.graph.is_shared()
+                || !scope.graph.access().read
+                || !scope.graph.access().propose
+                || !self.agents.paired(session, id)
+            {
+                return Err(RuntimeError::ScopeDenied);
+            }
+        }
+        Ok(())
+    }
+
     // Only a separate dashboard grant can promote a reply to project memory.
     // Resolve the original project from the encrypted transcript, even after
     // the replying app closes. Never accept a destination from the caller.

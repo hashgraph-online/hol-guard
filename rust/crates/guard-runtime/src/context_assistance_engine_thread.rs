@@ -173,37 +173,6 @@ mod notes;
 use notes::save_note;
 
 impl Engine {
-    fn check_thread(
-        &mut self,
-        runtime: &mut VerifiedRuntime,
-        network: &str,
-    ) -> Result<(), RuntimeError> {
-        let received = self.check_received_turn(runtime, network)?;
-        let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
-        let apps: Vec<_> = t.apps.iter().map(String::as_str).collect();
-        if local_app_ids(&self.home, network, &t.device, &apps).as_ref() != Some(&t.ids) {
-            return Err(RuntimeError::ScopeDenied);
-        }
-        for ((session, id), app) in t.participants.iter().zip(&t.apps).skip(t.replies.len()) {
-            let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
-            if received {
-                policy::refresh_scope(&self.home, scope, runtime)?;
-            } else {
-                policy_current(&self.home, scope, runtime)?;
-            }
-            if scope.revoked
-                || &scope.app != app
-                || !scope.policy.features.agent_context
-                || !scope.graph.is_shared()
-                || !scope.graph.access().read
-                || !scope.graph.access().propose
-                || !self.agents.paired(session, id)
-            {
-                return Err(RuntimeError::ScopeDenied);
-            }
-        }
-        Ok(())
-    }
     pub(super) fn turn_due(
         &mut self,
         runtime: &mut VerifiedRuntime,
@@ -411,7 +380,10 @@ impl Engine {
         input: Input,
     ) -> Result<Value, RuntimeError> {
         let network = self.thread_for(session).ok_or(RuntimeError::ScopeDenied)?;
-        self.check_thread(runtime, &network)?;
+        let retry = self.received_reply_retry(&network, session, &input)?;
+        if !retry {
+            self.check_thread(runtime, &network)?;
+        }
         self.agents.require_live(session, Instant::now())?;
         let t = self
             .threads
@@ -432,7 +404,11 @@ impl Engine {
             .scopes
             .get_mut(scope_id)
             .ok_or(RuntimeError::ScopeDenied)?;
-        policy_current(&self.home, scope, runtime)?;
+        if retry {
+            policy::refresh_scope(&self.home, scope, runtime)?;
+        } else {
+            policy_current(&self.home, scope, runtime)?;
+        }
         if scope.revoked
             || !scope.policy.features.agent_context
             || !scope.graph.access().read
@@ -440,6 +416,9 @@ impl Engine {
             || !self.agents.paired(session, scope_id)
         {
             return Err(RuntimeError::ScopeDenied);
+        }
+        if retry {
+            return Ok(json!({"thread_id":t.id,"your_turn":false,"note":null}));
         }
         // Only the exact note previewed in the dashboard grant can be saved.
         // Neither the prompt nor replies are admitted as approved memory.
