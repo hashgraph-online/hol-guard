@@ -216,8 +216,8 @@ fn rebinds(command: &str) -> bool {
     let Some((first, expands)) = words.next() else {
         return false;
     };
-    // A redirect may stand before the command it hides.
-    if expands || first.contains(['<', '>']) {
+    // A redirect, or an option of `time`, may stand before the command.
+    if expands || first.starts_with('-') || first.contains(['<', '>']) {
         return true;
     }
     let mut rest = words.map(|(word, _)| word);
@@ -225,9 +225,14 @@ fn rebinds(command: &str) -> bool {
         "export" | "readonly" | "declare" | "typeset" | "local" => {
             !rest.all(|word| harmless(assigned(&word).unwrap_or(&word)))
         }
-        "read" => !rest
-            .take_while(|word| !word.starts_with('<'))
-            .all(|word| word == "-r" || harmless(&word)),
+        "read" => {
+            // Names may follow the file it reads from: `read < list name`.
+            let mut file = false;
+            !rest.all(|word| {
+                let is_file = std::mem::replace(&mut file, word == "<");
+                is_file || word.starts_with('<') || word == "-r" || harmless(&word)
+            })
+        }
         "command" => !rest
             .next()
             .is_some_and(|word| matches!(word.as_str(), "-v" | "-V")),
