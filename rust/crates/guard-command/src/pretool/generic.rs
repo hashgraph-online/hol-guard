@@ -177,7 +177,7 @@ pub fn contained_target(command: &str, context: super::PathContext<'_>) -> Optio
 }
 
 /// Each text [`contained_target`] passes through on the way to its answer:
-/// the ungrouped list, the activation's command, the home-resolved spelling,
+/// the ungrouped list, one without redundant `PATH` settings, the activation's command, the home-resolved spelling,
 /// then a project spelled in full, for whichever of those steps apply. Empty
 /// when the call is its own answer.
 pub(super) fn contained_target_steps(
@@ -187,6 +187,10 @@ pub(super) fn contained_target_steps(
     let mut steps = Vec::new();
     if let Some(ungrouped) = super::runnable_ungrouped_command_list(command) {
         steps.push(ungrouped);
+    }
+    let text = steps.last().map_or(command, String::as_str);
+    if let Some(plain) = env_prefix_projection::without_redundant_path(text, context) {
+        steps.push(plain);
     }
     let text = steps.last().map_or(command, String::as_str);
     if let Some(activated) = venv_activation_target(text, context) {
@@ -903,6 +907,28 @@ fn evaluate_envelope(
                 super::omp_hashline_writes::evaluate_hashline_edit(patch, home_dir, cwd)
             })
         });
+    // A `PATH` setting shown to change nothing leaves the verdict to the rest.
+    if let Some(plain) = signals
+        .command
+        .as_deref()
+        .filter(|_| !search_scope_proven && !patch_is_data)
+        .and_then(|command| env_prefix_projection::without_redundant_path(command, context))
+    {
+        let raw_text = signals.command.as_deref().unwrap_or_default();
+        let plain_payload = payload_with_command(payload, raw_text, &plain);
+        if plain_payload != *payload {
+            return evaluate_envelope(
+                harness,
+                event,
+                &plain_payload,
+                controls,
+                deadline,
+                context,
+                execution_environment,
+                project_redirects,
+            );
+        }
+    }
     // Exporting only Git-config isolation (`GIT_CONFIG_GLOBAL=/dev/null`)
     // removes configuration sources, so the remaining command's allow carries.
     if let Some(projected) = signals

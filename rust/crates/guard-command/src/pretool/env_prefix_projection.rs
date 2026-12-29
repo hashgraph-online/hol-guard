@@ -1,9 +1,6 @@
-//! Agents routinely prefix a command with inert environment settings
-//! (`LC_ALL=C ls`, `env -u GH_TOKEN gh api ...`, `GH_TOKEN= gh repo view`).
-//! The canonical parser treats any prefix as unmodeled context, which made
-//! the whole command fail closed. This projection removes only prefixes that
-//! cannot change how the remaining command runs, so the remaining command is
-//! judged on its own merits. Any prefix that can redirect execution, config,
+//! Agents routinely prefix a command with inert settings (`LC_ALL=C ls`,
+//! `env -u GH_TOKEN gh api ...`), which the parser treats as unmodeled. This
+//! removes only prefixes that cannot change how the rest runs. Any prefix that can redirect execution, config,
 //! credentials, code loading or network routing leaves the command untouched.
 
 use crate::cloud_scrub_shell::{shell_tokens, ShellToken};
@@ -15,6 +12,8 @@ mod git_isolation;
 mod heredoc;
 #[path = "env_prefix_leading.rs"]
 mod leading;
+#[path = "env_prefix_redundant_path.rs"]
+mod redundant_path;
 #[path = "env_prefix_reviewed.rs"]
 mod reviewed;
 #[path = "env_prefix_search_path.rs"]
@@ -27,6 +26,7 @@ mod values;
 mod words;
 pub(super) use git_isolation::project_git_config_isolation;
 pub(super) use leading::{code_loading_setting, credential_setting, substituted_setting};
+pub(super) use redundant_path::without_redundant_path;
 pub(super) use reviewed::{join_reviewed, program_names};
 pub use settings::{bindable_setting, reviewable_setting_name};
 use settings::{inert_assignment, inert_unset, ordinary_project_setting};
