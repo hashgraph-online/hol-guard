@@ -68,13 +68,16 @@ export default function OverviewConversation({
   const { nextChat, onSetup, onManage, connecting } = useConnectorTeam(chats, readyToConnect ? next : undefined);
   // Open terminals share the runtime’s eight slots with temporary turns.
   const full = occupied + fresh.length > 8;
-  const localOnly = fresh.length === choices.length;
+  const canForward = fresh.length + chats.length === choices.length;
+  const [approved, setApproved] = useState<string>();
+  const consent = received(attachment) && chats.length ? JSON.stringify([network, device, recipients, attachment?.scope_id, attachment?.note_id, attachment?.revision]) : undefined;
+  useLayoutEffect(() => setApproved(undefined), [consent]);
   const valid = readyToConnect && !writing && !connecting && rosterReady && !full &&
     new Set(selected.map((p) => p?.app)).size === selected.length &&
     reachable &&
     selected.every((p) => p && targets.get(p.scope_id)) &&
     !loadingNote &&
-    (!attachment || (!!source && (!received(attachment) || localOnly)));
+    (!attachment || (!!source && (!received(attachment) || (canForward && (!consent || approved === consent)))));
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
   const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length &&
@@ -120,7 +123,7 @@ export default function OverviewConversation({
       const signal = AbortSignal.timeout(12000);
       const result = await requestContextWorkspace(
         "workspace",
-        { action: "cluster_notes", scope_id: project.scope_id, network_id: draft || reply || !localOnly ? undefined : network },
+        { action: "cluster_notes", scope_id: project.scope_id, network_id: draft || reply || !canForward ? undefined : network },
         undefined,
         signal,
       );
@@ -202,6 +205,7 @@ export default function OverviewConversation({
         setError("Your draft couldn’t be saved. Nothing was sent. Copy your text and reopen the cluster.");
         return;
       }
+      const participants = order.map(id => [targets.get(id)!, id]);
       const result = await draft.track(requestContextWorkspace(
         "workspace-grant",
         {
@@ -210,11 +214,8 @@ export default function OverviewConversation({
           network_id: network,
           device_ref: device,
           message,
-          attachment: received(attachment) ? { ...attachment, text: "" } : attachment,
-          participants: selected.map((p) => {
-            const id = targets.get(p!.scope_id)!;
-            return [id, p!.scope_id];
-          }),
+          attachment: received(attachment) ? { ...attachment, text: "", approved_audience: consent ? participants : undefined } : attachment,
+          participants,
         },
         proof,
       ));
@@ -368,7 +369,7 @@ export default function OverviewConversation({
             selected.map(
               (p) =>
                 p &&
-                (!!p.sharing?.notes.documents || (localOnly && p.received_note_networks?.includes(network))) &&
+                (!!p.sharing?.notes.documents || (canForward && p.received_note_networks?.includes(network))) &&
                 !attachment && (
                   <ActionButton key={p.scope_id} variant="outline" onClick={() => void attach(p)}>
                     Choose a note from {name(p.app)}
@@ -397,7 +398,12 @@ export default function OverviewConversation({
                   ))}
                 </select>
               )}
-              {received(attachment) && !localOnly && <p role="alert">Remove this note or start fresh local sessions for everyone.</p>}
+              {received(attachment) && !canForward && <p role="alert">Start a fresh session for each local agent or remove this note.</p>}
+              {consent && canForward && <label className="flex min-h-11 items-start gap-2">
+                <input type="checkbox" className="mt-1" disabled={!reachable || !chats.every(p => targets.has(p.scope_id))}
+                  checked={approved === consent} onChange={e => setApproved(e.target.checked ? consent : undefined)} />
+                <span>Share this note with {chats.map(p => name(p.app)).join(" and ")} for this request. The provider can keep it and the agent may act on it.</span>
+              </label>}
               <p>{received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : noteLocation + " Other chats with project access can see it."}</p>
               <ActionButton
                 variant="quiet"

@@ -174,9 +174,9 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         && await needsRoom(signal, team?.apps, folder);
       if (signal.aborted) return;
       if (capacity === activeProjects) setHelp(activeProjects);
-      else if ((!sending || capacity) && canEnableNotes(status, config.settings) &&
-          (capacity || !status.effective_enabled || !features.agent_context || !features.shared_agents || storage.mode !== "sqlite")) {
-        setExtraSlot(canExpand(status));
+      else if (canEnableNotes(status, config.settings) &&
+          (capacity || !status.effective_enabled || (!sending && (!features.agent_context || !features.shared_agents || storage.mode !== "sqlite")))) {
+        setExtraSlot(canExpand(status) && (!sending || !!capacity));
         setGate(config.settings.approval_gate ?? null);
         setPrior(status);
       } else if (!status.effective_enabled) setHelp("Turn on CIGAR to use project notes.");
@@ -243,7 +243,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       });
       if (signal.aborted) return;
       if (!sameCigarPreferences(live.effective_preferences, next)) throw new Error("Settings changed");
-      setFilesAllowed(live.effective_preferences.sources.workspace_documents);
+      setFilesAllowed(!sending && live.effective_preferences.sources.workspace_documents);
       const folder = requestedFolder.current;
       requestedFolder.current = undefined;
       setPrior(undefined);
@@ -364,15 +364,16 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   if (team) label = reuse.length ? "Use this team" : "Set up separate memories";
   if (prior) {
     const extra = "Make room for more apps. This raises the limit from two to four active projects and can use more memory.";
-    const addingRoom = sending || (prior.effective_enabled && prior.effective_preferences.features.agent_context
-      && prior.effective_preferences.features.shared_agents && prior.effective_preferences.storage.mode === "sqlite");
+    const addingRoom = prior.effective_enabled && (sending || (prior.effective_preferences.features.agent_context
+      && prior.effective_preferences.features.shared_agents && prior.effective_preferences.storage.mode === "sqlite"));
     const action = addingRoom ? "Make room for " + name : "Turn on project notes";
-    const detail = "This turns on CIGAR for supported apps on this device. Paired sessions of the same app can share project context. Guard saves evidence locally for " +
+    const detail = sending ? "Guard uses CIGAR on this device to send encrypted notes. Only the message you approve will be sent. No project files are included." :
+      "This turns on CIGAR for supported apps on this device. Paired sessions of the same app can share project context. Guard saves evidence locally for " +
       prior.preferences.storage.retention_hours + " hours. Existing connections may need to reconnect.";
     return <div className="space-y-2 py-2">
-      <h5 className="font-semibold">{addingRoom ? "Make room for your agents" : "Use project notes with " + name + "?"}</h5>
+      <h5 className="font-semibold">{addingRoom ? "Make room for your agents" : sending ? "Turn on project notes to send your message" : "Use project notes with " + name + "?"}</h5>
       <p>{addingRoom ? extra + " Existing connections may need to reconnect." : detail}</p>
-      {!addingRoom && canExpand(prior) && <label className="flex min-h-11 items-center gap-2">
+      {!sending && !addingRoom && canExpand(prior) && <label className="flex min-h-11 items-center gap-2">
         <input type="checkbox" checked={extraSlot} disabled={!!team || step !== "idle" || confirm}
           onChange={event => setExtraSlot(event.target.checked)} />
         {extra}

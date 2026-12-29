@@ -1,6 +1,6 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, I as fetchSettings, l as listContextWorkspaces, a7 as controlContextAssistance, ch as manageContextWorkspace, cg as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-DSAeOG5o.js";
-import { c as canExpand, a as projectNames, b as canEnableNotes, n as needsRoom, d as activeProjects, e as notesChange, f as reusableProjects, s as setupClusterTeam, g as confirmedProject } from "./network-workspace-De3tQDeS.js";
+import { c as canExpand, a as projectNames, b as canEnableNotes, n as needsRoom, d as activeProjects, e as notesChange, f as reusableProjects, s as setupClusterTeam, g as confirmedProject } from "./network-workspace-ox4BJjOx.js";
 import { C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./index-DoSb_tty.js";
 import "./workspace-model-BB4u2Iu2.js";
@@ -302,8 +302,8 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       const capacity = !existing && canExpand(status) && status.effective_enabled && canEnableNotes(status, config.settings) && await needsRoom(signal, team?.apps, folder);
       if (signal.aborted) return;
       if (capacity === activeProjects) setHelp(activeProjects);
-      else if ((!sending || capacity) && canEnableNotes(status, config.settings) && (capacity || !status.effective_enabled || !features.agent_context || !features.shared_agents || storage.mode !== "sqlite")) {
-        setExtraSlot(canExpand(status));
+      else if (canEnableNotes(status, config.settings) && (capacity || !status.effective_enabled || !sending && (!features.agent_context || !features.shared_agents || storage.mode !== "sqlite"))) {
+        setExtraSlot(canExpand(status) && (!sending || !!capacity));
         setGate(config.settings.approval_gate ?? null);
         setPrior(status);
       } else if (!status.effective_enabled) setHelp("Turn on CIGAR to use project notes.");
@@ -372,7 +372,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       });
       if (signal.aborted) return;
       if (!sameCigarPreferences(live.effective_preferences, next)) throw new Error("Settings changed");
-      setFilesAllowed(live.effective_preferences.sources.workspace_documents);
+      setFilesAllowed(!sending && live.effective_preferences.sources.workspace_documents);
       const folder = requestedFolder.current;
       requestedFolder.current = void 0;
       setPrior(void 0);
@@ -494,13 +494,13 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   if (team) label = reuse.length ? "Use this team" : "Set up separate memories";
   if (prior) {
     const extra = "Make room for more apps. This raises the limit from two to four active projects and can use more memory.";
-    const addingRoom = sending || prior.effective_enabled && prior.effective_preferences.features.agent_context && prior.effective_preferences.features.shared_agents && prior.effective_preferences.storage.mode === "sqlite";
+    const addingRoom = prior.effective_enabled && (sending || prior.effective_preferences.features.agent_context && prior.effective_preferences.features.shared_agents && prior.effective_preferences.storage.mode === "sqlite");
     const action = addingRoom ? "Make room for " + name : "Turn on project notes";
-    const detail2 = "This turns on CIGAR for supported apps on this device. Paired sessions of the same app can share project context. Guard saves evidence locally for " + prior.preferences.storage.retention_hours + " hours. Existing connections may need to reconnect.";
+    const detail2 = sending ? "Guard uses CIGAR on this device to send encrypted notes. Only the message you approve will be sent. No project files are included." : "This turns on CIGAR for supported apps on this device. Paired sessions of the same app can share project context. Guard saves evidence locally for " + prior.preferences.storage.retention_hours + " hours. Existing connections may need to reconnect.";
     return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 py-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h5", { className: "font-semibold", children: addingRoom ? "Make room for your agents" : "Use project notes with " + name + "?" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h5", { className: "font-semibold", children: addingRoom ? "Make room for your agents" : sending ? "Turn on project notes to send your message" : "Use project notes with " + name + "?" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: addingRoom ? extra + " Existing connections may need to reconnect." : detail2 }),
-      !addingRoom && canExpand(prior) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2", children: [
+      !sending && !addingRoom && canExpand(prior) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
           {

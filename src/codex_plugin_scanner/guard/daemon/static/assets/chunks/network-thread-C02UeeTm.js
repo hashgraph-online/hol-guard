@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-kL-_i7V8.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-De3tQDeS.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-gkunxqui.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-ox4BJjOx.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, _ as __vitePreload, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-De3tQDeS.js";
+import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-ox4BJjOx.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./connect-guard-cloud-button-vvdpaul5.js";
 import "./app-catalog-QSejsdJy.js";
@@ -444,7 +444,7 @@ function ThreadRecipients({ projects, sessions, recipients, change, connecting }
     ] })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-kL-_i7V8.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-gkunxqui.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -782,8 +782,11 @@ function OverviewConversation({
   const readyToConnect = loaded && order.length > 0 && selected.every(Boolean) && !failed && !readFailed && thread !== void 0;
   const { nextChat, onSetup, onManage, connecting } = useConnectorTeam(chats, readyToConnect ? next : void 0);
   const full = occupied + fresh.length > 8;
-  const localOnly = fresh.length === choices.length;
-  const valid = readyToConnect && !writing && !connecting && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && targets.get(p.scope_id)) && !loadingNote && (!attachment || !!source && (!received(attachment) || localOnly));
+  const canForward = fresh.length + chats.length === choices.length;
+  const [approved, setApproved] = reactExports.useState();
+  const consent = received(attachment) && chats.length ? JSON.stringify([network, device, recipients, attachment?.scope_id, attachment?.note_id, attachment?.revision]) : void 0;
+  reactExports.useLayoutEffect(() => setApproved(void 0), [consent]);
+  const valid = readyToConnect && !writing && !connecting && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && targets.get(p.scope_id)) && !loadingNote && (!attachment || !!source && (!received(attachment) || canForward && (!consent || approved === consent)));
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
   const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length && !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering && previous && previous.length > 0 && previous.every((p) => p !== void 0) ? async (app, text) => {
@@ -818,7 +821,7 @@ function OverviewConversation({
       const signal = AbortSignal.timeout(12e3);
       const result = await ask(
         "workspace",
-        { action: "cluster_notes", scope_id: project.scope_id, network_id: draft2 || reply || !localOnly ? void 0 : network },
+        { action: "cluster_notes", scope_id: project.scope_id, network_id: draft2 || reply || !canForward ? void 0 : network },
         void 0,
         signal
       );
@@ -894,6 +897,7 @@ function OverviewConversation({
         setError("Your draft couldn’t be saved. Nothing was sent. Copy your text and reopen the cluster.");
         return;
       }
+      const participants = order.map((id) => [targets.get(id), id]);
       const result = await draft.track(ask(
         "workspace-grant",
         {
@@ -902,11 +906,8 @@ function OverviewConversation({
           network_id: network,
           device_ref: device,
           message,
-          attachment: received(attachment) ? { ...attachment, text: "" } : attachment,
-          participants: selected.map((p) => {
-            const id = targets.get(p.scope_id);
-            return [id, p.scope_id];
-          })
+          attachment: received(attachment) ? { ...attachment, text: "", approved_audience: consent ? participants : void 0 } : attachment,
+          participants
         },
         proof
       ));
@@ -1066,7 +1067,7 @@ function OverviewConversation({
         )
       ] })),
       !writing && selected.map(
-        (p) => p && (!!p.sharing?.notes.documents || localOnly && p.received_note_networks?.includes(network)) && !attachment && /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "outline", onClick: () => void attach(p), children: [
+        (p) => p && (!!p.sharing?.notes.documents || canForward && p.received_note_networks?.includes(network)) && !attachment && /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "outline", onClick: () => void attach(p), children: [
           "Choose a note from ",
           name(p.app)
         ] }, p.scope_id)
@@ -1096,7 +1097,24 @@ function OverviewConversation({
             ]
           }
         ),
-        received(attachment) && !localOnly && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Remove this note or start fresh local sessions for everyone." }),
+        received(attachment) && !canForward && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Start a fresh session for each local agent or remove this note." }),
+        consent && canForward && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-start gap-2", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "input",
+            {
+              type: "checkbox",
+              className: "mt-1",
+              disabled: !reachable || !chats.every((p) => targets.has(p.scope_id)),
+              checked: approved === consent,
+              onChange: (e) => setApproved(e.target.checked ? consent : void 0)
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+            "Share this note with ",
+            chats.map((p) => name(p.app)).join(" and "),
+            " for this request. The provider can keep it and the agent may act on it."
+          ] })
+        ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : noteLocation + " Other chats with project access can see it." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           ActionButton,

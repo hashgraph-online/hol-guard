@@ -16,6 +16,7 @@ pub(crate) struct Selection {
     revision: Value,
     note_id: String,
     text: String,
+    approved_audience: Option<Vec<(String, String)>>,
 }
 
 struct Attachment {
@@ -491,6 +492,9 @@ impl Engine {
                 .as_secs());
         }
         view["your_turn"] = json!(pos == t.replies.len());
+        if pos < t.replies.len() && t.attachment.as_ref().is_some_and(|n| n.received.is_some()) {
+            view["note"] = Value::Null;
+        }
         Ok(view)
     }
 }

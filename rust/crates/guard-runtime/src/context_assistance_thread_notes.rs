@@ -125,12 +125,20 @@ impl Engine {
         let text = self.selection_text(runtime, network, &note)?;
         let source = apps[pos].clone();
         if note.revision.get("received").is_some() {
-            if participants
-                .iter()
-                .zip(apps)
-                .any(|((id, _), app)| id.strip_prefix("start:") != Some(app.as_str()))
-            {
-                return Err(RuntimeError::ScopeDenied);
+            for ((session, scope), app) in participants.iter().zip(apps) {
+                if session.strip_prefix("start:") == Some(app.as_str()) {
+                    continue;
+                }
+                // start_thread has already checked the device and enrolled agent.
+                // A paired terminal is never a substitute for a cloud connector.
+                if note.approved_audience.as_deref() != Some(participants)
+                    || !matches!(app.as_str(), "grok-bot" | "muse-cloud")
+                    || !self.agents.connector(session).is_some_and(|binding| {
+                        binding.network == network && &binding.scope == scope && &binding.app == app
+                    })
+                {
+                    return Err(RuntimeError::ScopeDenied);
+                }
             }
         } else if !valid(&format!("Shared by {source}\n{}", note.text)) {
             return Err(RuntimeError::RequestInvalid);
@@ -152,13 +160,31 @@ impl Engine {
         let Some(note) = thread.attachment.as_ref().and_then(|a| a.received.clone()) else {
             return Ok(false);
         };
-        if thread
+        for (index, participant) in thread
             .participants
             .iter()
+            .enumerate()
             .skip(thread.replies.len())
-            .any(|(session, _)| !self.agents.single_turn(session))
         {
-            return Err(RuntimeError::ScopeDenied);
+            let (session, scope) = participant;
+            if self.agents.single_turn(session) {
+                continue;
+            }
+            let approved = note
+                .approved_audience
+                .as_ref()
+                .and_then(|ids| ids.get(index));
+            if approved != Some(participant)
+                || !self.agents.connector(session).is_some_and(|binding| {
+                    binding.network == network
+                        && &binding.scope == scope
+                        && binding.device == thread.device
+                        && binding.agent == thread.ids[index]
+                        && binding.app == thread.apps[index]
+                })
+            {
+                return Err(RuntimeError::ScopeDenied);
+            }
         }
         if let Err(error) = self.selection_text(runtime, network, &note) {
             self.remove_thread(runtime, network);
