@@ -358,7 +358,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     }
     setStep("unknown");
   }
-  const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : "Choose one folder for all three";
+  const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : team?.apps.length === 4 ? "Choose one folder for all four" : "Choose one folder for all three";
   const label = team ? "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
   function canExpand(status: ContextAssistanceStatus) {
     return status.preferences.resource_profile === "balanced"

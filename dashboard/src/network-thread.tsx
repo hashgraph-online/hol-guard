@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useThreadDraft } from "./network-thread-draft";
-import { ReopenTeam } from "./network-reopen-team";
+import { ReopenTeam, TeamFolder } from "./network-reopen-team";
 import { ThreadRecipients, useConfirmedTeam, type Recipient } from "./network-thread-recipients";
 import { ActionButton } from "./approval-center-primitives";
 import { CloudConnector } from "./network-cloud-connector";
@@ -14,7 +14,7 @@ import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript
 type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
 export default function OverviewConversation({
   network, device, apps, nativeSetup,
-  canStart, canStartOmp, rosterReady, team, chooseProject,
+  canStart, canStartOmp, rosterReady, team, settings,
 }: {
   network: string;
   device: string;
@@ -23,8 +23,7 @@ export default function OverviewConversation({
   canStart: boolean;
   canStartOmp?: boolean;
   rosterReady: boolean;
-  team?: Recipient[];
-  chooseProject?: () => void;
+  team?: Recipient[]; settings?: () => void;
 }) {
   const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
@@ -76,9 +75,7 @@ export default function OverviewConversation({
     !loadingNote &&
     (!attachment || !!source);
   const localProject = selected.find((p) => p?.app === "codex");
-  const previous = thread?.participants?.map((app, i) =>
-    projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]),
-  );
+  const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
   const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length &&
     !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering &&
     previous && previous.length >= 2 && previous.every((p) => p !== undefined)
@@ -309,13 +306,8 @@ export default function OverviewConversation({
             </ActionButton>
           )}
           {enough && <ThreadRecipients projects={projects} sessions={sessions} recipients={choices} change={choose} connecting={connecting} />}
-          {chooseProject && nativeSetup && rosterReady && apps.length >= 2 && loaded && !failed &&
-            !readFailed && thread === null && !enough && !choices.length && !draft.recovering && (
-              <div className="space-y-2">
-                <p className="text-sm text-slate-600">Your agents are here. Choose a folder for them to work in.</p>
-                <ActionButton onClick={chooseProject}>Choose a project</ActionButton>
-              </div>
-            )}
+          {settings && connection && loaded && rosterReady && !readFailed && thread !== undefined && !enough && !order.length && !draft.recovering &&
+            <TeamFolder {...{ network, device, apps, settings, choose }} refresh={connection.refresh} focus={() => composer.current?.focus()} />}
           {draft.field}
           {canStart && codex && (available || terminal) && (
             <label className="flex min-h-11 items-center gap-2 text-sm">

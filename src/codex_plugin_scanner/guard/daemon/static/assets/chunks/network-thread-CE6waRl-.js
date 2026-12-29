@@ -1,5 +1,6 @@
-import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-Cw9CPUcu.js";
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-T_lx11AG.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-CSWwe3xm.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
+import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, _ as __vitePreload, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
+import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-CSWwe3xm.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./connect-guard-cloud-button-vvdpaul5.js";
 import "./app-catalog-QSejsdJy.js";
@@ -432,6 +433,34 @@ function ThreadRecipients({ projects, sessions, recipients, change, connecting }
     ] })
   ] });
 }
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-T_lx11AG.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+function TeamFolder({ network, device, apps, settings, choose, refresh, focus }) {
+  const team = [...new Set(apps)];
+  if (team.length < 2 || team.length > 4) return null;
+  const names = new Intl.ListFormat("en").format(team.map(name));
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Opening project setup…" }), children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
+      "Choose a project for ",
+      names,
+      "."
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      ProjectSetup,
+      {
+        app: team[0],
+        name: names,
+        settings,
+        team: { network, device, apps: team },
+        refreshing: false,
+        ready: (_, scopes) => {
+          if (scopes && choose(scopes)) requestAnimationFrame(focus);
+          refresh();
+        }
+      },
+      JSON.stringify([network, device, team])
+    )
+  ] });
+}
 function ReopenTeam({ thread, network, device, apps, previous, ready, connection, choose, setBusy, focus }) {
   const [confirm, setConfirm] = reactExports.useState();
   const [proofError, setProofError] = reactExports.useState(null);
@@ -686,7 +715,7 @@ function OverviewConversation({
   canStartOmp,
   rosterReady,
   team,
-  chooseProject
+  settings
 }) {
   const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, apps.length >= 2, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
@@ -731,9 +760,7 @@ function OverviewConversation({
   const full = occupied + fresh.length > 8;
   const valid = readyToConnect && !writing && !connecting && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !loadingNote && (!attachment || !!source);
   const localProject = selected.find((p) => p?.app === "codex");
-  const previous = thread?.participants?.map(
-    (app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i])
-  );
+  const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
   const followUp = thread && !thread.next && !busy && !failed && !readFailed && !order.length && !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering && previous && previous.length >= 2 && previous.every((p) => p !== void 0) ? async (app, text) => {
     const source2 = previous.find((p) => p.app === app);
     if (source2) return attach(source2, { reply: { projects: previous, text } });
@@ -943,10 +970,7 @@ function OverviewConversation({
         }
       ),
       enough && /* @__PURE__ */ jsxRuntimeExports.jsx(ThreadRecipients, { projects, sessions, recipients: choices, change: choose, connecting }),
-      chooseProject && nativeSetup && rosterReady && apps.length >= 2 && loaded && !failed && !readFailed && thread === null && !enough && !choices.length && !draft.recovering && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Your agents are here. Choose a folder for them to work in." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: chooseProject, children: "Choose a project" })
-      ] }),
+      settings && connection && loaded && rosterReady && !readFailed && thread !== void 0 && !enough && !order.length && !draft.recovering && /* @__PURE__ */ jsxRuntimeExports.jsx(TeamFolder, { ...{ network, device, apps, settings, choose }, refresh: connection.refresh, focus: () => composer.current?.focus() }),
       draft.field,
       canStart && codex && (available || terminal) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2 text-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(

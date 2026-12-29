@@ -1,6 +1,6 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, I as fetchSettings, l as listContextWorkspaces, a7 as controlContextAssistance, ch as manageContextWorkspace, cg as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-DSAeOG5o.js";
-import { c as canEnableNotes, s as setupClusterTeam } from "./network-workspace-Cw9CPUcu.js";
+import { c as canEnableNotes, s as setupClusterTeam } from "./network-workspace-CSWwe3xm.js";
 import { C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
 import "./index-DoSb_tty.js";
 import "./workspace-model-BB4u2Iu2.js";
@@ -481,7 +481,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     }
     setStep("unknown");
   }
-  const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : "Choose one folder for all three";
+  const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : team?.apps.length === 4 ? "Choose one folder for all four" : "Choose one folder for all three";
   const label = team ? "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
   function canExpand(status) {
     return status.preferences.resource_profile === "balanced" && status.preferences.limits.max_active_workspaces === 2;
