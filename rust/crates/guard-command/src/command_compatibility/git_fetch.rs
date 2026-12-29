@@ -113,7 +113,7 @@ pub(super) fn origin_shaped_arguments(arguments: &[String]) -> bool {
             remote_seen = true;
             continue;
         }
-        if !named_ref(argument) && !tracks_same_branch(argument) {
+        if !named_ref(argument) && tracked_ref(argument).is_none() {
             return false;
         }
         refs += 1;
@@ -121,17 +121,21 @@ pub(super) fn origin_shaped_arguments(arguments: &[String]) -> bool {
     remote_seen && refs <= MAX_REFS
 }
 
-/// A refspec that copies one branch of `origin` to its own remote-tracking
-/// ref, such as `+refs/heads/main:refs/remotes/origin/main`. `git clone
-/// --depth 1` and `--single-branch` configure exactly this, and it writes a
-/// subset of what the usual `refs/heads/*` refspec writes.
-pub(crate) fn tracks_same_branch(value: &str) -> bool {
-    let value = value.strip_prefix('+').unwrap_or(value);
-    let Some((source, target)) = value.split_once(":refs/remotes/origin/") else {
-        return false;
-    };
-    let branch = source.strip_prefix("refs/heads/").unwrap_or(source);
-    branch == target && branch != "HEAD" && !branch.starts_with("refs/") && named_ref(branch)
+/// The remote-tracking ref a refspec writes, when it copies one branch of
+/// `origin` to that branch's own ref, such as
+/// `+refs/heads/main:refs/remotes/origin/main`. `git clone --depth 1` and
+/// `--single-branch` configure exactly this. The source has to be spelled in
+/// full: Git would resolve a bare `main` to a tag of that name when the remote
+/// has no such branch.
+pub(crate) fn tracked_ref(value: &str) -> Option<&str> {
+    let (source, target) = value
+        .strip_prefix('+')
+        .unwrap_or(value)
+        .strip_prefix("refs/heads/")?
+        .split_once(':')?;
+    let branch = target.strip_prefix("refs/remotes/origin/")?;
+    (branch == source && branch != "HEAD" && !branch.starts_with("refs/") && named_ref(branch))
+        .then_some(target)
 }
 
 fn named_ref(value: &str) -> bool {
@@ -173,7 +177,7 @@ mod tests {
             "git fetch -v origin",
             "git fetch --unshallow origin",
             "git fetch --deepen=50 origin main",
-            "git fetch origin main:refs/remotes/origin/main",
+            "git fetch origin refs/heads/main:refs/remotes/origin/main",
             "git fetch origin +refs/heads/fix/a:refs/remotes/origin/fix/a",
         ] {
             assert_eq!(
@@ -219,6 +223,7 @@ mod tests {
             "git fetch origin --dry-run=payload",
             "git fetch origin +main:main",
             "git fetch origin main:refs/heads/main",
+            "git fetch origin main:refs/remotes/origin/main",
             "git fetch origin main:refs/remotes/origin/other",
             "git fetch origin main:refs/remotes/upstream/main",
             "git fetch origin HEAD:refs/remotes/origin/HEAD",

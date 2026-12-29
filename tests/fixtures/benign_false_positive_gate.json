@@ -105316,6 +105316,21 @@
       "expect": "allow"
     },
     {
+      "id": "git-fetch-single-branch-after-cd",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/Code/app-portal-single-branch && git fetch origin 2>&1 | tail -3"
+      },
+      "cwd": "org_single_branch",
+      "expect": "allow"
+    },
+    {
       "id": "git-ls-remote-single-branch-cut",
       "fix_area": "git",
       "harnesses": [
@@ -105415,7 +105430,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git fetch origin main:refs/remotes/origin/main"
+        "command": "git fetch origin refs/heads/main:refs/remotes/origin/main"
       },
       "cwd": "org_app",
       "expect": "allow"
@@ -105446,6 +105461,21 @@
       "tool": "shell",
       "tool_input": {
         "command": "git fetch origin main:refs/remotes/origin/release"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-fetch-refspec-bare-source",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git fetch origin main:refs/remotes/origin/main"
       },
       "cwd": "org_app",
       "expect": "not_allow"

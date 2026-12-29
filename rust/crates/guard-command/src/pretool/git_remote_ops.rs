@@ -29,7 +29,7 @@ pub(super) mod pull;
 
 use proof::{
     every_remote_is_origin, fast_forward_inert, lfs_endpoint_overridden, lfsconfig_absent,
-    tracks_origin, transport_proven,
+    listing_pager_free, tracking_refs_direct, tracks_origin, transport_proven,
 };
 use pull::Operation;
 
@@ -312,7 +312,7 @@ fn proven(
         .map(String::as_str);
     let proven = super::git_probe::memoized(memo_key(segment, context), || {
         Some(prove(
-            segment.executable.as_deref()?,
+            segment,
             leading,
             operation,
             target,
@@ -559,18 +559,8 @@ fn parse<'a>(
     }
 }
 
-/// Whether no pager is configured for the listing itself.
-///
-/// Git pages `ls-remote` as it pages any other builtin, under that command's
-/// own `pager.ls-remote` key, so the fetch's key says nothing about it. With
-/// one set and stdout a terminal, an approved listing starts the program it
-/// names.
-fn listing_pager_free(effective: &config::GitConfig) -> bool {
-    !pull::pager_enabled(effective, "ls-remote")
-}
-
 fn prove(
-    executable: &str,
+    segment: &CommandSegmentV1,
     leading: &[String],
     operation: Operation,
     target: Option<&str>,
@@ -579,7 +569,7 @@ fn prove(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> bool {
     let Some(probe) = Probe::new(
-        executable,
+        segment.executable.as_deref().unwrap_or_default(),
         leading,
         context,
         deadline,
@@ -613,6 +603,7 @@ fn prove(
     // and hooks, which this probe does not read.
     transport_proven(&effective, &repository, &probe)
         && (!operation.every_remote || every_remote_is_origin(&effective, &probe))
+        && tracking_refs_direct(&effective, &segment.arguments, &probe)
         && !effective.keys().any(|key| key.starts_with("submodule."))
         && probe.hooks_inert_in_a_stable_tree([
             "pre-auto-gc",

@@ -486,8 +486,8 @@ pub(super) fn fetch_reach(arguments: &[String]) -> Option<bool> {
 }
 
 /// Whether a refspec updates only the tracking ref of the branch it reads.
-pub(super) fn tracks_same_branch(value: &str) -> bool {
-    git_fetch::tracks_same_branch(value)
+pub(super) fn tracked_ref(value: &str) -> Option<&str> {
+    git_fetch::tracked_ref(value)
 }
 
 /// The arguments of a remote operation with the inline GitHub CLI login

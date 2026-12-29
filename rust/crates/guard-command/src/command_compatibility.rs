@@ -109,8 +109,8 @@ pub(crate) fn git_fetch_every_remote(arguments: &[String]) -> Option<bool> {
 
 /// Whether a refspec copies one branch of `origin` onto the tracking ref of
 /// the same name, as a single-branch clone configures.
-pub(crate) fn tracks_same_branch(value: &str) -> bool {
-    git::tracks_same_branch(value)
+pub(crate) fn tracked_ref(value: &str) -> Option<&str> {
+    git::tracked_ref(value)
 }
 
 /// The arguments after leading `-C` routes that stay within the workspace,
