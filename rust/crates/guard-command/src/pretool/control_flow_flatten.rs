@@ -441,7 +441,17 @@ fn negated_state_change(text: &str) -> bool {
 
 /// Whether this stage's command word changes what a later command sees, or is
 /// written so the shell rewrites the word before its name is known.
+///
+/// `command git status` runs `git` past any function of that name, so the word
+/// behind it answers. An option (`command -p`) leaves `command` to answer.
 pub(super) fn command_word_changes_shell_state(stage: &str) -> bool {
+    let named = stage.trim_start();
+    let named = named.strip_prefix("! ").unwrap_or(named).trim_start();
+    if let Some(run) = keyword(named, "command").filter(|run| {
+        run.starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_'))
+    }) {
+        return command_word_changes_shell_state(run);
+    }
     let head = command_head(stage);
     STATE_CHANGING.contains(&head)
         || head.contains(['\'', '"', '\\', '$'])
@@ -461,6 +471,9 @@ pub(super) fn keyword<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
         .then(|| rest.trim_start_matches([' ', '\t', '\n']))
 }
 
+#[cfg(test)]
+#[path = "control_flow_flatten_command_tests.rs"]
+mod command_tests;
 #[cfg(test)]
 #[path = "control_flow_flatten_tests.rs"]
 mod tests;
