@@ -7,6 +7,8 @@ use sha2::{Digest, Sha256};
 
 #[path = "scanner_category_claude.rs"]
 mod claude;
+#[path = "scanner_category_code_quality.rs"]
+mod code_quality;
 #[path = "scanner_category_gemini.rs"]
 mod gemini;
 #[path = "scanner_category_marketplace.rs"]
@@ -16,6 +18,7 @@ pub(crate) const COMMAND: &str = "scanner-category-validation";
 pub(crate) const CLAUDE_FEATURE: &str = "native-scanner-claude-category-v1";
 pub(crate) const GEMINI_FEATURE: &str = "native-scanner-gemini-category-v1";
 pub(crate) const MARKETPLACE_FEATURE: &str = "native-scanner-marketplace-category-v1";
+pub(crate) const CODE_QUALITY_FEATURE: &str = "native-scanner-code-quality-category-v1";
 const REQUEST_SCHEMA: &str = "guard-scanner-category-request.v1";
 const RESULT_SCHEMA: &str = "guard-scanner-category-result.v1";
 const MAX_REQUEST: usize = 512 * 1024;
@@ -51,6 +54,9 @@ pub(crate) fn run(reader: impl Read) -> io::Result<Vec<u8>> {
         "claude" => claude::evaluate(request.facts, request.slot_count),
         "gemini" => gemini::evaluate(request.facts, request.slot_count),
         "marketplace" => marketplace::evaluate(request.facts, request.slot_count),
+        "code-quality" => {
+            code_quality::evaluate(request.facts, request.slot_count).map(Value::Array)
+        }
         _ => return Err(invalid("unknown scanner category")),
     }
     .map_err(invalid)?;
