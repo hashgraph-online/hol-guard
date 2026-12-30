@@ -126,8 +126,8 @@ fn the_setting_is_read_for_the_project_sandbox_alone() {
     }
     // Beside a Git step it is not the script that was judged to only read.
     let listed = "git status --short; PYTHONPATH=lib python3 reads.py";
-    assert!(!split_with_hosts(listed, &bench.work, bench.home.to_str())
-        .is_some_and(|chain| read_only_script(&chain).is_some()));
+    let chain = split_with_hosts(listed, &bench.work, bench.home.to_str());
+    assert!(chain.is_none_or(|chain| read_only_script(&chain).is_none()));
 }
 
 #[test]

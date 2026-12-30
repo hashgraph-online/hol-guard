@@ -30,7 +30,8 @@ use crate::at::{self, Kind};
 use crate::capture::{list, Capture};
 use crate::catalog::Catalog;
 use crate::git_seal::GitSeal;
-use crate::record::{decode, encode, Prior};
+use crate::record::{encode, Prior};
+use crate::settle_trees;
 use crate::store::CallWriter;
 use crate::tree_plan::Plan;
 use crate::trees;
@@ -305,42 +306,7 @@ impl Snapshot {
                 unchanged.insert(path.clone());
             }
         }
-        let mut drop_blobs = Vec::new();
-        let mut dropped_trees = HashSet::new();
-        let mut kept_trees = HashSet::new();
-        let mut unchanged_in_trees = Vec::new();
-        self.writer.retain(|kept| {
-            let path = decode(&kept.path).unwrap_or_default();
-            let keep = !unchanged.contains(&path);
-            if let Prior::File { blob, .. } = &kept.prior {
-                match (keep, trees::tree_of(blob)) {
-                    (true, Some(tree)) => {
-                        kept_trees.insert(tree.to_owned());
-                    }
-                    (false, Some(tree)) => {
-                        dropped_trees.insert(tree.to_owned());
-                        unchanged_in_trees.push(blob.clone());
-                    }
-                    (false, None) => drop_blobs.push(blob.clone()),
-                    (true, None) => {}
-                }
-            }
-            keep
-        });
-        // A tree is removed whole, and only when no kept file is in it.
-        let drop_trees: Vec<PathBuf> = dropped_trees
-            .difference(&kept_trees)
-            .map(|tree| self.writer.blob_path(tree))
-            .collect();
-        // A tree that stays holds its unchanged files too: they go, so the
-        // journal keeps no more than the record counts.
-        let drop_blobs: Vec<String> = drop_blobs
-            .into_iter()
-            .chain(unchanged_in_trees.into_iter().filter(|blob| {
-                trees::parse(blob)
-                    .is_some_and(|(tree, inner)| inner.is_some() && kept_trees.contains(tree))
-            }))
-            .collect();
+        let dropped = settle_trees::trim(&mut self.writer, &unchanged);
         let blobs_dir = self.writer.blobs_dir().to_path_buf();
         let mut created: Vec<&Vec<u8>> = now
             .keys()
@@ -363,10 +329,10 @@ impl Snapshot {
             // No restore that planned from the full snapshot is still
             // applying it. Also make the replacement record durable before
             // removing copies that the old record would need after a crash.
-            if remove_trimmed_blobs(&blobs_dir, &drop_blobs, |dir| {
+            if remove_trimmed_blobs(&blobs_dir, &dropped.blobs, |dir| {
                 std::fs::File::open(dir)?.sync_all()
             }) {
-                for tree in drop_trees {
+                for tree in dropped.trees {
                     trees::discard_dir(&tree, &session);
                 }
             }

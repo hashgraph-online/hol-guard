@@ -25,6 +25,29 @@ def private_fixture_writes() -> Iterator[None]:
         os.umask(previous)
 
 
+# These cases exercise the contained Python runtime, not the development venv
+# that uv places on PATH. That venv is outside the fixture's project.
+_SYSTEM_PYTHON_HEREDOC_CASES = frozenset(
+    {
+        "python-heredoc-computed-import-runs-in-eval-sandbox",
+        "python-heredoc-with-a-quote-in-a-comment-runs-in-eval-sandbox",
+        "python-heredoc-imports-a-lexer-library",
+        "neg-python-heredoc-lexer-library-then-home-notes",
+    }
+)
+
+
+def heredoc_python_path(case_id: str, search_path: str) -> str | None:
+    """Select the real macOS system Python for these specific containment proofs."""
+    if sys.platform != "darwin" or case_id.partition("@")[0] not in _SYSTEM_PYTHON_HEREDOC_CASES:
+        return None
+    # The native planner must still authenticate the Apple developer shim and
+    # its forwarded executable. The actual inline execution test proves that
+    # this runtime can run these programs inside the read-only profile.
+    assert Path("/usr/bin/python3").is_file(), "the macOS gate needs its real system Python"
+    return os.pathsep.join(part for part in ("/usr/bin", search_path) if part)
+
+
 _NATIVE_RUNTIMES = ("node", "bun")
 
 

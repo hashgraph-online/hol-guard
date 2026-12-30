@@ -16,6 +16,7 @@ from typing import Protocol
 import pytest
 
 from ci.gauntlet.contained_entry_cases import GATE_FILE, GATE_HARNESSES, GATE_SCHEMA
+from tests.benign_fp_gate_launchers import heredoc_python_path
 from tests.benign_fp_gate_opened_page import OpenedPage
 
 
@@ -123,6 +124,9 @@ def set_case_environment(case: GateCase, tokens: dict[str, str], patch: pytest.M
         for token, folder in tokens.items():
             value = value.replace(token, folder)
         patch.setenv(name, value)
+    search_path = heredoc_python_path(case.case_id, os.environ.get("PATH", ""))
+    if search_path is not None:
+        patch.setenv("PATH", search_path)
 
 
 @contextmanager
