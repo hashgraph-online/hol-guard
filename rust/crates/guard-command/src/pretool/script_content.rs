@@ -128,7 +128,7 @@ fn python_network_after(code: &str) -> bool {
 }
 static NODE_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:node:)?(?:https?|http2|net|tls|dgram|dns|undici|axios|node-fetch|got|ky|ws|superagent|request|socket\.io-client|ssh2|nodemailer|ftp|basic-ftp|pg|mysql2?|mongodb|ioredis|redis|openai|googleapis|google-auth-library|aws-sdk|octokit|stripe|@google-cloud/[^"']*|@google-analytics/[^"']*|@aws-sdk/[^"']*|@anthropic-ai/[^"']*|@octokit/[^"']*|@slack/[^"']*)(?:["']|/[^"']*["'])|\bfetch\s*\(|\bXMLHttpRequest\b|\bnew\s+WebSocket\b|\bEventSource\b|\bsendBeacon\b|\bBun\s*\.\s*connect\b|\bDeno\s*\.\s*connect\b"#,
+        r#"(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:node:)?(?:https?|http2|net|tls|dgram|dns|undici|axios|node-fetch|got|ky|ws|superagent|request|socket\.io-client|ssh2|nodemailer|ftp|basic-ftp|pg|mysql2?|mongodb|ioredis|redis|openai|googleapis|google-auth-library|aws-sdk|octokit|stripe|@google-cloud/[^"']*|@google-analytics/[^"']*|@aws-sdk/[^"']*|@anthropic-ai/[^"']*|@octokit/[^"']*|@slack/[^"']*)(?:["']|/[^"']*["'])|\bfetch\s*\(|\bXMLHttpRequest\b|\bnew\s+WebSocket\b|\bEventSource\b|\bsendBeacon\b|\bBun\s*\.\s*(?:connect|listen|serve)\b|\bDeno\s*\.\s*(?:connect|listen|serve)\b"#,
     )
     .unwrap()
 });
@@ -939,7 +939,7 @@ fn assess_programs(
         }
         let complete = complete && !paths.unread;
         if (inline || workspace_script) && complete && language == Language::Node {
-            found.loopback = loopback::kept_on_this_machine(segments, index, &sources)
+            found.loopback = loopback::kept_on_this_machine(segments, index, &sources, context)
                 .then(|| loopback::program_ports(&sources, context.home_dir))
                 .flatten();
         }

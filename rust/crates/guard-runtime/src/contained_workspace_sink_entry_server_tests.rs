@@ -9,7 +9,7 @@ const SERVER: &str = "const fs=require('fs'),http=require('http');const s=http.c
 #[test]
 fn a_server_on_every_address_gets_the_loopback_one() {
     let has_node = std::process::Command::new("node")
-        .arg("--version")
+        .args(["--import=data:text/javascript,", "--eval", ""])
         .output()
         .is_ok_and(|output| output.status.success());
     let fixture = Fixture::new("entry-run-server", Some("omp"));

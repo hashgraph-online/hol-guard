@@ -334,7 +334,7 @@ pub(crate) fn launch_loopback_ports(
                     Language::Python if python_network(&code) => None,
                     Language::Python => continue,
                     Language::Node if NODE_NETWORK.is_match(&code) => {
-                        kept_on_this_machine(&model.segments, index, &[source.to_owned()])
+                        kept_on_this_machine(&model.segments, index, &[source.to_owned()], context)
                             .then(|| node_loopback_ports(&code, home_dir))
                             .flatten()
                     }
@@ -430,7 +430,7 @@ fn script_ports(
     network.then(|| {
         (complete
             && in_working_directory(&path, context)
-            && kept_on_this_machine(segments, launch, &sources))
+            && kept_on_this_machine(segments, launch, &sources, context))
         .then(|| program_ports(&sources, context.home_dir))
         .flatten()
     })
@@ -443,9 +443,10 @@ pub(super) fn kept_on_this_machine(
     segments: &[crate::CommandSegmentV1],
     launch: usize,
     sources: &[String],
+    context: PathContext<'_>,
 ) -> bool {
     !cfg!(target_os = "macos")
-        || super::local_servers::stay_on_this_machine(segments, launch, sources)
+        || super::local_servers::stay_on_this_machine(segments, launch, sources, context)
 }
 
 /// Whether the canonical script `path` lies under the working directory,

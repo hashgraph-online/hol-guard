@@ -203,7 +203,7 @@ impl Launch<'_> {
                 "derive_roots": self.derive_roots,
                 "command": argv,
                 "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
-                "withhold_served_ports": !environment.contains_key("NODE_OPTIONS"),
+                "withhold_served_ports": !guard_command::restricted_pytest::carries_server_setting(environment),
                 "broker_port": self.egress.map(|egress| egress.port),
                 "denial_tag": self.run_id.map(|id| format!(
                     "{}{id}",

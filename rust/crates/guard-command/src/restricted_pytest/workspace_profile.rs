@@ -13,7 +13,7 @@ use crate::restricted_pytest::git_folders;
 
 #[path = "workspace_profile_control.rs"]
 mod control;
-pub use control::server_setting;
+pub use control::{carries_server_setting, server_setting};
 use control::{guard_home_paths, served_ports};
 #[path = "workspace_profile_git_seal.rs"]
 mod git_seal;

@@ -7,15 +7,53 @@ const NEAR: &str =
 /// Whether `command` keeps its server here when the launch at `at` runs
 /// `sources`.
 fn stays(command: &str, at: usize, sources: &[&str]) -> bool {
+    stays_in(command, at, sources, super::PathContext::default())
+}
+
+/// The same, for a command that runs in `context`. A background job is read as
+/// a step of a list, as it is when the command is judged.
+fn stays_in(command: &str, at: usize, sources: &[&str], context: super::PathContext<'_>) -> bool {
+    judged(command, at, sources, context).unwrap_or_else(|| panic!("not read: {command}"))
+}
+
+/// `None` for a command the reader of commands is not sure about, which is
+/// given no port before its server is looked at.
+fn judged(
+    command: &str,
+    at: usize,
+    sources: &[&str],
+    context: super::PathContext<'_>,
+) -> Option<bool> {
+    let command = super::super::sequential_jobs(command).unwrap_or_else(|| command.to_owned());
     let model = crate::parse_command(&crate::CommandModelRequestV1 {
-        command: command.to_owned(),
+        command: command.clone(),
         dialect: "posix".into(),
         transport: "shell_string".into(),
         extraction_provenance: "pre-tool-generic".into(),
     })
     .unwrap();
+    if model.confidence != "exact" || model.segments.len() <= at {
+        return None;
+    }
     let sources: Vec<String> = sources.iter().map(|source| (*source).to_owned()).collect();
-    stay_on_this_machine(&model.segments, at, &sources)
+    Some(stay_on_this_machine(&model.segments, at, &sources, context))
+}
+
+/// Whether each of `commands` keeps its port from the server at the place
+/// beside it. The ones the reader of commands is not sure about are returned,
+/// so that a row which proves nothing about the server is seen.
+fn unread<'a>(commands: &[(&'a str, usize)]) -> Vec<&'a str> {
+    let mut unread = Vec::new();
+    for (command, at) in commands {
+        for source in [OPEN, NEAR] {
+            match judged(command, *at, &[source], super::PathContext::default()) {
+                Some(stays) => assert!(!stays, "{command}"),
+                None => unread.push(*command),
+            }
+        }
+    }
+    unread.dedup();
+    unread
 }
 
 #[test]
@@ -46,11 +84,23 @@ fn a_node_server_keeps_its_port_whatever_host_it_names() {
     }
     assert!(stays("node server.js & curl -s localhost:3000", 0, &[OPEN]));
     assert!(stays("node --test && node server.js", 1, &[OPEN]));
+    assert!(stays("node server.js | tee server.log", 0, &[OPEN]));
+    for options in [
+        "--watch",
+        "--test-reporter=spec --test",
+        "--input-type module --no-warnings",
+        "--max-old-space-size=4096",
+    ] {
+        assert!(
+            stays(&format!("node {options} server.js"), 0, &[OPEN]),
+            "{options}"
+        );
+    }
 }
 
 #[test]
 fn a_command_that_drops_the_start_up_code_earns_no_port() {
-    for command in [
+    let commands = [
         "NODE_OPTIONS= node server.js",
         "env NODE_OPTIONS= node server.js",
         "env -u NODE_OPTIONS node server.js",
@@ -60,15 +110,22 @@ fn a_command_that_drops_the_start_up_code_earns_no_port() {
         "export NODE_OPTIONS=; node server.js",
         "unset NODE_OPTIONS; node server.js",
         "exec -c node server.js",
-    ] {
-        let at = usize::from(command.contains(';'));
-        assert!(!stays(command, at, &[OPEN]), "{command}");
-    }
+    ]
+    .map(|command| (command, usize::from(command.contains(';'))));
+    assert_eq!(
+        unread(&commands),
+        [
+            "env -i node server.js",
+            "/usr/bin/env -i node server.js",
+            "env --ignore-environment node server.js",
+            "exec -c node server.js",
+        ]
+    );
 }
 
 #[test]
 fn another_server_beside_the_program_earns_no_port() {
-    for beside in [
+    let commands = [
         "python3 serve.py",
         "python3 -m http.server 3000",
         "ruby serve.rb",
@@ -78,10 +135,48 @@ fn another_server_beside_the_program_earns_no_port() {
         "bash serve.sh",
         "bun serve.js",
         "deno run serve.js",
+        "npm run serve",
+        "npx serve",
+        "yarn serve",
+        "git commit -m x",
+        "git -c alias.s='!python3 serve.py' s",
+        "awk 'BEGIN { system(\"python3 serve.py\") }'",
+        "sed '1e python3 serve.py' notes.txt",
+        "sort --compress-program=./serve notes.txt",
+        "rg --pre ./serve word notes.txt",
+        "rg --hostname-bin ./serve word notes.txt",
+        "trap 'python3 serve.py' EXIT",
+        "trap 'kill 1; python3 serve.py' EXIT",
+        "echo \"$(python3 serve.py)\"",
+        "cat <(python3 serve.py)",
+        "python3 -c 'import subprocess; subprocess.run([\"./serve\"])'",
+    ]
+    .map(|beside| format!("node server.js & {beside}"));
+    let commands: Vec<_> = commands.iter().map(|own| (own.as_str(), 0)).collect();
+    assert_eq!(
+        unread(&commands),
+        [
+            "node server.js & echo \"$(python3 serve.py)\"",
+            "node server.js & cat <(python3 serve.py)",
+        ]
+    );
+}
+
+#[test]
+fn a_command_that_starts_no_server_may_run_beside_the_program() {
+    for beside in [
+        "echo started",
+        "git status --short",
+        "awk '{ print $1 }' notes.txt",
+        "sed -n 1,5p notes.txt",
+        "sort -u notes.txt",
+        "rg word notes.txt",
+        "trap 'kill \"$pid\" 2>/dev/null || true' EXIT",
+        "python3 -c 'print(1)'",
+        "echo '$(not run)'",
     ] {
         let command = format!("node server.js & {beside}");
-        assert!(!stays(&command, 0, &[OPEN]), "{command}");
-        assert!(!stays(&command, 0, &[NEAR]), "{command}");
+        assert!(stays(&command, 0, &[OPEN]), "{command}");
     }
 }
 
@@ -89,6 +184,11 @@ fn another_server_beside_the_program_earns_no_port() {
 fn a_program_that_leaves_the_start_up_code_behind_earns_no_port() {
     for extra in [
         "const { Worker } = require('worker_threads');",
+        "require('http').createServer().listen(3000); require('dgram').createSocket('udp4').bind(3000)",
+        "process.getBuiltinModule('dg' + 'ram').createSocket('udp4').bind(3000)",
+        "const load = require('module').createRequire(__filename); load('dg' + 'ram')",
+        "require('net').createServer()._listen2('0.0.0.0', 3000, 4);",
+        "require('net')._createServerHandle('0.0.0.0', 3000, 4);",
         "delete process.env.NODE_OPTIONS;",
         "process.env = {};",
         "process.binding('tcp_wrap');",
@@ -100,21 +200,80 @@ fn a_program_that_leaves_the_start_up_code_behind_earns_no_port() {
         "const cp = require('child_process'); cp.spawn(process.execPath, ['a.js'], { env: {} });",
         "const cp = require('child_process'); cp.fork('a.js', [], { env: { PORT: '3000' } });",
         "const env = {}; const cp = require('child_process'); cp.fork('a.js', [], { env });",
+        "const { spawn } = require('child_process'); spawn(process.execPath, ['a.js']);",
+        "const cp = require('child_process'); cp.spawn('node', ['a.js'], { stdio: 'inherit' });",
+        "const cp = require('child_process'); cp.fork('./helper.js');",
+        "const cp = require('child_process'); cp['fork']('./helper.js');",
+        "const cp = require('child_process'); cp.spawn('npm', ['run', 'serve']);",
+        "const cp = require('child_process'); cp.execFileSync('git', ['commit', '-m', 'x']);",
+        "require('cluster').setupPrimary({ exec: './helper.js' });",
     ] {
         let source = format!("{OPEN}{extra}\n");
         assert!(!stays("node server.js", 0, &[&source]), "{extra}");
         assert!(!stays("node server.js", 0, &[OPEN, extra]), "{extra}");
     }
     for extra in [
-        "const { spawn } = require('child_process'); spawn(process.execPath, ['a.js']);",
-        "const cp = require('child_process'); cp.spawn('node', ['a.js'], { stdio: 'inherit' });",
-        "const cp = require('child_process'); cp.fork('a.js', [], { env: { ...process.env, PORT: '3000' } });",
-        "const cp = require('child_process'); cp.fork('a.js', [], { env: process.env });",
+        "const cp = require('child_process'); cp.execFileSync('git', ['rev-parse', 'HEAD']);",
         "const port = process.env.PORT;",
         "// worker_threads are not used here",
     ] {
         let source = format!("{OPEN}{extra}\n");
         assert!(stays("node server.js", 0, &[&source]), "{extra}");
+    }
+}
+
+#[test]
+fn code_loaded_before_the_program_earns_no_port() {
+    for options in [
+        "-r ./open.js",
+        "--require ./open.js",
+        "--require=./open.js",
+        "--import ./open.mjs",
+        "--loader ./open.mjs",
+        "--env-file .env",
+        "--env-file=.env",
+        "--inspect=0.0.0.0:3000",
+        "--test-reporter=./open.mjs --test",
+        "--input-type module -r ./open.js",
+        "--no-warnings -r ./open.js",
+    ] {
+        let command = format!("node {options} server.js");
+        assert!(!stays(&command, 0, &[OPEN]), "{command}");
+        let command = format!("node {options} --test && node server.js");
+        assert!(!stays(&command, 1, &[OPEN]), "{command}");
+    }
+}
+
+#[test]
+fn another_script_beside_the_server_is_read() {
+    // A folder whose name starts with a dot is not read.
+    let folder = tempfile::Builder::new()
+        .prefix("local-servers-")
+        .tempdir()
+        .unwrap();
+    let write = |name: &str, text: &str| std::fs::write(folder.path().join(name), text).unwrap();
+    write("quiet.js", "console.log('ready');\n");
+    write("open.js", "const { Worker } = require('worker_threads');\n");
+    write("loads.js", "require('./open.js');\n");
+    let cwd = folder.path().to_str().unwrap();
+    let context = super::PathContext {
+        home_dir: Some(cwd),
+        cwd: Some(cwd),
+        ..super::PathContext::default()
+    };
+    for (beside, kept) in [
+        ("node quiet.js", true),
+        ("node --test quiet.js", true),
+        ("node --version", true),
+        ("node open.js", false),
+        ("node loads.js", false),
+        ("node --test open.js", false),
+        ("node missing.js", false),
+        ("node -", false),
+        ("cd sub && node quiet.js", false),
+    ] {
+        let command = format!("node server.js & {beside}");
+        assert_eq!(stays_in(&command, 0, &[OPEN], context), kept, "{command}");
     }
 }
 

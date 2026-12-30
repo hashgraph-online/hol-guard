@@ -47,9 +47,14 @@ sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
 
 - no network, except per-run loopback grants Guard issues itself. A server the sandbox runs answers
   this computer only: on macOS, Guard starts Node with a small piece of code that gives a server
-  the address `127.0.0.1` unless it names a loopback one. A server that would not run that code,
-  such as one in Bun, Deno or a worker thread, must name `127.0.0.1` itself or it asks first. This
-  needs Node 18.19 or later. On macOS a program may also
+  the address `127.0.0.1` unless it names a loopback one. A Bun or Deno server does not run
+  that code, so it must name `127.0.0.1` itself or it asks first. A server also asks first, whatever
+  address it names, when its program uses worker threads or starts another program, or when a
+  command beside it could start a server of its own: a package script, a Git command that runs
+  hooks, a program Guard cannot read. The code is a default for ordinary servers, not a wall
+  against a program written to get around it: Guard's reading of the program is what stops those.
+  An older Node than 18.19 does not know the option that loads the code, so a server there stops
+  with an error before it starts. On macOS a program may also
   reserve a TCP port, because a common pytest plugin does so at startup, but it cannot listen on it
   or connect anywhere;
 - no access to your home folder, the session's secret environment, a PTY or the Docker socket;

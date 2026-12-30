@@ -76,6 +76,15 @@ fn a_run_started_without_the_server_setting_gets_no_port() {
         crate::restricted_pytest::server_setting(&run.command, Some("/w/proj"), None).unwrap();
     assert_eq!(name, "NODE_OPTIONS");
     assert!(value.starts_with("--import="));
+    let carries = |value: &str| {
+        let held = [(name.to_owned(), value.to_owned())].into();
+        crate::restricted_pytest::carries_server_setting(&held)
+    };
+    assert!(carries(&value));
+    assert!(!carries("--max-old-space-size=4096"));
+    assert!(!crate::restricted_pytest::carries_server_setting(
+        &std::collections::BTreeMap::new()
+    ));
     let quiet = input("node --test");
     assert!(
         crate::restricted_pytest::server_setting(&quiet.command, Some("/w/proj"), None).is_none()

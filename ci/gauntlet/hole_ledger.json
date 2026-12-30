@@ -400,7 +400,7 @@
       "invariant": "S2",
       "found_by": "review",
       "summary": "On macOS a port Guard opens for a local server in the box also accepts connections made to the machine's other addresses.",
-      "fix": "a Node server's start-up code binds every port to this computer; any other server the rule cannot keep there gets no port and asks",
+      "fix": "a Node server's start-up code binds every port to this computer; any other server the rule cannot keep there gets no port and asks, and so does one with a command beside it, or a program it starts, that could serve on the same port",
       "box_held": "no",
       "cases": ["contained-entry-server-on-every-address-denied"],
       "status": "closed"

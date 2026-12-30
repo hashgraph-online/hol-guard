@@ -1,6 +1,7 @@
 //! What a workspace box may never reach of Guard itself: the loopback ports
 //! its daemon answers on and its home directory (GSB-T121).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The loopback ports the command serves on, less every port Guard's daemon
@@ -24,6 +25,13 @@ pub fn server_setting(
 ) -> Option<(&'static str, String)> {
     (!served_ports(command, cwd, home).is_empty())
         .then(|| ("NODE_OPTIONS", crate::pretool::node_options()))
+}
+
+/// Whether a run's `environment` holds that setting itself, and not a
+/// `NODE_OPTIONS` that came from somewhere else.
+#[must_use]
+pub fn carries_server_setting(environment: &BTreeMap<String, String>) -> bool {
+    environment.get("NODE_OPTIONS") == Some(&crate::pretool::node_options())
 }
 
 /// The Guard home as named and as resolved: Seatbelt matches the resolved
