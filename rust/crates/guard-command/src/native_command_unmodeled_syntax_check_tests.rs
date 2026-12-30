@@ -175,19 +175,18 @@ fn a_node_check_and_a_shell_check_in_one_loop_can_be_approved() {
         "for n in 1 2; do node --check app.js; bash -n setup.sh; done",
         "for f in a.sh b.sh; do node --check app.js && bash -n \"$f\"; done",
     ] {
-        // Whether the loop also runs unasked depends on where this machine
-        // keeps Node. A loader path the agent exports can make Node load code
-        // before the check, so the user always decides then.
-        for (exported, expected) in [
-            (&[][..], &["allow", "review"][..]),
-            (&["LD_LIBRARY_PATH"][..], &["review"][..]),
-        ] {
+        // Whether the loop runs in the sandbox or asks depends on whether the
+        // sandbox can start this machine's Node; neither refuses it. A loader
+        // path the agent exports can make Node load code before the check, so
+        // the loop never runs directly then.
+        for exported in [&[][..], &["LD_LIBRARY_PATH"][..]] {
             let (action, code) = decision_at(&controls, home.path(), &project, command, exported);
-            assert!(
-                expected.contains(&action.as_str()),
-                "{command}: {action} {code}"
-            );
+            assert_ne!(action, "block", "{command}: {code}");
             assert_ne!(code, FAILED, "{command}");
+            assert!(
+                exported.is_empty() || action != "allow",
+                "{command}: {code}"
+            );
         }
     }
 }
