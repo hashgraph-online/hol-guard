@@ -127713,6 +127713,22 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "neg-entry-on-recursive-grep-after-a-cd-and-a-copy",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/Code/chart-kit/app && cp -r ../__tests__ imported && grep -rn 'axisLabel' . | head\npython3 - <<'PY'\nprint(sum(range(9)))\nPY"
+      },
+      "cwd": "second_name_app",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "neg-entry-on-recursive-grep-after-a-cd-names-a-second-name",
       "fix_area": "contained-entry",
       "harnesses": [

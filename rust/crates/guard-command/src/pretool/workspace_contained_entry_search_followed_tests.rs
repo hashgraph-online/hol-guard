@@ -39,6 +39,13 @@ fn a_search_after_a_cd_that_worked_runs_only_there() {
         format!("cd '{there}' && rg -n KEY"),
         format!("cd {there} && ls && grep -rn --include='*.rs' KEY src"),
         format!("cd {there} && grep -rn KEY plain.txt"),
+        // Quotes keep these from the shell.
+        format!("cd {there} && grep -rn 'a.*b$' src"),
+        format!("cd {there} && grep -rn \"it's [0-9]\" src"),
+        // What follows a finished search does not change what it read.
+        format!("cd {there} && grep -rn KEY . 2>/dev/null | head; cp -r {there} copy"),
+        format!("cd {there} && grep -rn KEY . | wc -l && cargo test"),
+        format!("cd {there} && grep -rn KEY .\ncargo test"),
     ] {
         assert_eq!(searched(&command), Some(other.clone()), "{command}");
     }
@@ -68,6 +75,24 @@ fn a_search_that_may_run_or_read_elsewhere_keeps_both_folders() {
         format!("cd {there} && . ./move.sh && grep -rn KEY ."),
         format!("cd {there} && $GO {here} && grep -rn KEY ."),
         format!("cd {there} && eval \"$GO\" && grep -rn KEY ."),
+        // A step before or beside the search can bring in a file the scan
+        // did not see.
+        format!("cd {there} && cp -r {here} in && grep -rn KEY ."),
+        format!("cd {there} && ln {here}/copy in && grep -rn KEY ."),
+        format!("cd {there} && git checkout main && grep -rn KEY ."),
+        format!("cd {there} && ./cat {here} && grep -rn KEY ."),
+        format!("cd {there} && cat {here}/copy > in && grep -rn KEY ."),
+        format!("cd {there} && echo $(cp -r {here} in) && grep -rn KEY ."),
+        format!("cd {there} && cat <(cp -r {here} in) && grep -rn KEY ."),
+        format!("cd {there} && rg --pre ./copy KEY && grep -rn KEY ."),
+        format!("cd {there} && PATH=./bin ls && grep -rn KEY ."),
+        format!("cd {there} && cp -r {here} in | grep -rn KEY ."),
+        format!("cd {there} && grep -rn KEY . | cp -r {here} in"),
+        format!("cd {there} && grep -rn KEY . & cp -r {here} in"),
+        // `rg` runs a program or opens a file for these.
+        format!("cd {there} && rg --hostname-bin=./name KEY"),
+        format!("cd {there} && rg --ignore-file={here}/copy KEY"),
+        format!("cd {there} && grep -r --regex=KEY {here}"),
         // The folder is not spelled in full, so `CDPATH` or the folder the
         // command starts in decides where it leads.
         "cd src && grep -rn KEY .".to_owned(),
@@ -86,6 +111,12 @@ fn a_search_that_may_run_or_read_elsewhere_keeps_both_folders() {
         format!("cd {there} && grep -r -f {here}/words ."),
         format!("cd {there} && grep -rS KEY ."),
         format!("cd {there} && grep -rn KEY missing"),
+        // The shell puts other words here before the search reads them.
+        format!("cd {there} && grep -rn * ."),
+        format!("cd {there} && grep -rn \"it's\" * ."),
+        format!("cd {there} && grep -rn {{KEY,back/}} ."),
+        format!("cd {there} && grep -rn $KEY ."),
+        format!("cd {there} && grep -rn \"$KEY\" ."),
         // A wildcard, a file with a second name, or an option read in part.
         format!("cd {there} && grep -rn KEY a[bc]"),
         format!("cd {there} && grep -rn KEY notes.txt"),

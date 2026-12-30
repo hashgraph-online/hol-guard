@@ -10,7 +10,7 @@ use crate::pretool::worktree_add::separator_between;
 use crate::CanonicalCommandV1;
 use std::path::{Path, PathBuf};
 
-use super::{recursive_grep, search_operands};
+use super::{recursive_grep, redirects_into_a_file, search_operands, READERS};
 
 /// Words that can move the shell again, or run text this does not read.
 const MOVES: &[&str] = &[
@@ -21,8 +21,9 @@ const MOVES: &[&str] = &[
 /// leading `cd` names and the search names nothing outside it. The `cd` names
 /// its target from the root or the home, so neither `CDPATH` nor the folder
 /// it starts in changes where it leads. Only `&&` and `|` lead from it to the
-/// search, so nothing runs unless it worked, and nothing else in the command
-/// moves the shell.
+/// search, so nothing runs unless it worked, nothing else in the command moves
+/// the shell, and what runs before or beside the search only reads: a copy
+/// could bring a file's other name in after the scan.
 /// `None` in every other case: the search is then held against the folder the
 /// command starts in as well.
 pub(super) fn folder(
@@ -36,7 +37,7 @@ pub(super) fn folder(
         "grep" | "egrep" | "fgrep" if recursive_grep(&search.arguments) => false,
         _ => return None,
     };
-    if may_open_more(&search.arguments, rg) {
+    if shell_rewrites(&search.text) || may_open_more(&search.arguments, rg) {
         return None;
     }
     let (target, next) = leading_cd(&model.normalized_text, home.unwrap_or_default())?;
@@ -47,7 +48,7 @@ pub(super) fn folder(
         separator_between(model, left, left + 1)
             .is_some_and(|separator| matches!(separator.trim(), "&&" | "|"))
     });
-    if !joined {
+    if !joined || !only_readers_until_done(model, index) {
         return None;
     }
     let target = target.canonicalize().ok()?;
@@ -55,6 +56,28 @@ pub(super) fn folder(
         .iter()
         .all(|word| walked_inside(&target, word));
     (target.is_dir() && all_inside).then_some(target)
+}
+
+/// Whether the shell may put other words in place of some it reads in `text`:
+/// a wildcard or a brace outside quotes, or a variable or a command outside
+/// single quotes. `grep -rn * .` searches for the first name in the folder,
+/// in every other one.
+fn shell_rewrites(text: &str) -> bool {
+    let mut quote = None;
+    let mut letters = text.chars();
+    while let Some(letter) = letters.next() {
+        match (quote, letter) {
+            (None | Some('"'), '\\') => {
+                letters.next();
+            }
+            (None | Some('"'), '$' | '`') => return true,
+            (None, '*' | '?' | '[' | '{') => return true,
+            (None, '\'' | '"') => quote = Some(letter),
+            (Some(open), _) if open == letter => quote = None,
+            _ => {}
+        }
+    }
+    quote.is_some()
 }
 
 /// Whether `word` names one folder inside `target`, which the scan walks, or
@@ -127,6 +150,44 @@ fn may_open_more(arguments: &[String], rg: bool) -> bool {
     })
 }
 
+/// Whether each step between the `cd` and the end of the search's pipeline
+/// only reads. A step after that starts once the search is done, unless a
+/// lone `&` runs the two at once.
+fn only_readers_until_done(model: &CanonicalCommandV1, index: usize) -> bool {
+    let mut last = index;
+    while last + 1 < model.segments.len() {
+        let Some(separator) = separator_between(model, last, last + 1) else {
+            return false;
+        };
+        match separator.trim() {
+            "|" => last += 1,
+            "&&" | "||" | ";" => break,
+            "" if separator.contains('\n') => break,
+            _ => return false,
+        }
+    }
+    let until: String = model
+        .normalized_text
+        .chars()
+        .take(model.segments[last].span.end)
+        .collect();
+    let runs_more = ["`", "$(", "<(", ">(", "<<"]
+        .iter()
+        .any(|opening| until.contains(opening));
+    !runs_more
+        && !model.path_overridden
+        && model.segments[1..=last].iter().all(|step| {
+            step.executable.as_deref().is_some_and(|name| {
+                matches!(name, "egrep" | "fgrep")
+                    || READERS.contains(&name)
+                        && (name != "rg" || !may_open_more(&step.arguments, true))
+            }) && step.wrapper_chain.is_empty()
+                && step.environment_names.is_empty()
+                && !step.path_overridden
+                && !redirects_into_a_file(step)
+        })
+}
+
 /// Whether anything after the first `cd` could change folders, by name or in
 /// a step whose program is not plain text.
 fn moves_again(model: &CanonicalCommandV1, rest: &str) -> bool {
@@ -148,6 +209,7 @@ fn moves_again(model: &CanonicalCommandV1, rest: &str) -> bool {
             .any(|step| !step.executable.as_deref().is_some_and(plain))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "workspace_contained_entry_search_followed_tests.rs"]
 mod tests;

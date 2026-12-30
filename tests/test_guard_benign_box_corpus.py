@@ -142,6 +142,21 @@ def _checkout_roots(cwd: Path) -> list[Path]:
     return kept
 
 
+def _copy_checkout(source: Path, target: Path) -> None:
+    """Copy a checkout, keeping two names of one file as two names of one copy."""
+    copies: dict[tuple[int, int], str] = {}
+
+    def copy(name: str, new: str) -> str:
+        found = os.lstat(name)
+        first = copies.setdefault((found.st_dev, found.st_ino), new)
+        if first == new:
+            return shutil.copy2(name, new, follow_symlinks=False)
+        os.link(first, new)
+        return new
+
+    shutil.copytree(source, target, symlinks=True, copy_function=copy)
+
+
 @contextmanager
 def pristine(cwd: Path) -> Iterator[object]:
     """Copy what a case can change, and put it back on ``restore()`` and on exit.
@@ -153,14 +168,14 @@ def pristine(cwd: Path) -> Iterator[object]:
     with tempfile.TemporaryDirectory(prefix="box-corpus-") as saved_dir:
         saved = [Path(saved_dir) / str(index) for index in range(len(roots))]
         for root, copy in zip(roots, saved, strict=True):
-            shutil.copytree(root, copy, symlinks=True)
+            _copy_checkout(root, copy)
 
         class Pristine:
             @staticmethod
             def restore() -> None:
                 for root, copy in zip(roots, saved, strict=True):
                     shutil.rmtree(root, ignore_errors=True)
-                    shutil.copytree(copy, root, symlinks=True)
+                    _copy_checkout(copy, root)
 
         try:
             yield Pristine
@@ -285,3 +300,17 @@ def test_each_side_starts_from_the_same_fixture(tmp_path: Path) -> None:
         assert notes.read_text(encoding="utf-8") == "notes\n"
         assert _run("rm notes.md", checkout / "docs")[0] == 0
     assert notes.read_text(encoding="utf-8") == "notes\n"
+
+
+def test_a_file_with_two_names_keeps_both_in_the_copy_and_after_a_restore(tmp_path: Path) -> None:
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    subprocess.run(["git", "init", "--quiet", str(checkout)], check=True)
+    first, second = checkout / "first.txt", checkout / "second.txt"
+    first.write_text("same\n", encoding="utf-8")
+    os.link(first, second)
+    with pristine(checkout) as fixture_state:
+        second.unlink()
+        fixture_state.restore()
+        assert first.samefile(second)
+    assert first.samefile(second)

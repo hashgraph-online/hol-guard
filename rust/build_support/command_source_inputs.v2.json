@@ -1386,7 +1386,6 @@
       "src/pretool/workspace_contained_entry_reach_wrapped.rs",
       "src/pretool/workspace_contained_entry_search_args.rs",
       "src/pretool/workspace_contained_entry_search_followed.rs",
-      "src/pretool/workspace_contained_entry_search_followed_tests.rs",
       "src/pretool/workspace_contained_entry_search_linked.rs",
       "src/pretool/workspace_contained_entry_search_wildcard.rs",
       "src/pretool/workspace_contained_entry_search_wildcard_tests.rs",

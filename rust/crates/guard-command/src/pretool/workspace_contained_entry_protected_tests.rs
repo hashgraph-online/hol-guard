@@ -160,14 +160,19 @@ fn a_search_after_a_cd_is_held_against_the_folder_it_runs_in() {
     let there = there.display();
     let quiet = format!("cd {there}/app && grep -rn axisLabel . | head\n{program}");
     assert_eq!(decide(&quiet, &ws, &on).reason_code, CONTAINED);
+    // `*` spells `axisLabel` and then `other`, a link to the held folder.
+    std::fs::write(ws.join("app/axisLabel"), "").unwrap();
+    std::os::unix::fs::symlink(ws.join("checks"), ws.join("app/other")).unwrap();
     for search in [
         "grep -rn axisLabel .".to_owned(),
+        format!("cd {there}/app && grep -rn * ."),
         format!("cd {there}/checks && grep -rn axisLabel ."),
         format!("cd {there}/checks && grep -rn axisLabel copy.txt"),
         format!("cd {there}/app; grep -rn axisLabel ."),
         format!("cd {there}/app && grep -rn axisLabel . ../checks"),
         format!("cd {there}/app && cd ../checks && grep -rn axisLabel ."),
         "cd app && grep -rn axisLabel .".to_owned(),
+        format!("cd {there}/app && cp -r {there}/checks in && grep -rn axisLabel ."),
     ] {
         let command = format!("{search} | head\n{program}");
         assert_ne!(
