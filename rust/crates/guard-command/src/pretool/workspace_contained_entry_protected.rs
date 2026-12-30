@@ -131,10 +131,11 @@ pub(super) fn names_protected_object(
                     .iter()
                     .any(|segment| browser_writes_outside(segment, cwd, workspace))))
         || super::super::links::unbounded_linked_writes(model, workspace)
-        || model
-            .segments
-            .iter()
-            .any(|segment| search_reaches_credential_file(segment, cwd, home))
+        || model.segments.iter().enumerate().any(|(index, segment)| {
+            let folder = followed::folder(model, index, cwd, home);
+            let run_in = folder.as_deref().unwrap_or(cwd);
+            search_reaches_credential_file(segment, run_in, cwd, home)
+        })
 }
 
 /// Whether every segment runs a plain reader, or Git with a read verb, and
@@ -301,10 +302,12 @@ fn lexically_joined(cwd: &Path, word: &str) -> PathBuf {
 /// names inside `cwd`, or at `cwd` when it names none. Only a walk that met
 /// such a file answers `true`: a tree too large to walk keeps the contained
 /// route, since the
-/// sandbox still withholds the credential class by path.
+/// sandbox still withholds the credential class by path. `session` is the
+/// folder the whole command starts in.
 fn search_reaches_credential_file(
     segment: &CommandSegmentV1,
     cwd: &Path,
+    session: &Path,
     home: Option<&str>,
 ) -> bool {
     use crate::pretool::search_scope_walk::{walk_scope_with, Ignores};
@@ -336,10 +339,9 @@ fn search_reaches_credential_file(
     let roots = search_roots(&segment.arguments, name == "rg", &cwd);
     // The sandbox withholds credentials by path, and a hard link is another
     // path to the same file, so a search that may reach one keeps the review.
-    if roots
-        .iter()
-        .any(|root| reaches_linked_secret(root, &cwd, home, &segment.arguments, name == "rg"))
-    {
+    if roots.iter().any(|root| {
+        reaches_linked_secret(root, &cwd, session, home, &segment.arguments, name == "rg")
+    }) {
         return true;
     }
     roots.iter().any(|root| {
@@ -370,10 +372,10 @@ pub(in crate::pretool) fn searches_a_linked_secret(
     cwd: &Path,
     home: Option<&str>,
 ) -> bool {
-    let Ok(cwd) = cwd.canonicalize() else {
+    let Ok(session) = cwd.canonicalize() else {
         return true;
     };
-    model.segments.iter().any(|segment| {
+    model.segments.iter().enumerate().any(|(index, segment)| {
         let rg = match segment
             .executable
             .as_deref()
@@ -383,76 +385,12 @@ pub(in crate::pretool) fn searches_a_linked_secret(
             Some("grep" | "egrep" | "fgrep") if recursive_grep(&segment.arguments) => false,
             _ => return false,
         };
-        search_roots(&segment.arguments, rg, &cwd)
+        let folder = followed::folder(model, index, &session, home);
+        let cwd = folder.as_deref().unwrap_or(&session);
+        search_roots(&segment.arguments, rg, cwd)
             .iter()
-            .any(|root| reaches_linked_secret(root, &cwd, home, &segment.arguments, rg))
+            .any(|root| reaches_linked_secret(root, cwd, &session, home, &segment.arguments, rg))
     })
-}
-
-/// The most entries the hard-link scan reads before its review stays.
-const MAX_LINK_SCAN_ENTRIES: usize = 20_000;
-
-/// Whether a file below `root` that the search may open is another name of
-/// a credential. Every such file is counted, ignored or not, and a scan that
-/// cannot finish answers `true`, since only a finished scan proves no such
-/// name is reached. An `rg` that lists names only, or whose globs leave a
-/// file out, does not open it.
-#[cfg(unix)]
-fn reaches_linked_secret(
-    root: &Path,
-    cwd: &Path,
-    home: Option<&str>,
-    arguments: &[String],
-    rg: bool,
-) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let stop = crate::pretool::search_scope_budget::submission_walk_stop();
-    let mut pending = vec![root.to_path_buf()];
-    let mut linked = std::collections::HashSet::new();
-    let mut entries = 0_usize;
-    while let Some(directory) = pending.pop() {
-        let Ok(listing) = std::fs::read_dir(&directory) else {
-            return true;
-        };
-        for entry in listing {
-            entries += 1;
-            if entries > MAX_LINK_SCAN_ENTRIES
-                || stop.is_some_and(|stop| std::time::Instant::now() >= stop)
-            {
-                return true;
-            }
-            let Ok(entry) = entry else {
-                return true;
-            };
-            let Ok(kind) = entry.file_type() else {
-                return true;
-            };
-            if kind.is_dir() {
-                pending.push(entry.path());
-            } else if kind.is_file() {
-                let Ok(metadata) = entry.metadata() else {
-                    return true;
-                };
-                if metadata.nlink() >= 2
-                    && (!rg || search_args::rg_opens(arguments, &entry.path(), root, cwd))
-                {
-                    linked.insert((metadata.dev(), metadata.ino()));
-                }
-            }
-        }
-    }
-    crate::shell_secret_read_links::any_linked_secret(&linked, Some(cwd), home.map(Path::new))
-}
-
-#[cfg(not(unix))]
-fn reaches_linked_secret(
-    _root: &Path,
-    _cwd: &Path,
-    _home: Option<&str>,
-    _arguments: &[String],
-    _rg: bool,
-) -> bool {
-    false
 }
 
 /// The folders inside `cwd` a search names, or `cwd` itself when it names
@@ -486,6 +424,12 @@ fn search_roots(arguments: &[String], rg: bool, cwd: &Path) -> Vec<PathBuf> {
     }
     roots
 }
+
+#[path = "workspace_contained_entry_search_followed.rs"]
+mod followed;
+#[path = "workspace_contained_entry_search_linked.rs"]
+mod linked;
+use linked::reaches_linked_secret;
 
 #[path = "workspace_contained_entry_search_wildcard.rs"]
 mod search_wildcard;

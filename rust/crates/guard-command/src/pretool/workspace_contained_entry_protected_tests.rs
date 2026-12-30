@@ -135,6 +135,45 @@ fn a_search_over_named_folders_without_a_credential_file_runs_contained() {
     assert_eq!(decide(command, &ws, &on).reason_code, CONTAINED);
 }
 
+/// After a `cd` that must have worked, only the folder it enters is searched,
+/// so another name of a credential elsewhere in the project does not hold the
+/// search. One that may run or read elsewhere still keeps its review.
+#[test]
+fn a_search_after_a_cd_is_held_against_the_folder_it_runs_in() {
+    if !host() {
+        return;
+    }
+    let ws = workspace("protected-after-cd", true);
+    for (path, text) in [
+        ("app/page.ts", "// axisLabel\n"),
+        ("checks/axis.ts", "// axisLabel\n"),
+        (".env", "KEY=SYNTHETIC_MARKER_ONLY\n"),
+    ] {
+        let path = ws.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    std::fs::hard_link(ws.join(".env"), ws.join("checks/copy.txt")).unwrap();
+    let on = guard_home("after-cd-on", &["omp"]);
+    let program = "python3 - <<'PY'\nprint(sum(range(9)))\nPY";
+    let quiet = format!("cd app && grep -rn axisLabel . | head\n{program}");
+    assert_eq!(decide(&quiet, &ws, &on).reason_code, CONTAINED);
+    for search in [
+        "grep -rn axisLabel .",
+        "cd checks && grep -rn axisLabel .",
+        "cd app; grep -rn axisLabel .",
+        "cd app && grep -rn axisLabel . ../checks",
+        "cd app && cd ../checks && grep -rn axisLabel .",
+    ] {
+        let command = format!("{search} | head\n{program}");
+        assert_ne!(
+            decide(&command, &ws, &on).reason_code,
+            CONTAINED,
+            "{search}"
+        );
+    }
+}
+
 #[test]
 fn a_search_walks_the_folders_it_names_or_else_its_own_folder() {
     let ws = workspace("protected-roots", false);
