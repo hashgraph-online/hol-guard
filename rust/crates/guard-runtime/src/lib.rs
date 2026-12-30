@@ -214,7 +214,6 @@ mod cisco_containment;
 mod cisco_evidence;
 mod cisco_plan;
 mod cisco_preflight_op;
-mod scanner_cisco_security;
 #[cfg(test)]
 mod cisco_preflight_vectors_tests;
 mod claim_approval_reuse_op;
@@ -1062,6 +1061,7 @@ mod runtime_output;
 mod runtime_output_directory;
 mod sandbox_mode_cli;
 mod sandbox_switch_cli;
+mod scanner_cisco_security;
 mod scanner_plugin_trust_rubric;
 #[allow(dead_code)]
 mod secret_audit;
