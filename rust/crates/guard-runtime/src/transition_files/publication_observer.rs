@@ -106,9 +106,29 @@ pub(super) fn observed(call: &mut Call<'_>, syntax: &mut Syntax) -> Step<Launch>
         .map(PathBuf::from)
         .collect();
     let mut launch = Object::new();
-    for key in ["runtime_path", "frozen"] {
-        if let Some(value) = call.args.get(key) {
-            launch.insert(key.to_owned(), value.clone());
+    if let Some(binding) = crate::daemon_manage::ExpectedArtifact::from_args(call.args) {
+        // A retained executable and a package path are mutually exclusive.
+        // Never let an invalid retained identity fall through to source launch.
+        if call.args.contains_key("runtime_path") || call.args.contains_key("frozen") {
+            return Err(invalid());
+        }
+        let artifact = binding.map_err(|_| invalid())?;
+        launch.insert(
+            "frozen".into(),
+            json!({
+                "executable": artifact.executable,
+                "artifact": {
+                    "executable": artifact.executable,
+                    "sha256": artifact.sha256,
+                    "package_version": artifact.version,
+                }
+            }),
+        );
+    } else {
+        for key in ["runtime_path", "frozen"] {
+            if let Some(value) = call.args.get(key) {
+                launch.insert(key.to_owned(), value.clone());
+            }
         }
     }
     launch.insert("manifest_path".to_owned(), json!(bridge.manifest_path));

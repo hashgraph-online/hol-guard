@@ -159,6 +159,17 @@ def native_runner_authority(
         # A newer launcher can still share a home with an older resident that
         # requires this field. Forward the host target reported by Rust.
         fields["windows"] = "windows" in status.capabilities.target.split("-")
+    if kind == "transition_files" and fields.get("op") == "publication_observe" and "expected_artifact" in fields:
+        if "frozen" in fields or "runtime_path" in fields:
+            raise NativeRunnerAuthorityError("admission_hook_binding_invalid")
+        if status is None or status.capabilities is None:
+            raise NativeRunnerAuthorityError("admission_hook_binding_invalid")
+        if _TRANSPORT["observer_artifact"] not in status.capabilities.features:
+            # A retained executable has no source path. Encode the older wire
+            # format before dispatch, never retry an observer after a launch.
+            binding = dict(fields.pop("expected_artifact"))
+            binding["sha256"] = binding.pop("executable_sha256")
+            fields["frozen"] = {"executable": binding["executable"], "artifact": binding}
     request: dict[str, Any] = {
         "schema": _REQUEST_SCHEMA,
         "request_id": uuid.uuid4().hex,

@@ -26,14 +26,14 @@ pub(super) fn probe_live(home: &Path, timeout: f64) -> (Option<Map<String, Value
 
 /// The executable a caller expects the live daemon to run: a read-only
 /// identity filter (`DaemonArtifactBinding.matches`), never an authorization.
-pub(super) struct ExpectedArtifact {
-    pub(super) executable: String,
-    pub(super) sha256: String,
-    pub(super) version: String,
+pub(crate) struct ExpectedArtifact {
+    pub(crate) executable: String,
+    pub(crate) sha256: String,
+    pub(crate) version: String,
 }
 
 impl ExpectedArtifact {
-    pub(super) fn from_args(args: &Map<String, Value>) -> Option<Result<Self, ()>> {
+    pub(crate) fn from_args(args: &Map<String, Value>) -> Option<Result<Self, ()>> {
         let raw = args.get("expected_artifact")?;
         let Some(raw) = raw.as_object() else {
             return Some(Err(()));

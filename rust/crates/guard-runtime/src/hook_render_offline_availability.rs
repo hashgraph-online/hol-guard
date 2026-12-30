@@ -313,6 +313,7 @@ fn resident_transport() -> Value {
         // Never move an existing process-bound token or directory lease.
         // A fresh install must understand manifests without the retired probe.
         "fresh_owners": crate::resident_op_features::FRESH_OWNERS,
+        "observer_artifact": crate::resident_op_features::OBSERVER_ARTIFACT,
         "repair_publication": {
             "feature": crate::resident_op_features::REPAIR_PUBLICATION,
             "operations": [

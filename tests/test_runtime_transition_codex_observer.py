@@ -9,6 +9,7 @@ import pytest
 from codex_plugin_scanner.guard import runtime_transition_codex_observer as observer
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.native_daemon_peer import DaemonArtifactBinding
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from codex_plugin_scanner.guard.native_process_stop_scope import native_process_stop_scope
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeIdentity
@@ -34,7 +35,7 @@ def _identity(tmp_path):
     return NativeRuntimeIdentity(tmp_path / "fixture-native", 1, 1, "d" * 64)
 
 
-def observe(context, workspace, identity, deadline, receipt_store=None):
+def observe(context, workspace, identity, deadline, receipt_store=None, *, artifact_binding=None):
     config = context.home_dir / ".codex" / "config.toml"
     with codex_install_transaction(context.guard_home, config, actor="transition-probe", deadline=deadline):
         return observer.observe_configured_codex_hook(
@@ -46,7 +47,19 @@ def observe(context, workspace, identity, deadline, receipt_store=None):
             workspace=workspace,
             deadline_monotonic=deadline,
             receipt_store=receipt_store,
+            artifact_binding=artifact_binding,
         )
+
+
+def test_retained_artifact_cannot_use_a_source_install(tmp_path):
+    context, workspace, store = installed_context(tmp_path)
+    config = context.home_dir / ".codex" / "config.toml"
+    manifest = hook_manifest_path(context.guard_home, config)
+    before = config.read_bytes(), manifest.read_bytes()
+    binding = DaemonArtifactBinding(tmp_path / "other-core", "a" * 64, "1.0.0")
+    with pytest.raises(TransitionError, match="admission_hook_binding_invalid"):
+        observe(context, workspace, _identity(tmp_path), time.monotonic() + 15, store, artifact_binding=binding)
+    assert (config.read_bytes(), manifest.read_bytes()) == before
 
 
 @pytest.mark.parametrize("fault", ["disabled", "argv", "missing_manifest", "expired"])

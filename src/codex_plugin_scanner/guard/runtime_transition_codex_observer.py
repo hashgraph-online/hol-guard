@@ -113,9 +113,11 @@ def _observe(
         "legacy_store": _legacy_store(receipt_store),
         "config": str(config_path),
         "long_paths": {},
-        "runtime_path": str(Path(codex_hook_runtime_trust.__file__)),
-        "frozen": codex_hook_runtime_trust.frozen_artifact_facts(artifact_binding),
     }
+    if artifact_binding is None:
+        request["runtime_path"] = str(Path(codex_hook_runtime_trust.__file__))
+    else:
+        request["expected_artifact"] = artifact_binding.request()
     try:
         answer = publication(
             "observe",

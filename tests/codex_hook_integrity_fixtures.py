@@ -283,7 +283,11 @@ def validate_codex_hook_launch(
 ) -> TrustedCodexHookLaunch:
     """Have the native runtime authenticate one launch, then carry its context."""
 
-    frozen = codex_hook_runtime_trust.frozen_artifact_facts(expected_artifact)
+    frozen = None
+    if expected_artifact is not None:
+        artifact = expected_artifact.request()
+        artifact["sha256"] = artifact.pop("executable_sha256")
+        frozen = {"executable": artifact["executable"], "artifact": artifact}
     if frozen_contract_active():
         if frozen is None:
             frozen = {"executable": hook_python(), "artifact": None}

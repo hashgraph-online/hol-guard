@@ -4,6 +4,7 @@
 //! small as operations are added.
 
 pub(crate) const ADAPTER_RESTART_WAIT: &str = "hook-adapter-restart-wait-v1";
+pub(crate) const OBSERVER_ARTIFACT: &str = "publication-observer-artifact-v1";
 pub(crate) const REPAIR_PUBLICATION: &str = "codex-repair-publication-v1";
 pub(crate) const OWNED_REFRESH: &str = "claude-owned-refresh-v1";
 pub(crate) const NATIVE_INSTALL: &str = "codex-native-hook-install-v1";
@@ -88,6 +89,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::hook_worker_route::CONTINUATION_FEATURE,
     "codex-repair-authorize-claim-v1",
     REPAIR_PUBLICATION,
+    OBSERVER_ARTIFACT,
     OWNED_REFRESH,
     NATIVE_INSTALL,
     crate::hook_protection_admission_op::FEATURE,

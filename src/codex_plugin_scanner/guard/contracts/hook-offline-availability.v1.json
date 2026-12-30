@@ -479,6 +479,7 @@
       ["harness_adapter", "codex", "adapter_install", "codex-native-hook-install-v1", "native_install_owner_unavailable"],
       ["harness_adapter", "codex", "adapter_uninstall", "codex-native-hook-install-v1", "native_install_owner_unavailable"]
     ],
+    "observer_artifact": "publication-observer-artifact-v1",
     "repair_publication": {
         "feature": "codex-repair-publication-v1",
         "operations": [
