@@ -110,7 +110,7 @@ capctl = "=0.2.4"
 secret-service = { version = "=6.0.0", default-features = false, features = ["rt-default", "crypto-rust"] }
 # The D-Bus error names that tell a bus with no Secret Service apart from a
 # service that failed; already in the tree through secret-service.
-zbus = { version = "=6.9.0", default-features = false }
+zbus = { version = "=6.11.0", default-features = false }
 
 [features]
 # Exposes the parser entry points in `src/fuzz_entry.rs` to `rust/fuzz`.

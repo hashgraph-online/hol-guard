@@ -4,7 +4,7 @@
 
 #[derive(Default)]
 pub(in crate::pretool) struct Word {
-    pub(super) value: String,
+    pub(in crate::pretool) value: String,
     /// The word as the command parser spells the argument. The parser keeps
     /// the backslash of a double-quoted `\$` or `` \` ``, so `"[\`]x"` is the
     /// argument `[\`]x` while the program reads `[`]x`.

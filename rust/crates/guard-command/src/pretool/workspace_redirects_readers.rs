@@ -13,7 +13,9 @@
 //! write nothing the checks on the program's source and its local imports
 //! would miss: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `pwd`,
 //! `test` (also spelled `[`), a
-//! `sed -n` that only prints line ranges and Git's read-only subcommands, joined by `;`, `&&`, a newline or a pipe, with
+//! `sed -n` that only prints line ranges, Git's read-only subcommands and the
+//! printing forms of `echo`, `printf`, `cut`, `tr`, `nl`, `sort`, `uniq` and
+//! `awk` (`filters`), joined by `;`, `&&`, a newline or a pipe, with
 //! no redirect (in the raw text, not only the projection), substitution,
 //! variable, assignment or option that writes a file or starts another
 //! program. Options are read as the shell passes them, without quotes, and
@@ -43,14 +45,16 @@
 //! nothing they print reaches a file. They may also be piped from the
 //! program on the heredoc's own first line (`python3 - <<'EOF' 2>&1 | grep
 //! -v Warning`), where the shell runs them beside it just the same. The
-//! whole command still runs in the workspace sandbox. Readers on both sides of
-//! one program keep their review (`readers_text`).
+//! whole command still runs in the workspace sandbox. Readers may stand on
+//! both sides of the program: each side meets its own bar.
 
 use serde_json::Value;
 use std::path::Path;
 
 #[path = "workspace_redirects_data_writes.rs"]
 mod data_writes;
+#[path = "workspace_redirects_readers_filters.rs"]
+mod filters;
 pub(in crate::pretool) use data_writes::may_run_a_file;
 #[path = "workspace_redirects_readers_text.rs"]
 mod readers_text;
@@ -68,6 +72,7 @@ const GIT_READS: &[&str] = &[
     "ls-files",
     "rev-parse",
     "blame",
+    "grep",
 ];
 
 /// Options that make Git's readers write a file or start an external diff.
@@ -174,8 +179,9 @@ fn shell_words(segment: &str) -> Vec<String> {
         .collect()
 }
 
-/// Programs that only print their own words, read after the program.
-const PRINTERS: &[&str] = &["echo", "printf"];
+/// Programs that only print their own words, read after the program. `printf`
+/// is not here: `printf -v PATH ./bin` changes what a later command runs.
+const PRINTERS: &[&str] = &["echo"];
 
 /// Whether `projected` is Python fed on standard input standing next to
 /// plain readers, before it or after it.
@@ -320,6 +326,9 @@ fn reader(segment: &str) -> bool {
     {
         return true;
     }
+    if program == "git" && words.get(1).is_some_and(|verb| verb == "grep") {
+        return filters::git_grep_reads(segment);
+    }
     let blocked = match program {
         "git"
             if words
@@ -330,7 +339,7 @@ fn reader(segment: &str) -> bool {
         }
         "rg" => RG_STARTS,
         _ if READERS.contains(&program) => &[],
-        _ => return false,
+        _ => return filters::prints_only(segment),
     };
     !words.iter().skip(1).any(|word| {
         let name = word.split('=').next().unwrap_or_default();

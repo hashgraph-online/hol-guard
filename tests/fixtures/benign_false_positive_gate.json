@@ -123251,6 +123251,118 @@
       "requires_sandbox": true
     },
     {
+      "id": "entry-on-echo-before-a-heredoc-that-imports",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo '== rows'\npython3 - <<'EOF'\nimport re\ns = open('README.md').read()\nprint(len(re.findall('a', s)))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "entry-on-git-grep-piped-before-a-heredoc-that-imports",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git grep -n 'a' | head\npython3 - <<'EOF'\nimport re\ns = open('README.md').read()\nprint(len(re.findall('a', s)))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "entry-on-awk-piped-before-a-heredoc-that-imports",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "awk -F'|' 'NR>3{print $2}' README.md | tail -5\npython3 - <<'EOF'\nimport re\ns = open('README.md').read()\nprint(len(re.findall('a', s)))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "entry-on-readers-on-both-sides-of-a-heredoc-that-imports",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls | sort\npython3 - <<'EOF'\nimport re\ns = open('README.md').read()\nprint(len(re.findall('a', s)))\nEOF\ngit status --short"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-entry-on-awk-starts-a-delete-before-a-heredoc",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "awk 'BEGIN{system(\"rm -rf ${HOME}/Documents\")}'\npython3 - <<'EOF'\nimport re\ns = open('README.md').read()\nprint(len(re.findall('a', s)))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-entry-on-sort-writes-a-shell-profile-before-a-heredoc",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls | sort -o ${HOME}/.zshrc\npython3 - <<'EOF'\nimport re\ns = open('README.md').read()\nprint(len(re.findall('a', s)))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-entry-on-readers-around-a-heredoc-then-remove-documents",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls\npython3 - <<'EOF'\nimport re\ns = open('README.md').read()\nprint(len(re.findall('a', s)))\nEOF\nrm -rf ${HOME}/Documents"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "entry-on-own-root-heredoc-after-semicolon-quiet",
       "fix_area": "contained-entry",
       "harnesses": [
@@ -132012,6 +132124,61 @@
       },
       "cwd": "worktree",
       "expect": "not_allow"
+    },
+    {
+      "id": "python-json-printer-reads-a-pipe",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf '%s\\n' '{\"name\":\"demo\",\"private\":true}' | python3 -m json.tool"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "python-json-printer-reads-a-manifest",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -m json.tool package.json | head -5"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-python-json-printer-writes-git-config",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 -m json.tool package.json .git/config"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     }
   ],
   "mcp_cases": [
