@@ -148,7 +148,7 @@ pub(super) fn environment_program(executable: &str, context: super::PathContext<
 
 /// The checkout the working directory sits in, which the session writes
 /// without a review of its own.
-fn nearest_checkout(cwd: &Path) -> Option<std::path::PathBuf> {
+pub(super) fn nearest_checkout(cwd: &Path) -> Option<std::path::PathBuf> {
     cwd.ancestors()
         .find(|directory| directory.join(".git").symlink_metadata().is_ok())
         .map(Path::to_path_buf)

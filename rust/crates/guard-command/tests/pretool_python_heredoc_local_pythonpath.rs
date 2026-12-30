@@ -364,6 +364,7 @@ fn a_fed_program_importing_a_library_that_mentions_dynamic_code_is_contained() {
         "test -f src/lib/__init__.py && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF",
         "ls && python3 - <<'EOF'\nimport lazy\nprint(lazy.load)\nEOF",
         "python3 - <<'EOF'\nimport lazy\nEOF\ngit status --short",
+        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\ngit diff --check",
     ] {
         let (action, reason) = outcome(&root, command);
         assert!(
@@ -383,8 +384,9 @@ fn a_fed_program_that_reaches_the_host_keeps_its_review_beside_readers() {
         "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport probe\nEOF",
         "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nexec(open('x.txt').read())\nEOF",
         "PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\ngit push",
-        // Readers on both sides of the program keep their review.
-        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF\ngit diff --check",
+        // Readers on both sides do not cover for what the program does.
+        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport watch\nEOF\ngit diff --check",
+        "git status --short && PYTHONPATH=src python3 - <<'EOF'\nimport probe\nEOF\ngit diff --check",
         "ls && python3 - <<'EOF'\nimport importlib\nimportlib.import_module(input())\nEOF",
         "python3 - <<'EOF'\nimport lazy\nEOF\nbash run.sh",
         "ls src > src/lib/new.py && PYTHONPATH=src python3 - <<'EOF'\nimport lib\nEOF",
