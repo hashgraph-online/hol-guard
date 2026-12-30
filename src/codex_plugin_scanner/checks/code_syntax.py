@@ -128,6 +128,16 @@ _CONSOLE_WRITE_RE = re.compile(
     r"(?:\([^()=]*\)\s*=>\s*(?:\{\s*\}|void\b[^|?+;\n]*;)|(?P<saved>[\w$]+)\s*;)"
 )
 _OWN_CONSOLE_RE = re.compile(r"\b(?:const|let|var|function|class|import)\s+console\b|[{,(:]\s*console\s*[,)}=]")
+# A list or map takes values through its methods. Only one made in this file is its own.
+_FILLED_RE = re.compile(
+    r"(?:(?<![\w$.\])])(?:this\s*\.\s*(?P<field>[\w$]+)|(?P<owner>[\w$]+))\s*)?!?\s*"
+    r"(?:\??\.\s*|\[\s*[\"'`])(?:push|unshift|splice|fill|set|add)(?![\w$])"
+)
+# A test sets up its environment from a named value. Text written in the call still counts.
+_SETS_A_VARIABLE_RE = re.compile(
+    r"(?<![\w$.])Deno\.env\.set\(\s*(?:[\w$]+|\"[A-Z][A-Z0-9_]*\"|'[A-Z][A-Z0-9_]*'|\"\s*\"|'\s*')\s*,\s*[\w$]+\s*,?\s*\)"
+)
+_MADE_HERE = r"\s*(?::[^=;\n]*)?=\s*(?:\[\s*\]\s*(?:;|\n|\Z)|new\s+(?:Map|Set|WeakMap|WeakSet)\b)"
 # Outside a class ``this`` can be the exports of the file, or the global object.
 _THIS_RE = re.compile(r"(?<![\w$.])this(?![\w$])")
 _CLASS_HEAD_RE = re.compile(r"(?<![\w$.])class(?![\w$])[^(){}\[\];]*\Z")
@@ -680,6 +690,11 @@ class _Patterns:
         at = bisect_left(self.starts, index) - 1
         return self.inner[at] if at >= 0 else -1
 
+    def block(self, index: int) -> tuple[int, int]:
+        """Return where the innermost bracket around ``index`` opens and closes."""
+        bracket = self._around(index)
+        return bracket, self.ends.get(bracket, len(self.code) + 1)
+
     def in_a_class(self, index: int) -> bool:
         """Whether ``index`` is in the body of a class, where ``this`` is the class or one of its objects."""
         bracket = self._around(index)
@@ -765,11 +780,63 @@ def _writes_a_member(code: str, structure: str) -> bool:
     return False
 
 
+def _made_here(structure: str, patterns: _Patterns, name: str) -> tuple[list[int], list[int]]:
+    """Find the blocks where a name only ever holds a list or map that the block makes.
+
+    The second list holds the furthest end of all blocks up to each start.
+    """
+    word = rf"(?<![\w$.]){re.escape(name)}(?![\w$])"
+    made = [match.start("name") for match in re.finditer(rf"\bconst\s+(?P<name>{word}){_MADE_HERE}", structure)]
+    if not made:
+        return [], []
+    known = set(made)
+    named = re.compile(
+        rf"(?P<declared>\b(?:const|let|var)\s+)?(?P<name>{word})"
+        r"(?:(?P<again>\s*(?::[^=;,\n(){}]*)?=(?!=))|(?P<read>\s*(?:\??\.|\[|\()))?"
+    )
+    # ``for (const item of seen) {`` looks like a list of parameters, yet only reads ``seen``.
+    walked = {match.start("name") for match in re.finditer(rf"\bof\s+(?P<name>{word})\s*\)", structure)}
+    others: list[int] = []
+    for match in named.finditer(structure):
+        at = match.start("name")
+        if at in known or at in walked:
+            continue
+        if match["again"] or match["declared"] or (not match["read"] and patterns.names_a_value(at)):
+            others.append(at)
+    starts: list[int] = []
+    ends: list[int] = []
+    for start, end in sorted({patterns.block(at) for at in made}):
+        if bisect_left(others, start) == bisect_left(others, end):
+            starts.append(start)
+            ends.append(max(end, ends[-1] if ends else 0))
+    return starts, ends
+
+
+def _fills_a_shared_list(code: str, structure: str, patterns: _Patterns) -> bool:
+    """Whether the file adds a value to a list or map that another file might hold."""
+    blocks: dict[str, tuple[list[int], list[int]]] = {}
+    for match in _FILLED_RE.finditer(code):
+        if match["field"] or _SETS_A_VARIABLE_RE.match(code, max(0, match.start() - len("Deno.env"))):
+            continue
+        name = match["owner"]
+        if not name:
+            return True
+        if name not in blocks:
+            blocks[name] = _made_here(structure, patterns, name)
+        starts, ends = blocks[name]
+        at = bisect_left(starts, match.start()) - 1
+        if at < 0 or ends[at] <= match.start():
+            return True
+    return False
+
+
 def _script_gives_text_away(code: str, structure: str) -> bool:
     """Whether another file could get at a value of this one."""
     if _SCRIPT_EXPORT_RE.search(code) or _writes_a_member(code, structure):
         return True
     patterns = _Patterns(structure)
+    if _fills_a_shared_list(code, structure, patterns):
+        return True
     return any(not patterns.in_a_class(match.start()) for match in _THIS_RE.finditer(structure))
 
 
