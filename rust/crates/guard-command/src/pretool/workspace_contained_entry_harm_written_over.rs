@@ -9,6 +9,10 @@ use crate::parser_segments::shell_tokens;
 use guard_contracts::PreToolResultV1;
 use std::path::{Path, PathBuf};
 
+#[path = "workspace_contained_entry_harm_written_over_spare.rs"]
+mod spare;
+use spare::{literal_below, parts, Place, Spare};
+
 /// Whether a later part of `text` writes, replaces or deletes the name an
 /// earlier `mv` gave to a file that is there now.
 pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bool {
@@ -20,6 +24,7 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
         return false;
     }
     let text = super::quotes::without_heredoc_bodies(text);
+    let text = super::quotes::without_ansi_c_quotes(&text);
     let text = crate::pretool::generic::ungroup(&text).unwrap_or(text);
     let folders = [cwd.to_path_buf()];
     let mut steps = Vec::new();
@@ -27,60 +32,34 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
         return true;
     }
     let mut moved: Vec<Spare> = Vec::new();
-    // The folder each open shell is in, the outermost shell first. Which one a
-    // `cd` reaches is not looked up, so each only gets a number of its own.
-    let mut entered = vec![0_usize];
+    // The folder each open shell is in, the outermost shell first.
+    let mut entered = vec![Place {
+        number: 0,
+        path: Some(cwd.to_path_buf()),
+        depth: 0,
+    }];
     let mut reached = 0;
     steps.into_iter().any(|step| {
         // A shell starts where its caller is, and a `cd` in it ends with it.
         entered.truncate(step.shells + 1);
-        let mut place = entered.last().copied().unwrap_or_default();
+        let mut place = entered.last().cloned().unwrap_or_default();
         if changes_folder(&step.text) {
             reached += 1;
-            place = reached;
+            place = place.after(&step.text, reached);
         }
         entered.truncate(step.shells);
-        entered.push(place);
+        entered.push(place.clone());
         let replaced = replaced(&step.text, &folders);
-        replaced
-            .iter()
-            .any(|name| moved.iter().any(|spare| spare.is(name, place)))
-            || {
-                moved.extend(moved_to(&step.text, &folders, place));
-                false
-            }
+        replaced.iter().any(|name| {
+            moved
+                .iter()
+                .any(|spare| spare.is(name, &place) || spare.holds(name, &place))
+        }) || {
+            let more = moved_to(&step.text, &folders, &place, &moved);
+            moved.extend(more);
+            false
+        }
     })
-}
-
-/// A name an `mv` gave.
-struct Spare {
-    name: String,
-    /// How many of its last parts tell it apart from other names there.
-    last: usize,
-    /// The number of the folder the `mv` ran in.
-    place: usize,
-}
-
-impl Spare {
-    /// Whether `written`, used in the folder `place`, may be this one.
-    fn is(&self, written: &str, place: usize) -> bool {
-        let (own, name) = (parts(&self.name), parts(written));
-        if own == name {
-            return true;
-        }
-        // From another folder, or past a climb or a full path, only the last
-        // part is sure to be spelled the same.
-        if place != self.place || roams(&self.name) || roams(written) {
-            return ending(&own, 1) == ending(&name, 1);
-        }
-        place != 0 && ending(&own, self.last) == ending(&name, self.last)
-    }
-}
-
-/// Whether a name may leave the folder it is used in.
-fn roams(name: &str) -> bool {
-    let name = super::paths::unquoted(name);
-    name.starts_with(['/', '~', '$', '`']) || name.split('/').any(|part| part == "..")
 }
 
 fn changes_folder(own: &str) -> bool {
@@ -128,7 +107,7 @@ fn shell_script(own: &str) -> Option<String> {
         script
     };
     let script = super::quotes::without_heredoc_bodies(&script);
-    let script = crate::native_command_controls::without_shell_comments(&script).unwrap_or(script);
+    let script = super::quotes::without_ansi_c_quotes(&script);
     Some(crate::pretool::generic::ungroup(&script).unwrap_or(script))
 }
 
@@ -208,8 +187,9 @@ fn replaced(own: &str, folders: &[PathBuf]) -> Vec<String> {
 /// The names an `mv` of something that is there gives it, each with how many
 /// of its last parts tell it apart: the name written last, and that name with
 /// the old one behind it, for a folder. What a folder entered on the way holds
-/// is not looked up, and neither is a source the shell has yet to work out.
-fn moved_to(own: &str, folders: &[PathBuf], place: usize) -> Vec<Spare> {
+/// is not looked up, and neither is a source the shell has yet to work out. A
+/// source that an `earlier` move put there is moved on with what it holds.
+fn moved_to(own: &str, folders: &[PathBuf], place: &Place, earlier: &[Spare]) -> Vec<Spare> {
     let Some((_, words)) = program(own).filter(|(name, _)| name == "mv") else {
         return Vec::new();
     };
@@ -237,21 +217,49 @@ fn moved_to(own: &str, folders: &[PathBuf], place: usize) -> Vec<Spare> {
     let Some(target) = folder.or_else(|| names.pop()) else {
         return Vec::new();
     };
+    let before = |source: &str| {
+        earlier.iter().rev().find_map(|spare| {
+            if spare.is(source, place) {
+                return Some(spare.origin.clone());
+            }
+            let path = spare.within(source, place)?;
+            path.symlink_metadata().is_ok().then_some(Some(path))
+        })
+    };
+    let origin = |source: &str| {
+        before(source).unwrap_or_else(|| {
+            let path = place.path.as_ref().filter(|_| literal_below(source))?;
+            Some(path.join(parts(source).join("/")))
+        })
+    };
     let there = |source: &&str| {
-        place != 0
+        place.number != 0
             || source.contains(['$', '`', '*', '?', '[', '{', '~'])
+            || before(source).is_some()
             || folders
                 .iter()
                 .any(|folder| folder.join(source).symlink_metadata().is_ok())
     };
-    let spare = |name, last| Spare { name, last, place };
+    let spare = |name, last, origin| Spare {
+        name,
+        last,
+        place: place.number,
+        origin,
+    };
+    names.retain(there);
     let mut spares: Vec<Spare> = names
-        .into_iter()
-        .filter(there)
-        .map(|source| spare(format!("{target}/{}", last_part(source)), 2))
+        .iter()
+        .map(|source| {
+            let name = format!("{target}/{}", last_part(source));
+            spare(name, 2, origin(source))
+        })
         .collect();
-    if !spares.is_empty() {
-        spares.push(spare(target.to_owned(), 1));
+    if let [source, ..] = names[..] {
+        // What goes into a folder that is there keeps its own name in it.
+        let folder = place.path.as_ref().map(|path| path.join(target));
+        let renamed = names.len() == 1 && !folder.is_some_and(|path| path.is_dir());
+        let origin = origin(source).filter(|_| renamed);
+        spares.push(spare(target.to_owned(), 1, origin));
     }
     spares
 }
@@ -400,17 +408,6 @@ fn up_to(text: &str, mark: char) -> Option<(&str, &str)> {
         escaped = own == '\\' && !escaped;
     }
     None
-}
-
-fn parts(name: &str) -> Vec<&str> {
-    super::paths::unquoted(name)
-        .split('/')
-        .filter(|part| !matches!(*part, "" | "."))
-        .collect()
-}
-
-fn ending<'a>(parts: &'a [&'a str], last: usize) -> &'a [&'a str] {
-    &parts[parts.len().saturating_sub(last)..]
 }
 
 fn last_part(name: &str) -> &str {

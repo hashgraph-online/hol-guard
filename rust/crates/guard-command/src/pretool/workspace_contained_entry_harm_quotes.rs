@@ -243,6 +243,93 @@ fn unread(changed: bool) -> Spelling {
     }
 }
 
+/// `text` with each `$'…'` word written in plain single quotes, its escapes
+/// worked out, and without comments. The readers of steps and names take a
+/// `\'` in such a word for its end, and one outside a word for the start of
+/// another, so an escaped quote is written inside the other kind of quotes.
+pub(super) fn without_ansi_c_quotes(text: &str) -> String {
+    if !["$'", "#", "\\'", "\\\""]
+        .iter()
+        .any(|own| text.contains(own))
+    {
+        return text.to_owned();
+    }
+    let characters: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let (mut quote, mut fresh, mut at) = (None, true, 0);
+    // How many `${` are open: a `#` in one starts no comment.
+    let mut braces = 0_usize;
+    // Quotes inside `"$(…)"` are the inner command's own.
+    let substitutes = text.contains("$(") || text.contains('`');
+    while let Some(&current) = characters.get(at) {
+        let next = characters.get(at + 1).copied();
+        let begins = std::mem::replace(
+            &mut fresh,
+            quote.is_none() && (current.is_whitespace() || ";&|()".contains(current)),
+        );
+        // A comment may hold an apostrophe that opens nothing.
+        if current == '#' && begins && quote.is_none() && braces == 0 {
+            let end = characters[at..].iter().position(|own| *own == '\n');
+            let end = end.map_or(characters.len(), |end| at + end);
+            at = end;
+            continue;
+        }
+        let escaped = match (current, next, quote) {
+            ('\\', Some('\''), None) => Some("\"'\""),
+            ('\\', Some('"'), None) => Some("'\"'"),
+            ('\\', Some('"'), Some('"')) if !substitutes => Some("\"'\"'\""),
+            _ => None,
+        };
+        if let Some(escaped) = escaped {
+            out.push_str(escaped);
+            at += 2;
+            continue;
+        }
+        // An escaped character, or `$$`, opens nothing either.
+        let pair = current == '\\' && quote != Some('\'')
+            || current == '$' && next == Some('$') && quote.is_none();
+        if pair {
+            out.push(current);
+            out.extend(next);
+            at += 2;
+            continue;
+        }
+        if current == '$' && next == Some('\'') && quote.is_none() {
+            let mut end = at + 2;
+            while characters.get(end).is_some_and(|own| *own != '\'') {
+                end += 1 + usize::from(characters[end] == '\\');
+            }
+            let end = (end + 1).min(characters.len());
+            let word: String = characters[at..end].iter().collect();
+            let plain = match crate::parser_segments::shell_tokens(&word, true).as_deref() {
+                Ok([plain]) => plain.clone(),
+                // Not a word that can be spelled here, nor a name to match.
+                _ => "_".to_owned(),
+            };
+            out.push('\'');
+            out.push_str(&plain.replace('\'', "'\"'\"'"));
+            out.push('\'');
+            at = end;
+            continue;
+        }
+        if quote.is_none() && current == '$' && next == Some('{') {
+            braces += 1;
+        } else if quote.is_none() && current == '}' {
+            braces = braces.saturating_sub(1);
+        }
+        if matches!(current, '\'' | '"') {
+            quote = match quote {
+                None => Some(current),
+                Some(open) if open == current => None,
+                open => open,
+            };
+        }
+        out.push(current);
+        at += 1;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::readings;
