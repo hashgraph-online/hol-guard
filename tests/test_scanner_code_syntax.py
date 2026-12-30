@@ -163,6 +163,16 @@ def test_script_comments_are_quiet(tmp_path: Path, suffix: str, source: str) -> 
         "const r = new Request(url, { body: 'eval(x)' }); globalThis.fetch(r);\n",
         "const s = 'eval(x)'; page.$eval('a', s);\n",
         "const s = 'eval(x)'; context.evalCode(s);\n",
+        "const s = 'eval(x)'; const run = context.evalCode.bind(context); run(s);\n",
+        "const s = 'eval(x)'; context.evalLater?.call(context, s);\n",
+        "const s = 'eval(x)'; const run = context.evalCode; run(s);\n",
+        "const s = 'eval(x)'; const o = { method: 'POST' }; o.body = s; fetch(url, o);\n",
+        "const s = 'eval(x)'; const o = { method: 'POST' }; o['body'] = s; fetch(url, o);\n",
+        "const s = 'eval(x)'; const o = { method: 'POST' }; o['bo\\x64y'] = s; fetch(url, o);\n",
+        "const s = 'eval(x)'; fetch(url, { method: 'POST', 'body': s });\n",
+        "const s = 'eval(x)'; fetch(url, { ['body']: s });\n",
+        "const s = 'eval(x)'; fetch(url, { 'bo\\x64y': s });\n",
+        "const s = 'eval(x)'; Object.assign(node, { 'innerHTML': s });\n",
         "const s = 'eval(x)'; const AsyncFunction = load(); new AsyncFunction(s);\n",
         "import { writeFileSync as save } from 'node:fs';\nsave('out.js', 'eval(x)');\n",
         "import { sendText as pass } from './pipe.js';\npass('eval(x)');\n",
@@ -196,6 +206,9 @@ def test_script_dynamic_calls_are_found(tmp_path: Path, suffix: str, source: str
         "const RULE = /\\beval\\s*\\(/;\nexport const found = (text) => RULE.test(text);\n",
         "const RULE = /eval(x)/;\nexport const found = (text) => RULE.exec(text);\n",
         "assert(body.includes('eval(input)'));\n",
+        "const note = 'eval(x)'; total += stats.evalCount;\n",
+        "const note = 'eval(x)'; const body = await (await fetch(url)).json();\n",
+        "const note = 'eval(x)'; const kind = local ? 'Worker' : 'Page';\n",
         "const text = `call new Function(${name}) here`;\n",
         "class A { constructor(a) { this.a = a; this.note = 'no eval(x)'; } }\n",
         "const DIFF =\n  '--- a/x.ts\\n+++ b/x.ts\\n@@\\n+const x = eval(input);\\n';\n"
@@ -216,6 +229,13 @@ def test_script_dynamic_calls_are_found(tmp_path: Path, suffix: str, source: str
 )
 def test_script_text_the_file_cannot_run_is_quiet(tmp_path: Path, suffix: str, source: str) -> None:
     assert not _eval_found(tmp_path, f"module{suffix}", source)
+
+
+def test_a_long_member_name_is_read_quickly() -> None:
+    source = "eval; labels['" + " " * 200_000 + "$'];\n"
+    start = time.perf_counter()
+    script_that_can_run(source)
+    assert time.perf_counter() - start < 5
 
 
 @pytest.mark.parametrize("word", ("write", "addx", "runIn", "eval_", "exec", "a "))

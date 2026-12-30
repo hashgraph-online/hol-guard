@@ -46,19 +46,29 @@ _SCRIPT_TEXT_SINK_RE = re.compile(
 # Each name is read once and whole, so a long one costs no more than its length.
 _SCRIPT_NAME_RE = re.compile(
     r"(?<![\w$])(?P<name>[\w$]+)"
-    r"(?:(?P<call>(?:[\"'`]\s*\]\s*)?\s*(?:\?\.\s*)?\()|(?P<renamed>\s+as\s)|(?=\s*:\s*(?P<alias>[\w$]+)\s*[,}=]))?"
+    r"(?:(?P<call>(?:[\"'`]\s*\]\s*)?\s*(?:\??\.\s*(?:bind|call|apply)\s*)?(?:\?\.\s*)?\()|(?P<renamed>\s+as\s)|(?=\s*:\s*(?P<alias>[\w$]+)\s*[,}=]))?"
 )
 _SCRIPT_ADDS_RE = re.compile(r"add|execute|inject|insert")
 _SCRIPT_CALLED_SINK_RE = re.compile(r"(?<![a-z])eval|write|append|output|send|render")
-# ``stdout.write`` without a call hands the function to another name.
-_SCRIPT_HANDED_ON_RE = re.compile(r"(?:\.\s*|\[\s*[\"'`])(?:write|append|send)(?![\w$])(?!\s*(?:\?\.\s*)?\()")
+# ``stdout.write`` without a call hands the function to another name. ``stats.evalCount``
+# is a number, so an evaluation method counts only by what it says it evaluates.
+_SCRIPT_HANDED_ON_RE = re.compile(
+    r"(?:\.\s*|\[\s*[\"'`])"
+    r"(?:write|append|send|eval_?(?:Code|Script|Module|Source|Expression|String|Text|File|J[sS]|Async|Sync)\w*)"
+    r"(?![\w$])(?!\s*(?:\?\.\s*)?\()"
+)
 # A request with a body sends text. Either one alone does not, and ``.fetch(name)``
 # only hands a function over.
 _SCRIPT_REQUEST_RE = re.compile(
     r"(?<![.\w$])fetch\s*(?:\?\.\s*)?\(|\.\s*fetch\s*(?:\?\.\s*)?\((?!\s*[\w$.]+\s*\))"
     r"|\b[rR]equest\s*(?:\?\.\s*)?\("
 )
-_SCRIPT_REQUEST_BODY_RE = re.compile(r"\bbody\s*[:,}]")
+_SCRIPT_REQUEST_BODY_RE = re.compile(
+    r"\bbody(?:\s*[:,}]|[\"'`]\s*(?:\]\s*)?:)"
+    r"|(?:\.\s*body|\[\s*[\"'`]body[\"'`]\s*\])\s*(?:\+|\?\?|\|\|)?=(?![=>])"
+    # An escaped name can spell ``body``.
+    r"|\\[^\"'`\n]{0,40}[\"'`]\s*(?:\]\s*(?:\+|\?\?|\|\|)?=(?![=>])|(?:\]\s*)?:)"
+)
 # These name a sink inside a string: a module, or the scheme of a script address.
 _SCRIPT_SINK_NAME_RE = re.compile(
     r"[\"'`](?:node:)?(?:child_process|worker_threads|vm|repl)(?:/promises)?[\"'`]"
@@ -73,7 +83,9 @@ _TAG_START_RE = re.compile(
     r"(?<![\w$])<|(?<![\w$.])(?:return|default|case|yield|await|else|do|in|of|typeof|void|delete|throw|new)<"
 )
 # Text with a space or a round bracket in it does not name a sink.
-_NOT_A_NAME_RE = re.compile(r"[^\\$]*[\s()][^\\$]*")
+_NOT_A_NAME_RE = re.compile(r"[\s()]")
+# An escape or a ``$`` can still spell one.
+_MAY_SPELL_A_NAME_RE = re.compile(r"[\\$]")
 # A script cannot start with the header of a unified diff, so such text never runs.
 _DIFF_TEXT_RE = re.compile(r"--- (?:a/|/dev/null)[^\\\n]*(?:\\n|\n)\+\+\+ (?:b/|/dev/null)[^\\\n]*(?:\\n|\n)@@")
 # Markup and legacy HTML comments follow other rules than script text.
@@ -506,10 +518,32 @@ def _back_over_blanks(code: str, index: int) -> int:
     return index
 
 
-def _names_a_member(code: str, start: int, end: int) -> bool:
-    """Whether a string is the name in ``value["name"]``. ``code`` has its comments blanked."""
+def _over_blanks(code: str, index: int) -> int:
+    while index < len(code) and code[index].isspace():
+        index += 1
+    return index
+
+
+def _names_a_key(code: str, start: int, end: int) -> bool:
+    """Whether a string is the name in ``{"name": value}`` or ``{["name"]: value}``."""
+    before = _back_over_blanks(code, start - 1)
+    after = _over_blanks(code, end + 1)
+    if code[before - 1 : before] == "[" and code[after : after + 1] == "]":
+        before, after = _back_over_blanks(code, before - 1), _over_blanks(code, after + 1)
+    return before > 0 and code[before - 1] in "{," and code[after : after + 1] == ":"
+
+
+def _names_a_property(code: str, start: int, end: int) -> bool:
+    """Whether a string is a member or key name. ``code`` has its comments blanked."""
     if start < 1 or code[start - 1] not in "\"'`":
         return False
+    if not (_names_a_key(code, start, end) or _names_a_member(code, start)):
+        return False
+    return bool(_MAY_SPELL_A_NAME_RE.search(code, start, end)) or not _NOT_A_NAME_RE.search(code, start, end)
+
+
+def _names_a_member(code: str, start: int) -> bool:
+    """Whether a string is the name in ``value["name"]``."""
     index = _back_over_blanks(code, start - 1)
     if index < 1 or code[index - 1] != "[":
         return False
@@ -527,7 +561,7 @@ def _names_a_member(code: str, start: int, end: int) -> bool:
         owner = _back_over_blanks(code, first)
         if owner < 1 or code[owner - 1] not in ".#":
             return False
-    return _NOT_A_NAME_RE.fullmatch(code, start, end) is None
+    return True
 
 
 def _names_a_sink(code: str) -> bool:
@@ -566,7 +600,7 @@ def script_that_can_run(content: str, *, markup: bool = True) -> str | None:
     if reader is None:
         return None
     code = _blank_spans(content, reader.comments)
-    texts = [span for span in reader.texts if not _names_a_member(code, *span)]
+    texts = [span for span in reader.texts if not _names_a_property(code, *span)]
     if _SCRIPT_SINK_NAME_RE.search(code) or _script_uses_text(_blank_spans(code, texts)):
         texts = [span for span in texts if _DIFF_TEXT_RE.match(content, *span)]
     return _blank_spans(code, texts)
