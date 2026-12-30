@@ -259,6 +259,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::update_release_candidate_plan::FEATURE,
     crate::update_release_candidate_plan::OVERVIEW_FEATURE,
     crate::scanner_release_diff::FEATURE,
+    crate::scanner_release_diff::TASK_COVERAGE_FEATURE,
     crate::scanner_ci_report::FEATURE,
     crate::run_presentation::FEATURE,
     guard_command::command_inspection_presentation::DISPLAY_FEATURE,
