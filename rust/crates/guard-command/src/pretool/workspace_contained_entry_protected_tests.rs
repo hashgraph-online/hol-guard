@@ -156,14 +156,18 @@ fn a_search_after_a_cd_is_held_against_the_folder_it_runs_in() {
     std::fs::hard_link(ws.join(".env"), ws.join("checks/copy.txt")).unwrap();
     let on = guard_home("after-cd-on", &["omp"]);
     let program = "python3 - <<'PY'\nprint(sum(range(9)))\nPY";
-    let quiet = format!("cd app && grep -rn axisLabel . | head\n{program}");
+    let there = ws.canonicalize().unwrap();
+    let there = there.display();
+    let quiet = format!("cd {there}/app && grep -rn axisLabel . | head\n{program}");
     assert_eq!(decide(&quiet, &ws, &on).reason_code, CONTAINED);
     for search in [
-        "grep -rn axisLabel .",
-        "cd checks && grep -rn axisLabel .",
-        "cd app; grep -rn axisLabel .",
-        "cd app && grep -rn axisLabel . ../checks",
-        "cd app && cd ../checks && grep -rn axisLabel .",
+        "grep -rn axisLabel .".to_owned(),
+        format!("cd {there}/checks && grep -rn axisLabel ."),
+        format!("cd {there}/checks && grep -rn axisLabel copy.txt"),
+        format!("cd {there}/app; grep -rn axisLabel ."),
+        format!("cd {there}/app && grep -rn axisLabel . ../checks"),
+        format!("cd {there}/app && cd ../checks && grep -rn axisLabel ."),
+        "cd app && grep -rn axisLabel .".to_owned(),
     ] {
         let command = format!("{search} | head\n{program}");
         assert_ne!(

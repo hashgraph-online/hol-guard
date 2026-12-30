@@ -1,6 +1,6 @@
 use super::folder;
 use crate::pretool::workspace_contained_tests::workspace;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// A session folder and the folder beside it that the commands search.
 fn places(name: &str) -> (PathBuf, PathBuf) {
@@ -17,7 +17,7 @@ fn places(name: &str) -> (PathBuf, PathBuf) {
 }
 
 /// The folder `folder` proves for any step; `None` when it proves none.
-fn searched(command: &str, session: &Path) -> Option<PathBuf> {
+fn searched(command: &str) -> Option<PathBuf> {
     let model = crate::parse_command(&crate::CommandModelRequestV1 {
         command: command.to_owned(),
         dialect: "posix".to_owned(),
@@ -25,29 +25,23 @@ fn searched(command: &str, session: &Path) -> Option<PathBuf> {
         extraction_provenance: "guard-shell".to_owned(),
     })
     .unwrap();
-    (0..model.segments.len()).find_map(|index| folder(&model, index, session, Some("/home/nobody")))
+    (0..model.segments.len()).find_map(|index| folder(&model, index, Some("/home/nobody")))
 }
 
 #[test]
 fn a_search_after_a_cd_that_worked_runs_only_there() {
-    let (session, other) = places("search-followed");
+    let (_, other) = places("search-followed");
+    std::fs::write(other.join("plain.txt"), "").unwrap();
     let there = other.display();
     for command in [
         format!("cd {there} && grep -rn KEY ."),
         format!("cd {there} && grep -rn KEY src | head -5"),
         format!("cd '{there}' && rg -n KEY"),
         format!("cd {there} && ls && grep -rn --include='*.rs' KEY src"),
+        format!("cd {there} && grep -rn KEY plain.txt"),
     ] {
-        assert_eq!(
-            searched(&command, &session),
-            Some(other.clone()),
-            "{command}"
-        );
+        assert_eq!(searched(&command), Some(other.clone()), "{command}");
     }
-    assert_eq!(
-        searched("cd src && grep -rn KEY .", &session),
-        Some(session.join("src"))
-    );
 }
 
 #[test]
@@ -56,6 +50,9 @@ fn a_search_that_may_run_or_read_elsewhere_keeps_both_folders() {
     let there = other.display();
     let here = session.display();
     std::os::unix::fs::symlink(&session, other.join("back")).unwrap();
+    std::fs::create_dir_all(other.join("a[bc]")).unwrap();
+    std::fs::write(other.join("notes.txt"), "").unwrap();
+    std::fs::hard_link(other.join("notes.txt"), other.join("again.txt")).unwrap();
     for command in [
         // The search runs even when the `cd` failed.
         format!("cd {there}; grep -rn KEY ."),
@@ -71,7 +68,10 @@ fn a_search_that_may_run_or_read_elsewhere_keeps_both_folders() {
         format!("cd {there} && . ./move.sh && grep -rn KEY ."),
         format!("cd {there} && $GO {here} && grep -rn KEY ."),
         format!("cd {there} && eval \"$GO\" && grep -rn KEY ."),
-        // The folder is not spelled in full.
+        // The folder is not spelled in full, so `CDPATH` or the folder the
+        // command starts in decides where it leads.
+        "cd src && grep -rn KEY .".to_owned(),
+        "cd ./src && grep -rn KEY .".to_owned(),
         "cd $OTHER && grep -rn KEY .".to_owned(),
         "cd - && grep -rn KEY .".to_owned(),
         "cd ../other && grep -rn KEY .".to_owned(),
@@ -84,10 +84,15 @@ fn a_search_that_may_run_or_read_elsewhere_keeps_both_folders() {
         format!("cd {there} && rg -L KEY"),
         format!("cd {there} && rg --follow KEY"),
         format!("cd {there} && grep -r -f {here}/words ."),
+        format!("cd {there} && grep -rS KEY ."),
         format!("cd {there} && grep -rn KEY missing"),
+        // A wildcard, a file with a second name, or an option read in part.
+        format!("cd {there} && grep -rn KEY a[bc]"),
+        format!("cd {there} && grep -rn KEY notes.txt"),
+        format!("cd {there} && grep -r --rege=KEY src src"),
         // No `cd` leads the command.
         "grep -rn KEY .".to_owned(),
     ] {
-        assert_eq!(searched(&command, &session), None, "{command}");
+        assert_eq!(searched(&command), None, "{command}");
     }
 }

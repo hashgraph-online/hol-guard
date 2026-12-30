@@ -132,7 +132,7 @@ pub(super) fn names_protected_object(
                     .any(|segment| browser_writes_outside(segment, cwd, workspace))))
         || super::super::links::unbounded_linked_writes(model, workspace)
         || model.segments.iter().enumerate().any(|(index, segment)| {
-            let folder = followed::folder(model, index, cwd, home);
+            let folder = followed::folder(model, index, home);
             let run_in = folder.as_deref().unwrap_or(cwd);
             search_reaches_credential_file(segment, run_in, cwd, home)
         })
@@ -385,7 +385,7 @@ pub(in crate::pretool) fn searches_a_linked_secret(
             Some("grep" | "egrep" | "fgrep") if recursive_grep(&segment.arguments) => false,
             _ => return false,
         };
-        let folder = followed::folder(model, index, &session, home);
+        let folder = followed::folder(model, index, home);
         let cwd = folder.as_deref().unwrap_or(&session);
         search_roots(&segment.arguments, rg, cwd)
             .iter()
