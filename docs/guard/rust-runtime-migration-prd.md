@@ -8,6 +8,8 @@ Finish the hook migration in [PR #11095](https://github.com/hashgraph-online/hol
 
 Review and merge the complete migration as one change. Keep intermediate commits local for verification and rollback. Update the checklist locally alongside the implementation so a progress report does not start another CI run. Before pushing a batch, check the platform inventory and type check the changed adapters alongside the installed build. Group review fixes into that push. If setup fails before a test runs, confirm the revision and retry only the failed jobs. Evidence from an earlier build applies only to that build.
 
+Use the same candidate for approval and recovery checks. Verify that an inspection cannot deliver a late approval and that a saved command block takes precedence. Compare packaged outage and approval plans with Rust. Exercise recovery across both the file and transport limits. A file within the snapshot limit can still exceed the encoded response budget.
+
 For the combined release check, compare the frozen runtime with its manifest before launch and verify the running executable again after startup. Record any changes made to the test bundle. A repaired local bundle cannot establish that the release artifact works as distributed.
 
 Test both frozen Cursor command names with the same installed runtime. A previously accepted path still needs a managed script check in Rust before the bridge reads stdin. A copied script outside the managed layout must exit with status 3 and no output. Read the legacy constants as data and keep the event deadline in force. A synchronous launch must require the same script checks as a persistent launch.

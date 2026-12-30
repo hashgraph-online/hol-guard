@@ -8,17 +8,17 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `0e5b70047a`, the 43 remaining Guard Python paths containing `hook` total 11,449 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `9f09a92208`, the 43 remaining Guard Python paths containing `hook` total 11,441 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
-  | Worker, routes and server registry | 12 | 3,508 |
-  | Native adapters and projections | 10 | 3,233 |
-  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,871 |
-  | CLI | 4 | 942 |
+  | Worker, routes and server registry | 12 | 3,491 |
+  | Native adapters and projections | 10 | 3,238 |
+  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,870 |
+  | CLI | 4 | 947 |
   | Other entry points, containment and removal | 8 | 1,895 |
 
-  Count each path once. At `f9f7c9aab4`, 92 other Guard modules imported at least one of these 43 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
+  Count each path once. At `9f09a92208`, 92 other Guard modules imported at least one of these 43 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
 
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [x] Compare the packaged worker exception replies with a live 3.63.0 resident for Pi, OMP and the three aliases on macOS arm64. Each returned an unrestricted destination with readable, empty configuration, withheld on invalid configuration and recovered after removal. The 3.62.0 probe returned `absent` in all three states. Its fallback withheld for all five names.
@@ -92,6 +92,10 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Verify private handle identity and revocation with the combined package on Windows. The cross-platform pipe tests cover framing and lifetime only.
 
 ### Combined review and merge
+
+- [x] Check the local macOS arm64 wheel at `9f09a92208`. All 1,282 installed Guard Python files matched source and 31 retired paths were absent. Both wheel variants passed the cleanup gate. It counted 8,070 lines of hook control and transport. Ownership, pre-tool and receipt checks passed. The build used optimization level zero for the runtime and command crates, so it provides no release performance evidence.
+- [x] Compare both packaged plans with installed Rust. On 3.63.0 a saved exact command block took precedence, then a different command returned to the ordinary route. A stale process identity lost both wait records and a fresh identity restored them. The 3.63.0 and 3.62.0 selections exercised all five structured destinations and the same snapshot sequence. A 1 MiB file succeeded, a 4 MiB file exceeded the response budget, one extra byte triggered file refusal and a smaller file succeeded again.
+- [x] At `9f09a92208`, pause the installed 3.63.0 worker after the resident returned a read-only selection. Resuming after the six-second deadline produced `native_review_deadline_exceeded` and left the approval queue empty.
 
 - [x] Repeat the installed nested TypeScript launch on a fresh request. At `3ad850a4f2`, both sinks preserved requests on directory mismatch. The first CLI launch returned 126 with `native_pre_tool_unavailable`. With the original time limits, fresh in-process and CLI launches both completed and rejected replay.
 
