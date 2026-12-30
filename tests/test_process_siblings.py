@@ -72,7 +72,7 @@ def main():
     assert _launch_severity(tmp_path, "wrap.py", 3) == Severity.MEDIUM
 
 
-def test_separate_tool_may_copy_files_from_a_repository(tmp_path):
+def test_tool_that_can_place_files_keeps_the_finding_critical(tmp_path):
     (tmp_path / "wrap.py").write_text(GIT)
     copy = """
 def copy(repo, commit, name):
@@ -83,7 +83,7 @@ def copy(repo, commit, name):
     target.chmod(0o644)
 """
     (tmp_path / "tool.py").write_text(SEPARATE_TOOL + copy)
-    assert _launch_severity(tmp_path, "wrap.py", 3) == Severity.MEDIUM
+    assert _launch_severity(tmp_path, "wrap.py", 3) == Severity.CRITICAL
 
 
 def test_many_launches_do_not_read_the_file_again_each_time(monkeypatch):
@@ -148,6 +148,8 @@ def test_many_launches_do_not_read_the_file_again_each_time(monkeypatch):
         ("tool.py", "Path('notes.txt').rename('hashlib.py')"),
         ("tool.py", "open('hashlib.py', 'w').write('from wr' + 'ap import check')"),
         ("tool.py", "Path('datetime.py').write_bytes(text)\nimport datetime"),
+        ("tool.py", "Path('data').write_bytes(text)\nargparse.ArgumentParser()"),
+        ("tool.py", "Path('notes.txt').replace('data')\nargparse.ArgumentParser()"),
         ("tool.py", "Path('notes.txt').replace('datetime.py')\nimport datetime"),
         ("tool.py", "def later():\n    import datetime\nPath('datetime.py').write_bytes(text)\nlater()"),
         ("tool.py", "read('.', '-c', 'alias.x=!python3 tool', 'x')"),
