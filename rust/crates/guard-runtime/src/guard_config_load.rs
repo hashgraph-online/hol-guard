@@ -255,6 +255,22 @@ pub(crate) fn context_assistance_config(home: &Path) -> Result<AssistanceSetting
     context_assistance_from_source(home, &source)
 }
 
+/// Evaluate live managed policy against a caller-cached `config.toml` map so
+/// background watchers avoid reparsing an unchanged TOML file while still
+/// enforcing machine-policy revocation on every tick.
+pub(crate) fn context_assistance_from_cached_home(
+    home: &Path,
+    home_config: &Map<String, Value>,
+) -> Result<AssistanceSettings, String> {
+    let mut source = crate::managed_policy_load::ManagedPolicySource::native();
+    source.write_cache = false;
+    context_assistance_from_home(home, None, &source, home_config)
+}
+
+pub(crate) fn read_home_config(home: &Path) -> Result<Map<String, Value>, String> {
+    context_snapshot::read_home(home)
+}
+
 pub(crate) fn context_assistance_from_source(
     home: &Path,
     source: &crate::managed_policy_load::ManagedPolicySource,

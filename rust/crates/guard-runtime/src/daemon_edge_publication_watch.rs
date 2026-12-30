@@ -33,6 +33,13 @@ const QUIET: Duration = Duration::from_secs(60);
 /// Installed files that disagree stay that way across a restart.
 const NEEDS_REINSTALL: &str = "native_command_program_binding_mismatch";
 
+/// Transient load/contention errors that should wait for `SILENT_AFTER`
+/// rather than killing `library-serve` and `daemon-workers` at `STUCK_AFTER`.
+fn is_transient_load_error(error: &str) -> bool {
+    error == "native_client_timed_out"
+        || crate::hook_policy_admission_op::TRANSIENT_PUBLICATION_ERRORS.contains(&error)
+}
+
 /// How long ago the refusing publisher's latest fault began. One that never
 /// published, or is of a previous version, does not say.
 type Failing = Option<Duration>;
@@ -188,7 +195,11 @@ impl Watch {
                 if error != NEEDS_REINSTALL {
                     state.end_mismatch();
                 }
-                state.refused.add(now);
+                if is_transient_load_error(error) {
+                    state.silent.add(now);
+                } else {
+                    state.refused.add(now);
+                }
                 state.last_error = Some(error.to_owned());
             }
             Outcome::Refused(None, failing) => {
