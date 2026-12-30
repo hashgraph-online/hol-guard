@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..checks.manifest import KEBAB_RE, SEMVER_RE
+from ..checks.manifest_support import safe_manifest_path
 from ._json_support import load_json_object
 from .agent_plugins import portable_skill_files
 from .mcp import is_registry_mcp_manifest, read_mcp_manifest
 from .registry import get_default_adapters
 from .types import Ecosystem, PackageCandidate
 
-_GENERATED_CODEX_FIELDS = frozenset({"name", "version", "description", "skills"})
+_WRAPPER_REQUIRED_FIELDS = frozenset({"name", "version", "description"})
+_WRAPPER_FIELDS = _WRAPPER_REQUIRED_FIELDS | {"skills"}
 
 
 def _covered_by_portable_package(
@@ -38,12 +41,34 @@ def _covered_by_host_package(candidate: PackageCandidate, host_roots: tuple[Path
     return True
 
 
-def _is_generated_codex_manifest(candidate: PackageCandidate) -> bool:
-    """Match a manifest that adds nothing the OpenCode scan of the same root does not check."""
+def _is_compatible_codex_wrapper(candidate: PackageCandidate) -> bool:
+    """Recognize the minimal compatibility shape, not the manifest's provenance."""
     if candidate.manifest_path is None:
         return False
     manifest = load_json_object(candidate.manifest_path, root=candidate.root_path)
-    return bool(manifest) and manifest.keys() <= _GENERATED_CODEX_FIELDS
+    if not _WRAPPER_REQUIRED_FIELDS <= manifest.keys() <= _WRAPPER_FIELDS:
+        return False
+    name, version, description = (manifest[field] for field in ("name", "version", "description"))
+    if (
+        not isinstance(name, str)
+        or KEBAB_RE.fullmatch(name) is None
+        or not isinstance(version, str)
+        or SEMVER_RE.fullmatch(version) is None
+        or not isinstance(description, str)
+        or not description.strip()
+    ):
+        return False
+    if "skills" not in manifest:
+        return True
+
+    # The emitter's default is ./skills/; existing wrappers also use ./skills.
+    # A different declaration needs its own Codex path and skill validation.
+    skills = manifest["skills"]
+    if not isinstance(skills, str) or skills not in ("./skills", "./skills/"):
+        return False
+    root = candidate.root_path
+    directory = root / "skills"
+    return not directory.is_symlink() and safe_manifest_path(root, skills, require_exists=True) and directory.is_dir()
 
 
 def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandidate]:
@@ -108,7 +133,7 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
             candidate.ecosystem is Ecosystem.CODEX
             and candidate.package_kind == "single-plugin"
             and candidate.root_path.resolve() in opencode_package_roots
-            and _is_generated_codex_manifest(candidate)
+            and _is_compatible_codex_wrapper(candidate)
         )
     ]
     host_roots = tuple(
