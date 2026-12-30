@@ -6,9 +6,11 @@ import ast
 import os
 import re
 import stat
+import sys
 from pathlib import Path
 
 from ..path_support import read_bytes_file_within_root
+from .mcp_stdio import has_source_encoding
 
 # Only separate plain filename arguments from a literal syntax check. Keep
 # the whole line for substitutions, nested quoting and compound commands.
@@ -37,8 +39,60 @@ def _literal_syntax_check(line: bytes) -> re.Match[bytes] | None:
     return None
 
 
+_SIBLING_IMPORTS = {
+    "argparse",
+    "collections",
+    "datetime",
+    "hashlib",
+    "json",
+    "os",
+    "pathlib",
+    "re",
+    "shutil",
+    "stat",
+    "subprocess",
+    "sys",
+    "tempfile",
+    "textwrap",
+    "time",
+    "typing",
+}
+_REFLECTION = {"compile", "eval", "exec", "getattr", "globals", "locals", "vars"}
+_STARTUP_MODULES = {"sitecustomize", "usercustomize"}
+
+
+def _separate_python(relative: Path, data: bytes) -> bool:
+    """Accept a script that cannot load the checked file or replace one of its modules."""
+    names = {part.lower() for part in relative.with_suffix("").parts}
+    if names & (_STARTUP_MODULES | {name.lower() for name in sys.stdlib_module_names}):
+        return False
+    try:
+        source = data.decode()
+        if has_source_encoding(source):
+            return False
+        nodes = list(ast.walk(ast.parse(source)))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False
+    for node in nodes:
+        if isinstance(node, ast.Import) and any(a.name.split(".")[0] not in _SIBLING_IMPORTS for a in node.names):
+            return False
+        if isinstance(node, ast.ImportFrom) and (
+            node.level
+            or (node.module or "").split(".")[0] not in _SIBLING_IMPORTS
+            or any(a.name in {"*", "modules"} for a in node.names)
+        ):
+            return False
+        if isinstance(node, ast.Name) and (
+            node.id in _REFLECTION or (node.id.startswith("__") and node.id not in {"__file__", "__name__", "__doc__"})
+        ):
+            return False
+        if isinstance(node, ast.Attribute) and (node.attr.startswith("__") or node.attr == "modules"):
+            return False
+    return True
+
+
 def standalone_script(root: Path, script: Path, content: str) -> bool:
-    """Require a single Python source and check for imports in adjacent scripts."""
+    """Check that no other file in the package imports this Python script."""
     if script.suffix != ".py" or not script.stem.isascii() or not script.stem.isidentifier():
         return False
     if script.stem in {"__init__", "__main__", "setup", "conftest"}:
@@ -74,7 +128,8 @@ def standalone_script(root: Path, script: Path, content: str) -> bool:
                             return False
                         found = True
                         continue
-                    if path.suffix.lower() in {
+                    separate = path.suffix == ".py" and _separate_python(path.relative_to(root), data)
+                    if not separate and path.suffix.lower() in {
                         ".py",
                         ".pyw",
                         ".pyc",
@@ -87,7 +142,7 @@ def standalone_script(root: Path, script: Path, content: str) -> bool:
                         ".pyd",
                     }:
                         return False
-                    if data.startswith(b"#!") and b"python" in data[:256].split(b"\n", 1)[0].lower():
+                    if not separate and data.startswith(b"#!") and b"python" in data[:256].split(b"\n", 1)[0].lower():
                         return False
                     flat = data.replace(b"\\\r\n", b"").replace(b"\\\n", b"")
                     if loader.search(flat):
