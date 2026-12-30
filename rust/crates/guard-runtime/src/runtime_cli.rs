@@ -664,6 +664,12 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_dsh_validation::project(&bytes)?)
         }
+        [command, flag]
+            if command == crate::scanner_skill_trust_rubric::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_skill_trust_rubric::project(&bytes)?)
+        }
         [command, flag] if command == scanner_category_validation::COMMAND && flag == "--stdin" => {
             let response = scanner_category_validation::run(io::stdin().lock())
                 .map_err(|error| error.to_string())?;
