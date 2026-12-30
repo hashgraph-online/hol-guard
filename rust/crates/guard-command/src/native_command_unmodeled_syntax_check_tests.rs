@@ -17,6 +17,10 @@ fn a_syntax_check_beside_other_steps_keeps_the_review() {
         "for f in scripts/*.sh; do bash -n \"$f\"; done",
         "for f in a.sh b.sh; do [ -f \"$f\" ] && bash -n \"$f\" && echo \"${f%.sh}\"; done",
         "for f in a.sh b.sh; do if [ -f \"$f\" ]; then bash -n \"$f\"; fi; done",
+        "for f in a.sh; do echo \"bash ()\"; bash -n \"$f\"; done",
+        "for f in a.sh; do echo 'echo() { x; }'; bash -n \"$f\"; done",
+        "for f in a.sh; do echo \"checking; please wait\"; bash -n \"$f\"; done",
+        "my_echo() { ls; }; for f in a.sh; do bash -n \"$f\"; done",
         "bash -n \"./pre -flight.sh\"",
     ] {
         for command in [
@@ -95,6 +99,16 @@ fn a_name_the_text_does_not_show_to_hold_a_script_keeps_the_block() {
         "trap 'printf -v \"$n\" +n' DEBUG; for f in a.sh; do bash -n \"$f\"; done",
         "echo() { printf -v \"$n\" +n; }; for f in a.sh; do echo; bash -n \"$f\"; done",
         "declare -n \"$n=x\"; for f in x; do bash -n \"$f\"; done",
+        "for f in a.sh; do echo \"a; b\"; printf -v \"$n\" +n; bash -n \"$f\"; done",
+        "for f in \"a;do echo \"; do printf -v \"$n\" +n; bash -n \"$f\"; done",
+        // A backslash at the end of a line joins the two halves of a name.
+        "ec\\\nho() { printf -v \"$n\" +n; }; for f in a.sh; do echo; bash -n \"$f\"; done",
+        "echo \\\n() { printf -v \"$n\" +n; }; for f in a.sh; do echo; bash -n \"$f\"; done",
+        "ev\\\nal \"$x\"; for f in a.sh; do echo; bash -n \"$f\"; done",
+        "echo $'a'; ev\\\nal \"$x\"; for f in a.sh; do echo; bash -n \"$f\"; done",
+        "# note\\\neval \"$x\"; for f in a.sh; do echo; bash -n \"$f\"; done",
+        "\"echo\"() { printf -v \"$n\" +n; }; for f in a.sh; do echo; bash -n \"$f\"; done",
+        "echo say() { printf -v \"$n\" +n; }; for f in a.sh; do echo; bash -n \"$f\"; done",
     ] {
         let command = format!("cat > notes.txt <<'E'\nhello\nE\n{command}");
         let (action, code) = decision(&controls, &command);

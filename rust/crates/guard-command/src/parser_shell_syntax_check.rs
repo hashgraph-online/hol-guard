@@ -147,13 +147,17 @@ pub(crate) fn loops_over_scripts(text: &str, at: usize, name: &str) -> bool {
     let opens_a_loop = header.len() < start
         && header
             .strip_suffix("for")
-            .is_some_and(|before| starts_a_command(before) && ends_in_plain_text(before));
+            .is_some_and(|before| starts_a_command(before) && as_the_shell_reads(before).is_some());
     let Some(body) = text.get(start + name.len()..at) else {
         return false;
     };
     let Some((list, steps)) = body.split_once([';', '\n']) else {
         return false;
     };
+    // A quote left open here would turn the steps below inside out.
+    if as_the_shell_reads(list).is_none() {
+        return false;
+    }
     let mut list = list.split_whitespace();
     let listed = list.next() == Some("in");
     let scripts: Vec<&str> = list.map(|word| word.trim_matches(['"', '\''])).collect();
@@ -174,14 +178,34 @@ pub(crate) fn loops_over_scripts(text: &str, at: usize, name: &str) -> bool {
                     .all(|character| in_a_name(character) || "./-+@*?".contains(character))
         })
         && spelled.all(only_read)
-        && steps.split([';', '&', '|', '\n']).all(harmless_step)
-        && !text
-            .split(|character: char| character.is_whitespace() || ";&|(){}`".contains(character))
-            .any(|word| REBINDS.contains(&word.replace(['"', '\'', '\\'], "").as_str()))
-        && !STEPS
+        && only_harmless_steps(steps)
+        && keeps_every_command(text)
+}
+
+/// Whether nothing in `text` runs other text or makes one of the names the
+/// loop relies on run something else.
+///
+/// A backslash at the end of a line joins two halves of a word, so the words
+/// are read both as spelled and as joined.
+fn keeps_every_command(text: &str) -> bool {
+    let spelled = [text.to_owned(), text.replace("\\\n", "")];
+    let read = as_the_shell_reads(text);
+    let rebinds = |text: &String| {
+        text.split(|character: char| character.is_whitespace() || ENDS.contains(character))
+            .any(|word| REBINDS.contains(&unquoted(word).as_str()))
+    };
+    // Quoted text defines nothing, but only where its quotes were followed.
+    let defines = |text: &String| {
+        STEPS
             .iter()
             .chain(SHELLS)
             .any(|name| defines_a_function(text, name))
+    };
+    !spelled.iter().chain(&read).any(rebinds)
+        && !match &read {
+            Some(read) => defines(read),
+            None => spelled.iter().any(defines),
+        }
 }
 
 /// Whether the word after `before` is one the shell reads as a command.
@@ -195,49 +219,74 @@ fn starts_a_command(before: &str) -> bool {
             .is_some_and(|word| ["do", "then", "else"].contains(&word))
 }
 
-/// Whether the shell reads what follows `before` as commands, and not as part
-/// of a quoted word, a comment or a heredoc. Quoting this walk does not
-/// follow, such as `$'...'` or a substitution between double quotes, and a
-/// quote inside a comment all answer no.
-fn ends_in_plain_text(before: &str) -> bool {
+/// `text` with its quotes, comments and joined lines resolved, or `None` where
+/// it ends inside a quoted word, a comment or a heredoc.
+///
+/// A quoted character that would end a word or a command becomes `_`, so what
+/// still looks like either is one. Quoting this walk does not follow, such as
+/// `$'...'`, backquotes or a substitution between double quotes, and a quote
+/// inside a comment also answer `None`.
+fn as_the_shell_reads(text: &str) -> Option<String> {
+    let mut read = String::with_capacity(text.len());
     let mut quote = None;
     let mut starts_a_word = true;
     let mut last = ' ';
-    let mut characters = before.chars().peekable();
+    let mut characters = text.chars().peekable();
+    let masked = |character: char| {
+        let ends = character.is_whitespace() || ENDS.contains(character);
+        if ends {
+            '_'
+        } else {
+            character
+        }
+    };
     while let Some(character) = characters.next() {
         let next = characters.peek().copied();
         match (quote, character) {
             (Some(open), close) if open == close => quote = None,
-            (Some('\''), _) => {}
-            (_, '\\') => match characters.next() {
-                None => return false,
+            (Some('\''), _) => read.push(masked(character)),
+            (_, '\\') => match characters.next()? {
                 // The shell drops the pair, so the word goes on as it was.
-                Some('\n') => continue,
-                Some(_) => starts_a_word = false,
+                '\n' => continue,
+                escaped => {
+                    read.push(masked(escaped));
+                    starts_a_word = false;
+                }
             },
-            (Some(_), '`') => return false,
-            (Some(_), '$') if matches!(next, Some('(' | '{')) => return false,
-            (Some(_), _) => {}
-            (None, '\'' | '"') if last == '$' => return false,
+            (_, '`') => return None,
+            (Some(_), '$') if matches!(next, Some('(' | '{')) => return None,
+            (Some(_), _) => read.push(masked(character)),
+            (None, '\'' | '"') if last == '$' => return None,
             (None, '\'' | '"') => {
                 quote = Some(character);
                 starts_a_word = false;
             }
-            (None, '<') if next == Some('<') => return false,
+            (None, '<') if next == Some('<') => return None,
             (None, '#') if starts_a_word => loop {
-                match characters.next() {
-                    None | Some('\'' | '"') => return false,
-                    Some('\n') => break,
-                    Some(_) => {}
+                match characters.next()? {
+                    '\'' | '"' => return None,
+                    '\n' => {
+                        read.push('\n');
+                        break;
+                    }
+                    _ => {}
                 }
             },
             (None, _) => {
+                read.push(character);
                 starts_a_word = character.is_whitespace() || ";&|()".contains(character);
             }
         }
         last = character;
     }
-    quote.is_none()
+    quote.is_none().then_some(read)
+}
+
+/// Characters that end a command or a group of them.
+const ENDS: &str = ";&|(){}`";
+
+fn unquoted(word: &str) -> String {
+    word.replace(['"', '\'', '\\'], "")
 }
 
 /// Commands that print or test and set no variable.
@@ -249,6 +298,16 @@ const REBINDS: [&str; 9] = [
     ".", "alias", "declare", "eval", "function", "local", "source", "trap", "typeset",
 ];
 
+/// Whether every command of `steps` is one of [`STEPS`]. A separator inside
+/// quotes starts no command, where the quotes can be followed.
+fn only_harmless_steps(steps: &str) -> bool {
+    let read = as_the_shell_reads(steps);
+    read.as_deref()
+        .unwrap_or(steps)
+        .split([';', '&', '|', '\n'])
+        .all(harmless_step)
+}
+
 fn harmless_step(step: &str) -> bool {
     let mut words = step
         .split_whitespace()
@@ -257,11 +316,13 @@ fn harmless_step(step: &str) -> bool {
 }
 
 /// Whether `text` holds `name ()`, which makes the name run something else.
+/// zsh defines every name in front of the parentheses.
 fn defines_a_function(text: &str, name: &str) -> bool {
-    text.match_indices(name).any(|(start, _)| {
-        text[start + name.len()..]
-            .trim_start()
-            .strip_prefix('(')
-            .is_some_and(|rest| rest.trim_start().starts_with(')'))
+    text.match_indices('(').any(|(open, _)| {
+        text[open + 1..].trim_start().starts_with(')')
+            && text[..open]
+                .rsplit(|character: char| character == '\n' || ENDS.contains(character))
+                .next()
+                .is_some_and(|names| names.split_whitespace().any(|word| unquoted(word) == name))
     })
 }
