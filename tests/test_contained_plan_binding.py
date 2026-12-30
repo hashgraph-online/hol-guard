@@ -84,15 +84,26 @@ def test_contained_request_has_one_consumer(tmp_path: Path, monkeypatch: pytest.
                 [sys.executable, "-I", "-m", "codex_plugin_scanner.cli", "guard", "execute-contained-test"],
                 [os.environ["HOL_GUARD_NATIVE_BINARY"], "contained-workspace-sink"],
             ):
-                result = subprocess.run(
-                    [*entry, *options],
-                    cwd=other,
-                    env={**os.environ, "HOME": str(workspace), "HOL_GUARD_HOME": str(guard)},
-                    capture_output=True,
-                    timeout=45,
-                )
-                assert result.returncode == 126, result.stderr
-                assert request.read_bytes() == raw
+                for field in (None, "workspace", "cwd"):
+                    document = json.loads(raw)
+                    if field == "workspace":
+                        document["workspace"] = "."
+                    elif field == "cwd":
+                        document["payload"]["cwd"] = "."
+                    body = json.dumps(document).encode()
+                    request.write_bytes(body)
+                    args = options.copy()
+                    args[args.index("--request-sha256") + 1] = hashlib.sha256(body).hexdigest()
+                    result = subprocess.run(
+                        [*entry, *args],
+                        cwd=other if field is None else workspace,
+                        env={**os.environ, "HOME": str(workspace), "HOL_GUARD_HOME": str(guard)},
+                        capture_output=True,
+                        timeout=45,
+                    )
+                    assert result.returncode == 126, result.stderr
+                    assert request.read_bytes() == body
+            request.write_bytes(raw)
         monkeypatch.chdir(workspace)
         assert not claim(request, "0" * 64)
         alias = request.with_name("alias")
