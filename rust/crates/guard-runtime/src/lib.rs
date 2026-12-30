@@ -1584,6 +1584,7 @@ mod runtime_known_vulnerable_source;
 mod runtime_transition_record;
 mod runtime_upgrade_advice;
 mod scanner_analyzer_availability;
+mod scanner_category_validation;
 mod scanner_manifest_validation;
 mod scanner_release_binding;
 mod scanner_release_declarations;

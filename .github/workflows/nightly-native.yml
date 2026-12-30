@@ -1912,8 +1912,8 @@ jobs:
           if-no-files-found: warn
 
   macos-box-overhead:
-    # Differences each contained command from its host twin across the twelve macOS shards. The
-    # nightly lane only reports until a Darwin baseline is recorded in box_overhead_baseline.json.
+    # Differences each contained command from its host twin across the twelve macOS shards, and
+    # fails when that is past the Darwin baseline in box_overhead_baseline.json by its margin.
     name: macOS box entry overhead
     needs: macos-scripted-gauntlet
     if: ${{ !cancelled() && needs.macos-scripted-gauntlet.result == 'success' }}

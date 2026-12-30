@@ -43,6 +43,11 @@ pub struct Expired {
     pub bytes: u64,
 }
 
+/// How long a run waits for the folders earlier runs left behind. A process
+/// that ends right after its run leaves most of a large tree, and the next run
+/// would otherwise pay for all of it before it starts.
+const LEFTOVER_WAIT: Duration = Duration::from_millis(250);
+
 /// Expires by age, then by size, oldest session first.
 pub fn expire(journal: &Journal, retention: Retention) -> Result<Expired> {
     expire_at(journal, retention, now_secs())
@@ -53,7 +58,7 @@ pub(crate) fn expire_at(journal: &Journal, retention: Retention, now: u64) -> Re
     let Some(sweep) = journal.try_sweep()? else {
         return Ok(expired);
     };
-    let unfinished_retirements = journal.remove_staging(&sweep)?;
+    let unfinished_retirements = journal.remove_staging(&sweep, LEFTOVER_WAIT)?;
     let cutoff = now.saturating_sub(retention.max_age.as_secs());
     let marked = journal.expired_groups()?;
     let sessions = journal.sessions_with(&HashSet::new())?;
@@ -161,6 +166,12 @@ pub fn free_bytes(journal: &Journal) -> Result<u64> {
 /// is still short of space.
 pub fn prepare(journal: &Journal, retention: Retention) -> Result<()> {
     expire(journal, retention)?;
+    // Leftovers still being removed hold space, so they go before a refusal.
+    if free_bytes(journal)? < retention.min_free {
+        if let Some(sweep) = journal.try_sweep()? {
+            journal.remove_staging(&sweep, Duration::MAX)?;
+        }
+    }
     if free_bytes(journal)? < retention.min_free {
         return Err(JournalError::OverBudget(Limit::DiskPressure));
     }

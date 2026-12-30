@@ -427,7 +427,9 @@ fn a_file_of_a_checkout_in_an_ignored_folder_is_not_replaced() {
         let command = format!("rg --no-ignore kept src > {file}");
         super::decide_with_git(&command, &ws, &on).reason_code
     };
-    assert_eq!(run("build/old.log"), super::CONTAINED);
+    // The same search with nothing to replace shows that it can run here.
+    assert_eq!(run("build/new.log"), super::CONTAINED, "no file yet");
+    assert_eq!(run("build/old.log"), super::CONTAINED, "ignored file");
     assert_eq!(run("build/inner/new.log"), super::CONTAINED);
     assert_ne!(run("build/inner/old.log"), super::CONTAINED);
     // Behind a wrapper the folder is weighed the same way.

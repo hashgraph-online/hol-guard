@@ -28,7 +28,7 @@ from tests.benign_fp_gate_case import contained_entry
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import UNSET_CLI, allow_ready_cli, setup_lookup_ran_late
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
-from tests.benign_fp_gate_launchers import host_tool_path
+from tests.benign_fp_gate_launchers import heredoc_python_path, host_tool_path
 from tests.benign_fp_gate_opened_page import open_first, relay_launch
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
@@ -148,9 +148,13 @@ def _payload(case: ReplayCase, fixture: BenignFixture) -> dict[str, object]:
 
 def _replay(case: ReplayCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], list[dict]]:
     with (
+        pytest.MonkeyPatch.context() as patch,
         contained_entry(case, fixture.guard_home),
         relay_launch(case.opened_page, fixture.home, fixture.guard_home),
     ):
+        search_path = heredoc_python_path(case.case_id, os.environ.get("PATH", ""))
+        if search_path is not None:
+            patch.setenv("PATH", search_path)
         return _replay_once(case, fixture, worker)
 
 
