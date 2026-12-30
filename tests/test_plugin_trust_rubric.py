@@ -58,20 +58,34 @@ def test_every_historical_plugin_domain_matches_rubric() -> None:
 
 @pytest.mark.parametrize(
     "mode",
-    ["honest", "prior", "refusal", "wrong-sha", "wrong-score", "wrong-length", "bool-score", "huge-score", "nonfinite"],
+    [
+        "honest",
+        "prior",
+        "pre-dispatch-timeout",
+        "refusal",
+        "wrong-sha",
+        "wrong-score",
+        "wrong-length",
+        "bool-score",
+        "huge-score",
+        "nonfinite",
+    ],
 )
 def test_native_results_are_bound_to_local_facts(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
     table, rubric_sha, spec_sha = rubric._rubric()
     facts = cast(rubric._Facts, _vectors()[1]["facts"])
     expected = rubric._compat_scores(table, facts)
 
-    def observed(feature, command, wire, **kwargs):
+    def observed(feature, command, build, **kwargs):
         assert feature == rubric._FEATURE and command == rubric._COMMAND
         assert kwargs["bounded_input"]
+        if mode == "prior":
+            return None
+        wire = build()
         request = json.loads(wire)
         assert request["facts"] == facts
         assert request["rubric_sha256"] == rubric_sha and request["spec_sha256"] == spec_sha
-        if mode == "prior":
+        if mode == "pre-dispatch-timeout":
             return None
         kwargs["on_dispatch"]()
         if mode == "refusal":
@@ -120,13 +134,20 @@ def test_plugin_facts_do_not_expose_manifest_values(tmp_path: Path, monkeypatch:
         encoding="utf-8",
     )
 
-    def prior(_feature, _command, wire, **_kwargs):
+    def selected(_feature, _command, build, **kwargs):
+        wire = build()
         assert "private" not in wire and str(tmp_path) not in wire
         facts = json.loads(wire)["facts"]
         assert facts["author"] and facts["homepage"] and facts["repository"] and facts["category"]
-        return None
+        kwargs["on_dispatch"]()
+        table, _, _ = rubric._rubric()
+        return {
+            "schema": rubric._RESULT_SCHEMA,
+            "request_sha256": hashlib.sha256(wire.encode("ascii")).hexdigest(),
+            "scores": rubric._compat_scores(table, facts),
+        }
 
-    monkeypatch.setattr(rubric, "runtime_answer", prior)
+    monkeypatch.setattr(rubric, "runtime_answer", selected)
     assert rubric.build_plugin_domain(tmp_path, ()).domain == "plugin"
 
 

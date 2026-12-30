@@ -8,102 +8,6 @@ from importlib.resources import files
 
 from .trust_models import ContributionMode, TrustAdapterSpec, TrustSpecDefinition
 
-SKILL_TRUST_SPEC = TrustSpecDefinition(
-    spec_id="HCS-28",
-    version="0.1",
-    label="Skill Trust",
-    spec_path="docs/trust/skill-trust-local.md",
-    derived_from=("HCS-26", "HCS-28"),
-    profile_id="hcs-28/baseline",
-    profile_version="0.1",
-    adapters=(
-        TrustAdapterSpec(
-            adapter_id="verification.review-status",
-            label="Review Status",
-            weight=0.50,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="verification.publisher-bound",
-            label="Publisher Bound",
-            weight=0.20,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="verification.repo-commit-integrity",
-            label="Repo Commit Integrity",
-            weight=0.40,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="verification.manifest-integrity",
-            label="Manifest Integrity",
-            weight=0.30,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="verification.domain-proof",
-            label="Domain Proof",
-            weight=0.10,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="metadata.links",
-            label="Metadata Links",
-            weight=0.30,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="metadata.description",
-            label="Metadata Description",
-            weight=0.25,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="metadata.taxonomy",
-            label="Metadata Taxonomy",
-            weight=0.20,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="metadata.provenance",
-            label="Metadata Provenance",
-            weight=0.25,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="upvotes",
-            label="Upvotes",
-            weight=1.0,
-            component_keys=("score",),
-            contribution_mode="conditional",
-        ),
-        TrustAdapterSpec(
-            adapter_id="safety.cisco-scan",
-            label="Cisco Safety Scan",
-            weight=1.0,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="repository.health",
-            label="Repository Health",
-            weight=1.0,
-            component_keys=("score",),
-            contribution_mode="conditional",
-        ),
-    ),
-)
-
 
 def _spec_text(value: object) -> str:
     if not isinstance(value, str):
@@ -212,6 +116,9 @@ def _read_packaged_trust_spec(filename: str, *, expected_sha256: str | None = No
         adapters=tuple(adapters),
     )
 
+
+SKILL_SPEC_SHA256 = "f18dda58f9fa01f800d161cc4aa07450476fd5d15b4131530c327de334e8d044"
+SKILL_TRUST_SPEC = _read_packaged_trust_spec("skill-baseline.v1.json", expected_sha256=SKILL_SPEC_SHA256)
 
 MCP_TRUST_SPEC = _read_packaged_trust_spec("mcp-baseline.v1.json")
 PLUGIN_SPEC_SHA256 = "8d3571f5a12a9665f39d4efe96d535884fff55467aa04eede8e485bbb29db681"
