@@ -170,7 +170,8 @@ def test_allowed_exact_command_check_fail_closes_when_resident_facts_are_missing
         ),
     ],
 )
-def test_failed_lookup_after_identifying_the_command_denies_the_call(store, monkeypatch, lookup) -> None:
+@pytest.mark.parametrize("hint", [True, None])
+def test_failed_lookup_after_identifying_the_command_denies_the_call(store, monkeypatch, lookup, hint) -> None:
     preflight = {"needs_lookup": True, "facts_available": True, "command_available": True}
     replies = iter([("document", preflight), lookup])
 
@@ -184,7 +185,7 @@ def test_failed_lookup_after_identifying_the_command_denies_the_call(store, monk
         payload={"tool_name": "Bash", "tool_input": {"command": _BLOCKED}},
         native_result={"action": {"action_type": "command"}},
         workspace=None,
-        edge_hint=True,
+        edge_hint=hint,
     )
     assert result.facts_available and result.command_available
     assert result.response is not None

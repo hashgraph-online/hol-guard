@@ -47,6 +47,22 @@ pub(crate) fn selection_args(
     offered: &Map<String, Value>,
 ) -> StoreResult<Option<Map<String, Value>>> {
     let args = Args(offered);
+    // Reject conflicting intent before selecting a write transaction. With
+    // no plan the ordinary settlement path would otherwise ignore inspection.
+    if args.raw("inspection_verdict").is_some() {
+        args.object("inspection_verdict")?;
+        if !args.flag("select_without_spend")?
+            || args.raw("pause_plan").is_none()
+            || args.raw("terminal_selection").is_some()
+            || args.flag("select_expired_retry")?
+            || args.flag("spend")?
+            || !args.flag("peek")?
+            || args.raw("spend_before_ms").is_some()
+        {
+            return Err(INVALID);
+        }
+        return Ok(None);
+    }
     let Some(selection) = args.opt_object("terminal_selection")? else {
         return Ok(None);
     };
@@ -144,6 +160,42 @@ fn selection_plan(args: &Args<'_>) -> StoreResult<PauseContinuation> {
     PauseContinuation::deserialize(args.raw("pause_plan").ok_or(INVALID)?).map_err(|_| INVALID)
 }
 
+/// Inspect without claiming an allow or recording an accepted call. Only a
+/// matching block can supply a reuse response on this read-only path.
+pub(crate) fn inspect_selection(
+    args: &Args<'_>,
+    plan: &PauseContinuation,
+    verdict: &Object,
+    reuse: &Value,
+) -> StoreResult<Value> {
+    if !reuse.is_null() && reuse != "blocked" {
+        return Err(INVALID);
+    }
+    let action = plan.action(!reuse.is_null());
+    let mut reply = selection_reply(action, Value::Null);
+    match action {
+        "reuse" => {
+            reply["reuse"] = json!("blocked");
+            reply["response"] = render_reuse(args.str("harness")?, verdict, "blocked")?;
+        }
+        "containment" => {
+            reply["response"] = Value::Object(crate::hook_review_pause_op::containment_response(
+                args.str("harness")?,
+                verdict,
+            ));
+        }
+        _ => {}
+    }
+    Ok(reply)
+}
+
+fn render_reuse(harness: &str, verdict: &Object, outcome: &str) -> StoreResult<Value> {
+    reuse_response(harness, verdict, outcome, |harness, verdict, status| {
+        Some(render_approval(harness, verdict, status))
+    })
+    .ok_or(INVALID)
+}
+
 fn selection_reply(action: &str, completion: Value) -> Value {
     json!({"action": action, "reuse": completion["reuse"], "response": completion["response"]})
 }
@@ -179,13 +231,7 @@ fn settle_with_clock(
     connection.execute_batch("SAVEPOINT review_reuse_completion")?;
     let reuse = settle(connection, args)?;
     let response = match reuse.as_str() {
-        Some(outcome @ ("allowed" | "blocked")) => reuse_response(
-            harness,
-            &input.verdict,
-            outcome,
-            |harness, verdict, status| Some(render_approval(harness, verdict, status)),
-        )
-        .ok_or(INVALID)?,
+        Some(outcome @ ("allowed" | "blocked")) => render_reuse(harness, &input.verdict, outcome)?,
         Some("pending") => crate::hook_review_pause_op::pending_response(args)?,
         None if reuse.is_null() => Value::Null,
         _ => return Err(INVALID),

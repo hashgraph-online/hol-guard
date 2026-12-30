@@ -9,10 +9,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane_hook_state as hook_state
+from codex_plugin_scanner.guard import native_policy_publisher_transitions as transitions
+from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as direct_lane
 from codex_plugin_scanner.guard import native_policy_snapshot_publisher_transport as transport
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import POLICY_SNAPSHOT_MAX_BYTES
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import DIRECT_LANE_OBSERVATIONS_FEATURE
+
+pytestmark = pytest.mark.usefixtures("native_hook_force")
 
 _BASE = {"workspaces": [str(Path.cwd())], "inputs": []}
 _STATE = {
@@ -47,19 +50,19 @@ _STATE = {
 )
 def test_bounded_observations_keep_the_exact_previous_wire_projection(changes):
     state = {**_STATE, **changes}
-    raw = hook_state.with_direct_hook_observations(_BASE, **state)
+    raw = direct_lane.with_direct_hook_state(_BASE, features=transitions.OBSERVATIONS["requires"], **state)
     assert raw is not None
-    assert hook_state.legacy_hook_state_from_observations(raw) == hook_state.with_direct_hook_state(_BASE, **state)
+    assert transitions.project_optional_fields(raw) == direct_lane.with_direct_hook_state(_BASE, **state)
     assert raw["evidence_drain"] is True and raw["local_cli_block_rules"] is True
 
 
 def test_raw_optional_facts_cannot_displace_required_flags_on_legacy_helper():
-    raw = hook_state.with_direct_hook_observations(_BASE, **_STATE)
+    raw = direct_lane.with_direct_hook_state(_BASE, features=transitions.OBSERVATIONS["requires"], **_STATE)
     assert raw is not None
     raw["evidence_drain"] = "invalid"
     raw["local_cli_block_rules"] = None
     raw["evidence_consumer"] = "a" * 32
-    legacy = hook_state.legacy_hook_state_from_observations(raw)
+    legacy = transitions.project_optional_fields(raw)
     assert legacy["evidence_drain"] == "invalid" and legacy["local_cli_block_rules"] is None
     assert legacy["evidence_consumer"] == "a" * 32
 
@@ -67,8 +70,10 @@ def test_raw_optional_facts_cannot_displace_required_flags_on_legacy_helper():
 def test_overlarge_raw_settings_select_previous_projection_before_launch():
     paths = [str(Path.cwd() / ("x" * 3850) / str(i)) for i in range(63)]
     state = {**_STATE, "contained_sink_command": ["relative", *["x" * 16_384] * 7]}
-    raw = hook_state.with_direct_hook_observations({"workspaces": paths, "inputs": []}, **state)
-    expected = hook_state.with_direct_hook_state({"workspaces": paths, "inputs": []}, **state)
+    raw = direct_lane.with_direct_hook_state(
+        {"workspaces": paths, "inputs": []}, features=transitions.OBSERVATIONS["requires"], **state
+    )
+    expected = direct_lane.with_direct_hook_state({"workspaces": paths, "inputs": []}, **state)
     settings = {"normalize_direct_lane": True, "normalize_direct_hook_state": False, "direct_lane": raw}
     assert len(transport._canonical_json_bytes_v3(settings)) > POLICY_SNAPSHOT_MAX_BYTES
     head = transport._publish_head(settings, {"request": "synthetic"})
@@ -82,12 +87,12 @@ def test_selected_helper_negotiates_optional_fact_projection_before_push(
     tmp_path, monkeypatch, current_resident, base_observations
 ):
     features = {DIRECT_LANE_OBSERVATIONS_FEATURE} if base_observations else set()
-    modern = hook_state.DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE
+    modern = transitions.OBSERVATIONS["feature"]
     state = {**_STATE, "home_dir": "relative", "integrity_key": (bytes(32), "invalid\x00")}
-    expected = hook_state.with_direct_hook_state(_BASE, **state)
+    expected = direct_lane.with_direct_hook_state(_BASE, **state)
     if current_resident:
         capabilities = SimpleNamespace(rule_digest="a" * 64, features=features | {modern})
-        binding = hook_state.with_direct_hook_observations(_BASE, **state)
+        binding = direct_lane.with_direct_hook_state(_BASE, features=transitions.OBSERVATIONS["requires"], **state)
     else:
         capabilities = SimpleNamespace(rule_digest="a" * 64, features=features)
         binding = expected

@@ -24,9 +24,10 @@ def test_expired_workspace_outage_keeps_the_base_fail_safe(tmp_path, monkeypatch
 def _check_workspace_outage_lookup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, expired: bool) -> None:
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 
-    worker = HookWorker(store=GuardStore(tmp_path), activity_writer=Mock())
+    writer = Mock()
+    worker = HookWorker(store=GuardStore(tmp_path), activity_writer=writer)
     response = {"decision": "block"}
-    renderer = Mock(return_value={"response": response, "activity_recorded": expired})
+    renderer = Mock(return_value={"event_name": "PreToolUse", "response": response, "activity_recorded": expired})
     monkeypatch.setattr(evidence, "native_unavailable_event_response", renderer)
     monkeypatch.setattr(evidence, "monotonic", lambda: 101.0 if expired else 99.0)
     monkeypatch.setattr(worker, "_apply_structured_unavailable_overlay", lambda answer, **_kwargs: answer)
@@ -48,7 +49,45 @@ def _check_workspace_outage_lookup(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert sent["deadline"] == (None if expired else 100.0)
     assert sent["workspace"] == (None if expired else workspace)
     assert sent["record_pre_tool_activity"] is False
-    assert worker.activity_writer.submit_hook_edge_evidence.call_count == (0 if expired else 1)
+    assert writer.submit_hook_edge_evidence.call_count == (0 if expired else 1)
+
+
+def test_replacement_watch_answer_invalidates_original_delivery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+
+    worker = HookWorker(store=GuardStore(tmp_path), activity_writer=Mock())
+    original = {"decision": "allow"}
+    reply: dict[str, object] = {
+        "event_name": "PreToolUse",
+        "response": original,
+        "structured_outage_response": dict(original),
+        "structured_outage": {},
+    }
+    monkeypatch.setattr(evidence, "native_unavailable_event_response", Mock(return_value=reply))
+    replacement = Mock(return_value=dict(original))
+    monkeypatch.setattr(evidence, "native_render_recording_only_pre_tool", replacement)
+    overlay = Mock(return_value={"decision": "allow", "reason": "current"})
+    monkeypatch.setattr(worker, "_apply_structured_unavailable_overlay", overlay)
+
+    def render() -> dict[str, object]:
+        return evidence._record_unavailable_native(
+            worker,
+            {"hook_event_name": "PreToolUse"},
+            harness="codex",
+            event_name="PreToolUse",
+            reason_code="native_pre_tool_unavailable",
+            guard_home=tmp_path,
+            watch_reason="watch",
+            structured_outage=evidence.StructuredOutage(tmp_path, None),
+        )
+
+    assert render() == overlay.return_value
+    reply["watch_continue"] = True
+    assert render() == reply["structured_outage_response"]
+    replacement.assert_called_once()
+    overlay.assert_called_once()
 
 
 def _native_allow(command: str) -> dict[str, Any]:
@@ -317,7 +356,7 @@ def test_unavailable_post_tool_uses_native_evidence_instruction(
     monkeypatch.setattr(worker, "_record_post_tool_activity", lambda **fields: submissions.append(fields))
     monkeypatch.setattr(worker, "_apply_structured_unavailable_overlay", lambda response, **_kwargs: response)
     probe = Mock(return_value={"event_name": "PostToolUse", "post_tool_activity_pending": True})
-    monkeypatch.setattr(unavailable, "_standalone_outage", probe)
+    monkeypatch.setattr(unavailable, "standalone_unavailable_event", probe)
     response = {"decision": "allow"}
     reply: dict[str, object] = {"event_name": "PostToolUse", "response": response, "activity_recorded": False}
     if pending is not None:

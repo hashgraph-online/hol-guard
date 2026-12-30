@@ -9,8 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import codex_harness_client as codex_adapter
-from codex_plugin_scanner.guard.frozen_runtime_commands import FROZEN_CODEX_BRIDGE_ARG
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests.codex_hook_line_support import decode_bridge_config_argument, split_windows_hook_line
 from tests.codex_hook_registration_support import (
@@ -20,6 +18,7 @@ from tests.codex_hook_registration_support import (
     live_owned_codex_event_matches,
     require_codex_hook_owner,
 )
+from tests.codex_install_flow_support import native_groups, native_hook_argv
 
 MANAGED_CODEX_HOOK_EVENTS = ("PreToolUse", "PermissionRequest", "UserPromptSubmit", "PostToolUse", "SessionStart")
 _PYTHON = r"C:\Users\tester\.venv\Scripts\python.exe"
@@ -148,7 +147,7 @@ def test_bridge_accepts_encoded_and_plain_config_arguments(tmp_path: Path) -> No
 
     assert decode_bridge_config_argument(encoded) == plain
     assert decode_bridge_config_argument(plain) == plain
-    installed_json = decode_bridge_config_argument(codex_adapter._hook_command_parts(_context(tmp_path))[-1])
+    installed_json = decode_bridge_config_argument(native_hook_argv(_context(tmp_path))[-1])
     bridge_argument = encode_hook_config_argument(installed_json, windows=True)
     assert json.loads(decode_bridge_config_argument(bridge_argument)) == json.loads(installed_json)
 
@@ -208,7 +207,7 @@ def test_windows_legacy_adoption_matches_current_and_plain_json_entries(legacy: 
 @pytest.mark.skipif(os.name == "nt", reason="installs on Windows hosts render the Windows form")
 def test_installed_posix_hook_command_is_byte_identical(tmp_path: Path) -> None:
     context = _context(tmp_path)
-    parts = codex_adapter._hook_command_parts(context)
+    parts = native_hook_argv(context)
 
     guard = [
         "/bin/sh",
@@ -218,7 +217,7 @@ def test_installed_posix_hook_command_is_byte_identical(tmp_path: Path) -> None:
         str(tmp_path / "guard-home" / "native-runtime" / "codex-watch-v1"),
         str(tmp_path / "home" / ".codex" / "config.toml"),
     ]
-    groups = json.loads(json.dumps(codex_adapter._managed_hook_groups(context)))
+    groups = native_groups(context)
     assert {event: group["hooks"][0]["command"] for event, group in groups.items()} == {
         "SessionStart": shlex.join(parts),
         "PreToolUse": shlex.join([*guard, *parts]),
@@ -234,7 +233,7 @@ def test_frozen_bridge_tokens_accept_the_platform_config_form(windows: bool) -> 
     argument = encode_hook_config_argument(json.dumps(_CONFIG), windows=windows)
 
     def command(config: str) -> str:
-        return _rendered(["hol-guard.exe", FROZEN_CODEX_BRIDGE_ARG, config], windows=windows)
+        return _rendered(["hol-guard.exe", "--_hol-guard-codex-bridge", config], windows=windows)
 
     assert is_live_guard_codex_hook_command(command(argument), windows=windows)
     assert not is_live_guard_codex_hook_command(command("not-json!"), windows=windows)

@@ -131,6 +131,14 @@ pub(crate) fn write_snapshot(temp: &Path, serialized: &[u8]) -> Option<PathBuf> 
 /// owner-only directory and a mode-0600 regular file this account owns, at
 /// most `MAX_REQUEST_BYTES`, without following a link at either level.
 pub(crate) fn read_snapshot(path: &Path) -> Option<Vec<u8>> {
+    with_snapshot(path, false, Some)
+}
+
+pub(crate) fn with_snapshot<T>(
+    path: &Path,
+    consume: bool,
+    decode: impl FnOnce(Vec<u8>) -> Option<T>,
+) -> Option<T> {
     use nix::fcntl::{open, openat, OFlag};
     use nix::sys::stat::Mode;
     use std::io::Read;
@@ -163,10 +171,44 @@ pub(crate) fn read_snapshot(path: &Path) -> Option<Vec<u8>> {
         return None;
     }
     let mut raw = Vec::new();
-    file.take(MAX_REQUEST_BYTES as u64 + 1)
+    (&file)
+        .take(MAX_REQUEST_BYTES as u64 + 1)
         .read_to_end(&mut raw)
         .ok()?;
-    Some(raw)
+    let payload = decode(raw)?;
+    if consume {
+        // Only the claimant that removes the validated name may run.
+        // Keep both descriptors live through the claim.
+        let current = fstatat(
+            parent.as_fd(),
+            REQUEST_FILE_NAME,
+            AtFlags::AT_SYMLINK_NOFOLLOW,
+        )
+        .ok()?;
+        if metadata.nlink() != 1
+            || current.st_nlink != 1
+            || current.st_dev != metadata.dev() as libc::dev_t
+            || current.st_ino != metadata.ino() as libc::ino_t
+        {
+            return None;
+        }
+        unlinkat(
+            parent.as_fd(),
+            REQUEST_FILE_NAME,
+            UnlinkatFlags::NoRemoveDir,
+        )
+        .ok()?;
+        if file.metadata().ok()?.nlink() != 0 {
+            return None;
+        }
+        let directory = path.parent()?;
+        if let (Ok(opened), Ok(named)) = (parent.metadata(), std::fs::symlink_metadata(directory)) {
+            if (opened.dev(), opened.ino()) == (named.dev(), named.ino()) {
+                let _ = std::fs::remove_dir(directory);
+            }
+        }
+    }
+    Some(payload)
 }
 
 /// A new owner-only directory under `temp`, named as `mkdtemp` names one.

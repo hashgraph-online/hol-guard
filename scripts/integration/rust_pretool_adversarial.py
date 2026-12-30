@@ -8,7 +8,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
+from codex_plugin_scanner.guard.native_payload_facts import collect_hook_execution_environment
 
 
 def envelope(command: str, request_id: str = "adversarial") -> bytes:

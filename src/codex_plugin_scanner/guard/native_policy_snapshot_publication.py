@@ -9,8 +9,9 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 from .catalog_delivery import lifecycle
+from .contracts.evidence import EVIDENCE_DELIVERY
 from .native_command_control_authority_io import hold_command_control_authority_lock
-from .native_policy_publisher_transitions import publisher_transitions
+from .native_policy_publisher_transitions import LANE_REVIEW, publisher_transitions, view_transition
 from .native_policy_snapshot_codec import _strict_json_loads_v3
 from .native_policy_snapshot_constants import (
     _REQUIRED_PUBLISH_FEATURES,
@@ -19,6 +20,7 @@ from .native_policy_snapshot_constants import (
 )
 from .native_policy_snapshot_direct_lane import (
     DIRECT_LANE_OBSERVATIONS_FEATURE,
+    LANE_BINDING_FEATURE,
     contained_sink_command,
     direct_lane_binding,
     direct_lane_integrity_key,
@@ -26,17 +28,13 @@ from .native_policy_snapshot_direct_lane import (
     local_cli_block_rules_present,
     with_direct_hook_state,
 )
-from .native_policy_snapshot_direct_lane_hook_state import (
-    DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE,
-    with_direct_hook_observations,
-)
 from .native_policy_snapshot_direct_lane_owner import (
     WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE,
     WORKSPACE_READINESS_LEASE_FEATURE,
     WorkspaceReadinessLease,
 )
 from .native_policy_snapshot_direct_lane_review import recheckable_review_facts, with_review_facts
-from .native_policy_snapshot_direct_lane_saved import refresh_integrity_state, with_saved_decision_state
+from .native_policy_snapshot_direct_lane_saved import refresh_integrity_state, saved_observations
 from .native_policy_snapshot_direct_lane_structured import bound_structured_output_view, with_structured_output_view
 from .native_policy_snapshot_harness_postures import (
     HARNESS_POSTURES_BINDING_KEY,
@@ -56,12 +54,6 @@ from .native_policy_snapshot_publisher_transport import (
 from .native_policy_snapshot_reconcile import reconcile_policy_inputs
 from .native_process_stop_scope import native_process_stop_scope
 from .native_resident_client_pool import background_resident_lane
-from .resident_evidence_drain import (
-    EVIDENCE_BATCH_FEATURE,
-    EVIDENCE_CONSUMER_FEATURE,
-    EVIDENCE_HEALTH_FEATURE,
-    WINDOWS_EVIDENCE_CONSUMER_FEATURE,
-)
 from .runtime_health.reason_codes import publication_failure_code
 
 if TYPE_CHECKING:
@@ -185,13 +177,9 @@ class NativePolicySnapshotPublicationMixin:
         if bound is None or publisher._direct_lane_ack_target is None:
             return
         current = recheckable_review_facts(publisher.store)
-        if current is None or current == bound:
-            return
-        # A lane published before the daemon recorded where it listens binds
-        # no origin, so learning it moves nothing; the next publish binds it.
-        if bound[0] is None and current[1] == bound[1]:
-            return
-        publisher._rebind_direct_lane()
+        origin, cwd = current if current is not None else (None, None)
+        if LANE_REVIEW[current is not None, bound[0] is not None, origin == bound[0], cwd == bound[1]] == "rebind":
+            publisher._rebind_direct_lane()
 
     def _recheck_direct_lane_structured_output(self) -> None:
         """Rebind the lane once the managed-policy view it carries moves.
@@ -203,11 +191,9 @@ class NativePolicySnapshotPublicationMixin:
 
         publisher = cast("NativePolicySnapshotPublisher", self)
         bound = publisher._direct_lane_structured_output
-        if bound is None or publisher._direct_lane_ack_target is None:
-            return
-        if publisher._compiled_structured_output_view == bound:
-            return
-        publisher._rebind_direct_lane()
+        target = publisher._direct_lane_ack_target
+        if view_transition(bound, target, publisher._compiled_structured_output_view) == "rebind":
+            publisher._rebind_direct_lane()
 
     def _rebind_direct_lane(self) -> None:
         """Close the direct lane and queue a republish under the daemon's ACK."""
@@ -311,13 +297,14 @@ class NativePolicySnapshotPublicationMixin:
                 return
             identity, capabilities, master_key, config, command_extensions, client = context
             features = getattr(capabilities, "features", ())
-            build_lane = (
-                direct_lane_observations if DIRECT_LANE_OBSERVATIONS_FEATURE in features else direct_lane_binding
-            )
             direct_lane = (
-                build_lane(inputs=input_stats, workspaces=compiled_workspaces) if input_stats is not None else None
+                direct_lane_observations(inputs=input_stats, workspaces=compiled_workspaces)
+                if input_stats is not None
+                else None
             )
-            evidence_owned = publisher.direct_evidence_bound() and EVIDENCE_BATCH_FEATURE in features
+            publication_plan = EVIDENCE_DELIVERY["publication"]
+            consumer_plan = publication_plan["issue"][int(os.name == "nt")]
+            evidence_owned = publisher.direct_evidence_bound() and publication_plan["batch"] in features
             bound_postures = valid_harness_postures(config.get(HARNESS_POSTURES_BINDING_KEY))
             bound_watch_ends = publisher._compiled_watch_ends
             if bound_watch_ends is None:
@@ -339,13 +326,15 @@ class NativePolicySnapshotPublicationMixin:
                 )
                 if retired_generation is not None:
                     renew_after_generation = max(renew_after_generation or 0, retired_generation)
-            bind_hook_state = (
-                with_direct_hook_observations
-                if {DIRECT_LANE_OBSERVATIONS_FEATURE, DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE} <= set(features)
-                else with_direct_hook_state
-            )
-            direct_lane = bind_hook_state(
+            if direct_lane is not None:
+                saved = saved_observations(publisher.store)
+                if {LANE_BINDING_FEATURE, DIRECT_LANE_OBSERVATIONS_FEATURE} <= set(features):
+                    direct_lane.update(saved)
+                else:
+                    direct_lane = direct_lane_binding(direct_lane, saved=saved)
+            direct_lane = with_direct_hook_state(
                 direct_lane,
+                features=features,
                 home_dir=publisher._direct_lane_home_dir(),
                 harness_postures=bound_postures,
                 local_cli_block_rules=local_cli_block_rules,
@@ -355,7 +344,6 @@ class NativePolicySnapshotPublicationMixin:
                 connector_setup_notice=evidence_owned,
                 resident_activity=evidence_owned,
             )
-            direct_lane = with_saved_decision_state(direct_lane, store=publisher.store)
             direct_lane = with_review_facts(
                 direct_lane,
                 store=publisher.store,
@@ -368,8 +356,7 @@ class NativePolicySnapshotPublicationMixin:
             direct_lane = publisher._with_mcp_relay_view(direct_lane)
             native_consumer = (
                 evidence_owned
-                and EVIDENCE_CONSUMER_FEATURE in features
-                and EVIDENCE_HEALTH_FEATURE in features
+                and frozenset(features).issuperset(consumer_plan["requires"])
                 and publisher.native_evidence_consumer_enabled(features)
                 # Preserve an unconfirmed nonce for shutdown until a
                 # replacement binding is itself confirmed.
@@ -393,14 +380,9 @@ class NativePolicySnapshotPublicationMixin:
                         "windows_workspace_readiness_lease" if os.name == "nt" else "workspace_readiness_lease"
                     )
                     direct_lane = {**direct_lane, readiness_key: readiness_lease.binding}
-                    if os.name != "nt" and native_consumer:
+                    if native_consumer and consumer_plan["source"] == "lease":
                         direct_lane["evidence_consumer"] = readiness_lease.publication
-            if (
-                direct_lane is not None
-                and os.name == "nt"
-                and native_consumer
-                and WINDOWS_EVIDENCE_CONSUMER_FEATURE in features
-            ):
+            if direct_lane is not None and native_consumer and consumer_plan["source"] == "nonce":
                 windows_publication = secrets.token_hex(16)
                 direct_lane = {**direct_lane, "evidence_consumer": windows_publication}
             consumer_receipt: Callable[[object], None] | None = None

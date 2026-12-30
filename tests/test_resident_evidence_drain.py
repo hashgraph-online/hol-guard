@@ -12,10 +12,10 @@ from tests.resident_evidence_drain_support import _batch, _host
 
 
 def test_resident_drain_uses_one_request_for_all_pages_from_the_resident(tmp_path: Path) -> None:
-    requests: list[dict[str, object]] = []
+    requests: list[bytes] = []
 
-    def client(**values: object) -> bytes:
-        requests.append(values)
+    def client(*, payload: bytes, **_values: object) -> bytes:
+        requests.append(payload)
         return _batch(record_count=3, pages=2)
 
     drain = ResidentEvidenceDrain(
@@ -28,7 +28,7 @@ def test_resident_drain_uses_one_request_for_all_pages_from_the_resident(tmp_pat
     assert drain.records == 3
     assert drain.failures == 0
     assert len(requests) == 1
-    request = json.loads(requests[0]["payload"])
+    request = json.loads(requests[0])
     assert request["request"]["guard_home"] == str(tmp_path)
     batch = request["request"]["batch"]
     assert batch["shutdown"] is False
@@ -40,10 +40,10 @@ def test_resident_drain_waits_to_retry_after_a_partial_failure(tmp_path: Path) -
         _batch(record_count=4, pages=2, failed=True),
         _batch(record_count=1, more=True),
     ]
-    requests: list[dict[str, object]] = []
+    requests: list[bytes] = []
 
-    def client(**values: object) -> bytes:
-        requests.append(values)
+    def client(*, payload: bytes, **_values: object) -> bytes:
+        requests.append(payload)
         return batches.pop(0)
 
     drain = ResidentEvidenceDrain(_host(tmp_path), transport=lambda: (tmp_path / "runtime", client))
@@ -53,7 +53,7 @@ def test_resident_drain_waits_to_retry_after_a_partial_failure(tmp_path: Path) -
     assert drain.records == 4
     assert len(requests) == 1
     assert drain.drain_once() is True
-    assert json.loads(requests[1]["payload"])["operation"] == "hook_direct_evidence_commit"
+    assert json.loads(requests[1])["operation"] == "hook_direct_evidence_commit"
 
 
 def test_resident_drain_shutdown_budget_skips_expired_final_poll(tmp_path: Path) -> None:
@@ -71,10 +71,10 @@ def test_resident_drain_shutdown_budget_skips_expired_final_poll(tmp_path: Path)
 
 def test_resident_drain_shutdown_commits_the_final_page_in_one_request(tmp_path: Path) -> None:
     batches = [_batch(record_count=1)]
-    requests: list[dict[str, object]] = []
+    requests: list[bytes] = []
 
-    def client(**values: object) -> bytes:
-        requests.append(values)
+    def client(*, payload: bytes, **_values: object) -> bytes:
+        requests.append(payload)
         return batches.pop(0)
 
     drain = ResidentEvidenceDrain(_host(tmp_path), transport=lambda: (tmp_path / "runtime", client))
@@ -82,7 +82,7 @@ def test_resident_drain_shutdown_commits_the_final_page_in_one_request(tmp_path:
     assert drain.stop(timeout_seconds=1) is True
     assert len(requests) == 1
     assert drain.records == 1
-    assert json.loads(requests[0]["payload"])["request"]["batch"]["shutdown"] is True
+    assert json.loads(requests[0])["request"]["batch"]["shutdown"] is True
 
 
 def test_resident_drain_shutdown_uses_the_remaining_budget_for_another_batch(
@@ -124,7 +124,7 @@ def test_resident_drain_does_not_record_page_contents_in_python(tmp_path: Path) 
         return _batch(record_count=1)
 
     host = _host(tmp_path)
-    host.activity_writer = SimpleNamespace(submit_native_decision_receipt=lambda **_: received.append("written"))
+    host.activity_writer = SimpleNamespace(submit_hook_edge_evidence=lambda **_: received.append("written"))
     drain = ResidentEvidenceDrain(host, transport=lambda: (tmp_path / "runtime", client))
 
     assert drain.drain_once() is False
@@ -319,18 +319,38 @@ def test_page_decoder_is_independent_of_route_counters() -> None:
         assert _decode_batch(output) == (1, 0, False, False, json.loads(output))
 
 
-def test_resident_drain_backs_off_while_idle_and_returns_to_base_after_records(tmp_path: Path) -> None:
+def test_resident_drain_backs_off_while_idle_and_returns_to_base_after_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     drain = ResidentEvidenceDrain(_host(tmp_path), transport=lambda: None)
     base = resident_evidence_drain._DRAIN_INTERVAL_SECONDS
     ceiling = resident_evidence_drain._IDLE_INTERVAL_MAX_SECONDS
 
-    waits = [base]
-    for _ in range(8):
-        waits.append(drain._next_wait_seconds(waits[-1], drained=False))
-    assert waits[1] == base * 2
-    assert waits == sorted(waits)
-    assert waits[-1] == ceiling
-    assert drain._next_wait_seconds(ceiling, drained=True) == base
+    waits: list[float] = []
+    cursors: list[float] = []
+
+    def page(*, previous_wait_seconds: float) -> tuple[bool, float | None]:
+        cursors.append(previous_wait_seconds)
+        if len(cursors) == 9:
+            drain.records += 1
+        if len(cursors) == 10:
+            return True, ceiling
+        return False, None
+
+    def wait(seconds: float) -> bool:
+        waits.append(seconds)
+        if len(waits) == 10:
+            drain._stop.set()
+        return drain._stop.is_set()
+
+    monkeypatch.setattr(drain, "_drain_once", page)
+    monkeypatch.setattr(drain._stop, "wait", wait)
+    drain._run()
+    assert waits[0] == base * 2
+    assert waits[:8] == sorted(waits[:8])
+    assert waits[7:] == [ceiling, base, base * 2]
+    assert len(cursors) == 11
+    assert cursors[-2:] == [base, base]
 
 
 def test_resident_drain_loop_polls_less_while_the_queue_is_empty(
@@ -419,3 +439,10 @@ def test_resident_scheduled_observation_skips_background_rpc_only_while_confirme
         assert requests[1]["wait_for_quiescence"] is True
     else:
         assert "wait_for_quiescence" not in requests[1]
+
+
+def test_drain_keeps_the_existing_decoder_and_host_type_imports() -> None:
+    from codex_plugin_scanner.guard import resident_evidence_drain_transport
+
+    assert _decode_batch is resident_evidence_drain_transport._decode_batch
+    assert resident_evidence_drain._DrainHost is resident_evidence_drain_transport._DrainHost

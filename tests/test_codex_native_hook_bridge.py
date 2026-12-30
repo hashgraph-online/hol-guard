@@ -13,6 +13,7 @@ from tests.codex_hook_registration_support import (
     is_live_guard_codex_hook_command,
     missing_guard_hook_program,
 )
+from tests.codex_install_flow_support import native_hook_argv
 
 NATIVE_CODEX_HOOK_COMMAND = "codex-hook-bridge"
 NATIVE_CODEX_HOOK_FEATURE = "codex-hook-bridge-v1"
@@ -65,7 +66,7 @@ def _hook_argv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, features: tuple[
         lambda *_args, **_kwargs: type("_Config", (), {"approval_wait_timeout_seconds": timeout})(),
     )
     context = HarnessContext(home_dir=tmp_path / "h", workspace_dir=None, guard_home=tmp_path / "g")
-    return codex_adapter._hook_command_parts_for_home_mode(
+    return native_hook_argv(
         context,
         home_is_current=False,
     )

@@ -40,9 +40,9 @@ _TRANSPORT_REPLY_OPERATIONS: Final = frozenset(
     {
         ("src/codex_plugin_scanner/guard/hook_launcher_transport.py", ("process", "stdout", "read")),
         ("src/codex_plugin_scanner/guard/hook_launcher_transport.py", ("json", "loads")),
-        ("src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py", ("json", "loads")),
-        ("src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py", ("line", "decode")),
-        ("src/codex_plugin_scanner/guard/native_windows_hook_readiness.py", ("json", "loads")),
+        ("src/codex_plugin_scanner/guard/native_stdio.py", ("json", "loads")),
+        ("src/codex_plugin_scanner/guard/native_stdio.py", ("line", "decode")),
+        ("src/codex_plugin_scanner/guard/native_process_stop_scope.py", ("json", "loads")),
         # The bounded launcher uncertainty reply is transport only, never approval authority.
         ("src/codex_plugin_scanner/guard/native_resident_uncertainty.py", ("response", "decode")),
         ("src/codex_plugin_scanner/guard/native_resident_uncertainty.py", ("json", "loads")),
@@ -68,6 +68,7 @@ _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
         # Request identity and typed portable-policy DTO transport only.
         "src/codex_plugin_scanner/guard/native_policy_document.py",
         "src/codex_plugin_scanner/guard/native_runtime.py",
+        "src/codex_plugin_scanner/guard/native_runtime_selection.py",
         # Child-process environment allow list and Windows CRT search for the
         # native runtime launch; no decision.
         "src/codex_plugin_scanner/guard/native_runtime_environment.py",
@@ -86,10 +87,6 @@ _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_resident_client.py",
         "src/codex_plugin_scanner/guard/native_runtime_resilience.py",
         "src/codex_plugin_scanner/guard/codex_hook_launch_runtime.py",
-        # stat() only tells whether the launcher file changed; no decision.
-        "src/codex_plugin_scanner/guard/hook_launch_trace.py",
-        # Exits a daemon child stuck on its own launches; no decision.
-        "src/codex_plugin_scanner/guard/hook_launch_refusals.py",
         # Thin adapter over `daemon-manage --stdin`: private auth read and lock handles only.
         "src/codex_plugin_scanner/guard/native_daemon_manage.py",
         # Interpreter bootstrap identity only; no policy or command decisions.
@@ -108,7 +105,6 @@ _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_context.py",
         # Execution-environment digest binds transport context without carrying
         # the environment values themselves.
-        "src/codex_plugin_scanner/guard/hook_execution_environment.py",
         "src/codex_plugin_scanner/guard/native_hook_edge.py",
         "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
         # The request digest correlates resident framing; it never owns a
@@ -119,8 +115,6 @@ _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_approval_proof.py",
         # Same correlation-only digest for the store-policy claim and diagnostic ops.
         "src/codex_plugin_scanner/guard/native_store_policy.py",
-        # Same correlation-only digest for the hook decision resident op.
-        "src/codex_plugin_scanner/guard/native_hook_decision.py",
         # Same correlation-only digest for the daemon route/auth policy op.
         "src/codex_plugin_scanner/guard/native_daemon_route.py",
         "src/codex_plugin_scanner/guard/native_daemon_handler.py",
@@ -134,7 +128,6 @@ _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_consumer_artifact_project.py",
         # Same correlation-only digest for the per-harness hook adapter op.
         "src/codex_plugin_scanner/guard/native_hook_adapter.py",
-        "src/codex_plugin_scanner/guard/native_hook_adapter_wire.py",
         # Same correlation-only digest for the GitHub workflow prepare op.
         "src/codex_plugin_scanner/guard/native_github_workflow.py",
         "src/codex_plugin_scanner/guard/native_protect_request.py",
@@ -173,9 +166,6 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # Resident-op dispatch bridge: decodes the bounded native response and
         # returns a DTO; it does not interpret response content into a decision.
         "src/codex_plugin_scanner/guard/native_execution.py",
-        # Decodes the Rust-owned fail-closed hook document; envelope semantics
-        # and reason selection remain in the native hook_failure operation.
-        "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
         # Bounded response decoding for native package-authority results.
         "src/codex_plugin_scanner/guard/native_package_authority.py",
         # Bounded decoding of the resident artifact-risk reply (gzip-packed when
@@ -203,9 +193,6 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # Decodes the bounded resident claim and diagnostic replies; the answer
         # is strictly bound to the request and never reinterpreted.
         "src/codex_plugin_scanner/guard/native_store_policy.py",
-        # Decodes the bounded resident hook decision response; the
-        # answer is strictly validated and never reinterpreted into a decision.
-        "src/codex_plugin_scanner/guard/native_hook_decision.py",
         # Decodes the bounded resident daemon route policy response; strictly
         # bound and validated, never reinterpreted.
         "src/codex_plugin_scanner/guard/native_daemon_route.py",
@@ -223,7 +210,6 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # Decodes the bounded resident hook adapter response; the answer is
         # strictly bound and validated, never reinterpreted.
         "src/codex_plugin_scanner/guard/native_hook_adapter.py",
-        "src/codex_plugin_scanner/guard/native_hook_adapter_wire.py",
         # Decodes the bounded resident GitHub workflow prepare envelope; the
         # record is strictly validated and never reinterpreted.
         "src/codex_plugin_scanner/guard/native_github_workflow.py",
@@ -250,6 +236,7 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # tool-evidence projections; it carries no decision.
         "src/codex_plugin_scanner/guard/runtime/json_safe_copy.py",
         "src/codex_plugin_scanner/guard/native_runtime.py",
+        "src/codex_plugin_scanner/guard/native_runtime_selection.py",
         "src/codex_plugin_scanner/guard/native_context.py",
         # Encodes one MDM request and decodes the runtime's JSON object answer;
         # the runtime command owns every check and verdict.
@@ -296,7 +283,6 @@ _PRESENTATION_PATHS: Final = frozenset(
         # Retained Python: approval presentation, harness adapters, and
         # continuation surfaces. These render or forward decisions; they
         # never compute them.
-        "src/codex_plugin_scanner/guard/contained_sink_command.py",
         "src/codex_plugin_scanner/guard/approval_scope_support.py",
         "src/codex_plugin_scanner/guard/approvals.py",
         "src/codex_plugin_scanner/guard/continuation_runtime.py",

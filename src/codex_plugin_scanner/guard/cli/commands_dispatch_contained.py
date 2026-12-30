@@ -11,9 +11,10 @@ import argparse
 import os
 import sys
 import time
-from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
+
+from ..runtime.contained_authority import AUTHORITY
 
 if TYPE_CHECKING:
     from ..harness_context import HarnessContext
@@ -51,20 +52,15 @@ def _run_guard_pytest_contained_command(
 # and on a slow host the Git proofs a Windows host step needs ran out of it.
 # The answer then fell back to review and the run refused a call the hook had
 # admitted. The bound stays under the native runtime's nine-second ceiling.
-CONTAINED_SINK_AUTHORITY_SECONDS = 8.0
-
-# On Windows only one process at a time holds the acknowledgement the resident
-# answers under. A sink that found it missing used to publish one of its own at
-# once, which withdrew the daemon's and sent every other sandboxed command and
-# its result check down the same path. The daemon restores its own within a few
-# seconds, so the sink asks again for that long first.
-_WINDOWS_LANE_WAIT_SECONDS = 6.0
+CONTAINED_SINK_AUTHORITY_SECONDS = AUTHORITY["sink_timeout_ms"] / 1000
 
 
 def _lane_wait_seconds(guard_home: Path) -> float:
     """How long to wait for a running daemon to reopen the direct lane."""
-    daemon_started = os.name == "nt" and (guard_home / "daemon-state.json").is_file()
-    return _WINDOWS_LANE_WAIT_SECONDS if daemon_started else 0.0
+    plan = AUTHORITY["lane_wait"].get(os.name)
+    if plan is None or not (guard_home / plan["marker"]).is_file():
+        return 0.0
+    return float(plan["wait_ms"]) / 1000
 
 
 def _run_guard_execute_contained_test_command(
@@ -77,8 +73,7 @@ def _run_guard_execute_contained_test_command(
     **_kwargs: object,
 ) -> int:
     from ..desktop_core_currency import OUT_OF_SYNC_REASON, superseded_desktop_core
-    from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
-    from ..native_payload_facts import current_hook_execution_environment
+    from ..native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY, current_hook_execution_environment
     from ..native_resident_client import native_resident_client_failure_code, native_resident_client_first_failure
     from ..runtime.contained_authority import CONTAINED_DIRECT_ANSWER_SECONDS
     from ..runtime.contained_test_hook import read_contained_test_request, run_authorized_contained_test
@@ -116,7 +111,7 @@ def _run_guard_execute_contained_test_command(
                 # Reuse the launch process's context for this exact sink attempt.
                 payload={
                     **original,
-                    "guard_containment_receipt_only": True,
+                    AUTHORITY["receipt_only"]: True,
                     HOOK_EXECUTION_ENVIRONMENT_KEY: current_hook_execution_environment(deadline=deadline),
                 },
                 harness=str(getattr(args, "harness", "omp")),
@@ -137,15 +132,14 @@ def _run_guard_execute_contained_test_command(
             diagnosis["cause"] = cause
         return answer
 
-    request_validated = False
     payload: dict[str, object] | None = None
     try:
         payload = read_contained_test_request(
             Path(args.request_file),
             str(args.request_sha256),
             workspace=workspace,
+            consume=True,
         )
-        request_validated = True
         # A CLI that Desktop has replaced cannot reach the resident that
         # follows the new Core. Say so now instead of after every
         # acknowledgement window has run out.
@@ -173,15 +167,6 @@ def _run_guard_execute_contained_test_command(
             diagnosis=diagnosis,
         )
         return error.exit_code
-    finally:
-        # A validated request is single-use. The sink removes it for every
-        # harness because an OMP or Pi call that moves to the background settles
-        # before its job reads the request, so the extension cannot.
-        if request_validated:
-            with suppress(OSError):
-                request_file = Path(args.request_file)
-                request_file.unlink(missing_ok=True)
-                request_file.parent.rmdir()
 
 
 __all__ = [

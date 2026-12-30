@@ -46,9 +46,9 @@
    "verdict": "windows-equivalent",
    "note": "Contained runs are planned only on Unix (`restricted_pytest` is Unix-only), so no Windows plan ever puts `--no-env-file` in front of a Bun argv. Returning the argv unchanged is the same answer the Unix arm gives every argv that is not a planned Bun run, so a sink asking off Unix re-authorizes exactly the argv it runs. Proven by the Windows native-runtime build compiling this operation and by `contained_argv` tests on the Unix arm.",
    "file": "rust/crates/guard-command/src/contained_argv.rs",
-   "item": "fn planned_route_argv(command: &[String]) -> Vec<String>",
+   "item": "pub fn planned_route_argv(command: &[String]) -> Vec<String>",
    "cfg": "not(unix)",
-   "body": "0911781b1f15"
+   "body": "ad201fd2161c"
   },
   {
    "verdict": "other-platform",
@@ -2220,6 +2220,14 @@
   },
   {
    "verdict": "other-platform",
+   "note": "Only targets outside Unix and Windows reach this refusal. They cannot claim a private request, so the command never starts. Windows validates the snapshot under an exclusive file handle and marks the file for deletion before returning the payload.",
+   "file": "rust/crates/guard-runtime/src/contained_test_request.rs",
+   "item": "fn read -- non-Unix block",
+   "cfg": "not(any(unix, windows))",
+   "body": "cb343b84c5b7"
+  },
+  {
+   "verdict": "other-platform",
    "note": "Neither Unix nor Windows: no hook on such a platform writes a request snapshot, so the sink reads none. `None` refuses the run with `contained_run_authorization_failed` and no sandbox starts. Windows reads through `codex_hook_bridge_contain_windows::read_snapshot`, proven by its Windows unit tests.",
    "file": "rust/crates/guard-runtime/src/contained_test_request.rs",
    "item": "fn read_snapshot(_: &Path) -> Option<Vec<u8>>",
@@ -2853,7 +2861,7 @@
   {
    "verdict": "windows-unsupported",
    "note": "A PID alone cannot prove the original Windows Job stopped. This arm reports no confirmed exits, so the launcher quarantine remains set. The non-Unix survivor response test asserts an empty stopped list.",
-   "file": "rust/crates/guard-runtime/src/hook_launch_cli.rs",
+   "file": "rust/crates/guard-runtime/src/hook_launch_sessions.rs",
    "item": "fn survivor_stopped -- cfg! expression",
    "cfg": "unix",
    "body": "d0cbeaf7a25f"
@@ -2870,9 +2878,9 @@
    "verdict": "posix-primitive",
    "note": "A process session is a Unix primitive, and the caller sends one only off Windows. There the launcher's Job Object ends its members when the launcher exits. The arm confirms nothing, so a caller holding an unknown survivor keeps refusing further launches, and a daemon child that stays that way is replaced (tests/test_hook_launch_refusals.py).",
    "file": "rust/crates/guard-runtime/src/hook_launch_sessions.rs",
-   "item": "pub(crate) fn stop_session(_: LostSession) -> bool",
+   "item": "fn session_empty(_: LostSession, _: bool) -> bool",
    "cfg": "not(unix)",
-   "body": "eac09f74c5a2"
+   "body": "f5a55769cebe"
   },
   {
    "file": "rust/crates/guard-runtime/src/hook_process_spawn.rs",
@@ -2905,6 +2913,14 @@
    "note": "Windows does not read the registry's ACL, so a providers.json another user can write is not refused there. The Python reader it replaced read only the POSIX mode bits, which Windows never sets, so this is the same gap; Windows still opens the file directly and requires a regular file.",
    "cfg": "not(unix)",
    "body": "e293f077ce22"
+  },
+  {
+   "file": "rust/crates/guard-runtime/src/local_cli_hook_grant_plan.rs",
+   "item": "fn expected -- non-Unix block",
+   "verdict": "windows-unsupported",
+   "note": "The workspace sandbox grants access to a CLI state directory only on macOS. Windows has no equivalent grant backend, so the launcher receives no state path and cannot link a directory into the private home.",
+   "cfg": "not(unix)",
+   "body": "39ac9315610e"
   },
   {
    "file": "rust/crates/guard-runtime/src/local_cli_script_source.rs",

@@ -27,7 +27,7 @@ use serde_json::{json, Map, Value};
 use std::path::Path;
 
 /// The edge's review of a browser MCP call no other layer has raised.
-const BROWSER_REVIEW_CODE: &str = "native_mcp_tool_review";
+pub(crate) const BROWSER_REVIEW_CODE: &str = "native_mcp_tool_review";
 /// Whether `result`'s code and action are the browser review a site grant may answer: that review,
 /// or the same one the shipped unreviewed-MCP-tool setting alone raised to a reapproval.
 fn browser_review(result: &Object) -> bool {

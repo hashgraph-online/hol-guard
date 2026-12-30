@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -156,6 +158,60 @@ def runtime_answer(
     except ValueError:
         return None
     return cast(dict[str, object], answer) if isinstance(answer, dict) else None
+
+
+def terminal_plan_status(plan: Mapping[str, object], contract: Mapping[str, Any]) -> int | None:
+    """Run a packaged foreground prompt, keeping the terminal out of JSON transport."""
+    from ..native_runtime import (
+        _isolated_environment,
+        _run_native_process,
+        native_bundled_helper_status,
+        native_runtime_status,
+    )
+
+    encoded = json.dumps(plan, ensure_ascii=True, separators=(",", ":"))
+    large = len(encoded) > contract["inline_limit"]
+    if len(encoded) > contract["scope_limit"]:
+        return None
+    required = contract["features"][int(large)]
+    try:
+        for provider in (native_runtime_status, native_bundled_helper_status):
+            runtime = provider(deadline_monotonic=time.monotonic() + 5)
+            # Development overrides cannot attest to terminal presence.
+            if (
+                runtime.available
+                and runtime.compatible
+                and runtime.manifest is not None
+                and runtime.identity is not None
+                and runtime.capabilities is not None
+                and set(required).issubset(runtime.capabilities.features)
+            ):
+                executable = runtime.identity.path
+                break
+        else:
+            return None
+        command = contract["command"]
+        args = [contract["inline_flag"], encoded]
+        if large:
+            if not sys.stdin or not sys.stdin.isatty():
+                return int(contract["nonterminal"])
+            scope = _run_native_process(
+                executable,
+                (command, contract["scope_flag"]),
+                input_text=encoded,
+                timeout_seconds=contract["scope_timeout"],
+                output_limit=contract["inline_limit"],
+            )
+            if not scope or not scope.strip() or scope.startswith("-"):
+                return None
+            args = [scope]
+        sys.stdout.flush()
+        sys.stderr.flush()
+        return subprocess.run(
+            [str(executable), command, *args], cwd=executable.parent, env=_isolated_environment(), check=False
+        ).returncode
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        return None
 
 
 def runtime_offers(

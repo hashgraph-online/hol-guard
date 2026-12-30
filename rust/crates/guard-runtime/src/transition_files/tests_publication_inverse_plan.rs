@@ -179,6 +179,62 @@ fn a_journal_that_changed_or_vanished_is_not_the_one_the_inverse_pinned() {
 
 #[cfg(unix)]
 #[test]
+fn retirement_rechecks_the_verified_inverse_and_restored_files() {
+    use super::publication_inverse_publish::check_retirement;
+    use super::publication_io::{rollback_identity, write_private};
+    use super::Budget;
+
+    let root = tempfile::TempDir::new().unwrap();
+    let home = root.path().canonicalize().unwrap();
+    let config = home.join("config.toml");
+    let (manifest, receipt) = Call::targets(&home, &config.to_string_lossy());
+    let targets = [config, manifest, receipt];
+    let mut held = record();
+    held.insert("config_path".into(), json!(targets[0]));
+    let marker = held.get_mut("publication_inverse").unwrap();
+    marker["plan"]["guard_home"] = json!(home);
+    marker["plan"]["config_path"] = json!(targets[0]);
+    marker["plan"]["dependencies"] = json!([]);
+    marker["plan"]["native_runtime"] = json!({"version":"fixture"});
+    marker["plan"]["verification_workspace"] = json!(home);
+    for (index, path) in targets.iter().enumerate() {
+        let file = &mut marker["plan"]["files"][index];
+        file["path"] = json!(path);
+        let bytes = STANDARD.decode(file["after"].as_str().unwrap()).unwrap();
+        write_private(path, &bytes, &mut Vec::new()).unwrap();
+        marker["file_identities"][index] = rollback_identity(path).unwrap().unwrap();
+    }
+    let canonical = python_canonical_json(&marker["plan"]).unwrap();
+    marker["subject"] = json!(format!(
+        "codex-publication-inverse:{OPERATION}:{}",
+        sha256_hex(canonical.as_bytes())
+    ));
+    marker["restored"] = json!([1, 2, 0]);
+    marker["phase"] = json!("restored");
+    let call = Call {
+        args: &Map::new(),
+        budget: &Budget::parse(None).unwrap(),
+        events: Vec::new(),
+    };
+    assert!(check_retirement(&call, &home, &held).is_err());
+    let marker = held.get_mut("publication_inverse").unwrap();
+    marker["phase"] = json!("verified");
+    marker["native_verification"] = json!({});
+    assert!(check_retirement(&call, &home, &held).is_err());
+    held.get_mut("publication_inverse").unwrap()["native_verification"] = json!({
+        "operation_id": OPERATION, "observed_monotonic": 14.0,
+        "generation": format!("codex-publication-inverse-{}",sha256_hex(canonical.as_bytes())),
+        "guard_home": home, "runtime_identity":{"version":"fixture"},
+        "installed_hook_evidence": {
+            "harness":"codex","config_sha256":sha256_hex(b"config"),"manifest_sha256":sha256_hex(b"manifest"),
+        },
+    });
+    check_retirement(&call, &home, &held).unwrap();
+    write_private(&targets[0], b"config", &mut Vec::new()).unwrap();
+    assert!(check_retirement(&call, &home, &held).is_err());
+}
+
+#[test]
 fn pending_inverse_checks_absence_and_requires_ordered_progress() {
     let root = tempfile::TempDir::new().unwrap();
     let dir = root.path().canonicalize().unwrap();

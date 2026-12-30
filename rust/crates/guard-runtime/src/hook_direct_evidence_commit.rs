@@ -187,6 +187,11 @@ fn commit_unmanaged_page(
             && !queue.has_unsettled_work()
             && store.legacy_evidence_seal_holds(seal.as_ref())
     });
+    // An unbound flush cannot seal a publication. It can still veto
+    // shutdown when a producer holds a reservation outside the page.
+    if batch.shutdown && legacy_seal.is_none() && queue.has_unsettled_work() {
+        outcome.legacy_quiesced = Some(false);
+    }
     outcome.native_totals = queue.consumer.legacy_totals();
     let quiesced = outcome.legacy_quiesced == Some(true);
     note_counters(Path::new(&request.guard_home), queue);

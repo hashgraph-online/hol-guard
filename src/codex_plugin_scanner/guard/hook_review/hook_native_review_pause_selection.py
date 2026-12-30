@@ -7,25 +7,22 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TypedDict
 
+from ..native_hook_availability import projected_route
 from ..native_hook_review_pause import (
     NativeHookReviewPauseError,
-    PausePlan,
     PausePreview,
     PauseSelection,
     complete_native_hook_review_reuse,
     native_hook_review_claimed_selection,
     native_hook_review_pause_preview,
+    pause_actions,
     terminal_review_selection,
 )
-from ..native_review_payload_facts import ReviewPayloadFacts
-from .hook_fail_closed import PAUSE_DELIVERY
+from ..native_payload_facts import ReviewPayloadFacts
+from .hook_fail_closed import PAUSE_DELIVERY, kept_for_retry
 
 _HANDOFF = PAUSE_DELIVERY["handoff"]
-_PENDING_RETRY_PLAN_SECONDS = _HANDOFF["pending_retry_ms"] / 1000
 _SELECTION = {tuple(flags): route for flags, route in _HANDOFF["selection"]}
-_DELIVERY: dict[tuple[bool, ...], tuple[str, str]] = {
-    tuple(flags): (absent, present) for flags, (absent, present) in PAUSE_DELIVERY["rows"]
-}
 
 
 class _ReuseIdentity(TypedDict):
@@ -49,7 +46,6 @@ def select_review_pause(
     facts: ReviewPayloadFacts,
     workspace: Path | None,
     identity: str | None,
-    guard_home: Path,
     deadline: float | None,
     claim_saved_approval: bool,
     claimed_saved_allow_hash: str | None,
@@ -60,7 +56,6 @@ def select_review_pause(
     payload: Mapping[str, object],
     relay_launch: Mapping[str, object] | None,
     settle: Callable[..., str | None],
-    standalone_plan: Callable[..., PausePlan],
 ) -> PauseSelection:
     reuse_identity: _ReuseIdentity = {
         "harness": harness,
@@ -89,7 +84,7 @@ def select_review_pause(
     preview: PausePreview | PauseSelection | None
     # Check earlier peers against the packaged Rust continuation before
     # spending a grant. No extra RPC is available on an expired retry.
-    actions = _DELIVERY[tuple(continuation[field] for field in PAUSE_DELIVERY["fields"])]
+    actions = pause_actions(continuation)
 
     def check_action(action: str, reuse: str | None, fallback: str | None = None) -> None:
         if action != actions[int(reuse is not None)] or (fallback is not None and fallback != actions[0]):
@@ -117,6 +112,7 @@ def select_review_pause(
             ),
             deadline=deadline,
             select_without_spend=route["preview"] == "inspect",
+            inspection_verdict=verdict if route["preview"] == "inspect" else None,
             select_expired_retry=route["preview"] == "expired",
         )
     if isinstance(preview, PauseSelection):
@@ -137,38 +133,30 @@ def select_review_pause(
         plan = None
     else:
         reuse_hint, plan = preview.reuse, preview.plan
-    plan_inputs: dict[str, object] = {
-        "custom_blocked": False,
-        "policy_binding_valid": True,
-        "exact_command_blocked": False,
-        **continuation,
-        "reuse": reuse_hint,
-        "retry_peek": peek and reuse_hint is not None,
-    }
-    if reuse_hint == "pending" and expired:
-        # A scalar reply from an older store only confirms that the retry
-        # exists. The planner is read-only and this path never settles again.
-        if plan is None:
-            plan = standalone_plan(
-                {**plan_inputs, "pending_harness": harness},
-                guard_home=guard_home,
-                deadline=time.monotonic() + _PENDING_RETRY_PLAN_SECONDS,
-                confirmed_pending=True,
-            )
+    if reuse_hint is not None and reuse_hint not in PAUSE_DELIVERY["replies"]["terminal"]["reuse"]:
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+    action = actions[int(reuse_hint is not None)]
+    if plan is not None:
         check_action(plan.action, reuse_hint, plan.without_reuse)
-        return PauseSelection(plan.action, "pending" if plan.action == "reuse" else None, plan.pending_response)
+    step = projected_route(
+        _HANDOFF["reuse"][route["preview"]],
+        {"action": action, "hint": reuse_hint},
+        {
+            "$inspected": preview is not None and preview.selected_without_spend,
+            "$terminal": preview is not None and preview.terminal_reuse,
+        },
+    )
+    if step == "retry" and harness:
+        return PauseSelection(action, reuse_hint, kept_for_retry(harness))
+    if step == "late_selection":
+        return PauseSelection(action)
 
-    if plan is None:
-        plan = standalone_plan(plan_inputs, guard_home=guard_home, deadline=deadline)
-    else:
-        require_review_time(deadline)
-    check_action(plan.action, reuse_hint, plan.without_reuse)
-    if preview is not None and preview.selected_without_spend:
-        return PauseSelection(plan.action, reuse_hint if plan.action == "reuse" else None)
-    if plan.action != "reuse":
-        return PauseSelection(plan.action)
-    completion = None
-    if preview is not None and preview.terminal_reuse and spend:
+    require_review_time(deadline)
+    if step == "selection":
+        return PauseSelection(action)
+    if step == "deliver":
+        return PauseSelection(action, reuse_hint)
+    if step == "complete":
         completion = complete_native_hook_review_reuse(
             store,
             **reuse_identity,
@@ -177,19 +165,26 @@ def select_review_pause(
             payload=payload,
             relay_launch=relay_launch,
         )
-    if completion is None:
-        reuse = settle(
-            store,
-            **reuse_identity,
-            spend=spend,
-            require_confirmation=spend,
-            peek=peek,
-            spend_before_ms=spend_before_ms,
-        )
-    else:
-        reuse = completion.reuse
+        if completion is not None:
+            if completion.reuse is not None:
+                return PauseSelection(action, completion.reuse, completion.response)
+            require_review_time(deadline)
+            return PauseSelection(actions[0])
+        # Only a refusal before send returns None. Recheck time after encoding
+        # the oversized request before attempting the smaller legacy call.
+        require_review_time(deadline)
+    elif step != "settle":
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+    reuse = settle(
+        store,
+        **reuse_identity,
+        spend=spend,
+        require_confirmation=spend,
+        peek=peek,
+        spend_before_ms=spend_before_ms,
+    )
     if reuse is not None:
-        return PauseSelection("reuse", reuse, completion.response if completion is not None else None)
+        return PauseSelection(action, reuse)
 
     # A null settlement confirms another retry won the race. The packaged
     # Rust plan already supplied the no-grant action, even for scalar peers.

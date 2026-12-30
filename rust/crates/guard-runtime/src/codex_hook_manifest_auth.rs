@@ -13,7 +13,7 @@ use crate::codex_hook_bridge_trust_files as files;
 use crate::codex_hook_key::read_matching;
 use crate::local_authority_integrity_op::verify;
 
-const MAC_ALGORITHM: &str = "hmac-sha256";
+pub(crate) const MAC_ALGORITHM: &str = "hmac-sha256";
 const PURPOSE: &str = "codex-managed-hook-manifest";
 pub(crate) const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 

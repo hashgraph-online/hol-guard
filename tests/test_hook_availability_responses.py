@@ -232,9 +232,11 @@ def test_missing_worker_uses_complete_delivery_for_an_earlier_resident(monkeypat
 
 
 def test_missing_resident_uses_standalone_availability_response(monkeypatch) -> None:
-    from codex_plugin_scanner.guard import native_hook_render
+    from codex_plugin_scanner.guard import native_hook_availability, native_hook_render
     from codex_plugin_scanner.guard.mdm import runtime_request
 
+    # Leave 100 ms on the caller's budget, less than the standalone cap.
+    monkeypatch.setattr(native_hook_availability, "monotonic", lambda: 0.9)
     monkeypatch.setattr(native_hook_render, "native_render_cli", lambda *_args, **_kwargs: None)
 
     def answer(feature, command, request, *, output_limit, deadline, bounded_input, allow_bundled_helper):

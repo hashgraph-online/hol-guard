@@ -2,12 +2,12 @@
 
 import time
 from collections.abc import Mapping
-from pathlib import Path
 
 import pytest
 
 from codex_plugin_scanner.guard.hook_review.hook_fail_closed import kept_for_retry
 from codex_plugin_scanner.guard.hook_review.hook_native_review_pause_selection import select_review_pause
+from codex_plugin_scanner.guard.native_hook_review_binding import admit_accepted_call
 from codex_plugin_scanner.guard.native_hook_review_pause import (
     NativeHookReviewPauseError,
     NativeHookReviewReuseCompletionError,
@@ -19,6 +19,45 @@ from codex_plugin_scanner.guard.native_hook_review_pause import (
     terminal_review_selection,
 )
 from codex_plugin_scanner.guard.sqlite_tuning import sqlite_operation_deadline_monotonic
+
+
+def test_admission_needs_no_planner_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("admission must use the packaged store routes")
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.mdm.runtime_request.runtime_answer", unexpected)
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_resident_command.resident_command_answer", unexpected)
+    calls: list[str] = []
+
+    class UnsupportedError(RuntimeError):
+        reason = "native_guard_store_method_unknown"
+
+    class Store:
+        def native_review_pause_effect(self, **_kwargs: object) -> None:
+            calls.append("pause")
+            raise UnsupportedError()
+
+        def record_native_admitted_call(self, **_kwargs: object) -> None:
+            calls.append("legacy")
+
+    def deliver(action: str | None, *, claimed: bool = False, claim: bool = True) -> None:
+        admit_accepted_call(
+            Store(),
+            harness="codex",
+            payload={"tool_call_id": "call-1", "tool_name": "bash"},
+            response={"approval_reuse_status": "accepted"},
+            pause_action=action,
+            claimed=claimed,
+            claim_saved_approval=claim,
+        )
+
+    deliver("reuse", claimed=True)
+    deliver("saved_decision", claim=False)
+    deliver("queue")
+    deliver(None)
+    assert calls == []
+    deliver("reuse")
+    assert calls == ["pause", "legacy"]
 
 
 @pytest.mark.parametrize(
@@ -63,7 +102,6 @@ def test_expired_retry_selection_is_read_only(reply: dict[str, object], selectio
             },
             workspace=None,
             identity="bound-identity",
-            guard_home=Path("."),
             deadline=time.monotonic() - 1,
             claim_saved_approval=True,
             claimed_saved_allow_hash=None,
@@ -74,7 +112,6 @@ def test_expired_retry_selection_is_read_only(reply: dict[str, object], selectio
             payload={},
             relay_launch=None,
             settle=lambda *_a, **_k: pytest.fail("resident already selected"),
-            standalone_plan=lambda *_a, **_k: pytest.fail("resident already selected"),
         )
 
     if selection is None:
@@ -109,7 +146,6 @@ def test_inconsistent_legacy_plan_cannot_spend(saved: bool, receipt_only: bool) 
             },
             workspace=None,
             identity="bound-identity",
-            guard_home=Path("."),
             deadline=time.monotonic() + 5,
             claim_saved_approval=True,
             claimed_saved_allow_hash=None,
@@ -120,7 +156,6 @@ def test_inconsistent_legacy_plan_cannot_spend(saved: bool, receipt_only: bool) 
             payload={},
             relay_launch=None,
             settle=lambda *_a, **_k: pytest.fail("inconsistent preview must not spend"),
-            standalone_plan=lambda *_a, **_k: pytest.fail("resident already sent a plan"),
         )
 
 
@@ -155,7 +190,6 @@ def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> No
         },
         workspace=None,
         identity="bound-identity",
-        guard_home=Path("."),
         deadline=time.monotonic() + 5,
         claim_saved_approval=False,
         claimed_saved_allow_hash=None,
@@ -166,7 +200,6 @@ def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> No
         payload={},
         relay_launch=None,
         settle=legacy_settle,
-        standalone_plan=lambda *_a, **_k: pytest.fail("resident already sent a plan"),
     )
     assert result == PauseSelection("queue")
     assert len(fallback_calls) == int(older)
@@ -180,6 +213,12 @@ def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> No
         "lost_reply",
         "late",
         "invalid_deny",
+        "missing_decision",
+        "wrong_action",
+        "wrong_decision",
+        "wrong_continue",
+        "blocked_continue",
+        "blocked_allow",
         "receipt",
         "receipt_allow",
         "receipt_old",
@@ -192,7 +231,7 @@ def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> No
 )
 def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> None:
     observed: list[str] = []
-    response: dict[str, object] = {"approval_reuse_status": "accepted"}
+    response: dict[str, object] = {"approval_reuse_status": "accepted", "decision": "allow"}
     receipt: dict[str, object] = {"decision": "deny", "policy_action": "review"}
     containment = peer.startswith("receipt")
     deadline = time.monotonic() + 30
@@ -229,6 +268,20 @@ def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> Non
             if peer in ("late", "invalid_deny"):
                 deny = kept_for_retry("codex") if peer == "late" else response
                 return {"reuse": "pending", "action": "reuse", "response": deny}
+            if peer == "missing_decision":
+                del response["decision"]
+            if peer == "wrong_action":
+                response["policy_action"] = "block"
+            if peer == "wrong_decision":
+                response["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "permissionDecision": "deny"}
+            if peer == "wrong_continue":
+                response["continue"] = 1
+            if peer.startswith("blocked_"):
+                response["approval_reuse_status"] = "blocked"
+                if peer == "blocked_continue":
+                    response["decision"] = "deny"
+                    response["continue"] = True
+                return {"reuse": "blocked", "action": "reuse", "response": response}
             return {"reuse": "allowed", "action": "reuse", "response": response}
 
     terminal = terminal_review_selection(
@@ -257,6 +310,12 @@ def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> Non
     if peer in (
         "lost_reply",
         "invalid_deny",
+        "missing_decision",
+        "wrong_action",
+        "wrong_decision",
+        "wrong_continue",
+        "blocked_continue",
+        "blocked_allow",
         "receipt_allow",
         "receipt_conflict",
         "receipt_wrong_event",
@@ -276,7 +335,16 @@ def test_terminal_selection_keeps_the_legacy_request_read_only(peer: str) -> Non
     assert observed == ["settle_native_review_reuse"]
 
 
-@pytest.mark.parametrize("reply", [{"action": "reuse", "reuse": "blocked", "without_reuse": "queue"}, "allowed"])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"action": "reuse", "reuse": "blocked", "without_reuse": "queue"},
+        {"action": "reuse", "reuse": "allowed", "without_reuse": "containment"},
+        {"action": "saved_decision", "reuse": "allowed", "without_reuse": None},
+        {"action": "reuse", "reuse": "blocked", "without_reuse": "queue", "terminal_reuse": 1},
+        "allowed",
+    ],
+)
 @pytest.mark.parametrize("claim", [True, False])
 def test_claimed_selection_requires_a_native_plan(reply: object, claim: bool) -> None:
     inputs: dict[str, object] = {
@@ -310,7 +378,7 @@ def test_claimed_selection_requires_a_native_plan(reply: object, claim: bool) ->
             spend_before_ms=123 if claim else None,
         )
 
-    if reply == "allowed":
+    if reply != {"action": "reuse", "reuse": "blocked", "without_reuse": "queue"}:
         with pytest.raises(NativeHookReviewPauseError, match="native_hook_review_pause_unavailable"):
             preview()
     else:

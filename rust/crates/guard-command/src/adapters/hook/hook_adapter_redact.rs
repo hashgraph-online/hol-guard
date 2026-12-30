@@ -13,6 +13,10 @@ use crate::hook_adapter_value::{OMap, OValue};
 use crate::redacted_command_tokens::redact_text;
 
 const EXCERPT_LIMIT: usize = 240;
+// Only these exact root keys are both unparsed and redacted wholesale.
+// Sensitive inputs such as content must still reach the adapter intact.
+pub const OUTPUT_BLOBS: &[&str] = &["output", "stderr", "stdout", "tool_response"];
+pub const REDACTION: &str = "[redacted]";
 const SENSITIVE_RAW_KEYS: &[&str] = &[
     "api_key",
     "apikey",
@@ -25,17 +29,13 @@ const SENSITIVE_RAW_KEYS: &[&str] = &[
     "credential",
     "credentials",
     "id_token",
-    "output",
     "password",
     "private_key",
     "refresh_token",
     "secret",
     "session_token",
     "set_cookie",
-    "stderr",
-    "stdout",
     "token",
-    "tool_response",
 ];
 
 static POSIX_ABSOLUTE: LazyLock<FancyRegex> = LazyLock::new(|| {
@@ -102,8 +102,10 @@ pub fn command_detail(
 fn is_sensitive_key(normalized: &str) -> bool {
     let squeezed = normalized.replace('_', "");
     SENSITIVE_RAW_KEYS.contains(&normalized)
+        || OUTPUT_BLOBS.contains(&normalized)
         || SENSITIVE_RAW_KEYS
             .iter()
+            .chain(OUTPUT_BLOBS)
             .any(|key| key.replace('_', "") == squeezed)
 }
 
@@ -137,7 +139,7 @@ fn redacted_value(
     env: &PathEnv,
 ) -> Result<OValue, AdapterError> {
     if is_sensitive_key(&normalized_secret_key(key)) {
-        return Ok(OValue::str("[redacted]"));
+        return Ok(OValue::str(REDACTION));
     }
     Ok(match value {
         OValue::Map(map) => {

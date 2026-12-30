@@ -182,10 +182,14 @@ def test_restart_blocked_frame_matches_only_the_exact_refusal() -> None:
 
 
 def test_unavailable_reason_names_repair_only_when_respawn_is_refused() -> None:
-    default = "HOL Guard could not complete the native hook decision safely."
-    assert "hol-guard repair" in revival.native_unavailable_reason("native_resident_restart_circuit_open", default)
-    assert revival.native_unavailable_reason("native_client_timed_out", default) == default
-    assert revival.native_unavailable_reason(None, default) == default
+    from codex_plugin_scanner.guard.native_hook_availability import unavailable_reason_fields
+
+    fields = unavailable_reason_fields(None, revival.RESTART_BLOCKED_CODE, 0.0)
+    assert "reason" in fields and "prompt_reason" in fields
+    assert "hol-guard repair" in fields["reason"]
+    assert fields["prompt_reason"] == fields["reason"]
+    assert unavailable_reason_fields(None, "native_client_timed_out", 0.0) == {}
+    assert unavailable_reason_fields(None, None, 0.0) == {}
 
 
 def test_reset_runs_the_native_command_and_clears_the_hold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

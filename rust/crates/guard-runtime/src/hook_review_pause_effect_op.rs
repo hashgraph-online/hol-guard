@@ -13,9 +13,9 @@ use serde_json::{json, Map, Value};
 pub(crate) const FEATURE: &str = "hook-review-pause-effect-v1";
 pub(crate) const METHOD: &str = "hook_review_pause_effect";
 const REQUEST_SCHEMA: &str = "guard-hook-review-pause-effect-request.v1";
-const RESULT_SCHEMA: &str = "guard-hook-review-pause-effect-result.v1";
+pub(crate) const RESULT_SCHEMA: &str = "guard-hook-review-pause-effect-result.v1";
 
-const ACTIONS: &[&str] = &[
+pub(crate) const ACTIONS: &[&str] = &[
     "custom_block",
     "policy_binding",
     "exact_command_block",

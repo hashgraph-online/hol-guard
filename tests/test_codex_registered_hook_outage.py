@@ -14,16 +14,16 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.codex_harness_client import _hook_registration
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests.codex_hook_line_support import registered_hook_tokens
+from tests.codex_install_flow_support import native_groups
 
 _EVENTS = ("PreToolUse", "PermissionRequest")
 
 
 def _tokens(home: Path, event: str) -> list[str]:
     context = HarnessContext(home_dir=home, workspace_dir=None, guard_home=home / ".hol-guard")
-    groups = json.loads(_hook_registration(context).groups)
+    groups = native_groups(context)
     return registered_hook_tokens(str(groups[event]["hooks"][0]["command"]))
 
 

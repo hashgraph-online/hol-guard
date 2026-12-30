@@ -26,7 +26,7 @@ use crate::cursor_hook_command::{py_space, Syntax, FROZEN_LAUNCHERS};
 use crate::pyjson::{self, PyVal};
 
 const NATIVE_COMMAND: &str = "codex-hook-bridge";
-const FROZEN_BRIDGE_ARG: &str = "--_hol-guard-codex-bridge";
+pub(crate) const FROZEN_BRIDGE_ARG: &str = "--_hol-guard-codex-bridge";
 const INTERCEPT_EVENTS: [&str; 2] = ["PreToolUse", "PermissionRequest"];
 pub(super) const FALLBACK_REASONS: [&str; 5] = [
     "codex_hook_interpreter_path_mismatch",

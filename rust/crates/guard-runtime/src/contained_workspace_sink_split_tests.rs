@@ -115,9 +115,10 @@ fn an_unavailable_resident_is_asked_again_and_a_decision_is_not() {
         answer("native_pre_tool_unavailable"),
     ]);
     let pauses = Cell::new(0);
-    let response = settled(
+    let response = settle_receipt(
         || replies.borrow_mut().pop().unwrap(),
         |_| pauses.set(pauses.get() + 1),
+        RetryScope::HostStep,
     );
     assert_eq!(
         code(&response),
@@ -126,14 +127,34 @@ fn an_unavailable_resident_is_asked_again_and_a_decision_is_not() {
         ))
     );
     assert_eq!(pauses.get(), 2);
+    for response in [None, answer("native_policy_block")] {
+        assert_eq!(
+            settle_receipt(
+                || response.clone(),
+                |_| panic!("unexpected receipt retry"),
+                RetryScope::Receipt(Instant::now() + AUTHORIZE_BUDGET),
+            ),
+            response
+        );
+    }
+    let outage = answer("native_pre_tool_unavailable");
+    assert_eq!(
+        settle_receipt(
+            || outage.clone(),
+            |_| panic!("retry would exceed the receipt deadline"),
+            RetryScope::Receipt(Instant::now()),
+        ),
+        outage
+    );
     // A decision is never asked again, even one against the steps.
     let asks = Cell::new(0);
-    let response = settled(
+    let response = settle_receipt(
         || {
             asks.set(asks.get() + 1);
             answer("native_policy_block")
         },
         |_| panic!("a decision was asked again"),
+        RetryScope::HostStep,
     );
     assert_eq!(asks.get(), 1);
     assert_eq!(
@@ -142,12 +163,13 @@ fn an_unavailable_resident_is_asked_again_and_a_decision_is_not() {
     );
     // A resident that stays away is asked three times, then given up on.
     let asks = Cell::new(0);
-    let response = settled(
+    let response = settle_receipt(
         || {
             asks.set(asks.get() + 1);
             None
         },
         |_| {},
+        RetryScope::HostStep,
     );
     assert_eq!(asks.get(), 3);
     assert!(response.is_none());

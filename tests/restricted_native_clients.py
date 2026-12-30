@@ -16,7 +16,6 @@ import pytest
 
 from codex_plugin_scanner.guard import native_restricted_pytest
 from codex_plugin_scanner.guard.native_restricted_pytest import restricted_native
-from codex_plugin_scanner.guard.runtime.restricted_package_test import KIND_NAMES
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
 
 # What an installed Guard answers Claude Code for an action it lets through under
@@ -27,6 +26,7 @@ CLAUDE_ALLOW: dict[str, object] = {
     "reason_code": "native_policy_warning",
     "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"},
 }
+KIND_NAMES = frozenset({"inline_eval", "node_test", "vitest", "git", "node_tool", "package_test"})
 
 
 def is_inline_eval(command: Sequence[str]) -> bool:
@@ -99,6 +99,15 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
     """
 
     assert isinstance(fields, dict)
+    if "step" in fields:
+        from codex_plugin_scanner.guard.runtime.contained_authority import AUTHORITY
+
+        step = fields["step"]
+        routes = AUTHORITY["transitions"]
+        if step["issued"]:
+            routes = routes["issued"]
+        checked = contained_expectation_reply({key: value for key, value in fields.items() if key != "step"})
+        return {"action": routes[step["mode"]].get(checked["outcome"], "reject")}
     if "evidence" in fields:
         request = fields["evidence"]
         role, current = request["role"], request["current"]
@@ -214,12 +223,6 @@ def stub_receipt_routes(monkeypatch: pytest.MonkeyPatch, *, base_plan: bool = Fa
     def native(operation: str, fields: dict[str, object], expected: type) -> object:
         if operation == "contained_expectation" and ("route" in fields or "evidence" in fields):
             return contained_expectation_reply(fields)
-        if base_plan and operation == "workspace_grant_script_roots":
-            plan = fields["plan"]
-            assert fields["expected"] is None and isinstance(plan, dict)
-            assert plan["grant_identity_hash"] is None and plan["capabilities"] == []
-            assert plan["read_only_roots"] == []
-            return []
         return original(operation, fields, expected)
 
     monkeypatch.setattr(native_restricted_pytest, "restricted_native", native)

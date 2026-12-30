@@ -220,17 +220,10 @@ pub(super) fn live_wait_facts(context: &Context<'_>) -> Option<Value> {
     if canonical_harness(context.harness) != CODEX {
         return None;
     }
-    let payload = context.recorded_payload;
-    let process = payload.get(crate::codex_hook_bridge::BROWSER_WAIT_PROCESS_KEY);
-    let timeout_seconds = payload.get(crate::codex_hook_bridge::BROWSER_WAIT_TIMEOUT_KEY);
-    if process.is_none() && timeout_seconds.is_none() {
-        return None;
-    }
-    Some(json!({
-        "process": process,
-        "timeout_seconds": timeout_seconds,
-        "workspace": (!context.workspace.is_empty()).then_some(context.workspace),
-    }))
+    crate::codex_live_wait_build::bridge_facts(
+        context.recorded_payload,
+        json!((!context.workspace.is_empty()).then_some(context.workspace)),
+    )
 }
 
 /// How a silent block may point at its row.

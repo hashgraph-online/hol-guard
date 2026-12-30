@@ -65,16 +65,18 @@ def test_the_native_store_origin_is_used_by_review_and_publication(tmp_path: Pat
     assert hook_approval_center_url(store) == "http://[::1]:5123"
 
 
-def test_a_fact_the_resident_cannot_accept_is_left_out(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_publisher_forwards_wire_facts_for_resident_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     def no_cwd() -> str:
         raise FileNotFoundError
 
     monkeypatch.setattr(review.os, "getcwd", no_cwd)
     bound = _bound(_Store(source=None), mode="prompt")
-    assert bound == {"generation": 1, "approval_center_origin": "http://127.0.0.1:4781"}
+    assert bound == {"generation": 1, "approval_center_origin": LISTENING, "blocked_request_mode": "prompt"}
     monkeypatch.setattr(review.os, "getcwd", lambda: "/work/\0daemon")
-    assert "review_host_cwd" not in _bound(_Store())
+    assert _bound(_Store())["review_host_cwd"] == "/work/\0daemon"
     monkeypatch.setattr(review.os, "getcwd", lambda: "/" * 4097)
+    assert _bound(_Store())["review_host_cwd"] == "/" * 4097
+    monkeypatch.setattr(review.os, "getcwd", lambda: "/work/\udcff")
     assert "review_host_cwd" not in _bound(_Store())
 
 

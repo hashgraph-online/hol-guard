@@ -424,6 +424,7 @@ mod consumer_mode_contract;
 mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
+mod contained_authorization_plan;
 mod contained_box_facts;
 mod contained_denial_collector;
 #[cfg(target_os = "macos")]
@@ -1186,6 +1187,7 @@ mod local_cli_grant_op;
 mod local_cli_help;
 mod local_cli_help_probe;
 mod local_cli_hook_contained;
+mod local_cli_hook_grant_plan;
 mod local_cli_hook_op;
 mod local_cli_identify;
 mod local_cli_observer;
@@ -1416,7 +1418,6 @@ mod scanner_release_diff;
 mod scanner_sarif_projection;
 mod update_release_candidate_plan;
 mod upgrade_nudge_state;
-#[cfg(windows)]
 mod windows_hook_readiness_lease;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
@@ -1701,6 +1702,7 @@ mod windows_workspace_read;
 mod workspace_assessment_sync;
 mod workspace_audit_batch_metadata;
 mod workspace_audit_sync;
+mod workspace_command_binding;
 mod workspace_findings_carry;
 mod workspace_fix;
 mod workspace_fix_diff;

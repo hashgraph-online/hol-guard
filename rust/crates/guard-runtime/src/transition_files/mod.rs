@@ -117,10 +117,14 @@ pub(crate) use owned::{recover as recover_publication, with_owned, Owner, Spec a
 pub(crate) use owned_locks::Failure as OwnedFailure;
 pub(crate) use owned_ops::with_registered;
 pub(crate) use publication_recovery_prepare::prepare_recovery;
-pub(crate) use publication_repair_binding::bind_repair_verification;
-pub(crate) use publication_repair_publish::plan_repair_inverse;
-pub(crate) use publication_repair_request::rebuild_reviewed_inverse;
+pub(crate) use publication_repair_binding::{bind_repair_verification, compare_repair};
+pub(crate) use publication_repair_plan::{checked_capture, verify_captured_repair};
+pub(crate) use publication_repair_publish::plan_legacy_repair;
+pub(crate) use publication_repair_request::{
+    build_review_fields, check_reviewed_plan, checked_inverse_capture, rebuild_reviewed_inverse,
+};
 pub(crate) use publication_request::{read_review_artifact, write_review_artifact};
+pub(crate) use publication_request_policy::repair_transport;
 pub(crate) use publication_short_replies::first_ask_due as short_replies_first_ask_due;
 
 /// The plan sizes `_record_files` accepts, with room for an install that

@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_hook_direct_route
+from codex_plugin_scanner.guard import native_hook_direct
 
 PRODUCT_OPENED_SITE = "product-opened-site"
 _FIELDS = {"state", "open", "tabs", "text", "mode", "elements", "relay", "background"}
@@ -99,7 +99,7 @@ def relay_launch(page: OpenedPage | None, home: Path, guard_home: Path) -> Itera
         with pytest.MonkeyPatch.context() as patch:
             if page.background:
                 # The fast lane has no answer, so the worker's own review decides every call.
-                patch.setattr(native_hook_direct_route, "native_hook_direct", lambda **_: None)
+                patch.setattr(native_hook_direct, "native_hook_direct", lambda **_: None)
             yield
     finally:
         config.write_text(plain, encoding="utf-8")

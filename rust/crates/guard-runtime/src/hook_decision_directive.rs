@@ -28,6 +28,33 @@ const ENVELOPE_HARNESSES: [&str; 7] = [
 ];
 const PREEMPTIVE_EVENTS: [&str; 3] = ["PreToolUse", "UserPromptSubmit", "PermissionRequest"];
 
+/// Keep exact event spelling for exit codes, even when availability uses aliases.
+pub(crate) fn document_status_rows(action: GuardAction) -> serde_json::Value {
+    let mut rows = serde_json::Map::new();
+    let default = document_status("*", action, "*");
+    for harness in ["*"]
+        .into_iter()
+        .chain(EXIT_TWO_HARNESSES)
+        .chain(ENVELOPE_HARNESSES)
+    {
+        if guard_command::hook_responses::fail_closed::cli_bridge_outage(harness).is_some() {
+            continue;
+        }
+        let base = document_status(harness, action, "*");
+        let mut row = serde_json::json!({"*": base});
+        for event in PREEMPTIVE_EVENTS {
+            let status = document_status(harness, action, event);
+            if status != base {
+                row[event] = status.into();
+            }
+        }
+        if harness == "*" || base != default || row.as_object().unwrap().len() > 1 {
+            rows.insert(harness.into(), row);
+        }
+    }
+    rows.into()
+}
+
 pub(crate) struct DirectiveFacts<'a> {
     pub(crate) harness: &'a str,
     pub(crate) canonical: &'a str,

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_hook_bridge
+from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_harness_client import raise_failure, wire_context
 from codex_plugin_scanner.guard.native_runner_authority import native_runner_authority
@@ -44,7 +44,7 @@ def use_bounded_runtime(monkeypatch: pytest.MonkeyPatch, runtime: Path, guard_ho
         home = guard_home or default_home
         return None if home is None else durable_copy(home, runtime, digest)
 
-    monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", bridge)
+    monkeypatch.setattr(native_runtime, "persistent_executable", bridge)
     return digest
 
 

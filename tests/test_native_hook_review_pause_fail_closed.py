@@ -3,14 +3,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard import native_hook_review_pause as pause_transport
 from codex_plugin_scanner.guard.hook_review import hook_fail_closed
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
 from codex_plugin_scanner.guard.hook_review import hook_native_review_pause_selection as selection
 
 
 @pytest.mark.parametrize("expired", [False, True])
-def test_unavailable_pause_plan_fails_closed_before_spending(
+def test_invalid_or_expired_peek_fails_closed_before_spending(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, expired: bool
 ) -> None:
     monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_args, **_kwargs: None)
@@ -19,27 +18,16 @@ def test_unavailable_pause_plan_fails_closed_before_spending(
     now = 10.0
     clock = SimpleNamespace(monotonic=lambda: now, time=lambda: 100.0)
     monkeypatch.setattr(selection, "time", clock)
-    monkeypatch.setattr(pause_transport, "time", clock)
 
     def settle(*_args: object, **kwargs: object) -> str | None:
         nonlocal now
         settle_calls.append(kwargs.get("spend") is True)
         if expired:
             now = 12.0
-        return None
-
-    def fail_plan(*_args: object, **_kwargs: object) -> None:
-        raise review.NativeHookReviewPauseError("unavailable")
+            return None
+        return "unknown"
 
     monkeypatch.setattr(review, "native_review_settle", settle)
-    if expired:
-        monkeypatch.setattr(
-            pause_transport,
-            "native_runtime_status",
-            lambda *_args, **_kwargs: pytest.fail("An expired plan must not contact the runtime"),
-        )
-    else:
-        monkeypatch.setattr(review, "native_hook_review_pause", fail_plan)
     monkeypatch.setattr(
         hook_fail_closed,
         "native_render_fail_closed_response",

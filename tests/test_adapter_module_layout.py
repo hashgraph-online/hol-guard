@@ -19,7 +19,7 @@ HARNESS_MODULES = (
     "native_codex_ops.py",
     "native_harness_install_ops.py",
     "harness_context.py",
-    "bounded_cli_hook_bridge.py",
+    "cli/runtime_forward.py",
 )
 
 

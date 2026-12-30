@@ -293,7 +293,7 @@ fn legacy_omp(ctx: &Ctx, runtime: &Runtime) -> Step<Option<(PathBuf, PathBuf)>> 
         return Ok(None);
     };
     for variant in ["active", "previous"] {
-        if render_source(ctx, runtime, variant, "pi", "Pi", &settings)? == source {
+        if super::pi_extension::matches_combined(ctx, runtime, variant, &settings, &source)? {
             return Ok(Some((settings, extension)));
         }
     }

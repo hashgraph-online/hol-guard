@@ -122,7 +122,7 @@ fn plain(
     signals: &process::Signals,
 ) -> Outcome<i32> {
     if let Some(route) = readonly::readonly_route(receipt) {
-        return readonly::run(payload, workspace, authority, route, signals);
+        return readonly::run(None, payload, workspace, authority, route, signals);
     }
     if !receipt_matches(receipt) {
         return Err(Failure::unauthorized_at("plain_receipt_mismatch"));
@@ -160,6 +160,21 @@ fn wrapped(
         // classified the whole text, so the `cd` runs inside it as issued.
         if receipt_matches(receipt) {
             return run_workspace_contained(payload, &root, authority, receipt, signals);
+        }
+        if let Some(route) = readonly::readonly_route(receipt) {
+            if route.1 == readonly::NODE_TOOL_PROFILE
+                && root == workspace
+                && readonly::nested::eligible(&peeled.core, &root, &peeled.directory)
+            {
+                let asked = with_core(payload, &peeled.core, &path_text(&peeled.directory)?);
+                let nested = readonly::nested::Nested {
+                    original: payload,
+                    directory: &peeled.directory,
+                };
+                return bounded(peeled.output.as_ref(), signals, || {
+                    readonly::run(Some(nested), &asked, &root, authority, route, signals)
+                });
+            }
         }
         return Err(Failure::unauthorized_at("cd_receipt_mismatch"));
     }
@@ -340,13 +355,13 @@ fn status(kind: &str, exit_code: i32, chain: Option<i32>) -> i32 {
     }
 }
 
-/// The command the native sink plans for a read-only call issued from
-/// `workspace`: the call itself when nothing is wrapped, or the core of a
-/// wrapper it peels, run from the root of the workspace or of a sibling
-/// repository. `None` for any other call, which keeps Guard's own sink: a
-/// wrapper refused, a directory below a root, a core wrapped again or read
-/// through to another command.
-pub(super) fn native_core(command: &str, workspace: &str, home: &str) -> Option<String> {
+/// A nested read-only tool must pass the same directory check at launch.
+pub(super) fn route_core(
+    command: &str,
+    workspace: &str,
+    home: &str,
+    nested_tool: bool,
+) -> Option<String> {
     let workspace = std::fs::canonicalize(workspace).unwrap_or_else(|_| PathBuf::from(workspace));
     let plan = contained_wrapper_plan(command, workspace.to_str()?, None, Some(home), None);
     if plan.refusal.is_some() || plan.worktree_add.is_some() {
@@ -361,7 +376,14 @@ pub(super) fn native_core(command: &str, workspace: &str, home: &str) -> Option<
         home,
         plan.nested_project.as_deref(),
     )?;
-    let root = root.to_str()?;
+    let nested = nested_tool
+        && root == workspace
+        && readonly::nested::eligible(&peeled.core, &root, &peeled.directory);
+    let root = if nested {
+        peeled.directory.to_str()?
+    } else {
+        root.to_str()?
+    };
     let inner = contained_wrapper_plan(&peeled.core, root, None, Some(home), None);
     let context = guard_command::pretool::PathContext {
         home_dir: Some(home),
@@ -369,7 +391,7 @@ pub(super) fn native_core(command: &str, workspace: &str, home: &str) -> Option<
         ..Default::default()
     };
     let projected = guard_command::pretool::generic::contained_target(&peeled.core, context);
-    (at_root && inner.refusal.is_none() && inner.plan.is_none() && projected.is_none())
+    ((at_root || nested) && inner.refusal.is_none() && inner.plan.is_none() && projected.is_none())
         .then_some(peeled.core)
 }
 

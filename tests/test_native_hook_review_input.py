@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import native_hook_adapter
-from codex_plugin_scanner.guard.native_hook_review_input import native_review_input
+from codex_plugin_scanner.guard.native_hook_adapter import native_review_input
 
 
 def test_review_input_preserves_the_resident_review_request_fields(

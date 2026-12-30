@@ -110,6 +110,12 @@ def test_only_an_answer_naming_this_request_is_read_as_its_verdict(
         assert result is None, vector["why"]
 
 
+def test_matching_request_id_cannot_cross_harnesses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_resident(tmp_path, monkeypatch, lambda envelope: VECTORS["vectors"][0]["edge"])
+    assert _review(tmp_path, request_id=VECTORS["request_id"], harness=" Claude_Code ") is not None
+    assert _review(tmp_path, request_id=VECTORS["request_id"], harness="codex") is None
+
+
 def test_a_review_that_was_given_no_request_id_mints_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Without an id of its own the hot path had nothing to bind: a stale answer
     # on a reused stream would have been read as this review's verdict.

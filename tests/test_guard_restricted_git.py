@@ -34,6 +34,17 @@ def test_mutation_helpers_and_shell_effects_rejected(command, tmp_path):
         git.prepare_restricted_git(command, workspace=tmp_path)
 
 
+def test_unavailable_group_membership_rejects_before_planning(monkeypatch, tmp_path):
+    def unavailable():
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(git.os, "getgroups", unavailable, raising=False)
+    monkeypatch.setattr(git, "restricted_native", lambda *_: pytest.fail("missing process groups"))
+    with pytest.raises(RestrictedPytestError) as caught:
+        git.prepare_restricted_git(["git", "status"], workspace=tmp_path)
+    assert caught.value.reason_code == "git_restricted_sandbox_unavailable"
+
+
 def test_fresh_native_deny_prevents_execution(monkeypatch, tmp_path):
     executed = []
     monkeypatch.setattr(git, "prepare_restricted_git", lambda *args, **kwargs: object())

@@ -12,24 +12,12 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::*;
+use crate::contained_test_request::{receipt_retry, RETRIES};
 
 #[cfg(test)]
 pub(crate) use guard_command::pretool::CONTAINED_PUBLISH_REASON as PUBLISH_REASON;
 const STEPS_UNPROVEN: &str =
     "Guard could not prove the Git steps again after the checks ran; they did not run.";
-/// Reason codes that say the runtime never reached a decision, rather than
-/// deciding against the steps.
-const AUTHORITY_UNAVAILABLE: [&str; 4] = [
-    "native_hook_render_unavailable",
-    "native_hook_worker_exception",
-    "native_hook_worker_unavailable",
-    "native_pre_tool_unavailable",
-];
-const SETTLE_ATTEMPTS: usize = 3;
-const SETTLE_PAUSE: Duration = Duration::from_millis(750);
-/// An ask that took longer than this already waited out the resident's
-/// readiness window; asking again would only delay the same answer.
-const SETTLE_RETRY_WITHIN: Duration = Duration::from_secs(5);
 /// The variables that would point a host Git at another repository than the
 /// one its directory holds.
 const GIT_LOCATION: [&str; 7] = [
@@ -42,16 +30,8 @@ const GIT_LOCATION: [&str; 7] = [
     "GIT_WORK_TREE",
 ];
 
-/// The checks `command` runs before `&& suffix`, as the command crate split
-/// it.
-pub(super) fn checks<'a>(command: &'a str, suffix: &str) -> Option<&'a str> {
-    if suffix.is_empty() {
-        return None;
-    }
-    let head = command.trim().strip_suffix(suffix)?.trim_end();
-    let checks = head.strip_suffix("&&")?.trim_end();
-    (!checks.is_empty()).then_some(checks)
-}
+#[cfg(test)]
+use crate::workspace_command_binding::checks;
 
 /// Run the Git steps after the contained checks, once the resident proves
 /// them again on their own: the checks may have changed the repository, so
@@ -73,7 +53,7 @@ pub(super) fn run_publish_steps(
     tool_input.insert("command".to_owned(), Value::String(suffix.to_owned()));
     let mut asked = payload.clone();
     asked.insert("tool_input".to_owned(), Value::Object(tool_input));
-    let answer = settled(|| authority.authorize(&asked), std::thread::sleep);
+    let answer = authority.authorize_host_step(&asked);
     if !answer.as_ref().is_some_and(proven) {
         return Err(Failure::invalid(STEPS_UNPROVEN));
     }
@@ -138,28 +118,44 @@ pub(super) fn run_on_host(
     )
 }
 
-/// The resident's answer from `authorize`, asked again while it cannot
-/// answer. The checks already ran, so a resident that is restarting for a
-/// moment would otherwise cancel the steps they were run for. A decision is
-/// deterministic and arrives on the first ask; only a missing answer is
-/// asked again, and only while asking stays quick.
-pub(super) fn settled(
+pub(super) enum RetryScope {
+    // No answer can mean a refused daemon challenge. Only retry an
+    // explicit outage, and share the original budget across attempts.
+    Receipt(Instant),
+    // Host steps already retry a missing response after contained checks.
+    HostStep,
+}
+
+impl Authority<'_> {
+    pub(super) fn authorize_host_step(
+        &self,
+        payload: &Map<String, Value>,
+    ) -> Option<Map<String, Value>> {
+        let _timer = clock::start(Stage::Decision);
+        settle_receipt(
+            || self.ask_and_record(payload, Instant::now() + AUTHORIZE_BUDGET),
+            std::thread::sleep,
+            RetryScope::HostStep,
+        )
+    }
+}
+
+pub(super) fn settle_receipt(
     mut authorize: impl FnMut() -> Option<Map<String, Value>>,
     pause: impl Fn(Duration),
+    scope: RetryScope,
 ) -> Option<Map<String, Value>> {
     let mut started = Instant::now();
     let mut response = authorize();
-    for _ in 1..SETTLE_ATTEMPTS {
-        let unavailable = response.as_ref().is_none_or(|response| {
-            response
-                .get("reason_code")
-                .and_then(Value::as_str)
-                .is_some_and(|code| AUTHORITY_UNAVAILABLE.contains(&code))
-        });
-        if !unavailable || started.elapsed() > SETTLE_RETRY_WITHIN {
+    for delay in RETRIES {
+        let remaining = match scope {
+            RetryScope::Receipt(end) => Some(end.saturating_duration_since(Instant::now())),
+            RetryScope::HostStep => None,
+        };
+        if !receipt_retry(response.as_ref(), started.elapsed(), remaining, delay) {
             break;
         }
-        pause(SETTLE_PAUSE);
+        pause(delay);
         started = Instant::now();
         response = authorize();
     }

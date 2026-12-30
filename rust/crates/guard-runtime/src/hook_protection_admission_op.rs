@@ -15,7 +15,7 @@ use crate::resident_protocol::encode_response;
 
 pub(crate) const FEATURE: &str = "hook-protection-admission-v1";
 pub(crate) const MAX_BUDGET_MS: u64 = 25_000;
-const RESULT_SCHEMA: &str = "guard-hook-protection-admission-result.v1";
+pub(crate) const RESULT_SCHEMA: &str = "guard-hook-protection-admission-result.v1";
 const DEADLINE: &str = "admission_deadline_expired";
 const POLICY: &str = "admission_policy_mismatch";
 const PROTECTION: &str = "admission_protection_failed";

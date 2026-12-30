@@ -5,7 +5,57 @@ use serde_json::{json, Value};
 
 use super::{answer, PolicySnapshotStore};
 
-const HOOK_DIRECT_RESULT_SCHEMA: &str = "guard-hook-direct-result.v1";
+pub(crate) const HOOK_DIRECT_RESULT_SCHEMA: &str = "guard-hook-direct-result.v1";
+const ANSWER: &str = "answer";
+const DEFER: &str = "defer";
+
+/// Optional fields are omitted entirely for earlier deny_unknown_fields
+/// readers. A continuation is meaningful only with a negotiated route.
+pub(crate) fn request_plan() -> Value {
+    use super::{
+        lifecycle::QUESTION_TOOL, CLAUDE_CODE, CURSOR, POST_TOOL_USE, PRE_TOOL_USE,
+        USER_PROMPT_SUBMIT,
+    };
+    use crate::hook_worker_route::{CONTINUATION_FEATURE, FEATURE};
+    json!({
+        "feature": super::HOOK_DIRECT_FEATURE,
+        "defer": DEFER,
+        "answer": ANSWER,
+        "fallback": {"local_cli_rules": true, "observe_local_cli": true, "containment_sink": true},
+        // Reviewed answers carry the event and harness. Only these routes
+        // and non-review lifecycle events may omit the receipt.
+        "compact": {
+            (PRE_TOOL_USE): { (CURSOR): super::cursor::compact_reply_route() },
+            (POST_TOOL_USE): { (CLAUDE_CODE): ["tool_name", [QUESTION_TOOL], "compact", null] },
+            (USER_PROMPT_SUBMIT): {}
+        },
+        "timeout_ms": 750,
+        "optional": {
+            "deadline_at_unix_micros": [super::HOOK_DIRECT_DEADLINE_AT_FEATURE],
+            "include_worker_route": [FEATURE],
+            "include_worker_continuation": [FEATURE, CONTINUATION_FEATURE],
+            "via_daemon": [crate::hook_direct_counters::VIA_DAEMON_FEATURE],
+            "lifecycle_only": [],
+        }
+    })
+}
+
+/// Project the exact answer and both generations of deferral. The worker
+/// route is optional, but an unknown continuation can never authorize a retry.
+pub(crate) fn reply_variants() -> Value {
+    let routes = crate::hook_worker_route::delivery_plan();
+    let mut names: Vec<_> = routes
+        .as_object()
+        .into_iter()
+        .flat_map(|map| map.keys())
+        .collect();
+    names.sort_unstable();
+    json!([
+        {"schema": [HOOK_DIRECT_RESULT_SCHEMA], "outcome": [ANSWER], "edge": "object"},
+        {"schema": [HOOK_DIRECT_RESULT_SCHEMA], "outcome": [DEFER], "reason": "string"},
+        {"schema": [HOOK_DIRECT_RESULT_SCHEMA], "outcome": [DEFER], "reason": "string", "worker_route": names}
+    ])
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -89,13 +139,13 @@ pub(crate) fn evaluate(
     let body = match outcome {
         Ok(edge) => json!({
             "schema": HOOK_DIRECT_RESULT_SCHEMA,
-            "outcome": "answer",
+            "outcome": ANSWER,
             "edge": edge,
         }),
         Err(defer) => {
             let mut response = json!({
                 "schema": HOOK_DIRECT_RESULT_SCHEMA,
-                "outcome": "defer",
+                "outcome": DEFER,
                 "reason": defer.code(),
             });
             if let Some(route) = worker_route {

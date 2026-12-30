@@ -116,7 +116,7 @@ def test_pretool_plugin_source_embeds_guard_paths(tmp_path: Path) -> None:
     assert '"HOL_GUARD_NATIVE"' in source
     assert '"HOL_GUARD_NATIVE_BINARY"' in source
     assert "HOL_GUARD_HOOK_ARGV" in source
-    assert "assign_current_process_to_windows_hook_job" in source
+    assert "windows_process_lease" in source
     assert "HOL_GUARD_WINDOWS_JOB_CONTAINED" in source
     assert "cwd: GUARD_HOME" in source
     run_block = source.split("async function runGuardHook", 1)[1].split("function parseGuardPayload", 1)[0]

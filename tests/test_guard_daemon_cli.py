@@ -319,6 +319,7 @@ class TestDaemonStopCommand:
         else:
             report = {"status": "removed", "removed_hook_count": 2, "harnesses": []}
             monkeypatch.setattr(commands_remove_hooks, "removal_gate_enabled", lambda _home: True)
+            monkeypatch.setattr(commands_remove_hooks, "validate_grant", lambda *_args, **_kwargs: None)
             monkeypatch.setattr(commands_remove_hooks, "remove_all_guard_hooks", lambda **_kwargs: dict(report))
             code = commands_remove_hooks.run_hook_removal(
                 Namespace(json=True, stop_daemon=True),

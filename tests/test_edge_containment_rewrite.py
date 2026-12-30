@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard import contained_sink_command, native_hook_direct_route
+from codex_plugin_scanner.guard import native_caller, native_hook_direct
 from codex_plugin_scanner.guard.hook_review import hook_worker_native
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 from codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence import ReviewDelivery
@@ -174,7 +174,7 @@ def test_the_envelope_carries_the_sink_argv_only_for_a_tool_call_in_a_workspace(
     assert isinstance(encoded, bytes)
     sink = json.loads(encoded).get("containment_sink")
     if sent:
-        assert sink == {"sink_command": list(contained_sink_command.contained_sink_command_prefix())}
+        assert sink == {"sink_command": list(native_caller.contained_sink_command_prefix())}
     else:
         # Without a workspace there is no snapshot to write.
         assert sink is None
@@ -296,7 +296,7 @@ def test_the_worker_uses_a_direct_resident_edge_before_the_daemon_edge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fixture = _SinkRouteFixture(edge=_edge(harness_response=dict(_ROUTED_RESPONSE), containment_rewrite="routed"))
-    monkeypatch.setattr(native_hook_direct_route, "native_hook_direct", lambda **_kwargs: fixture.edge)
+    monkeypatch.setattr(native_hook_direct, "native_hook_direct", lambda **_kwargs: fixture.edge)
 
     answer, native = _review(fixture, tmp_path, workspace=tmp_path)
 
@@ -312,7 +312,7 @@ def test_a_direct_saved_allow_does_not_reenter_python_approval(tmp_path: Path, m
         containment_route="none",
     )
     fixture = _SinkRouteFixture(edge=edge)
-    monkeypatch.setattr(native_hook_direct_route, "native_hook_direct", lambda **_kwargs: edge)
+    monkeypatch.setattr(native_hook_direct, "native_hook_direct", lambda **_kwargs: edge)
 
     answer, native = _review(fixture, tmp_path, workspace=tmp_path)
 
@@ -329,7 +329,7 @@ def test_a_direct_receipt_reaches_deferred_callers(tmp_path: Path, monkeypatch: 
     )
     edge["harness"] = "codex"
     fixture = _SinkRouteFixture(edge=edge)
-    monkeypatch.setattr(native_hook_direct_route, "native_hook_direct", lambda **_kwargs: edge)
+    monkeypatch.setattr(native_hook_direct, "native_hook_direct", lambda **_kwargs: edge)
     delivery = ReviewDelivery()
 
     _review(
@@ -349,7 +349,7 @@ def test_a_direct_resident_defer_keeps_the_daemon_edge_fallback(
 ) -> None:
     fixture = _SinkRouteFixture(edge=_edge(containment_rewrite="routed"))
     monkeypatch.setattr(
-        native_hook_direct_route,
+        native_hook_direct,
         "native_hook_direct",
         lambda **_kwargs: {"outcome": "defer", "reason": "review_queue"},
     )
@@ -362,7 +362,7 @@ def test_a_direct_resident_defer_keeps_the_daemon_edge_fallback(
 def test_unclaimed_saved_approval_uses_the_daemon_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fixture = _SinkRouteFixture(edge=_edge(containment_rewrite="routed"))
     monkeypatch.setattr(
-        native_hook_direct_route,
+        native_hook_direct,
         "native_hook_direct",
         lambda **_kwargs: (_ for _ in ()).throw(AssertionError("unclaimed direct route")),
     )

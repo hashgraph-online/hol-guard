@@ -20,6 +20,9 @@ pub(super) use environment_setup::{restricted_environment, session_environment};
 
 /// Everything one contained run needs besides its argv.
 pub(super) struct Launch<'a> {
+    /// Rebind a widened plan after preparing each backend, including a
+    /// command that follows an earlier prefix in the same workspace.
+    pub(super) recheck_grant: &'a dyn Fn() -> Outcome<()>,
     pub(super) plan: &'a Plan,
     pub(super) workspace: &'a Path,
     pub(super) workspace_text: &'a str,
@@ -211,6 +214,7 @@ impl Launch<'_> {
             "--".to_owned(),
         ];
         backend.extend(argv.iter().cloned());
+        (self.recheck_grant)()?;
         // Probes write nothing there, so they have no Git data to check.
         let watch = match journal {
             Some(_) => Some(super::git_watch::Watch::begin(
@@ -329,6 +333,7 @@ impl Launch<'_> {
         let backend = process::limits::backend(words, &workspace, argv)
             .ok_or_else(|| unavailable("invalid_reply"))?;
         drop(preparing);
+        (self.recheck_grant)()?;
         let ran = process::run_backend(
             &backend,
             environment,

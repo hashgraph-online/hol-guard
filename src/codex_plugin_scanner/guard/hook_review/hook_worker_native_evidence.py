@@ -8,19 +8,25 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING
 
-from ..native_hook_availability import offline_availability, standalone_unavailable_event, unavailable_reason_fields
+from ..contracts.evidence import EVIDENCE_DELIVERY
+from ..native_hook_availability import (
+    offline_availability,
+    projected_route,
+    standalone_unavailable_event,
+    unavailable_reason_fields,
+)
 from ..native_hook_render import (
     native_render_recording_only_pre_tool,
     native_unavailable_event_response,
 )
 from ..native_resident_client import native_resident_client_failure_code
-from ..native_resident_revival import native_unavailable_reason
-from ..resident_evidence_dispatch import dispatch_hook_evidence, frame_edge_facts
+from ..resident_evidence_dispatch import dispatch_writer, frame_edge_facts, worker_fields
 from ..resident_evidence_edge import writer_steps
 from .hook_fail_closed import fail_closed_response
-from .hook_worker_unavailable import current_outage_response, note_unanswered
+from .hook_worker_unavailable import deliver_outage, note_unanswered, render_outage
 
 if TYPE_CHECKING:
+    from ..resident_evidence_edge import PostToolEvidenceAttempt
     from .hook_worker_native import _HookWorkerNativeHost
 
 
@@ -32,7 +38,7 @@ class ReviewDelivery:
     receipt: Mapping[str, object] | None = None
     receipt_recorded: bool = False
     activity_recorded: bool = False
-    post_tool_evidence_uncertain: bool = False
+    attempt: PostToolEvidenceAttempt | None = None
 
 
 @dataclass(frozen=True)
@@ -46,35 +52,19 @@ def final_pre_tool_handoff_supported(host: _HookWorkerNativeHost) -> bool:
     return getattr(type(writer), "supports_final_pre_tool_activity", False) is True
 
 
-def _handoff(
-    host: _HookWorkerNativeHost,
-    *,
-    receipt: Mapping[str, object] | None,
-    receipt_recorded: bool,
-    activity: dict[str, object] | None,
-    activity_recorded: bool = False,
-) -> None:
-    # fields-v1 puts flags first, then nullable activity and its receipt.
-    # A recorded receipt still links an outstanding activity.
-    fields = {
-        "receipt_recorded": receipt_recorded,
-        "activity_recorded": activity_recorded,
-        "activity": None if activity_recorded else activity,
-        "receipt": receipt,
-    }
-    if frame_edge_facts("pre", fields):
-        return
-    settled = activity is not None and activity.get("settled") is True
-    if not writer_steps("pre", (receipt is not None and not receipt_recorded, fields["activity"] is not None, settled)):
-        return
-    submit = getattr(host.activity_writer, "submit_hook_edge_evidence", None)
-    if callable(submit):
-        dispatch_hook_evidence("submit_hook_edge_evidence", fields, submit)
+def _handoff(host: _HookWorkerNativeHost, edge: str, **facts: object) -> list[str]:
+    fields = worker_fields(edge, **facts)
+    if frame_edge_facts(edge, fields):
+        return []
+    steps = writer_steps(f"worker_{edge}", fields)
+    if not steps or dispatch_writer(host.activity_writer, steps[0], fields):
+        return []
+    return steps[1:]
 
 
 def submit_edge_receipt(host: _HookWorkerNativeHost, receipt: Mapping[str, object] | None, *, recorded: bool) -> None:
     if receipt is not None:
-        _handoff(host, receipt=receipt, receipt_recorded=recorded, activity=None)
+        _handoff(host, "pre", receipt=receipt, receipt_recorded=recorded, activity=None, activity_recorded=False)
 
 
 def submit_post_tool_edge(
@@ -87,27 +77,23 @@ def submit_post_tool_edge(
     activity_recorded: bool,
     discovery_recorded: bool = False,
 ) -> None:
-    fields: dict[str, object] = {
-        "payload": None if activity_recorded else payload,
-        "receipt": None if receipt_recorded else receipt,
-        "harness": harness,
-    }
-    if discovery_recorded:
-        fields["discovery_recorded"] = True
-    if frame_edge_facts("post", fields):
-        return
-    steps = writer_steps("post", (fields["receipt"] is not None, fields["payload"] is not None, discovery_recorded))
-    if not steps:
-        return
-    submit = getattr(host.activity_writer, "submit_post_tool_edge_evidence", None)
-    if callable(submit):
-        dispatch_hook_evidence("submit_post_tool_edge_evidence", fields, submit)
-        return
-    for step in steps:
+    split = _handoff(
+        host,
+        "post",
+        payload=payload,
+        receipt=receipt,
+        harness=harness,
+        activity_recorded=activity_recorded,
+        receipt_recorded=receipt_recorded,
+        discovery_recorded=discovery_recorded,
+    )
+    for step in split:
         if step == "receipt":
             submit_edge_receipt(host, receipt, recorded=receipt_recorded)
-        elif step == "post":
-            host._record_post_tool_activity(harness=harness, event="PostToolUse", payload=payload)
+        elif step == "activity":
+            host._record_post_tool_activity(
+                harness=harness, event=EVIDENCE_DELIVERY["writer"]["post_event"], payload=payload
+            )
 
 
 def _record_native_pre_activity(
@@ -123,15 +109,11 @@ def _record_native_pre_activity(
 ) -> dict[str, object]:
     _handoff(
         host,
+        "pre",
         receipt=receipt,
         receipt_recorded=receipt_recorded,
         activity_recorded=recorded,
-        activity={
-            "harness": harness,
-            "payload": payload,
-            "response": response,
-            "settled": settled,
-        },
+        activity=worker_fields("activity", harness=harness, payload=payload, response=response, settled=settled),
     )
     return response
 
@@ -158,36 +140,35 @@ def _record_unavailable_native(
     include_structured_outage = structured_outage is not None and (
         reason_deadline is None or monotonic() < reason_deadline
     )
-    try:
-        native = native_unavailable_event_response(
+    render_deadline = reason_deadline if include_structured_outage else deadline
+    plan = offline_availability()
+    watch_fields = plan["outage_protocol"]["watch_fields"][int(watch_reason is not None)].get(event_name, {})
+    stamps = render_outage(
+        expected_event=event_name,
+        resident=lambda: native_unavailable_event_response(
             payload,
             harness,
             guard_home=guard_home,
-            deadline=reason_deadline if include_structured_outage else deadline,
+            deadline=render_deadline,
             record_post_tool_activity=False,
             record_pre_tool_activity=False,
             include_structured_outage=include_structured_outage,
             workspace=structured_outage.workspace if include_structured_outage and structured_outage else None,
             reason_code=reason_code,
-            watch_continue=watch_reason is not None,
+            **watch_fields,
             **reason_fields,
-        )
-    except (OSError, RuntimeError, TypeError, ValueError):
-        native = None
-    native_response = native.get("response") if isinstance(native, dict) else None
-    if not isinstance(native_response, Mapping):
-        try:
-            native = standalone_unavailable_event(
-                payload,
-                harness,
-                deadline=reason_deadline if include_structured_outage else deadline,
-                include_structured_outage=include_structured_outage,
-                reason_code=reason_code,
-                **reason_fields,
-            )
-        except (OSError, RuntimeError, TypeError, ValueError):
-            native = None
-        native_response = native.get("response") if isinstance(native, dict) else None
+        ),
+        standalone=lambda: standalone_unavailable_event(
+            payload,
+            harness,
+            deadline=render_deadline,
+            include_structured_outage=include_structured_outage,
+            reason_code=reason_code,
+            **watch_fields,
+            **reason_fields,
+        ),
+    )
+    native_response = stamps.get("response")
     if isinstance(native_response, Mapping):
         response = dict(native_response)
     else:
@@ -196,22 +177,14 @@ def _record_unavailable_native(
         response = fail_closed_response(
             harness,
             event_name,
-            reason=reason_fields.get("reason")
-            or native_unavailable_reason(failure_code, offline_availability()["reason"]),
+            reason=reason_fields.get("reason") or plan["outage_protocol"]["failures"].get(failure_code, plan["reason"]),
             reason_code=reason_code,
             prompt_reason=reason_fields.get("prompt_reason"),
         )
-    rust_watch_continue = native.get("watch_continue") is True if isinstance(native, dict) else False
-    if (
-        watch_reason is not None
-        and isinstance(native_response, Mapping)
-        and native is not None
-        and native.get("event_name") == event_name
-        and not rust_watch_continue
-    ):
-        # Only a superseded Watch snapshot (resident reachable) keeps recording,
-        # through the resident-rendered continue; any render failure keeps the
-        # fixed deny above. Real outages never take this path.
+    route = plan["outage_delivery"]
+    original = response
+    watch = projected_route(route["watch"], stamps, {"$requested": watch_reason is not None})
+    if watch == "continue" and watch_reason is not None:
         response = (
             native_render_recording_only_pre_tool(
                 harness,
@@ -223,30 +196,25 @@ def _record_unavailable_native(
             or response
         )
     host.metrics.record_route("native_fail_safe")
-    if event_name == "PreToolUse":
+    if event_name in route["pre_activity"]:
         _record_native_pre_activity(
             host,
             harness,
             payload,
             response,
             settled=False,
-            recorded=isinstance(native, dict) and native.get("activity_recorded") is True,
+            recorded=stamps.get("activity_recorded") is True,
         )
     if structured_outage is not None:
-        if native is not None and response == native_response:
-            delivery = current_outage_response(native, event_name=event_name, deadline=structured_outage.deadline)
-            if delivery is not None:
-                return delivery
-        # The renderer derives its own event. Only reuse an overlay for the
-        # event that this route would have sent to the standalone projection.
-        projection = native.get("structured_outage") if native and native.get("event_name") == event_name else None
-        return host._apply_structured_unavailable_overlay(
+        return deliver_outage(
+            host,
+            stamps,
             response,
             harness=harness,
             event_name=event_name,
             guard_home=guard_home,
             workspace=structured_outage.workspace,
             deadline=structured_outage.deadline,
-            projection=projection,
+            original=response is original,
         )
     return response

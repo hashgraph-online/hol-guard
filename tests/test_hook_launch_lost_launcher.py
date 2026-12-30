@@ -13,7 +13,7 @@ import pytest
 
 from codex_plugin_scanner.guard import codex_hook_launch_runtime as launch
 from codex_plugin_scanner.guard import hook_launcher_transport as transport
-from codex_plugin_scanner.guard.hook_launch_trace import ANNOUNCE_VARIABLE, LaunchTrace
+from codex_plugin_scanner.guard.hook_launcher_transport import ANNOUNCE_VARIABLE, LaunchTrace
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the stand-in launcher is a POSIX script")
 
@@ -116,7 +116,7 @@ def test_an_answer_that_is_not_a_launch_line_is_left_unparsed(monkeypatch: pytes
     def refuse(_line: bytes) -> object:
         raise AssertionError("a partial or large line was parsed")
 
-    monkeypatch.setattr("codex_plugin_scanner.guard.hook_launch_trace.json.loads", refuse)
+    monkeypatch.setattr("codex_plugin_scanner.guard.hook_launcher_transport.json.loads", refuse)
     assert not trace.take_line(b'{"returncode": 0')
     assert not trace.take_line(b"x" * 600 + b"\n")
 
@@ -266,6 +266,43 @@ def test_a_windows_launchers_exit_ends_its_job() -> None:
     assert started.child_ended()
     assert started.lost_group() is None
     assert not unknown.child_ended()
+
+
+@pytest.mark.skipif(not _NATIVE, reason="needs the compiled runtime")
+def test_launcher_checks_each_marker_before_confirming_a_reused_id() -> None:
+    assert _NATIVE is not None
+    child = _group()
+    groups = [{"pid": child.pid, "marker": marker} for marker in ("previous", None)]
+    request = {"op": "check_survivors", "groups": groups, "pids": []}
+    try:
+        answer = launch.native_launcher_call(request, launcher=_NATIVE)
+        assert answer is not None and answer["stopped_groups"] == []
+        assert child.poll() is None
+    finally:
+        child.kill()
+        child.wait()
+    answer = launch.native_launcher_call(request, launcher=_NATIVE)
+    assert answer is not None and answer["stopped_groups"] == [child.pid]
+
+
+@pytest.mark.skipif(not _NATIVE, reason="needs the compiled runtime")
+def test_reaped_group_does_not_clear_an_unreaped_launch_with_the_same_id() -> None:
+    assert _NATIVE is not None
+    child = _group()
+    child.kill()
+    child.wait()
+    active = _group()
+    try:
+        older = LaunchTrace(process=child, starting=True, output_ended=True, child_pid=child.pid)
+        newer = LaunchTrace(process=active, starting=True, output_ended=True, child_pid=child.pid)
+        assert launch._track_lost_launch(older)
+        assert launch._track_lost_launch(newer)
+        assert launch._containment_failed(launcher=_NATIVE)
+        assert [newer] == launch._LOST_LAUNCHES
+    finally:
+        active.kill()
+        active.wait()
+    assert not launch._containment_failed(launcher=_NATIVE)
 
 
 @pytest.mark.skipif(not _NATIVE, reason="needs the compiled runtime")

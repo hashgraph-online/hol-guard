@@ -15,9 +15,9 @@ import pytest
 
 from codex_plugin_scanner.guard import native_policy_snapshot_windows_atomic as private_state
 from codex_plugin_scanner.guard import native_policy_snapshot_windows_resident as resident
-from codex_plugin_scanner.guard import native_resident_client, native_runtime
+from codex_plugin_scanner.guard import native_resident_client, native_runtime, native_stdio
 from codex_plugin_scanner.guard import native_resident_client_pool as pool_module
-from codex_plugin_scanner.guard import native_windows_evidence_ack_driver as retirement_driver
+from codex_plugin_scanner.guard.hook_review.hook_fail_closed import EVIDENCE_DELIVERY
 from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_windows import (
@@ -301,13 +301,14 @@ def test_earlier_windows_resident_gets_the_bundled_retirement_driver(
     previous, attempted = "a" * 32, "b" * 32
     calls: list[dict[str, object]] = []
 
-    def relay(request: dict[str, object], *, deadline: float) -> dict[str, object]:
+    def relay(_executable, deadline: float, plan, request: dict[str, object], _respond) -> dict[str, object]:
         assert time.monotonic() < deadline
         calls.append(request)
         return {"deleted": True}
 
     monkeypatch.setattr(runtime_request, "runtime_offers", lambda *_args, **_options: False)
-    monkeypatch.setattr(retirement_driver, "relay_ack_retirement", relay)
+    monkeypatch.setattr(native_stdio, "driver_path", lambda *_args: EXECUTABLE)
+    monkeypatch.setattr(native_stdio, "exchange", relay)
     WindowsAckPublication().withdraw(
         tmp_path, tmp_path / "ack.json", None, publication=attempted, previous_publication=previous
     )
@@ -336,21 +337,23 @@ def test_ack_driver_abandons_the_sequence_when_the_resident_does_not_reply(
         kill=lambda: stopped.append(True),
         wait=lambda **_kwargs: 0,
     )
+    plan = EVIDENCE_DELIVERY["publication"]["retirement"]
     status = SimpleNamespace(
         available=True,
         compatible=True,
         identity=SimpleNamespace(path=tmp_path / "hol-guard-runtime"),
-        capabilities=SimpleNamespace(features=(retirement_driver._FEATURE,)),
+        capabilities=SimpleNamespace(features=(plan["feature"],)),
     )
 
     def no_reply(request: dict[str, object], **_kwargs: object) -> None:
         replies.append(request)
 
-    monkeypatch.setattr(retirement_driver, "native_bundled_helper_status", lambda **_kwargs: status)
-    monkeypatch.setattr(retirement_driver.subprocess, "Popen", lambda *_args, **_kwargs: process)
-    monkeypatch.setattr(retirement_driver, "resident_private_state_answer", no_reply)
-
-    assert retirement_driver.relay_ack_retirement({}, deadline=time.monotonic() + 1) is None
+    monkeypatch.setattr(native_stdio, "native_bundled_helper_status", lambda **_kwargs: status)
+    monkeypatch.setattr(native_stdio.subprocess, "Popen", lambda *_args, **_kwargs: process)
+    deadline = time.monotonic() + 1
+    executable = native_stdio.driver_path(plan, deadline)
+    assert executable == status.identity.path
+    assert native_stdio.exchange(executable, deadline, plan, {}, no_reply) is None
     assert replies == [command]
     assert stopped == [True]
 

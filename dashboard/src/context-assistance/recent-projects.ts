@@ -5,7 +5,7 @@ import type { ProjectFileListing } from "./folders-api";
  * purpose. This browser remembers the last few choices so adding one back is a
  * single click; access is still confirmed again every time.
  */
-export type RecentProject = { workspace: string; files: string[]; app: string };
+export type RecentProject = { workspace: string; files: string[]; app: string; team?: true };
 type Store = Pick<Storage, "getItem" | "setItem">;
 
 export const RECENT_PROJECTS_KEY = "guard.cigar.recent-projects.v1";
@@ -33,7 +33,9 @@ export function readRecentProjects(store: Store | null = browserStore()): Recent
     if (!Array.isArray(parsed)) return [];
     const seen = new Set<string>();
     return parsed.filter(valid).filter((row) => !seen.has(row.workspace) && Boolean(seen.add(row.workspace)))
-      .slice(0, MAX_RECENT_PROJECTS).map((row) => ({ workspace: row.workspace, files: [...row.files], app: row.app }));
+      .slice(0, MAX_RECENT_PROJECTS).map((row) => ({
+        workspace: row.workspace, files: [...row.files], app: row.app, ...(row.team === true && { team: true as const }),
+      }));
   } catch {
     return [];
   }
@@ -42,6 +44,7 @@ export function readRecentProjects(store: Store | null = browserStore()): Recent
 function write(rows: RecentProject[], store: Store | null): RecentProject[] {
   try {
     store?.setItem(RECENT_PROJECTS_KEY, JSON.stringify(rows));
+    if (store && store === browserStore()) window.dispatchEvent(new Event(RECENT_PROJECTS_KEY));
   } catch {
     // Remembering is a convenience; a blocked store just means no shortcut.
   }
@@ -49,8 +52,13 @@ function write(rows: RecentProject[], store: Store | null): RecentProject[] {
 }
 
 export function rememberProject(project: RecentProject, store: Store | null = browserStore()): RecentProject[] {
-  const row = { workspace: project.workspace, files: project.files.slice(0, MAX_FILES), app: project.app };
-  return write([row, ...readRecentProjects(store).filter((item) => item.workspace !== row.workspace)].slice(0, MAX_RECENT_PROJECTS), store);
+  const recent = readRecentProjects(store);
+  const prior = recent.find(item => item.workspace === project.workspace);
+  // A team only remembers the folder. Keep any individual file preset separate.
+  const source = project.team && prior ? prior : project;
+  const row: RecentProject = { workspace: source.workspace, files: source.files.slice(0, MAX_FILES), app: source.app };
+  if (project.team || prior?.team) row.team = true;
+  return write([row, ...recent.filter(item => item.workspace !== row.workspace)].slice(0, MAX_RECENT_PROJECTS), store);
 }
 
 /** Forgets every remembered project, as part of deleting what CIGAR knows. */

@@ -8,11 +8,12 @@ from pathlib import Path
 
 from codex_plugin_scanner.guard.native_hook_adapter import (
     _INVALID,
+    _WIRE,
     NativeHookAdapterError,
+    OrderedJson,
     _Built,
     _call,
     _tagged,
-    _Tagger,
 )
 
 
@@ -27,7 +28,7 @@ def native_prepare_payload(
     def build(shrunk: bool) -> _Built | None:
         if shrunk:
             return None  # the prepared copy echoes the payload; nothing is safely elidable
-        tagger = _Tagger()
+        tagger = OrderedJson(_WIRE)
         query: dict[str, object] = {
             "kind": "prepare_payload",
             "harness": harness,

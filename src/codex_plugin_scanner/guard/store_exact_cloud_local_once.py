@@ -240,9 +240,11 @@ class StoreExactCloudLocalOnceMixin:
         # Never retried: a claim spends the approval, and even a live
         # completion's lookup records a refused row's integrity audit, so a
         # call whose reply was lost may already have landed.
-        if pause_plan is not None:
-            return self._native_store_call("select_claimed_native_review", {**reuse, **claim})
-        return self._native_store_call("settle_claimed_native_review", {**reuse, **claim})
+        if pause_plan is None:
+            return self._native_store_call("settle_claimed_native_review", {**reuse, **claim})
+        from .native_hook_review_pause import dispatch_claimed_review
+
+        return dispatch_claimed_review(self._native_store_call, {**reuse, **claim}, pause_plan)
 
     def settle_claimed_native_review_payload(
         self: _NativeStoreOwner,
