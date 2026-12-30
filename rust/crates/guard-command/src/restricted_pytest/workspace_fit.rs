@@ -1,7 +1,9 @@
 //! The launch's searches of a workspace, run ahead of it to learn whether
 //! they would finish.
 
+use super::git_folders::Counts;
 use super::profiles::workspace_profile::links;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -64,14 +66,28 @@ pub(crate) fn retry_bounds() -> Bounds {
 pub(crate) fn workspace_fits(workspace: &Path, home: Option<&Path>, bounds: Bounds) -> bool {
     let linked = crate::pretool::workspace_git_config::linked_git_dirs(workspace, home)
         .and_then(|(common, _)| common.parent().map(Path::to_path_buf));
+    // The launch also lists the workspace and a linked worktree's shared
+    // `.git` within one limit, so those two must fit it together.
+    let together = |counts: &BTreeMap<PathBuf, Counts>| {
+        let of = |root: &Path| {
+            let root = std::fs::canonicalize(root).ok()?;
+            counts.get(&root).copied()
+        };
+        linked.as_deref().is_none_or(|main| {
+            of(workspace)
+                .zip(of(main))
+                .is_some_and(|(own, main)| own.all + main.in_git <= bounds.entries)
+        })
+    };
     let mut roots = vec![workspace];
     roots.extend(linked.as_deref());
-    let serves = |nested: std::collections::BTreeSet<PathBuf>| {
+    let serves = |nested: &BTreeSet<PathBuf>| {
         nested.iter().all(|repository| {
             crate::pretool::post_merge_hook::box_serves_repository(repository, workspace)
         })
     };
-    links::nested_repositories_within(&roots, bounds).is_ok_and(serves)
+    links::found_within(&roots, bounds)
+        .is_ok_and(|found| together(&found.counts) && serves(&found.nested))
         && (!cfg!(target_os = "linux")
             || roots
                 .iter()
@@ -97,6 +113,30 @@ mod tests {
         // Over half the launch's limit, and within the margin a new one gets.
         assert!(taken_again(8));
         assert_eq!(retry_bounds().entries, fit_bounds().entries);
+    }
+
+    #[test]
+    fn a_linked_worktree_and_the_git_folder_it_shares_must_fit_together() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let (main, tree) = (root.join("main"), root.join("tree"));
+        let admin = main.join(".git/worktrees/tree");
+        std::fs::create_dir_all(&admin).unwrap();
+        std::fs::create_dir(&tree).unwrap();
+        std::fs::write(admin.join("commondir"), "../..\n").unwrap();
+        let pointer = tree.join(".git");
+        std::fs::write(admin.join("gitdir"), format!("{}\n", pointer.display())).unwrap();
+        std::fs::write(&pointer, format!("gitdir: {}\n", admin.display())).unwrap();
+        for number in 0..5 {
+            std::fs::write(tree.join(format!("note-{number}.txt")), "x").unwrap();
+        }
+        std::fs::write(main.join("page.txt"), "x").unwrap();
+        // Six entries in the worktree and four in the shared `.git`. The main
+        // checkout's own file is in neither.
+        let fits = |folder, entries| workspace_fits(folder, None, Bounds::of_entries(entries));
+        assert!(fits(&tree, 10));
+        assert!(!fits(&tree, 9));
+        assert!(fits(&main, 6));
     }
 
     #[test]
