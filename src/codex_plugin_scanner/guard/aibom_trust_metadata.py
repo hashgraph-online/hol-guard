@@ -125,7 +125,7 @@ def apply_local_trust_metadata(
                 artifact, item_kind=item_kind, metadata=enriched, workspace_dir=workspace_dir
             )
         except NativeManifestValidationError:
-            return enriched
+            domain = None
     instruction: InstructionTrustInput | None = None
     mcp_surface: McpSurfaceFacts | None = None
     mcp_surface_home: Path | None = None

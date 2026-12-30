@@ -174,12 +174,14 @@ def test_static_scan_can_omit_report_only_rubric(tmp_path: Path, monkeypatch: py
     assert compared == replace(baseline, timestamp=compared.timestamp, trust_report=None)
 
 
+@pytest.mark.parametrize("with_cisco", [False, True])
 def test_inventory_rubric_refusal_does_not_publish_a_trust_claim(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_cisco: bool
 ) -> None:
     from types import SimpleNamespace
 
     from codex_plugin_scanner.guard import aibom_trust_metadata
+    from codex_plugin_scanner.guard.inventory_cisco import CiscoInventoryRun
 
     (tmp_path / ".codex-plugin").mkdir()
     (tmp_path / ".codex-plugin/plugin.json").write_text(
@@ -194,16 +196,35 @@ def test_inventory_rubric_refusal_does_not_publish_a_trust_claim(
         return None
 
     monkeypatch.setattr(rubric, "runtime_answer", refuse)
-    monkeypatch.setattr(
-        aibom_trust_metadata, "native_runner_authority", lambda *_a, **_kw: pytest.fail("unexpected claim")
+    cisco_runs = (
+        (CiscoInventoryRun("cisco-skill-scanner", "enabled", "Fixture scan", (), 1, {"_targetPath": str(tmp_path)}),)
+        if with_cisco
+        else ()
     )
+    observed_claims = []
+    expected_layer = {"layerType": "cisco_skill"}
+
+    def claim(**kwargs):
+        assert with_cisco and kwargs["domain"] is None
+        assert kwargs["instruction"] is None and kwargs["mcp_surface"] is None
+        assert len(kwargs["cisco_layers"]) == 1
+        assert kwargs["cisco_layers"][0]["scanner"] == "skill"
+        assert str(tmp_path) not in json.dumps(kwargs["cisco_layers"])
+        observed_claims.append(kwargs)
+        return {"resolution": None, "local_security": None, "layers": [expected_layer]}
+
+    monkeypatch.setattr(aibom_trust_metadata, "_native_trust_claims", claim)
     metadata = aibom_trust_metadata.apply_local_trust_metadata(
         SimpleNamespace(config_path=str(tmp_path)),
         captured_at="2026-06-10T12:00:00Z",
         item_kind="plugin",
         metadata={"name": "synthetic-plugin", "trustResolution": {"trustScore": 100}},
         workspace_dir=tmp_path,
+        cisco_runs=cisco_runs,
     )
-    assert calls == 1
+    assert calls == 1 and len(observed_claims) == int(with_cisco)
     assert metadata["name"] == "synthetic-plugin" and "trustResolution" not in metadata
-    assert "trustLayers" not in metadata
+    if with_cisco:
+        assert metadata["trustLayers"] == [expected_layer]
+    else:
+        assert "trustLayers" not in metadata
