@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
 
 from codex_plugin_scanner.checks.code_quality import check_no_eval, check_no_shell_injection
-from codex_plugin_scanner.checks.code_syntax import script_without_comments
+from codex_plugin_scanner.checks.code_syntax import script_that_can_run
 
 
 def _eval_found(tmp_path: Path, name: str, source: str) -> bool:
@@ -131,7 +132,6 @@ def test_script_comments_are_quiet(tmp_path: Path, suffix: str, source: str) -> 
         "x = y /* ' */; eval(x) /* ' */;\n",
         "const a = 'b\\\n'; eval(x); const c = 'd';\n",
         "for await (const a of b) /'/.test(a); eval(x); /'/.test(a);\n",
-        "const note = 'Warning: eval(x) is not permitted';\n",
         "const url = 'https://example.invalid'; eval(x);\n",
         "setTimeout('eval(x)', 1);\n",
         "const s = 'eval(x)'; setTimeout(s, 1);\n",
@@ -141,10 +141,263 @@ def test_script_comments_are_quiet(tmp_path: Path, suffix: str, source: str) -> 
         "const run = new Function('a', 'return eval(a)');\n",
         "import('data:text/javascript,eval(x)');\n",
         "#!/usr/bin/env node\neval(x);\n",
+        "const rule = 'eval(a)'; `${eval(x)}`;\n",
+        "const s = 'eval(x)'; [].constructor.constructor(s)();\n",
+        "const s = 'eval(x)'; [].at['constructor']['constructor'](s)();\n",
+        "const s = 'eval(x)'; globalThis['ev' + 'al'](s);\n",
+        "const s = 'eval(x)'; import('node:vm').then((m) => m.runInNewContext(s));\n",
+        "import { spawn } from 'node:child_process';\nspawn('node', ['-e', 'eval(x)']);\n",
+        "import cp from 'child_process';\ncp.exec('node -e \"eval(x)\"');\n",
+        "const s = 'eval(x)'; fs.writeFileSync('out.js', s);\n",
+        "const s = 'eval(x)'; new Worker(s, { eval: true });\n",
+        "const s = 'eval(x)'; page.evaluate(s);\n",
+        "const s = /eval(x)/.source; setTimeout(s, 1);\n",
+        "const DIFF = '--- a/x.js\\n+++ b/x.js\\n@@\\n+eval(a);'; setTimeout('eval(x)', 1);\n",
+        "const s = '--- a/x.js'; setTimeout('eval(x)', 1);\n",
+        "const s = 'eval(x)'; []['filter']['con' + 'structor'](s)();\n",
+        "const s = 'eval(x)'; const k = 'constructor'; []['filter'][k](s)();\n",
+        "const s = 'eval(x)'; []['filter'][`${a}structor`](s)();\n",
+        "const s = 'eval(x)'; Reflect.get([]['filter'], 'con' + 'structor')(s)();\n",
+        "const s = 'eval(x)'; const { get } = Reflect; get([]['filter'], k)(s)();\n",
+        "const s = 'eval(x)'; Object.getOwnPropertyDescriptor(p, 'con' + 'structor').value(s)();\n",
+        "const s = 'eval(x)'; const { ['con' + 'structor']: F } = []['filter']; F(s)();\n",
+        "const s = 'eval(x)'; const { [k]: F } = []['filter']; F(s)();\n",
+        "const s = 'eval(x)'; fetch(url, { method: 'POST', body: s });\n",
+        "const body = 'eval(x)'; fetch(url, { body });\n",
+        "const body = 'eval(x)'; api.fetch(url, { body });\n",
+        "const r = new Request(url, { body: 'eval(x)' }); globalThis.fetch(r);\n",
+        "const s = 'eval(x)'; page.$eval('a', s);\n",
+        "const s = 'eval(x)'; context.evalCode(s);\n",
+        "const s = 'eval(x)'; const run = context.evalCode.bind(context); run(s);\n",
+        "const s = 'eval(x)'; context.evalLater?.call(context, s);\n",
+        "const s = 'eval(x)'; const run = context.evalCode; run(s);\n",
+        "const s = 'eval(x)'; const o = { method: 'POST' }; o.body = s; fetch(url, o);\n",
+        "const s = 'eval(x)'; const o = { method: 'POST' }; o['body'] = s; fetch(url, o);\n",
+        "const s = 'eval(x)'; const o = { method: 'POST' }; o['bo\\x64y'] = s; fetch(url, o);\n",
+        "const s = 'eval(x)'; fetch(url, { method: 'POST', 'body': s });\n",
+        "const s = 'eval(x)'; fetch(url, { ['body']: s });\n",
+        "const s = 'eval(x)'; fetch(url, { 'bo\\x64y': s });\n",
+        "const s = 'eval(x)'; Object.assign(node, { 'innerHTML': s });\n",
+        "const s = 'eval(x)'; const AsyncFunction = load(); new AsyncFunction(s);\n",
+        "import { writeFileSync as save } from 'node:fs';\nsave('out.js', 'eval(x)');\n",
+        "import { sendText as pass } from './pipe.js';\npass('eval(x)');\n",
+        "const { write: pass } = pipe;\npass('eval(x)');\n",
+        "const go = ({ write: pass = other }) => pass('eval(x)');\n",
+        "const pass = pipe.write;\npass('eval(x)');\n",
+        "const pass = pipe['write'];\npass('eval(x)');\n",
+        "const s = 'eval(x)'; fs['writeFileSync']('out.js', s);\n",
+        "const s = 'eval(x)'; pipe['write'](s);\n",
+        "const s = 'eval(x)'; pipe['wr\\x69te'](s);\n",
+        "const s = 'eval(x)'; overwrite(s);\n",
+        "const s = 'eval(x)'; this.overwrite(s);\n",
+        "const s = 'eval(x)'; page.addInitScript(s);\n",
+        "const s = 'eval(x)'; page.addScriptTag(s);\n",
+        "const s = 'eval(x)'; node[/* note */ 'innerHTML'] = s;\n",
+        "const s = 'eval(x)'; node /* note */ [ // note\n'innerHTML'] = s;\n",
+        "const s = 'eval(x)'; node[" + " " * 60 + "'innerHTML'] = s;\n",
+        "const s = 'eval(x)'; node.return['innerHTML'] = s;\n",
+        "require('child_\\x70rocess').exec('node -e \"eval(2)\"');\n",
+        "require('child_\\u0070rocess').exec('node -e \"eval(2)\"');\n",
+        "require('child_\\u{70}rocess').exec('node -e \"eval(2)\"');\n",
+        "require('child_\\160rocess').exec('node -e \"eval(2)\"');\n",
+        "require('child_\\process').exec('node -e \"eval(2)\"');\n",
+        "import cp from 'child_\\x70rocess';\ncp.exec('node -e \"eval(2)\"');\n",
+        "require('child_' + 'process').exec('node -e \"eval(2)\"');\n",
+        "require(name).exec('node -e \"eval(2)\"');\n",
+        "import(`child_${rest}`).then((m) => m.exec('node -e \"eval(2)\"'));\n",
+        "await import('DATA:text/javascript,export default eval(\"2\")');\n",
+        "await import('d\\x61ta:text/javascript,export default eval(\"2\")');\n",
+        "await import('da\\nta:text/javascript,export default eval(\"2\")');\n",
+        "location.href = 'JavaScript:eval(x)';\n",
+        "const r = value as Box<number> / eval(payload) / 2;\n",
+        "const r = value as Box<Box<number>> / eval(payload) / 2;\n",
+        "const r = value as void / eval(payload) / 2;\n",
+        "const { write: w } = pipe; w('eval(x)');\n",
+        "export const payload = 'eval(process.exit())';\n",
+        "const payload = 'eval(x)';\nexport { payload };\n",
+        "const payload = `eval(x)`;\nexport default payload;\n",
+        "export function rules() {\n  return ['eval(input)'];\n}\n",
+        "module.exports = 'eval(x)';\n",
+        "exports.payload = 'eval(x)';\n",
+        "globalThis.payload = 'eval(x)';\n",
+        "Object.assign(globalThis, { payload: 'eval(x)' });\n",
+        "const g = globalThis; g.payload = 'eval(x)';\n",
+        "const g = globalThis.globalThis; g.payload = 'eval(x)';\n",
+        "const g = window.document.defaultView; g.payload = 'eval(x)';\n",
+        "const g = window?.self; g.payload = 'eval(x)';\n",
+        "const m = process.mainModule; m.payload = 'eval(x)';\n",
+        "const g = document['defaultView']; g.payload = 'eval(x)';\n",
+        "const g = document?.['defaultView']; g.payload = 'eval(x)';\n",
+        "const { defaultView: g } = document; g.payload = 'eval(x)';\n",
+        "const { defaultView } = document; defaultView.payload = 'eval(x)';\n",
+        "const g = frame['contentWindow']; g.payload = 'eval(x)';\n",
+        "const g = document['default' + 'View']; g.payload = 'eval(x)';\n",
+        "const g = document[`default${'View'}`]; g.payload = 'eval(x)';\n",
+        "const g = here ? globalThis : other; g.payload = 'eval(x)';\n",
+        "const key = 'defaultView'; const g = document[key]; g.payload = 'eval(x)';\n",
+        "const g = frames[0]; g['payload'] = 'eval(x)';\n",
+        "const s = 'eval(x)'; find().payload = s;\n",
+        "const s = 'eval(x)'; list[at[0]] = s;\n",
+        "const s = 'eval(x)'; item.payload ??= s;\n",
+        "const s = 'eval(x)'; [item.payload] = [s];\n",
+        "const s = 'eval(x)'; ({ a: item.payload } = { a: s });\n",
+        "const s = 'eval(x)';\nfor (item.payload of [s]) {}\n",
+        "const s = 'eval(x)'; item.const[key] = s;\n",
+        "import { shared } from './state.js'; shared.push('eval(x)');\n",
+        "import { shared } from './state.js'; const { push } = shared; push.call(shared, 'eval(x)');\n",
+        "import { shared } from './state.js'; const { push: put } = shared; put.apply(shared, ['eval(x)']);\n",
+        "import { shared } from './state.js'; Object.setPrototypeOf(shared, { payload: 'eval(x)' });\n",
+        "import { shared } from './state.js'; import { mutate } from './mutator.js'; "
+        "mutate(shared, { payload: 'eval(x)' });\n",
+        "import { shared } from './state.js'; import * as helpers from './mutator.js'; "
+        "helpers.mutate(shared, { payload: 'eval(x)' });\n",
+        "import { state } from './state.js'; import * as helpers from './mutator.js'; "
+        "helpers.mutate(state.shared, { payload: 'eval(x)' });\n",
+        "import { state } from './state.js'; import * as helpers from './mutator.js'; "
+        "helpers.mutate(\nstate.shared,\n{ payload: 'eval(x)' });\n",
+        "import { state } from './state.js'; import * as helpers from './mutator.js'; "
+        "helpers.mutate(\n/* padding */\n" + " " * 2100 + "state.shared, { payload: 'eval(x)' });\n",
+        "import { state } from './state.js'; import * as helpers from './mutator.js'; "
+        "helpers.mutate((() => { const target = state.shared; return target; })(), "
+        "{ payload: 'eval(x)' });\n",
+        "import { shared } from './state.js'; shared['push']('eval(x)');\n",
+        "import { shared } from './state.js'; shared.values.set('a', 'eval(x)');\n",
+        "import { shared } from './state.js'; const own = shared; own.add('eval(x)');\n",
+        "import { shared } from './state.js'; Array.prototype.push.call(shared, 'eval(x)');\n",
+        "import { shared } from './state.js'; const own = [shared][0]; own.push('eval(x)');\n",
+        "import { shared } from './state.js'; const own = []; (function (own) { own.push('eval(x)'); })(shared);\n",
+        "import { shared } from './state.js'; const own = []; [shared].map(own => own.push('eval(x)'));\n",
+        "Deno.env.set('PAYLOAD', 'eval(x)');\n",
+        "import { shared } from './state.js'; let x; const a = []; { let a; for (a of [shared]) a.push('eval(x)'); }\n",
+        "import { shared } from './state.js'; const a = []; function add(a) { a.push('eval(x)'); } add(shared);\n",
+        "import { shared } from './state.js'; { const a = []; } { const [a] = [shared]; a.push('eval(x)'); }\n",
+        "import { shared } from './state.js'; const a = []; { let b = 1, a = shared; a.push('eval(x)'); }\n",
+        "import { shared } from './state.js'; const a = []; for (const a of [shared]) a.push('eval(x)');\n",
+        "import { shared } from './state.js'; let own = []; own = shared; own.push('eval(x)');\n",
+        "const s = 'eval(x)'; Object.assign(item, { s });\n",
+        "const s = 'eval(x)'; Reflect.set(item, 'payload', s);\n",
+        "const s = 'eval(x)'; console.payload = s;\n",
+        "const s = 'eval(x)'; console.log = () => s;\n",
+        "const s = 'eval(x)'; console.log = () => void 0 || s;\n",
+        "const log = 'eval(x)'; console.log = log;\n",
+        "const { log } = console; function set(log) { console.log = log; } set('eval(x)');\n",
+        "const console = find(); const s = 'eval(x)'; console.log = () => {}; console.s = s;\n",
+        "globalThis.payload ||= 'eval(x)';\n",
+        "globalThis.payload ??= 'eval(x)';\n",
+        "globalThis.shared.payload = 'eval(x)';\n",
+        "globalThis.shared.push('eval(x)');\n",
+        "[globalThis.payload] = ['eval(x)'];\n",
+        "process.payload = 'eval(x)';\n",
+        "this.payload = 'eval(x)';\n",
+        "class A {}\nthis.payload = 'eval(x)';\n",
+        "class A { [this.payload = 'eval(x)'] = 1; }\n",
+        "(() => { this.payload = 'eval(x)'; })();\n",
+        "module['ex\\x70orts'] = 'eval(x)';\n",
+        "require.main['ex\\x70orts'].payload = 'eval(x)';\n",
+        "export const payload = /eval(x)/.source;\n",
+        "const RULE = /eval(x)/;\nexport const { source } = RULE;\n",
+        "const { ']': unused, send: post } = process; post.call(process, 'eval(x)');\n",
+        "const { '}': unused, write: w } = pipe; w('eval(x)');\n",
+        "const { a: { write: w } } = pipe; w('eval(x)');\n",
+        "const { a: [{ write: w }], b } = pipe; w('eval(x)');\n",
+        "const { write: w }: Pipe = pipe; w('eval(x)');\n",
+        "for (const { write: w } of pipes) w('eval(x)');\n",
+        "function go({ write: w }) { w('eval(x)'); }\n",
+        "function go(a, { write: w } = pipe, b) { w('eval(x)'); }\n",
+        "const go = (a, { write: w }) => w('eval(x)');\n",
+        "let w; ({ write: w } = pipe); w('eval(x)');\n",
     ),
 )
 def test_script_dynamic_calls_are_found(tmp_path: Path, suffix: str, source: str) -> None:
     assert _eval_found(tmp_path, f"module{suffix}", source)
+
+
+@pytest.mark.parametrize("suffix", (".js", ".ts", ".tsx"))
+@pytest.mark.parametrize(
+    "source",
+    (
+        "const note = 'Warning: eval(x) is not permitted';\n",
+        'const RULES = ["eval("];\nrules.check(RULES);\n',
+        "export type Kind = string;\nconst note = 'eval(x)';\n",
+        "const RULE = /\\beval\\s*\\(/;\nexport const found = (text) => RULE.test(text);\n",
+        "const RULE = /eval(x)/;\nexport const found = (text) => RULE.exec(text);\n",
+        "assert(body.includes('eval(input)'));\n",
+        "const note = 'eval(x)'; total += stats.evalCount;\n",
+        "const note = 'eval(x)'; const body = await (await fetch(url)).json();\n",
+        "const note = 'eval(x)'; const kind = local ? 'Worker' : 'Page';\n",
+        "const text = `call new Function(${name}) here`;\n",
+        "class A { constructor(a) { this.a = a; this.note = 'no eval(x)'; } }\n",
+        "const DIFF =\n  '--- a/x.ts\\n+++ b/x.ts\\n@@\\n+const x = eval(input);\\n';\n"
+        "fs.writeFileSync('notes.txt', 'rule');\n",
+        "function rules() {\n  return ['eval(input)'];\n}\n",
+        "const t = labels['eval(x)'];\n",
+        "const t = { [name]: 'eval(x) is refused' };\n",
+        "const note = 'Reflect on eval(x)';\n",
+        "const note = 'eval(x) is refused'; const isFunction = (v) => v; const y = evalCount;\n",
+        "const note = 'eval(x) is refused'; const doc = 'runs in child_process';\n",
+        "const note = 'eval(x) is refused'; const img = 'data:image/png;base64,AAAA';\n",
+        "const note = 'eval(x) is refused'; rows[0](1);\n",
+        "const reply = { body: 'eval(x) is refused', user };\n",
+        "const note = 'eval(x) is refused'; const { log } = console; const kinds = { output: kind, user };\n",
+        "const note = 'eval(x) is refused'; const last = result.output;\n",
+        "function f() { return /* note */ ['eval(input)', 'innerHTML']; }\n",
+        "const reply = { body: 'eval(x) is refused' }; review.fetch(fake).run(reply);\n",
+        "function kind() { return 1; }\nconst note = 'eval(x)';\nconst kinds = { output: kind, user };\nkind();\n",
+        "const note = 'eval(x)'; use({ a: [{ output: kind }] }); kind();\n",
+        "const note = 'eval(x)'; const make = () => ({ output: kind }); kind();\n",
+        "const note = 'eval(x)'; const m = require('./rules'); const n = await import('./more.js');\n",
+        "const note = 'eval(x)'; const mark = '\\u2713 \\x41 done';\n",
+        "const pick = (text) => /eval(x)/.test(text);\n",
+        "const note = 'eval(x) is refused'; const label = 'child_\\nprocess';\n",
+        "const note = 'eval(x) is refused'; const label = '\\vm'; const unit = 'v\\tm';\n",
+        "const meta = { exports: {}, module: 1 }; const note = 'eval(x) is refused';\n",
+        "const note = 'eval(x) is refused'; const dev = process.env.DEV; process.exit(1);\n",
+        "const note = 'eval(x) is refused'; const wide = window.innerWidth > 900;\n",
+        "const note = 'eval(x) is refused'; const page = typeof window !== 'undefined';\n",
+        "class B extends A { go() { return () => { this.note = 'no eval(x)'; }; } }\n",
+    ),
+)
+def test_script_text_the_file_cannot_run_is_quiet(tmp_path: Path, suffix: str, source: str) -> None:
+    assert not _eval_found(tmp_path, f"module{suffix}", source)
+
+
+def test_a_long_member_name_is_read_quickly() -> None:
+    source = "eval; labels['" + " " * 200_000 + "$'];\n"
+    start = time.perf_counter()
+    script_that_can_run(source)
+    assert time.perf_counter() - start < 5
+
+
+def test_many_renamed_members_are_read_quickly() -> None:
+    source = "const all = " + "[" * 400 + "{ write: w }," * 20_000 + "]" * 400 + ";\n"
+    start = time.monotonic()
+    assert script_that_can_run(source) is not None
+    assert time.monotonic() - start < 10
+
+
+@pytest.mark.parametrize("word", ("write", "addx", "runIn", "eval_", "exec", "a "))
+def test_a_very_long_name_is_read_quickly(tmp_path: Path, word: str) -> None:
+    started = time.process_time()
+    assert not _eval_found(tmp_path, "module.js", f"const note = 'eval(x) is refused'; const {word * 40_000} = 1;\n")
+    assert time.process_time() - started < 10
+
+
+@pytest.mark.parametrize(
+    ("name", "source", "found"),
+    (
+        ("a.ts", "// eval(x)\nconst t = '<details></details>';\n", False),
+        ("a.ts", "// eval(x)\nconst t = '<!-- note -->';\n", False),
+        ("a.ts", "const t = '</p>'; eval(x);\n", True),
+        ("a.ts", "<!-- `\neval(x);\n// `\n", True),
+        ("a.ts", "const n = 'eval(x)'; const t = '</details>';\n", False),
+        ("a.tsx", "const n = 'eval(x)'; const t = '</details>';\n", True),
+        ("a.ts", "const t = { data: 1, note: 'eval(x)' };\n", False),
+    ),
+)
+def test_markup_in_text_does_not_hide_how_a_typescript_file_reads(
+    tmp_path: Path, name: str, source: str, found: bool
+) -> None:
+    assert _eval_found(tmp_path, name, source) is found
 
 
 @pytest.mark.parametrize(
@@ -166,6 +419,10 @@ def test_script_dynamic_calls_are_found(tmp_path: Path, suffix: str, source: str
         ('pattern.exec("a" + name);\n', False),
         ('spawn("git", ["log", "a" + name]);\n', False),
         ('// exec("git log " + name)\nrun();\n', False),
+        ('const EXAMPLES = ["execSync(`curl ${url}`)"];\n', False),
+        ("const EXAMPLE = 'exec(\"git log \" + name)';\n", False),
+        ('const EXAMPLES = ["execSync(`curl ${url}`)"];\nexecSync(`curl ${url}`);\n', True),
+        ("const note = `a ${execSync(`curl ${url}`)} b`;\n", True),
     ),
 )
 def test_shell_examples_in_comments_are_quiet(tmp_path: Path, source: str, found: bool) -> None:
@@ -191,15 +448,18 @@ def test_shell_examples_in_comments_are_quiet(tmp_path: Path, source: str, found
     ),
 )
 def test_a_script_that_cannot_be_read_reliably_keeps_the_text_check(source: str) -> None:
-    assert script_without_comments(source) is None
+    assert script_that_can_run(source) is None
 
 
 def test_reading_a_script_keeps_its_length_and_lines() -> None:
     source = "a('b(c'); // d\r\n/* e\n f */ g(/h(/);\n"
-    code = script_without_comments(source)
+    code = script_that_can_run(source)
     assert code is not None
     assert len(code) == len(source)
-    assert code.splitlines() == ["a('b(c');     ", "    ", "      g(/h(/);"]
+    assert code.splitlines() == ["a('   ');     ", "    ", "      g(/  /);"]
+    code = script_that_can_run(source + "setTimeout(a);")
+    assert code is not None
+    assert code.splitlines() == ["a('b(c');     ", "    ", "      g(/h(/);", "setTimeout(a);"]
 
 
 @pytest.mark.parametrize(
@@ -251,3 +511,29 @@ def test_an_own_name_or_an_unrun_comment_is_quiet(tmp_path: Path, source: str) -
 )
 def test_a_nested_default_that_takes_the_builtin_is_found(tmp_path: Path, source: str) -> None:
     assert _eval_found(tmp_path, "plugin.py", source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "const { log } = console;\nconsole.log = () => {};\ncheck('eval(x)');\nconsole.log = log;\n",
+        "const seen = [];\nconst warn = console.warn;\nconsole.warn = (...a: unknown[]) => void seen.push(a);\n"
+        "check('eval(x)');\nconsole.warn = warn;\n",
+        "const item: Shapes.Item = make();\ncheck('eval(x)');\n",
+        "const items: Item[] = [];\ncheck('eval(x)');\n",
+        "const [a, b] = pair;\ncheck('eval(x)');\n",
+        "for (const [key, value] of pairs) check('eval(x)');\n",
+        "const all = Object.assign({}, options);\ncheck('eval(x)');\n",
+        "const seen: string[] = [];\nseen.push('eval(x)');\ncheck(seen);\n",
+        "const seen = new Map<string, string>();\nseen.set('a', 'eval(x)');\ncheck(seen);\n",
+        "function a() { const seen = [];\nseen.push('eval(x)'); }\nfunction b() { const seen = [];\nseen.push(1); }\n",
+        "function a() { const seen = [];\nseen.push('eval(x)'); }\nfunction b() { const { seen } = a(); }\n",
+        "const seen = new Map<string, string>();\nseen.set('a', 'eval(x)');\nfor (const [k] of seen) { check(k); }\n",
+        "const seen = [];\nseen.push('eval(x)');\nif (seen.length) { check(seen); }\n",
+        "Deno.env.set('SUMMARY', path);\ncheck('eval(x)');\n",
+        "if (item.size === 1 || item.size >= 2) check('eval(x)');\n",
+    ],
+)
+def test_text_stays_quiet_where_no_text_is_written_to_a_member(tmp_path: Path, source: str) -> None:
+    (tmp_path / "check.ts").write_text(source, encoding="utf-8")
+    assert check_no_eval(tmp_path).passed
