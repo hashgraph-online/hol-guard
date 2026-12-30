@@ -121,8 +121,10 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   const [recent, setRecent] = useState(() => sending ? [] : readRecentProjects());
   const [expanded, setExpanded] = useState<string>();
   const suggestedFolder = expanded ?? suggestion;
-  const shortcut = !team && !additional && !existing && !previousFolder && !suggestedFolder
-    ? recent.find(item => item.app === app && !item.files.length)?.workspace : undefined;
+  // A team choice shouldn't also appear as a shortcut for its first app.
+  const recentApp = team ? "cluster-team" : app;
+  const shortcut = !additional && !existing && !previousFolder && !suggestedFolder
+    ? recent.find(item => item.app === recentApp && !item.files.length)?.workspace : undefined;
   const [remember, setRemember] = useState(false);
   const request = useRef<AbortController | null>(null);
   const requestedFolder = useRef<string | undefined>(undefined);
@@ -298,6 +300,11 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (!signal.aborted) setStep("unknown");
     }
   }
+  function rememberFolder() {
+    if (!sending && remember && !readRecentProjects().some(item => item.workspace === path)) {
+      rememberProject({ workspace: path, app: recentApp, files: [] });
+    }
+  }
   async function save(proof?: ContextProof) {
     if (!sending && !accessMode && (step === "review" || step === "proof")) return;
     if (refreshing || !path || (step !== "review" && step !== "proof" && step !== "unknown" && step !== "revoked")) return;
@@ -310,7 +317,11 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         team.onSaving?.(true);
         const result = await setupClusterTeam(team, path, proof, signal, reuse);
         if (signal.aborted) return;
-        if (typeof result==="string") setStep(result); else ready(result[0], result);
+        if (typeof result === "string") setStep(result);
+        else {
+          rememberFolder();
+          ready(result[0], result);
+        }
         return;
       }
       if (step === "revoked") {
@@ -327,9 +338,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (signal.aborted) return;
       const confirmed = confirmedProject(scopes, grant, path, app, sending, notes, files);
       if (confirmed) {
-        if (!sending && remember && grant && !readRecentProjects().some(item => item.workspace === path)) {
-          rememberProject({ workspace: path, app, files: [] });
-        }
+        if (grant) rememberFolder();
         ready(confirmed);
         return;
       }
@@ -445,7 +454,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         <span><strong className="block">{title}</strong>{description}</span>
       </label>)}
     </fieldset>}
-    {!team && !sending && !recent.some(item => item.workspace === path) && <label className="flex min-h-11 items-center gap-2">
+    {!sending && !recent.some(item => item.workspace === path) && <label className="flex min-h-11 items-center gap-2">
       <input type="checkbox" checked={remember} disabled={step !== "review"} onChange={event => setRemember(event.target.checked)} />
       Save this folder path in CIGAR’s recent projects in this browser. You’ll still approve access after a restart.
     </label>}
@@ -491,7 +500,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         const sameFolder = reviewedFolder.current === (previousFolder || suggestedFolder || shortcut);
         (sameFolder && reviewButton.current ? reviewButton.current : node).focus();
       }}>
-      {team ? folderLabel : setupLabel}
+      {team && (!shortcut || help) ? folderLabel : setupLabel}
     </ActionButton>
     {additional && <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setExpanded(undefined)}>Cancel</ActionButton>}
     <FolderPickerDialog forCluster open={step === "pick"} initialPath={null} onCancel={cancel}
