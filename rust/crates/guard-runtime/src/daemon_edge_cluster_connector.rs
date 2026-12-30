@@ -56,6 +56,7 @@ pub(super) fn setup(
             200,
             json!({"state":"open","session_id":*link.session.lock().ok()?,
                 "discovery":match link.discovery.load(Ordering::Relaxed) {
+                    4 => "conversation_missing",
                     3 => "setup_failed",
                     2 => "tools_requested",
                     1 => "initializing",
@@ -167,6 +168,10 @@ pub(super) fn setup(
                             break;
                         }
                         if app == "grok-bot" && !same_chat(&request, &mut conversation) {
+                            // A rejected call from another chat must not change a bound session.
+                            if conversation.is_none() && setup_request(&request) {
+                                worker.discovery.store(4, Ordering::Relaxed);
+                            }
                             respond(&mut socket, "403 Forbidden", None);
                             continue;
                         }
@@ -352,6 +357,8 @@ fn rpc(
                     return Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,
                         "message":"Call get_context_status with an empty arguments object and a valid JSON-RPC 2.0 request ID."}}));
                 }
+                // A valid retry supersedes any previous setup diagnostic.
+                link.discovery.store(2, Ordering::Relaxed);
             } else if link.session.lock().ok()?.is_none() {
                 return Some(json!({"jsonrpc":"2.0","id":id,"result":{"isError":true,
                     "content":[{"type":"text","text":"Call get_context_status first to request project access in Guard."}]}}));
