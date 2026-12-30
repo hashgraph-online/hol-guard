@@ -13,10 +13,10 @@
 //! the sandbox off for a folder, never on.
 
 use crate::contained_box_refusal::{
-    self as refusal, folder_note, recent, refused, says_too_large, written, TOO_LARGE,
+    self as refusal, folder_note, refused, says_too_large, written, younger_than, TOO_LARGE,
 };
 #[cfg(test)]
-use crate::contained_box_refusal::{REFUSALS, REFUSAL_AGE};
+use crate::contained_box_refusal::{recent, REFUSALS, REFUSAL_AGE};
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -27,6 +27,9 @@ use std::time::{Duration, Instant};
 const ANSWER_AGE: Duration = Duration::from_secs(600);
 /// An answer this old is searched for again while it is still used.
 const REFRESH_AGE: Duration = Duration::from_secs(300);
+/// How old the note on a folder refused for its size is when a command there
+/// has the folder searched again. Until then the note itself keeps the review.
+const RETRY_AGE: Duration = ANSWER_AGE;
 /// How long a hook waits for a search of a folder it has no answer for. A
 /// small folder finishes inside it, so its first command already uses the box.
 const WAIT: Duration = Duration::from_millis(if cfg!(test) { 10_000 } else { 150 });
@@ -286,11 +289,11 @@ fn forget_answers() {
 }
 
 /// Search a folder refused for its size again in the background once its note
-/// has aged. The note goes when the folder fits with half the limits to spare,
+/// is [`RETRY_AGE`] old. The note goes when the folder fits with room to spare,
 /// and is renewed when it does not. The command that asks is not affected.
 pub(crate) fn recheck(guard_home: Option<&Path>, workspace: &Path, home: Option<&Path>) {
     if let Some(guard_home) = guard_home {
-        let bounds = crate::restricted_pytest::shrunk_bounds();
+        let bounds = crate::restricted_pytest::retry_bounds();
         recheck_with(
             memory(),
             guard_home,
@@ -304,7 +307,9 @@ fn recheck_with(memory: &Arc<Memory>, guard_home: &Path, workspace: &Path, searc
     let (Some(note), Some(folder)) = (folder_note(guard_home, workspace), folder(workspace)) else {
         return;
     };
-    let Some(noted) = written(&note).filter(|at| !recent(*at) && says_too_large(&note)) else {
+    let Some(noted) =
+        written(&note).filter(|at| !younger_than(*at, RETRY_AGE) && says_too_large(&note))
+    else {
         return;
     };
     let settle: Search = Box::new(move || {

@@ -78,7 +78,7 @@ use names::{
     credential_file, credential_named, git_object_index, holds_git_index, index_lists, keep_count,
     keep_seen, untracked,
 };
-use walker::{every_name, gone, nested_repository, unfound, walk, Stat};
+use walker::{counting, every_name, gone, nested_repository, unfound, Stat};
 
 /// Reason code for a protected file whose other names could not all be found.
 pub(super) const LINKED_PROTECTED_REASON_CODE: &str = "workspace_contained_protected_file_linked";
@@ -126,15 +126,14 @@ pub(in crate::restricted_pytest) fn linked_protected_aliases(
     Ok([names.closed, names.unwritable].concat())
 }
 
-/// The repositories nested below `roots`, found by the search
-/// [`linked_protected_aliases`] runs. An error where that one errs.
-pub(in crate::restricted_pytest) fn nested_repositories_within(
+/// What that search finds. An error where [`linked_protected_aliases`] errs.
+pub(in crate::restricted_pytest) fn found_within(
     roots: &[&Path],
     bounds: Bounds,
-) -> Result<BTreeSet<PathBuf>, RestrictedPytestError> {
+) -> Result<Found, RestrictedPytestError> {
     let mut found = Found::default();
     protected_names_within(roots, bounds, &mut found)?;
-    Ok(found.nested)
+    Ok(found)
 }
 
 /// [`linked_protected_aliases`], also naming every repository below `roots`.
@@ -235,7 +234,7 @@ fn withheld(
                             },
                         ))
             };
-            stable = walk(root, bounds, &sensitive, |path, relative, entry| {
+            let (whole, counts) = counting(root, bounds, &sensitive, |path, relative, entry| {
                 found.nested.extend(nested_repository(path, relative));
                 found.visit(path, relative);
                 let protected = set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}"));
@@ -333,6 +332,8 @@ fn withheld(
                     }
                 }
             })?;
+            stable = whole;
+            found.counts.insert(root.clone(), counts);
             if !stable {
                 break;
             }
@@ -396,8 +397,7 @@ fn withheld(
     ordinary.retain(|id, (count, names)| {
         (names.len() as u64) < *count && !linked.contains_key(id) && !stored.contains_key(id)
     });
-    // An index that is also a protected file, or has an ordinary name, is
-    // judged as that.
+    // An index also protected, or with an ordinary name, is judged as that.
     indexes.retain(|id, _| {
         !linked.contains_key(id) && !stored.contains_key(id) && !ordinary.contains_key(id)
     });

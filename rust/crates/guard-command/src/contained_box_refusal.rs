@@ -8,8 +8,8 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// How long a launch's refusal keeps a folder out of the box, and how long one
-/// over its size stands before the folder is searched again.
+/// How long a launch's refusal keeps a folder out of the box. A [`TOO_LARGE`]
+/// one stands until a search finds the folder small enough.
 pub(crate) const REFUSAL_AGE: Duration = Duration::from_secs(3600);
 pub(crate) const REFUSALS: &str = "contained-box-refused-v1";
 /// What the note holds when the folder was too large to search. Such a note
@@ -97,11 +97,16 @@ pub(crate) fn written(note: &Path) -> Option<SystemTime> {
     std::fs::symlink_metadata(note).ok()?.modified().ok()
 }
 
-/// A note dated in the future counts as recent.
-pub(crate) fn recent(written: SystemTime) -> bool {
+/// Whether a note was written less than `age` ago. One dated in the future
+/// counts as new.
+pub(crate) fn younger_than(written: SystemTime, age: Duration) -> bool {
     SystemTime::now()
         .duration_since(written)
-        .map_or(true, |age| age < REFUSAL_AGE)
+        .map_or(true, |since| since < age)
+}
+
+pub(crate) fn recent(written: SystemTime) -> bool {
+    younger_than(written, REFUSAL_AGE)
 }
 
 /// Whether a launch refused `workspace` recently, or refused it for its size
