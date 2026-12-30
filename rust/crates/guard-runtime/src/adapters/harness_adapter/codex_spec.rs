@@ -134,7 +134,10 @@ pub(super) fn publication_spec(ctx: &Ctx, launch: &Map<String, Value>) -> Step<V
 /// Only launch facts can select a recovery specification.
 pub(crate) fn bind_recovery_launch(fields: &mut Map<String, Value>) -> Step<()> {
     let launch = fields.remove("launch").ok_or(Failure::Invalid)?;
-    if fields.contains_key("spec") || fields.contains_key("config") {
+    if ["spec", "config", "owner_launch"]
+        .iter()
+        .any(|k| fields.contains_key(*k))
+    {
         return Err(Failure::Invalid);
     }
     let ctx = Ctx::parse(fields.get("context")).map_err(|_| Failure::Invalid)?;
@@ -146,6 +149,9 @@ pub(crate) fn bind_recovery_launch(fields: &mut Map<String, Value>) -> Step<()> 
     let guard = spec["guard_home"].as_str().ok_or(Failure::Invalid)?;
     if ctx.resolved(Path::new(home)) != ctx.resolved(Path::new(guard)) {
         return Err(Failure::Invalid);
+    }
+    if fields["context"].get("selected_before_install").is_some() {
+        fields.insert("owner_launch".into(), launch);
     }
     fields.insert("config".into(), anchored(&ctx, &spec, "config_path"));
     fields.insert("spec".into(), spec);

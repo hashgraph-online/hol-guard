@@ -86,6 +86,7 @@ def _owner_context(
 
 def installation_context(context: dict[str, object], harness: str, *, deadline: float | None) -> dict[str, object]:
     """Reconstruct the caller stamp used by the fresh install owner."""
+    from .native_caller import runtime_facts
     from .native_runtime import native_bundled_helper_status, native_runtime_status
 
     status = _native_runtime_status_memo() if deadline is None else native_runtime_status(deadline_monotonic=deadline)
@@ -100,7 +101,9 @@ def installation_context(context: dict[str, object], harness: str, *, deadline: 
         helper = native_bundled_helper_status(deadline_monotonic=limit if deadline is None else min(limit, deadline))
         if helper.manifest is None or helper.capabilities is None or feature not in helper.capabilities.features:
             raise NativeRunnerAuthorityError(failure)
-        return _owner_context(context, status, helper, failure)
+        owner = _owner_context(context, status, helper, failure)
+        owner["selected_before_install"] = runtime_facts(status)
+        return owner
     raise NativeRunnerAuthorityError("native_install_owner_unavailable")
 
 

@@ -61,6 +61,9 @@ pub(crate) fn prepare_review(op: &str, fields: &Map<String, Value>) -> Result<Va
     for key in ["home", "config", "context", "spec", "package_roots"] {
         args.insert(key.into(), fields.get(key).ok_or(ERR_INVALID)?.clone());
     }
+    if let Some(launch) = fields.get("owner_launch") {
+        args.insert("owner_launch".into(), launch.clone());
+    }
     args.insert("operation_id".into(), json!(id));
     let mut call = Call {
         args: &args,
@@ -81,14 +84,15 @@ pub(crate) fn prepare_review(op: &str, fields: &Map<String, Value>) -> Result<Va
 fn capture(op: &str, fields: &Map<String, Value>, call: &mut Call<'_>, ask: &Ask) -> Step<Value> {
     const INVALID: Fault = Fault::Transition("native_transition_invalid");
     const CHANGED: Fault = Fault::Transition("native_runtime_generation_changed");
-    let mut fresh = match op {
-        "review_inverse" => publication_inverse_prepare::prepare(call)?,
-        "review_repair" => publication_repair_prepare::prepare(call)?,
+    let (mut fresh, owner) = match op {
+        "review_inverse" => (
+            publication_inverse_prepare::prepare(call)?,
+            fields["context"]["caller"]["native_runtime"].clone(),
+        ),
+        "review_repair" => publication_repair_prepare::prepare_with_owner(call)?,
         _ => return Err(INVALID),
     };
-    let expected = fields["context"]["caller"]["native_runtime"]
-        .as_object()
-        .ok_or(CHANGED)?;
+    let expected = owner.as_object().ok_or(CHANGED)?;
     let facts = fields
         .get("inspection")
         .and_then(Value::as_object)
