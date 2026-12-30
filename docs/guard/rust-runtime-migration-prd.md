@@ -40,6 +40,8 @@ Rust checks grouped commands, environment activation and inline shells before di
 
 Rust reads the original command, separates environment settings, preserves the timeout and selects the runner. Recheck the original receipt even when the runner drops every setting. Resolve a package script at most once. Keep the parent directory check when a nested tool uses a carried or dropped setting.
 
+The Rust verifier must reconstruct the complete ordered directory list and command from the original arguments before choosing the callback role and receipt source. An inline runner can carry an issued receipt through a plain answer. Each capability check needs its own live answer, even for the same argument list. Keep planning and verification within the same deadline on both runtime selections.
+
 Rust checks each receipt and chooses the next action in the same call. A nested tool must satisfy the parent directory policy even if its local receipt matched. A retry requires a fresh matching receipt and cannot trigger another retry. When the selected runtime lacks this operation, use the verified bundled binary for the receipt check only. The live authority still supplies each decision. Verify both selections on the combined candidate.
 
 For both repair and rollback, the Rust writer must verify the captured plan against live files before signing and after exclusive creation. Reopen the exact file and return its digest only after the second check. Pin rollback to the captured journal identity and predecessor dependencies. Keep the install transaction open throughout the operation. A lost reply cannot trigger another write.

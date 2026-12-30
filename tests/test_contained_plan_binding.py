@@ -344,6 +344,28 @@ def test_wrapped_tool_cannot_drop_the_parent_check(tmp_path: Path) -> None:
     assert authorization_plan("runner", argv, **context).mode == "anchor"
 
 
+def test_inline_runner_cannot_carry_its_receipt_into_a_capability(tmp_path: Path) -> None:
+    context = {
+        "kind": "inline_eval",
+        "profile": "node-eval-readonly-v1",
+        "workspace": str(tmp_path),
+        "cwd": str(tmp_path / "nested"),
+    }
+    argv = ("node", "-e", "console.log(1)")
+    runner = authorization_plan("runner", argv, **context)
+    assert runner.directories == [None]
+    assert runner.role == "planned" and runner.mode == "carry" and runner.carry
+    capability = authorization_plan("capability", argv, **context)
+    assert capability.directories == [context["workspace"], context["cwd"]]
+    assert capability.role == "capability" and capability.mode == "live" and not capability.carry
+    with pytest.raises(RestrictedPytestError):
+        bound_contained_steps(
+            {"operation": "capability", "command": argv, **context},
+            {"command": runner.command, "directories": capability.directories, "receipt": runner.mode},
+            deadline=time.monotonic() + 9,
+        )
+
+
 def test_live_runner_requires_the_original_command_and_every_directory(tmp_path: Path) -> None:
     caller = tmp_path / "caller"
     project = caller / "nested project"
