@@ -83,6 +83,12 @@ _SCRIPT_SINK_NAME_RE = re.compile(
     r"[\"'`](?:node:)?(?:child_process|worker_threads|vm|repl)(?:/promises)?[\"'`]"
     r"|(?i:javascript:|data:(?!image/(?:png|jpe?g|gif|webp)[;,])(?:[\w.+-]+/|[,;]))"
 )
+# Another file can run a value that this one gives away.
+_SCRIPT_EXPORT_RE = re.compile(
+    r"(?<![\w$.])export\b(?!\s*(?:type|interface|declare)\b)|(?<![\w$])exports\b"
+    r"|(?<![\w$])(?:globalThis|window|global|self)\s*\.\s*[\w$]+\s*=(?!=)"
+    r"|(?:assign|definePropert(?:y|ies))\s*\(\s*(?:globalThis|window|global|self)\b"
+)
 # ``child_\x70rocess`` is another way to write ``child_process``.
 _SCRIPT_ESCAPE_RE = re.compile(
     r"\\(?:u\{0*(?P<point>[0-9a-fA-F]{1,6})\}|u(?P<four>[0-9a-fA-F]{4})|x(?P<two>[0-9a-fA-F]{2})"
@@ -685,6 +691,7 @@ def script_that_can_run(content: str, *, markup: bool = True) -> str | None:
     """Blank the comments of a script, and its text where nothing in the file could run it.
 
     Text stays in a file that runs, writes or sends text, as it does for Python.
+    A string also stays in a file that exports, because another file may run it.
     A unified diff is blanked in any file.
     """
     reader = _read_script(content, markup=markup)
@@ -698,4 +705,11 @@ def script_that_can_run(content: str, *, markup: bool = True) -> str | None:
         or _script_uses_text(_blank_spans(code, texts))
     ):
         texts = [span for span in texts if _DIFF_TEXT_RE.match(content, *span)]
+    elif _SCRIPT_EXPORT_RE.search(_blank_spans(code, texts)):
+        # A regular expression only searches, so it is no text to run.
+        texts = [
+            (start, end)
+            for start, end in texts
+            if content[start - 1] == "/" or _DIFF_TEXT_RE.match(content, start, end)
+        ]
     return _blank_spans(code, texts)
