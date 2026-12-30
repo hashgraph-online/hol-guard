@@ -18,6 +18,9 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests import harness_ops_support as harness_support
 from tests.codex_hook_paths_support import hook_manifest_path
 
+# A masked relay feature makes the install caller disagree with the selected runtime.
+pytestmark = pytest.mark.native_mcp_relay
+
 
 def installed_context(tmp_path):
     home, workspace = tmp_path / "home", tmp_path / "workspace"

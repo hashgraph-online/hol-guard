@@ -8,17 +8,17 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `5fa71d63f4`, the 42 remaining Guard Python paths containing `hook` total 11,176 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `6337159fe5`, the 42 remaining Guard Python paths containing `hook` total 11,155 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
   | Worker, routes and server registry | 12 | 3,491 |
   | Native adapters and projections | 9 | 3,019 |
-  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,840 |
+  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,819 |
   | CLI | 4 | 947 |
   | Other entry points, containment and removal | 8 | 1,879 |
 
-  Count each path once. At `5fa71d63f4`, 91 other Guard modules imported at least one of these 42 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
+  Count each path once. At `6337159fe5`, 91 other Guard modules imported at least one of these 42 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
 
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [x] Compare the packaged worker exception replies with a live 3.63.0 resident for Pi, OMP and the three aliases on macOS arm64. Each returned an unrestricted destination with readable, empty configuration, withheld on invalid configuration and recovered after removal. The 3.62.0 probe returned `absent` in all three states. Its fallback withheld for all five names.
@@ -46,9 +46,12 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] Verify the installed macOS arm64 wheel at `9e6fdedbb9`. All 1,281 Guard Python modules matched the source and 32 retired paths were absent. The native outage contract matched the installed copy before and after a malformed request. All 22 event probes left activity recording to the caller. Both 3.63.0 and 3.62.0 passed the installed publisher checks. Windows job lifetime remains unverified.
 - [x] At `971f9cc53f`, the installed macOS arm64 publisher sent the expected observations with both 3.63.0 and 3.62.0. Replacing a binding cleared stale capabilities. Each optional flag could be enabled independently.
 - [ ] Remove the remaining Python framing in `native_policy_snapshot_direct_lane.py` and `native_policy_publisher_transitions.py` in #11095. The separate hook state module is gone. Check that both resident versions still receive the same bounded observations.
-- [ ] Finish the source and wheel inventory. At `5fa71d63f4`, the cleanup gate tracks 8,070 lines across 30 Python files for hook control and transport. This scope overlaps the filename inventory above. Both wheel variants passed the gate. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
+- [ ] Finish the source and wheel inventory. At `6337159fe5`, the cleanup gate tracks 8,070 lines across 30 Python files for hook control and transport. This scope overlaps the filename inventory above. Both wheel variants passed the gate. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 
 ### Installed behavior
+
+- [x] At `6337159fe5` on macOS arm64, the installed 3.63.0 observer used the daemon’s artifact parser in Rust. With both 3.63.0 and 3.62.0 selected, a retained executable could not stand in for a source install. The config and manifest stayed unchanged. The checks used the real relay features because masking them changed the caller identity. Manifest targets, launcher cleanup and publisher checks passed on both selections. With the earlier resident running, shim installation, settings refresh and catalog recovery passed.
+- [ ] Verify the positive retained executable case with the frozen candidate. Keep `codex_hook_runtime_trust.py` as an inert manifest marker until earlier installations no longer need its path. The earlier resident still needs its original wire format.
 
 - [x] At `5fa71d63f4` on macOS arm64, the installed 3.63.0 wheel matched all 1,281 Guard Python modules and excluded 32 retired paths. Its removal contract matched the executable. With both 3.63.0 and 3.62.0 selected, a rejected timestamp left all targets unknown and the ledger unchanged. A fresh preview identified only the managed harness. Both selections passed the backup, symlink, ledger refresh and CLI preview checks.
 
