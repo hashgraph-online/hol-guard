@@ -97,7 +97,11 @@ _SCRIPT_EXPORT_RE = re.compile(
     r"(?!(?:\s*\??\.\s*" + _SHARED_MEMBER + r")+(?![\w$])(?!\s*(?:\??\.|[-+*/%&|^?]{0,3}=(?![=>])|[\[(\]},]|of\b)))"
     r"|(?<!typeof )(?<![\w$.])process(?![\w$])(?!\s*:)"
     r"(?!(?:\s*\??\.\s*[\w$]+)+(?![\w$])(?!\s*(?:\??\.\s*[\w$]|[-+*/%&|^?]{0,3}=(?![=>]))))"
-    r"|\.\s*(?:globalThis|defaultView|contentWindow|mainModule)(?![\w$])"
+    # These names lead to a shared object however they are looked up.
+    r"|\.\s*globalThis(?![\w$])|(?<![\w$])(?:defaultView|contentWindow|mainModule)(?![\w$])"
+    r"|\[\s*[\"'`](?:globalThis|window|global|self|top|parent|frames|opener)[\"'`]\s*\]"
+    # So can a name put together from pieces.
+    r"|\[\s*(?:[\"'][^\"'\n]*[\"']\s*\+|`[^`\n]*\$\{)"
     # An escaped member name can spell any of these.
     r"|\[\s*[\"'`][^\"'`\n]*\\"
 )
