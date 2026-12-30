@@ -356,6 +356,16 @@ pub fn classify_project_document(target: &str, cwd: &Path) -> SourcePathDecision
     classify(target, cwd, None, false, true)
 }
 
+/// Whether `target` is, character for character, the name of a file that
+/// exists. `What to give?.md` is then that one file and not a pattern. Every
+/// path and content check still runs on the file it names. Windows allows
+/// neither `*` nor `?` in a name, so there they stay a pattern.
+fn names_existing_file(target: &str, cwd: &Path, home: Option<&Path>) -> bool {
+    !(cfg!(windows) && target.contains(['*', '?']))
+        && resolve_candidate(target, Some(cwd), home.unwrap_or_else(|| Path::new("")))
+            .is_ok_and(|path| path.is_file())
+}
+
 fn classify(
     target: &str,
     cwd: &Path,
@@ -377,6 +387,7 @@ fn classify(
     if stripped
         .chars()
         .any(|character| matches!(character, '*' | '?' | '{' | '}'))
+        && (documents || !names_existing_file(stripped, cwd, home))
     {
         return SourcePathDecision::deny("glob_pattern");
     }

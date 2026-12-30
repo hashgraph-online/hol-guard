@@ -32,11 +32,8 @@ pub fn classify_scannable_source_path(
         return strict;
     }
     let stripped = target.trim().trim_matches(['\'', '"']);
-    if stripped.is_empty()
-        || stripped
-            .chars()
-            .any(|character| matches!(character, '*' | '?' | '{' | '}' | '\0'))
-    {
+    // The strict check above already refused a pattern that names no file.
+    if stripped.is_empty() || strict.reason_code == "glob_pattern" || stripped.contains('\0') {
         return SourcePathDecision::deny("invalid_explicit_source_path");
     }
     let Ok(lexical) = resolve_candidate(stripped, Some(cwd), home.unwrap_or_else(|| Path::new("")))
