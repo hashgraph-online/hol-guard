@@ -5,13 +5,12 @@ import json
 import re
 from dataclasses import dataclass
 from functools import lru_cache
-from importlib.resources import files
 from pathlib import Path
 from typing import TypedDict, cast
 
 from .trust_helpers import build_adapter_score, build_domain_score
 from .trust_models import TrustDomainScore
-from .trust_specs import INSTRUCTION_TRUST_SPEC
+from .trust_specs import INSTRUCTION_TRUST_SPEC, read_trust_asset
 
 _RUBRIC_SHA256 = "6d716bb6aec72dea21ab3b5f180d2824b727c19f4b73ea8431d2c817bd082b2a"
 
@@ -33,9 +32,7 @@ class _Rubric(TypedDict):
 
 @lru_cache(maxsize=1)
 def _rubric() -> _Rubric:
-    path = files("codex_plugin_scanner").joinpath("guard/contracts/data/trust/instruction-rubric.v1.json")
-    with path.open("rb") as stream:
-        raw = stream.read(16_385).replace(b"\r\n", b"\n")
+    raw = read_trust_asset("instruction-rubric.v1.json")
     if hashlib.sha256(raw).hexdigest() != _RUBRIC_SHA256:
         raise ValueError("Bundled instruction trust rubric digest mismatch.")
     table = cast(_Rubric, json.loads(raw))

@@ -20,11 +20,47 @@ fn packaged_instruction_rubric_preserves_historical_scores_and_evidence() {
             row["item_kind"].as_str().unwrap(),
         );
         let expected = &row["expected"];
+        let request = serde_json::json!({
+            "text": row["text"], "term_text": row["term_text"], "is_json_object": row["is_json_object"],
+            "role": row["role"], "item_kind": row["item_kind"]
+        });
+        let domain = domain_request(&request).unwrap();
         if expected.is_null() {
             assert!(actual.is_none(), "{}", row["case"]);
+            assert!(domain.is_none());
             continue;
         }
         let actual = actual.unwrap();
+        let domain = domain.unwrap();
+        for key in [
+            "domain",
+            "profile_id",
+            "profile_version",
+            "spec_id",
+            "spec_version",
+            "score",
+        ] {
+            assert_eq!(domain[key], expected[key], "{} {key}", row["case"]);
+        }
+        for (native, historical) in domain["adapters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(expected["adapters"].as_array().unwrap())
+        {
+            for key in ["adapter_id", "label", "weight", "emitted"] {
+                assert_eq!(native[key], historical[key], "{} {key}", row["case"]);
+            }
+            let components = native["components"].as_array().unwrap();
+            let historical_components = historical["components"].as_array().unwrap();
+            assert_eq!(components.len(), historical_components.len());
+            for (native, historical) in components.iter().zip(historical_components) {
+                assert_eq!(native["score"].as_f64(), historical["score"].as_f64());
+                for key in ["key", "rationale", "evidence"] {
+                    assert_eq!(native[key], historical[key], "{} {key}", row["case"]);
+                }
+            }
+        }
         assert_eq!(
             actual.score,
             expected["score"].as_f64().unwrap(),
