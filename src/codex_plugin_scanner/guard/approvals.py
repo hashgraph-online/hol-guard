@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import importlib.metadata
-import json
 import logging
 import threading
 import time
@@ -1121,38 +1120,6 @@ def attach_primary_approval_link(
             payload[key] = value
 
 
-_LIVE_HOOK_VERIFICATION_CACHE_TTL_SECONDS = 15.0
-_LIVE_HOOK_VERIFICATION_CACHE_LOCK = threading.Lock()
-_LIVE_HOOK_VERIFICATION_CACHE: dict[tuple[str, str], tuple[float, dict[str, bool]]] = {}
-_LIVE_HOOK_VERIFICATION_INFLIGHT: dict[tuple[str, str], threading.Event] = {}
-_CANONICAL_INSTALLS_CACHE_LOCK = threading.Lock()
-_CANONICAL_INSTALLS_CACHE: dict[str, tuple[float, list[dict[str, object]]]] = {}
-
-
-def _clear_runtime_health_probe_caches() -> None:
-    with _LIVE_HOOK_VERIFICATION_CACHE_LOCK:
-        _LIVE_HOOK_VERIFICATION_CACHE.clear()
-        _LIVE_HOOK_VERIFICATION_INFLIGHT.clear()
-    with _CANONICAL_INSTALLS_CACHE_LOCK:
-        _CANONICAL_INSTALLS_CACHE.clear()
-
-
-def _installs_cache_signature(installs: Sequence[Mapping[str, object]]) -> str:
-    return json.dumps(
-        [
-            (
-                str(install.get("harness") or ""),
-                install.get("active") is True,
-                install.get("manifest"),
-            )
-            for install in installs
-        ],
-        sort_keys=True,
-        separators=(",", ":"),
-        default=str,
-    )
-
-
 def _live_hook_verification(
     managed_installs: Sequence[Mapping[str, object]],
     store: GuardStore,
@@ -1160,111 +1127,71 @@ def _live_hook_verification(
     """Whether each active install's live hooks still intercept Guard's boundary.
 
     The runtime decides which proof settles each harness; this only names the
-    installs, and the Codex launch facts when one is active. Results are cached
-    briefly per guard home and install signature with single-flight coalescing
-    so rapid dashboard `/v1/runtime` polls do not stampede subprocess probes."""
+    installs, and the Codex launch facts when one is active."""
     from .codex_harness_client import live_hook_fields
     from .native_harness_client import ask
+    from .runtime_health_probe_cache import get_or_probe_live_hook_verification
 
     installs = [
         {"harness": harness, "active": install.get("active") is True, "manifest": install.get("manifest")}
         for install in managed_installs
         if isinstance(harness := install.get("harness"), str)
     ]
-    if not installs:
-        return {}
-    cache_key = (str(store.guard_home), _installs_cache_signature(installs))
-    now_mono = time.monotonic()
-    wait_event: threading.Event | None = None
-    with _LIVE_HOOK_VERIFICATION_CACHE_LOCK:
-        cached = _LIVE_HOOK_VERIFICATION_CACHE.get(cache_key)
-        if cached is not None and (now_mono - cached[0]) < _LIVE_HOOK_VERIFICATION_CACHE_TTL_SECONDS:
-            return dict(cached[1])
-        wait_event = _LIVE_HOOK_VERIFICATION_INFLIGHT.get(cache_key)
-        if wait_event is None:
-            wait_event = threading.Event()
-            _LIVE_HOOK_VERIFICATION_INFLIGHT[cache_key] = wait_event
-            leader = True
-        else:
-            leader = False
-    if not leader:
-        wait_event.wait(timeout=_LIVE_HOOK_VERIFICATION_CACHE_TTL_SECONDS)
-        with _LIVE_HOOK_VERIFICATION_CACHE_LOCK:
-            cached = _LIVE_HOOK_VERIFICATION_CACHE.get(cache_key)
-            if cached is not None and (time.monotonic() - cached[0]) < _LIVE_HOOK_VERIFICATION_CACHE_TTL_SECONDS:
-                return dict(cached[1])
-        # Fall through and probe directly if the leader failed or timed out.
-
-    context = HarnessContext(
-        home_dir=Path.home().resolve(),
-        workspace_dir=None,
-        guard_home=store.guard_home,
-    )
-    fields: dict[str, Any] = {"managed_installs": installs}
     timeout = 20.0
-    result: dict[str, bool] = {}
-    try:
-        if any(install["harness"] == "codex" and install["active"] for install in installs):
-            fields["codex"], codex_timeout = live_hook_fields(context)
-            timeout += codex_timeout
-        answer = ask("live_hook_verification", context, harness=None, timeout_seconds=timeout, **fields)
+
+    def _probe() -> dict[str, bool]:
+        context = HarnessContext(
+            home_dir=Path.home().resolve(),
+            workspace_dir=None,
+            guard_home=store.guard_home,
+        )
+        fields: dict[str, Any] = {"managed_installs": installs}
+        probe_timeout = timeout
+        try:
+            if any(install["harness"] == "codex" and install["active"] for install in installs):
+                fields["codex"], codex_timeout = live_hook_fields(context)
+                probe_timeout += codex_timeout
+            answer = ask("live_hook_verification", context, harness=None, timeout_seconds=probe_timeout, **fields)
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError):
+            return {}
         verified = answer.get("verified")
-        if isinstance(verified, Mapping):
-            result = {harness: proven for harness, proven in verified.items() if isinstance(proven, bool)}
-    except (ImportError, OSError, RuntimeError, TypeError, ValueError):
-        result = {}
-    finally:
-        with _LIVE_HOOK_VERIFICATION_CACHE_LOCK:
-            if result and all(result.values()):
-                _LIVE_HOOK_VERIFICATION_CACHE[cache_key] = (time.monotonic(), dict(result))
-                if len(_LIVE_HOOK_VERIFICATION_CACHE) > 32:
-                    oldest_key = min(
-                        _LIVE_HOOK_VERIFICATION_CACHE, key=lambda key: _LIVE_HOOK_VERIFICATION_CACHE[key][0]
-                    )
-                    _LIVE_HOOK_VERIFICATION_CACHE.pop(oldest_key, None)
-            if leader:
-                inflight = _LIVE_HOOK_VERIFICATION_INFLIGHT.pop(cache_key, None)
-                if inflight is not None:
-                    inflight.set()
-    return result
+        if not isinstance(verified, Mapping):
+            return {}
+        return {harness: proven for harness, proven in verified.items() if isinstance(proven, bool)}
+
+    return get_or_probe_live_hook_verification(str(store.guard_home), installs, _probe, wait_timeout=timeout)
 
 
 def _canonical_managed_installs_for_health(
-    store: GuardStore, *, deadline_monotonic: float | None = None
+    store: GuardStore,
+    *,
+    deadline_monotonic: float | None = None,
+    managed_installs_signature: str | None = None,
 ) -> list[dict[str, object]]:
     """The store's install rows, one per canonical harness; the runtime reads and decides."""
     from .native_harness_client import ask
+    from .runtime_health_probe_cache import get_or_probe_canonical_installs
 
-    cache_key = str(store.guard_home)
-    if deadline_monotonic is None:
-        with _CANONICAL_INSTALLS_CACHE_LOCK:
-            cached = _CANONICAL_INSTALLS_CACHE.get(cache_key)
-            if cached is not None and (time.monotonic() - cached[0]) < _LIVE_HOOK_VERIFICATION_CACHE_TTL_SECONDS:
-                return [dict(item) for item in cached[1]]
+    def _probe() -> list[dict[str, object]]:
+        context = HarnessContext(
+            home_dir=Path.home().resolve(),
+            workspace_dir=None,
+            guard_home=store.guard_home,
+        )
+        try:
+            installs = ask(
+                "canonical_managed_installs",
+                context,
+                resident_home=store.guard_home,
+                deadline_monotonic=deadline_monotonic,
+                store_home=str(store.guard_home),
+            )["installs"]
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError, KeyError) as error:
+            raise NativeProtectionHealthError("native_canonical_installs_unavailable") from error
+        return [install for install in installs if isinstance(install, dict)]
 
-    context = HarnessContext(
-        home_dir=Path.home().resolve(),
-        workspace_dir=None,
-        guard_home=store.guard_home,
-    )
-    try:
-        installs = ask(
-            "canonical_managed_installs",
-            context,
-            resident_home=store.guard_home,
-            deadline_monotonic=deadline_monotonic,
-            store_home=str(store.guard_home),
-        )["installs"]
-    except (ImportError, OSError, RuntimeError, TypeError, ValueError, KeyError) as error:
-        raise NativeProtectionHealthError("native_canonical_installs_unavailable") from error
-    result = [install for install in installs if isinstance(install, dict)]
-    if deadline_monotonic is None:
-        with _CANONICAL_INSTALLS_CACHE_LOCK:
-            _CANONICAL_INSTALLS_CACHE[cache_key] = (time.monotonic(), [dict(item) for item in result])
-            if len(_CANONICAL_INSTALLS_CACHE) > 32:
-                oldest_key = min(_CANONICAL_INSTALLS_CACHE, key=lambda key: _CANONICAL_INSTALLS_CACHE[key][0])
-                _CANONICAL_INSTALLS_CACHE.pop(oldest_key, None)
-    return result
+    sig = managed_installs_signature if deadline_monotonic is None else None
+    return get_or_probe_canonical_installs(str(store.guard_home), sig, _probe)
 
 
 def build_runtime_snapshot(
@@ -1341,7 +1268,12 @@ def _build_runtime_snapshot(
     if health_runtime_state is not None and containment_health is not None:
         health_runtime_state["containment_health"] = containment_health
     try:
-        health_managed_installs = _canonical_managed_installs_for_health(store)
+        from .runtime_health_probe_cache import installs_cache_signature
+
+        health_managed_installs = _canonical_managed_installs_for_health(
+            store,
+            managed_installs_signature=installs_cache_signature(managed_installs),
+        )
         hook_verification = _live_hook_verification(health_managed_installs, store)
         protection_health: dict[str, object] | None = build_runtime_protection_health(
             store=store,

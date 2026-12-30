@@ -460,13 +460,20 @@ export function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
+  const hasReadyRuntimeRef = useRef(false);
+  const consecutiveRuntimeTimeoutsRef = useRef(0);
+  useEffect(() => {
+    if (runtime.kind === "ready") {
+      hasReadyRuntimeRef.current = true;
+      consecutiveRuntimeTimeoutsRef.current = 0;
+    }
+  }, [runtime.kind]);
+
   useEffect(() => {
     let cancelled = false;
     let pollId: number | undefined;
     let refreshInFlight = false;
     let clearedQueue = false;
-    let hasReadyRuntime = false;
-    let consecutiveRuntimeTimeouts = 0;
     const needsFullQueue = (view === "inbox" || view === "swarm") && requestId === null;
     const needsQueuePage = view === "inbox" || view === "swarm" || requestId !== null;
     const needsHomePreview = view === "home" && requestId === null;
@@ -540,8 +547,8 @@ export function App() {
       const runtimeSnapshot = fetchRuntimeSnapshot({ includeItems: false, includeReceipts: needsRuntimeReceipts })
         .then((snapshot) => {
           if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
-            hasReadyRuntime = true;
-            consecutiveRuntimeTimeouts = 0;
+            hasReadyRuntimeRef.current = true;
+            consecutiveRuntimeTimeoutsRef.current = 0;
             setRuntime({ kind: "ready", snapshot });
           }
         })
@@ -549,13 +556,13 @@ export function App() {
           if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
             const message = error instanceof Error ? error.message : runtimeErrorMessage;
             const isTransientTimeout = /^guard did not answer in time\.?$/i.test(message.trim());
-            if (hasReadyRuntime && isTransientTimeout) {
-              consecutiveRuntimeTimeouts += 1;
-              if (consecutiveRuntimeTimeouts < 2) {
+            if (hasReadyRuntimeRef.current && isTransientTimeout) {
+              consecutiveRuntimeTimeoutsRef.current += 1;
+              if (consecutiveRuntimeTimeoutsRef.current < 2) {
                 return;
               }
             } else {
-              consecutiveRuntimeTimeouts = 0;
+              consecutiveRuntimeTimeoutsRef.current = 0;
             }
             setRuntime({ kind: "error", message });
           }
