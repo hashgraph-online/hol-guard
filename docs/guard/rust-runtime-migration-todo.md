@@ -8,17 +8,17 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `9e6fdedbb9`, the 42 remaining Guard Python paths containing `hook` total 11,236 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `9730a23e17`, the 42 remaining Guard Python paths containing `hook` total 11,206 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
   | Worker, routes and server registry | 12 | 3,491 |
-  | Native adapters and projections | 9 | 3,039 |
+  | Native adapters and projections | 9 | 3,019 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,845 |
   | CLI | 4 | 947 |
-  | Other entry points, containment and removal | 8 | 1,914 |
+  | Other entry points, containment and removal | 8 | 1,904 |
 
-  Count each path once. At `9e6fdedbb9`, 90 other Guard modules imported at least one of these 42 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
+  Count each path once. At `9730a23e17`, 90 other Guard modules imported at least one of these 42 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
 
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [x] Compare the packaged worker exception replies with a live 3.63.0 resident for Pi, OMP and the three aliases on macOS arm64. Each returned an unrestricted destination with readable, empty configuration, withheld on invalid configuration and recovered after removal. The 3.62.0 probe returned `absent` in all three states. Its fallback withheld for all five names.
@@ -36,13 +36,14 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Authenticate the issuing hook and bind its workspace, harness, home and command to the request. Reject substitutions even when the caller supplies a matching file digest and working directory.
 - [x] Check grant verification on macOS arm64 with native build `a45412df7d` and the Python adapter at `a363bb3948`. Both 3.63.0 and 3.62.0 refused mismatched replies and preserved independent review. A fresh grant worked. The loopback suggestion left access off. All 1,282 installed Guard Python files matched the source and 31 retired paths were absent.
 - [ ] Exercise native receipt retry with a temporary outage, an explicit block and recovery on the combined installed candidate. Verify host steps keep a single retry schedule.
+- [x] On macOS arm64 at `9730a23e17`, compare the packaged review and availability contracts with the installed Rust CLI. Both matched. With 3.63.0 and 3.62.0, inspection preserved a one-time approval and honored a block. A new grant invalidated the original sandbox plan. Both runtime selections refused launch after the grant was blocked or its state directory changed. The installed wheel matched all 1,281 Guard Python files and excluded 32 retired paths.
 - [ ] Retire the Python grant transport with the contained launcher. Keep the grant recheck immediately before launch.
 - [x] At `d31039898e`, verify the shared Rust workspace command check with both runtime selections on macOS arm64. Both accepted the original plans and refused altered digests, wrong shells, added scratch roots, changed publish chains and grants with extra capabilities. No publish command ran.
 - [ ] Confirm every saved launcher has a replacement before deleting the compatibility imports and repeat the owner-loss check after retirement.
 - [ ] Trace the remaining receipt and event queues separately before claiming durable admission for all evidence.
 - [x] Verify the installed macOS arm64 wheel at `9e6fdedbb9`. All 1,281 Guard Python modules matched the source and 32 retired paths were absent. The native outage contract matched the installed copy before and after a malformed request. All 22 event probes left activity recording to the caller. Both 3.63.0 and 3.62.0 passed the installed publisher checks. Windows job lifetime remains unverified.
 - [ ] Remove the remaining Python framing in `native_policy_snapshot_direct_lane.py` and `native_policy_publisher_transitions.py` in #11095. The separate hook state module is gone. Check that both resident versions still receive the same bounded observations.
-- [ ] Finish the source and wheel inventory. At `9e6fdedbb9`, the cleanup gate tracks 8,070 lines across 30 Python files for hook control and transport. This scope overlaps the filename inventory above. Both wheel variants passed the gate. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
+- [ ] Finish the source and wheel inventory. At `9730a23e17`, the cleanup gate tracks 8,070 lines across 30 Python files for hook control and transport. This scope overlaps the filename inventory above. Both wheel variants passed the gate. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 
 ### Installed behavior
 
@@ -98,6 +99,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Verify private handle identity and revocation with the combined package on Windows. The cross-platform pipe tests cover framing and lifetime only.
 
 ### Combined review and merge
+
+- [x] Hosted checks at `17d8c553dc` finished with 310 passes, 42 skips and no unresolved threads. Review remained required. This run predates the grant and inspection changes.
 
 - [x] At `09be0fea3f`, run a nested TypeScript check with the installed macOS arm64 native sink. The same request failed at `a914dc90e5` with `cd_receipt_mismatch`. The new sink ran it and refused replay. With an exact block saved, the worker returned `saved_exact_command_block` and the sink exited 126 at `first_authorize`. A different command ran. The sink did not identify the reason for the missing receipt, so its exit alone cannot establish that the block caused the refusal.
 - [x] At `09be0fea3f`, repeat the installed CLI and in-process launches, grant checks and wheel comparison. The current and previous runtime selections passed the grant checks. All 1,282 installed Guard Python files matched source, 31 retired paths were absent and both wheels passed the cleanup gate. The native build used optimization level zero for the runtime and command crates.
