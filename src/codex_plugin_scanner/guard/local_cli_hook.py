@@ -143,11 +143,20 @@ def local_cli_contained_grant(
         _raise_store_failure(store, verdict["store_error"])
     if set(verdict) != {"action", "grant", "route"} or not isinstance(verdict["action"], str):
         raise GrantVerificationError
-    fields = verdict["grant"]
-    grant = None
-    if fields is not None:
-        grant = ContainedGrant(fields["cli_id"], fields["identity_hash"], fields["name"], tuple(fields["capabilities"]))
-    return verdict["action"], grant, verdict["route"]
+    fields, route = verdict["grant"], verdict["route"]
+    if fields is None and route is None:
+        return verdict["action"], None, None
+    if (
+        not isinstance(fields, dict)
+        or not isinstance(route, dict)
+        or not all(isinstance(value, str) for value in route.values())
+        or not all(isinstance(fields.get(key), str) for key in ("cli_id", "identity_hash", "name"))
+        or not isinstance(fields.get("capabilities"), list)
+        or not all(isinstance(value, str) for value in fields["capabilities"])
+    ):
+        raise GrantVerificationError
+    grant = ContainedGrant(fields["cli_id"], fields["identity_hash"], fields["name"], tuple(fields["capabilities"]))
+    return verdict["action"], grant, route
 
 
 def launch_env(path: str | None) -> dict[str, str]:
