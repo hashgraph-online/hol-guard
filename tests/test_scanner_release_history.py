@@ -164,7 +164,12 @@ def test_nested_package_scope_and_incomplete_dependencies(tmp_path, monkeypatch)
 
     def inspect(nested):
         result = replace(parent, plugin_results=(replace(child, packages=(nested,)),))
-        monkeypatch.setattr(release_scans, "measured_scan", lambda *a, **kw: (result, measurement, str(tmp_path)))
+
+        def measure(_tree, _revision, _commit, options, **_kwargs):
+            assert not options.include_trust
+            return result, measurement, str(tmp_path)
+
+        monkeypatch.setattr(release_scans, "measured_scan", measure)
         return release_scans._scan(tmp_path, tmp_path, "1" * 40, "example-server")[1]
 
     original = inspect(package)

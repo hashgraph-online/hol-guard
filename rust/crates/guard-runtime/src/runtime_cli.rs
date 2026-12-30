@@ -899,6 +899,12 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::harness_scanner_coverage::project_report(&bytes)?)
         }
+        [command, flag]
+            if command == crate::scanner_plugin_trust_rubric::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_plugin_trust_rubric::project(&bytes)?)
+        }
         [command, flag] if command == "command-model" && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             let response = oneshot::evaluate_command_model_bytes(&bytes)?;

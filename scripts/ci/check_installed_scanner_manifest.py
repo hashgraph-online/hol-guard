@@ -12,10 +12,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from codex_plugin_scanner import guard_coverage_bridge as coverage
+from codex_plugin_scanner import trust_plugin_scoring as plugin_trust
+from codex_plugin_scanner.checks import manifest, manifest_native
 from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 from codex_plugin_scanner.models import ScanOptions, ScanResult
-
-from codex_plugin_scanner.checks import manifest, manifest_native
 from codex_plugin_scanner.scanner import scan_plugin
 
 
@@ -86,6 +86,8 @@ def main() -> None:
     assert Path(manifest_native.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
     assert runtime_offers("native-scanner-manifest-validation-v1")
     _check_coverage_report()
+    assert runtime_offers(plugin_trust._FEATURE)
+    assert Path(plugin_trust.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
     options = ScanOptions(ecosystem="codex", cisco_skill_scan="off", cisco_mcp_scan="off")
     observed = manifest_native.native_manifest_checks
     with tempfile.TemporaryDirectory(prefix="installed-scanner-manifest-") as directory:
@@ -103,14 +105,36 @@ def main() -> None:
             ),
             encoding="utf-8",
         )
-        with patch.object(manifest_native, "native_manifest_checks", return_value=None):
+        # A prior runtime returns before dispatch. The current installed
+        # runtime must score the same bounded observations and use its feature.
+        observed_trust = plugin_trust.runtime_answer
+        trust_dispatches = []
+
+        def observe_trust(feature, command, request, **kwargs):
+            assert feature == plugin_trust._FEATURE and command == plugin_trust._COMMAND
+            original_dispatch = kwargs["on_dispatch"]
+
+            def mark_dispatched():
+                trust_dispatches.append(feature)
+                original_dispatch()
+
+            kwargs["on_dispatch"] = mark_dispatched
+            return observed_trust(feature, command, request, **kwargs)
+
+        with (
+            patch.object(manifest_native, "native_manifest_checks", return_value=None),
+            patch.object(plugin_trust, "runtime_answer", return_value=None),
+        ):
             reference = _stable(scan_plugin(root, options))
         with (
             patch.object(manifest, "run_manifest_checks", side_effect=AssertionError("legacy checks used")),
             patch.object(manifest_native, "native_manifest_checks", wraps=observed) as native,
+            patch.object(plugin_trust, "runtime_answer", side_effect=observe_trust) as native_trust,
         ):
             assert _stable(scan_plugin(root, options)) == reference
             native.assert_called_once_with(root)
+            assert native_trust.call_count == 1
+            assert trust_dispatches == [plugin_trust._FEATURE]
 
 
 if __name__ == "__main__":

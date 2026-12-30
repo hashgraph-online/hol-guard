@@ -2,6 +2,8 @@
 # same bytes as every other one. Narrower rules below still win.
 /rust/crates/** text=auto eol=lf
 /contracts/** text=auto eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/trust/plugin-baseline.v1.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/trust/plugin-rubric.v1.json text eol=lf
 /tests/fixtures/** text=auto eol=lf
 
 /tests/guard_command_corpus*.py text eol=lf
