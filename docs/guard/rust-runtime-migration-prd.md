@@ -6,7 +6,7 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 Finish the hook migration in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Use one branch and one installed candidate for the worker, CLI, launchers, control plane, evidence, repair and upgrades. Batch local changes before starting hosted CI. If review or CI requires fixes, group them on the same branch and repeat the affected checks. Record the revision, wheel, runtime selection and platform in the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion).
 
-Review and merge the complete migration as one change. Keep intermediate commits local for verification and rollback. Before pushing a batch, check the platform inventory and type check the changed adapters alongside the installed build. Group review fixes into that push. Evidence from an earlier build applies only to that build.
+Review and merge the complete migration as one change. Keep intermediate commits local for verification and rollback. Update the checklist locally alongside the implementation so a progress report does not start another CI run. Before pushing a batch, check the platform inventory and type check the changed adapters alongside the installed build. Group review fixes into that push. If setup fails before a test runs, confirm the revision and retry only the failed jobs. Evidence from an earlier build applies only to that build.
 
 For the combined release check, compare the frozen runtime with its manifest before launch and verify the running executable again after startup. Record any changes made to the test bundle. A repaired local bundle cannot establish that the release artifact works as distributed.
 

@@ -8,14 +8,14 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `b939354cf7`, the 43 remaining Guard Python paths containing `hook` total 11,457 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `3ad850a4f2`, the 43 remaining Guard Python paths containing `hook` total 11,458 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
   | Worker, routes and server registry | 12 | 3,517 |
   | Native adapters and projections | 10 | 3,233 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,871 |
-  | CLI | 4 | 941 |
+  | CLI | 4 | 942 |
   | Other entry points, containment and removal | 8 | 1,895 |
 
   Count each path once. At `f9f7c9aab4`, 92 other Guard modules imported at least one of these 43 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
@@ -91,6 +91,11 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [ ] Verify private handle identity and revocation with the combined package on Windows. The cross-platform pipe tests cover framing and lifetime only.
 
 ### Combined review and merge
+
+- [ ] Repeat the installed nested TypeScript launch on a fresh request. At `3ad850a4f2`, both sinks preserved requests on directory mismatch. In-process dispatch succeeded and rejected replay. The CLI consumed a fresh request and returned 126 with `native_pre_tool_unavailable`. Confirm a valid CLI launch and replay refusal with the original time limits.
+
+- [x] Check the combined branch at `3ad850a4f2`. All 1,282 Guard Python files in the installed macOS arm64 wheel matched the source byte for byte. The launch settlement and contained request checks passed 18 cases on 3.63.0 and 14 on 3.62.0, with four skips on the older runtime. The build used optimization level zero for the runtime crate.
+- [x] Check hosted results at `3ad850a4f2`. After retrying a native gate that failed during lane setup, 310 checks passed and 42 skipped. Both Windows retirement selections passed. No review threads remained open. Approval was still required.
 
 - [ ] Compare the whole branch with current main. Rebuild after the final removals and verify the installed package, parity, platform results and source inventory together. Earlier results apply only to the named builds.
 - [ ] Verify the combined candidate in hosted CI. Repeat the Windows checks with the historical header regression. Keep all review fixes on #11095.
