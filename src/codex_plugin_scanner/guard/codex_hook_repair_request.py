@@ -83,7 +83,7 @@ def prepare_review(context: HarnessContext, *, inverse: bool, workspace: Path, d
         "review_inverse" if inverse else "review_repair",
         home if inverse else context.guard_home,
         launch=_launch_facts(context),
-        context=recovery_context(context),
+        context=recovery_context(context, deadline=deadline_monotonic),
         inspection=inspection_facts(),
         verification_workspace=str(workspace),
     )

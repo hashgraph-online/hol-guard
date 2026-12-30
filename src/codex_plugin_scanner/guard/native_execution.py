@@ -102,8 +102,11 @@ def _resident_request(
     if _RESIDENT_PROTOCOL_FEATURE not in features or required_feature not in features:
         return None
 
+    wire_operation = operation
+    if operation == "local_cli_hook" and "local-cli-hook-client-settlement-v1" in features:
+        wire_operation = "local_cli_hook_checked"
     envelope = {
-        "operation": operation,
+        "operation": wire_operation,
         "request": request,
         "deadline_budget_ms": max(1, int(timeout_seconds * 1000)),
     }
@@ -204,7 +207,7 @@ def _resident_request(
             return None
     else:
         accepted = frozenset({"ok"})
-        if operation == "local_cli_hook_checked" or operation in _TRANSPORT["status_operations"]:
+        if operation in _TRANSPORT["status_operations"]:
             accepted = frozenset(_TRANSPORT["statuses"])
         elif operation in {
             "mcp_proxy_decide",

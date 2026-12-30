@@ -131,18 +131,20 @@ pub(super) fn publication_spec(ctx: &Ctx, launch: &Map<String, Value>) -> Step<V
     Ok(spec)
 }
 
-/// New recovery callers supply launch facts only. Older callers still send
-/// the complete spec and go through the same publication checks.
+/// Only launch facts can select a recovery specification.
 pub(crate) fn bind_recovery_launch(fields: &mut Map<String, Value>) -> Step<()> {
-    let Some(launch) = fields.remove("launch") else {
-        return Ok(());
-    };
+    let launch = fields.remove("launch").ok_or(Failure::Invalid)?;
     if fields.contains_key("spec") || fields.contains_key("config") {
         return Err(Failure::Invalid);
     }
     let ctx = Ctx::parse(fields.get("context")).map_err(|_| Failure::Invalid)?;
     let spec = publication_spec(&ctx, launch.as_object().ok_or(Failure::Invalid)?)?;
-    if fields.get("home") != Some(&anchored(&ctx, &spec, "guard_home")) {
+    let home = fields
+        .get("home")
+        .and_then(Value::as_str)
+        .ok_or(Failure::Invalid)?;
+    let guard = spec["guard_home"].as_str().ok_or(Failure::Invalid)?;
+    if ctx.resolved(Path::new(home)) != ctx.resolved(Path::new(guard)) {
         return Err(Failure::Invalid);
     }
     fields.insert("config".into(), anchored(&ctx, &spec, "config_path"));

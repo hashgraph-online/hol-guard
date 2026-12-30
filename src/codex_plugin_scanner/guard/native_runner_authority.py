@@ -86,9 +86,9 @@ def _owner_context(
 
 def installation_context(context: dict[str, object], harness: str, *, deadline: float | None) -> dict[str, object]:
     """Reconstruct the caller stamp used by the fresh install owner."""
-    from .native_runtime import native_bundled_helper_status
+    from .native_runtime import native_bundled_helper_status, native_runtime_status
 
-    status = _native_runtime_status_memo()
+    status = _native_runtime_status_memo() if deadline is None else native_runtime_status(deadline_monotonic=deadline)
     for kind, name, op, feature, failure in _TRANSPORT["fresh_owners"]:
         if (kind, name, op) != ("harness_adapter", harness, "adapter_install"):
             continue
@@ -134,6 +134,8 @@ def native_runner_authority(
         "fleet_extension_rows",
         "fleet_inventory_rows",
     }
+    if kind == "harness_adapter" and args.get("op") == "describe" and deadline_monotonic is not None:
+        use_bounded_probe = True
     status = None if use_bounded_probe else _native_runtime_status_memo()
     publication = _TRANSPORT["repair_publication"]
     fields = dict(args)

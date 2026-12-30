@@ -76,6 +76,8 @@ class CodexHookRepairAuthorization:
         self, publication: PendingCodexHookRepair | None = None, *, stage: str | None = None
     ) -> dict[str, object] | None:
         require_deadline(self.deadline_monotonic)
+        if self.grant.subject != self.approved_subject:
+            raise TransitionError("authority_repair_authorization_invalid")
         if publication is not None and publication.authorization is not self:
             raise TransitionError("authority_repair_authorization_invalid")
         owner = _owner_and_pending(self.plan, publication)

@@ -101,7 +101,7 @@ def local_cli_contained_grant(
     inline = status.capabilities is not None and "local-cli-hook-client-settlement-v1" in status.capabilities.features
     with store_storage_gate.hold_storage_gate(store.guard_home, exclusive=False):
         response = _resident_request(
-            operation="local_cli_hook_checked" if inline else "local_cli_hook",
+            operation="local_cli_hook",
             status=status,
             request=request,
             guard_home=store.guard_home,

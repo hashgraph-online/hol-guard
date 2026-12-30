@@ -201,14 +201,17 @@ def raise_untrusted(untrusted: object) -> None:
     raise error
 
 
-def recovery_context(context: HarnessContext) -> dict[str, object]:
+def recovery_context(context: HarnessContext, *, deadline: float | None = None) -> dict[str, object]:
     from .codex_hook_file_integrity import active_hook_validation_deadline
     from .native_harness_client import wire_context
     from .native_runner_authority import NativeRunnerAuthorityError, installation_context
     from .runtime_transition import TransitionError
 
     try:
-        return installation_context(wire_context(context), "codex", deadline=active_hook_validation_deadline())
+        active = active_hook_validation_deadline()
+        if active is not None:
+            deadline = active if deadline is None else min(active, deadline)
+        return installation_context(wire_context(context, deadline=deadline), "codex", deadline=deadline)
     except NativeRunnerAuthorityError as exc:
         raise TransitionError("native_install_owner_unavailable") from exc
 

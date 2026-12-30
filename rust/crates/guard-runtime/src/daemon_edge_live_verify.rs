@@ -21,7 +21,13 @@ pub(crate) fn verify(input: &[u8]) -> Option<Value> {
     mac.update(DOMAIN);
     mac.update(message.as_bytes());
     mac.verify_slice(&hex::decode(signature).ok()?).ok()?;
-    let mut decoded = crate::strict_json_value(message.as_bytes()).ok()?;
+    // Allow the signed projection and its wrapper, keeping the request item cap.
+    let mut decoded = crate::strict_json::parse_with_limits(
+        message.as_bytes(),
+        crate::strict_json::MAX_JSON_COLLECTION_ITEMS,
+        128,
+    )
+    .ok()?;
     decoded.as_object()?;
     let review = &decoded["projected_review"];
     if review.is_object() {

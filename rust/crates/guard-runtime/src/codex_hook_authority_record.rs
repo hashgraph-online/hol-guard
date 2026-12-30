@@ -212,10 +212,11 @@ fn answer(request: &mut Request) -> Result<Value, String> {
         crate::harness_adapter::bind_recovery_launch(fields).map_err(|_| invalid())?;
         return crate::transition_files::prepare_review(&request.op, fields);
     }
-    if matches!(
-        request.op.as_str(),
-        "prepare_repair" | "prepare_inverse" | "load_review_plan"
-    ) {
+    // A captured repair reopens its signed plan without deriving a new
+    // launch. An inverse must reconstruct its installation before replay.
+    if matches!(request.op.as_str(), "prepare_repair" | "prepare_inverse")
+        || (request.op == "load_review_plan" && request.kind.as_deref() == Some("inverse_request"))
+    {
         crate::harness_adapter::bind_recovery_launch(request.payload.as_mut().ok_or_else(invalid)?)
             .map_err(|_| invalid())?;
     }
