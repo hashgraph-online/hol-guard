@@ -250,6 +250,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::scanner_manifest_validation::FEATURE,
     crate::scanner_category_validation::CLAUDE_FEATURE,
     crate::scanner_category_validation::GEMINI_FEATURE,
+    crate::scanner_category_validation::MARKETPLACE_FEATURE,
     crate::submit_quality_verification::FEATURE,
     crate::plugin_stats_report_request::FEATURE,
     crate::update_release_candidate_plan::FEATURE,
