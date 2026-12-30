@@ -92,7 +92,9 @@ pub(crate) const MAX_DEADLINE_BUDGET_MS: u64 = 9_000;
 
 #[path = "hook_direct_request.rs"]
 mod request;
-pub(crate) use request::{evaluate, HookDirectRequestV1};
+pub(crate) use request::{
+    evaluate, reply_variants, request_plan, HookDirectRequestV1, HOOK_DIRECT_RESULT_SCHEMA,
+};
 
 /// Whether this resident still runs the executable on disk. Bridges reach a
 /// resident by its executable path, so after an update replaces that file a

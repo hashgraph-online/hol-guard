@@ -21,6 +21,7 @@ const QUESTION_SETTLE: &str = "claude_question_settle_hook";
 const QUESTION_SAVE: &str = "claude_question_save";
 const QUESTION_CONSUME: &str = "claude_question_consume";
 const QUESTION_LOCK_WAIT: Duration = Duration::from_millis(250);
+pub(crate) const QUESTION_TOOL: &str = "askuserquestion";
 
 /// Answer Claude's HOL Guard `AskUserQuestion` in the direct resident lane.
 ///
@@ -226,7 +227,7 @@ fn question_wire(payload: &Map<String, Value>) -> Option<String> {
     let tool_name = payload.get("tool_name")?.as_str()?;
     if !python_strip(tool_name)
         .ok()??
-        .eq_ignore_ascii_case("askuserquestion")
+        .eq_ignore_ascii_case(QUESTION_TOOL)
     {
         return None;
     }

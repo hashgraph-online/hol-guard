@@ -63,9 +63,9 @@ use containment::{
     containment_failed_flag, kill_tree, quarantine_child, retry_quarantined, Tree, WaitTimeout,
 };
 pub use containment::{quarantined_pids, settle_quarantine};
-pub(crate) use environment::desktop_hook_proxy_context;
 #[cfg(test)]
 use environment::HOOK_ENVIRONMENT_KEYS;
+pub(crate) use environment::{desktop_hook_proxy_context, ContainedCliCommand};
 pub use environment::{
     isolated_daemon_start_command, isolated_guard_cli_command, isolated_hook_environment,
     private_hook_runtime_cwd,

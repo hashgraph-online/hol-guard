@@ -10,6 +10,47 @@ use crate::hook_decision_review_response::{paused_review, silent_review_block};
 use super::{without_operands, Delegated, PausedAsk, RespondAsk, REPLY_BUDGET_BYTES};
 
 impl Delegated {
+    /// Only a hook that opted in can give up the stored dashboard row.
+    /// Keep the transaction diagnostics alongside its final reply. If the
+    /// row read or renderer failed, preserve the original recovery protocol.
+    pub(crate) fn store_response(&self, reply: Value, home: &str, compact: bool) -> Value {
+        let mut reply = self.with_response(reply, home);
+        if !compact {
+            return reply;
+        }
+        let Some(id) = reply["request_id"].as_str().filter(|id| !id.is_empty()) else {
+            return reply;
+        };
+        let row = &reply["row"];
+        if !row.is_object() {
+            return reply;
+        }
+        if row["request_id"] != id {
+            // A committed write must never be retried or answered with a
+            // different request's link.
+            return serde_json::json!({"request_id": id, "hook_reply": null});
+        }
+        let mut result = serde_json::json!({"request_id": id});
+        if reply["response"].is_object() {
+            result["hook_response"] = reply["response"].take();
+        } else if self.respond.is_none()
+            && row["approval_url"]
+                .as_str()
+                .is_some_and(|url| !url.is_empty())
+        {
+            result["approval_url"] = row["approval_url"].clone();
+        } else {
+            return reply;
+        }
+        if let Some(object) = reply.as_object_mut() {
+            object.remove("response");
+            object.remove("connector_setup");
+            object.remove("row");
+            object.insert("hook_reply".to_owned(), result);
+        }
+        reply
+    }
+
     /// Name the committed request even when the reply omits its row.
     pub(crate) fn connector_notice<'a>(&'a self, reply: &'a Value) -> Option<(&'a str, &'a str)> {
         let request_id = reply

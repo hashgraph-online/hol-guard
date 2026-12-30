@@ -1,7 +1,4 @@
-//! `hook-launch --stdin`: the one-shot entry Python calls instead of spawning
-//! an isolated hook process itself (the retired Python
-//! `codex_hook_launch_runtime.py` spawn kernel, `codex_hook_process_runtime.py`
-//! and the `codex_hook_windows_job.py` ctypes Job Object code).
+//! `hook-launch --stdin` owns isolated process launches and Windows jobs.
 //!
 //! The request is one JSON line on stdin, tagged by `op`:
 //!
@@ -38,6 +35,7 @@ use crate::hook_process_spawn::{
     settle_quarantine, LaunchExtras,
 };
 
+pub(crate) const SINK_FEATURE: &str = "contained-cli-command-v1";
 pub(crate) const COMMAND: &str = "hook-launch";
 /// Input text rides in the request, so the request may be large.
 const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
@@ -77,6 +75,7 @@ enum Request {
         job_memory_limit_bytes: Option<usize>,
         active_process_limit: Option<u32>,
     },
+    ContainedCliCommand(crate::hook_process_spawn::ContainedCliCommand),
     GuardCliCommand {
         python: String,
         package_root: String,
@@ -108,6 +107,7 @@ enum Request {
     SystemExecutable {
         filename: String,
     },
+    InspectSessions(crate::hook_launch_sessions::Inspection),
     CheckSurvivors {
         pids: Vec<u32>,
         #[serde(default)]
@@ -183,6 +183,116 @@ pub(crate) fn run_command(mut reader: impl Read + Send + 'static) -> Result<Vec<
         .map_err(|_| "hook_launch_response_encode_failed".to_owned())
 }
 
+/// An earlier launch may have failed containment but settled during the
+/// quarantine retry. Only an unsettled, fully named set can be probed later.
+fn quarantine_action(failed: bool, settled: bool, named: bool) -> &'static str {
+    match (failed, settled, named) {
+        (_, true, false) => "settled",
+        (true, false, true) => "track",
+        _ => "unknown",
+    }
+}
+
+fn job_acknowledgement() -> Value {
+    json!({"held": true})
+}
+
+fn launcher_args() -> [&'static str; 2] {
+    [COMMAND, "--stdin"]
+}
+
+pub(crate) fn transport_plan() -> Value {
+    json!({
+        "argv": launcher_args(),
+        "trace": crate::hook_launch_groups::trace_plan(),
+        "output_limit": 1_000_000,
+        "short_op_ms": 10_000,
+        "answer_grace_ms": 5_000,
+        "poll_ms": 20,
+    })
+}
+
+/// Only recovery may break away. Upgrade recovery already verified its runtime.
+pub(crate) enum JobBootstrap {
+    Bounded,
+    Recovery,
+    UpgradeRecovery,
+}
+
+pub(crate) fn job_bootstrap(mode: JobBootstrap) -> String {
+    let args = match mode {
+        JobBootstrap::Bounded => "",
+        JobBootstrap::Recovery => "allow_breakaway=True",
+        JobBootstrap::UpgradeRecovery => "allow_breakaway=True,verified_runtime=_upgrade_runtime",
+    };
+    format!("from codex_plugin_scanner.guard.native_process_stop_scope import windows_process_lease;\
+         _windows_job=windows_process_lease({args}) if os.name=='nt' else None;\
+         sys.stderr.write('HOL_GUARD_WINDOWS_JOB_CONTAINED\\n') if _windows_job is not None else None;\
+         sys.stderr.flush() if _windows_job is not None else None;")
+}
+
+pub(crate) fn job_lease_plan() -> Value {
+    json!({
+        "argv": launcher_args(),
+        "startup_ms": 10_000,
+        "request": {"op": "hold_job"},
+        "pid": "process_id",
+        "option": "allow_breakaway",
+        "ready": format!("{}\n", job_acknowledgement()),
+    })
+}
+
+pub(crate) fn quarantine_plan() -> Value {
+    let actions = [false, true].map(|failed| {
+        [false, true]
+            .map(|settled| [false, true].map(|named| quarantine_action(failed, settled, named)))
+    });
+    let probe = crate::resident_hook_handoff::project_routes(
+        &[
+            ("$empty", json!([true])),
+            ("$unknown", json!([true])),
+            ("$windows", json!([true])),
+            ("$launcher", json!([true])),
+            ("$attempted", json!([true])),
+        ],
+        &mut json!({}),
+        |facts| {
+            if facts["$empty"] == true {
+                "clear"
+            } else if facts["$unknown"] == true || facts["$windows"] == true {
+                "hold"
+            } else if facts["$launcher"] == true {
+                "check_survivors"
+            } else if facts["$attempted"] == true {
+                "hold"
+            } else {
+                "cached_launcher"
+            }
+        },
+    );
+    // This decision must remain available when the launcher itself cannot run.
+    // Only long-lived daemon children have a supervisor to replace them.
+    let refusal = crate::resident_hook_handoff::project_routes(
+        &[("$supervised", json!([true])), ("$elapsed", json!([true]))],
+        &mut json!({}),
+        |facts| {
+            if facts["$supervised"] == true && facts["$elapsed"] == true {
+                "replace"
+            } else {
+                "hold"
+            }
+        },
+    );
+    json!({
+        "actions": actions, "probe": probe, "probe_ms": 1000, "pid_max": u32::MAX,
+        "refusal": {
+            "children": ["daemon-workers", "library-serve"],
+            "after_ms": 90_000, "exit": 75, "route": refusal,
+            "reason": "helper_launches_stuck", "detail": "cause=lost_helper action=process_replaced"
+        }
+    })
+}
+
 fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
     match request {
         Request::Launch {
@@ -249,6 +359,9 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
                 "containment_failed": result.containment_failed,
                 "capture_incomplete": outcome.capture_incomplete,
                 "quarantine_settled": quarantine_settled,
+                "quarantine_action": quarantine_action(
+                    result.containment_failed, quarantine_settled, !survivors.is_empty()
+                ),
                 "survivors": survivors,
             })
         }
@@ -262,6 +375,7 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
                 Err(message) => json!({ "error": message }),
             }
         }
+        Request::ContainedCliCommand(args) => json!({"command": args.prefix()}),
         Request::GuardCliCommand {
             python,
             package_root,
@@ -300,6 +414,7 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
             Ok(path) => json!({ "path": path.to_string_lossy() }),
             Err(message) => json!({ "error": message }),
         },
+        Request::InspectSessions(request) => request.observe(),
         Request::CheckSurvivors {
             pids,
             groups,
@@ -309,7 +424,7 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
                 crate::hook_launch_groups::stop_lost(&groups, &sessions);
             let stopped: Vec<_> = pids
                 .into_iter()
-                .filter(|pid| survivor_stopped(*pid))
+                .filter(|pid| crate::hook_launch_sessions::survivor_stopped(*pid))
                 .collect();
             json!({
                 // This runtime writes launch lines, so a launch of this same
@@ -321,14 +436,6 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
             })
         }
     }
-}
-
-fn survivor_stopped(pid: u32) -> bool {
-    // The existing quarantine only confirms survivors on POSIX. Keep the
-    // Windows latch set when the original Job Object can no longer be queried.
-    cfg!(unix)
-        && (1..=i32::MAX as u32).contains(&pid)
-        && crate::resident_process_identity::process_is_definitively_gone(pid) == Ok(true)
 }
 
 #[cfg(windows)]
@@ -352,7 +459,7 @@ fn hold_job(
         }
     };
     let mut out = std::io::stdout();
-    let acknowledged = writeln!(out, "{}", json!({ "held": true })).and_then(|()| out.flush());
+    let acknowledged = writeln!(out, "{}", job_acknowledgement()).and_then(|()| out.flush());
     if acknowledged.is_ok() {
         let mut sink = [0u8; 256];
         while matches!(reader.read(&mut sink), Ok(read) if read > 0) {}

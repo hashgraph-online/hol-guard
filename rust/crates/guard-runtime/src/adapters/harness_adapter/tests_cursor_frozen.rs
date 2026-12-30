@@ -44,6 +44,8 @@ fn frozen_cursor_prepares_the_bridge_reply_only_for_a_managed_script() {
         let contract: Value = serde_json::from_str(include_str!(
             "../../../../../../src/codex_plugin_scanner/guard/contracts/hook-fail-closed-envelopes.v1.json"
         )).unwrap();
+        assert_eq!(answer["transport"], contract["cursor_launch"]);
+        assert_eq!(answer["replies"], contract["cursor_replies"]);
         let key = answer["unavailable"].as_str().unwrap();
         let reply = &contract["cursor_frozen"][key];
         let (stdout, status) =

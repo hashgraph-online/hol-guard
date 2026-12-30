@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from codex_plugin_scanner.guard.native_execution import _resident_request
-from codex_plugin_scanner.guard.native_review_payload_facts import native_hook_facts_payload
+from codex_plugin_scanner.guard.native_payload_facts import project_fact_inputs
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 from codex_plugin_scanner.guard.native_runtime_resilience import (
     native_record_resident_failure,
@@ -41,7 +41,7 @@ def native_hook_facts(
 ) -> NativePayloadFacts | None:
     """Return resident-normalized payload facts, or ``None`` on native absence."""
 
-    event_payload = native_hook_facts_payload(payload, harness=harness)
+    event_payload = project_fact_inputs(payload, harness=harness)
     wire: dict[str, object] = {
         "schema": _REQUEST_SCHEMA,
         "request_id": f"hook-payload-facts-{uuid.uuid4().hex}",

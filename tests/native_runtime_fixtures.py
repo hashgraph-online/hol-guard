@@ -716,7 +716,7 @@ def _hook_launcher_is_the_built_runtime(monkeypatch: pytest.MonkeyPatch, request
         return
     if not _BUILT_RUNTIME or not Path(_BUILT_RUNTIME).is_file():
         return
-    from codex_plugin_scanner.guard import codex_hook_launch_runtime, codex_hook_windows_job
+    from codex_plugin_scanner.guard import codex_hook_launch_runtime
 
     actual_launcher = codex_hook_launch_runtime.native_launcher_path
 
@@ -728,4 +728,3 @@ def _hook_launcher_is_the_built_runtime(monkeypatch: pytest.MonkeyPatch, request
         return _BUILT_RUNTIME
 
     monkeypatch.setattr(codex_hook_launch_runtime, "native_launcher_path", built_runtime)
-    monkeypatch.setattr(codex_hook_windows_job, "native_launcher_path", built_runtime)

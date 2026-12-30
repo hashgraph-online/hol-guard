@@ -259,9 +259,9 @@ def _run_frozen_early_dispatch(requested_argv: list[str]) -> int | None:
     if not bool(getattr(sys, "frozen", False)):
         return None
     if requested_argv[:1] == ["__guard-bounded-hook"]:
-        from .guard.bounded_cli_hook_bridge import main_from_argv
+        from .guard.cli.runtime_forward import run_stored_command
 
-        return main_from_argv(requested_argv[1:])
+        return run_stored_command(requested_argv)
     if requested_argv[:1] == ["__guard-cursor-hook"]:
         from .guard.cursor_hook_ops import run_frozen_cursor_hook
 
@@ -301,15 +301,6 @@ def _program_name(argv0: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     argv = _frozen_module_argv(sys.argv[1:] if argv is None else argv)
-    effective_argv = argv
-    if bool(getattr(sys, "frozen", False)) and effective_argv[:1] == ["__guard-bounded-hook"]:
-        from .guard.bounded_cli_hook_bridge import main_from_argv
-
-        return main_from_argv(effective_argv[1:])
-    if bool(getattr(sys, "frozen", False)) and effective_argv[:1] == ["__guard-cursor-hook"]:
-        from .guard.cursor_hook_ops import run_frozen_cursor_hook
-
-        return run_frozen_cursor_hook(effective_argv[1:])
     program_name = _program_name(sys.argv[0])
     requested_argv = argv
     frozen_exit = _run_frozen_early_dispatch(requested_argv)

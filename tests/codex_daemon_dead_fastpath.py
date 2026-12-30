@@ -25,10 +25,7 @@ import time
 from contextlib import suppress
 from pathlib import Path
 
-from codex_plugin_scanner.guard.native_resident_revival import (
-    NATIVE_RUNTIME_DEAD_REASON,
-    NATIVE_RUNTIME_DEAD_REASON_CODE,
-)
+from codex_plugin_scanner.guard.native_resident_revival import NATIVE_RUNTIME_DEAD_REASON_CODE
 
 FAILED_START_WINDOW_SECONDS = 120.0
 FAILED_START_MARKER = "daemon-start-failed.json"
@@ -183,7 +180,6 @@ def native_runtime_refused(error: BaseException) -> bool:
 __all__ = [
     "DEAD_DAEMON_REASON_CODE",
     "FAILED_START_WINDOW_SECONDS",
-    "NATIVE_RUNTIME_DEAD_REASON",
     "NATIVE_RUNTIME_DEAD_REASON_CODE",
     "clear_start_failure",
     "daemon_provably_dead",

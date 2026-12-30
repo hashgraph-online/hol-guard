@@ -20,7 +20,9 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
     }
     if let [command, flag, timeout_millis] = args {
         #[cfg(windows)]
-        if command == crate::windows_hook_readiness_lease::COMMAND && flag == "--guard-home" {
+        if command == crate::windows_hook_readiness_lease::COMMAND
+            && flag == crate::windows_hook_readiness_lease::HOME_FLAG
+        {
             return Some(crate::windows_hook_readiness_lease::run(
                 std::path::Path::new(timeout_millis),
                 io::stdin().lock(),
@@ -75,6 +77,43 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
         return Some(
             read_stdin_bounded()
                 .and_then(|bytes| write_json(&hook_payload_facts_op::cli_admission(&bytes)?)),
+        );
+    }
+    if command == crate::workspace_command_binding::COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&crate::workspace_command_binding::answer(&bytes)?)),
+        );
+    }
+    if command == "contained-consume-request" {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&crate::contained_test_request::consume(&bytes)?)),
+        );
+    }
+    if command == "contained-verification" {
+        return Some(
+            read_stdin_bounded().and_then(|bytes| {
+                write_json(&crate::contained_authorization_plan::verify(&bytes)?)
+            }),
+        );
+    }
+    if command == "contained-authorization-plan" {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&crate::contained_authorization_plan::plan(&bytes)?)),
+        );
+    }
+    if command == crate::local_cli_hook_grant_plan::COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&crate::local_cli_hook_grant_plan::plan(&bytes)?)),
+        );
+    }
+    if command == crate::hook_launch_approval::WAIT_COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&crate::hook_launch_approval::wait(&bytes)?)),
         );
     }
     if command == hook_payload_facts_op::CLI_AVAILABILITY_COMMAND {

@@ -225,7 +225,7 @@ def test_installed_mcp_relay_uses_real_native_decisions(
             monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
             monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(status.identity.path))
         else:
-            assert launch._previous_stable_relay_executable(tmp_path) == status.identity.path
+            assert launch._previous_stable_relay_executable() == status.identity.path
     fixture, worker = request.getfixturevalue("installed_mcp_environment")
     assert_native_configured_identity_matches_oracle(tmp_path)
     original = mcp_gate.installer_relay_command

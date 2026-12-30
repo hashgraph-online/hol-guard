@@ -16,222 +16,29 @@ from collections.abc import Mapping
 from pathlib import Path
 from uuid import uuid4
 
-from .models import GUARD_ACTION_VALUES
 from .native_context import _canonical_request_sha256, _resolve_digest_home, ensure_resident_prerequisite
 from .native_execution import _resident_request
+from .native_resident_wire import _TRANSPORT, _matches_variant
 
-HOOK_ARTIFACT_COMPOSE_FEATURE = "hook-artifact-compose-v1"
-# A query kind an older resident does not know is rejected as an unknown
-# kind, so each kind added after the op requires its own feature and only
-# for its own call.
-HOOK_ARTIFACT_COMPOSE_PACKAGE_FIREWALL_ENTITLEMENT_FEATURE = "hook-artifact-compose-package-firewall-entitlement-v1"
-HOOK_ARTIFACT_COMPOSE_PACKAGE_REUSE_FEATURE = "hook-artifact-compose-package-reuse-v1"
-HOOK_ARTIFACT_COMPOSE_PACKAGE_FIREWALL_ACCESS_FEATURE = "hook-artifact-compose-package-firewall-access-v1"
-HOOK_ARTIFACT_COMPOSE_POLICY_LOOKUP_FEATURE = "hook-artifact-compose-policy-lookup-v1"
-HOOK_ARTIFACT_COMPOSE_SIGNAL_COMPOSITION_FEATURE = "hook-artifact-compose-signal-composition-v1"
-# The precheck and the settle are two halves of one live-allow decision, with
-# the fresh review running between them, so a runtime that serves one serves
-# both and they share a feature.
-HOOK_ARTIFACT_COMPOSE_CODEX_LIVE_ALLOW_FEATURE = "hook-artifact-compose-codex-live-allow-v1"
-# Shipped with the policy-tail query kinds; the native artifact facts op is
-# gated on the same feature, since a runtime with one has the other.
-HOOK_ARTIFACT_COMPOSE_POLICY_TAIL_FEATURE = "hook-artifact-compose-policy-tail-v1"
-_REQUEST_SCHEMA = "guard-hook-artifact-compose-request.v1"
-_RESULT_SCHEMA = "guard-hook-artifact-compose-result.v1"
+_WIRE = _TRANSPORT["artifact"]
+_QUERIES = _WIRE["queries"]
+HOOK_ARTIFACT_COMPOSE_FEATURE = _WIRE["feature"]
+HOOK_ARTIFACT_COMPOSE_PACKAGE_FIREWALL_ENTITLEMENT_FEATURE = _QUERIES["package_firewall_entitlement"]["feature"]
+HOOK_ARTIFACT_COMPOSE_PACKAGE_REUSE_FEATURE = _QUERIES["package_reuse_settle"]["feature"]
+HOOK_ARTIFACT_COMPOSE_PACKAGE_FIREWALL_ACCESS_FEATURE = _QUERIES["package_firewall_access"]["feature"]
+HOOK_ARTIFACT_COMPOSE_POLICY_LOOKUP_FEATURE = _QUERIES["policy_lookup_select"]["feature"]
+HOOK_ARTIFACT_COMPOSE_SIGNAL_COMPOSITION_FEATURE = _QUERIES["signal_composition"]["feature"]
+HOOK_ARTIFACT_COMPOSE_CODEX_LIVE_ALLOW_FEATURE = _QUERIES["codex_live_allow_precheck"]["feature"]
+HOOK_ARTIFACT_COMPOSE_POLICY_TAIL_FEATURE = _WIRE["policy_tail"]
+_REQUEST_SCHEMA = _WIRE["request_schema"]
+_RESULT_SCHEMA = _WIRE["result_schema"]
 _RESIDENT_CODE = re.compile(r"^native_hook_artifact_compose_[a-z_]{1,64}$")
-_MAX_REQUEST_BYTES = 256 * 1024
-# The live-allow precheck carries the stored and the freshly built action
-# envelopes, which the hook adapter accepts at its own bound. Sending them
-# under the smaller default would refuse a large command here and deny an
-# action the user had already approved, so this kind is bounded where the
-# envelopes themselves are.
-_LIVE_ALLOW_PRECHECK_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _UNAVAILABLE = "native_hook_artifact_compose_unavailable"
-_TIMEOUT_SECONDS = 5.0
-# Every field is sent explicitly (nulls included) so the digest bound here
-# equals the resident's digest of its decoded request.
-_FIELDS: dict[str, frozenset[str]] = {
-    "package_firewall_entitlement": frozenset(
-        {
-            "bundle_payload",
-            "connect_state",
-            "has_cloud_sync_profile",
-            "now",
-            "oauth_health",
-            "oauth_payload",
-        }
-    ),
-    "config_action": frozenset({"policy_config", "artifact"}),
-    "saved_reuse": frozenset(
-        {
-            "current_action",
-            "stored_present",
-            "stored_action",
-            "stored_artifact_hash",
-            "integrity_failure",
-            "stored_validation_reason",
-            "cursor_native_present",
-            "cursor_validation_reason",
-            "diagnostic_reason",
-            "diagnostic_stored_hash",
-        }
-    ),
-    "trusted_override": frozenset(
-        {
-            "token_validation_reason",
-            "policy_action",
-            "remembered_rule_rejected",
-            "prior_reuse_reason_code",
-            "stored_present",
-            "stored_action",
-            "stored_source",
-            "stored_validation_reason",
-            "claim_succeeded",
-        }
-    ),
-    "claimed_reuse": frozenset(
-        {
-            "claimed_hash",
-            "token_validation_reason",
-            "post_claim_refresh_failed",
-            "remembered_rule_rejected",
-            "prior_reuse",
-            "package_reuse_saved_action",
-            "workflow_capability_required",
-            "workflow_authorization_claimed",
-            "policy_action",
-            "current_policy_action",
-            "claimed_trusted_request_override",
-            "claimed_package_approval_consumed",
-        }
-    ),
-    "policy_lookup_select": frozenset({"lookups"}),
-    "codex_live_allow_precheck": frozenset(
-        {
-            "resolution_action",
-            "artifact_hash",
-            "row_request_id",
-            "stored_envelope",
-            "previous_resolution_action",
-            "previous_status",
-            "request_id",
-            "authority_resolved",
-            "hook_event_name",
-            "fresh_envelope",
-        }
-    ),
-    "codex_live_allow_settle": frozenset({"fresh_review"}),
-    "package_reuse_settle": frozenset(
-        {
-            "reasons",
-            "claim_saved_approval",
-            "current_action",
-            "evaluation_policy_action",
-            "stored_policy_action",
-            "stored_artifact_hash",
-            "approval_reuse_source",
-        }
-    ),
-    "package_firewall_access": frozenset({"entitlement", "operation", "has_installed_managers"}),
-    "signal_composition": frozenset({"signals", "base_action"}),
-}
-
-# The feature a kind needs beyond the op itself. A runtime that predates the
-# kind rejects it as an unknown kind, so the gate is per kind, not per op.
-_KIND_FEATURES: dict[str, str] = {
-    "codex_live_allow_precheck": HOOK_ARTIFACT_COMPOSE_CODEX_LIVE_ALLOW_FEATURE,
-    "codex_live_allow_settle": HOOK_ARTIFACT_COMPOSE_CODEX_LIVE_ALLOW_FEATURE,
-    "package_firewall_access": HOOK_ARTIFACT_COMPOSE_PACKAGE_FIREWALL_ACCESS_FEATURE,
-    "package_firewall_entitlement": HOOK_ARTIFACT_COMPOSE_PACKAGE_FIREWALL_ENTITLEMENT_FEATURE,
-    "package_reuse_settle": HOOK_ARTIFACT_COMPOSE_PACKAGE_REUSE_FEATURE,
-    "policy_lookup_select": HOOK_ARTIFACT_COMPOSE_POLICY_LOOKUP_FEATURE,
-    "signal_composition": HOOK_ARTIFACT_COMPOSE_SIGNAL_COMPOSITION_FEATURE,
-}
-
-# The exact answer shape of each query kind. Spec letters: a action,
-# A action or null, b bool, i integer, s string, S string or null, d dict,
-# D dict or null, l list.
-_ANSWERS: dict[str, dict[str, str]] = {
-    "package_firewall_entitlement": {
-        "allowed": "b",
-        "reason": "s",
-        "tier": "s",
-        "upgrade_cta": "S",
-    },
-    "config_action": {"action": "a", "auto_stop_events": "l"},
-    "saved_reuse": {"approval_reuse": "d", "approval_reuse_source": "S", "policy_action": "a"},
-    "trusted_override": {"claim_required": "b", "evidence": "D", "reason_code": "S"},
-    "claimed_reuse": {
-        "approval_reuse": "d",
-        "approval_reuse_source": "s",
-        "evidence": "d",
-        "policy_action": "a",
-        "trusted_request_override_applied": "b",
-        "trusted_request_override_reason": "S",
-    },
-    "codex_live_allow_precheck": {
-        "review_required": "b",
-        "claimed_saved_allow_hash": "S",
-        "claimed_approval_request_id": "S",
-    },
-    "codex_live_allow_settle": {"fresh_allow_authorized": "b"},
-    "policy_lookup_select": {
-        "authority_revision": "i",
-        "decision": "D",
-        "ignored_local_integrity": "D",
-        "trust_status": "d",
-    },
-    "package_reuse_settle": {
-        "approval_reuse": "D",
-        "approval_reuse_source": "S",
-        "claim_disposition": "S",
-        "evidence_appends": "l",
-        "policy_action": "a",
-        "reuse_applied": "b",
-        "reuse_evidence": "D",
-        "revalidate_required": "b",
-        "saved_allow_applied": "b",
-        "settled_evidence_appends": "l",
-    },
-    "package_firewall_access": {
-        "action_states": "d",
-        "available_actions": "l",
-        "block": "d",
-        "operation_allowed": "B",
-    },
-    "signal_composition": {
-        "action": "a",
-        "reason": "s",
-        "downgraded": "b",
-        "upgraded": "b",
-        "normalization_reason_code": "S",
-        "original_action": "S",
-    },
-}
-
-
-def _field_valid(spec: str, value: object) -> bool:
-    if spec.isupper() and value is None:
-        return True
-    match spec.lower():
-        case "a":
-            return isinstance(value, str) and value in GUARD_ACTION_VALUES
-        case "b":
-            return isinstance(value, bool)
-        case "i":
-            return isinstance(value, int) and not isinstance(value, bool)
-        case "s":
-            return isinstance(value, str)
-        case "d":
-            return isinstance(value, dict)
-        case "l":
-            return isinstance(value, list)
-    return False
+_FIELDS = {kind: frozenset(query["fields"]) for kind, query in _QUERIES.items()}
 
 
 def _answer_valid(kind: str, payload: dict[str, object]) -> bool:
-    shape = _ANSWERS[kind]
-    return set(payload) == set(shape) and all(_field_valid(spec, payload[name]) for name, spec in shape.items())
+    return _matches_variant(payload, _QUERIES[kind]["answer"])
 
 
 class NativeHookComposeError(RuntimeError):
@@ -271,12 +78,10 @@ def native_hook_compose(kind: str, fields: Mapping[str, object], *, guard_home: 
         operation="hook_artifact_compose",
         request=request,
         guard_home=home,
-        timeout_seconds=_TIMEOUT_SECONDS,
-        required_feature=_KIND_FEATURES.get(kind, HOOK_ARTIFACT_COMPOSE_FEATURE),
+        timeout_seconds=_WIRE["timeout_seconds"],
+        required_feature=_QUERIES[kind]["feature"],
         response_schema=_RESULT_SCHEMA,
-        max_request_bytes=(
-            _LIVE_ALLOW_PRECHECK_MAX_REQUEST_BYTES if kind == "codex_live_allow_precheck" else _MAX_REQUEST_BYTES
-        ),
+        max_request_bytes=_QUERIES[kind].get("max_request_bytes", _WIRE["max_request_bytes"]),
     )
     if (
         response is None

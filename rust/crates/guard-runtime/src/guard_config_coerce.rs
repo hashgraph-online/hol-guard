@@ -11,6 +11,8 @@ use serde_json::{Map, Value};
 
 use crate::package_authority_config::coerce_risk_action_map;
 
+pub(crate) const MAX_APPROVAL_WAIT_TIMEOUT_SECONDS: i64 = 600;
+
 /// A TOML integer. Floats and booleans are never integers.
 fn plain_int(value: Option<&Value>) -> Option<i64> {
     value?.as_i64()

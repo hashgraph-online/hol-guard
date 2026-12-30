@@ -11,12 +11,8 @@ use super::validation::trusted_backend_executable;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// The words before the text, one spelling a line, in the order tried.
 #[cfg(target_os = "linux")]
-const SHELLS: [&[&str]; 2] = [
-    &["/bin/bash", "--posix", "-c"],
-    &["/usr/bin/bash", "--posix", "-c"],
-];
+use crate::workspace_launch::LINUX_SHELLS as SHELLS;
 
 /// The words the box puts before the text; `None` where a Linux host has no
 /// bash that only root can change. Read once per process.
@@ -34,7 +30,7 @@ fn choose(trusted: impl Fn(&Path) -> Option<PathBuf>) -> Option<&'static [&'stat
 
 #[cfg(not(target_os = "linux"))]
 fn choose(_trusted: impl Fn(&Path) -> Option<PathBuf>) -> Option<&'static [&'static str]> {
-    Some(&["/bin/sh", "-c"])
+    Some(crate::workspace_launch::MAC_SHELL)
 }
 
 /// The whole argv that runs `text`.

@@ -6,8 +6,25 @@ use std::collections::BTreeMap;
 
 use crate::direct_lane::{
     harness_postures_valid, integrity_fields_valid, sink_arguments_valid,
-    DIRECT_LANE_MAX_PATH_BYTES,
+    DIRECT_LANE_MAX_HARNESS_KEY_BYTES, DIRECT_LANE_MAX_HARNESS_POSTURES,
+    DIRECT_LANE_MAX_INTEGRITY_KEY_B64_BYTES, DIRECT_LANE_MAX_INTEGRITY_KEY_ID_BYTES,
+    DIRECT_LANE_MAX_PATH_BYTES, DIRECT_LANE_MAX_SINK_ARGS, DIRECT_LANE_MAX_SINK_ARG_BYTES,
 };
+
+/// Transport bounds for a publisher collecting facts before it selects a runtime.
+pub fn direct_lane_hook_observation_limits() -> Value {
+    let encoded_limit = DIRECT_LANE_MAX_INTEGRITY_KEY_B64_BYTES;
+    serde_json::json!({
+        "path_bytes": DIRECT_LANE_MAX_PATH_BYTES,
+        "postures": DIRECT_LANE_MAX_HARNESS_POSTURES,
+        "harness_bytes": DIRECT_LANE_MAX_HARNESS_KEY_BYTES,
+        "sink_args": DIRECT_LANE_MAX_SINK_ARGS,
+        "argument_bytes": DIRECT_LANE_MAX_SINK_ARG_BYTES,
+        "encoded_key_bytes": encoded_limit,
+        "raw_key_bytes": encoded_limit * 3 / 4,
+        "key_id_bytes": DIRECT_LANE_MAX_INTEGRITY_KEY_ID_BYTES,
+    })
+}
 
 /// Python's prior lexical path observation, before Rust's independent
 /// platform path validation. In particular Python 3.12 on Windows regarded

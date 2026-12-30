@@ -94,10 +94,14 @@ def record_owned_hook_config_publication(home: Path, config: Path, identity: tup
     )
 
 
+def _remove_record(home: Path) -> None:
+    publication("remove", home)
+
+
 def commit_hook_publication(home: Path) -> None:
     recovery._owned(home)
     publication("commit", home)
-    recovery._remove_record(home)
+    _remove_record(home)
 
 
 def _decoded(value: object) -> bytes | None:

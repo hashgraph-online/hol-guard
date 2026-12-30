@@ -345,7 +345,7 @@ def test_partial_queue_never_waits_to_resume_the_launch(tmp_path: Path, monkeypa
     monkeypatch.setattr(payload_module, "_managed_install_for", lambda *_a, **_k: None)
     monkeypatch.setattr(payload_module, "approval_prompt_flow", lambda *_a, **_k: {"tier": "native-or-center"})
     monkeypatch.setattr(payload_module, "load_guard_surface_daemon_client", no_daemon)
-    monkeypatch.setattr(payload_module, "wait_for_approval_requests", must_not_wait)
+    monkeypatch.setattr(store, "wait_launch_approvals", must_not_wait)
 
     resolver = payload_module._headless_approval_resolver(args=args, context=context, store=store, config=config)
     result = resolver(
@@ -407,7 +407,8 @@ def test_daemon_launch_settlement(
     monkeypatch.setattr(payload_module, "schedule_guard_daemon_ensure", lambda *_a, **_k: "http://127.0.0.1:4455")
     monkeypatch.setattr(payload_module, "load_guard_surface_daemon_client", lambda _: client)
     monkeypatch.setattr(payload_module, "approval_prompt_flow", lambda *_a, **_k: {"tier": "native-or-center"})
-    monkeypatch.setattr(payload_module, "wait_for_approval_requests", wait)
+    store = GuardStore(home)
+    monkeypatch.setattr(store, "wait_launch_approvals", wait)
     if action == "unavailable":
 
         def unavailable(*_args, **_kwargs):
@@ -417,7 +418,7 @@ def test_daemon_launch_settlement(
     resolver = payload_module._headless_approval_resolver(
         args=argparse.Namespace(harness="claude-code", json=False),
         context=HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=home),
-        store=GuardStore(home),
+        store=store,
         config=GuardConfig(guard_home=home, workspace=None),
     )
     result = resolver(

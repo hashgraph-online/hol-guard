@@ -24,7 +24,13 @@ from codex_plugin_scanner.guard.native_runner_authority import native_runner_aut
 def test_hook_host_platform_is_forwarded_for_older_residents(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, target: str, windows: bool, kind: str, op: str
 ) -> None:
-    status = SimpleNamespace(capabilities=SimpleNamespace(target=target))
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=object(),
+        manifest=None,
+        capabilities=SimpleNamespace(target=target, features=()),
+    )
     monkeypatch.setattr(module, "_native_runtime_status_memo", lambda: status)
     requests: list[dict[str, Any]] = []
 

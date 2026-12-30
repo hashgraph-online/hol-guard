@@ -18,28 +18,46 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple, cast
+from typing import NamedTuple, TypedDict, cast
 
-from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, current_hook_execution_environment
 from .mdm.runtime_request import RequestWithFeatures, runtime_answer
-from .native_review_payload_facts import HOOK_EVENT_KEYS, native_hook_facts_payload
+from .native_hook_availability import offline_availability
 from .native_runtime import native_runtime_status
 from .runtime.harness_attribution import CLI_ATTRIBUTION_FEATURE, CLI_STDIN_ATTRIBUTION_KEY, cli_hook_attribution
 
-_HOOK_BUDGET_SCALES = (("guard_remaining_seconds", 1.0), ("guard_remaining_ms", 1000.0))
+_INPUT = offline_availability()["cli_input"]
+_ENV = _INPUT["environment"]
+HOOK_EXECUTION_ENVIRONMENT_KEY: str = _ENV["key"]
+LIBRARY_SEARCH_PATH_NAMES: tuple[str, ...] = tuple(_ENV["libraries"])
+_FACTS = offline_availability()["payload_facts"]
+HOOK_EVENT_KEYS = tuple(offline_availability()["event_fields"])
+_PAYLOAD_FIELDS = (*HOOK_EVENT_KEYS, *_FACTS["fields"])
+_HOOK_BUDGET_SCALES = _FACTS["hints"]
 _CLI_TRANSPORT_FIELDS = (*HOOK_EVENT_KEYS, *(key for key, _scale in _HOOK_BUDGET_SCALES))
-_CLI_ADMISSION_LOOKUP_LIMIT_SECONDS = 10.0
-_CLI_ENVIRONMENT_FEATURE = "native-hook-cli-environment-v1"
-_CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES = 512 * 1024
+_CLI_ADMISSION_LOOKUP_LIMIT_SECONDS = float(_FACTS["max_seconds"])
+_CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES = _INPUT["environment_request"]
 # A full projection adds response keys to the lookup values sent in the request.
 _CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES = _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES + 4 * 1024
-_CLI_INPUT_FEATURE = "native-hook-cli-input-v1"
-_CLI_EVENT_FILE_FEATURE = "native-hook-cli-event-file-v1"
-_CLI_STDIN_ADMISSION_FEATURE = "native-hook-cli-stdin-admit-v1"
-_CLI_STDIN_ENVIRONMENT_KEY = "HOL_GUARD_HOOK_STDIN_ENVIRONMENT"
-_CLI_STDIN_ENVIRONMENT_MAX_BYTES = 12_000
-_CLI_INPUT_MAX_BYTES = 6 * 1024 * 1024
-_CLI_INPUT_WIRE_LIMIT = 2 * _CLI_INPUT_MAX_BYTES + _CLI_ADMISSION_MAX_ENVIRONMENT_REQUEST_BYTES
+_CLI_STDIN_ENVIRONMENT_MAX_BYTES = _INPUT["max_environment"]
+_CLI_INPUT_MAX_BYTES = _INPUT["max_payload"]
+_CLI_INPUT_WIRE_LIMIT = _INPUT["max_request"]
+
+
+class ReviewPayloadFacts(TypedDict):
+    is_command: bool
+    tool_name: str
+    launch_target: str
+    artifact_id: str
+    connector_candidate: bool
+    receipt_only: bool
+    package_review_reason: str | None
+
+
+def project_fact_inputs(payload: Mapping[str, object], *, harness: str | None = None) -> dict[str, object]:
+    wire = {key: payload[key] for key in _PAYLOAD_FIELDS if key in payload}
+    if isinstance(harness, str) and harness:
+        wire[_FACTS["harness"]] = harness
+    return wire
 
 
 class CliAdmission(NamedTuple):
@@ -55,6 +73,54 @@ class NativeCliStdinCapture:
     payload: dict[str, object]
     admission: CliAdmission
     started_at: float
+
+
+def _local_commitment(environment: Mapping[str, str]) -> dict[str, object]:
+    from .native_context import _canonical_request_sha256
+
+    active = {k: v for k, v in environment.items() if v and k not in _ENV["omit"]}
+    names = sorted(active.keys() | (environment.keys() & set(_ENV["retain_empty"])))
+    return {"environment_names": names, "environment_digest": _canonical_request_sha256(active)}
+
+
+def cli_hook_environment_inputs() -> tuple[dict[str, str], dict[str, object]] | None:
+    """Keep the commitment local and transmit only the native lookup fields."""
+    environment = os.environ.copy()
+    inputs = {k: environment[k] for k in _ENV["values"] if k in environment}
+    inputs.update({k: "" for k in _ENV["presence"] if k in environment})
+    try:
+        for value in inputs.values():
+            value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return inputs, _local_commitment(environment)
+
+
+def unverified_environment() -> dict[str, object]:
+    from copy import deepcopy
+
+    environment = os.environ.copy()
+    stamp = {**deepcopy(_ENV["fallback"]), **_local_commitment(environment)}
+    for field, name, default, retain_empty in _ENV["bindings"]:
+        value = environment.get(name, default)
+        stamp[field] = value if value or retain_empty else default
+    return stamp
+
+
+def current_hook_execution_environment(*, deadline: float) -> dict[str, object]:
+    started = time.monotonic()
+    if started < deadline:
+        admission = native_cli_hook_admission(
+            {}, started_at=started, capture_environment=True, deadline=min(deadline, started + _ENV["lookup_ms"] / 1000)
+        )
+        if admission.environment is not None:
+            return admission.environment
+    return unverified_environment()
+
+
+def collect_hook_execution_environment() -> dict[str, object]:
+    environment = native_cli_hook_admission({}, started_at=time.monotonic(), capture_environment=True).environment
+    return environment if environment is not None else unverified_environment()
 
 
 def _cli_admission_wire(payload: Mapping[str, object]) -> tuple[dict[str, object], float]:
@@ -85,7 +151,6 @@ def native_cli_hook_admission(
     deadline: float | None = None,
 ) -> CliAdmission:
     """Read CLI admission facts before a resident is necessarily available."""
-    from .hook_execution_environment import cli_hook_environment_inputs
 
     wire, transport_seconds = _cli_admission_wire(payload)
     if isinstance(cwd := payload.get("cwd"), str):
@@ -94,7 +159,7 @@ def native_cli_hook_admission(
     environment_identity: dict[str, object] = {}
 
     def with_environment(features: tuple[str, ...]) -> Mapping[str, object] | str:
-        if _CLI_ENVIRONMENT_FEATURE not in features:
+        if _INPUT["environment_feature"] not in features:
             return wire
         capture = cli_hook_environment_inputs()
         if capture is None:
@@ -115,8 +180,8 @@ def native_cli_hook_admission(
     if deadline is not None:
         lookup_deadline = min(lookup_deadline, deadline)
     facts = runtime_answer(
-        "native-hook-cli-admission-v1",
-        "hook-cli-admission",
+        _INPUT["admission_feature"],
+        _INPUT["admission"],
         request,
         output_limit=(_CLI_ADMISSION_MAX_ENVIRONMENT_RESPONSE_BYTES if capture_environment else 64 * 1024),
         deadline=lookup_deadline,
@@ -147,7 +212,6 @@ def native_cli_hook_stdin(*, started_at: float, requested_harness: str | None = 
     except (AttributeError, OSError, ValueError):
         return None
 
-    from .hook_execution_environment import cli_hook_environment_inputs
     from .native_runtime import _isolated_environment, native_bundled_helper_status
 
     deadline = started_at + _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
@@ -159,10 +223,11 @@ def native_cli_hook_stdin(*, started_at: float, requested_harness: str | None = 
             if not status.available or not status.compatible or status.identity is None or status.capabilities is None:
                 return None
             features = status.capabilities.features
-            if _CLI_STDIN_ADMISSION_FEATURE in features:
+            action = next((row["action"] for row in _INPUT["readers"] if row["requires"] in features), None)
+            if action == "read":
                 native = status.identity.path
                 break
-            if "native-hook-cli-stdin-v1" not in features:
+            if action != "upgrade":
                 return None
         else:
             return None
@@ -174,7 +239,7 @@ def native_cli_hook_stdin(*, started_at: float, requested_harness: str | None = 
     inputs, identity = capture if capture is not None else (None, {})
     encoded = json.dumps(inputs, ensure_ascii=True, separators=(",", ":"))
     oversized = len(encoded) > _CLI_STDIN_ENVIRONMENT_MAX_BYTES
-    environment[_CLI_STDIN_ENVIRONMENT_KEY] = "null" if oversized else encoded
+    environment[_INPUT["stdin_environment"]] = "null" if oversized else encoded
     if requested_harness is not None and CLI_ATTRIBUTION_FEATURE in features:
         environment[CLI_STDIN_ATTRIBUTION_KEY] = json.dumps(cli_hook_attribution(requested_harness))
 
@@ -190,7 +255,7 @@ def native_cli_hook_stdin(*, started_at: float, requested_harness: str | None = 
         # The regular launcher uses stdin for its control request. This
         # bridge needs the caller's stdin and has no subprocesses of its own.
         completed = subprocess.run(
-            [str(native), "hook-cli-stdin-admit", "--stdin", str(math.ceil(remaining * 1000))],
+            [str(native), _INPUT["stdin"], "--stdin", str(math.ceil(remaining * 1000))],
             cwd=native.parent,
             env=environment,
             stdin=None,
@@ -248,7 +313,6 @@ def native_cli_hook_input(
     requested_harness: str | None = None,
 ) -> tuple[dict[str, object], CliAdmission]:
     """Decode and admit a captured body or a file within the caller's lookup budget."""
-    from .hook_execution_environment import cli_hook_environment_inputs
 
     transport_seconds = _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
     transport_fields: dict[str, object] = {}
@@ -298,8 +362,8 @@ def native_cli_hook_input(
     # A file's hint is unknown until Rust opens it. Charge cold startup to
     # the original budget when the native response supplies the hint.
     facts = runtime_answer(
-        _CLI_EVENT_FILE_FEATURE if event_file is not None else _CLI_INPUT_FEATURE,
-        "hook-cli-input",
+        _INPUT["event_file" if event_file is not None else "feature"],
+        _INPUT["command"],
         RequestWithFeatures(request) if requested_harness is not None else request,
         output_limit=_CLI_INPUT_WIRE_LIMIT,
         deadline=deadline,
@@ -355,7 +419,7 @@ def _expired_cli_input(fields: Mapping[str, object], deadline: float) -> tuple[d
     outage_fields = {key: fields[key] for key in HOOK_EVENT_KEYS if isinstance(fields.get(key), str)}
     if outage_fields:
         return outage_fields, CliAdmission(None, deadline, None)
-    return {}, CliAdmission("PreToolUse", deadline, None)
+    return {}, CliAdmission(offline_availability()["default_event"], deadline, None)
 
 
 def _cli_admission_answer(
@@ -371,7 +435,7 @@ def _cli_admission_answer(
         isinstance(event, str)
         and isinstance(budget, (int, float))
         and not isinstance(budget, bool)
-        and 0 < budget <= 10
+        and 0 < budget <= _CLI_ADMISSION_LOOKUP_LIMIT_SECONDS
     ):
         projected = facts.get("execution_environment")
         environment = None
@@ -398,5 +462,5 @@ __all__ = [
     "current_hook_execution_environment",
     "native_cli_hook_admission",
     "native_cli_hook_stdin",
-    "native_hook_facts_payload",
+    "project_fact_inputs",
 ]

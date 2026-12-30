@@ -23,15 +23,9 @@ pub(crate) const HOOK_EXECUTION_ENVIRONMENT_KEY: &str = "guard_execution_environ
 /// hands the hook on again. Guard sets it, never the harness.
 pub(crate) const HOOK_HANDED_OFF_ENV: &str = "HOL_GUARD_HOOK_HANDED_OFF";
 pub(crate) const MAX_STAMPED_HOOK_INPUT_BYTES: usize = 1_000_000;
-const PAGER_NAMES: [&str; 2] = ["GIT_PAGER", "PAGER"];
+pub(crate) const PAGER_NAMES: [&str; 2] = ["GIT_PAGER", "PAGER"];
 const GIT_TRUE_VALUES: [&str; 4] = ["1", "true", "yes", "on"];
-const LIBRARY_SEARCH_PATH_NAMES: [&str; 5] = [
-    "LD_LIBRARY_PATH",
-    "DYLD_LIBRARY_PATH",
-    "DYLD_FALLBACK_LIBRARY_PATH",
-    "DYLD_FRAMEWORK_PATH",
-    "DYLD_FALLBACK_FRAMEWORK_PATH",
-];
+use guard_contracts::LIBRARY_SEARCH_PATH_NAMES;
 const MAX_STAMPED_PATH_BYTES: usize = 32 * 1024;
 const MAX_REMAINING_HINT_MS: u128 = 60_000;
 
@@ -66,7 +60,7 @@ pub(crate) struct DecodedEnvironment {
 /// and the user was asked to approve the same read twice. The transcript path
 /// itself still arrives in the hook payload, so nothing about the request is
 /// lost.
-const HARNESS_BOOKKEEPING_ENV: [&str; 1] = ["CURSOR_TRANSCRIPT_PATH"];
+pub(crate) const HARNESS_BOOKKEEPING_ENV: [&str; 1] = ["CURSOR_TRANSCRIPT_PATH"];
 
 pub(crate) fn current_environment() -> DecodedEnvironment {
     environment_from(std::env::vars_os())

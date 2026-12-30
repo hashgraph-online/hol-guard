@@ -33,7 +33,8 @@ const NOT_JSON: &str = "Claude Code settings are not valid JSON.";
 const NOT_OBJECT: &str = "Claude Code settings must be a JSON object before installation.";
 const INSTALL_NOTE: &str = "Guard hook entries added to ~/.claude/settings.json";
 const UNINSTALL_NOTE: &str = "Guard hook entries removed from ~/.claude/settings.json";
-const SESSION_START_ERROR: &str =
+pub(super) const SESSION_ARITY: [usize; 2] = [2, 3];
+pub(super) const SESSION_START_ERROR: &str =
     "claude_session_start_argv_invalid: reinstall the managed Claude hooks with \
      `hol-guard install claude`";
 const UNINSTALL_EVENTS: [&str; 8] = [
@@ -332,7 +333,7 @@ pub(super) fn session_start(fields: &Map<String, Value>) -> Step<Value> {
         .iter()
         .map(|value| value.as_str().ok_or(Failure::Invalid))
         .collect::<Step<Vec<_>>>()?;
-    if !(2..=3).contains(&argv.len())
+    if !SESSION_ARITY.contains(&argv.len())
         || argv
             .iter()
             .any(|value| value.is_empty() || value.contains('\0'))

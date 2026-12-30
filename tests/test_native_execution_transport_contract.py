@@ -172,6 +172,21 @@ def test_versioned_operation_replies_validate_schema_before_status(
         transport.failed.assert_called_once()
 
 
+def test_hook_admission_keeps_its_request_id_across_the_transport(transport, tmp_path):
+    operation = "hook_protection_admission"
+    feature = "hook-protection-admission-v1"
+    transport.status.capabilities.features = ("resident-protocol-v2", feature)
+    reply = {"schema": "guard-hook-protection-admission-result.v1", "result": False}
+    for frame in (reply, {**reply, "request_id": "a", "status": "ok"}):
+        transport.client.return_value = json.dumps(frame).encode()
+        assert _request(tmp_path, operation=operation, feature=feature) is None
+    transport.succeeded.assert_not_called()
+    complete = {**reply, "request_id": "a"}
+    transport.client.return_value = json.dumps(complete).encode()
+    assert _request(tmp_path, operation=operation, feature=feature) == complete
+    transport.succeeded.assert_called_once()
+
+
 def test_post_tool_resume_writer_refusal_is_not_a_resident_outage(transport, tmp_path):
     feature = "hook-post-tool-discovery-handoff-v1"
     transport.status.capabilities.features = ("resident-protocol-v2", feature)

@@ -15,25 +15,30 @@ from .native_hook_adapter import (
     _INVALID,
     _MAX_PLAIN_BYTES,
     _MAX_PLAIN_CHARS,
-    _REQUEST_TOO_LARGE,
+    _TRANSPORT,
+    _WIRE,
     NativeHookAdapterError,
     _call,
     _envelope_builder,
     _host_facts,
 )
-from .native_hook_adapter_wire import _CHUNK_CHARS, _Tagger, _UnrepresentableError
+from .native_hook_adapter import (
+    _REQUEST_TOO_LARGE as _REQUEST_TOO_LARGE,
+)
 from .native_hook_artifact_compose import NativeHookComposeError, _answer_valid, native_hook_compose
-from .native_runtime import native_runtime_status
+from .native_resident_decision import OrderedJson
+from .native_runtime import native_bundled_helper_status, native_runtime_status
+from .native_runtime_values import NativeRuntimeStatus
 
 FreshHookReviewer = Callable[
     [dict[str, object], Path | None, str | None, str | None],
     Mapping[str, object] | None,
 ]
-_PROJECTION_FEATURE = "hook-adapter-codex-live-projection-v1"
-_INPUT_FEATURE = "hook-adapter-codex-live-input-v1"
-_INPUT_COMPATIBILITY_CODES = frozenset(
-    {_REQUEST_TOO_LARGE, "native_hook_adapter_raw_input_unrepresentable", "native_hook_adapter_response_too_large"}
-)
+_CHUNK_CHARS = _WIRE["chunk_chars"]
+_LIVE = _TRANSPORT["live"]
+_PROJECTION_FEATURE = _LIVE["projection"]
+_INPUT_FEATURE = _LIVE["input"]
+_INPUT_COMPATIBILITY_CODES = frozenset(_LIVE["split_on"])
 
 
 def _text(value: object) -> str | None:
@@ -79,7 +84,22 @@ def codex_live_store_input(
         json.dumps(request, ensure_ascii=False).encode()
     except ValueError:
         return None
-    return request if len(json.dumps(request)) < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024 else None
+    return request if len(json.dumps(request)) < GUARD_STORE_MAX_REQUEST_BYTES - _LIVE["reserve"] else None
+
+
+def _input_client(feature: str) -> NativeRuntimeStatus:
+    deadline = time.monotonic() + _STATUS_TIMEOUT_SECONDS
+    status = native_runtime_status(deadline_monotonic=deadline)
+    if (
+        status.available
+        and status.compatible
+        and status.identity is not None
+        and status.capabilities is not None
+        and feature not in status.capabilities.features
+        and status.manifest is None
+    ):
+        return native_bundled_helper_status(deadline_monotonic=deadline)
+    return status
 
 
 def _native_input(
@@ -92,7 +112,7 @@ def _native_input(
 ) -> tuple[dict[str, object] | None, dict[str, object] | None] | None:
     if len(hook_input) > _MAX_PLAIN_CHARS and len(hook_input.encode("utf-8", "replace")) > _MAX_PLAIN_BYTES:
         return None
-    status = native_runtime_status(deadline_monotonic=time.monotonic() + _STATUS_TIMEOUT_SECONDS)
+    status = _input_client(_INPUT_FEATURE)
     if (
         not status.available
         or not status.compatible
@@ -136,8 +156,8 @@ def _unpack_native_input(answer: object) -> tuple[dict[str, object] | None, dict
     if not isinstance(precheck, dict) or (wire is not None and not isinstance(wire, list)):
         raise NativeHookAdapterError(_INVALID)
     try:
-        payload = _Tagger().untag(wire)
-    except _UnrepresentableError:
+        payload = OrderedJson(_WIRE).untag(wire)
+    except ValueError:
         raise NativeHookAdapterError(_INVALID) from None
     if payload is not None and not isinstance(payload, dict):
         raise NativeHookAdapterError(_INVALID)
@@ -170,6 +190,7 @@ def _project_input(
         guard_home=guard_home,
         deadline=None,
         shape="json",
+        runtime_status=_input_client(_PROJECTION_FEATURE),
         required_feature=_PROJECTION_FEATURE,
         operation="codex_live_input",
     )
@@ -232,21 +253,18 @@ def review_codex_live_allow(
         if workspace_value is not None and not isinstance(workspace_value, str):
             return None
     else:
-        request_mapping = _mapping(request) or {}
-        previous_mapping = _mapping(previous) or {}
-        workspace_value = request_mapping.get("workspace")
-        facts = {
-            "resolution_action": _text(request_mapping.get("resolution_action")),
-            "artifact_hash": _text(request_mapping.get("artifact_hash")),
-            "row_request_id": _text(request_mapping.get("request_id")),
-            "stored_envelope": _mapping(request_mapping.get("action_envelope_json")),
-            "previous_resolution_action": _text(previous_mapping.get("resolution_action")),
-            "previous_status": _text(previous_mapping.get("status")),
-            "request_id": request_id,
-            "authority_resolved": authority_resolved,
-            "hook_event_name": None,
-            "fresh_envelope": None,
-        }
+        rows = (_mapping(request) or {}, _mapping(previous) or {})
+        layout = _LIVE["legacy_rows"]
+
+        def read(column: object) -> object:
+            if not isinstance(column, list):
+                return column
+            source, name, kind = column
+            return {"text": _text, "object": _mapping}[kind](rows[source].get(name))
+
+        workspace_value = read(layout["workspace"])
+        facts = {name: read(column) for name, column in layout["facts"].items()}
+        facts.update(request_id=request_id, authority_resolved=authority_resolved)
     workspace = Path(workspace_value) if isinstance(workspace_value, str) and workspace_value else None
     try:
         if prepared is not None and "original_input" in prepared:

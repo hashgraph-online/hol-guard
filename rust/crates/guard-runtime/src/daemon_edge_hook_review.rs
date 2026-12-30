@@ -58,7 +58,7 @@ const WORKER_FAILURE: (&str, &str) = (
 );
 
 fn review_refusal(review: &Map<String, Value>) -> Option<(&str, &str)> {
-    if review.get("worker_failed") == Some(&Value::Bool(true)) {
+    if review.get(crate::hook_worker_route::FAILED) == Some(&Value::Bool(true)) {
         return Some(WORKER_FAILURE);
     }
     review.get("fail_safe").and_then(refusal)
@@ -538,7 +538,7 @@ impl Hook<'_> {
                 "guard_home_effective": guard_home,
                 "remaining_seconds": remaining(),
                 "workspace_policy_observed": prepared.observed_workspace_policy,
-                "accept_worker_failure": true,
+                (crate::hook_worker_route::ACCEPT_FAILURE): true,
             }),
             expires,
         );

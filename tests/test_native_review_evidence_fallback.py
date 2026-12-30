@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 
 from codex_plugin_scanner.guard import native_hook_edge as exact
-from codex_plugin_scanner.guard.native_hook_review_pause import PausePlan
 
 
 def _evidence(**overrides: object) -> dict[str, object]:
@@ -194,7 +193,6 @@ def test_codex_non_spending_retry_leaves_admission_to_the_caller(
 ) -> None:
     review = _settled_retry(monkeypatch, "allowed")
     verdict = {"decision": "allow", "approval_reuse_status": "accepted"}
-    monkeypatch.setattr(review, "native_hook_review_pause", lambda *_a, **_k: PausePlan("reuse"))
     monkeypatch.setattr(review, "native_render_cli", lambda *_a, **_k: ("document", verdict))
 
     class Store:
@@ -257,16 +255,14 @@ def _receipt_ask(
         }
 
     monkeypatch.setattr(render, "runtime_answer", local_projection)
-    plan_calls: list[object] = []
 
-    def plan(inputs: Mapping[str, object], **_kwargs: object) -> PausePlan:
-        plan_calls.append(inputs["reuse"])
-        action = "containment" if inputs["containment_receipt_only"] else "queue"
-        if inputs["reuse"] == "pending":
-            return PausePlan("reuse", action if lost_reuse == "resident" else None)
-        return PausePlan(action)
+    class Resident:
+        def native_review_pause_effect(self, **kwargs: object) -> dict[str, object]:
+            assert kwargs["method"] == "settle_native_review_reuse"
+            spend_attempts.append(False)
+            assert next(settlements) == "pending"
+            return {"action": "reuse", "reuse": "pending", "without_reuse": "containment"}
 
-    monkeypatch.setattr(review, "native_hook_review_pause", plan)
     monkeypatch.setattr(
         review,
         "native_package_review_response",
@@ -287,7 +283,7 @@ def _receipt_ask(
     facts = _evidence()["payload_facts"]
     assert isinstance(facts, dict)
     response = review.pause_native_pre_tool_for_approval(
-        object(),
+        Resident() if lost_reuse == "resident" else object(),
         harness="omp",
         payload=payload,
         native_result=verdict,
@@ -296,8 +292,6 @@ def _receipt_ask(
         guard_home=tmp_path / "guard-home",
         review_evidence=_evidence(payload_facts={**facts, "receipt_only": receipt_only}),
     )
-    expected_calls = {"resident": ["pending"], "legacy": ["pending"], None: [None]}
-    assert plan_calls == expected_calls[lost_reuse]
     assert spend_attempts == ([False, True] if lost_reuse else [False])
     return response, queued
 

@@ -58,7 +58,6 @@ pub(crate) const HOOK_DIRECT_EVIDENCE_HEALTH_TRANSITION_FEATURE: &str =
 pub(crate) const HOOK_DIRECT_EVIDENCE_POLL_FEATURE: &str = "hook-direct-evidence-poll-v1";
 const MAX_IDLE_POLL: Duration = Duration::from_secs(2);
 const IDLE_MULTIPLIER: u32 = 2;
-#[cfg(any(unix, windows))]
 pub(crate) const HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE: &str = "hook-direct-evidence-consumer-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE: &str =
     "hook-direct-evidence-scheduled-observation-v1";
@@ -66,7 +65,6 @@ pub(crate) const HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE: &str =
     "hook-direct-evidence-shutdown-wait-v1";
 pub(crate) const HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE: &str =
     "hook-direct-evidence-candidate-shutdown-wait-v1";
-#[cfg(windows)]
 pub(crate) const WINDOWS_EVIDENCE_CONSUMER_FEATURE: &str =
     "hook-direct-evidence-consumer-windows-v1";
 

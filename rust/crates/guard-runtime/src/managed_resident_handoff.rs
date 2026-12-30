@@ -189,11 +189,35 @@ pub(super) fn requires_own_runtime(payload: &[u8]) -> bool {
                 args["op"] == "owned_begin" && args["actor"] == "bootstrap.install"
             }
             Some("runner_authority") if request["kind"] == "harness_adapter" => {
-                renders_pi_extension(&request["args"])
+                let args = &request["args"];
+                renders_pi_extension(args) || fresh_hook_owner(args)
             }
             _ => false,
         }
     })
+}
+
+// A packaged client can discover a previous resident still serving this home.
+// Require the ordinary handoff before dispatch, respecting any live lease veto.
+fn fresh_hook_owner(args: &serde_json::Value) -> bool {
+    if args.get("owner").is_some() || !args["held_dirs"].as_array().is_some_and(Vec::is_empty) {
+        return false;
+    }
+    // A previous renderer can publish hooks before rejecting the new shim
+    // environment. Select the caller's renderer before the first write.
+    let installs = match args["op"].as_str() {
+        Some("adapter_install" | "shim_install") => true,
+        Some("managed_install") => args["command"] == "install",
+        _ => false,
+    };
+    if installs && args["interpreter"]["launcher_environment"] == "context.v1" {
+        return true;
+    }
+    crate::resident_op_features::FRESH_OWNERS
+        .iter()
+        .any(|[kind, harness, op, ..]| {
+            *kind == "harness_adapter" && args["harness"] == *harness && args["op"] == *op
+        })
 }
 
 // A previous resident can both certify its own stale extension and write it

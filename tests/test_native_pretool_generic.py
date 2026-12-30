@@ -323,11 +323,13 @@ def test_supported_cli_pretool_worker_exception_is_fail_safe(
         def review_http_payload(self, **_kwargs: object) -> dict[str, object]:
             raise RuntimeError("worker fixture failure")
 
-    def probe(**kwargs: object) -> dict[str, object]:
+    def probe(**kwargs: object) -> None:
         deadlines.append(kwargs["deadline"])
-        return {}
 
-    monkeypatch.setattr(commands_hook_native_authority, "structured_outage_overlay", probe)
+    monkeypatch.setattr(commands_hook_native_authority, "native_render_cli", lambda *args, **kwargs: probe(**kwargs))
+    monkeypatch.setattr(
+        commands_hook_native_authority, "structured_outage_overlay", lambda **kw: pytest.fail("unexpected probe")
+    )
     monkeypatch.setattr(commands_hook_native_authority, "HookWorker", BrokenWorker)
     monkeypatch.setattr(commands_hook_native_authority, "native_hook_direct", lambda **_kwargs: None)
     response = commands_hook_native_authority.try_native_hook_authority(

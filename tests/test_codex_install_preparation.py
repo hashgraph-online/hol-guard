@@ -9,7 +9,7 @@ import pytest
 
 from codex_plugin_scanner.guard import native_harness_install_ops as harness_install_ops
 from codex_plugin_scanner.guard.codex_harness_client import codex_paths
-from codex_plugin_scanner.guard.codex_hook_integrity import CodexHookIntegrityError
+from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from tests import harness_ops_support as harness_support
 from tests.codex_toml_support import parse_toml_object
 
@@ -89,7 +89,7 @@ def test_composed_preparation_is_read_only_and_captures_complete_native_files(tm
 
 
 def test_composed_signed_inverse_restores_all_files_and_modes(
-    transition,
+    transition,  # noqa: F811 -- pytest injects the imported shared fixture
     tmp_path,
     monkeypatch,
 ):

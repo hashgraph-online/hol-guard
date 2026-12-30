@@ -215,7 +215,7 @@ def test_timed_hook_rechecks_a_monitored_workspace_before_reusing_its_ack(
         return "acknowledged"
 
     monkeypatch.setattr(readiness, "_workspace_overlay_readiness", probe)
-    monkeypatch.setattr(hook_readiness, "converge_direct_workspace", converge)
+    monkeypatch.setattr(hook_readiness, "_drive", converge)
     monkeypatch.setattr(publisher, "start", lambda: None)
     try:
         assert publisher.register_workspace(workspace, registration_probe=registration_probe)

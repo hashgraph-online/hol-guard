@@ -17,6 +17,7 @@ use super::desktop_core;
 use super::kimi::expand_user;
 use super::{caller, path_text, proxy_launch, which, Ctx, Failure, Step};
 use crate::guard_store_json::py_repr_str;
+use crate::hook_launch_cli::{job_bootstrap, JobBootstrap};
 
 pub(super) const EXTENSION_NAME: &str = "hol-guard.ts";
 const REMOTE_PREFIXES: [&str; 5] = ["npm:", "git:", "http://", "https://", "ssh://"];
@@ -114,22 +115,54 @@ fn stable_cli(ctx: &Ctx, runtime: &Runtime) -> Step<String> {
     Ok("hol-guard".to_owned())
 }
 
+/// Historic forms are used only for exact source comparisons by the combined uninstaller.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LauncherFormat {
+    Current,
+    HistoricHolder,
+    HistoricEntry,
+}
+
+fn holder_script(mode: JobBootstrap, historic: bool) -> String {
+    let current = job_bootstrap(mode);
+    if !historic {
+        return current;
+    }
+    current
+        .replace(
+            "guard.native_process_stop_scope",
+            "guard.codex_hook_windows_job",
+        )
+        .replace(
+            "windows_process_lease",
+            "assign_current_process_to_windows_hook_job",
+        )
+}
+
 fn windows_compatibility_cli_bootstrap(
     package_root: &str,
     guard_home: &str,
     harness: &str,
+    launcher: LauncherFormat,
 ) -> String {
+    let (import, invoke) = if launcher == LauncherFormat::HistoricEntry {
+        (
+            "from codex_plugin_scanner.guard.bounded_cli_hook_bridge import main_from_argv;",
+            "raise SystemExit(main_from_argv([json.dumps(config)]))",
+        )
+    } else {
+        (
+            "from codex_plugin_scanner.guard.cli.runtime_forward import run_stored_command;",
+            "raise SystemExit(run_stored_command(['__guard-bounded-hook',json.dumps(config)]))",
+        )
+    };
     format!(
         "import json,os,sys;sys.path.insert(0,{root});\
-         from codex_plugin_scanner.guard.codex_hook_windows_job import assign_current_process_to_windows_hook_job;\
-         _windows_job=assign_current_process_to_windows_hook_job() if os.name=='nt' else None;\
-         sys.stderr.write('HOL_GUARD_WINDOWS_JOB_CONTAINED\\n') if _windows_job is not None else None;\
-         sys.stderr.flush() if _windows_job is not None else None;from pathlib import Path;\
-         from codex_plugin_scanner.guard.bounded_cli_hook_bridge import main_from_argv;\
+         {holder}from pathlib import Path;{import}\
          argv=json.loads(sys.argv[1]);config={{'python_executable':sys.executable,\
          'package_root':{root},'guard_home':{home},\
-         'cli_args':argv,'harness':{harness},'timeout_seconds':0.75}};\
-         raise SystemExit(main_from_argv([json.dumps(config)]))",
+         'cli_args':argv,'harness':{harness},'timeout_seconds':0.75}};{invoke}",
+        holder = holder_script(JobBootstrap::Bounded, launcher != LauncherFormat::Current),
         root = py_repr_str(package_root),
         home = py_repr_str(guard_home),
         harness = py_repr_str(harness),
@@ -141,23 +174,22 @@ fn windows_recovery_bootstrap(
     guard_home: &str,
     home: &str,
     native_live_recovery: bool,
+    historic: bool,
 ) -> String {
-    let (check_upgrade, holder_argument) = if native_live_recovery {
+    let (check_upgrade, mode) = if native_live_recovery {
         (
             "_upgrade_runtime=__import__('codex_plugin_scanner.guard.native_daemon_launch_environment',\
              fromlist=['prepare_bundled_recovery_after_upgrade']).\
              prepare_bundled_recovery_after_upgrade(sys.argv[2]) if len(sys.argv)>2 else None;",
-            ",verified_runtime=_upgrade_runtime",
+            JobBootstrap::UpgradeRecovery,
         )
     } else {
-        ("", "")
+        ("", JobBootstrap::Recovery)
     };
+    let holder = holder_script(mode, historic);
     format!(
         "import os,sys;sys.path.insert(0,{root});{check_upgrade}\
-         from codex_plugin_scanner.guard.codex_hook_windows_job import assign_current_process_to_windows_hook_job;\
-         _windows_job=assign_current_process_to_windows_hook_job(allow_breakaway=True{holder_argument}) if os.name=='nt' else None;\
-         sys.stderr.write('HOL_GUARD_WINDOWS_JOB_CONTAINED\\n') if _windows_job is not None else None;\
-         sys.stderr.flush() if _windows_job is not None else None;from pathlib import Path;\
+         {holder}from pathlib import Path;\
          from codex_plugin_scanner.guard.native_daemon_manage import recover_guard_daemon_after_hook_failure;\
          recover_guard_daemon_after_hook_failure(Path({guard_home}),\
          home_dir=Path({home}),failure_kind=sys.argv[1])",
@@ -175,6 +207,7 @@ fn render_request(
     harness: &str,
     display_name: &str,
     settings: &Path,
+    launcher: LauncherFormat,
 ) -> Step<Value> {
     let guard_home = path_text(&ctx.guard_home);
     let hook_args = guard_args(ctx, harness);
@@ -206,7 +239,7 @@ fn render_request(
             json!([
                 "-I",
                 "-c",
-                windows_compatibility_cli_bootstrap(root, &guard_home, harness)
+                windows_compatibility_cli_bootstrap(root, &guard_home, harness, launcher)
             ])
         } else {
             json!([])
@@ -224,6 +257,7 @@ fn render_request(
                 &guard_home,
                 &path_text(&ctx.home),
                 request.get("native_live_recovery").is_some(),
+                launcher != LauncherFormat::Current,
             ),
         ]);
         request["taskkill_path"] = windows.get("taskkill").cloned().unwrap_or(Value::Null);
@@ -308,8 +342,62 @@ pub(super) fn render_source(
     display_name: &str,
     settings: &Path,
 ) -> Step<String> {
-    let request = render_request(ctx, runtime, variant, harness, display_name, settings)?;
-    let answer = crate::pi_extension_render::render(&request)
+    let request = render_request(
+        ctx,
+        runtime,
+        variant,
+        harness,
+        display_name,
+        settings,
+        LauncherFormat::Current,
+    )?;
+    render(&request)
+}
+
+/// Only the former combined install can authorize removal of the other
+/// harness's extension. Compare the whole source, including its old job import.
+pub(super) fn matches_combined(
+    ctx: &Ctx,
+    runtime: &Runtime,
+    variant: &str,
+    settings: &Path,
+    source: &str,
+) -> Step<bool> {
+    if render_source(ctx, runtime, variant, "pi", "Pi", settings)? == source {
+        return Ok(true);
+    }
+    if !ctx.windows {
+        return Ok(false);
+    }
+    let historical = render_request(
+        ctx,
+        runtime,
+        variant,
+        "pi",
+        "Pi",
+        settings,
+        LauncherFormat::HistoricHolder,
+    )?;
+    if render(&historical)? == source {
+        return Ok(true);
+    }
+    if variant != "previous" {
+        return Ok(false);
+    }
+    let previous = render_request(
+        ctx,
+        runtime,
+        variant,
+        "pi",
+        "Pi",
+        settings,
+        LauncherFormat::HistoricEntry,
+    )?;
+    Ok(render(&previous)? == source)
+}
+
+fn render(request: &Value) -> Step<String> {
+    let answer = crate::pi_extension_render::render(request)
         .map_err(|error| Failure::Refusal(format!("Pi extension render failed: {error}")))?;
     answer
         .get("source")
@@ -400,41 +488,5 @@ pub(super) fn names_extension(ctx: &Ctx, value: &str, settings: &Path, extension
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn windows_hook_bootstrap_is_only_rendered_for_the_previous_extension() {
-        let mut ctx = Ctx::parse(Some(&json!({
-            "home": "C:\\example\\home",
-            "guard_home": "C:\\example\\guard",
-            "user_home": "C:\\example\\home",
-            "caller": {
-                "executable": "C:\\example\\python.exe",
-                "package_root": "C:\\example\\site-packages",
-                "frozen": false,
-                "windows_base_prefix": "C:\\example",
-            },
-        })))
-        .unwrap();
-        ctx.windows = true;
-        let runtime = json!({
-            "installing_cli": [],
-            "windows": {"sink_command": [], "request_root": "C:\\example\\requests"},
-        });
-        let runtime = Runtime(runtime.as_object().unwrap());
-        let settings = Path::new("C:\\example\\settings.json");
-        for harness in ["omp", "pi"] {
-            let active =
-                render_source(&ctx, &runtime, "active", harness, harness, settings).unwrap();
-            assert!(!active.contains("bounded_cli_hook_bridge"));
-            assert!(active.contains("recover_guard_daemon_after_hook_failure"));
-            assert!(active.contains("GUARD_CLI_WRAPPER_ACCEPTS_JSON_ARGS = true"));
-            let previous =
-                render_source(&ctx, &runtime, "previous", harness, harness, settings).unwrap();
-            assert!(previous.contains("bounded_cli_hook_bridge import main_from_argv"));
-            assert!(previous.contains("recover_guard_daemon_after_hook_failure"));
-            assert!(previous.contains("GUARD_CLI_WRAPPER_ACCEPTS_JSON_ARGS = true"));
-        }
-    }
-}
+#[path = "pi_extension_tests.rs"]
+mod tests;

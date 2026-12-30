@@ -35,6 +35,20 @@ from .runtime_transition import (
 PUBLICATION_INVERSE_ACTION = "apps.repair.codex-publication-inverse"
 
 
+class _InversePlanFields(TypedDict):
+    config: str
+    operation_id: str
+    interrupted_operation_id: str
+    resumed_inverse_operation_id: str | None
+    journal_sha256: str
+    journal_identity: list[int]
+    files: list[dict[str, object]]
+    file_identities: list[list[int] | None]
+    dependencies: list[dict[str, object]]
+    native_runtime: dict[str, object] | None
+    verification_workspace: str | None
+
+
 class _InversePrepareArguments(TypedDict):
     config: str
     spec: dict[str, object]
@@ -95,22 +109,25 @@ class PreparedCodexPublicationInverse:
     native_runtime: NativeRuntimeIdentity | None = None
     verification_workspace: Path | None = None
 
+    def _fields(self) -> _InversePlanFields:
+        return {
+            "config": str(self.config_path),
+            "operation_id": self.operation_id,
+            "interrupted_operation_id": self.interrupted_operation_id,
+            "resumed_inverse_operation_id": self.resumed_inverse_operation_id,
+            "journal_sha256": self.journal_sha256,
+            "journal_identity": list(self.journal_identity),
+            "files": [change.payload() for change in self.changes],
+            "file_identities": [
+                list(identity) if identity is not None else None for identity in self.change_identities
+            ],
+            "dependencies": [change.payload() for change in self.dependencies],
+            "native_runtime": native_runtime_wire(self.native_runtime),
+            "verification_workspace": workspace_wire(self.verification_workspace),
+        }
+
     def _checked(self) -> tuple[dict[str, object], str]:
-        answer = publication(
-            "inverse_plan",
-            self.guard_home,
-            config=str(self.config_path),
-            operation_id=self.operation_id,
-            interrupted_operation_id=self.interrupted_operation_id,
-            resumed_inverse_operation_id=self.resumed_inverse_operation_id,
-            journal_sha256=self.journal_sha256,
-            journal_identity=list(self.journal_identity),
-            files=[change.payload() for change in self.changes],
-            file_identities=[list(identity) if identity is not None else None for identity in self.change_identities],
-            dependencies=[change.payload() for change in self.dependencies],
-            native_runtime=native_runtime_wire(self.native_runtime),
-            verification_workspace=None if self.verification_workspace is None else str(self.verification_workspace),
-        )
+        answer = publication("inverse_plan", self.guard_home, **self._fields())
         payload = answer.get("payload") if isinstance(answer, dict) else None
         subject = answer.get("subject") if isinstance(answer, dict) else None
         if not isinstance(payload, dict) or not isinstance(subject, str):

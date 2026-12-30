@@ -22,6 +22,33 @@ struct PollCursor {
     previous_wait_seconds: f64,
 }
 
+/// Shared by a live consumer and the packaged transport for a peer which
+/// stops answering mid-poll. A page continuation outranks any supplied delay.
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PollAction {
+    Immediate,
+    Supplied,
+    Reset,
+    Backoff,
+}
+
+fn poll_action(more: bool, supplied: bool, drained: bool) -> PollAction {
+    match (more, supplied, drained) {
+        (true, _, _) => PollAction::Immediate,
+        (_, true, _) => PollAction::Supplied,
+        (_, _, true) => PollAction::Reset,
+        _ => PollAction::Backoff,
+    }
+}
+
+pub(super) fn poll_actions() -> Value {
+    json!([false, true].map(|more| {
+        [false, true]
+            .map(|supplied| [false, true].map(|drained| poll_action(more, supplied, drained)))
+    }))
+}
+
 impl PollCursor {
     fn next_wait(&self, more: bool, records: u64) -> Option<f64> {
         let base = self.interval_seconds;
@@ -31,13 +58,12 @@ impl PollCursor {
         }
         // The caller will reset its cursor to the base after an immediate
         // poll. Any records also reset the backoff, even on the last page.
-        Some(if more {
-            0.0
-        } else if records > 0 {
-            base
-        } else {
-            (previous * f64::from(super::IDLE_MULTIPLIER))
-                .clamp(base, MAX_IDLE_POLL.as_secs_f64().max(base))
+        Some(match poll_action(more, false, records > 0) {
+            PollAction::Immediate => 0.0,
+            PollAction::Reset => base,
+            PollAction::Backoff => (previous * f64::from(super::IDLE_MULTIPLIER))
+                .clamp(base, MAX_IDLE_POLL.as_secs_f64().max(base)),
+            PollAction::Supplied => return None,
         })
     }
 }
@@ -78,6 +104,10 @@ impl Totals {
         self.records = self.records.saturating_add(delta.records);
         self.failures = self.failures.saturating_add(delta.failures);
     }
+}
+
+pub(super) fn omitted_totals_counted(same_epoch: bool, nonzero: bool) -> bool {
+    !same_epoch || !nonzero
 }
 
 pub(super) fn project(batch: &Batch, page: &Value, fatal: Option<&Value>) -> Value {
@@ -130,9 +160,12 @@ pub(super) fn project(batch: &Batch, page: &Value, fatal: Option<&Value>) -> Val
         delta.is_some()
             || (page.get("native_totals").is_none()
                 && !consumer.is_object()
-                && previous.is_none_or(
-                    |cursor| cursor.epoch != epoch || cursor.totals == Totals::default()
-                )),
+                && previous.is_none_or(|cursor| {
+                    omitted_totals_counted(
+                        cursor.epoch == epoch,
+                        cursor.totals != Totals::default(),
+                    )
+                })),
     ));
     observation
 }
@@ -158,27 +191,66 @@ fn shutdown_status(
     } else if batch.consumer.is_some() {
         false
     } else {
-        // An unbound drain cannot certify a publication.
-        return None;
+        // Veto incomplete pages without certifying an unbound publication.
+        counted && page["legacy_quiesced"] != false
     };
-    Some(
-        settled
-            && page["more"] != true
-            && page["failed"] != true
-            && fatal.is_none_or(Value::is_null)
-            && health["pending"].is_null()
-            && health["recover"] != true
-            && batch
-                .store_fatal_ack
-                .as_ref()
-                .is_none_or(|ack| ack_cleared(ack, page)),
-    )
+    let complete = settled
+        && page["more"] != true
+        && page["failed"] != true
+        && fatal.is_none_or(Value::is_null)
+        && health["pending"].is_null()
+        && health["recover"] != true
+        && batch
+            .store_fatal_ack
+            .as_ref()
+            .is_none_or(|ack| ack_cleared(ack, page));
+    if complete
+        && !consumer.is_object()
+        && batch.consumer.is_none()
+        && batch.consumer_candidates.is_none()
+    {
+        None
+    } else {
+        Some(complete)
+    }
 }
 
 fn ack_cleared(ack: &FatalAcknowledgement, page: &Value) -> bool {
     page["epoch"].as_str().is_some_and(|epoch| {
         epoch != ack.epoch || page["store_fatal_ack"].as_str() == Some(ack.id.as_str())
     })
+}
+
+/// Replacement does not certify a healthy store. When the consumer checks
+/// health, only its next observation can acknowledge a successful repair.
+fn writer_repair(already_repaired: bool, native_check: bool, confirmed: bool) -> &'static str {
+    match (already_repaired, native_check, confirmed) {
+        (true, _, _) | (_, true, false) => "skip",
+        (_, true, true) => "repair",
+        (_, false, _) => "repair_and_ack",
+    }
+}
+
+pub(super) fn writer_repair_plan() -> Value {
+    crate::resident_hook_handoff::project_routes(
+        &[
+            ("$handoff", json!([true])),
+            ("$acknowledged", json!([true])),
+            ("$native", json!([true])),
+            ("$confirmed", json!([true])),
+        ],
+        &mut json!({}),
+        |facts| {
+            if facts["$handoff"] != true {
+                return "stats";
+            }
+            writer_repair(
+                facts["$acknowledged"] == true,
+                facts["$native"] == true,
+                facts["$confirmed"] == true,
+            )
+        },
+    )
 }
 
 fn project_health(
@@ -219,10 +291,9 @@ fn project_health(
             .store_fatal_ack
             .as_ref()
             .is_some_and(|ack| ack.epoch == epoch && ack.id == id);
-        !already_repaired
-            && (!health.native_check
-                || (checked.is_some_and(|check| check.id == id)
-                    && page["store_fatal_repair"].as_str() == Some(id)))
+        let confirmed = checked.is_some_and(|check| check.id == id)
+            && page["store_fatal_repair"].as_str() == Some(id);
+        writer_repair(already_repaired, health.native_check, confirmed) != "skip"
     });
     let pending = pending_id
         .filter(|_| !clear_pending)

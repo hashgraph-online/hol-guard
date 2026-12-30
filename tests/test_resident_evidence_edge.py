@@ -10,7 +10,6 @@ from unittest.mock import Mock
 import pytest
 
 from codex_plugin_scanner.guard import native_execution, resident_evidence_client
-from codex_plugin_scanner.guard.native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE
 from codex_plugin_scanner.guard.resident_evidence_client import (
     ResidentEvidenceClient,
     ResidentEvidenceUnavailableError,
@@ -71,7 +70,7 @@ def test_partial_post_tool_ack_submits_only_remaining_activity(
     writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, lost: bool, native_handoff: bool
 ) -> None:
     status = _Status()
-    features = [POST_TOOL_EVIDENCE_ACK_FEATURE]
+    features = ["post-tool-evidence-ack-v1"]
     if native_handoff:
         features.append("hook-post-tool-discovery-handoff-v1")
     status.capabilities = SimpleNamespace(features=features)
@@ -296,7 +295,7 @@ def test_oversized_activity_keeps_the_ack_protocol_after_receipt_split(
 ) -> None:
     status = _Status()
     status.capabilities = SimpleNamespace(
-        features=[POST_TOOL_EVIDENCE_ACK_FEATURE, "hook-evidence-writer-v1", "hook-evidence-post-tool-v1"]
+        features=["post-tool-evidence-ack-v1", "hook-evidence-writer-v1", "hook-evidence-post-tool-v1"]
     )
     monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: status)
     monkeypatch.setattr(resident_evidence_client, "_MAX_REQUEST_BYTES", 1000)
@@ -306,6 +305,8 @@ def test_oversized_activity_keeps_the_ack_protocol_after_receipt_split(
         writer.submit_post_tool_edge_evidence(
             harness="codex", receipt={"decision_id": "decision-1"}, payload={"sample": "x" * 2000}
         )
+    with pytest.raises(ResidentEvidenceUnavailableError, match="exceeds the transport limit"):
+        writer.submit_post_tool_activity(harness="codex", event="PostToolUseFailure", payload={"sample": "x" * 2000})
     assert [frame["action"] for frame in answer.sent] == ["submit_native_decision_receipt"]
 
 

@@ -26,6 +26,7 @@ from codex_plugin_scanner.guard.native_daemon_peer import DaemonArtifactBinding
 from tests import codex_hook_integrity_fixtures as hook_integrity
 from tests import harness_ops_support as harness_support
 from tests.codex_hook_line_support import guarded_hook_argv
+from tests.codex_install_flow_support import native_hook_argv
 from tests.codex_legacy_roles import without_package_roles
 from tests.codex_toml_support import read_toml_payload
 from tests.native_runtime_stamp import stamp_native_runtime
@@ -264,7 +265,7 @@ def test_frozen_codex_contract_binds_commands_and_roles_to_one_executable(
 ) -> None:
     context = _context(tmp_path)
 
-    bridge_argv = codex_adapter._hook_command_parts(context)
+    bridge_argv = native_hook_argv(context)
     bridge_config = json.loads(bridge_argv[2])
     fallback_argv = bridge_config["fallback_command"]
     daemon_argv = bridge_config["start_command"]
@@ -389,7 +390,7 @@ def test_retained_frozen_hook_can_be_validated_against_exact_transition_artifact
     monkeypatch.setattr(sys, "executable", str(previous))
     with without_package_roles(monkeypatch, {"native_receipt"} if legacy_roles else set()):
         harness_support.install("codex", context)
-    argv = codex_adapter._hook_command_parts(context)
+    argv = native_hook_argv(context)
     bridge = json.loads(argv[2])
     kwargs = dict(
         manifest_path=bridge["manifest_path"],

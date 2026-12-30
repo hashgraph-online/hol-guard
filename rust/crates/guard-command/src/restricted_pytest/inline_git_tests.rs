@@ -16,6 +16,7 @@ fn plan(workspace: &Path, program: &str) -> Value {
             "command": ["python3", "-c", program],
             "workspace": workspace,
             "cwd": workspace,
+            "home": std::env::var_os("HOME").map(PathBuf::from),
             "platform": "darwin",
             "backend_executable": "/usr/bin/sandbox-exec",
             "search_path": SEARCH_PATH,
@@ -43,6 +44,24 @@ fn host_git() -> bool {
         .arg("--version")
         .output()
         .is_ok_and(|output| output.status.success())
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn inline_python_does_not_inherit_pytest_text_tools() {
+    let fixture = fixture("guard-inline-scope");
+    fs::create_dir(fixture.0.join(".git")).unwrap();
+    let tools = super::system_tools::text_tools(&fixture.0, &["/bin", "/usr/bin"]);
+    assert!(!tools.is_empty());
+    for program in ["print(1)", READ] {
+        let response = plan(&fixture.0, program);
+        let allowed = response["value"]["allowed_executables"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{response}"));
+        for tool in &tools {
+            assert!(!allowed.contains(&json!(tool)), "{tool:?} in {allowed:?}");
+        }
+    }
 }
 
 #[test]

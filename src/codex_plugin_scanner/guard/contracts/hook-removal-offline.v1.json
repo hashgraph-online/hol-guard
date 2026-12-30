@@ -1,14 +1,170 @@
 {
   "schema": "hook-removal-offline.v1",
-  "unknown_reasons": [
-    [
-      "hook_scan_unavailable"
+  "scan": {
+    "plan": {
+      "harness": "nonempty",
+      "reasons": "strings",
+      "hook_count": "u64",
+      "files_with_hooks": "strings"
+    },
+    "clean": [[false, false], [true, false]]
+  },
+  "cli": {
+    "gate": {
+      "action": "hooks.remove",
+      "confirmation": "remove-guard-hooks",
+      "gate_required": "Removing every Guard hook requires the local approval gate. Enable it in Settings > Approval gate, or run `hol-guard hooks remove --all` in a terminal.",
+      "subject": "all",
+      "scope": "local-protection",
+      "proof": ["terminal", "validate_grant"]
+    },
+    "parser": {
+      "name": "hooks",
+      "help": "Manage Guard hooks in harness configs",
+      "dest": "hooks_command",
+      "command": "remove",
+      "description": "Remove every Guard hook from every known harness config (requires step-up)",
+      "flags": [
+        ["--all", "Accepted for clarity; removal always covers every known harness"],
+        ["--stop-daemon", "Also stop the local Guard daemon after the hooks are removed"],
+        ["--dry-run", "List what would be removed and change nothing"]
+      ],
+      "output": "--json"
+    },
+    "dashboard": [
+      [{"action": "confirmation_required"}, {"action": "require_proof"}],
+      [{"action": "preview"}, {"action": "preview"}]
     ],
-    [
-      "managed_install",
-      "hook_scan_unavailable"
+    "accepted": [
+      [
+        {"nothing_to_remove": {"success": true, "stop_daemon": false}, "removed": {"success": true, "stop_daemon": false}},
+        {"nothing_to_remove": {"success": true, "stop_daemon": true}, "removed": {"success": true, "stop_daemon": true}}
+      ],
+      [
+        {"nothing_to_remove": {"success": true, "stop_daemon": false}, "planned": {"success": true, "stop_daemon": false}},
+        {"nothing_to_remove": {"success": true, "stop_daemon": false}, "planned": {"success": true, "stop_daemon": false}}
+      ]
     ]
+  },
+  "transport": {
+    "command": "hook-removal-sweep",
+    "schema": "hook-removal-sweep.v1",
+    "input_limit": 1048576,
+    "output_limit": 4194304,
+    "target_seconds": 60,
+    "read_seconds": 5,
+    "receipt_key": "hook_removal_workflow_receipts",
+    "launch": [
+      {
+        "feature": "native-hook-removal-local-targets-v1",
+        "op": "run-workflow-local"
+      },
+      {
+        "feature": "native-hook-removal-recovery-report-v1",
+        "op": "run-workflow"
+      }
+    ],
+    "after_failure": [
+      "launch",
+      "recover"
+    ],
+    "recovery": [
+      {
+        "feature": "native-hook-removal-recovery-report-v1",
+        "bundled": true
+      },
+      {
+        "feature": "native-hook-removal-controller-v1",
+        "bundled": false
+      }
+    ],
+    "ack": "native-hook-removal-receipt-ack-v1",
+    "plan": "native-hook-removal-plan-v1",
+    "post_state": "native-hook-removal-post-state-v1",
+    "preflight": [
+      "native-hook-removal-preflight-v1",
+      "native-hook-removal-start-v1"
+    ],
+    "control": "native-hook-removal-control-v1",
+    "check_report": "native-hook-removal-check-report-v1",
+    "check_start": "native-hook-removal-check-start-v1",
+    "summary": [
+      "native-hook-removal-summary-v1",
+      "native-hook-removal-summary-location-v1"
+    ],
+    "summary_fields": [
+      "status",
+      "dry_run",
+      "backup_dir",
+      "possible_backup_dir",
+      "removed_hook_count",
+      "reinstall_command",
+      "affected_harness_count",
+      "outcome_unconfirmed",
+      "reason"
+    ]
+  },
+  "presence": {
+    "command": "hook-removal-presence",
+    "features": [
+      [
+        "native-hook-removal-presence-plan-v1"
+      ],
+      [
+        "native-hook-removal-presence-plan-v1",
+        "native-hook-removal-presence-scope-v1"
+      ]
+    ],
+    "inline_limit": 8192,
+    "scope_limit": 1048576,
+    "scope_timeout": 65,
+    "inline_flag": "--plan",
+    "scope_flag": "--scope-stdin",
+    "errors": {
+      "3": [
+        "approval_gate_interactive_required",
+        "Removing all Guard hooks needs an interactive terminal when no approval gate is configured. Run `hol-guard hooks remove --all` yourself, or enable the approval gate first."
+      ],
+      "5": [
+        "approval_gate_confirmation_declined",
+        "Confirmation phrase did not match."
+      ],
+      "missing": [
+        "approval_gate_confirmation_declined",
+        "Guard could not verify the native confirmation prompt. Repair the Guard installation and retry."
+      ],
+      "declined": [
+        "approval_gate_confirmation_declined",
+        "Removal was not confirmed."
+      ]
+    },
+    "nonterminal": 3
+  },
+  "preflight": [
+    {
+      "empty": {"report": {
+        "dry_run": false, "status": "nothing_to_remove", "harnesses": [],
+        "removed_hook_count": 0, "reinstall_command": "hol-guard install --all", "backup_dir": null
+      }},
+      "status": "partial"
+    },
+    {
+      "empty": {"report": {
+        "dry_run": true, "status": "nothing_to_remove", "harnesses": [],
+        "removed_hook_count": 0, "reinstall_command": "hol-guard install --all"
+      }},
+      "status": "planned"
+    }
   ],
+  "unknown_rows": [
+    {"harness": "", "reasons": ["hook_scan_unavailable"], "files_with_hooks": [], "hook_count": 0},
+    {"harness": "", "reasons": ["managed_install", "hook_scan_unavailable"], "files_with_hooks": [], "hook_count": 0}
+  ],
+  "failure_fields": {
+    "harnesses": ["harness", "reasons"],
+    "remaining": ["harness", "hook_count"]
+  },
+  "remaining": {"path": ""},
   "preview": {
     "dry_run": true,
     "status": "planned",
@@ -27,7 +183,7 @@
   "failures": {
     "scan": {
       "report": {},
-      "row": {
+      "harnesses": {
         "adapter_uninstall": "skipped",
         "backup_error": "native hook removal plan unavailable"
       }
@@ -36,7 +192,7 @@
       "report": {
         "reason": "native_hook_removal_controller_unavailable"
       },
-      "row": {
+      "harnesses": {
         "adapter_uninstall": "skipped",
         "backup_error": "native hook removal controller unavailable; update Guard and retry"
       }
@@ -45,7 +201,7 @@
       "report": {
         "reason": "native_hook_removal_preparation_failed"
       },
-      "row": {
+      "harnesses": {
         "adapter_uninstall": "skipped",
         "backup_error": "native hook removal request could not be prepared"
       }
@@ -54,7 +210,7 @@
       "report": {
         "reason": "native_hook_removal_request_too_large"
       },
-      "row": {
+      "harnesses": {
         "adapter_uninstall": "skipped",
         "backup_error": "native hook removal request exceeds the size limit"
       }
@@ -63,7 +219,7 @@
       "report": {
         "reason": "native_hook_removal_not_dispatched"
       },
-      "row": {
+      "harnesses": {
         "adapter_uninstall": "skipped",
         "backup_error": "native hook removal controller refused the request before launch"
       }
@@ -81,7 +237,7 @@
         "possible_backup_dir": null,
         "remaining": null
       },
-      "row": {
+      "harnesses": {
         "adapter_uninstall": "error",
         "backup_error": "native hook removal result could not be confirmed"
       }

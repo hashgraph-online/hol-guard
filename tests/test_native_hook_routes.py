@@ -70,7 +70,7 @@ def test_cli_question_resumes_only_before_settlement(tmp_path, monkeypatch, case
     from codex_plugin_scanner.guard import native_hook_direct as direct
     from codex_plugin_scanner.guard.cli import commands_hook_native_authority as authority
 
-    features = ["hook-worker-route-v1"]
+    features = ["hook-worker-route-v1", "post-tool-evidence-ack-v1"]
     if case != "legacy":
         features.append("hook-worker-continuation-v1")
     status = SimpleNamespace(identity=SimpleNamespace(sha256="a" * 64), capabilities=SimpleNamespace(features=features))
@@ -94,7 +94,11 @@ def test_cli_question_resumes_only_before_settlement(tmp_path, monkeypatch, case
     monkeypatch.setattr(
         hook_worker, "native_worker_event_route", lambda *a, **kw: ("PostToolUse", "claude_question", None)
     )
-    monkeypatch.setattr(HookWorker, "_review_native_edge", lambda self, **kw: {"claim": kw["claim_saved_approval"]})
+
+    def review(self, **kw):
+        return {"claim": kw["claim_saved_approval"], "uncertain": kw["post_tool_evidence"].uncertain}
+
+    monkeypatch.setattr(HookWorker, "_review_native_edge", review)
     store = GuardStore(tmp_path)
     monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **kw: None)
     monkeypatch.setattr(authority, "HookWorker", lambda **kw: HookWorker(store=store, publish_native_policy=False))
@@ -107,7 +111,7 @@ def test_cli_question_resumes_only_before_settlement(tmp_path, monkeypatch, case
         store=store,
         event_name="PostToolUse",
     )
-    assert result == {"claim": False}
+    assert result == {"claim": False, "uncertain": case in ("lost", "invalid")}
     assert attempts == [True] * retries
 
 

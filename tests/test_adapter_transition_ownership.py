@@ -66,7 +66,7 @@ def test_direct_codex_authority_writer_cannot_mutate_pending_inverse(tmp_path: P
 def test_install_preparation_is_complete_or_explicitly_unavailable(tmp_path: Path, harness: str):
     ctx = context(tmp_path)
     if harness == "codex":
-        from codex_plugin_scanner.guard.codex_hook_integrity import CodexHookIntegrityError
+        from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 
         with pytest.raises(CodexHookIntegrityError) as failure:
             harness_install_ops.prepare_install(harness, ctx)
@@ -122,10 +122,10 @@ def test_install_preparation_is_complete_or_explicitly_unavailable(tmp_path: Pat
 @pytest.mark.parametrize("harness,expected", [("kimi", 3), ("zcode", 5), ("devin", 5), ("grok", 10)])
 def test_frozen_preparation_hands_the_hook_to_the_runtime(tmp_path, monkeypatch, harness, expected):
     """A frozen Guard writes no helper script; its runtime's durable copy answers the hook."""
-    from codex_plugin_scanner.guard import bounded_cli_hook_bridge as bridge
+    import sys
 
     ctx = context(tmp_path)
-    monkeypatch.setattr(bridge.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
     use_bounded_runtime(monkeypatch, tmp_path / "hol-guard-runtime")
     prepared = harness_install_ops.prepare_install(harness, ctx)
     assert len(prepared.files) == expected
@@ -161,7 +161,8 @@ def test_frozen_copilot_preparation_plans_no_helper_and_publishes_nothing(
     native_adapter_state_integrity_runtime,
 ):
     del native_adapter_state_integrity_runtime
-    from codex_plugin_scanner.guard import bounded_cli_hook_bridge as bridge
+    import sys
+
     from tests.python_oracles.native_adapter_state_integrity import native_adapter_state_integrity
 
     ctx = HarnessContext(
@@ -177,7 +178,7 @@ def test_frozen_copilot_preparation_plans_no_helper_and_publishes_nothing(
         create_key=True,
         guard_home=ctx.guard_home,
     )
-    monkeypatch.setattr(bridge.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
     use_bounded_runtime(monkeypatch, tmp_path / "hol-guard-runtime")
     prepared = harness_install_ops.prepare_install("copilot", ctx)
     assert len(prepared.files) == (12 if workspace_enabled else 7)

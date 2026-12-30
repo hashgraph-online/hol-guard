@@ -18,6 +18,7 @@ def test_delegated_review_must_reach_snapshot_native_edge(tmp_path: Path) -> Non
     relative = Path("src/codex_plugin_scanner/guard/hook_review")
     target = tmp_path / relative
     target.mkdir(parents=True)
+    shutil.copyfile(root / relative.parent / "native_hook_direct.py", target.parent / "native_hook_direct.py")
     for name in ("hook_worker.py", "hook_worker_native.py", "hook_worker_native_review.py"):
         shutil.copyfile(root / relative / name, target / name)
     assert not gate._worker_failures(tmp_path)

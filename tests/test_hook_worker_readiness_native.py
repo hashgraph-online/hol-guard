@@ -6,8 +6,6 @@ from unittest.mock import Mock
 import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_worker_readiness as readiness
-from codex_plugin_scanner.guard.hook_review import hook_workspace_convergence as convergence
-from codex_plugin_scanner.guard.hook_review.hook_workspace_driver import FEATURE
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 
@@ -25,7 +23,7 @@ from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 )
 def test_unknown_publisher_calls_never_start_registration(tmp_path: Path, step: dict[str, object]) -> None:
     publisher = Mock()
-    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher)
     assert (
         readiness.workspace_readiness_step(worker, tmp_path, step, deadline=time.monotonic() + 1, include_proof=True)
         == {}
@@ -33,9 +31,27 @@ def test_unknown_publisher_calls_never_start_registration(tmp_path: Path, step: 
     assert publisher.mock_calls == []
 
 
+def test_close_during_retry_prevents_condition_wait(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    publisher = Mock(closed=False, last_error=None)
+    publisher.nudge_retry.side_effect = lambda: setattr(publisher, "closed", True)
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    monkeypatch.setattr(readiness, "_readiness_observation", Mock(return_value={}))
+    result = readiness.workspace_readiness_step(
+        worker, tmp_path, {"action": "retry", "wait_ms": 20}, deadline=time.monotonic() + 2, include_proof=False
+    )
+    publisher.register_workspace.assert_called_once()
+    publisher.nudge_retry.assert_called_once()
+    publisher.wait_until_ready.assert_not_called()
+    convergence_facts = result["workspace_convergence"]
+    assert isinstance(convergence_facts, dict) and convergence_facts["closed"] is True
+
+
 def test_native_driver_rechecks_binding_when_a_publication_is_withdrawn() -> None:
     status = native_runtime_status()
-    if status.capabilities is None or FEATURE not in status.capabilities.features:
+    if (
+        status.capabilities is None
+        or readiness.WORKSPACE_STEPS["driver"]["feature"] not in status.capabilities.features
+    ):
         pytest.skip("runtime lacks the workspace convergence driver")
     assert status.identity is not None
     registration = {"receipt": {"publisher": "a" * 32, "workspace": "/" + "界" * 800 + "a" * 1680}}
@@ -57,7 +73,7 @@ def test_native_driver_rechecks_binding_when_a_publication_is_withdrawn() -> Non
     }
     observe = Mock(side_effect=[pending, ready, ready])
     binding = Mock(side_effect=[False, True])
-    outcome = convergence.converge_direct_workspace(
+    outcome = readiness._drive(
         time.monotonic() + 2,
         observe,
         binding_ready=binding,
@@ -73,15 +89,15 @@ def test_native_driver_rechecks_binding_when_a_publication_is_withdrawn() -> Non
 
 @pytest.mark.parametrize("acknowledged", [True, False])
 def test_lost_driver_reply_does_not_restart_publication(tmp_path: Path, monkeypatch, acknowledged: bool) -> None:
-    status = SimpleNamespace(
+    status = Mock(
         available=True,
         compatible=True,
         identity=SimpleNamespace(path=tmp_path / "hol-guard-runtime"),
-        capabilities=SimpleNamespace(features=(FEATURE,)),
+        capabilities=SimpleNamespace(features=(readiness.WORKSPACE_STEPS["driver"]["feature"],)),
     )
-    monkeypatch.setattr(convergence, "run_workspace_driver", Mock(return_value="unavailable"))
+    monkeypatch.setattr(readiness, "_exchange_observations", Mock(return_value="unavailable"))
     observation = Mock(side_effect=AssertionError("unexpected compatibility publication"))
-    outcome = convergence.converge_direct_workspace(
+    outcome = readiness._drive(
         time.monotonic() + 1,
         observation,
         binding_after_loss=lambda: acknowledged,
@@ -98,13 +114,13 @@ def test_v1_readiness_uses_the_native_driver_without_replaying_publication(
     proof = {"publication": "one"}
     binding = Mock(side_effect=[None, {"generation": 42, "direct_lane_proof": proof}])
     publisher = SimpleNamespace(guard_home=tmp_path, current_covered_workspace_binding=binding)
-    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher)
     runtime = tmp_path / "hol-guard-runtime"
     status = SimpleNamespace(
         available=True,
         compatible=True,
         identity=SimpleNamespace(path=runtime),
-        capabilities=SimpleNamespace(features=(FEATURE,)),
+        capabilities=SimpleNamespace(features=(readiness.WORKSPACE_STEPS["driver"]["feature"],)),
     )
     now = time.monotonic()
     deadline = now + 1
@@ -121,7 +137,7 @@ def test_v1_readiness_uses_the_native_driver_without_replaying_publication(
         assert observe({"action": "begin"})["workspace_convergence"] == {"remaining_ms": 900}
         return outcome
 
-    monkeypatch.setattr(readiness, "run_workspace_driver", drive)
+    monkeypatch.setattr(readiness, "_exchange_observations", drive)
 
     assert readiness.workspace_readiness_facts(worker, tmp_path, deadline=deadline, include_proof=True) == facts
     observation.assert_called_once_with(worker, tmp_path, {"action": "begin"}, deadline=deadline, for_readiness=True)
@@ -132,8 +148,8 @@ def test_direct_workspace_reuses_a_settled_binding_without_launching_a_planner(t
     binding = {"generation": 42}
     current_binding = Mock(return_value=binding)
     publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_covered_workspace_binding=current_binding)
-    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
-    monkeypatch.setattr(readiness, "converge_direct_workspace", Mock(side_effect=AssertionError))
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    monkeypatch.setattr(readiness, "_drive", Mock(side_effect=AssertionError))
 
     assert (
         readiness.prepare_workspace_policy(worker, tmp_path, now=readiness.time.monotonic(), for_readiness=True)
@@ -151,9 +167,9 @@ def test_missing_driver_never_uses_a_home_ack_for_an_unproven_workspace(tmp_path
         register_workspace=Mock(side_effect=AssertionError),
         current_covered_workspace_binding=Mock(return_value=None),
     )
-    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
-    monkeypatch.setattr(convergence, "workspace_driver_path", Mock(return_value=None))
-    monkeypatch.setattr(convergence, "native_runtime_status", Mock(return_value=object()))
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    monkeypatch.setattr(readiness, "driver_path", Mock(return_value=None))
+    monkeypatch.setattr(readiness, "native_runtime_status", Mock(return_value=object()))
     now = time.monotonic()
 
     assert readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=now + 1) is None
@@ -163,19 +179,19 @@ def test_missing_driver_never_uses_a_home_ack_for_an_unproven_workspace(tmp_path
 
 
 def test_timed_hook_uses_verified_driver_for_existing_publisher(tmp_path: Path, monkeypatch) -> None:
-    publisher = NativePolicySnapshotPublisher(store=SimpleNamespace(guard_home=tmp_path / "guard-home"))
+    publisher = NativePolicySnapshotPublisher(store=Mock(guard_home=tmp_path / "guard-home"))
     runtime = tmp_path / "hol-guard-runtime"
     publisher._last_runtime_status = SimpleNamespace(
         available=True,
         compatible=True,
         identity=SimpleNamespace(path=runtime),
-        capabilities=SimpleNamespace(features=(FEATURE,)),
+        capabilities=SimpleNamespace(features=(readiness.WORKSPACE_STEPS["driver"]["feature"],)),
     )
     binding = {"generation": 42}
     read_binding = Mock(side_effect=[None, None, binding])
     monkeypatch.setattr(publisher, "current_covered_workspace_binding", read_binding)
-    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
-    monkeypatch.setattr(convergence, "native_runtime_status", Mock(side_effect=AssertionError))
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    monkeypatch.setattr(readiness, "native_runtime_status", Mock(side_effect=AssertionError))
     step = Mock(return_value={})
     monkeypatch.setattr(readiness, "workspace_readiness_step", step)
     now = time.monotonic()
@@ -188,7 +204,7 @@ def test_timed_hook_uses_verified_driver_for_existing_publisher(tmp_path: Path, 
         assert binding_ready()
         return "acknowledged"
 
-    monkeypatch.setattr(convergence, "run_workspace_driver", drive)
+    monkeypatch.setattr(readiness, "_exchange_observations", drive)
     assert readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=deadline) == binding
     assert step.call_args.args[2] == {"action": "begin"}
     assert read_binding.call_args.kwargs == {"probe_deadline": deadline}
@@ -199,14 +215,14 @@ def test_direct_workspace_binding_after_the_driver_finishes(tmp_path: Path, monk
     binding = {"generation": 42}
     current_binding = Mock(side_effect=[None, binding])
     publisher = SimpleNamespace(guard_home=tmp_path / "guard-home", current_covered_workspace_binding=current_binding)
-    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher)
 
     def converge(_deadline, _observe, *, binding_ready, **_kwargs):
         if outcome == "acknowledged":
             assert binding_ready()
         return outcome
 
-    monkeypatch.setattr(readiness, "converge_direct_workspace", converge)
+    monkeypatch.setattr(readiness, "_drive", converge)
 
     now = readiness.time.monotonic()
     deadline = now + 1

@@ -211,6 +211,30 @@ fn candidate_shutdown_wait_requires_a_generation() {
 }
 
 #[test]
+fn unbound_shutdown_vetoes_a_live_producer_without_certifying_a_publication() {
+    let fixture = managed_fixture("native-evidence-unbound-producer");
+    let queue = fixture.store.direct_evidence();
+    let request = serde_json::from_value(json!({
+        "guard_home": fixture.store.guard_home(),
+        "batch": {"budget_ms": 2_000, "shutdown": true, "observation": {"cursor": null}}
+    }))
+    .unwrap();
+    let flush = || {
+        let bytes = commit_page(&request, &fixture.store).unwrap();
+        serde_json::from_slice::<Value>(&bytes).unwrap()
+    };
+    let producer = queue.track_producer();
+    let pending = flush();
+    assert_eq!(pending["record_count"], 0);
+    assert_eq!(pending["legacy_quiesced"], false);
+    assert_eq!(pending["observation"]["quiesced"], false);
+    drop(producer);
+    let complete = flush();
+    assert!(complete.get("legacy_quiesced").is_none());
+    assert_eq!(complete["observation"].get("quiesced"), Some(&Value::Null));
+}
+
+#[test]
 fn candidate_shutdown_waits_for_an_admitted_legacy_producer() {
     let fixture = managed_fixture("native-evidence-wait-for-legacy-producer");
     let mut lane = binding(&fixture, fixture.root.to_str().unwrap());

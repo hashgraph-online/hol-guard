@@ -429,6 +429,8 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
             "test_installed_mcp_retirement",
             "test_installed_policy_projection",
             "test_installed_policy_snapshot_hook_observations",
+            "test_contained_plan_binding",
+            "test_native_review_reuse_fail_closed",
             "test_installed_policy_claim_binding",
             "test_installed_runtime_identity_launch_groups",
             "test_installed_policy_trust_bundle_pages",
@@ -444,6 +446,10 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
         assert step["env"]["HOL_GUARD_MCP_RUNTIME_KIND"] == step["env"]["HOL_GUARD_HISTORY_RUNTIME_KIND"] == kind
         assert f'"windows-mcp-{kind}/Scripts/python.exe"' in step["run"]
         assert "test_installed_mcp_relay_uses_real_native_decisions" in step["run"]
+        inspection = (
+            "tests/test_native_review_reuse_fail_closed.py::test_read_only_review_renders_without_consuming_a_grant"
+        )
+        assert step["run"].count(inspection) == 1
     assert "test_windows_installed_mcp_session_watchdog_retires_child" in relays[0]["run"]
     assert job["needs"] == ["plan", "windows-installed-wheel"]
     required = next(job for job in jobs.values() if job.get("name") == "hol-guard / required")
