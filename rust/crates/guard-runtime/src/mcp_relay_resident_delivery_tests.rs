@@ -141,3 +141,24 @@ fn without_a_resident_the_call_does_not_wait() {
     assert!(asked.is_none() && output.is_none());
     assert!(started.elapsed() < Duration::from_secs(10));
 }
+
+#[test]
+fn a_resident_replaced_while_the_first_load_waits_cannot_let_it_go_on() {
+    for replaced in [true, false] {
+        let (find, read) = resident(&[]);
+        let mut before = find();
+        if replaced {
+            // The resident found first is gone before it can be asked.
+            before.as_mut().unwrap().state.process_start_marker = "gone".to_owned();
+        }
+        let mut kept = None;
+        let asked = leak::known(&mut kept, || before).unwrap();
+        let answer = leak::until_answered(Instant::now() + BUDGET, asked, |deadline| {
+            let (resident, output) = delivered(kept.take(), b"{}", deadline, &find);
+            kept = resident;
+            (output.map(|_| false), kept.as_ref().map(leak::process))
+        });
+        assert_eq!(answer, (!replaced).then_some(false));
+        assert_eq!(read.load(Ordering::SeqCst), 1);
+    }
+}
