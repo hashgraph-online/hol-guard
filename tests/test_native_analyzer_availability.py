@@ -253,3 +253,36 @@ def test_later_selected_batch_cannot_fall_back(monkeypatch: pytest.MonkeyPatch) 
     with pytest.raises(scanner_analyzer_availability.NativeAnalyzerAvailabilityError):
         scanner_analyzer_availability.analyzer_availability(scan)
     assert calls == 2
+
+
+def test_fact_collection_cannot_consume_the_native_capability_probe_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    scan = ScanResult(
+        95,
+        "A",
+        (),
+        "2026-01-01T00:00:00Z",
+        "example",
+        integrations=(IntegrationResult("offline", "unavailable", ""),),
+    )
+    now = 0.0
+    original = scanner_analyzer_availability._input_coverage
+
+    def collect(integration: IntegrationResult) -> int:
+        nonlocal now
+        now = 11.0
+        return original(integration)
+
+    def probe(
+        _feature: str, _command: str, request: Callable[[], dict[str, object]], *, deadline: float, **_kwargs: object
+    ) -> dict[str, object] | None:
+        if now >= deadline:
+            return None  # no selected native capability
+        facts = request()  # selected capability, deadline exhausted by fact collection
+        assert facts["rows"] == [(3, 0, False, False)]
+        return {"schema": facts["schema"], "rows": [[True, True, 0, 2]]}
+
+    monkeypatch.setattr(scanner_analyzer_availability.time, "monotonic", lambda: now)
+    monkeypatch.setattr(scanner_analyzer_availability, "_input_coverage", collect)
+    monkeypatch.setattr(scanner_analyzer_availability, "runtime_answer", probe)
+    with pytest.raises(scanner_analyzer_availability.NativeAnalyzerAvailabilityError):
+        scanner_analyzer_availability.analyzer_availability(scan)

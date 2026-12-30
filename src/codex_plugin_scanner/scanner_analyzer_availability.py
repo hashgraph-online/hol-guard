@@ -67,7 +67,12 @@ def _expected_row(fact: _Fact) -> _Row:
     if inapplicable:
         return False, False, 0, 0
     complete = status == 1
-    gap = 6 if failed else 0 if complete else max(1, status) - int(status > 1)
+    if failed:
+        gap = 6
+    elif complete:
+        gap = 0
+    else:
+        gap = max(1, status) - int(status > 1)
     return True, not complete, coverage if complete else 0, gap
 
 
@@ -120,14 +125,22 @@ def analyzer_availability(result: ScanResult) -> tuple[int, list[dict[str, objec
             names = tuple(it.status.strip().lower() for it in batch)
             failed = tuple(_failed_analyzers(it) for it in batch)
 
-            facts = [
-                (statuses.get(status, 0), _input_coverage(it), _inapplicable(it), bool(failures))
-                for it, status, failures in zip(batch, names, failed, strict=True)
-            ]
+            facts: list[_Fact] = []
+
+            def collect(
+                members: tuple[IntegrationResult, ...] = batch,
+                states: tuple[str, ...] = names,
+                reported_failures: tuple[tuple[str, ...], ...] = failed,
+            ) -> list[_Fact]:
+                return [
+                    (statuses.get(status, 0), _input_coverage(it), _inapplicable(it), bool(failures))
+                    for it, status, failures in zip(members, states, reported_failures, strict=True)
+                ]
 
             def request(members: list[_Fact] = facts) -> dict[str, object]:
                 nonlocal selected
                 selected = True
+                members.extend(collect())
                 return {"schema": _ANALYZER_SCHEMA, "rows": members}
 
             rows: object = None
@@ -146,6 +159,7 @@ def analyzer_availability(result: ScanResult) -> tuple[int, list[dict[str, objec
                 else:
                     rows = answer["rows"]
             if legacy:
+                facts = collect()
                 rows = _legacy_rows(facts)
             if (
                 not isinstance(rows, list)
