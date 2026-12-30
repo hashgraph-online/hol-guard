@@ -87,15 +87,17 @@ _SCRIPT_SINK_NAME_RE = re.compile(
 _SCRIPT_ADDRESS_RE = re.compile(_SCRIPT_ADDRESS)
 # Another file can run a value that this one gives away: it exports, or it does more with
 # a shared object than read a member of it. A name before a colon is a key, unless a
-# question mark comes first.
+# question mark comes first. Some members are the global object again.
+_SHARED_MEMBER = r"(?!(?:globalThis|window|global|self|top|parent|frames|opener)(?![\w$]))[\w$]+"
 _SCRIPT_EXPORT_RE = re.compile(
     r"(?<![\w$.])export\b(?!\s*(?:type|interface|declare)\b)"
     r"|(?<![\w$])exports(?![\w$])(?!\s*:)|(?<![\w$.])module(?![\w$])(?!\s*:)"
     r"|\?\s*(?:exports|module|globalThis|window|global|self|process)\s*:"
     r"|(?<!typeof )(?<![\w$.])(?:globalThis|window|global|self)(?![\w$])(?!\s*:)"
-    r"(?!(?:\s*\??\.\s*[\w$]+)+(?![\w$])(?!\s*(?:\??\.|[-+*/%&|^?]{0,3}=(?![=>])|[\[(\]},]|of\b)))"
+    r"(?!(?:\s*\??\.\s*" + _SHARED_MEMBER + r")+(?![\w$])(?!\s*(?:\??\.|[-+*/%&|^?]{0,3}=(?![=>])|[\[(\]},]|of\b)))"
     r"|(?<!typeof )(?<![\w$.])process(?![\w$])(?!\s*:)"
     r"(?!(?:\s*\??\.\s*[\w$]+)+(?![\w$])(?!\s*(?:\??\.\s*[\w$]|[-+*/%&|^?]{0,3}=(?![=>]))))"
+    r"|\.\s*(?:globalThis|defaultView|contentWindow|mainModule)(?![\w$])"
     # An escaped member name can spell any of these.
     r"|\[\s*[\"'`][^\"'`\n]*\\"
 )
