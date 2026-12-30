@@ -78,22 +78,39 @@ _SCRIPT_REQUEST_BODY_RE = re.compile(
     # An escaped name can spell ``body``.
     r"|\\[^\"'`\n]{0,40}[\"'`]\s*(?:\]\s*(?:\+|\?\?|\|\|)?=(?![=>])|(?:\]\s*)?:)"
 )
+_SCRIPT_ADDRESS = r"(?i:javascript:|data:(?!image/(?:png|jpe?g|gif|webp)[;,])(?:[\w.+-]+/|[,;]))"
 # These name a sink inside a string: a module, or the scheme of a script address.
 _SCRIPT_SINK_NAME_RE = re.compile(
     r"[\"'`](?:node:)?(?:child_process|worker_threads|vm|repl)(?:/promises)?[\"'`]"
-    r"|(?i:javascript:|data:(?!image/(?:png|jpe?g|gif|webp)[;,])(?:[\w.+-]+/|[,;]))"
+    r"|" + _SCRIPT_ADDRESS
 )
-# Another file can run a value that this one gives away.
+_SCRIPT_ADDRESS_RE = re.compile(_SCRIPT_ADDRESS)
+# Another file can run a value that this one gives away: it exports, or it does more with
+# a shared object than read a member of it. A name before a colon is a key, unless a
+# question mark comes first.
 _SCRIPT_EXPORT_RE = re.compile(
-    r"(?<![\w$.])export\b(?!\s*(?:type|interface|declare)\b)|(?<![\w$])exports\b"
-    r"|(?<![\w$])(?:globalThis|window|global|self)\s*\.\s*[\w$]+\s*=(?!=)"
-    r"|(?:assign|definePropert(?:y|ies))\s*\(\s*(?:globalThis|window|global|self)\b"
+    r"(?<![\w$.])export\b(?!\s*(?:type|interface|declare)\b)"
+    r"|(?<![\w$])exports(?![\w$])(?!\s*:)|(?<![\w$.])module(?![\w$])(?!\s*:)"
+    r"|\?\s*(?:exports|module|globalThis|window|global|self|process)\s*:"
+    r"|(?<!typeof )(?<![\w$.])(?:globalThis|window|global|self)(?![\w$])(?!\s*:)"
+    r"(?!(?:\s*\??\.\s*[\w$]+)+(?![\w$])(?!\s*(?:\??\.|[-+*/%&|^?]{0,3}=(?![=>])|[\[(\]},]|of\b)))"
+    r"|(?<!typeof )(?<![\w$.])process(?![\w$])(?!\s*:)"
+    r"(?!(?:\s*\??\.\s*[\w$]+)+(?![\w$])(?!\s*(?:\??\.\s*[\w$]|[-+*/%&|^?]{0,3}=(?![=>]))))"
+    # An escaped member name can spell any of these.
+    r"|\[\s*[\"'`][^\"'`\n]*\\"
 )
+# Outside a class ``this`` can be the exports of the file, or the global object.
+_THIS_RE = re.compile(r"(?<![\w$.])this(?![\w$])")
+_CLASS_HEAD_RE = re.compile(r"(?<![\w$.])class(?![\w$])[^(){}\[\];]*\Z")
+_CLASS_HEAD_LENGTH = 200
+# The text of a regular expression can be read back as a string.
+_PATTERN_TEXT_RE = re.compile(r"(?:\.\s*|\[\s*[\"'`])source(?![\w$])|[{,]\s*source(?![\w$])[^{}\n]{0,80}\}\s*=(?![=>])")
 # ``child_\x70rocess`` is another way to write ``child_process``.
 _SCRIPT_ESCAPE_RE = re.compile(
     r"\\(?:u\{0*(?P<point>[0-9a-fA-F]{1,6})\}|u(?P<four>[0-9a-fA-F]{4})|x(?P<two>[0-9a-fA-F]{2})"
     r"|(?P<octal>[0-3]?[0-7]{1,2})|(?P<plain>\r\n|[\s\S]))"
 )
+_CONTROL_ESCAPES = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
 # The address of a script is read without these.
 _NOT_IN_AN_ADDRESS_RE = re.compile(r"[\t\n\r]")
 # After one of these words a bracket opens a list, not a member name.
@@ -592,7 +609,10 @@ def _names_a_member(code: str, start: int) -> bool:
 
 
 class _Patterns:
-    """Tell ``const { write: w } = pipe``, which names a value, from ``{ write: w }``, which holds one."""
+    """Tell ``const { write: w } = pipe``, which names a value, from ``{ write: w }``, which holds one.
+
+    ``code`` has all of its text blanked, so a bracket in a quoted name opens and closes nothing.
+    """
 
     def __init__(self, code: str) -> None:
         self.code = code
@@ -601,6 +621,7 @@ class _Patterns:
         self.parents: dict[int, int] = {}
         self.ends: dict[int, int] = {}
         self.known: dict[int, bool] = {-1: False}
+        self.classes: dict[int, bool] = {-1: False}
         opened = [-1]
         for match in _BRACKET_RE.finditer(code):
             if match[0] in "([{":
@@ -613,8 +634,7 @@ class _Patterns:
 
     def names_a_value(self, index: int) -> bool:
         """Whether the innermost bracket around ``index`` belongs to a pattern."""
-        at = bisect_left(self.starts, index) - 1
-        bracket = self.inner[at] if at >= 0 else -1
+        bracket = self._around(index)
         chain: list[int] = []
         while bracket not in self.known:
             chain.append(bracket)
@@ -626,6 +646,33 @@ class _Patterns:
         found = self.known[bracket]
         self.known.update(dict.fromkeys(chain, found))
         return found
+
+    def _around(self, index: int) -> int:
+        at = bisect_left(self.starts, index) - 1
+        return self.inner[at] if at >= 0 else -1
+
+    def in_a_class(self, index: int) -> bool:
+        """Whether ``index`` is in the body of a class, where ``this`` is the class or one of its objects."""
+        bracket = self._around(index)
+        chain: list[int] = []
+        while bracket not in self.classes:
+            chain.append(bracket)
+            if self._opens_a_class(bracket):
+                self.classes[bracket] = True
+                break
+            parent = self.parents[bracket]
+            # The name in ``class { [name] = value }`` is read outside the class.
+            if self.code[bracket] == "[" and self._opens_a_class(parent):
+                parent = self.parents[parent]
+            bracket = parent
+        found = self.classes[bracket]
+        self.classes.update(dict.fromkeys(chain, found))
+        return found
+
+    def _opens_a_class(self, bracket: int) -> bool:
+        if bracket < 0 or self.code[bracket] != "{":
+            return False
+        return _CLASS_HEAD_RE.search(self.code[max(0, bracket - _CLASS_HEAD_LENGTH) : bracket]) is not None
 
     def _what_follows(self, bracket: int) -> bool | None:
         """Read what comes after a bracket closes. ``None`` leaves it to the bracket around it."""
@@ -641,7 +688,7 @@ class _Patterns:
         return not after["body"]
 
 
-def _names_a_sink(code: str) -> bool:
+def _names_a_sink(code: str, structure: str) -> bool:
     """Whether a name that runs, writes or sends text is called, here or under another name."""
     patterns: _Patterns | None = None
     aliases: set[str] = set()
@@ -658,14 +705,22 @@ def _names_a_sink(code: str) -> bool:
         if (match["call"] or match["renamed"] or match["alias"]) and _SCRIPT_CALLED_SINK_RE.search(name):
             if not match["alias"]:
                 return True
-            patterns = patterns or _Patterns(code)
+            patterns = patterns or _Patterns(structure)
             if patterns.names_a_value(match.start()):
                 aliases.add(match["alias"])
     return not aliases.isdisjoint(called)
 
 
-def _script_uses_text(code: str) -> bool:
-    if _SCRIPT_TEXT_SINK_RE.search(code) or _SCRIPT_HANDED_ON_RE.search(code) or _names_a_sink(code):
+def _script_gives_text_away(code: str, structure: str) -> bool:
+    """Whether another file could get at a value of this one."""
+    if _SCRIPT_EXPORT_RE.search(code):
+        return True
+    patterns = _Patterns(structure)
+    return any(not patterns.in_a_class(match.start()) for match in _THIS_RE.finditer(structure))
+
+
+def _script_uses_text(code: str, structure: str) -> bool:
+    if _SCRIPT_TEXT_SINK_RE.search(code) or _SCRIPT_HANDED_ON_RE.search(code) or _names_a_sink(code, structure):
         return True
     return bool(_SCRIPT_REQUEST_RE.search(code) and _SCRIPT_REQUEST_BODY_RE.search(code))
 
@@ -676,15 +731,17 @@ def _unescape(match: re.Match[str]) -> str:
     if number is not None:
         return chr(number) if number <= 0x10FFFF else ""
     plain = match["plain"]
-    return "" if plain[0] in _LINE_ENDS or plain in "tnr" else plain
+    return "" if plain[0] in _LINE_ENDS else _CONTROL_ESCAPES.get(plain, plain)
 
 
 def _spells_a_sink(text: str) -> bool:
     """Whether text that uses escapes names a module or an address that runs text."""
     if "\\" not in text:
         return False
-    written = _NOT_IN_AN_ADDRESS_RE.sub("", _SCRIPT_ESCAPE_RE.sub(_unescape, text))
-    return _SCRIPT_SINK_NAME_RE.search(f'"{written}"') is not None
+    written = _SCRIPT_ESCAPE_RE.sub(_unescape, text)
+    if _SCRIPT_SINK_NAME_RE.search(f'"{written}"'):
+        return True
+    return _SCRIPT_ADDRESS_RE.search(_NOT_IN_AN_ADDRESS_RE.sub("", written)) is not None
 
 
 def script_that_can_run(content: str, *, markup: bool = True) -> str | None:
@@ -699,17 +756,20 @@ def script_that_can_run(content: str, *, markup: bool = True) -> str | None:
         return None
     code = _blank_spans(content, reader.comments)
     texts = [span for span in reader.texts if not _names_a_property(code, *span)]
+    # ``quiet`` keeps the names of members and keys. ``structure`` keeps no text at all.
+    quiet, structure = _blank_spans(code, texts), _blank_spans(code, reader.texts)
     if (
         _SCRIPT_SINK_NAME_RE.search(code)
         or any(_spells_a_sink(content[start:end]) for start, end in reader.texts)
-        or _script_uses_text(_blank_spans(code, texts))
+        or _script_uses_text(quiet, structure)
     ):
         texts = [span for span in texts if _DIFF_TEXT_RE.match(content, *span)]
-    elif _SCRIPT_EXPORT_RE.search(_blank_spans(code, texts)):
-        # A regular expression only searches, so it is no text to run.
+    elif _script_gives_text_away(quiet, structure):
+        # A regular expression only searches, unless the file reads its text back.
+        searches = not _PATTERN_TEXT_RE.search(quiet)
         texts = [
             (start, end)
             for start, end in texts
-            if content[start - 1] == "/" or _DIFF_TEXT_RE.match(content, start, end)
+            if (searches and content[start - 1] == "/") or _DIFF_TEXT_RE.match(content, start, end)
         ]
     return _blank_spans(code, texts)
