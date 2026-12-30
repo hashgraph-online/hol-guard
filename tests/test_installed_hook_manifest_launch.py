@@ -81,6 +81,10 @@ def test_installed_contained_command_reaches_the_pinned_cli(tmp_path: Path) -> N
     root = Path(native_caller.__file__).resolve().parents[2]
     assert root.is_relative_to(Path(sys.prefix).resolve())
     assert not Path(native_caller.__file__).with_name("contained_sink_command.py").exists()
+    with pytest.raises(RuntimeError, match="native runtime is unavailable"):
+        native_caller.contained_sink_command_prefix(package_root=tmp_path, deadline=time.monotonic() - 1)
+    recovered = native_caller.contained_sink_command_prefix(package_root=tmp_path)
+    assert repr(tmp_path.resolve().as_posix()) in recovered[3]
     prefix = native_caller.contained_sink_command_prefix()
     assert prefix[:3] == (sys.executable, "-I", "-c")
     assert repr(root.as_posix()) in prefix[3]

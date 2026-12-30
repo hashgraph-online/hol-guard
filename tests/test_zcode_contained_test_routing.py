@@ -232,17 +232,19 @@ def test_linux_routes_every_profile_its_sink_runs(containment_resident, tmp_path
     _discard(_argv(result))
 
 
-def test_windows_sink_bootstrap_has_no_escaped_backslashes(tmp_path, monkeypatch):
+def test_windows_sink_bootstrap_has_no_escaped_backslashes(tmp_path):
     """Git Bash halves doubled backslashes, so the bootstrap must not need them."""
     from codex_plugin_scanner.guard import native_caller as adapter
 
     package_root = tmp_path / "site\\packages"
     package_root.mkdir(parents=True)
-    monkeypatch.setattr(sys, "platform", "darwin")
-    unchanged = adapter.contained_sink_command_prefix(sys.executable, package_root)
+    unchanged = adapter._contained_cli_command(
+        adapter._LauncherFacts(sys.executable, str(package_root), None, False, None)
+    )
     assert repr(str(package_root.resolve())) in unchanged[-1]
-    monkeypatch.setattr(sys, "platform", "win32")
-    windows = adapter.contained_sink_command_prefix(sys.executable, package_root)
+    windows = adapter._contained_cli_command(
+        adapter._LauncherFacts(sys.executable, str(package_root), None, True, None)
+    )
     assert windows[:-1] == unchanged[:-1]
     assert "\\" not in windows[-1]
     assert repr(str(package_root.resolve()).replace("\\", "/")) in windows[-1]

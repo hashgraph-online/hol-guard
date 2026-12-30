@@ -10,6 +10,8 @@ from __future__ import annotations
 import functools
 import importlib.metadata
 import sys
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -43,36 +45,50 @@ def hook_python() -> str:
     return str(executable.absolute())
 
 
+@dataclass(frozen=True)
+class _LauncherFacts:
+    python: str
+    root: str
+    frozen: str | None
+    windows: bool
+    # Only a cache miss needs a process budget. Never reuse a failed lookup.
+    deadline: float | None = field(compare=False)
+
+
 def contained_sink_command_prefix(
-    python_executable: str | None = None, package_root: Path | None = None
+    python_executable: str | None = None, package_root: Path | None = None, *, deadline: float | None = None
 ) -> tuple[str, ...]:
     """Send the current launcher facts to the native command builder."""
     from .stable_guard_cli import resolve_frozen_guard_cli
 
     return _contained_cli_command(
-        python_executable or sys.executable,
-        str(package_root or Path(__file__).resolve().parents[2]),
-        resolve_frozen_guard_cli() if getattr(sys, "frozen", False) else None,
-        sys.platform == "win32",
+        _LauncherFacts(
+            python_executable or sys.executable,
+            str(package_root or Path(__file__).parents[2]),
+            resolve_frozen_guard_cli() if getattr(sys, "frozen", False) else None,
+            sys.platform == "win32",
+            deadline,
+        )
     )
 
 
 @functools.lru_cache(maxsize=64)
-def _contained_cli_command(python: str, root: str, frozen: str | None, windows: bool) -> tuple[str, ...]:
+def _contained_cli_command(facts: _LauncherFacts) -> tuple[str, ...]:
     from .mdm.runtime_request import runtime_answer
 
+    limit = time.monotonic() + 2.0
     answer = runtime_answer(
         "contained-cli-command-v1",
         "hook-launch",
         {
             "op": "contained_cli_command",
-            "python": python,
-            "package_root": root,
-            "frozen_cli": frozen,
-            "windows": windows,
+            "python": facts.python,
+            "package_root": facts.root,
+            "frozen_cli": facts.frozen,
+            "windows": facts.windows,
         },
         output_limit=1024 * 1024,
-        timeout_seconds=2.0,
+        deadline=min(limit, facts.deadline) if facts.deadline is not None else limit,
         bounded_input=True,
         allow_bundled_helper=True,
     )

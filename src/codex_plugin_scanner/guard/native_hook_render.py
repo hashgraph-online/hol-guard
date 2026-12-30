@@ -345,7 +345,7 @@ def native_cursor_shell_route(
                 params["harness_postures"] = snapshot.get("harness_postures")
                 params["probe_budget_ms"] = budget
         if (needed == "sink_command" or "snapshot" in params) and (deadline is None or time.monotonic() < deadline):
-            params["sink_command"] = list(contained_sink_command_prefix())
+            params["sink_command"] = list(contained_sink_command_prefix(deadline=deadline))
             answered = query(deadline)
             if answered is not None and isinstance(answered.get("value"), dict):
                 value = answered["value"]

@@ -51,7 +51,7 @@ def resident(monkeypatch: pytest.MonkeyPatch):
         return reply
 
     monkeypatch.setattr(native_hook_render, "native_render_cli", render)
-    monkeypatch.setattr(native_caller, "contained_sink_command_prefix", lambda: ("guard",))
+    monkeypatch.setattr(native_caller, "contained_sink_command_prefix", lambda *, deadline: ("guard",))
     return calls, replies
 
 
@@ -82,7 +82,9 @@ def test_the_sink_command_accepts_the_cursor_harness(tmp_path: Path) -> None:
 def test_an_unanswered_call_uses_ordinary_review_without_resolving_a_sink(tmp_path, resident, reply, monkeypatch):
     calls, replies = resident
     replies.append(reply)
-    monkeypatch.setattr(native_caller, "contained_sink_command_prefix", lambda: pytest.fail("the resident did not ask"))
+    monkeypatch.setattr(
+        native_caller, "contained_sink_command_prefix", lambda *, deadline: pytest.fail("the resident did not ask")
+    )
     assert _respond(tmp_path, _SHELL) is None
     assert len(calls) == 1
 

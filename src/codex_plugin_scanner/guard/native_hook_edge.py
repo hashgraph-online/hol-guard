@@ -201,7 +201,11 @@ def review_raw_hook_native(
         # Without a workspace there is no snapshot to write, and the receipt stands.
         from .native_caller import contained_sink_command_prefix
 
-        sink_command = contained_sink_command_prefix()
+        try:
+            sink_command = contained_sink_command_prefix(deadline=deadline_monotonic)
+        except (OSError, RuntimeError, ValueError):
+            return None
+        _, deadline_budget_ms = _capture_deadline(deadline_monotonic)
     execution_context_supported = "context" in supports
     # An absent stamp belongs to a local caller. A worker can explicitly relay
     # None when it did not receive the caller's environment.
