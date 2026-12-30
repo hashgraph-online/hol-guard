@@ -120,7 +120,17 @@ _WRITING_CALL_RE = re.compile(
 )
 # A helper can be imported under any name and write the supplied object onto
 # an imported value. Keep property text until cross-module calls are known.
-_OBJECT_HELPER_CALL_RE = re.compile(r"(?<![\w$.])[\w$]+(?:\s*\.\s*[\w$]+)*\s*\([^;]*,\s*\{")
+_OBJECT_HELPER_HEAD_RE = re.compile(r"(?<![\w$.])[\w$]+(?:\s*\.\s*[\w$]+)*\s*\(")
+_OBJECT_ARGUMENT_RE = re.compile(r",\s*\{")
+
+
+def _calls_with_object(code: str) -> bool:
+    # Each semicolon-delimited span is visited once. Do not backtrack across
+    # many call prefixes in a long file.
+    return any(
+        _OBJECT_HELPER_HEAD_RE.search(span) and _OBJECT_ARGUMENT_RE.search(span)
+        for span in code.split(";")
+    )
 # ``const item: Shapes.Item = `` names a type, and ``const [a, b] = `` makes new names.
 _DECLARED_RE = re.compile(
     r"\b(?:const|let|var)\s+[\w$]+\s*:\s*[\w$.\s<>\[\],|\"']*\Z|(?<![\w$.])(?<!\.\s)(?:const|let|var)\Z"
@@ -844,7 +854,7 @@ def _script_gives_text_away(code: str, structure: str) -> bool:
     """Whether another file could get at a value of this one."""
     if _SCRIPT_EXPORT_RE.search(code) or _writes_a_member(code, structure):
         return True
-    if re.search(r"\bimport\b", structure) and _OBJECT_HELPER_CALL_RE.search(code):
+    if re.search(r"\bimport\b", structure) and _calls_with_object(code):
         return True
     patterns = _Patterns(structure)
     if _fills_a_shared_list(code, structure, patterns):
