@@ -49,6 +49,7 @@ def _edge_harness_response(edge: Mapping[str, object], deadline: float | None = 
 
 _OUTAGES = offline_availability()["pre_tool"]["outages"]
 _SETTLEMENT = offline_availability()["pre_tool"]["settlement"]
+_RESPONSE_PATHS = offline_availability()["pre_tool"]["response_paths"]
 _REFRESH = offline_availability()["review_refresh"]
 
 
@@ -381,17 +382,13 @@ class HookWorkerNativeMixin:
                 return unavailable(code, reason=outage.get("reason"))
             if terminal.get("reviewed") and delivery is not None:
                 delivery.reviewed_harness = native_harness
-            source = terminal["source"]
-            if source == "rule":
-                # Older residents decorated only the outer response with a staged note.
-                rule = cast("Mapping[str, dict[str, object]]", edge["local_cli_rule"])
-                callback = rule["harness_response"]
-            elif source == "edge":
-                callback = cast("dict[str, object]", edge["harness_response"])
-            if not isinstance(callback, dict):
+            answer: object = {"edge": edge, "callback": callback}
+            for field in _RESPONSE_PATHS[terminal["source"]]:
+                answer = answer.get(field) if isinstance(answer, Mapping) else None
+            if not isinstance(answer, dict):
                 return unavailable(_OUTAGES["invalid"]["reason_code"])
             return finish(
-                completed_harness_response(callback, edge, deadline),
+                completed_harness_response(answer, edge, deadline),
                 activity_recorded=recorded and terminal.get("recorded") is True,
             )
         return (_edge_harness_response(edge, deadline), True)

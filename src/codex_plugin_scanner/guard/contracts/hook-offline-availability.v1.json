@@ -1587,6 +1587,11 @@
       "failed": {"failure": "exact"},
       "invalid": {"failure": "invalid"}
     },
+    "response_paths": {
+      "rule": ["edge", "local_cli_rule", "harness_response"],
+      "edge": ["edge", "harness_response"],
+      "callback": ["callback"]
+    },
     "routes": {
       "custom_block": ["custom_block"],
       "approval": ["approval"],

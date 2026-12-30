@@ -338,6 +338,13 @@ pub(crate) fn delivery_plan() -> Value {
             "max_notice_reserve_ms": 60_000
         },
         "settlement": settlement(),
+        // A stored rule can carry a different note from the outer answer.
+        // Pin the response path before any completion fields are applied.
+        "response_paths": {
+            "rule": ["edge", "local_cli_rule", "harness_response"],
+            "edge": ["edge", "harness_response"],
+            "callback": ["callback"]
+        },
         "handoffs": handoffs(&routes),
         "routes": routes
     })
