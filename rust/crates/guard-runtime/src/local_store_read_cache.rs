@@ -17,13 +17,15 @@
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use rusqlite::Connection;
 
 use super::{open_read_only, StoreReadError};
 
 /// Idle connections kept across every store; the oldest is closed for more.
-const MAX_IDLE: usize = 4;
+const MAX_IDLE: usize = 8;
+const DEFAULT_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The file a connection was opened on. Never made where std names no
 /// file identity.
@@ -76,16 +78,33 @@ impl Drop for CachedConnection {
 pub(crate) fn open_read_only_cached(
     store_path: &Path,
 ) -> Result<Option<CachedConnection>, StoreReadError> {
+    open_read_only_cached_with_busy_timeout(store_path, DEFAULT_BUSY_TIMEOUT)
+}
+
+/// `open_read_only(store_path)` with a caller-specified `busy_timeout`,
+/// reusing a cached connection for the same file so hot-path hook probes
+/// avoid reopening `guard.db` and reparsing `sqlite_master` on every call.
+pub(crate) fn open_read_only_cached_with_busy_timeout(
+    store_path: &Path,
+    busy_timeout: Duration,
+) -> Result<Option<CachedConnection>, StoreReadError> {
     let Some(key) = file_key(store_path) else {
-        return Ok(
-            open_read_only(store_path)?.map(|connection| CachedConnection {
-                connection: Some(connection),
-                key: None,
-            }),
-        );
+        let Some(connection) = open_read_only(store_path)? else {
+            return Ok(None);
+        };
+        connection
+            .busy_timeout(busy_timeout)
+            .map_err(|_| StoreReadError::StoreUnavailable)?;
+        return Ok(Some(CachedConnection {
+            connection: Some(connection),
+            key: None,
+        }));
     };
     let reused = IDLE.lock().ok().and_then(|mut idle| take(&mut idle, &key));
     if let Some(connection) = reused {
+        connection
+            .busy_timeout(busy_timeout)
+            .map_err(|_| StoreReadError::StoreUnavailable)?;
         return Ok(Some(CachedConnection {
             connection: Some(connection),
             key: Some(key),
@@ -94,6 +113,9 @@ pub(crate) fn open_read_only_cached(
     let Some(connection) = open_read_only(store_path)? else {
         return Ok(None);
     };
+    connection
+        .busy_timeout(busy_timeout)
+        .map_err(|_| StoreReadError::StoreUnavailable)?;
     // A file replaced while the connection opened leaves it unkept.
     let kept = file_key(store_path).filter(|after| *after == key);
     Ok(Some(CachedConnection {

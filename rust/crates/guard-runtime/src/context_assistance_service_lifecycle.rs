@@ -76,6 +76,13 @@ fn idle_elapsed(state: &State) -> bool {
         ))
 }
 
+const CONFIG_RELOAD_FALLBACK: Duration = Duration::from_secs(30);
+
+fn config_metadata_stamp(home: &std::path::Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    let meta = std::fs::metadata(home.join("config.toml")).ok()?;
+    Some((meta.len(), meta.modified().ok()))
+}
+
 pub(super) fn start_watcher(
     weak: Weak<Mutex<State>>,
     generation: u64,
@@ -83,76 +90,90 @@ pub(super) fn start_watcher(
 ) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("guard-cigar-settings".into())
-        .spawn(move || loop {
-            std::thread::sleep(Duration::from_secs(1));
-            let Some(shared) = weak.upgrade() else {
-                break;
-            };
-            let (old, idle) = {
-                let Ok(mut state) = lock(&shared) else {
+        .spawn(move || {
+            let mut last_stamp: Option<Option<(u64, Option<std::time::SystemTime>)>> = None;
+            let mut last_reload = Instant::now();
+            loop {
+                std::thread::sleep(Duration::from_secs(1));
+                let Some(shared) = weak.upgrade() else {
                     break;
                 };
-                if state.generation != generation || state.runtime.is_none() {
-                    break;
-                }
-                let runtime = state.runtime.as_ref().expect("runtime checked above");
-                if !runtime.status().active {
-                    // The actor owns heartbeats/SDK calls. Only atomic liveness is
-                    // read while holding the settings state.
-                    wake::record_closed(&mut state);
-                    (revoke_runtime(&mut state), None)
-                } else if idle_elapsed(&state) {
-                    (None, Some(Arc::clone(runtime)))
-                } else {
-                    (None, None)
-                }
-            };
-            if old.is_some() {
-                await_cleanup(old);
-                break;
-            }
-            if let Some(actor) = idle {
-                // A granted project is the user's standing choice and lives only
-                // in this worker, so only an empty worker rests. It wakes on the
-                // next request without asking again.
-                let holds = actor
-                    .call_until(Instant::now() + Duration::from_secs(2), |_, engine| {
-                        Ok(engine.holds_scopes())
-                    })
-                    .ok();
-                let old = {
+                let (old, idle) = {
                     let Ok(mut state) = lock(&shared) else {
                         break;
                     };
-                    if state.generation != generation
-                        || !state
-                            .runtime
-                            .as_ref()
-                            .is_some_and(|r| Arc::ptr_eq(r, &actor))
-                    {
+                    if state.generation != generation || state.runtime.is_none() {
                         break;
                     }
-                    // A check that could not answer proves nothing: keep the
-                    // worker and the idle clock, and ask again next pass.
-                    if holds == Some(true) {
-                        state.last_used = Instant::now();
-                        None
-                    } else if holds == Some(false) && idle_elapsed(&state) {
-                        wake::record_idle(&mut state);
-                        revoke_runtime(&mut state)
+                    let runtime = state.runtime.as_ref().expect("runtime checked above");
+                    if !runtime.status().active {
+                        // The actor owns heartbeats/SDK calls. Only atomic liveness is
+                        // read while holding the settings state.
+                        wake::record_closed(&mut state);
+                        (revoke_runtime(&mut state), None)
+                    } else if idle_elapsed(&state) {
+                        (None, Some(Arc::clone(runtime)))
                     } else {
-                        None
+                        (None, None)
                     }
                 };
                 if old.is_some() {
                     await_cleanup(old);
                     break;
                 }
-            }
-            let current = crate::guard_config_load::context_assistance_config(&home)
-                .unwrap_or_else(|_| AssistanceSettings::unavailable("configuration_unavailable"));
-            if configure(&shared, current, Some(generation)).is_err() {
-                break;
+                if let Some(actor) = idle {
+                    // A granted project is the user's standing choice and lives only
+                    // in this worker, so only an empty worker rests. It wakes on the
+                    // next request without asking again.
+                    let holds = actor
+                        .call_until(Instant::now() + Duration::from_secs(2), |_, engine| {
+                            Ok(engine.holds_scopes())
+                        })
+                        .ok();
+                    let old = {
+                        let Ok(mut state) = lock(&shared) else {
+                            break;
+                        };
+                        if state.generation != generation
+                            || !state
+                                .runtime
+                                .as_ref()
+                                .is_some_and(|r| Arc::ptr_eq(r, &actor))
+                        {
+                            break;
+                        }
+                        // A check that could not answer proves nothing: keep the
+                        // worker and the idle clock, and ask again next pass.
+                        if holds == Some(true) {
+                            state.last_used = Instant::now();
+                            None
+                        } else if holds == Some(false) && idle_elapsed(&state) {
+                            wake::record_idle(&mut state);
+                            revoke_runtime(&mut state)
+                        } else {
+                            None
+                        }
+                    };
+                    if old.is_some() {
+                        await_cleanup(old);
+                        break;
+                    }
+                }
+                let stamp = config_metadata_stamp(&home);
+                let due = last_stamp.as_ref() != Some(&stamp)
+                    || last_reload.elapsed() >= CONFIG_RELOAD_FALLBACK;
+                if !due {
+                    continue;
+                }
+                last_stamp = Some(stamp);
+                last_reload = Instant::now();
+                let current = crate::guard_config_load::context_assistance_config(&home)
+                    .unwrap_or_else(|_| {
+                        AssistanceSettings::unavailable("configuration_unavailable")
+                    });
+                if configure(&shared, current, Some(generation)).is_err() {
+                    break;
+                }
             }
         })
         .map(|_| ())

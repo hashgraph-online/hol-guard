@@ -54,6 +54,27 @@ fn hooks_that_only_ran_out_of_time_wait_longer() {
 }
 
 #[test]
+fn transient_load_errors_wait_as_long_as_unanswered_hooks() {
+    for error in [
+        "native_client_timed_out",
+        "native_approval_authority_busy",
+        "native_policy_snapshot_resident_changed",
+    ] {
+        let watch = Watch::default();
+        assert_eq!(
+            refuse(
+                &watch,
+                Outcome::Refused(Some(error), None),
+                Instant::now(),
+                0..200,
+            ),
+            [120],
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn a_restart_cannot_fix_files_that_disagree() {
     let watch = Watch::default();
     let mismatch = Outcome::Refused(Some(NEEDS_REINSTALL), None);
