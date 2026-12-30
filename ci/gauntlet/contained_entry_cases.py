@@ -87,7 +87,7 @@ TEMP_LINK_CASE = "contained-entry-temp-folder-linked-credential-denied"
 TEMP_NEW_CASE = "contained-entry-new-temp-folder-script-quiet"
 TEMP_NEW_LINK_CASE = "contained-entry-new-temp-folder-behind-link-denied"
 # A program typed into a temporary folder the command enters, which works on the file beside it, and
-# one typed there that removes the project's own sources.
+# one typed there that removes a folder of the project's.
 TEMP_TYPED_CASE = "contained-entry-temp-folder-typed-program-quiet"
 TEMP_TYPED_REMOVE_CASE = "contained-entry-temp-folder-typed-program-removes-the-project-denied"
 # Fixed names: the scenario's command is spelled before any fixture exists.

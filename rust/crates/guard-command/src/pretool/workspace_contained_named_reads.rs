@@ -75,7 +75,7 @@ fn grantable(program: &str, operand: &str, workspace: &Path) -> Option<PathBuf> 
         guard_home.as_deref(),
     )?;
     // No link anywhere on the way: a swapped link would move the grant.
-    if canonical != written && canonical != behind_root_alias(written) {
+    if canonical != written && canonical != super::scratch::behind_root_alias(written) {
         return None;
     }
     if !under_home_or_temp(&canonical, home.as_deref()) {
@@ -236,20 +236,6 @@ fn read_proof_accepts(
         ..crate::pretool::PathContext::default()
     };
     crate::pretool::segment_proof::exact_safe_segment_with_context(&alone, &local, false, context)
-}
-
-/// `path` with the root links macOS keeps (`/tmp`, `/var`) resolved.
-pub(super) fn behind_root_alias(path: &Path) -> PathBuf {
-    if cfg!(target_os = "macos") {
-        for alias in ["/tmp", "/var"] {
-            if let Ok(rest) = path.strip_prefix(alias) {
-                return Path::new("/private")
-                    .join(alias.trim_start_matches('/'))
-                    .join(rest);
-            }
-        }
-    }
-    path.to_path_buf()
 }
 
 /// Whether `path` lies under the account home, outside the macOS `Library`

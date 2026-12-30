@@ -20,6 +20,7 @@ impl Place {
             "clone/.git",
             "clone/docs",
             "claude-1/project/session/notes",
+            "hol-guard-sessions-1/session-a",
         ] {
             let mut at = root.clone();
             for part in Path::new(folder) {
@@ -34,6 +35,11 @@ impl Place {
         std::os::unix::fs::symlink(root.join("home"), root.join("to-home")).unwrap();
         std::os::unix::fs::symlink(root.join("repro"), root.join("to-repro")).unwrap();
         Self(root)
+    }
+
+    /// The folder as a command spells it, below `/tmp`.
+    fn written(&self) -> String {
+        format!("/tmp/{}", self.0.file_name().unwrap().to_str().unwrap())
     }
 
     fn at(&self, folder: &str) -> PathBuf {
@@ -88,6 +94,9 @@ fn only_the_users_own_folder_is_taken_and_never_one_above_it() {
         "",
         "claude-1",
         "claude-1/project",
+        // Guard's own folder for the temporary files of each session.
+        "hol-guard-sessions-1",
+        "hol-guard-sessions-1/session-a",
     ] {
         assert_eq!(place.entered(folder), None, "{folder}");
     }
@@ -101,6 +110,8 @@ fn only_the_users_own_folder_is_taken_and_never_one_above_it() {
     }
 }
 
+const TYPED: &str = "python3 - <<'EOF'\nprint(1)\nEOF";
+
 /// The hook judges the command from the folder the launch starts it in.
 #[test]
 fn the_check_and_the_launch_name_the_same_folder() {
@@ -109,12 +120,19 @@ fn the_check_and_the_launch_name_the_same_folder() {
     let folder = place.at("repro");
     let at = folder.display();
     for command in [
-        format!("cd {at} && cat notes.md"),
         format!("cd {at}; python3 - <<'EOF'\nprint(1)\nEOF"),
         format!("cd {at} && python3 - <<'EOF'\nprint(1)\nEOF"),
-        format!("cd {at} && for f in a b; do cat $f; done"),
         format!("cd {at}\npython3 - <<'EOF' | tail -3\nprint(1)\nEOF"),
-        format!("cd {at} && sort names.txt > sorted.txt"),
+        format!("cd {at} && python3 - <<'EOF' 2>&1 | head -5; echo done\nprint(1)\nEOF"),
+        format!("cd {at}\npython3 - <<EOF\nprint(1)\nEOF\nls && tail -2 notes.md 2>/dev/null"),
+        format!("cd {at}\npython3 -<<'EOF'\nprint(1)\nEOF"),
+        format!("cd {at}; python3 <<'EOF'\nprint(1)\nEOF"),
+        format!("cd {at}\npython3 -u - <<'EOF'\nprint(1)\nEOF"),
+        // The spelling through the link macOS keeps for `/tmp`.
+        format!(
+            "cd {}/repro && python3 - <<'EOF'\nprint(1)\nEOF",
+            place.written()
+        ),
     ] {
         assert_eq!(
             launch_root(&command, &session, &home),
@@ -128,14 +146,31 @@ fn the_check_and_the_launch_name_the_same_folder() {
     }
     let open = place.at("open");
     for command in [
-        format!("cd {} && cat notes.md", open.display()),
-        // The next step runs whether or not the `cd` did.
+        format!("cd {} && {TYPED}", open.display()),
+        // A program that is not in view, and a save made by the shell.
+        format!("cd {at} && node --test"),
+        format!("cd {at} && make check"),
+        format!("cd {at} && python3 steps.py"),
+        format!("cd {at} && ls > names.txt"),
+        format!("cd {at} && {TYPED}\nnode --test"),
+        format!("cd {at} && {TYPED}\necho new > steps.sh"),
+        format!("cd {at} && {TYPED}\necho $(node steps.mjs)"),
+        format!("cd {at} && {TYPED}\ncd - && ls"),
+        format!("cd {at} && {TYPED}\npython3 - <<'EOF'\nprint(1)\nEOF"),
+        format!("cd {at} && python3 - <<'EOF' > steps.sh\nprint(1)\nEOF"),
+        format!("cd {at} && python3 - <<'EOF' | sh\nprint(1)\nEOF"),
+        format!("cd {at} && python3 - <<'EOF' & node steps.mjs\nprint(1)\nEOF"),
+        format!("cd {at} && python3 - <<'EOF'\nprint(1)\n EOF"),
         format!("cd {at}\nnode {at}/steps.mjs"),
         format!("cd {at}; node steps.mjs"),
         format!("cd {at} || node {at}/steps.mjs"),
         format!("cd {at} || python3 - <<'EOF'\nprint(1)\nEOF"),
         format!("cd {at}\npython3 steps.py <<'EOF'\n1\nEOF"),
         format!("cd {at}\nnode - <<'EOF'\n1\nEOF"),
+        format!("cd {at}\npython3 -mtool <<'EOF'\n1\nEOF"),
+        format!("cd {at}\npython3 -u steps.py <<'EOF'\n1\nEOF"),
+        // The box does not hold a link that lies beside its root.
+        format!("cd {} && {TYPED}", place.at("to-repro").display()),
     ] {
         assert_eq!(
             launch_root(&command, &session, &home),

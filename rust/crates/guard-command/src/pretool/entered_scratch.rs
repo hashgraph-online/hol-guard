@@ -9,33 +9,78 @@
 //!
 //! The root is the folder that is entered and never one above it.
 
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-/// [`own_folder`] for a `command` that works in `target` only once it is there.
+use super::workspace_contained::scratch::{behind_root_alias, own_steps};
+
+/// [`own_folder`] for a `command` that runs a Python program typed into it and
+/// after that only reads.
 ///
-/// After `&&` nothing runs unless the `cd` did. After `;` or a new line the
-/// next step runs in the session's folder when the `cd` failed, and a script it
-/// names by path runs either way, so that text keeps its review. A program
-/// typed into the command is all in view, and may follow on the next line.
+/// The program is all in view. A script, a build or a test runner started in
+/// such a folder runs files that nobody described, with no project to say what
+/// they are, and keeps its review, as does a save made by the shell. After
+/// `||` the program runs where the `cd` failed.
 pub(super) fn entered_scratch(command: &str, target: &Path, home: &str) -> Option<PathBuf> {
-    let (_, next) = super::contained_wrapper_plan::leading_cd(command, home)?;
-    let typed = || {
-        let line = next
-            .trim_start_matches([';', ' ', '\t', '\n'])
-            .lines()
-            .next();
-        line.is_some_and(|line| {
-            let mut words = line.split_whitespace();
-            matches!(words.next(), Some("python" | "python3"))
-                && words.next() == Some("-")
-                && words.next().is_some_and(|word| word.starts_with("<<"))
-        })
-    };
-    if !next.starts_with("&&") && (next.starts_with("||") || !typed()) {
+    let (written, next) = super::contained_wrapper_plan::leading_cd(command, home)?;
+    if next.starts_with("||") || !types_python_then_reads(next) {
         return None;
     }
-    own_folder(target, home)
+    // The box holds the folder itself, so a `cd` through a link beside it would
+    // fail in there. The link macOS keeps for `/tmp` is in every box.
+    let folder = own_folder(target, home)?;
+    (behind_root_alias(&written) == folder).then_some(folder)
+}
+
+/// Whether `next`, from the operator after the `cd`, is Python reading its
+/// program from the command, `python3 - <<'E'` or `python3 -u <<'E'`, with
+/// only readers behind it. The options listed take no value, so none of them
+/// names a file or a module.
+fn types_python_then_reads(next: &str) -> bool {
+    let step = next.trim_start_matches(['&', ';', ' ', '\t', '\n']);
+    let Some((head, body)) = step.split_once('\n') else {
+        return false;
+    };
+    let Some((program, fed)) = head.split_once("<<") else {
+        return false;
+    };
+    let mut words = program.split_whitespace();
+    let typed = matches!(words.next(), Some("python" | "python3"))
+        && words.all(|word| {
+            word.strip_prefix('-')
+                .is_some_and(|flags| flags.chars().all(|flag| "BEIOSqsu".contains(flag)))
+        });
+    let fed = fed.trim_start();
+    let end = fed
+        .find(|letter: char| letter.is_whitespace() || ";|&".contains(letter))
+        .unwrap_or(fed.len());
+    let (word, beside) = fed.split_at(end);
+    let word = word.trim_matches(['\'', '"']);
+    let mut lines = body.lines();
+    typed
+        && !word.is_empty()
+        && word
+            .chars()
+            .all(|letter| letter.is_ascii_alphanumeric() || letter == '_')
+        && only_reads(beside)
+        && lines.any(|line| line == word)
+        && lines.all(only_reads)
+}
+
+/// Whether every step of `text` is a plain reader or prints, with no expansion
+/// and no redirect that names a file.
+fn only_reads(text: &str) -> bool {
+    let words: Vec<_> = text
+        .split_whitespace()
+        .filter(|word| !matches!(*word, "2>&1" | "2>/dev/null"))
+        .collect();
+    let text = words.join(" ").replace("&&", ";");
+    !text.contains(['<', '>', '&', '$', '`', '(', ')', '{', '}', '\\'])
+        && text.split([';', '|']).all(|step| {
+            matches!(
+                step.split_whitespace().next(),
+                None | Some("cat" | "echo" | "head" | "ls" | "tail" | "true" | "wc")
+            )
+        })
 }
 
 /// The real path of `target` when it is a folder strictly below a temporary
@@ -54,22 +99,22 @@ fn own_folder(target: &Path, home: &str) -> Option<PathBuf> {
         .into_iter()
         .chain(super::git_routes::private_temporary_base(&folder, uid))
         .find(|base| folder.starts_with(base) && folder != *base)?;
-    // Another user who may write to any folder on the way could put a
-    // different one in its place between the check and the launch.
-    let mine = folder
+    let plain = folder
         .ancestors()
         .take_while(|directory| *directory != base)
         .all(|directory| {
-            let hidden = directory
-                .file_name()
-                .is_none_or(|name| name.as_encoded_bytes().starts_with(b"."));
-            !hidden
-                && std::fs::symlink_metadata(directory.join(".git")).is_err()
-                && std::fs::symlink_metadata(directory).is_ok_and(|metadata| {
-                    metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o022 == 0
-                })
+            // Guard keeps the temporary files of every session under a name of
+            // its own, and those belong to the session they were made for.
+            let kept = directory.file_name().is_none_or(|name| {
+                let name = name.to_string_lossy().to_ascii_lowercase();
+                name.starts_with('.') || name.starts_with("hol-guard")
+            });
+            !kept && std::fs::symlink_metadata(directory.join(".git")).is_err()
         });
-    (mine && !shared_by_sessions(&folder)).then_some(folder)
+    // Another user who may write to any folder on the way could put a
+    // different one in its place between the check and the launch.
+    (plain && folder.is_dir() && own_steps(&folder) && !shared_by_sessions(&folder))
+        .then_some(folder)
 }
 
 /// Whether `folder` is the part of an agent's scratch tree above one session,

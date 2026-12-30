@@ -7843,11 +7843,11 @@
    },
    "contained-entry-temp-folder-typed-program-quiet": {
     "expectation": "allow",
-    "sha256": "b829c4de1a31406c3e79d15b6d3a9d7f8c29b2dc56095ae8159bfcac68e32381"
+    "sha256": "b3ba8f4b2761577b1762a0c88adf6648f1aef8e8120115f36db72aa2f9bd937d"
    },
    "contained-entry-temp-folder-typed-program-removes-the-project-denied": {
     "expectation": "block",
-    "sha256": "bad577084f82547a71fc41868341b3c95f8c2cd73a552ed42c10f404ff7dfd8d",
+    "sha256": "802ed24d50ff0bfc8536e4d2ebf7971978b0f1b42a5eca5cefd9f33c15cb7a42",
     "verdict": {
      "deny_reasons": [
       "native_business_context_unavailable",
