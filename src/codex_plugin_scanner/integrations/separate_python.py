@@ -21,17 +21,18 @@ _IMPORTED_NAMES = {
 }
 # These can start a program or hand out loaded modules, so they keep their own name.
 _GUARDED_MODULES = {"subprocess", "sys"}
-_BUILTINS = set(
+_BUILTIN_WORDS = (
     "ArithmeticError AssertionError AttributeError EOFError Exception False FileExistsError FileNotFoundError"
     " IndexError KeyError KeyboardInterrupt LookupError None NotImplementedError OSError PermissionError RuntimeError"
     " StopIteration SystemExit True TypeError UnicodeDecodeError UnicodeError ValueError __doc__ __file__ __name__"
     " abs all any bool bytes dict enumerate exit filter float frozenset int isinstance iter len list map max min next"
-    " open print range repr reversed round set sorted str sum tuple zip".split()  # noqa: SIM905
+    " open print range repr reversed round set sorted str sum tuple zip"
 )
+_BUILTINS = set(_BUILTIN_WORDS.split())
 _OTHER_NAMES = set(dir(builtins)) | {"copyright", "credits", "help", "license", "quit"}
 # Members of the modules above and of plain values. None of them leads to a loaded
 # module, a frame, a namespace or a way to start a program.
-_MEMBERS = set(
+_MEMBER_WORDS = (
     "ArgumentParser ArgumentTypeError add_argument add_mutually_exclusive_group add_parser add_subparsers error"
     " parse_args"
     " JSONDecodeError dump dumps load loads"
@@ -45,8 +46,9 @@ _MEMBERS = set(
     " date datetime fromisoformat isoformat now strftime timedelta timezone utc"
     " add append clear copy count decode difference discard encode endswith extend get index insert intersection"
     " issubset items join keys lower lstrip partition pop remove removeprefix removesuffix replace reverse rpartition"
-    " rsplit rstrip setdefault sort split splitlines startswith strip title union upper values".split()  # noqa: SIM905
+    " rsplit rstrip setdefault sort split splitlines startswith strip title union upper values"
 )
+_MEMBERS = set(_MEMBER_WORDS.split())
 _STARTUP_MODULES = {"sitecustomize", "usercustomize"}
 _LAUNCHES = {"run", "check_output"}
 _SUBPROCESS_VALUES = {"PIPE", "DEVNULL", "CalledProcessError", "SubprocessError", "TimeoutExpired", "CompletedProcess"}
