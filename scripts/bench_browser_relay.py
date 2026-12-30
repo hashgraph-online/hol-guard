@@ -36,7 +36,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from browser_relay_probe_driver import RESULT, SETTINGS
 from warm_path_probes import (
-    _CALL_TIMEOUT_SECONDS,
     _codex_proxy_command,
     _ProxySession,
     _run_install,
@@ -139,16 +138,11 @@ def notices(stderr: Path) -> list[str]:
     return [line.removeprefix(NOTICE)[:300] for line in lines if line.startswith(NOTICE)][:20]
 
 
-def send(
-    session: _ProxySession,
-    request: int,
-    method: str,
-    params: dict[str, object],
-    *,
-    seconds: float = _CALL_TIMEOUT_SECONDS,
-) -> dict[str, object]:
-    message: dict[str, object] = {"jsonrpc": "2.0", "id": request, "method": method, "params": params}
-    _, answer = session.request(message, seconds=seconds)
+def _message(request: int, method: str, params: dict[str, object]) -> dict[str, object]:
+    return {"jsonrpc": "2.0", "id": request, "method": method, "params": params}
+
+
+def _result(method: str, answer: dict[str, object]) -> dict[str, object]:
     result = answer.get("result")
     if not isinstance(result, dict):
         error = answer.get("error")
@@ -157,18 +151,19 @@ def send(
     return result
 
 
+def send(session: _ProxySession, request: int, method: str, params: dict[str, object]) -> dict[str, object]:
+    _, answer = session.request(_message(request, method, params))
+    return _result(method, answer)
+
+
 def start(session: _ProxySession) -> None:
-    send(
-        session,
-        1,
-        "initialize",
-        {
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": {"name": "browser-relay-bench", "version": "1"},
-        },
-        seconds=_START_SECONDS,
-    )
+    about = {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "browser-relay-bench", "version": "1"},
+    }
+    _, answer = session.request(_message(1, "initialize", about), seconds=_START_SECONDS)
+    _result("initialize", answer)
     session.notify({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
 
