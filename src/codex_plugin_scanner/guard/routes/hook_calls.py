@@ -262,8 +262,13 @@ def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
     if deadline is not None and time.monotonic() >= deadline:
         # No review, acknowledgement or store effects after queue expiry.
         return {"fresh_review": None}
-    decoded = decode_prepared(store, args)
+    expires = time.monotonic() + 1.45
+    if deadline is not None:
+        expires = min(deadline, expires)
+    decoded = decode_prepared(store, args, expires)
     if decoded.get("store_effects") is True:
+        if time.monotonic() >= expires:
+            return {"fresh_review": None}
         _codex_live_store_effects(store, decoded.get("outbox_generation"), decoded.get("failure"))
         return {"notified": True}
     if decoded.get("probe") is True:
@@ -274,10 +279,12 @@ def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
             raise LibraryCallError("invalid_arguments")
         probe = offline_availability()["workspace_steps"]["protocol"]["live"]["probe"]
         return {**probe, "cwd": _process_directory()}
-    return _codex_live_decision(store, decoded, prepared_by_edge=True)
+    return _codex_live_decision(store, decoded, prepared_by_edge=True, expires=expires)
 
 
-def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared_by_edge: bool) -> dict[str, object]:
+def _codex_live_decision(
+    store: GuardStore, args: Mapping[str, Any], *, prepared_by_edge: bool, expires: float | None = None
+) -> dict[str, object]:
     from ..codex_live_decision_revalidation import codex_live_store_input, review_codex_live_allow
     from ..hook_review.hook_fail_closed import WORKSPACE_STEPS
     from ..library_calls import LibraryCallError
@@ -301,6 +308,8 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
         now = args["now"]
         original = args["original"]
         prepared = args["prepared"]
+        if expires is None or time.monotonic() >= expires:
+            return {"fresh_review": None}
         _codex_live_store_effects(
             store,
             args.get("outbox_generation"),

@@ -85,10 +85,7 @@ fn capture(op: &str, fields: &Map<String, Value>, call: &mut Call<'_>, ask: &Ask
     const INVALID: Fault = Fault::Transition("native_transition_invalid");
     const CHANGED: Fault = Fault::Transition("native_runtime_generation_changed");
     let (mut fresh, owner) = match op {
-        "review_inverse" => (
-            publication_inverse_prepare::prepare(call)?,
-            fields["context"]["caller"]["native_runtime"].clone(),
-        ),
+        "review_inverse" => publication_inverse_prepare::prepare_with_owner(call)?,
         "review_repair" => publication_repair_prepare::prepare_with_owner(call)?,
         _ => return Err(INVALID),
     };
@@ -185,7 +182,17 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         for op in ["prepare_repair", "prepare_inverse"] {
             let request = json!({"schema": "codex-hook-authority-record.v1", "op": op,
-                "payload": {"home": home.path(), "config": home.path().join("config.toml")}});
+                "payload": {
+                    "home": home.path(),
+                    "launch": {"home_is_current": false, "runtime_guard_home": home.path(),
+                        "workspace_explicit": false, "long_timeout": 85},
+                    "context": {"home": home.path(), "user_home": home.path(),
+                        "guard_home": home.path(), "cwd": home.path(),
+                        "caller": {"frozen": false, "executable": "/py", "executable_resolved": "/py",
+                            "cli_executable": "/py", "package_root": "/opt/guard/site", "version": "0.0.0",
+                            "native_runtime": {"path": "/g/hol-guard-runtime",
+                                "features": ["codex-hook-bridge-v1"]}}}
+                }});
             for (key, value) in [
                 ("op", "publication_commit".to_owned()),
                 ("operation_id", operation_id().unwrap()),
@@ -194,8 +201,9 @@ mod tests {
                 forged["payload"][key] = json!(value);
                 assert!(ask(forged).is_err());
             }
-            // Launch facts are mandatory even for a read-only preparation.
-            assert!(ask(request).is_err());
+            let refused = ask(request).unwrap();
+            assert!(refused["artifact_error"].is_object());
+            assert!(refused.get("plan").is_none());
             assert_eq!(home.path().read_dir().unwrap().count(), 0);
         }
     }

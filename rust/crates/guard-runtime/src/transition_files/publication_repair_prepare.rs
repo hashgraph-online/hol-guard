@@ -42,6 +42,14 @@ fn bytes(loaded: &Value, key: &str) -> Step<Vec<u8>> {
 /// When a newer installer took ownership, the selected runtime may still
 /// own a pre-upgrade installation. Choose only between verified caller
 /// stamps, never an executable path supplied by the receipt itself.
+pub(super) fn selected_owner(args: &mut Map<String, Value>, text: &str) -> Step<Value> {
+    select_bridge(args, text)?;
+    Ok(args
+        .get("context")
+        .map(|ctx| ctx["caller"]["native_runtime"].clone())
+        .unwrap_or_default())
+}
+
 fn select_bridge(args: &mut Map<String, Value>, text: &str) -> Step<()> {
     let Some(candidate) = args
         .get("context")
@@ -118,11 +126,7 @@ pub(super) fn prepare_with_owner(call: &mut Call<'_>) -> Step<(Value, Value)> {
     );
     let manifest_text = std::str::from_utf8(&manifest).map_err(|_| INVALID)?;
     let mut request = call.args.clone();
-    select_bridge(&mut request, manifest_text)?;
-    let owner = request
-        .get("context")
-        .map(|ctx| ctx["caller"]["native_runtime"].clone())
-        .unwrap_or_default();
+    let owner = selected_owner(&mut request, manifest_text)?;
     request.insert("config".to_owned(), json!(config_text));
     let verdict = verify_captured(&request, &retained, manifest_text).map_err(fault)?;
     call.budget.hook()?;

@@ -186,7 +186,14 @@ pub(crate) fn rebuild_reviewed_inverse(args: &Map<String, Value>) -> Result<Valu
 fn rebuild(call: &Call<'_>, reviewed: &Value) -> Step<Value> {
     inverse(reviewed)?;
     let mut args = Map::new();
-    for key in ["home", "config", "context", "spec", "package_roots"] {
+    for key in [
+        "home",
+        "config",
+        "context",
+        "spec",
+        "package_roots",
+        "owner_launch",
+    ] {
         if let Some(value) = call.args.get(key) {
             args.insert(key.to_owned(), value.clone());
         }

@@ -10,17 +10,11 @@ if TYPE_CHECKING:
     from ..store import GuardStore
 
 
-def decode_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str, Any]:
-    from ..library_call_deadline import LIBRARY_CALL_DEADLINE
+def decode_prepared(store: GuardStore, args: Mapping[str, Any], deadline: float) -> dict[str, Any]:
     from ..library_calls import LibraryCallError
     from ..mdm.runtime_request import runtime_answer
 
-    now = time.monotonic()
-    deadline = now + 1.45
-    caller = LIBRARY_CALL_DEADLINE.get()
-    if caller is not None:
-        deadline = min(deadline, caller)
-    if now >= deadline:
+    if time.monotonic() >= deadline:
         raise LibraryCallError("invalid_arguments")
     try:
         decoded = runtime_answer(
