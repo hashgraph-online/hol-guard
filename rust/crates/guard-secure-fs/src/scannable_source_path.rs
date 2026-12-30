@@ -1,7 +1,8 @@
 use super::{
     classify_source_path, hidden_empty_work_tree_file, hidden_parts_allowed,
-    is_source_code_extension, lowered_parts, resolve_candidate, sensitive_external_filename,
-    sensitive_path_family, SourcePathDecision, EXTERNAL_SENSITIVE_PARTS,
+    is_source_code_extension, literal_name, lowered_parts, resolve_candidate,
+    sensitive_external_filename, sensitive_path_family, SourcePathDecision,
+    EXTERNAL_SENSITIVE_PARTS,
 };
 use crate::credential_store_names::{
     hidden_content_read_allowed, lowered_names, narrow_guidance_rule_owns, own_cache_file_allowed,
@@ -32,8 +33,11 @@ pub fn classify_scannable_source_path(
         return strict;
     }
     let stripped = target.trim().trim_matches(['\'', '"']);
-    // The strict check above already refused a pattern that names no file.
-    if stripped.is_empty() || strict.reason_code == "glob_pattern" || stripped.contains('\0') {
+    if stripped.is_empty()
+        || stripped.contains('\0')
+        || (literal_name::has_pattern_characters(stripped)
+            && !literal_name::names_existing_file(target, cwd, home))
+    {
         return SourcePathDecision::deny("invalid_explicit_source_path");
     }
     let Ok(lexical) = resolve_candidate(stripped, Some(cwd), home.unwrap_or_else(|| Path::new("")))

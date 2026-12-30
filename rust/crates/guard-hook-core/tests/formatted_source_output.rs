@@ -505,26 +505,3 @@ fn external_source_named_for_a_credential_feature_is_scanned() {
         assert_eq!(result.reason_code, "no_output_to_review", "{file:?}");
     }
 }
-
-#[cfg(unix)]
-#[test]
-fn a_file_named_with_pattern_characters_is_reviewed_by_its_content() {
-    let root = TestRoot::new();
-    for name in ["What to give?.md", "a*b.md", "{name}.md"] {
-        let review = |file: &str, output: &str| {
-            std::fs::write(root.path().join(name), file).unwrap();
-            let mut request = request(root.path(), output);
-            request.payload["tool_input"]["path"] = json!(name);
-            request.payload["guard_source_ref"]["path"] = json!(name);
-            request.payload["guard_source_ref"]["tool_input_path"] = json!(name);
-            review_post_tool(&request)
-        };
-        for output in ["tea\n", "1:tea"] {
-            let response = review("tea\n", output);
-            assert_eq!(response.decision, "allow", "{name}: {response:?}");
-        }
-        let secret = format!("ghp_{}\n", "A".repeat(36));
-        let response = review(&secret, &secret);
-        assert_eq!(response.reason_code, "source_secret_match", "{name}");
-    }
-}

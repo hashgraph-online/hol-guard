@@ -343,6 +343,24 @@ fn an_existing_file_named_with_pattern_characters_is_scannable() {
             "glob_pattern"
         );
     }
+    // The characters never hide a credential name, in either folder.
+    for name in [
+        "private.key?",
+        "{id_rsa}",
+        ".env*",
+        "auth?.json",
+        "credentials{}.md",
+    ] {
+        fs::write(cwd.join(name), "synthetic sensitive fixture").unwrap();
+        fs::write(outside.join(name), "synthetic sensitive fixture").unwrap();
+        assert!(!classify(name, true).allowed, "{name}");
+        assert!(
+            !classify(&format!("~/notes/{name}"), true).allowed,
+            "{name}"
+        );
+    }
+    // A name the resolver trims is another file's name.
+    assert!(!classify("What to give?.md ", true).allowed);
     // The other path checks still decide.
     fs::create_dir_all(home.join(".ssh")).unwrap();
     fs::write(home.join(".ssh/id?.md"), "synthetic sensitive fixture").unwrap();
