@@ -393,15 +393,7 @@ fn a_walk_past_its_bound_says_so() {
         .and_then(|folders| walk::links(&folders[0], &mut budget, false))
         .err()
         .expect("the bound");
-    assert!(refused.too_large && !refused.slow);
-
-    let mut budget = walk::Budget::new((1_000, Duration::ZERO));
-    std::thread::sleep(Duration::from_millis(5));
-    let refused = walk::git_folders(&fixture.work, &mut budget, false)
-        .and_then(|folders| walk::links(&folders[0], &mut budget, false))
-        .err()
-        .expect("the time");
-    assert!(refused.too_large && refused.slow);
+    assert!(refused.too_large);
 }
 
 #[test]

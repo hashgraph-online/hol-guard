@@ -817,7 +817,9 @@ pub(crate) use unmodeled::{
     without_python_timeouts, Handover,
 };
 pub(crate) use unmodeled::{foreground_text, may_leave_a_link, parameters_only_root_paths};
-pub(crate) use unmodeled::{without_output_redirections, without_redirections};
+pub(crate) use unmodeled::{
+    without_output_redirections, without_redirections, without_shell_comments,
+};
 
 #[cfg(test)]
 #[path = "native_command_controls_tests.rs"]

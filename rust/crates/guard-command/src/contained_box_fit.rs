@@ -220,7 +220,7 @@ fn answer(memory: &Arc<Memory>, folder: Folder, search: Search, wait: Duration) 
     let known = current(slot);
     let due = known.is_none_or(|(fit, at)| {
         at.elapsed()
-            >= if fit == Fit::Slow {
+            >= if matches!(fit, Fit::Slow | Fit::Unknown) {
                 SLOW_RETRY_AGE
             } else {
                 REFRESH_AGE
@@ -339,16 +339,26 @@ fn recheck_with(memory: &Arc<Memory>, guard_home: &Path, workspace: &Path, searc
     };
     let settle: Search = Box::new(move || {
         let fit = search();
+        let too_large = says_too_large(&note);
         // A launch that refused the folder meanwhile knows better.
         if written(&note) == Some(noted) {
             let _ = match fit {
                 Fit::Fits => std::fs::remove_file(&note),
                 Fit::Refused => std::fs::write(&note, TOO_LARGE),
                 Fit::Slow => std::fs::write(&note, SLOW),
+                // Nothing new is known, so the note says what it said.
+                Fit::Unknown => std::fs::write(&note, if too_large { TOO_LARGE } else { SLOW }),
             };
         }
         fit
     });
+    // An answer from before the note, such as the one that let the refused
+    // launch through, must not put the search off.
+    if let Ok(mut folders) = memory.folders.lock() {
+        if let Some(slot) = folders.get_mut(&folder) {
+            slot.answer = slot.answer.filter(|(_, at)| at.elapsed() < age);
+        }
+    }
     answer(memory, folder, settle, Duration::ZERO);
 }
 

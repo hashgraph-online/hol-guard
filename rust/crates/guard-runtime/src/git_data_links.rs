@@ -50,8 +50,6 @@ const LONGEST_RUN: Duration = Duration::from_secs(2 * 60 * 60);
 pub(crate) struct Unchecked {
     /// The launch walk ran past its bounds: review the folder instead.
     pub(crate) too_large: bool,
-    /// The bound was the time, which another moment may leave enough of.
-    pub(crate) slow: bool,
     pub(crate) detail: String,
 }
 
@@ -59,7 +57,6 @@ impl Unchecked {
     fn new(detail: impl Into<String>) -> Self {
         Self {
             too_large: false,
-            slow: false,
             detail: detail.into(),
         }
     }
@@ -228,10 +225,15 @@ pub(crate) fn settle_earlier(
             // Tests run no Git outside the box, so they need not wait for it.
             Err(_) if caller == Caller::Pytest => continue,
             // Kept, so a folder too large to check is reviewed next time.
-            Err(mut unchecked) => {
-                let from = format!(" (from an earlier run; its note is {})", shown(&path));
-                unchecked.detail.push_str(&from);
-                return Err(unchecked);
+            Err(unchecked) => {
+                return Err(Unchecked {
+                    too_large: unchecked.too_large,
+                    detail: format!(
+                        "{} (from an earlier run; its note is {})",
+                        unchecked.detail,
+                        shown(&path)
+                    ),
+                })
             }
         };
         if !settled.finished && caller == Caller::HostGit {
@@ -451,7 +453,7 @@ fn begin_operation(input: &Value) -> Result<Value, String> {
         }
         if unchecked.too_large {
             // The next hook asks about this folder instead of refusing it.
-            unchecked.note(&guard_home, &searched[0]);
+            guard_command::contained_box_fit::record_too_large(&guard_home, &searched[0]);
         }
         format!(
             "HOL Guard did not run this command: it could not check Git's data first: {}.",

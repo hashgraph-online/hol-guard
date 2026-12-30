@@ -68,6 +68,9 @@ pub(crate) enum Fit {
     Refused,
     /// The search ran out of time. A quieter machine may answer otherwise.
     Slow,
+    /// The search stopped before it could tell the size, as when an entry
+    /// could not be read.
+    Unknown,
 }
 
 /// Whether every search the launch runs over `workspace` finishes within
@@ -99,7 +102,10 @@ pub(crate) fn workspace_fit(workspace: &Path, home: Option<&Path>, bounds: Bound
     let found = match links::found_within(&roots, bounds) {
         Ok(found) => found,
         Err(error) if error.reason_code == links::LINK_CHECK_SLOW_REASON_CODE => return Fit::Slow,
-        Err(_) => return Fit::Refused,
+        Err(error) if error.reason_code == links::LINK_CHECK_BUDGET_REASON_CODE => {
+            return Fit::Refused
+        }
+        Err(_) => return Fit::Unknown,
     };
     let fits = together(&found.counts)
         && serves(&found.nested)

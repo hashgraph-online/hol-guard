@@ -26,7 +26,7 @@
 /// `None` leaves the text alone: a quote that never closes means this scan
 /// cannot say which `#` the shell would read as a comment, and dropping the
 /// wrong one would drop a command with it.
-pub(super) fn without_comments(text: &str) -> Option<String> {
+pub(crate) fn without_comments(text: &str) -> Option<String> {
     let characters: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     // What is still open, innermost last: `'`, `"`, a `$(` substitution as

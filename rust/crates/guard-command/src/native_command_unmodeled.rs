@@ -134,6 +134,7 @@ mod xargs;
 use case_labels::without_case_labels;
 use fd_exec::{fd_exec_programs, text_outside_fd_exec_arguments};
 use find_exec::{find_exec_programs, text_outside_exec_arguments, EXEC_ACTIONS};
+pub(crate) use functions::without_comments as without_shell_comments;
 use link_makers::link_precedes_a_write;
 pub(crate) use link_makers::may_leave_a_link;
 use literal_redirects::{

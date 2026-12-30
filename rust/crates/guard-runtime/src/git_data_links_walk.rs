@@ -36,26 +36,13 @@ impl Budget {
 
     pub(super) fn spend(&mut self) -> Result<(), Unchecked> {
         self.left = self.left.saturating_sub(1);
-        let slow = self.left > 0;
-        if slow && Instant::now() <= self.deadline {
-            return Ok(());
+        if self.left == 0 || Instant::now() > self.deadline {
+            return Err(Unchecked {
+                too_large: true,
+                detail: "the folder holds more than can be checked in time".to_owned(),
+            });
         }
-        Err(Unchecked {
-            too_large: true,
-            slow,
-            detail: "the folder holds more than can be checked in time".to_owned(),
-        })
-    }
-}
-
-impl Unchecked {
-    /// Note why `folder` could not be checked, so the next hook asks about it.
-    pub(super) fn note(&self, guard_home: &Path, folder: &Path) -> bool {
-        if self.slow {
-            guard_command::contained_box_fit::record_slow(guard_home, folder)
-        } else {
-            guard_command::contained_box_fit::record_too_large(guard_home, folder)
-        }
+        Ok(())
     }
 }
 

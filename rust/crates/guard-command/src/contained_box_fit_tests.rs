@@ -2,7 +2,7 @@ use super::{
     answer, fits, folder, known_not_to_fit, recheck_with, record_refusal, record_slow,
     record_too_large, refused, Fit, Memory, Search, ANSWER_AGE, REFUSALS, SLOW_RETRY_AGE,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -216,6 +216,30 @@ fn a_slow_search_does_not_shorten_a_note_on_the_size_until_it_is_looked_at() {
     assert!(refused(Some(&guard), &workspace));
 }
 
+/// A search that could not read an entry says nothing of the size or the time.
+#[test]
+fn a_search_that_could_not_tell_leaves_the_note_as_it_is() {
+    let root = Root::new("unknown");
+    let (workspace, guard) = (root.0.join("ws"), root.0.join("guard"));
+    for (record, says) in [
+        (
+            record_slow as fn(&Path, &Path) -> bool,
+            super::says_slow as fn(&Path) -> bool,
+        ),
+        (record_too_large, super::says_too_large),
+    ] {
+        let memory: Arc<Memory> = Arc::default();
+        assert!(record(&guard, &workspace));
+        let note = note_of_age(&guard, super::RETRY_AGE);
+        recheck_with(&memory, &guard, &workspace, Box::new(|| Fit::Unknown));
+        settled(&memory);
+        assert!(says(&note));
+        let written = super::written(&note).unwrap();
+        assert!(super::younger_than(written, SLOW_RETRY_AGE));
+        std::fs::remove_file(note).unwrap();
+    }
+}
+
 /// A slow answer is replaced sooner than one about the folder itself.
 #[test]
 fn a_slow_answer_is_searched_again_after_a_minute() {
@@ -225,7 +249,11 @@ fn a_slow_answer_is_searched_again_after_a_minute() {
     let Some(old) = Instant::now().checked_sub(SLOW_RETRY_AGE) else {
         return;
     };
-    for (kept, again) in [(Fit::Refused, false), (Fit::Slow, true)] {
+    for (kept, again) in [
+        (Fit::Refused, false),
+        (Fit::Slow, true),
+        (Fit::Unknown, true),
+    ] {
         memory.folders.lock().unwrap().clear();
         assert!(!answer(&memory, key.clone(), says(false), LONG));
         memory.folders.lock().unwrap().get_mut(&key).unwrap().answer = Some((kept, old));
@@ -233,6 +261,24 @@ fn a_slow_answer_is_searched_again_after_a_minute() {
         settled(&memory);
         assert_eq!(answer(&memory, key.clone(), says(true), LONG), again);
     }
+}
+
+#[test]
+fn an_answer_from_before_a_slow_note_does_not_put_the_search_off() {
+    let root = Root::new("before-the-note");
+    let (workspace, guard) = (root.0.join("ws"), root.0.join("guard"));
+    let memory: Arc<Memory> = Arc::default();
+    let key = folder(&workspace).unwrap();
+    let Some(old) = Instant::now().checked_sub(SLOW_RETRY_AGE) else {
+        return;
+    };
+    assert!(answer(&memory, key.clone(), says(true), LONG));
+    memory.folders.lock().unwrap().get_mut(&key).unwrap().answer = Some((Fit::Fits, old));
+    assert!(record_slow(&guard, &workspace));
+    let note = note_of_age(&guard, SLOW_RETRY_AGE);
+    recheck_with(&memory, &guard, &workspace, says(true));
+    settled(&memory);
+    assert!(!note.exists());
 }
 
 #[test]
