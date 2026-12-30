@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import time
 from functools import lru_cache
 from pathlib import Path
 from typing import TypedDict, cast
@@ -12,12 +11,12 @@ from typing import TypedDict, cast
 from typing_extensions import NotRequired
 
 from .checks.manifest import load_manifest
-from .checks.manifest_native import NativeManifestValidationError
 from .guard.mdm.runtime_request import runtime_answer
 from .models import CategoryResult
 from .path_support import path_entry_exists
 from .trust_helpers import build_adapter_score, build_domain_score, category_checks, check_percent, is_https_url
 from .trust_models import TrustDomainScore
+from .trust_rubric_transport import RubricProtocol, project_scores
 from .trust_specs import PLUGIN_SPEC_SHA256, PLUGIN_TRUST_SPEC, read_trust_asset
 
 _FEATURE = "native-scanner-plugin-trust-rubric-v1"
@@ -136,55 +135,8 @@ def _compat_scores(table: _Rubric, facts: _Facts) -> list[float | None]:
 
 
 def _native_scores(table: _Rubric, facts: _Facts, rubric_sha: str, spec_sha: str) -> list[float | None]:
-    expected = _compat_scores(table, facts)
-    wire = json.dumps(
-        {"schema": _REQUEST_SCHEMA, "rubric_sha256": rubric_sha, "spec_sha256": spec_sha, "facts": facts},
-        ensure_ascii=True,
-        allow_nan=False,
-        separators=(",", ":"),
-    )
-    dispatched = False
-
-    def mark_dispatched() -> None:
-        nonlocal dispatched
-        dispatched = True
-
-    reply = runtime_answer(
-        _FEATURE,
-        _COMMAND,
-        wire,
-        output_limit=4096,
-        deadline=time.monotonic() + 5.0,
-        on_dispatch=mark_dispatched,
-        bounded_input=True,
-    )
-    if reply is None and not dispatched:
-        return expected
-    if (
-        not dispatched
-        or reply is None
-        or set(reply) != {"schema", "request_sha256", "scores"}
-        or reply["schema"] != _RESULT_SCHEMA
-        or reply["request_sha256"] != hashlib.sha256(wire.encode("ascii")).hexdigest()
-        or not isinstance(reply["scores"], list)
-        or len(reply["scores"]) != len(expected)
-    ):
-        raise NativeManifestValidationError("Invalid native plugin trust rubric result.")
-    scores: list[float | None] = []
-    for value, observed in zip(reply["scores"], expected, strict=True):
-        if observed is None and value is None:
-            scores.append(None)
-        elif (
-            observed is not None
-            and isinstance(value, (float, int))
-            and not isinstance(value, bool)
-            and 0 <= value <= 101
-            and float(value) == observed
-        ):
-            scores.append(float(value))
-        else:
-            raise NativeManifestValidationError("Invalid native plugin trust rubric score.")
-    return scores
+    protocol = RubricProtocol("plugin", _FEATURE, _COMMAND, _REQUEST_SCHEMA, _RESULT_SCHEMA, rubric_sha, spec_sha, 101)
+    return project_scores(protocol, facts, _compat_scores(table, facts), runtime_answer)
 
 
 def build_plugin_domain(plugin_dir: Path, categories: tuple[CategoryResult, ...]) -> TrustDomainScore:
