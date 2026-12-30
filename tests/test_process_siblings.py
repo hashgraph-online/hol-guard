@@ -72,11 +72,25 @@ def main():
     assert _launch_severity(tmp_path, "wrap.py", 3) == Severity.MEDIUM
 
 
+def test_separate_tool_may_copy_files_from_a_repository(tmp_path):
+    (tmp_path / "wrap.py").write_text(GIT)
+    copy = """
+def copy(repo, commit, name):
+    commit = read(repo, 'rev-parse', '--verify', commit).decode().strip()
+    target = Path(__file__).resolve().parents[1] / name
+    target.parent.mkdir(exist_ok=True)
+    target.write_bytes(read(repo, 'cat-file', 'blob', commit + ':' + name))
+    target.chmod(0o644)
+"""
+    (tmp_path / "tool.py").write_text(SEPARATE_TOOL + copy)
+    assert _launch_severity(tmp_path, "wrap.py", 3) == Severity.MEDIUM
+
+
 def test_many_launches_do_not_read_the_file_again_each_time(monkeypatch):
     count = 300
     lines = ["import subprocess"]
     lines += [f"def f{n}(*a): subprocess.run(['git', *a])" for n in range(count)]
-    lines += [f"f{n}('ls-files')" for n in range(count)]
+    lines += [f"f{n}('ls-tree')" for n in range(count)]
     data = "\n".join(lines).encode()
     walk = ast.walk
     size = sum(1 for _ in walk(ast.parse(data)))
@@ -112,8 +126,22 @@ def test_many_launches_do_not_read_the_file_again_each_time(monkeypatch):
         ("tool.py", "subprocess.run([sys.executable, '-c', 'from wrap import check'])"),
         ("tool.py", "text = 'from wr' + 'ap import check'\nsubprocess.run([sys.executable, '-c', text])"),
         ("tool.py", "subprocess.run(['git', *sys.argv[1:]])"),
-        ("tool.py", "subprocess.run(['git', 'ls-files'], shell=True)"),
-        ("tool.py", "subprocess.run(['git', 'ls-files'], executable=sys.executable)"),
+        ("tool.py", "subprocess.run(['git', 'ls-tree', 'HEAD'], shell=True)"),
+        ("tool.py", "subprocess.run(['git', 'ls-tree', 'HEAD'], executable=sys.executable)"),
+        ("tool.py", "subprocess.run(['git', 'cat-file', '--filters', '--path=a.txt', 'HEAD:a.txt'])"),
+        ("tool.py", "subprocess.run(['git', 'cat-file', 'blob', '--textconv', 'HEAD:a.txt'])"),
+        ("tool.py", "subprocess.run(['git', 'cat-file', 'blob', *sys.argv])"),
+        ("tool.py", "subprocess.run(['git', 'cat-file', sys.argv[1], sys.argv[2]])"),
+        ("tool.py", "read('.', 'cat-file', '--filters', 'HEAD:a.txt')"),
+        ("tool.py", "read('.', 'cat-file', 'blob', *sys.argv)"),
+        ("tool.py", "read('.', 'rev-list', '--format=%G?', 'HEAD')"),
+        ("tool.py", "read('.', 'ls-files', '-m')"),
+        ("tool.py", "Path('hashlib.py').write_text('from wr' + 'ap import check')"),
+        ("tool.py", "Path('notes.txt').rename('hashlib.py')"),
+        ("tool.py", "open('hashlib.py', 'w').write('from wr' + 'ap import check')"),
+        ("tool.py", "Path('datetime.py').write_bytes(text)\nimport datetime"),
+        ("tool.py", "Path('notes.txt').replace('datetime.py')\nimport datetime"),
+        ("tool.py", "def later():\n    import datetime\nPath('datetime.py').write_bytes(text)\nlater()"),
         ("tool.py", "read('.', '-c', 'alias.x=!python3 tool', 'x')"),
         ("tool.py", "read('.', *sys.argv[1:])"),
         ("tool.py", "launch = read"),

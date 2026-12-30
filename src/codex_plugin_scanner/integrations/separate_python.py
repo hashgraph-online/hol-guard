@@ -26,12 +26,13 @@ _BUILTIN_WORDS = (
     " IndexError KeyError KeyboardInterrupt LookupError None NotImplementedError OSError PermissionError RuntimeError"
     " StopIteration SystemExit True TypeError UnicodeDecodeError UnicodeError ValueError __doc__ __file__ __name__"
     " abs all any bool bytes dict enumerate exit filter float frozenset int isinstance iter len list map max min next"
-    " open print range repr reversed round set sorted str sum tuple zip"
+    " print range repr reversed round set sorted str sum tuple zip"
 )
 _BUILTINS = set(_BUILTIN_WORDS.split())
 _OTHER_NAMES = set(dir(builtins)) | {"copyright", "credits", "help", "license", "quit"}
 # Members of the modules above and of plain values. None of them leads to a loaded
-# module, a frame, a namespace or a way to start a program.
+# module, a frame, a namespace or a way to start a program. Of the ways to write a file
+# only ``write_bytes`` is here, for a tool that copies files into its package.
 _MEMBER_WORDS = (
     "ArgumentParser ArgumentTypeError add_argument add_mutually_exclusive_group add_parser add_subparsers error"
     " parse_args"
@@ -40,21 +41,24 @@ _MEMBER_WORDS = (
     " DOTALL IGNORECASE MULTILINE VERBOSE compile end escape findall finditer fullmatch group groups match search span"
     " start sub"
     " Path PurePosixPath absolute as_posix chmod exists glob is_absolute is_dir is_file is_relative_to is_symlink"
-    " iterdir joinpath mkdir name parent parents parts read_bytes read_text relative_to rename resolve rglob st_mode"
-    " st_size stat stem suffix unlink with_name with_suffix write_bytes write_text"
-    " argv buffer close exit flush read readline readlines stderr stdin stdout write writelines returncode"
+    " iterdir joinpath mkdir name parent parents parts read_bytes read_text relative_to resolve rglob st_mode"
+    " st_size stat stem suffix unlink with_name with_suffix write_bytes"
+    " argv buffer close exit flush read readline readlines stderr stdin stdout write returncode"
     " date datetime fromisoformat isoformat now strftime timedelta timezone utc"
     " add append clear copy count decode difference discard encode endswith extend get index insert intersection"
     " issubset items join keys lower lstrip partition pop remove removeprefix removesuffix replace reverse rpartition"
     " rsplit rstrip setdefault sort split splitlines startswith strip title union upper values"
 )
 _MEMBERS = set(_MEMBER_WORDS.split())
+# Each of these can put a file where a later import would find it.
+_PLACES_A_FILE = {"replace", "write_bytes"}
 _STARTUP_MODULES = {"sitecustomize", "usercustomize"}
 _LAUNCHES = {"run", "check_output"}
 _SUBPROCESS_VALUES = {"PIPE", "DEVNULL", "CalledProcessError", "SubprocessError", "TimeoutExpired", "CompletedProcess"}
 _LAUNCH_OPTIONS = {"check", "capture_output", "stdout", "stderr", "text", "encoding", "timeout"}
 _GIT_FLAGS = {"--no-pager", "--no-replace-objects"}
-_GIT_READS = {"cat-file", "ls-files", "ls-tree", "merge-base", "rev-list", "rev-parse", "show-ref"}
+# Whatever else is on the command line, these start no filter, hook or signature check.
+_GIT_READS = {"ls-tree", "merge-base", "rev-parse", "show-ref"}
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 
@@ -70,6 +74,27 @@ def _constant(node: ast.AST | None) -> str | None:
 
 def _is_name(node: ast.AST, name: str) -> bool:
     return isinstance(node, ast.Name) and node.id == name
+
+
+def _only_reads(command: list[ast.expr]) -> bool:
+    """Whether these words after ``git`` read a repository without starting another program."""
+    if not command:
+        return False
+    if _constant(command[0]) == "cat-file":
+        # Its options can run a filter. With one more word after the type there is no room for them.
+        return len(command) == 3 and _constant(command[1]) == "blob" and not isinstance(command[2], ast.Starred)
+    return _constant(command[0]) in _GIT_READS
+
+
+def _imports_late(nodes: list[ast.AST], tree: ast.Module) -> bool:
+    """Whether a file that can place another file imports anything after its first lines."""
+    early = 0
+    for item in tree.body[ast.get_docstring(tree, clean=False) is not None :]:
+        if not isinstance(item, (ast.Import, ast.ImportFrom)):
+            break
+        early += 1
+    places = any(isinstance(node, ast.Attribute) and node.attr in _PLACES_A_FILE for node in nodes)
+    return places and sum(isinstance(node, (ast.Import, ast.ImportFrom)) for node in nodes) > early
 
 
 class _Tool:
@@ -152,7 +177,7 @@ class _Tool:
         if not rest:
             return False
         if not isinstance(rest[0], ast.Starred):
-            return _constant(rest[0]) in _GIT_READS
+            return _only_reads(rest)
         return len(rest) == 1 and self._wrapper_reads(launch, rest[0].value)
 
     def _wrapper_reads(self, launch: ast.Call, forwarded: ast.expr) -> bool:
@@ -171,7 +196,7 @@ class _Tool:
         return self.names[wrapper.name] == len(calls) and all(
             len(call.args) > position
             and not any(isinstance(item, ast.Starred) for item in call.args[:position])
-            and _constant(call.args[position]) in _GIT_READS
+            and _only_reads(call.args[position:])
             for call in calls
         )
 
@@ -214,6 +239,8 @@ def separate_python(relative: Path, data: bytes) -> bool:
 
     It may use a few standard modules and plain members, and read a repository with
     Git. Anything else, including a file that cannot be read reliably, is not accepted.
+    This judges the package as it was read. What a tool copies into it later is new
+    content, and only a new scan can judge that.
     """
     if len(data) > _MAX_BYTES or shares_a_standard_name(relative):
         return False
@@ -221,7 +248,8 @@ def separate_python(relative: Path, data: bytes) -> bool:
         source = data.decode()
         if has_source_encoding(source):
             return False
-        tool = _Tool(ast.parse(source))
+        tree = ast.parse(source)
+        tool = _Tool(tree)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return False
-    return all(tool.plain(node) for node in tool.nodes)
+    return not _imports_late(tool.nodes, tree) and all(tool.plain(node) for node in tool.nodes)
