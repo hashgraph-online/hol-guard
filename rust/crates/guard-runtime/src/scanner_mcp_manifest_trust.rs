@@ -151,7 +151,7 @@ mod tests {
     use super::*;
 
     fn request() -> Value {
-        json!({"schema":REQUEST,"rubric_sha256":digest(RUBRIC.as_bytes()),"spec_sha256":digest(SPEC.as_bytes()),
+        json!({"schema":REQUEST,"rubric_sha256":"da34c4cef5ce42c522aa02b8e40c97b00c6918d98f280e05261f8eeb2a050a3c","spec_sha256":"65647547fc1a7b6073470e1415ef742df36f45a5fd58348505ad45bd9d884ca5",
             "facts":{"parse_valid":true,"execution_score":0,"transport_score":3333,"named":true,"endpoint":false,"shape":true}})
     }
 

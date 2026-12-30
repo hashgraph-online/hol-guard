@@ -77,7 +77,9 @@ def _score_fact(value: bool | int) -> int | None:
     return value
 
 
-def build_mcp_domain(plugin_dir: Path, categories: tuple[CategoryResult, ...]) -> TrustDomainScore | None:
+def build_mcp_domain(
+    plugin_dir: Path, categories: tuple[CategoryResult, ...], *, native: bool = True
+) -> TrustDomainScore | None:
     payload_state = load_mcp_payload(plugin_dir)
     if payload_state is None:
         return None
@@ -121,7 +123,7 @@ def build_mcp_domain(plugin_dir: Path, categories: tuple[CategoryResult, ...]) -
     }
     rows = _manifest_rubric()["adapters"]
     expected = [_score_fact(facts[row["fact"]]) for row in rows]
-    scores = project_scores(_MANIFEST_PROTOCOL, facts, expected, runtime_answer)
+    scores = project_scores(_MANIFEST_PROTOCOL, facts, expected, runtime_answer) if native else expected
     adapters = tuple(
         build_adapter_score(
             spec,

@@ -137,3 +137,20 @@ def test_manifest_rubric_rejects_changed_package_asset(filename: str, monkeypatc
             scoring._manifest_rubric()
     finally:
         scoring._manifest_rubric.cache_clear()
+
+
+def test_inventory_materialization_does_not_select_an_additional_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / ".mcp.json"
+    config.write_text(json.dumps({"mcpServers": {"a": {"command": "fixture"}, "b": {"command": "fixture"}}}))
+    monkeypatch.setattr(scoring, "runtime_answer", lambda *_a, **_k: None)
+    expected = scoring.build_mcp_domain(tmp_path, ())
+    assert expected is not None
+
+    def unexpected(*_a, **_k):
+        pytest.fail("Inventory must not start a separate manifest-rubric process")
+
+    monkeypatch.setattr(scoring, "runtime_answer", unexpected)
+    assert scoring.build_mcp_domain(tmp_path, (), native=False) == expected
+    assert scoring.build_mcp_domain(tmp_path, (), native=False) == expected
