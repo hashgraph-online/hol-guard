@@ -156,7 +156,7 @@ fn a_requested_repair_acts_at_once_but_only_on_a_refusing_guard() {
 /// A refusal by a publisher that has failed since `began`, in seconds.
 fn failing_since(began: u64, at: u64) -> Outcome<'static> {
     Outcome::Refused(
-        Some("native_policy_snapshot_generation_lock_timeout"),
+        Some("native_policy_snapshot_posture_commit_failed"),
         Some(Duration::from_secs(at - began)),
     )
 }
