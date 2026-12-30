@@ -71,11 +71,20 @@ fn entered_plans(command: &str, cwd: &Path, home_dir: Option<&str>) -> Option<bo
     }
     let accepted = |directory: &Path| planner_accepts(directory, Some(Path::new(home)));
     if !directory.starts_with(&session) {
-        super::contained_wrapper::sibling_project_root(&directory, home)?;
+        super::contained_wrapper::sibling_project_root(&directory, home)
+            .or_else(|| entered_scratch(command, &directory, home))?;
         return Some(accepted(&directory));
     }
     let rooted = || super::nested_project::nested_project(command, &session, home);
     Some(accepted(&directory) && (accepted(&session) || rooted().as_ref() == Some(&directory)))
+}
+
+#[cfg(unix)]
+use super::entered_scratch::entered_scratch;
+
+#[cfg(not(unix))]
+fn entered_scratch(_command: &str, _folder: &Path, _home: &str) -> Option<std::path::PathBuf> {
+    None
 }
 
 #[cfg(unix)]

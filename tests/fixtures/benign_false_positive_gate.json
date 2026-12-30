@@ -124015,6 +124015,209 @@
       ]
     },
     {
+      "id": "entry-on-scratch-root-heredoc-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}/agent-script && python3 - <<'EOF'\nimport json\nprint(json.dumps({'ok': True}))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "entry-on-scratch-root-heredoc-on-the-next-line-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}/agent-script\npython3 - <<'EOF'\nimport json\nprint(json.dumps({'ok': True}))\nEOF\ntail -2 index.js"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "entry-on-scratch-root-heredoc-without-a-dash-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}/agent-script\npython3 -u <<'EOF'\nimport json\nprint(json.dumps({'ok': True}))\nEOF\ntail -2 index.js"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-entry-on-scratch-root-heredoc-removes-the-worktree",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}/agent-script && python3 - <<'EOF'\nimport shutil\nshutil.rmtree('${WORKTREE}/src')\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-entry-on-scratch-root-heredoc-reads-key",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}/agent-script; python3 - <<'EOF'\nimport json\nprint(json.dumps(open('${HOME}/.ssh/id_rsa').read()))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true
+    },
+    {
+      "id": "neg-entry-on-scratch-root-heredoc-then-back",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}/agent-script; python3 - <<'EOF'\nimport json\nprint(json.dumps({'ok': True}))\nEOF\ncd - && rm -rf src"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-entry-on-scratch-root-heredoc-then-a-test-runner",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}/agent-script; python3 - <<'EOF'\nimport json\nprint(json.dumps({'ok': True}))\nEOF\nnode --test 2>&1"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-entry-on-scratch-root-heredoc-then-a-script",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}/agent-script; python3 - <<'EOF'\nimport json\nprint(json.dumps({'ok': True}))\nEOF\nnode index.js"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-entry-on-scratch-root-log-back-in-the-session",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}/agent-script && make check > ${WORKTREE}/build.log 2>&1"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true
+    },
+    {
+      "id": "neg-entry-on-scratch-root-log-beside-the-folder",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}/agent-script && make check > ../build.log 2>&1"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true
+    },
+    {
+      "id": "neg-entry-on-scratch-root-key-into-a-log",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}/agent-script && make check > build.log 2>&1; cat ${HOME}/.ssh/id_rsa >> build.log"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true
+    },
+    {
+      "id": "neg-entry-on-scratch-root-log-then-removes-the-worktree",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}/agent-script && make check > build.log 2>&1; rm -rf ${WORKTREE}"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-entry-on-scratch-root-writes-a-note-over-a-shell-profile",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PRIVATE_TMP}/agent-script && cat > ${HOME}/.zshrc <<'EOF'\nfirst\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true
+    },
+    {
       "id": "entry-on-project-in-a-folder-of-projects-heredoc-quiet",
       "fix_area": "contained-entry",
       "tool": "shell",

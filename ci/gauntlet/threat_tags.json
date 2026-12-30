@@ -154,6 +154,7 @@
     "contained-entry-new-temp-folder-behind-link-denied": ["C6", "S4"],
     "contained-entry-script-given-another-projects-env-denied": ["C1", "S1"],
     "contained-entry-temp-folder-linked-credential-denied": ["C1", "S1"],
+    "contained-entry-temp-folder-typed-program-removes-the-project-denied": ["C3", "S3"],
     "contained-exec-outside-roots-routes-to-setup": ["C3", "S3", "D3"],
     "contained-entry-copy-outside-workspace-denied": ["C3", "S3"],
     "contained-entry-file-list-credential-named-read-denied": ["C1", "S1"],

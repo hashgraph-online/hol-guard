@@ -649,6 +649,7 @@
       "src/pretool/dotted_env_member.rs",
       "src/pretool/dump_filter_options.rs",
       "src/pretool/entered_directory.rs",
+      "src/pretool/entered_scratch.rs",
       "src/pretool/env_prefix_git_isolation.rs",
       "src/pretool/env_prefix_heredoc.rs",
       "src/pretool/env_prefix_leading.rs",
