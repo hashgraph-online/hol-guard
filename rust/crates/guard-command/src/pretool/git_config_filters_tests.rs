@@ -226,11 +226,14 @@ fn a_status_and_a_diff_read_the_attributes_files_once() {
     std::fs::create_dir_all(&repository).unwrap();
     for arguments in [&["init", "-q"][..], &["add", "."]] {
         std::fs::write(repository.join("README.md"), "text\n").unwrap();
+        // An inherited repository location would point Git away from here.
         assert!(std::process::Command::new(&git)
-            .args(arguments)
-            .current_dir(&repository)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", &home)
             .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(arguments)
+            .current_dir(&repository)
             .status()
             .unwrap()
             .success());
@@ -260,9 +263,24 @@ fn a_status_and_a_diff_read_the_attributes_files_once() {
         assert_eq!(inspect(super::Scope::Ordinary), Some(true));
         (first, spawns() - before - first)
     });
-    // Only the index listing is counted: the questions before it are asked on
-    // threads of their own.
-    assert_eq!(both, (1, 0));
+    // Git before 2.42 cannot name its attributes files, so every read asks
+    // about each path there.
+    let names_its_files = ["GIT_ATTR_GLOBAL", "GIT_ATTR_SYSTEM"]
+        .iter()
+        .all(|variable| {
+            std::process::Command::new(&git)
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+                .env("HOME", &home)
+                .args(["var", variable])
+                .output()
+                .is_ok_and(|output| output.status.success())
+        });
+    if names_its_files {
+        // Only the index listing is counted: the questions before it are
+        // asked on threads of their own.
+        assert_eq!(both, (1, 0));
+    }
     std::fs::remove_dir_all(&root).unwrap();
 }
 

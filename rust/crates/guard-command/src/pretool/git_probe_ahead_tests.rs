@@ -12,6 +12,10 @@ fn stand_in(name: &str, body: &str) -> (PathBuf, Command) {
     use std::os::unix::fs::PermissionsExt;
     let root = std::env::temp_dir().join(format!("guard-ahead-{name}-{}", std::process::id()));
     std::fs::create_dir_all(root.join("hooks")).unwrap();
+    // A folder others may write to is refused, whatever the caller's umask.
+    for folder in [root.clone(), root.join("hooks")] {
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let root = root.canonicalize().unwrap();
     let binary = root.join("git");
     std::fs::write(&binary, format!("#!/bin/sh\n{body}\n")).unwrap();
