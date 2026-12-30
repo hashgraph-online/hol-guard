@@ -32,7 +32,7 @@ pub(crate) fn compare_repair(args: &Map<String, Value>) -> Result<Value, String>
     })
 }
 
-fn compare_approved(args: &Map<String, Value>, ask: &Ask) -> Step<Value> {
+pub(super) fn compare_approved(args: &Map<String, Value>, ask: &Ask) -> Step<Value> {
     let stage = args.get("stage").and_then(Value::as_str);
     let generation = match stage {
         Some("before") => "before",

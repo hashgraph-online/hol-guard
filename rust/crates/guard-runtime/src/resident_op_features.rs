@@ -80,6 +80,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::hook_review_admission_plan::FEATURE,
     crate::resident_hook_edge_envelope::BASH_FEATURE,
     crate::hook_worker_route::FEATURE,
+    crate::daemon_edge::live_verify::FEATURE,
     crate::local_cli_hook_grant_plan::LEGACY_FEATURE,
     crate::local_cli_hook_grant_plan::WIDENING_FEATURE,
     crate::local_cli_hook_grant_plan::FEATURE,

@@ -287,41 +287,15 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
     live = WORKSPACE_STEPS["protocol"]["live"]
     budget_ms: int = live["budget_ms"]
     projected_hook_payload = prepared_by_edge and "projected_hook_payload" in payload
-    if projected_hook_payload:
-        supplied = payload.get("review_budget_ms")
-        facts = {
-            "$edge": prepared_by_edge,
-            "$review": args.get("review_only") is True and isinstance(args.get("projected_review"), dict),
-            "$payload": isinstance(payload.get("projected_hook_payload"), list),
-        }
-        if (
-            projected_route(live["projection"], payload, facts) != "review"
-            or type(supplied) is not int
-            or not 0 < supplied <= budget_ms
-        ):
-            raise LibraryCallError("invalid_arguments")
-        budget_ms = supplied
+    if prepared_by_edge:
+        budget_ms = args["verified_budget_ms"]
     review_budget = budget_ms / 1000
     if prepared_by_edge:
         if not isinstance(home_dir, Path) or args.get("home_dir") != str(home_dir):
             raise LibraryCallError("invalid_arguments")
-        now = args.get("now")
-        original = args.get("original")
-        prepared = args.get("prepared")
-        if (
-            not isinstance(now, str)
-            or not isinstance(original, dict)
-            or (not projected_hook_payload and not isinstance(payload.get("hook_input"), str))
-            or original.get("home_dir") != args.get("home_dir")
-            or "prepared" not in args
-            or (
-                prepared is not None
-                and (not isinstance(prepared, dict) or not isinstance(prepared.get("authority_resolved"), bool))
-            )
-        ):
-            raise LibraryCallError("invalid_arguments")
-        if not projected_hook_payload:
-            original = {**original, "hook_input": payload["hook_input"]}
+        now = args["now"]
+        original = args["original"]
+        prepared = args["prepared"]
         _codex_live_store_effects(
             store,
             args.get("outbox_generation"),

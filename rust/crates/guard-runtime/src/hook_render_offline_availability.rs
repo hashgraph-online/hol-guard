@@ -2,6 +2,7 @@
 use serde_json::{json, Map, Value};
 
 use crate::hook_direct::{lifecycle::PASSTHROUGH_PERMISSION_HARNESSES, pi};
+use crate::hook_fail_closed_envelopes::{frozen, frozen_families};
 use crate::hook_payload_facts_op as facts;
 
 /// Both worker entry points use read-only renders. A structured attempt
@@ -223,7 +224,7 @@ fn worker_fallback(permissions: &Value, structured: &Map<String, Value>) -> Resu
         let mut hosts = Map::new();
         for host in templates.keys() {
             let document = super::response(host, event, false, &Map::new())?;
-            hosts.insert(host.clone(), json!({"document": document}));
+            hosts.insert(host.clone(), json!({"document": frozen(&document)}));
         }
         if event == "PostToolUse" {
             for host in structured.keys() {
@@ -232,7 +233,7 @@ fn worker_fallback(permissions: &Value, structured: &Map<String, Value>) -> Resu
                 expired.extend(pi::outage_overlay(host, event, None));
                 hosts.insert(
                     host.clone(),
-                    json!({"document": document, "expired": expired}),
+                    json!({"document": frozen(&document), "expired": frozen(&Value::Object(expired))}),
                 );
             }
         }
@@ -245,7 +246,7 @@ fn worker_fallback(permissions: &Value, structured: &Map<String, Value>) -> Resu
     for (event, overrides) in permissions.as_object().ok_or(super::INVALID)? {
         let mut hosts = Map::new();
         for (host, document) in overrides.as_object().ok_or(super::INVALID)? {
-            hosts.insert(host.clone(), json!({"document": document}));
+            hosts.insert(host.clone(), json!({"document": frozen(document)}));
         }
         exact.insert(event.clone(), Value::Object(hosts));
     }
@@ -401,7 +402,7 @@ pub(super) fn project() -> Result<Value, String> {
                 true,
             )?;
             let delivery = rendered.remove("delivery").ok_or(super::INVALID)?;
-            Ok((host.to_owned(), delivery))
+            Ok((host.to_owned(), frozen(&delivery)))
         })
         .collect::<Result<_, &'static str>>()?;
     let overlay = pi::outage_overlay("pi", "PostToolUse", None);
@@ -436,6 +437,7 @@ pub(super) fn project() -> Result<Value, String> {
         "contained_program": guard_command::contained_program_kind::plan(),
         "pre_tool": crate::resident_hook_handoff::delivery_plan(),
         "worker_aliases": worker_aliases,
+        "frozen_envelopes": frozen_families(),
         "worker_fallback": worker_fallback(&offline, &structured)?,
         "default_event": facts::runtime_event(&Map::new()),
         "wire_aliases": prompt_aliases,

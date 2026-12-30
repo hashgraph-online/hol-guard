@@ -312,6 +312,9 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         "publication_repair_plan" if flag("verify_before") => {
             Ok(publication_repair_plan::verify_before(args, &ask))
         }
+        "publication_repair_claim_check" if flag("compare_bound") => {
+            Ok(publication_repair_publish::compare_bound(args, &ask))
+        }
         "publication_repair_publish" if flag("prepare_inverse") => {
             Ok(publication_repair_publish::dispatch(args, &ask, false))
         }

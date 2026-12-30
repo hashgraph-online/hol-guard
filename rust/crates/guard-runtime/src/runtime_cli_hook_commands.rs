@@ -104,6 +104,12 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
                 .and_then(|bytes| write_json(&crate::contained_authorization_plan::plan(&bytes)?)),
         );
     }
+    if command == crate::daemon_edge::live_verify::COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&crate::daemon_edge::live_verify::verify(&bytes))),
+        );
+    }
     if command == crate::local_cli_hook_grant_plan::COMMAND {
         return Some(
             read_stdin_bounded()
