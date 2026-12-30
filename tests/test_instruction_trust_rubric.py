@@ -3,6 +3,7 @@
 # pyright: reportPrivateUsage=false
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 from pathlib import Path
@@ -31,7 +32,22 @@ def test_instruction_rubric_matches_all_frozen_python_domains(tmp_path: Path) ->
             assert domain is None
             continue
         facts = rubric.InstructionTrustInput(case["text"], case["is_json_object"], case["role"], case["item_kind"])
-        assert json.loads(json.dumps(dataclasses.asdict(rubric.legacy_instruction_domain(facts)))) == case["expected"]
+        expected = case["expected"]
+        # Unicode 16 assigned U+1C8A as a Cyrillic letter. Previous-runtime
+        # Python uses the interpreter's Unicode database for word boundaries.
+        # The existing native oracle deliberately remains fixed at Unicode 15.
+        if case["case"] == "interpreter Unicode 15 treats U+1C8A as a nonword" and "\u1c8a".isalnum():
+            expected = copy.deepcopy(expected)
+            expected["score"] = 32.75
+            scope = expected["adapters"][1]
+            scope["score"] = 35.0
+            scope["components"][0] = {
+                "key": "score",
+                "score": 35.0,
+                "rationale": "Instruction content does not clearly state scope or purpose.",
+                "evidence": [],
+            }
+        assert json.loads(json.dumps(dataclasses.asdict(rubric.legacy_instruction_domain(facts)))) == expected
 
 
 def test_standalone_rubric_rejects_corrupt_data_and_accepts_crlf(
