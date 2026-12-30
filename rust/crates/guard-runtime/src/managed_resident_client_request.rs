@@ -233,6 +233,8 @@ pub(super) fn client_request_with_deadline(
     overall_deadline: Instant,
     client_lease: &lease::ClientLease,
 ) -> Result<Vec<u8>, String> {
+    let grant = crate::local_cli_hook_grant_plan::prepare(payload);
+    let payload = grant.as_deref().unwrap_or(payload);
     let handoff = crate::resident_hook_handoff::prepare(payload)?;
     let payload = handoff
         .as_ref()
@@ -263,6 +265,12 @@ pub(super) fn client_request_with_deadline(
     }
     if let Some(plan) = &handoff {
         result = result.and_then(|reply| plan.project(reply));
+    }
+    if grant.is_some() {
+        result = result.map(|reply| {
+            crate::local_cli_hook_grant_plan::project(payload, &reply)
+                .unwrap_or_else(crate::local_cli_hook_grant_plan::rejected)
+        });
     }
     let result = result.map(|reply| {
         crate::codex_request_resume_worker::project(payload, &reply, overall_deadline)

@@ -18,6 +18,7 @@ from .native_execution import _resident_request
 from .native_guard_store import _raise_for_code
 from .native_hook_availability import offline_availability
 from .native_resident_wire import _matches_variant
+from .native_runtime import native_runtime_status
 from .sqlite_tuning import sqlite_connect_timeout_seconds, sqlite_operation_deadline_monotonic
 
 if TYPE_CHECKING:
@@ -96,9 +97,12 @@ def local_cli_contained_grant(
     digest = "sha256:" + _canonical_request_sha256(request)
     if not ensure_resident_prerequisite(store.guard_home):
         return None
+    status = native_runtime_status()
+    inline = status.capabilities is not None and "local-cli-hook-client-settlement-v1" in status.capabilities.features
     with store_storage_gate.hold_storage_gate(store.guard_home, exclusive=False):
         response = _resident_request(
-            operation="local_cli_hook",
+            operation="local_cli_hook_checked" if inline else "local_cli_hook",
+            status=status,
             request=request,
             guard_home=store.guard_home,
             timeout_seconds=timeout_seconds,
@@ -115,28 +119,36 @@ def local_cli_contained_grant(
     deadline = time.monotonic() + 2.0
     if operation_deadline is not None:
         deadline = min(deadline, operation_deadline)
-    try:
-        verdict = runtime_answer(
-            _WIRE["reply_feature"],
-            _WIRE["plan_command"],
-            {
-                "operation": "settle",
-                "request_id": request["request_id"],
-                "request_sha256": digest,
-                "current_action": current_action,
-                "current_reason_code": reason_code,
-                "grant_allowed": grant_allowed,
-                "reply": response,
-            },
-            output_limit=64 * 1024,
-            deadline=deadline,
-            bounded_input=True,
-            allow_bundled_helper=True,
-        )
-    except (OSError, RuntimeError, ValueError, TypeError) as error:
-        raise GrantVerificationError from error
+    verdict = response.pop("client_settlement", None) if inline else None
+    if verdict is not None and (
+        response.get("request_id") != request["request_id"] or response.get("request_sha256") != digest
+    ):
+        raise GrantVerificationError
+    if verdict is None:
+        # An older client still uses the standalone verifier. It receives
+        # only the returned document and its binding, never another launch.
+        try:
+            verdict = runtime_answer(
+                _WIRE["reply_feature"],
+                _WIRE["plan_command"],
+                {
+                    "operation": "settle",
+                    "request_id": request["request_id"],
+                    "request_sha256": digest,
+                    "current_action": current_action,
+                    "current_reason_code": reason_code,
+                    "grant_allowed": grant_allowed,
+                    "reply": response,
+                },
+                output_limit=64 * 1024,
+                deadline=deadline,
+                bounded_input=True,
+                allow_bundled_helper=True,
+            )
+        except (OSError, RuntimeError, ValueError, TypeError) as error:
+            raise GrantVerificationError from error
     # A lost verifier reply may conceal a block. Never repeat the observation.
-    if verdict is None or time.monotonic() >= deadline:
+    if not isinstance(verdict, dict) or time.monotonic() >= deadline:
         raise GrantVerificationError
     if _matches_variant(verdict, {"unbound": True}):
         return None

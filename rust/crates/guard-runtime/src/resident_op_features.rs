@@ -84,6 +84,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::local_cli_hook_grant_plan::LEGACY_FEATURE,
     crate::local_cli_hook_grant_plan::WIDENING_FEATURE,
     crate::local_cli_hook_grant_plan::FEATURE,
+    crate::local_cli_hook_grant_plan::CLIENT_FEATURE,
     crate::local_cli_hook_grant_plan::REPLY_FEATURE,
     crate::workspace_command_binding::COMMAND_FEATURE,
     crate::workspace_command_binding::FEATURE,

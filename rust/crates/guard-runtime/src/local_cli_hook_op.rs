@@ -86,7 +86,7 @@ pub(crate) fn evaluate_local_cli_hook_request(
     })
 }
 
-fn request_digest(request: &LocalCliHookRequestV1) -> Result<String, String> {
+pub(crate) fn request_digest(request: &LocalCliHookRequestV1) -> Result<String, String> {
     let material = serde_json::to_value(request)
         .map_err(|_| "native_local_cli_hook_request_invalid".to_owned())?;
     let mut bytes = Vec::new();

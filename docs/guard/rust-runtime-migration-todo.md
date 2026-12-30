@@ -6,19 +6,25 @@ Status: hook migration in progress. The foundation shipped separately. Track har
 
 [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) merged at `df9daf7b38`. Keep all remaining implementation, removals, end-to-end upgrade checks and review fixes in one follow-up PR. Batch local checkpoints into one push for hosted verification. Use the final commit for the source inventory, wheel checks, review and merge.
 
+### Installed verification
+
+- [x] On macOS arm64, the 3.63.0 wheel built from `626f2f21b0` matched all 1,280 Guard source files. Repair preparation, publisher observations, outage handling, library refusals and retained entry points passed with the packaged runtime and the prior 3.62.0 selection.
+- [x] On that wheel with the current runtime, the HTTP live decision path released the approved action, rejected command and session changes and recovered on the witness retry. The Rust verifier reads the private daemon file locally and checks the signed continuation before the library handles store notifications.
+- [ ] Check approved repair publication and rollback with both runtime selections. Preparation alone does not exercise the write.
+
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. After removing the separate Python repair preparation and binding calls, the 42 remaining Guard Python paths containing `hook` total 11,051 lines, including adapters. Check indirect callers, stored launchers and wheel contents before merging the follow-up.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `626f2f21b0`, 42 Guard Python paths containing `hook` total 11,027 lines, including adapters. Check indirect callers, stored launchers and wheel contents before merging the follow-up.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
-  | Worker, routes and server registry | 12 | 3,491 |
+  | Worker, routes and server registry | 12 | 3,446 |
   | Native adapters and projections | 9 | 3,023 |
-  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,711 |
+  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,732 |
   | CLI | 4 | 947 |
   | Other entry points, containment and removal | 8 | 1,879 |
 
-  Count each path once. At `9a14c9c808`, 90 other Guard modules imported at least one of these 42 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
+  Count each path once. At `626f2f21b0`, 89 other Guard modules imported at least one of these 42 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
 
 - [ ] Verify the combined native repair and inverse review on the final wheel. At `6d9bfbb380` on macOS arm64, the optimized wheel verified the installation owner under both selections. Direct repair, captured replay and inverse retirement passed with 3.63.0. With 3.62.0 forced throughout, direct repair and replay refused admission. Preserve the original deadlines and receipt checks.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
@@ -52,7 +58,7 @@ Status: hook migration in progress. The foundation shipped separately. Track har
 - [x] Verify the installed macOS arm64 wheel at `9e6fdedbb9`. All 1,281 Guard Python modules matched the source and 32 retired paths were absent. The native outage contract matched the installed copy before and after a malformed request. All 22 event probes left activity recording to the caller. Both 3.63.0 and 3.62.0 passed the installed publisher checks. Windows job lifetime remains unverified.
 - [x] At `971f9cc53f`, the installed macOS arm64 publisher sent the expected observations with both 3.63.0 and 3.62.0. Replacing a binding cleared stale capabilities. Each optional flag could be enabled independently.
 - [ ] Remove the remaining Python framing in `native_policy_snapshot_direct_lane.py` and `native_policy_publisher_transitions.py` in the follow-up. The separate hook state module is gone. Check that both resident versions still receive the same bounded observations.
-- [ ] Finish the source and wheel inventory. At `9a14c9c808`, the cleanup gate tracks 8,074 lines across 30 Python files for hook control and transport. This scope overlaps the filename inventory above. Both wheel variants passed the gate. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
+- [ ] Finish the source and wheel inventory. At `626f2f21b0`, the cleanup gate tracks 8,055 lines across 30 Python files for hook control and transport. This scope overlaps the filename inventory above. Both wheel variants passed the gate. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 
 ### Installed behavior
 
@@ -130,7 +136,7 @@ Status: hook migration in progress. The foundation shipped separately. Track har
 
 - [ ] Compare the whole branch with current main. Rebuild after the final removals and verify the installed package, parity, platform results and source inventory together. Earlier results apply only to the named builds.
 - [ ] Verify the combined candidate in hosted CI. Repeat the Windows checks with the historical header regression. Keep all review fixes in the follow-up.
-- [ ] Push the combined candidate to the existing PR. Batch review fixes, rerun affected checks, verify hosted checks and review threads on the final commit, then verify the merged result.
+- [ ] Push the combined candidate to the single follow-up PR. Batch review fixes, rerun affected checks, verify hosted checks and review threads on the final commit, then verify the merged result.
 
 ### Deferred discovery work
 

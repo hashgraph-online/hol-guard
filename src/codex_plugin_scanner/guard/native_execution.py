@@ -204,7 +204,7 @@ def _resident_request(
             return None
     else:
         accepted = frozenset({"ok"})
-        if operation in _TRANSPORT["status_operations"]:
+        if operation == "local_cli_hook_checked" or operation in _TRANSPORT["status_operations"]:
             accepted = frozenset(_TRANSPORT["statuses"])
         elif operation in {
             "mcp_proxy_decide",
