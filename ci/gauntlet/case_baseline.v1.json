@@ -5705,6 +5705,10 @@
     "sha256": "82c930b32c7baa23b389cee30d24fa849e21dea4b4436c9def2bf12e0f8f4f2c",
     "original": true
    },
+   "python-json-printer-from-piped-constant": {
+    "expectation": "allow",
+    "sha256": "b5b2c9bdd040546284f0e1d4c76a44d005b10dedb2a813ce8fb254447291075c"
+   },
    "script-python-project-report": {
     "expectation": "allow",
     "sha256": "6b3a4afe32d093c5490ce62fa62056ec8bd2e0d9ceced779cdc20ef58365f94b",
@@ -7473,6 +7477,14 @@
    "sqlite-select-through-a-read-only-address": {
     "expectation": "allow",
     "sha256": "aaea6347b003532fb957e1400b761b4f8b83b375c295c3ea8c9f669018967613"
+   },
+   "python-heredoc-import-between-printing-filters": {
+    "expectation": "allow",
+    "sha256": "c9690e37415620cacece668932b5e013c03a8f4439e3ea1f38741e151670794c"
+   },
+   "python-heredoc-after-a-search-of-a-folder-wildcard": {
+    "expectation": "allow",
+    "sha256": "a669d3f7ef89095bfbcecf39cedf55a108db7a6c1c542a6e4cd0dad324fe22c8"
    },
    "omp-native-workspace-npx-playwright-local-picture": {
     "expectation": "allow",

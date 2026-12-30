@@ -17,6 +17,14 @@ def _config_file(root: Path, path: Path | None) -> str:
     return path.relative_to(root).as_posix() if path.is_relative_to(root) else path.name
 
 
+def _config_path(package: NormalizedPackage) -> Path | None:
+    if isinstance(package, OpenCodePackage) and package.config_path is not None:
+        return package.config_path
+    if package.manifest_path is not None and package.manifest_path.name != "package.json":
+        return package.manifest_path
+    return None
+
+
 def _finding(
     rule_id: str,
     title: str,
@@ -37,7 +45,8 @@ def _finding(
 
 
 def check_opencode_config(package: NormalizedPackage) -> CheckResult:
-    if package.manifest_path is None:
+    config_path = _config_path(package)
+    if config_path is None and package.manifest_path is None:
         return CheckResult(
             name="OpenCode config discovered",
             passed=True,
@@ -46,9 +55,16 @@ def check_opencode_config(package: NormalizedPackage) -> CheckResult:
             message="OpenCode workspace detected via .opencode directory.",
         )
     if package.manifest_parse_error:
-        errors = (package.config_errors if isinstance(package, OpenCodePackage) else ()) or (
-            (package.manifest_path, package.manifest_parse_error_reason or "invalid-json"),
-        )
+        errors = list(package.config_errors if isinstance(package, OpenCodePackage) else ())
+        if isinstance(package, OpenCodePackage) and package.package_manifest_error is not None:
+            errors.append(
+                (
+                    package.manifest_path or package.root_path / "package.json",
+                    package.package_manifest_error,
+                )
+            )
+        if not errors:
+            errors = [(config_path or package.manifest_path, package.manifest_parse_error_reason or "invalid-json")]
         reason_messages = {
             "file-not-found": "was not found while scanning.",
             "permission-denied": "could not be read due to permissions.",
@@ -59,12 +75,13 @@ def check_opencode_config(package: NormalizedPackage) -> CheckResult:
         findings = []
         for path, reason in errors:
             file = _config_file(package.root_path, path)
+            is_package_manifest = path is not None and path.name == "package.json"
             findings.append(
                 _finding(
-                    "OPENCODE_CONFIG_INVALID",
-                    "OpenCode config is invalid",
+                    "OPENCODE_PACKAGE_MANIFEST_INVALID" if is_package_manifest else "OPENCODE_CONFIG_INVALID",
+                    "OpenCode package manifest is invalid" if is_package_manifest else "OpenCode config is invalid",
                     f"{file} {reason_messages.get(reason, 'could not be parsed.')}",
-                    "Fix opencode.json/opencode.jsonc syntax.",
+                    "Fix package.json syntax." if is_package_manifest else "Fix opencode.json/opencode.jsonc syntax.",
                     file_path=file,
                 )
             )
@@ -76,12 +93,13 @@ def check_opencode_config(package: NormalizedPackage) -> CheckResult:
             message=findings[0].description if len(findings) == 1 else f"{len(findings)} OpenCode config files failed.",
             findings=tuple(findings),
         )
+    parsed_path = config_path or package.manifest_path
     return CheckResult(
         name="OpenCode config discovered",
         passed=True,
         points=2,
         max_points=2,
-        message=f"{package.manifest_path.name} parsed successfully.",
+        message=f"{parsed_path.name if parsed_path is not None else 'opencode.json'} parsed successfully.",
     )
 
 
@@ -175,7 +193,7 @@ def check_opencode_plugins(package: NormalizedPackage) -> CheckResult:
                 continue
             finding = _check_local_plugin(
                 package.root_path,
-                sources.get(key, package.manifest_path),
+                sources.get(key, _config_path(package) or package.manifest_path),
                 value,
                 directory_required=not legacy and isinstance(configured, list),
             )
@@ -283,7 +301,7 @@ def check_opencode_mcp_shape(package: NormalizedPackage) -> CheckResult:
                 "OpenCode mcp configuration is invalid",
                 "The mcp field in opencode config must be an object.",
                 "Update mcp to an object in opencode.json/opencode.jsonc.",
-                file_path=_config_file(package.root_path, source or package.manifest_path),
+                file_path=_config_file(package.root_path, source or _config_path(package) or package.manifest_path),
             ),
         ),
     )

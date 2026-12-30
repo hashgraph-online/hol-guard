@@ -157,6 +157,7 @@ _GROUPS = {
         "CURSOR_MANIFEST_INVALID",
         "KIMI_MANIFEST_INVALID",
         "OPENCODE_CONFIG_INVALID",
+        "OPENCODE_PACKAGE_MANIFEST_INVALID",
         "AGENT_PLUGINS_MANIFEST_INVALID_JSON",
     ): PackageGuidance(
         "manifest-fields",

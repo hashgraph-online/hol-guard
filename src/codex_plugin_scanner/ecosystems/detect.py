@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ._json_support import load_json_object
 from .agent_plugins import portable_skill_files
 from .mcp import is_registry_mcp_manifest, read_mcp_manifest
 from .registry import get_default_adapters
 from .types import Ecosystem, PackageCandidate
+
+_GENERATED_CODEX_FIELDS = frozenset({"name", "version", "description", "skills"})
 
 
 def _covered_by_portable_package(
@@ -33,6 +36,14 @@ def _covered_by_host_package(candidate: PackageCandidate, host_roots: tuple[Path
         manifest, _ = read_mcp_manifest(candidate.root_path, manifest_path)
         return not is_registry_mcp_manifest(manifest)
     return True
+
+
+def _is_generated_codex_manifest(candidate: PackageCandidate) -> bool:
+    """Match a manifest that adds nothing the OpenCode scan of the same root does not check."""
+    if candidate.manifest_path is None:
+        return False
+    manifest = load_json_object(candidate.manifest_path, root=candidate.root_path)
+    return bool(manifest) and manifest.keys() <= _GENERATED_CODEX_FIELDS
 
 
 def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandidate]:
@@ -83,6 +94,23 @@ def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandid
         if next_priority < existing_priority:
             unique[key] = candidate
     values = list(unique.values())
+    opencode_package_roots = {
+        candidate.root_path.resolve()
+        for candidate in values
+        if candidate.ecosystem is Ecosystem.OPENCODE
+        and candidate.manifest_path is not None
+        and candidate.manifest_path.name == "package.json"
+    }
+    values = [
+        candidate
+        for candidate in values
+        if not (
+            candidate.ecosystem is Ecosystem.CODEX
+            and candidate.package_kind == "single-plugin"
+            and candidate.root_path.resolve() in opencode_package_roots
+            and _is_generated_codex_manifest(candidate)
+        )
+    ]
     host_roots = tuple(
         candidate.root_path.resolve()
         for candidate in values

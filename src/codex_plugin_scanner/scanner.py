@@ -673,6 +673,12 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             continue
 
         if package.ecosystem == Ecosystem.OPENCODE:
+            package_label = (
+                package_root.relative_to(scan_root_resolved).as_posix()
+                if package_root.is_relative_to(scan_root_resolved)
+                else str(package_index)
+            )
+            integration_label = f"opencode:{package_label}"
             opencode_checks = _maybe_rebase_checks(
                 run_opencode_checks(package),
                 package_root,
@@ -700,6 +706,47 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                     scan_root_resolved,
                     enabled=True,
                 )
+            root_mcp_config = package_root / "mcp.json"
+            if path_entry_exists(root_mcp_config) and not root_mcp_config.is_symlink():
+                security_checks += _maybe_rebase_checks(
+                    run_mcp_static_checks(package_root, root_mcp_config),
+                    package_root,
+                    scan_root_resolved,
+                    needs_rebase,
+                )
+            mcp_config_candidates = [package_root / ".mcp.json", package_root / "mcp.json"]
+            if not nested_config_dir.is_symlink():
+                mcp_config_candidates.extend((nested_config_dir / ".mcp.json", nested_config_dir / "mcp.json"))
+            mcp_config_path = next(
+                (path for path in mcp_config_candidates if path_entry_exists(path) and not path.is_symlink()),
+                None,
+            )
+            if mcp_config_path is not None:
+                mcp_security_context = resolve_mcp_security_context(package_root, options, config_path=mcp_config_path)
+                security_checks += _maybe_rebase_checks(
+                    run_mcp_security_checks(package_root, options, mcp_security_context),
+                    package_root,
+                    scan_root_resolved,
+                    needs_rebase,
+                )
+                integrations.extend(_build_mcp_integration_results(mcp_security_context, integration_label))
+            skill_security_context = resolve_skill_security_context(package_root, options)
+            skills_dir = package_root / "skills"
+            if (
+                skill_security_context.summary is None
+                and path_entry_exists(skills_dir)
+                and not skills_dir.is_symlink()
+                and skills_dir.is_dir()
+            ):
+                skill_security_context = resolve_skill_security_context(package_root, options, skills_path="skills")
+            skill_security_checks = _maybe_rebase_checks(
+                run_skill_security_checks(package_root, options, skill_security_context),
+                package_root,
+                scan_root_resolved,
+                needs_rebase,
+            )
+            if skill_security_context.summary is not None:
+                integrations.extend(_build_skill_integration_results(skill_security_context, integration_label))
             operational_checks = _maybe_rebase_checks(
                 run_operational_security_checks(package_root),
                 package_root,
@@ -716,6 +763,7 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 (
                     CategoryResult(name=f"{prefix}OpenCode Plugin", checks=opencode_checks),
                     CategoryResult(name=f"{prefix}Security", checks=security_checks),
+                    CategoryResult(name=f"{prefix}Skill Security", checks=skill_security_checks),
                     CategoryResult(name=f"{prefix}Operational Security", checks=operational_checks),
                     CategoryResult(name=f"{prefix}Code Quality", checks=quality_checks),
                 )
