@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ...version import __version__
+from ..strict_json_pairs import unique_json_object
 
 PLUGIN_KIT_COMMAND = "plugin-kit"
 PLUGIN_KIT_FEATURE = "plugin-kit-v1"
@@ -226,8 +227,11 @@ def _native_request(request: Mapping[str, object]) -> dict[str, Any]:
     ):
         raise PluginKitNativeError(_NATIVE_FAILED)
     try:
-        response = json.loads(completed.stdout)
-    except ValueError as error:
+        if isinstance(request, ScannerConformanceRequest) and request.projection_selected:
+            response = json.loads(completed.stdout, object_pairs_hook=unique_json_object)
+        else:
+            response = json.loads(completed.stdout)
+    except (ValueError, RecursionError) as error:
         raise PluginKitNativeError(_NATIVE_FAILED) from error
     if not isinstance(response, dict) or not isinstance(response.get("ok"), bool):
         raise PluginKitNativeError(_NATIVE_FAILED)

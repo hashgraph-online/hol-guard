@@ -282,6 +282,11 @@ def _materialize_conformance(
     }
     message = messages[state]
     complete = state in ("passed", "failed")
+    status = "partial"
+    if complete:
+        status = "completed"
+    elif state == "unavailable":
+        status = "unavailable"
     return (
         CheckResult(
             f"Agent Plugins {version} conformance",
@@ -294,7 +299,7 @@ def _materialize_conformance(
         ),
         IntegrationResult(
             f"{_ANALYZER}:{package_index}",
-            "completed" if complete else "unavailable" if state == "unavailable" else "partial",
+            status,
             message,
             len(findings),
             metadata,
