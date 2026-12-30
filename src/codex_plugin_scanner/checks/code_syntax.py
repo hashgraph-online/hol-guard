@@ -120,7 +120,7 @@ _WRITING_CALL_RE = re.compile(
 )
 # A helper can be imported under any name and write the supplied object onto
 # an imported value. Keep property text until cross-module calls are known.
-_OBJECT_HELPER_CALL_RE = re.compile(r"(?<![\w$.])[\w$]+(?:\s*\.\s*[\w$]+)?\s*\(\s*[\w$]+\s*,\s*\{")
+_OBJECT_HELPER_CALL_RE = re.compile(r"(?<![\w$.])[\w$]+(?:\s*\.\s*[\w$]+)*\s*\([^;\n]*,\s*\{")
 # ``const item: Shapes.Item = `` names a type, and ``const [a, b] = `` makes new names.
 _DECLARED_RE = re.compile(
     r"\b(?:const|let|var)\s+[\w$]+\s*:\s*[\w$.\s<>\[\],|\"']*\Z|(?<![\w$.])(?<!\.\s)(?:const|let|var)\Z"
