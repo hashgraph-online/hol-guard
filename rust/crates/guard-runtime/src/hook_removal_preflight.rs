@@ -117,23 +117,20 @@ fn unknown_scope(request: &PlanRequest) -> Vec<PlanRow<'_>> {
     request
         .harnesses
         .iter()
-        .map(|harness| {
-            let reasons = unknown_reasons(active.contains(harness.as_str()));
-            PlanRow {
-                harness,
-                reasons,
-                files_with_hooks: Vec::new(),
-                hook_count: 0,
-            }
-        })
+        .map(|harness| unknown_row(harness, active.contains(harness.as_str())))
         .collect()
 }
 
-fn unknown_reasons(managed: bool) -> Vec<&'static str> {
-    if managed {
-        vec!["managed_install", "hook_scan_unavailable"]
-    } else {
-        vec!["hook_scan_unavailable"]
+fn unknown_row(harness: &str, managed: bool) -> PlanRow<'_> {
+    PlanRow {
+        harness,
+        reasons: if managed {
+            vec!["managed_install", "hook_scan_unavailable"]
+        } else {
+            vec!["hook_scan_unavailable"]
+        },
+        files_with_hooks: Vec::new(),
+        hook_count: 0,
     }
 }
 
@@ -156,23 +153,34 @@ fn partial_report() -> Value {
     })
 }
 
+fn scan_failure() -> Value {
+    json!({"adapter_uninstall": "skipped", "backup_error": SCAN_ERROR})
+}
+
+fn remaining_file() -> Value {
+    json!({"path": ""})
+}
+
 fn incomplete_report(rows: &[PlanRow<'_>]) -> Value {
     let mut report = partial_report();
     report["harnesses"] = Value::Array(
         rows.iter()
             .map(|row| {
-                json!({
-                    "harness": row.harness,
-                    "reasons": row.reasons,
-                    "adapter_uninstall": "skipped",
-                    "backup_error": SCAN_ERROR,
-                })
+                let mut result = scan_failure();
+                result["harness"] = json!(row.harness);
+                result["reasons"] = json!(row.reasons);
+                result
             })
             .collect(),
     );
     report["remaining"] = Value::Array(
         rows.iter()
-            .map(|row| json!({ "harness": row.harness, "path": "", "hook_count": 0 }))
+            .map(|row| {
+                let mut result = remaining_file();
+                result["harness"] = json!(row.harness);
+                result["hook_count"] = json!(0);
+                result
+            })
             .collect(),
     );
     report
@@ -196,7 +204,7 @@ pub(crate) fn offline_reports() -> Value {
     let refused = |suffix: &str, detail: &str| {
         json!({
             "report": {"reason": format!("native_hook_removal_{suffix}")},
-            "row": {"adapter_uninstall": "skipped", "backup_error": detail},
+            "harnesses": {"adapter_uninstall": "skipped", "backup_error": detail},
         })
     };
     // A failed scan always contributes an unknown row. A legacy preview
@@ -218,18 +226,23 @@ pub(crate) fn offline_reports() -> Value {
             {"empty": empty_scan(false), "status": partial_report()["status"]},
             {"empty": empty_scan(true), "status": preview_report()["status"]},
         ],
-        "unknown_reasons": [unknown_reasons(false), unknown_reasons(true)],
+        "unknown_rows": [false, true].map(|managed| unknown_row("", managed)),
+        "failure_fields": {
+            "harnesses": ["harness", "reasons"],
+            "remaining": ["harness", "hook_count"]
+        },
+        "remaining": remaining_file(),
         "preview": preview_report(),
         "partial": partial_report(),
         "failures": {
-            "scan": {"report": {}, "row": {"adapter_uninstall": "skipped", "backup_error": SCAN_ERROR}},
+            "scan": {"report": {}, "harnesses": scan_failure()},
             "controller": refused("controller_unavailable", "native hook removal controller unavailable; update Guard and retry"),
             "prepare": refused("preparation_failed", "native hook removal request could not be prepared"),
             "size": refused("request_too_large", "native hook removal request exceeds the size limit"),
             "launch": refused("not_dispatched", "native hook removal controller refused the request before launch"),
             "unconfirmed": {
                 "report": unconfirmed,
-                "row": {"adapter_uninstall": "error", "backup_error": "native hook removal result could not be confirmed"},
+                "harnesses": {"adapter_uninstall": "error", "backup_error": "native hook removal result could not be confirmed"},
             },
         },
     })

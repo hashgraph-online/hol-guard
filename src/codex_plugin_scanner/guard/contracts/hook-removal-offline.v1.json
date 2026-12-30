@@ -156,15 +156,15 @@
       "status": "planned"
     }
   ],
-  "unknown_reasons": [
-    [
-      "hook_scan_unavailable"
-    ],
-    [
-      "managed_install",
-      "hook_scan_unavailable"
-    ]
+  "unknown_rows": [
+    {"harness": "", "reasons": ["hook_scan_unavailable"], "files_with_hooks": [], "hook_count": 0},
+    {"harness": "", "reasons": ["managed_install", "hook_scan_unavailable"], "files_with_hooks": [], "hook_count": 0}
   ],
+  "failure_fields": {
+    "harnesses": ["harness", "reasons"],
+    "remaining": ["harness", "hook_count"]
+  },
+  "remaining": {"path": ""},
   "preview": {
     "dry_run": true,
     "status": "planned",
@@ -183,7 +183,7 @@
   "failures": {
     "scan": {
       "report": {},
-      "row": {
+      "harnesses": {
         "adapter_uninstall": "skipped",
         "backup_error": "native hook removal plan unavailable"
       }
@@ -192,7 +192,7 @@
       "report": {
         "reason": "native_hook_removal_controller_unavailable"
       },
-      "row": {
+      "harnesses": {
         "adapter_uninstall": "skipped",
         "backup_error": "native hook removal controller unavailable; update Guard and retry"
       }
@@ -201,7 +201,7 @@
       "report": {
         "reason": "native_hook_removal_preparation_failed"
       },
-      "row": {
+      "harnesses": {
         "adapter_uninstall": "skipped",
         "backup_error": "native hook removal request could not be prepared"
       }
@@ -210,7 +210,7 @@
       "report": {
         "reason": "native_hook_removal_request_too_large"
       },
-      "row": {
+      "harnesses": {
         "adapter_uninstall": "skipped",
         "backup_error": "native hook removal request exceeds the size limit"
       }
@@ -219,7 +219,7 @@
       "report": {
         "reason": "native_hook_removal_not_dispatched"
       },
-      "row": {
+      "harnesses": {
         "adapter_uninstall": "skipped",
         "backup_error": "native hook removal controller refused the request before launch"
       }
@@ -237,7 +237,7 @@
         "possible_backup_dir": null,
         "remaining": null
       },
-      "row": {
+      "harnesses": {
         "adapter_uninstall": "error",
         "backup_error": "native hook removal result could not be confirmed"
       }

@@ -187,11 +187,9 @@ def test_removal_takes_the_native_plan_after_confirmation(tmp_path: Path, monkey
         )
         return prepared
 
-    def adapter(
-        ctx: HarnessContext, plans: list[hook_removal.HarnessPlan], ledger: dict[str, object]
-    ) -> dict[str, object]:
+    def adapter(ctx: HarnessContext, plans: list[dict[str, object]], ledger: dict[str, object]) -> dict[str, object]:
         assert steps == ["confirmed", "scanned"]
-        assert ctx == context and [plan.to_dict() for plan in plans] == [ROW]
+        assert ctx == context and plans == [{"harness": "codex", "reasons": ["managed_install"], "hook_count": 0}]
         assert ledger is prepared
         steps.append("adapter")
         return {"status": "removed"}

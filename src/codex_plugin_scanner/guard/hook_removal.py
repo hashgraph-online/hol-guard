@@ -11,7 +11,6 @@ import json
 import sys
 from contextlib import suppress
 from copy import deepcopy
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
 
@@ -46,22 +45,6 @@ REINSTALL_COMMAND: str = _OFFLINE["partial"]["reinstall_command"]
 _MAX_ERROR_CHARS = 160
 
 
-@dataclass
-class HarnessPlan:
-    harness: str
-    reasons: list[str] = field(default_factory=list)
-    files_with_hooks: list[str] = field(default_factory=list)
-    hook_count: int = 0
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "harness": self.harness,
-            "reasons": list(self.reasons),
-            "files_with_hooks": list(self.files_with_hooks),
-            "hook_count": self.hook_count,
-        }
-
-
 def removal_post_state(context: HarnessContext, store: GuardStore) -> dict[str, object]:
     """Require a fresh native verdict, including scan failures in the remaining scope."""
     harnesses, active = _plan_inputs(store)
@@ -71,7 +54,7 @@ def removal_post_state(context: HarnessContext, store: GuardStore) -> dict[str, 
             _decode_plan(row, harnesses)
         return report
     except SweepUnavailableError:
-        return {"remaining_harnesses": [p.to_dict() for p in _unavailable_plans(harnesses, active)], "clean": False}
+        return {"remaining_harnesses": _unavailable_plans(harnesses, active), "clean": False}
 
 
 def confirm_hook_removal(context: HarnessContext, store: GuardStore) -> None:
@@ -108,7 +91,7 @@ def _plan_inputs(store: GuardStore) -> tuple[tuple[str, ...], set[str]]:
     return list_harnesses(), active
 
 
-def _plan_hook_removal(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> list[HarnessPlan]:
+def _plan_hook_removal(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> list[dict[str, Any]]:
     try:
         return [_decode_plan(row, harnesses) for row in removal_plans(context, harnesses, active)]
     except SweepUnavailableError:
@@ -116,21 +99,15 @@ def _plan_hook_removal(context: HarnessContext, harnesses: tuple[str, ...], acti
         return _unavailable_plans(harnesses, active)
 
 
-def _unavailable_plans(harnesses: tuple[str, ...], active: set[str]) -> list[HarnessPlan]:
-    return [
-        HarnessPlan(
-            harness=harness,
-            reasons=list(_OFFLINE["unknown_reasons"][int(harness in active)]),
-        )
-        for harness in harnesses
-    ]
+def _unavailable_plans(harnesses: tuple[str, ...], active: set[str]) -> list[dict[str, Any]]:
+    return [{**deepcopy(_OFFLINE["unknown_rows"][int(harness in active)]), "harness": harness} for harness in harnesses]
 
 
-def _decode_plan(row: object, harnesses: tuple[str, ...]) -> HarnessPlan:
+def _decode_plan(row: object, harnesses: tuple[str, ...]) -> dict[str, Any]:
     fields = _OFFLINE["scan"]["plan"]
     if not isinstance(row, dict) or not _matches_variant(row, fields) or row["harness"] not in harnesses:
         raise SweepUnavailableError("native hook removal plan malformed")
-    return HarnessPlan(**row)
+    return row
 
 
 def _error_text(error: BaseException) -> str:
@@ -195,7 +172,7 @@ def _prepare(context: HarnessContext, store: GuardStore, *, dry_run: bool, now: 
             raise SweepUnavailableError("native hook removal report malformed")
         if start is None:
             raise SweepUnavailableError("native hook removal preview malformed")
-        plans = [HarnessPlan(**row) for row in checked_targets(answer, harnesses, start)]
+        plans = checked_targets(answer, harnesses, start)
     except SweepUnavailableError:
         if not dry_run:
             unknown = _unavailable_plans(harnesses, active)
@@ -205,24 +182,23 @@ def _prepare(context: HarnessContext, store: GuardStore, *, dry_run: bool, now: 
         preview = [] if supports_removal_preflight() else _plan_hook_removal(context, harnesses, active)
         if not preview:
             preview = _unavailable_plans(harnesses, active)
-        return {**_OFFLINE["preview"], "harnesses": [plan.to_dict() for plan in preview]}
+        return {**_OFFLINE["preview"], "harnesses": preview}
 
     return _dispatch(context, plans, answer)
 
 
-def _failure(plans: list[HarnessPlan], failure: str = "scan") -> dict[str, object]:
+def _failure(plans: list[dict[str, Any]], failure: str = "scan") -> dict[str, object]:
     """Attach only observed target fields to the Rust controller's offline reply."""
     contract = _OFFLINE
     template = contract["failures"][failure]
-    return {
-        **deepcopy(contract["partial"]),
-        "harnesses": [{"harness": plan.harness, "reasons": list(plan.reasons), **template["row"]} for plan in plans],
-        "remaining": [{"harness": plan.harness, "path": "", "hook_count": plan.hook_count} for plan in plans],
-        **deepcopy(template["report"]),
-    }
+    report = deepcopy(contract["partial"])
+    for name, fields in contract["failure_fields"].items():
+        fixed = template[name] if name in template else contract[name]
+        report[name] = [{**{key: plan[key] for key in fields}, **fixed} for plan in plans]
+    return {**report, **deepcopy(template["report"])}
 
 
-def _dispatch(context: HarnessContext, plans: list[HarnessPlan], prepared: dict[str, object]) -> dict[str, object]:
+def _dispatch(context: HarnessContext, plans: list[dict[str, Any]], prepared: dict[str, object]) -> dict[str, object]:
     from .native_context import _resolve_digest_home
 
     try:
@@ -243,7 +219,7 @@ def _dispatch(context: HarnessContext, plans: list[HarnessPlan], prepared: dict[
                     **wire_context(context),
                     **{key: controller[key] for key in ("home", "guard_home", "workspace")},
                 },
-                "facts": {plan.harness: _native_target_facts(context, plan.harness) for plan in plans},
+                "facts": {plan["harness"]: _native_target_facts(context, plan["harness"]) for plan in plans},
             },
         )
     except (OSError, RuntimeError, ValueError, TypeError):
@@ -276,18 +252,17 @@ def _dispatch(context: HarnessContext, plans: list[HarnessPlan], prepared: dict[
 
 
 def _validated_report(
-    answer: dict[str, object], plans: list[HarnessPlan], *, recovery: bool = False
+    answer: dict[str, object], plans: list[dict[str, Any]], *, recovery: bool = False
 ) -> tuple[dict[str, object], str | None]:
     report = answer.get("report")
     if not isinstance(report, dict):
         raise SweepUnavailableError("native removal controller report malformed")
-    binding = answer.get("acknowledgement") if check_report(report, [p.harness for p in plans], recovery) else None
+    binding = answer.get("acknowledgement") if check_report(report, [p["harness"] for p in plans], recovery) else None
     return report, binding if isinstance(binding, str) else None
 
 
 __all__ = [
     "REINSTALL_COMMAND",
-    "HarnessPlan",
     "confirm_hook_removal",
     "format_removal_summary",
     "removal_post_state",

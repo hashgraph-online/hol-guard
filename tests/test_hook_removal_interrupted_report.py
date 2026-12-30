@@ -11,7 +11,7 @@ from codex_plugin_scanner.guard.harness_context import HarnessContext
 
 @pytest.mark.parametrize("names", [[], ["codex"], ["cursor", "codex"], ["codex", "codex"], ["codex", "other"]])
 def test_receipt_retirement_requires_the_full_ordered_scope(names: list[str]) -> None:
-    plans = [hook_removal.HarnessPlan(name) for name in ("codex", "cursor")]
+    plans = [{"harness": name, "reasons": [], "hook_count": 0} for name in ("codex", "cursor")]
     report = {"status": "removed", "harnesses": [{"harness": name} for name in names]}
     with pytest.raises(hook_removal_sweep.SweepUnavailableError, match="scope mismatch"):
         hook_removal._validated_report({"report": report}, plans)
@@ -79,7 +79,7 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path)
-    plans = [hook_removal.HarnessPlan(harness, hook_count=1) for harness in ("claude-code", "codex")]
+    plans = [{"harness": harness, "reasons": [], "hook_count": 1} for harness in ("claude-code", "codex")]
     observed: list[str] = []
     directory = tmp_path / "receipt-backups"
 
@@ -150,7 +150,7 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
         {
             "receipt_id": "a" * 32,
             "workflow": {
-                "targets": [{"harness": plan.harness, "reasons": [], "hook_count": 1} for plan in plans],
+                "targets": plans,
                 "source": "default",
                 "stamp": "20261217T000000Z",
                 "now": "2026-12-17T00:00:00+00:00",
