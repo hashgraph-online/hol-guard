@@ -83,6 +83,9 @@ def _only_reads(command: list[ast.expr]) -> bool:
     if _constant(command[0]) == "cat-file":
         # Its options can run a filter. With one more word after the type there is no room for them.
         return len(command) == 3 and _constant(command[1]) == "blob" and not isinstance(command[2], ast.Starred)
+    # ``--help`` opens a viewer that the settings of Git can name, but only as the first word.
+    if len(command) > 1 and _constant(command[1]) in {None, "--help"}:
+        return False
     return _constant(command[0]) in _GIT_READS
 
 
