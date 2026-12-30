@@ -1,5 +1,6 @@
 """A retained receipt supplies exact authenticated bytes, never a repair grant."""
 
+import base64
 import json
 import sys
 import time
@@ -10,7 +11,6 @@ import pytest
 from codex_plugin_scanner.guard import codex_harness_client as adapter
 from codex_plugin_scanner.guard import codex_hook_authority_record as authority
 from codex_plugin_scanner.guard import codex_hook_manifest as manifests
-from codex_plugin_scanner.guard import codex_hook_recovery as recovery
 from codex_plugin_scanner.guard import native_caller
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
 from codex_plugin_scanner.guard.native_transition_files import publication
@@ -24,8 +24,10 @@ from .test_frozen_codex_runtime import frozen_codex_contract  # noqa: F401 -- sh
 from .test_runtime_transition import begin, transition  # noqa: F401 -- shared signed transition fixture
 
 
-def _read_receipt(home: Path, config: Path) -> recovery.AuthenticatedHookAuthorityReceipt:
-    return recovery.decode_hook_authority_receipt(publication("receipt_load", home, config=str(config.absolute())))
+def _read_receipt(home: Path, config: Path) -> dict[str, bytes]:
+    answer = publication("receipt_load", home, config=str(config.absolute()))
+    assert isinstance(answer, dict)
+    return {key: base64.b64decode(answer[key], validate=True) for key in ("manifest", "receipt", "config")}
 
 
 def test_read_missing_manifest_receipt_is_exact_and_read_only(installed):  # noqa: F811 -- shared pytest fixture
@@ -35,9 +37,9 @@ def test_read_missing_manifest_receipt_is_exact_and_read_only(installed):  # noq
     receipt_path = hook_authority_receipt_path(context.guard_home, config)
     before = receipt_path.read_bytes(), config.read_bytes()
     result = _read_receipt(context.guard_home, config)
-    assert result.manifest_bytes == expected
-    assert result.receipt_bytes == before[0]
-    assert result.config_bytes == before[1]
+    assert result["manifest"] == expected
+    assert result["receipt"] == before[0]
+    assert result["config"] == before[1]
     assert not manifest.exists()
     assert (receipt_path.read_bytes(), config.read_bytes()) == before
 

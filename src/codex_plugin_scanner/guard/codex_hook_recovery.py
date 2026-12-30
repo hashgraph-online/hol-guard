@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import base64
 import os
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -26,23 +25,19 @@ _PUBLICATION = offline_availability()["authority_repair"]["publication"]
 _MAX_SNAPSHOT = _PUBLICATION["snapshot_bytes"]
 
 
-@dataclass(frozen=True, slots=True, repr=False)
-class AuthenticatedHookAuthorityReceipt:
-    """Captured bytes for a future exact plan; never a lifecycle grant."""
-
-    manifest_bytes: bytes
-    receipt_bytes: bytes
-    config_bytes: bytes
-
-
-def decode_hook_authority_receipt(answer: object) -> AuthenticatedHookAuthorityReceipt:
-    if not isinstance(answer, dict):
-        raise _error("receipt_invalid")
-    manifest, receipt, config_bytes = (_decode(answer.get(key)) for key in _PUBLICATION["receipt"])
-    if manifest is None or receipt is None or config_bytes is None:
+def publication_binding(result: object) -> tuple[str, ...]:
+    """Pass the comparison identity back to its resident, never as a grant."""
+    if not isinstance(result, dict):
+        raise _error("invalid")
+    fields = ("repair_identity",) if "repair_identity" in result else _PUBLICATION["receipt"]
+    if not _same_field({k: v for k, v in result.items() if k not in fields}, _PUBLICATION["publish"]):
+        raise _error("invalid")
+    # Earlier residents return three encoded snapshots and validate them in
+    # assert_repair. Forward those unchanged, without decoding private files.
+    if not all(isinstance(result.get(key), str) for key in fields):
         raise _error("receipt_invalid")
     check_hook_validation_deadline()
-    return AuthenticatedHookAuthorityReceipt(manifest, receipt, config_bytes)
+    return tuple(result[key] for key in fields)
 
 
 def _publication(op: str, home: Path, **fields: Any) -> object:
@@ -107,23 +102,22 @@ def assert_owned_hook_repair_publication(
     config: Path,
     *,
     repair_plan: dict[str, object],
-    config_bytes: bytes,
-    manifest_bytes: bytes,
-    receipt_bytes: bytes,
+    binding: tuple[str, ...],
     publication_monotonic: float,
 ) -> None:
     """Accept only the authenticated, exact provisional record owned now."""
     owner = require_codex_install_owner(home)
+    fields = ("repair_identity",) if len(binding) == 1 else tuple(f"{key}_bytes" for key in _PUBLICATION["receipt"])
+    if len(binding) != len(fields):
+        raise _error("receipt_invalid")
     _publication(
         "assert_repair",
         home,
         operation_id=owner.operation_id,
         config=_path_text(config),
         repair_plan=repair_plan,
-        config_bytes=_encode(config_bytes),
-        manifest_bytes=_encode(manifest_bytes),
-        receipt_bytes=_encode(receipt_bytes),
         publication_monotonic=publication_monotonic,
+        **dict(zip(fields, binding, strict=True)),
     )
 
 
@@ -138,17 +132,6 @@ def recover_hook_publication(home: Path) -> bool:
     """Idempotent inverse under exclusive ownership, with an all-file CAS check."""
     _owned(home)
     return _publication("recover", home) is True
-
-
-def require_repair_ack(stage: str, result: object) -> None:
-    """Match only exact Rust acknowledgement shapes, apart from the opaque receipt."""
-    if stage == "publish" and isinstance(result, dict):
-        fields = _PUBLICATION["receipt"]
-        if not all(key in result for key in fields):
-            raise _error("receipt_invalid")
-        result = {key: value for key, value in result.items() if key not in fields}
-    if not _same_field(result, _PUBLICATION[stage]):
-        raise _error("invalid")
 
 
 def _commit_verified_hook_repair_publication(
@@ -176,4 +159,5 @@ def _commit_verified_hook_repair_publication(
         now=time.monotonic(),
         retire_committed=True,
     )
-    require_repair_ack("commit", result)
+    if not _same_field(result, _PUBLICATION["commit"]):
+        raise _error("invalid")

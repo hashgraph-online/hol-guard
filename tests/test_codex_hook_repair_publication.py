@@ -66,8 +66,10 @@ def test_provisional_manifest_only_and_ordinary_commit_refused(prepared_repair):
             repair.verify_and_commit_codex_hook_repair(pending)
         assert hook_publication_pending(context.guard_home)
         pending.compare("after")
+        assert len(pending.binding) == 1
+        assert len(bytes.fromhex(pending.binding[0])) == 32
         with pytest.raises(CodexHookIntegrityError) as wrong_record:
-            replace(pending, config_bytes=b"another snapshot").compare("after")
+            replace(pending, binding=("0" * 64,)).compare("after")
         assert wrong_record.value.reason == "codex_hook_recovery_repair_owner_mismatch"
         with pytest.raises(CodexHookIntegrityError) as wrong_time:
             replace(pending, publication_monotonic=0).compare("after")
@@ -174,6 +176,34 @@ def test_repair_refuses_missing_marker_or_extra_fields(prepared_repair, monkeypa
         assert not manifest.exists()
         assert hook_publication_pending(context.guard_home)
         assert recover_hook_publication(context.guard_home)
+        assert not hook_publication_pending(context.guard_home)
+
+
+@pytest.mark.parametrize("compact", [True, False])
+def test_substituted_receipt_cannot_reach_manifest_write(prepared_repair, monkeypatch, compact):  # noqa: F811
+    context, config, manifest, prepared = prepared_repair
+    original = repair.publication_record
+
+    def substituted(op, home, **fields):
+        assert op != "repair_apply"
+        if op != "repair_publish":
+            return original(op, home, **fields)
+        assert fields.pop("compact_receipt") is True
+        result = original(op, home, compact_receipt=compact, **fields)
+        if compact:
+            assert set(result) == {"native_manifest_apply", "repair_identity"}
+            result["repair_identity"] = "0" * 64
+        else:
+            assert set(result) == {"native_manifest_apply", "manifest", "config", "receipt"}
+            result["config"] = "AA=="
+        return result
+
+    monkeypatch.setattr(repair, "publication_record", substituted)
+    with codex_install_transaction(context.guard_home, config, actor=CODEX_AUTHORITY_REPAIR_ACTION) as owner:
+        with pytest.raises(CodexHookIntegrityError) as refused:
+            repair.publish_codex_hook_repair(_authorize(prepared, owner))
+        assert refused.value.reason == "codex_hook_recovery_repair_owner_mismatch"
+        assert not manifest.exists()
         assert not hook_publication_pending(context.guard_home)
 
 

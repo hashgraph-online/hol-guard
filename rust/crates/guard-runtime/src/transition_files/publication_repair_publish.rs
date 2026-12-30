@@ -38,6 +38,17 @@ fn prepare(args: &Map<String, Value>, ask: &Ask, events: &mut Vec<Value>) -> Ste
     let subject = checked["subject"].as_str().ok_or(INVALID)?;
     repair_claims::publish_once(&claim, Some(subject))?;
 
+    // Older clients require the full receipt. New clients only need a
+    // comparison identity for the authenticated inverse, never its bytes.
+    let compact = if args.get("compact_receipt") == Some(&Value::Bool(true)) {
+        Some(publication::repair_identity(
+            &receipt["config"],
+            &receipt["manifest"],
+            &receipt["receipt"],
+        )?)
+    } else {
+        None
+    };
     let mut fields = inverse_fields(args, &checked, &receipt);
     fields["home"] = args["home"].clone();
     fields["operation_id"] = args["owner_operation_id"].clone();
@@ -49,7 +60,10 @@ fn prepare(args: &Map<String, Value>, ask: &Ask, events: &mut Vec<Value>) -> Ste
     let result = publication::prepare(&mut inverse);
     *events = inverse.events;
     result.map(|_| {
-        let mut answer = receipt;
+        let mut answer = match compact {
+            Some(identity) => json!({"repair_identity": identity}),
+            None => receipt,
+        };
         answer["native_manifest_apply"] = Value::Bool(true);
         answer
     })

@@ -19,10 +19,9 @@ from .codex_hook_manifest import CODEX_AUTHORITY_REPAIR_ACTION, PreparedCodexHoo
 from .codex_hook_recovery import (
     _commit_verified_hook_repair_publication,
     assert_owned_hook_repair_publication,
-    decode_hook_authority_receipt,
     hook_publication_pending,
+    publication_binding,
     recover_hook_publication,
-    require_repair_ack,
 )
 from .native_owned import CodexInstallOwner, require_codex_install_owner
 from .native_runtime import NativeRuntimeIdentity
@@ -87,9 +86,7 @@ def _owner_and_pending(
             plan.guard_home,
             plan.config_path,
             repair_plan=plan.payload(),
-            config_bytes=publication.config_bytes,
-            manifest_bytes=publication.manifest_bytes,
-            receipt_bytes=publication.receipt_bytes,
+            binding=publication.binding,
             publication_monotonic=publication.publication_monotonic,
         )
     elif hook_publication_pending(plan.guard_home):
@@ -207,9 +204,7 @@ def authorize_codex_hook_repair(
 @dataclass(frozen=True, slots=True, repr=False)
 class PendingCodexHookRepair:
     authorization: CodexHookRepairAuthorization
-    config_bytes: bytes
-    manifest_bytes: bytes
-    receipt_bytes: bytes
+    binding: tuple[str, ...]
     publication_monotonic: float
 
     def compare(self, generation: str) -> None:
@@ -305,18 +300,14 @@ def publish_codex_hook_repair(authorization: CodexHookRepairAuthorization) -> Pe
             grant_id=authorization.grant.grant_id,
             publication=publication_time,
             prepare_inverse=True,
+            compact_receipt=True,
             owner_operation_id=authorization.owner_operation_id,
             owner_pid=authorization.owner_pid,
             deadline=authorization.deadline_monotonic,
             **plan._fields(),
         )
-        require_repair_ack("publish", result)
-        receipt = decode_hook_authority_receipt(result)
-        if receipt.manifest_bytes != plan.manifest_change.after:
-            raise TransitionError("generation_changed")
-    pending = PendingCodexHookRepair(
-        authorization, receipt.config_bytes, receipt.manifest_bytes, receipt.receipt_bytes, publication_time
-    )
+        binding = publication_binding(result)
+    pending = PendingCodexHookRepair(authorization, binding, publication_time)
     try:
         pending.compare("before")
         _publish_repair_manifest(pending)
