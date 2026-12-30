@@ -465,6 +465,8 @@ export function App() {
     let pollId: number | undefined;
     let refreshInFlight = false;
     let clearedQueue = false;
+    let hasReadyRuntime = false;
+    let consecutiveRuntimeTimeouts = 0;
     const needsFullQueue = (view === "inbox" || view === "swarm") && requestId === null;
     const needsQueuePage = view === "inbox" || view === "swarm" || requestId !== null;
     const needsHomePreview = view === "home" && requestId === null;
@@ -538,12 +540,23 @@ export function App() {
       const runtimeSnapshot = fetchRuntimeSnapshot({ includeItems: false, includeReceipts: needsRuntimeReceipts })
         .then((snapshot) => {
           if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
+            hasReadyRuntime = true;
+            consecutiveRuntimeTimeouts = 0;
             setRuntime({ kind: "ready", snapshot });
           }
         })
         .catch((error: unknown) => {
           if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
             const message = error instanceof Error ? error.message : runtimeErrorMessage;
+            const isTransientTimeout = /^guard did not answer in time\.?$/i.test(message.trim());
+            if (hasReadyRuntime && isTransientTimeout) {
+              consecutiveRuntimeTimeouts += 1;
+              if (consecutiveRuntimeTimeouts < 2) {
+                return;
+              }
+            } else {
+              consecutiveRuntimeTimeouts = 0;
+            }
             setRuntime({ kind: "error", message });
           }
         });
