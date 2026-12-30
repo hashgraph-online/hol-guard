@@ -129,6 +129,8 @@ def _calls_with_object(code: str) -> bool:
     # the check conservative and scan each pattern once across the file.
     head = _OBJECT_HELPER_HEAD_RE.search(code)
     return head is not None and _OBJECT_ARGUMENT_RE.search(code, head.end()) is not None
+
+
 # ``const item: Shapes.Item = `` names a type, and ``const [a, b] = `` makes new names.
 _DECLARED_RE = re.compile(
     r"\b(?:const|let|var)\s+[\w$]+\s*:\s*[\w$.\s<>\[\],|\"']*\Z|(?<![\w$.])(?<!\.\s)(?:const|let|var)\Z"
