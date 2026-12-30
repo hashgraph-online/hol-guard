@@ -23,6 +23,8 @@ fn a_syntax_check_beside_other_steps_keeps_the_review() {
         "for f in a.sh; do echo \"checking; please wait\"; bash -n \"$f\"; done",
         "my_echo() { ls; }; for f in a.sh; do bash -n \"$f\"; done",
         "bash -n \"./pre -flight.sh\"",
+        "find . -name '*.sh' && bash -n a.sh",
+        "echo \"$PATH\"; bash -n a.sh",
     ] {
         for command in [
             format!("{check}\npython3 - <<'PY'\nprint(1)\nPY"),
@@ -123,6 +125,40 @@ fn a_name_the_text_does_not_show_to_hold_a_script_keeps_the_block() {
             ("block", FAILED),
             "{command}"
         );
+    }
+}
+
+/// `bash -n` checks nothing once the text makes `bash` start something else,
+/// whether the script is spelled out or held by a loop.
+#[test]
+fn a_shell_name_the_text_redefines_keeps_the_block() {
+    let controls = controls(github("enabled", None), false);
+    for redefined in [
+        "hash -p ./mock-shell bash; ",
+        "hash>log -p ./mock-shell bash; ",
+        "bash() { ./x; }; ",
+        "bash () { ./x; }\n",
+        "function bash { ./x; }; ",
+        "shopt -s expand_aliases\nalias bash='./x #'\n",
+        "shopt -s expand_aliases\nBASH_ALIASES[bash]=./x\n",
+        "BASH_CMDS[bash]=./x; ",
+        "export PATH=./tools:$PATH; ",
+        "PATH+=:./tools; ",
+        "read -r PATH < dirs.txt; ",
+        "enable -f ./x.so bash; ",
+        ". ./env.sh; ",
+        "builtin . ./env.sh; ",
+        "ls() { \"$@\"; }; ls . ./env.sh; ",
+    ] {
+        for check in ["bash -n a.sh", "for f in a.sh; do bash -n \"$f\"; done"] {
+            let command = format!("cat > notes.txt <<'E'\nhello\nE\n{redefined}{check}");
+            let (action, code) = decision(&controls, &command);
+            assert_eq!(
+                (action.as_str(), code.as_str()),
+                ("block", FAILED),
+                "{command}"
+            );
+        }
     }
 }
 

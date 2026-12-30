@@ -126,9 +126,9 @@ fn in_a_name(character: char) -> bool {
 /// one that could set it, and each listed word has to start the way a path
 /// does. A leading `*` is refused with `-` and `+`, since a file can be called
 /// `+n`. Some commands set a name they do not spell (`printf -v "$name"`), so
-/// only [`STEPS`] may stand between the loop's head and the check, and nothing
-/// in the text may give those another meaning or run other text. The shell
-/// sets some names itself, such as `_`, so only an ordinary one will do.
+/// only [`STEPS`] may stand between the loop's head and the check. The caller
+/// asks [`keeps_every_command`] that nothing gives those another meaning. The
+/// shell sets some names itself, such as `_`, so only an ordinary one will do.
 pub(crate) fn loops_over_scripts(text: &str, at: usize, name: &str) -> bool {
     if !crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(name) {
         return false;
@@ -184,20 +184,27 @@ pub(crate) fn loops_over_scripts(text: &str, at: usize, name: &str) -> bool {
         })
         && spelled.all(only_read)
         && only_harmless_steps(steps)
-        && keeps_every_command(text)
 }
 
-/// Whether nothing in `text` runs other text or makes one of the names the
-/// loop relies on run something else.
+/// Whether nothing in `text` runs other text or makes a shell's name, or one
+/// of the names a loop relies on, run something else.
 ///
-/// A backslash at the end of a line joins two halves of a word, so the words
-/// are read both as spelled and as joined.
-fn keeps_every_command(text: &str) -> bool {
+/// After `hash -p ./tool bash`, `bash() { ./tool; }` or `PATH=./tools`, the
+/// words `bash -n a.sh` start `./tool` and check nothing. A backslash at the
+/// end of a line joins two halves of a word, so the words are read both as
+/// spelled and as joined.
+pub(crate) fn keeps_every_command(text: &str) -> bool {
     let spelled = [text.to_owned(), text.replace("\\\n", "")];
     let read = as_the_shell_reads(text);
     let rebinds = |text: &String| {
-        text.split(|character: char| character.is_whitespace() || ENDS.contains(character))
-            .any(|word| REBINDS.contains(&unquoted(word).as_str()))
+        text.split(|character: char| {
+            character.is_whitespace() || ENDS.contains(character) || "<>".contains(character)
+        })
+        .map(unquoted)
+        .any(|word| REBINDS.contains(&word.as_str()) || sets_a_lookup(&word))
+            || text
+                .split(|character: char| character == '\n' || ENDS.contains(character))
+                .any(|command| sources_a_file(command, read.as_deref()))
     };
     // Quoted text defines nothing, but only where its quotes were followed.
     let defines = |text: &String| {
@@ -305,9 +312,78 @@ const STEPS: [&str; 5] = ["[", "[[", "echo", "node", "test"];
 
 /// Words that run other text, now or before a later command, or change what a
 /// name stands for.
-const REBINDS: [&str; 9] = [
-    ".", "alias", "declare", "eval", "function", "local", "source", "trap", "typeset",
+const REBINDS: [&str; 15] = [
+    "PATH",
+    "alias",
+    "autoload",
+    "declare",
+    "emulate",
+    "enable",
+    "eval",
+    "function",
+    "hash",
+    "local",
+    "mapfile",
+    "readarray",
+    "source",
+    "trap",
+    "typeset",
 ];
+
+/// Variables the shell looks a command's name up in.
+const LOOKUPS: [&str; 8] = [
+    "BASH_ALIASES",
+    "BASH_CMDS",
+    "PATH",
+    "aliases",
+    "commands",
+    "functions",
+    "galiases",
+    "path",
+];
+
+/// Words that run the word after them in the same shell.
+const RUNS_THE_NEXT: [&str; 13] = [
+    "builtin",
+    "command",
+    "do",
+    "elif",
+    "else",
+    "exec",
+    "if",
+    "nocorrect",
+    "noglob",
+    "then",
+    "time",
+    "until",
+    "while",
+];
+
+/// Whether `word` sets one of [`LOOKUPS`], as `PATH=./tools` and
+/// `BASH_ALIASES[bash]=./tool` do.
+fn sets_a_lookup(word: &str) -> bool {
+    word.split_once(['=', '[', '+'])
+        .is_some_and(|(name, _)| LOOKUPS.contains(&name))
+}
+
+/// Whether `command` runs the `.` builtin. The word is only a folder in
+/// `find . -name '*.sh'`: a plainly named command takes it as an argument,
+/// unless it runs the word after it or the text defines it. `read` is the
+/// whole text as the shell reads it, if its quotes could be followed.
+fn sources_a_file(command: &str, read: Option<&str>) -> bool {
+    let mut words = command.split_whitespace().map(unquoted);
+    let first = words.next().unwrap_or_default();
+    if first != "." && !words.any(|word| word == ".") {
+        return false;
+    }
+    let plain = first.starts_with(|first: char| first.is_ascii_lowercase())
+        && first
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "-_".contains(character));
+    !(plain
+        && !RUNS_THE_NEXT.contains(&first.as_str())
+        && read.is_some_and(|read| !defines_a_function(read, &first)))
+}
 
 /// Whether every command of `steps` is one of [`STEPS`]. A separator inside
 /// quotes starts no command, where the quotes can be followed.

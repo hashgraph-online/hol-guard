@@ -271,7 +271,8 @@ fn wrapper_names_its_program(piece: &str) -> bool {
 }
 
 /// Whether `piece`, one command of `text`, is a shell that only parses its
-/// script: `bash -n deploy.sh` reads the file and runs none of it.
+/// script: `bash -n deploy.sh` reads the file and runs none of it. `text` may
+/// not make the shell's name stand for something else.
 pub(super) fn only_checks_syntax(piece: &str, text: &str) -> bool {
     let Some(words) = split_unquoted(piece, char::is_whitespace) else {
         return false;
@@ -288,7 +289,7 @@ pub(super) fn only_checks_syntax(piece: &str, text: &str) -> bool {
         .and_then(|shell| (shell.as_ptr() as usize).checked_sub(text.as_ptr() as usize));
     syntax_check::only_checks_syntax(&words, |name| {
         at.is_some_and(|at| syntax_check::loops_over_scripts(text, at, name))
-    })
+    }) && syntax_check::keeps_every_command(text)
 }
 
 fn command_reads_a_program_file(piece: &str) -> bool {
