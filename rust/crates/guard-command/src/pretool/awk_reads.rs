@@ -62,6 +62,12 @@ pub(super) fn safe_awk_arguments(
         })
 }
 
+/// Whether `arguments` give awk a program that only prints. Its file operands
+/// are not judged: the caller runs it where the sandbox bounds what it reads.
+pub(super) fn prints_only(arguments: &[String]) -> bool {
+    split_arguments(arguments).is_some_and(|(program, _, _)| safe_program(program))
+}
+
 /// A later pipeline stage that runs awk on standard input with literal words.
 pub(super) fn safe_awk_stdin_segment(segment: &crate::CommandSegmentV1) -> bool {
     words_literal(segment) && safe_awk_stdin_arguments(&segment.arguments)

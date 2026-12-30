@@ -21,14 +21,22 @@ fn readers_on_one_side_leave_the_program_beside_them() {
 }
 
 #[test]
-fn readers_on_both_sides_are_not_taken() {
-    for projected in [
-        "ls; python3 -; ls",
-        "git status --short && python3 -\ngit diff --check",
-        "ls pkg\npython3 - | head -5",
+fn readers_on_both_sides_leave_the_program_between_them() {
+    for (lead, tail) in [
+        ("ls; ", "; ls"),
+        ("git status --short && ", "\ngit diff --check"),
     ] {
-        assert!(Readers::of(projected).is_none(), "{projected}");
+        let projected = format!("{lead}python3 -{tail}");
+        let readers = Readers::of(&projected).expect("readers on both sides");
+        let raw = format!("{lead}{PROGRAM}{tail}");
+        assert!(readers.spelled_in(&raw), "{raw}");
+        assert_eq!(readers.program(&raw), Some(PROGRAM));
+        assert!(!readers.spelled_in(&format!("ls > x; {raw}")));
+        assert!(!readers.spelled_in(&format!("{raw} > x")));
     }
+    let piped = Readers::of("ls pkg\npython3 - | head -5").expect("a piped tail");
+    assert!(piped.spelled_in("ls pkg\npython3 - <<'EOF' | head -5\nprint(1)\nEOF"));
+    assert!(!piped.spelled_in("ls pkg\npython3 - <<'EOF' | head -5\nprint(1)\nEOF\nls"));
 }
 
 /// The projection drops redirects, so a side the raw text spells with one is
