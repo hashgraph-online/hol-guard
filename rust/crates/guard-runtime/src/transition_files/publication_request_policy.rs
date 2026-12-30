@@ -47,6 +47,8 @@ pub(crate) fn repair_transport() -> Value {
         "seconds": 60,
         "owner_seconds": 5,
         "publication": {
+            "snapshot_bytes": super::inspect::MAX_SNAPSHOT,
+            "encoded_bytes": super::inspect::MAX_ENCODED_SNAPSHOT,
             "receipt": ["manifest", "receipt", "config"],
             "publish": {"native_manifest_apply": true},
             "commit": {"retired": true}

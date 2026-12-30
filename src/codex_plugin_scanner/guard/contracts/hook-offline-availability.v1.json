@@ -17,6 +17,8 @@
     "seconds": 60,
     "owner_seconds": 5,
     "publication": {
+      "snapshot_bytes": 4194304,
+      "encoded_bytes": 5592408,
       "receipt": ["manifest", "receipt", "config"],
       "publish": {"native_manifest_apply": true},
       "commit": {"retired": true}

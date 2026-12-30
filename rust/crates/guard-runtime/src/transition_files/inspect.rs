@@ -16,6 +16,7 @@ use super::{Ask, Budget, Fault, Step};
 use crate::codex_hook_file_identity_op::{permission_rules, FileFacts, IdentityAsk};
 
 pub(crate) const MAX_SNAPSHOT: usize = 4 * 1024 * 1024;
+pub(super) const MAX_ENCODED_SNAPSHOT: usize = 4 * MAX_SNAPSHOT.div_ceil(3);
 const RECOVERY_MESSAGE: &str =
     "Codex publication needs recovery; Guard preserved the recovery record and current files.";
 #[cfg(windows)]
@@ -39,7 +40,7 @@ pub(crate) fn decode(value: Option<&Value>) -> Step<Option<Vec<u8>>> {
         Some(Value::String(text)) => text,
         Some(_) => return Err(recovery("snapshot_invalid")),
     };
-    if text.len() > 4 * MAX_SNAPSHOT.div_ceil(3) {
+    if text.len() > MAX_ENCODED_SNAPSHOT {
         return Err(recovery("snapshot_invalid"));
     }
     let bytes = STANDARD

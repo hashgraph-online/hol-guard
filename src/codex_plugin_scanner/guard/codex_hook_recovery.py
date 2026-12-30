@@ -16,12 +16,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .codex_hook_file_integrity import CodexHookIntegrityError, check_hook_validation_deadline
+from .native_hook_availability import _same_field, offline_availability
 from .native_owned import require_codex_install_owner
 
 if TYPE_CHECKING:
     from .codex_hook_repair import PendingCodexHookRepair
 
-_MAX_SNAPSHOT = 4 * 1024 * 1024
+_PUBLICATION = offline_availability()["authority_repair"]["publication"]
+_MAX_SNAPSHOT = _PUBLICATION["snapshot_bytes"]
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -36,7 +38,7 @@ class AuthenticatedHookAuthorityReceipt:
 def decode_hook_authority_receipt(answer: object) -> AuthenticatedHookAuthorityReceipt:
     if not isinstance(answer, dict):
         raise _error("receipt_invalid")
-    manifest, receipt, config_bytes = (_decode(answer.get(key)) for key in ("manifest", "receipt", "config"))
+    manifest, receipt, config_bytes = (_decode(answer.get(key)) for key in _PUBLICATION["receipt"])
     if manifest is None or receipt is None or config_bytes is None:
         raise _error("receipt_invalid")
     check_hook_validation_deadline()
@@ -68,7 +70,7 @@ def _encode(value: bytes | None) -> str | None:
 def _decode(value: object) -> bytes | None:
     if value is None:
         return None
-    if not isinstance(value, str) or len(value) > 4 * ((_MAX_SNAPSHOT + 2) // 3):
+    if not isinstance(value, str) or len(value) > _PUBLICATION["encoded_bytes"]:
         raise _error("snapshot_invalid")
     try:
         result = base64.b64decode(value, validate=True)
@@ -140,15 +142,12 @@ def recover_hook_publication(home: Path) -> bool:
 
 def require_repair_ack(stage: str, result: object) -> None:
     """Match only exact Rust acknowledgement shapes, apart from the opaque receipt."""
-    from .native_hook_availability import _same_field, offline_availability
-
-    policy = offline_availability()["authority_repair"]["publication"]
     if stage == "publish" and isinstance(result, dict):
-        fields = policy["receipt"]
+        fields = _PUBLICATION["receipt"]
         if not all(key in result for key in fields):
             raise _error("receipt_invalid")
         result = {key: value for key, value in result.items() if key not in fields}
-    if not _same_field(result, policy[stage]):
+    if not _same_field(result, _PUBLICATION[stage]):
         raise _error("invalid")
 
 
