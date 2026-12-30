@@ -20,13 +20,13 @@ from codex_plugin_scanner.guard.codex_hook_file_integrity import (
     CodexHookIntegrityError,
     check_hook_validation_deadline,
 )
-from codex_plugin_scanner.guard.codex_hook_manifest import CodexHookManifestSpec
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from tests import codex_install_flow_support as flow
 from tests.codex_hook_paths_support import canonical_manifest_bytes, hook_secret_path
 from tests.codex_hook_registration_support import ask_hook_owners, install_fields
 from tests.codex_install_flow_support import native_groups_json
+from tests.codex_manifest_support import CodexHookManifestSpec, manifest_spec
 from tests.codex_toml_support import dump_toml
 from tests.codex_wire_fixture import CodexFixtureWire
 
@@ -254,7 +254,7 @@ def write_authenticated_hook_config_owned(
     from codex_plugin_scanner.guard.native_transition_files import publication as publication_op
     from codex_plugin_scanner.guard.runtime_transition import TransitionError
 
-    spec = adapter._hook_manifest_spec(context)
+    spec = manifest_spec(context)
     config = os.path.abspath(config_path.expanduser())
     if config_path.resolve(strict=False) != spec.config_path.resolve(strict=False):
         raise RuntimeError("Codex authenticated publication requires its canonical config target.")

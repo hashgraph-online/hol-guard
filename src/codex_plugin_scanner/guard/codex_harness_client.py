@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .codex_hook_file_integrity import CodexHookIntegrityError, check_hook_validation_deadline
-from .codex_hook_manifest import CodexHookManifestSpec
 from .config import MAX_APPROVAL_WAIT_TIMEOUT_SECONDS, load_guard_config, resolve_guard_home
 from .harness_context import HarnessContext
 from .native_harness_client import _description, ask
@@ -202,36 +201,24 @@ def raise_untrusted(untrusted: object) -> None:
     raise error
 
 
+def recovery_context(context: HarnessContext) -> dict[str, object]:
+    from .codex_hook_file_integrity import active_hook_validation_deadline
+    from .native_harness_client import wire_context
+    from .native_runner_authority import NativeRunnerAuthorityError, installation_context
+    from .runtime_transition import TransitionError
+
+    try:
+        return installation_context(wire_context(context), "codex", deadline=active_hook_validation_deadline())
+    except NativeRunnerAuthorityError as exc:
+        raise TransitionError("native_install_owner_unavailable") from exc
+
+
 def codex_install_facts(context: HarnessContext) -> dict[str, object]:
     """What the runtime's Codex install and uninstall cannot read: this launch and the installed package's root."""
     return {
         "launch": _launch_facts(context),
         "package_root": str(_installed_package_root()),
     }
-
-
-def _hook_manifest_spec(context: HarnessContext) -> CodexHookManifestSpec:
-    """The installation the runtime expects, as it builds it from this launch."""
-
-    fields: dict[str, object] = {"launch": _launch_fields(context)}
-    answer = _codex("manifest_spec", context, **fields)
-    spec = answer.get("spec")
-    if not isinstance(spec, dict):
-        raise ValueError("Harness adapter answer is malformed")
-    return CodexHookManifestSpec(
-        guard_home=Path(str(spec["guard_home"])),
-        home_dir=Path(str(spec["home_dir"])),
-        runtime_guard_home=Path(str(spec["runtime_guard_home"])),
-        workspace_dir=None if spec["workspace_dir"] is None else Path(str(spec["workspace_dir"])),
-        config_path=Path(str(spec["config_path"])),
-        interpreter_path=Path(str(spec["interpreter_path"])),
-        package_version=str(spec["package_version"]),
-        packaged_file_paths=tuple((str(role), Path(str(path))) for role, path in spec["packaged_file_paths"]),
-        fallback_argv=tuple(str(part) for part in spec["fallback_argv"]),
-        daemon_start_argv=tuple(str(part) for part in spec["daemon_start_argv"]),
-        event_bindings=tuple(dict(binding) for binding in spec["event_bindings"]),
-        workspace_rebinding_allowed=not context.workspace_override_explicit,
-    )
 
 
 def _plan_file(item: Mapping[str, Any]) -> TransitionFile:

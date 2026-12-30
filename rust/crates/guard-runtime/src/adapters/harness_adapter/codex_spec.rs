@@ -124,6 +124,32 @@ pub(super) fn build(
     }))
 }
 
+pub(super) fn publication_spec(ctx: &Ctx, launch: &Map<String, Value>) -> Step<Value> {
+    let mut spec = build(ctx, launch, &Map::new())?;
+    spec["workspace_rebinding_allowed"] =
+        json!(launch.get("workspace_explicit").and_then(Value::as_bool) != Some(true));
+    Ok(spec)
+}
+
+/// New recovery callers supply launch facts only. Older callers still send
+/// the complete spec and go through the same publication checks.
+pub(crate) fn bind_recovery_launch(fields: &mut Map<String, Value>) -> Step<()> {
+    let Some(launch) = fields.remove("launch") else {
+        return Ok(());
+    };
+    if fields.contains_key("spec") || fields.contains_key("config") {
+        return Err(Failure::Invalid);
+    }
+    let ctx = Ctx::parse(fields.get("context")).map_err(|_| Failure::Invalid)?;
+    let spec = publication_spec(&ctx, launch.as_object().ok_or(Failure::Invalid)?)?;
+    if fields.get("home") != Some(&anchored(&ctx, &spec, "guard_home")) {
+        return Err(Failure::Invalid);
+    }
+    fields.insert("config".into(), anchored(&ctx, &spec, "config_path"));
+    fields.insert("spec".into(), spec);
+    Ok(())
+}
+
 /// The `manifest_spec` op: `{"spec": ...}` for the `launch` a caller sent.
 pub(super) fn manifest_spec(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     let launch = fields

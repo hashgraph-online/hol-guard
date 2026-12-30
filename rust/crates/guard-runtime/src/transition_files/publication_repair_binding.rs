@@ -71,7 +71,7 @@ fn compare_approved(args: &Map<String, Value>, ask: &Ask) -> Step<Value> {
     Ok(json!({"compared": generation, "artifact_generation": proof}))
 }
 
-fn bind(args: &Map<String, Value>, ask: &Ask) -> Step<Map<String, Value>> {
+pub(super) fn bind(args: &Map<String, Value>, ask: &Ask) -> Step<Map<String, Value>> {
     let call = Call {
         args,
         budget: &ask.budget,

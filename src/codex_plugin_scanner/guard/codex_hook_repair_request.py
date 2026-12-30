@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal
 
 from .codex_hook_authority_record import (
     AuthorityRecordRefusedError,
@@ -22,7 +22,6 @@ from .codex_hook_authority_record import (
 )
 from .codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
 from .codex_hook_manifest import (
-    CodexHookManifestSpec,
     PreparedCodexHookRepair,
     transition_file,
 )
@@ -32,8 +31,8 @@ from .codex_publication_inverse_plan import (
     inverse_plan_from_rebuilt_payload,
     inverse_prepare_context,
 )
-from .native_runtime import NativeRuntimeIdentity
-from .native_transition_files import _exception, require_deadline, transition_context
+from .harness_context import HarnessContext
+from .native_transition_files import _exception, decode_runtime_identity, require_deadline, transition_context
 from .runtime_transition import (
     _INVERSE_DEADLINE,
     TransitionError,
@@ -47,25 +46,55 @@ def _decode_repair(answer: dict[str, object], home: Path, config: Path) -> Prepa
     value, change = answer.get("plan"), answer.get("change")
     if type(change) is not int or not isinstance(value, dict):
         raise TransitionError("authority_repair_request_plan_invalid")
-    raw_files = cast(list[dict[str, object]], value["files"])
-    if not 0 <= change < len(raw_files):
+    raw_files, operation, workspace = value.get("files"), value.get("operation_id"), value.get("verification_workspace")
+    if (
+        not isinstance(raw_files, list)
+        or not 0 <= change < len(raw_files)
+        or not all(isinstance(item, dict) for item in raw_files)
+        or not isinstance(operation, str)
+        or not operation
+        or not isinstance(workspace, str)
+        or not Path(workspace).is_absolute()
+    ):
         raise TransitionError("authority_repair_request_plan_invalid")
     files = tuple(transition_file(item) for item in raw_files)
-    native = cast(dict[str, object], value["native_runtime"])
     return PreparedCodexHookRepair(
         files[change],
         files,
         home,
         config,
-        cast(str, value["operation_id"]),
-        NativeRuntimeIdentity(
-            Path(cast(str, native["path"])),
-            cast(int, native["size"]),
-            cast(int, native["mtime_ns"]),
-            cast(str, native["sha256"]),
-        ),
-        Path(cast(str, value["verification_workspace"])),
+        operation,
+        decode_runtime_identity(value.get("native_runtime")),
+        Path(workspace),
     )
+
+
+def prepare_review(context: HarnessContext, *, inverse: bool, workspace: Path, deadline_monotonic: float) -> RepairPlan:
+    """Capture the complete review and verifier identity before collecting factors."""
+    from .codex_harness_client import _launch_facts, recovery_context
+    from .codex_hook_authority_record import prepare_recovery
+    from .native_transition_files import inspection_facts
+
+    require_deadline(deadline_monotonic)
+    home = context.guard_home.resolve(strict=False)
+    if inverse:
+        check_inverse_prepare_scope(home)
+    plan, operation = prepare_recovery(
+        "review_inverse" if inverse else "review_repair",
+        home if inverse else context.guard_home,
+        launch=_launch_facts(context),
+        context=recovery_context(context),
+        inspection=inspection_facts(),
+        verification_workspace=str(workspace),
+    )
+    require_deadline(deadline_monotonic)
+    config = plan.get("config_path")
+    if plan.get("operation_id") != operation or plan.get("guard_home") != str(home) or not isinstance(config, str):
+        raise TransitionError("native_transition_invalid")
+    if inverse:
+        check_inverse_prepare_scope(home)
+        return inverse_plan_from_rebuilt_payload(plan)
+    return _decode_repair({"plan": plan, "change": 0}, home, Path(config))
 
 
 def _capture(plan: RepairPlan) -> dict[str, object]:
@@ -162,7 +191,7 @@ def load_codex_hook_repair_request(
     config_path: Path,
     expected_sha256: str,
     deadline_monotonic: float,
-    inverse_spec: CodexHookManifestSpec | None = None,
+    inverse_context: HarnessContext | None = None,
 ) -> RepairPlan:
     """Authenticate and compare the captured plan; never regenerate or grant."""
     require_deadline(deadline_monotonic)
@@ -170,12 +199,12 @@ def load_codex_hook_repair_request(
         raise TransitionError("authority_repair_request_digest_invalid")
     home = guard_home.resolve(strict=False)
     config = config_path.parent.resolve(strict=False) / config_path.name
-    kind = "inverse_request" if inverse_spec is not None else "repair_request"
+    kind = "inverse_request" if inverse_context is not None else "repair_request"
 
     def context() -> dict[str, object]:
-        if inverse_spec is None:
+        if inverse_context is None:
             return transition_context()
-        root, parameters = inverse_prepare_context(inverse_spec)
+        root, parameters = inverse_prepare_context(inverse_context)
         return {**parameters, **transition_context(), "home": str(root)}
 
     with inverse_recovery_budget(deadline_monotonic), hook_validation_deadline(deadline_monotonic):
@@ -183,8 +212,8 @@ def load_codex_hook_repair_request(
             path, expected_sha256, kind=kind, home=home, config=config, deadline=deadline_monotonic, context=context
         )
         require_deadline(deadline_monotonic)
-        if inverse_spec is not None:
-            check_inverse_prepare_scope(inverse_spec.guard_home)
+        if inverse_context is not None:
+            check_inverse_prepare_scope(inverse_context.guard_home)
             plan: RepairPlan = inverse_plan_from_rebuilt_payload(answer.get("plan"))
         else:
             plan = _decode_repair(answer, home, config)

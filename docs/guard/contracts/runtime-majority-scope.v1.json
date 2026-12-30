@@ -908,12 +908,11 @@
         "path": "src/codex_plugin_scanner/guard/codex_hook_manifest.py",
         "symbols": [
           "CODEX_AUTHORITY_REPAIR_ACTION",
-          "PreparedCodexHookRepair",
-          "prepare_authenticated_hook_manifest_repair"
+          "PreparedCodexHookRepair"
         ],
         "entry_points": [],
-        "reason": "Preparing an authenticated Codex hook manifest repair. It runs only from the Codex authority repair flow.",
-        "evidence": "PreparedCodexHookRepair and prepare_authenticated_hook_manifest_repair are used only by codex_hook_repair_request.py, codex_hook_repair.py and cli/codex_authority_repair.py (install-uninstall-doctor). The manifest build, publication, baseline and live verification functions that adapters/codex.py imports stay in scope. The report validates this reference closure on every run."
+        "reason": "Transport of the native repair plan for the authority repair flow.",
+        "evidence": "Rust prepares and binds the repair plan. PreparedCodexHookRepair is used only by codex_hook_repair_request.py, codex_hook_repair.py and cli/codex_authority_repair.py (install-uninstall-doctor). The manifest build, publication, baseline and live verification functions that adapters/codex.py imports stay in scope. The report validates this reference closure on every run."
       },
       {
         "id": "store-evidence-count-test-adapter",

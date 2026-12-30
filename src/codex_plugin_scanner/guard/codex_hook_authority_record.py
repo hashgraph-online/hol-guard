@@ -19,9 +19,9 @@ _FEATURE = "native-codex-hook-authority-record-v1"
 _REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
 _INVERSE_FINALIZE = "codex-hook-inverse-capture-finalize-v1"
 _REVIEW_REQUEST_CREATE = "codex-hook-review-plan-capture-v1"
+_RECOVERY_LAUNCH = "codex-hook-recovery-launch-v1"
 _REVIEW_PLAN_LOAD = "codex-hook-review-plan-load-v1"
 _REVIEW_PLAN_FINALIZE = "codex-hook-review-plan-finalize-v1"
-_REPAIR_VERIFICATION_BIND = "codex-hook-repair-verification-bind-v1"
 _SCHEMA = "codex-hook-authority-record.v1"
 _TIMEOUT_SECONDS = 10.0
 # Records stay under 24 MiB of ASCII; the answer carries one as a JSON string.
@@ -137,7 +137,8 @@ def read_review_request_file(
     if context is not None:
         if kind is None:
             raise AuthorityRecordRefusedError("invalid")
-        return _review_request_call(_REVIEW_PLAN_LOAD, fields, deadline)
+        feature = _RECOVERY_LAUNCH if kind == "inverse_request" else _REVIEW_PLAN_LOAD
+        return _review_request_call(feature, fields, deadline)
     return _review_request_call(_REVIEW_REQUEST_FILE, fields, deadline)
 
 
@@ -173,7 +174,7 @@ def create_review_request_file(
 
 
 def prepare_recovery(
-    op: Literal["prepare_repair", "prepare_inverse"], home: Path, **fields: object
+    op: Literal["prepare_repair", "prepare_inverse", "review_repair", "review_inverse"], home: Path, **fields: object
 ) -> tuple[dict[str, object], str]:
     """Prepare a read-only review with a runtime-issued operation identity."""
     from .codex_hook_file_integrity import check_hook_validation_deadline
@@ -187,9 +188,8 @@ def prepare_recovery(
         return {"op": op, "payload": {**fields, "home": os.path.abspath(home), **transition_context()}}
 
     try:
-        answer = _review_request_call(
-            "codex-hook-recovery-prepare-v1", request, time.monotonic() + PUBLISH_TIMEOUT_SECONDS
-        )
+        feature = "codex-hook-recovery-review-v1" if op in ("review_repair", "review_inverse") else _RECOVERY_LAUNCH
+        answer = _review_request_call(feature, request, time.monotonic() + PUBLISH_TIMEOUT_SECONDS)
     except AuthorityRecordRefusedError as exc:
         raise TransitionError("native_transition_invalid") from exc
     if answer is None:
@@ -210,19 +210,9 @@ def compare_repair(arguments: Callable[[], dict[str, object]], deadline: float) 
     )
 
 
-def bind_repair_verification(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
-    """Bind a repair verifier in the launcher that advertised the operation."""
-    return _review_request_call(
-        _REPAIR_VERIFICATION_BIND,
-        lambda: {"op": "bind_repair_verification", "payload": arguments()},
-        deadline,
-    )
-
-
 __all__ = [
     "RUNTIME_UNAVAILABLE",
     "AuthorityRecordRefusedError",
-    "bind_repair_verification",
     "compare_repair",
     "create_review_request_file",
     "prepare_recovery",

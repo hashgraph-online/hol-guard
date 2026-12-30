@@ -192,6 +192,24 @@ fn rebuild(call: &Call<'_>, reviewed: &Value) -> Step<Value> {
         }
     }
     args.insert("operation_id".to_owned(), reviewed["operation_id"].clone());
+    let fresh = prepare(&mut Call {
+        args: &args,
+        budget: call.budget,
+        events: Vec::new(),
+    })?;
+    let plan = bind_inverse(call, args, fresh, reviewed)?;
+    if !python_equal(&plan["payload"], reviewed) {
+        return Err(PLAN_INVALID);
+    }
+    Ok(plan)
+}
+
+pub(super) fn bind_inverse(
+    call: &Call<'_>,
+    mut args: Map<String, Value>,
+    mut fresh: Value,
+    binding: &Value,
+) -> Step<Value> {
     let step = |args: &Map<String, Value>, operation: fn(&mut Call<'_>) -> Step<Value>| {
         operation(&mut Call {
             args,
@@ -199,7 +217,6 @@ fn rebuild(call: &Call<'_>, reviewed: &Value) -> Step<Value> {
             events: Vec::new(),
         })
     };
-    let mut fresh = step(&args, prepare)?;
     for (key, captured) in [
         ("config", "config"),
         ("interrupted_operation_id", "interrupted_operation_id"),
@@ -217,16 +234,12 @@ fn rebuild(call: &Call<'_>, reviewed: &Value) -> Step<Value> {
     }
     step(&args, verify)?;
     for key in ["native_runtime", "verification_workspace"] {
-        args.insert(key.to_owned(), reviewed[key].clone());
+        args.insert(key.to_owned(), binding[key].clone());
     }
     let mut bound = step(&args, bind)?;
     args.insert("dependencies".to_owned(), bound["files"].take());
     step(&args, verify)?;
-    let plan = step(&args, plan_op)?;
-    if !python_equal(&plan["payload"], reviewed) {
-        return Err(PLAN_INVALID);
-    }
-    Ok(plan)
+    step(&args, plan_op)
 }
 
 /// Verify the inverse as captured, without deriving a new journal identity

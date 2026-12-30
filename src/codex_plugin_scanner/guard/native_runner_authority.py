@@ -26,6 +26,7 @@ from .native_context import (
 )
 from .native_resident_decision import BoundCall, bound_resident_call
 from .native_resident_wire import _TRANSPORT
+from .native_runtime import NativeRuntimeStatus
 
 _FEATURE = "runner-authority-v1"
 _REQUEST_SCHEMA = "guard-runner-authority-request.v1"
@@ -62,6 +63,45 @@ _CALL = BoundCall(
     clock_after_prerequisite=True,
     max_budget_ms=_MAX_BUDGET_MS,
 )
+
+
+def _owner_context(
+    context: object, status: NativeRuntimeStatus, helper: NativeRuntimeStatus, failure: str
+) -> dict[str, Any]:
+    from .native_caller import runtime_facts
+
+    # The renderer must see its own verified path and features.
+    # Never mutate the caller's environment or rebind a stale identity.
+    if not isinstance(context, dict) or not isinstance(context.get("env"), dict):
+        raise NativeRunnerAuthorityError(failure)
+    caller = context.get("caller")
+    facts = runtime_facts(helper)
+    if facts is None or not isinstance(caller, dict) or caller.get("native_runtime") != runtime_facts(status):
+        raise NativeRunnerAuthorityError(failure)
+    env = dict(context["env"])
+    if "HOL_GUARD_NATIVE_BINARY" in env:
+        env["HOL_GUARD_NATIVE_BINARY"] = facts["path"]
+    return {**context, "caller": {**caller, "native_runtime": facts}, "env": env}
+
+
+def installation_context(context: dict[str, object], harness: str, *, deadline: float | None) -> dict[str, object]:
+    """Reconstruct the caller stamp used by the fresh install owner."""
+    from .native_runtime import native_bundled_helper_status
+
+    status = _native_runtime_status_memo()
+    for kind, name, op, feature, failure in _TRANSPORT["fresh_owners"]:
+        if (kind, name, op) != ("harness_adapter", harness, "adapter_install"):
+            continue
+        if not status.available or not status.compatible or status.identity is None or status.capabilities is None:
+            raise NativeRunnerAuthorityError(failure)
+        if feature in status.capabilities.features:
+            return context
+        limit = time.monotonic() + _TIMEOUT_SECONDS
+        helper = native_bundled_helper_status(deadline_monotonic=limit if deadline is None else min(limit, deadline))
+        if helper.manifest is None or helper.capabilities is None or feature not in helper.capabilities.features:
+            raise NativeRunnerAuthorityError(failure)
+        return _owner_context(context, status, helper, failure)
+    raise NativeRunnerAuthorityError("native_install_owner_unavailable")
 
 
 def native_runner_authority(
@@ -126,25 +166,7 @@ def native_runner_authority(
         helper = native_bundled_helper_status(deadline_monotonic=min(deadline_monotonic, now + _TIMEOUT_SECONDS))
         if helper.manifest is not None and helper.compatible and helper.available:
             if required and kind == "harness_adapter":
-                from .native_caller import runtime_facts
-
-                # The renderer must see its own verified path and features.
-                # Never mutate the caller's environment or rebind a stale identity.
-                context = fields.get("context")
-                if not isinstance(context, dict) or not isinstance(context.get("env"), dict):
-                    raise NativeRunnerAuthorityError(failure)
-                caller = context.get("caller")
-                facts = runtime_facts(helper)
-                if (
-                    facts is None
-                    or not isinstance(caller, dict)
-                    or caller.get("native_runtime") != runtime_facts(status)
-                ):
-                    raise NativeRunnerAuthorityError(failure)
-                env = dict(context["env"])
-                if "HOL_GUARD_NATIVE_BINARY" in env:
-                    env["HOL_GUARD_NATIVE_BINARY"] = facts["path"]
-                fields["context"] = {**context, "caller": {**caller, "native_runtime": facts}, "env": env}
+                fields["context"] = _owner_context(fields.get("context"), status, helper, failure)
             status = helper
     # Select before claiming. A missing or changed owner may never cause a
     # second claim, a separate journal write or a client-side retirement.

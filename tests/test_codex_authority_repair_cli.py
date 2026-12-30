@@ -92,12 +92,8 @@ def test_repair_preflight_capture_preserves_owner_scope(monkeypatch, tmp_path, p
     monkeypatch.setattr(command, "hook_publication_pending", lambda home: pending)
     monkeypatch.setattr(command, "assert_transition_mutation_allowed", lambda home: None)
     monkeypatch.setattr(command, "codex_install_transaction", transaction)
-    monkeypatch.setattr(command, "_hook_manifest_spec", lambda ctx: SimpleNamespace(config_path=tmp_path))
-    monkeypatch.setattr(command, "inspect_runtime", lambda **kw: object())
-    monkeypatch.setattr(command, "prepare_authenticated_hook_manifest_repair", lambda spec: object())
-    monkeypatch.setattr(command, "prepare_authenticated_hook_publication_inverse", lambda spec: object())
-    monkeypatch.setattr(command, "bind_codex_publication_inverse_verification", lambda *a, **kw: plan)
-    monkeypatch.setattr(command, "prepare_codex_hook_repair_verification", lambda *a, **kw: plan)
+    monkeypatch.setattr(command, "codex_paths", lambda ctx: SimpleNamespace(config=tmp_path))
+    monkeypatch.setattr(command, "prepare_review", lambda *a, **kw: plan)
     monkeypatch.setattr(command, "write_codex_hook_repair_request", capture)
     code, payload = command.run_codex_authority_repair(args, SimpleNamespace(guard_home=tmp_path), None, tmp_path)
     assert code == 0 and payload["request_sha256"] == "digest"
@@ -143,7 +139,7 @@ def test_parent_deadline_refuses_before_preparation_or_factors(
     def forbidden(*args, **kwargs):
         raise AssertionError("expired parent budget reached preparation or authentication")
 
-    monkeypatch.setattr(command, "prepare_authenticated_hook_manifest_repair", forbidden)
+    monkeypatch.setattr(command, "prepare_review", forbidden)
     monkeypatch.setattr(command, "consume_desktop_lifecycle_env", forbidden)
     code, payload = command.run_codex_authority_repair(
         _args("--authority-deadline-epoch=" + value, "--dry-run"),
@@ -177,12 +173,12 @@ def test_approval_prompt_does_not_restart_expired_parent_budget(prepared_repair,
     epoch = time.time()
     observed = []
     monkeypatch.setattr(command, "time", SimpleNamespace(monotonic=lambda: now, time=lambda: epoch))
-    original_inspect = command.inspect_runtime
+    original_inspect = command.prepare_review
 
-    def inspect(*, deadline_monotonic):
+    def inspect(*args, deadline_monotonic, **kwargs):
         observed.append(deadline_monotonic)
         assert sqlite_operation_deadline_monotonic() == deadline_monotonic
-        return original_inspect(deadline_monotonic=deadline_monotonic)
+        return original_inspect(*args, deadline_monotonic=deadline_monotonic, **kwargs)
 
     def expire_during_prompt(*args, **kwargs):
         nonlocal now
@@ -192,7 +188,7 @@ def test_approval_prompt_does_not_restart_expired_parent_budget(prepared_repair,
     def forbidden(*args, **kwargs):
         raise AssertionError("expired parent budget reached grant authentication")
 
-    monkeypatch.setattr(command, "inspect_runtime", inspect)
+    monkeypatch.setattr(command, "prepare_review", inspect)
     monkeypatch.setattr(command, "consume_desktop_lifecycle_env", lambda **kwargs: None)
     monkeypatch.setattr(command, "prompt_for_approval_gate", expire_during_prompt)
     monkeypatch.setattr(command, "require_high_risk", forbidden)
@@ -286,7 +282,7 @@ def test_public_apps_repair_uses_exact_plan_and_real_native_protection(
     store = GuardStore(context.guard_home)
     daemon = GuardDaemonServer(store, host="127.0.0.1", port=0, home_dir=context.home_dir)
     prepared = []
-    original_prepare = command.prepare_codex_hook_repair_verification
+    original_prepare = command.prepare_review
 
     def capture_plan(*args, **kwargs):
         plan = original_prepare(*args, **kwargs)
@@ -302,7 +298,7 @@ def test_public_apps_repair_uses_exact_plan_and_real_native_protection(
         assert str(manifest) in kwargs["summary"]
         return ApprovalGateInput(password=PASSWORD)
 
-    monkeypatch.setattr(command, "prepare_codex_hook_repair_verification", capture_plan)
+    monkeypatch.setattr(command, "prepare_review", capture_plan)
     monkeypatch.setattr(command, "consume_desktop_lifecycle_env", lambda **kwargs: None)
     monkeypatch.setattr(command, "prompt_for_approval_gate", factor_after_preparation)
     daemon.start()
@@ -345,9 +341,7 @@ def test_captured_request_apply_does_not_prepare_under_collected_factors(
     def forbid_preparation(*args, **kwargs):
         raise AssertionError("Captured request must not regenerate its plan or native inspection")
 
-    monkeypatch.setattr(command, "prepare_authenticated_hook_manifest_repair", forbid_preparation)
-    monkeypatch.setattr(command, "inspect_runtime", forbid_preparation)
-    monkeypatch.setattr(command, "prepare_codex_hook_repair_verification", forbid_preparation)
+    monkeypatch.setattr(command, "prepare_review", forbid_preparation)
     monkeypatch.setattr(command, "consume_desktop_lifecycle_env", lambda **kwargs: ApprovalGateInput(password=PASSWORD))
     daemon = GuardDaemonServer(store, host="127.0.0.1", port=0, home_dir=context.home_dir)
     daemon.start()

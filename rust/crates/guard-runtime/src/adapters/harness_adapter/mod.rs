@@ -76,6 +76,7 @@ mod codex_repair_verify;
 mod codex_servers;
 mod codex_sources;
 mod codex_spec;
+pub(crate) use codex_spec::bind_recovery_launch;
 mod codex_uninstall;
 mod codex_uninstall_config;
 mod codex_uninstall_op;

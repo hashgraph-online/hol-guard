@@ -40,12 +40,35 @@ def native_binding(prepared_repair, tmp_path):  # noqa: F811
 
 
 def _prepare(plan, identity, workspace):
-    return repair.prepare_codex_hook_repair_verification(
-        plan,
-        expected_runtime=identity,
-        workspace=workspace.resolve(),
-        deadline_monotonic=time.monotonic() + 5,
+    from codex_plugin_scanner.guard.codex_hook_authority_record import _review_request_call
+    from codex_plugin_scanner.guard.codex_hook_manifest import _repair_answer, transition_file
+    from codex_plugin_scanner.guard.codex_publication_inverse_plan import native_runtime_wire
+    from codex_plugin_scanner.guard.native_transition_files import transition_context
+
+    deadline = time.monotonic() + 5
+
+    def bind(arguments, limit):
+        return _review_request_call(
+            "codex-hook-repair-verification-bind-v1",
+            lambda: {"op": "bind_repair_verification", "payload": arguments()},
+            limit,
+        )
+
+    workspace = workspace.resolve()
+    answer = _repair_answer(
+        bind,
+        lambda: {
+            **transition_context(),
+            "plan": {"home": os.path.abspath(plan.guard_home), **plan._fields()},
+            "native_runtime": native_runtime_wire(identity),
+            "verification_workspace": str(workspace),
+            "deadline": deadline,
+            "now": time.monotonic(),
+        },
+        deadline,
     )
+    files = tuple(transition_file(item) for item in answer["payload"]["files"])
+    return replace(plan, files=files, native_runtime=identity, verification_workspace=workspace)
 
 
 @pytest.mark.parametrize("refused", [False, True])
@@ -81,7 +104,6 @@ def test_repair_binding_negotiates_the_launcher_without_falling_back(tmp_path, m
         return {"payload": {"files": [change.payload(), dependency.payload()]}}
 
     monkeypatch.setattr(runtime_request, "runtime_answer", answer)
-    monkeypatch.setattr(repair, "require_deadline", lambda _deadline: None)
     if refused:
         with pytest.raises(TransitionError, match="native_runtime_generation_changed"):
             _prepare(plan, identity, tmp_path)
@@ -361,7 +383,6 @@ def test_real_configured_hook_native_protection_commits_repair(
                     if boundary == "tampered-proof":
                         assert tampered_proof_observed
             else:
-
                 proof = repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
                 observation = verified_admission_payload(proof)
                 assert observation["allow_receipt"]["decision"] == "allow"

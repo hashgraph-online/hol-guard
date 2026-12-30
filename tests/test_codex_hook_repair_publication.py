@@ -24,6 +24,8 @@ from tests.codex_publication_steps import commit_hook_publication
 from .test_codex_hook_recovery import installed  # noqa: F401 -- shared isolated fixture
 from .test_codex_hook_repair_authorization import _grant, prepared_repair  # noqa: F401 -- shared isolated fixture
 
+pytestmark = pytest.mark.native_mcp_relay
+
 
 @pytest.mark.parametrize("op", ["repair_publish", "commit_repair", "repair_apply"])
 def test_publication_requires_explicit_value(tmp_path, monkeypatch, op):

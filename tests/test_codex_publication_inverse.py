@@ -9,17 +9,16 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import codex_publication_inverse as publication
-from codex_plugin_scanner.guard.codex_harness_client import _hook_manifest_spec, codex_native_hook_state
+from codex_plugin_scanner.guard.codex_harness_client import codex_native_hook_state
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.codex_hook_recovery import recover_hook_publication
 from codex_plugin_scanner.guard.codex_publication_inverse_authorization import authorize_codex_publication_inverse
 from codex_plugin_scanner.guard.codex_publication_inverse_plan import (
     PUBLICATION_INVERSE_ACTION,
-    bind_codex_publication_inverse_verification,
-    prepare_authenticated_hook_publication_inverse,
 )
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from codex_plugin_scanner.guard.runtime_transition import TransitionError
+from tests.codex_manifest_support import bind_inverse, unbound_inverse
 from tests.codex_publication_steps import commit_hook_publication, rollback_file_identity
 
 from .test_codex_hook_recovery import installed  # noqa: F401 -- isolated fixture dependency
@@ -85,7 +84,7 @@ def test_ordinary_recovery_and_commit_refuse_explicit_inverse(inverse, operation
         with pytest.raises(CodexHookIntegrityError) as failure:
             operation(context.guard_home)
         assert failure.value.reason == "codex_hook_recovery_explicit_inverse_pending"
-        review = prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context))
+        review = unbound_inverse(context)
         assert review.resumed_inverse_operation_id == plan.operation_id
         assert review.summary()["authorized"] is False
         assert review.subject() != plan.subject()
@@ -161,8 +160,8 @@ def test_process_exit_preserves_explicit_inverse_for_fresh_recovery(inverse, bou
         config.write_bytes(config.read_bytes() + b"\n# reviewed intervening config\n")
         with codex_install_transaction(context.guard_home, config, actor="prepare-config-inverse"):
             assert plan.native_runtime is not None and plan.verification_workspace is not None
-            plan = bind_codex_publication_inverse_verification(
-                prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context)),
+            plan = bind_inverse(
+                unbound_inverse(context),
                 expected_runtime=plan.native_runtime,
                 workspace=plan.verification_workspace,
                 deadline_monotonic=time.monotonic() + 30,
@@ -202,8 +201,8 @@ def test_process_exit_preserves_explicit_inverse_for_fresh_recovery(inverse, bou
     assert participant_digests(context, config, manifest) == before
     with codex_install_transaction(context.guard_home, config, actor=PUBLICATION_INVERSE_ACTION) as owner:
         assert plan.native_runtime is not None and plan.verification_workspace is not None
-        reviewed = bind_codex_publication_inverse_verification(
-            prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context)),
+        reviewed = bind_inverse(
+            unbound_inverse(context),
             expected_runtime=plan.native_runtime,
             workspace=plan.verification_workspace,
             deadline_monotonic=time.monotonic() + 30,
@@ -266,8 +265,8 @@ def test_matching_config_bytes_are_published_with_reviewed_private_mode(inverse)
     config.chmod(0o644)
     assert prior_plan.native_runtime is not None and prior_plan.verification_workspace is not None
     with codex_install_transaction(context.guard_home, config, actor="prepare-reviewed-config-mode"):
-        plan = bind_codex_publication_inverse_verification(
-            prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context)),
+        plan = bind_inverse(
+            unbound_inverse(context),
             expected_runtime=prior_plan.native_runtime,
             workspace=prior_plan.verification_workspace,
             deadline_monotonic=time.monotonic() + 30,
@@ -291,8 +290,8 @@ def test_resumption_requires_fresh_plan_and_owner_grant(inverse):  # noqa: F811
     before = participant_digests(context, config, manifest)
     with codex_install_transaction(context.guard_home, config, actor=PUBLICATION_INVERSE_ACTION) as owner:
         assert plan.native_runtime is not None and plan.verification_workspace is not None
-        fresh = bind_codex_publication_inverse_verification(
-            prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context)),
+        fresh = bind_inverse(
+            unbound_inverse(context),
             expected_runtime=plan.native_runtime,
             workspace=plan.verification_workspace,
             deadline_monotonic=time.monotonic() + 30,
@@ -362,7 +361,7 @@ def test_signed_but_invalid_prior_inverse_never_authorizes_resumption(inverse, m
     before = participant_digests(context, config, manifest)
     with codex_install_transaction(context.guard_home, config, actor="review-prior-inverse"):
         with pytest.raises(TransitionError) as failure:
-            prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context))
+            unbound_inverse(context)
         assert failure.value.reason == "publication_inverse_prior_record_invalid"
     assert participant_digests(context, config, manifest) == before
 
@@ -397,7 +396,7 @@ def test_real_configured_native_protection_before_inverse_retirement(
     workspace = tmp_path / "native-inverse-workspace"
     workspace.mkdir()
     with codex_install_transaction(context.guard_home, config, actor="prepare-native-inverse"):
-        plan = bind_codex_publication_inverse_verification(
+        plan = bind_inverse(
             unbound,
             expected_runtime=identity,
             workspace=workspace.resolve(),
@@ -497,8 +496,8 @@ def test_real_configured_native_protection_before_inverse_retirement(
             monkeypatch.setattr(publication.native_transition_files, "publication", original_publication)
             with codex_install_transaction(context.guard_home, config, actor=PUBLICATION_INVERSE_ACTION) as owner:
                 recovery_deadline = time.monotonic() + 30
-                resumed = bind_codex_publication_inverse_verification(
-                    prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context)),
+                resumed = bind_inverse(
+                    unbound_inverse(context),
                     expected_runtime=identity,
                     workspace=workspace.resolve(),
                     deadline_monotonic=recovery_deadline,
