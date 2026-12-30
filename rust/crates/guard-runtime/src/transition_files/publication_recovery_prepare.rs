@@ -182,17 +182,17 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         for op in ["prepare_repair", "prepare_inverse"] {
             let request = json!({"schema": "codex-hook-authority-record.v1", "op": op,
-                "payload": {
-                    "home": home.path(),
-                    "launch": {"home_is_current": false, "runtime_guard_home": home.path(),
-                        "workspace_explicit": false, "long_timeout": 85},
-                    "context": {"home": home.path(), "user_home": home.path(),
-                        "guard_home": home.path(), "cwd": home.path(),
-                        "caller": {"frozen": false, "executable": "/py", "executable_resolved": "/py",
-                            "cli_executable": "/py", "package_root": "/opt/guard/site", "version": "0.0.0",
-                            "native_runtime": {"path": "/g/hol-guard-runtime",
-                                "features": ["codex-hook-bridge-v1"]}}}
-                }});
+            "payload": {
+                "home": home.path(),
+                "launch": {"home_is_current": false, "runtime_guard_home": home.path(),
+                    "workspace_explicit": false, "long_timeout": 85},
+                "context": {"home": home.path(), "user_home": home.path(),
+                    "guard_home": home.path(), "cwd": home.path(),
+                    "caller": {"frozen": false, "executable": "/py", "executable_resolved": "/py",
+                        "cli_executable": "/py", "package_root": "/opt/guard/site", "version": "0.0.0",
+                        "native_runtime": {"path": "/g/hol-guard-runtime",
+                            "features": ["codex-hook-bridge-v1"]}}}
+            }});
             for (key, value) in [
                 ("op", "publication_commit".to_owned()),
                 ("operation_id", operation_id().unwrap()),
