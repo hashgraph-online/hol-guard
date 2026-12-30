@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from ..checks.manifest import KEBAB_RE, SEMVER_RE
 from ..checks.manifest_support import safe_manifest_path
@@ -41,34 +42,46 @@ def _covered_by_host_package(candidate: PackageCandidate, host_roots: tuple[Path
     return True
 
 
-def _is_compatible_codex_wrapper(candidate: PackageCandidate) -> bool:
-    """Recognize the minimal compatibility shape, not the manifest's provenance."""
-    if candidate.manifest_path is None:
-        return False
-    manifest = load_json_object(candidate.manifest_path, root=candidate.root_path)
-    if not _WRAPPER_REQUIRED_FIELDS <= manifest.keys() <= _WRAPPER_FIELDS:
-        return False
+def codex_wrapper_kind(root: Path, manifest: dict[str, object]) -> Literal["authored", "compatible", "invalid"]:
+    """Classify a minimal compatibility shape, not the manifest's provenance."""
+    if not manifest or not manifest.keys() <= _WRAPPER_FIELDS:
+        return "authored"
+
+    # A safe custom directory is an authored declaration and keeps its full
+    # Codex scan. Invalid paths need the existing Codex manifest/skills checks.
+    skills = manifest.get("skills")
+    if isinstance(skills, str) and skills not in ("./skills", "./skills/") and safe_manifest_path(root, skills):
+        return "authored"
+
+    if not manifest.keys() >= _WRAPPER_REQUIRED_FIELDS:
+        return "invalid"
     name, version, description = (manifest[field] for field in ("name", "version", "description"))
     if (
         not isinstance(name, str)
-        or KEBAB_RE.fullmatch(name) is None
+        or KEBAB_RE.match(name) is None
         or not isinstance(version, str)
-        or SEMVER_RE.fullmatch(version) is None
+        or SEMVER_RE.match(version) is None
         or not isinstance(description, str)
-        or not description.strip()
+        or not description
     ):
-        return False
+        return "invalid"
     if "skills" not in manifest:
-        return True
+        return "compatible"
 
     # The emitter's default is ./skills/; existing wrappers also use ./skills.
-    # A different declaration needs its own Codex path and skill validation.
-    skills = manifest["skills"]
     if not isinstance(skills, str) or skills not in ("./skills", "./skills/"):
-        return False
-    root = candidate.root_path
+        return "invalid"
     directory = root / "skills"
-    return not directory.is_symlink() and safe_manifest_path(root, skills, require_exists=True) and directory.is_dir()
+    if not directory.is_symlink() and safe_manifest_path(root, skills, require_exists=True) and directory.is_dir():
+        return "compatible"
+    return "invalid"
+
+
+def _is_compatible_codex_wrapper(candidate: PackageCandidate) -> bool:
+    if candidate.manifest_path is None:
+        return False
+    manifest = load_json_object(candidate.manifest_path, root=candidate.root_path)
+    return codex_wrapper_kind(candidate.root_path, manifest) == "compatible"
 
 
 def _dedupe_candidates(candidates: list[PackageCandidate]) -> list[PackageCandidate]:
