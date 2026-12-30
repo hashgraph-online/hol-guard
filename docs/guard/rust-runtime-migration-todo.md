@@ -8,11 +8,11 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `3ad850a4f2`, the 43 remaining Guard Python paths containing `hook` total 11,458 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `0e5b70047a`, the 43 remaining Guard Python paths containing `hook` total 11,449 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
-  | Worker, routes and server registry | 12 | 3,517 |
+  | Worker, routes and server registry | 12 | 3,508 |
   | Native adapters and projections | 10 | 3,233 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,871 |
   | CLI | 4 | 942 |
@@ -62,6 +62,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] Repeat the nested TypeScript and npm checks with the 3.63.0 client and both runtime selections. For 3.62.0, use a separate installed 3.62.0 authority with its matching catalog and isolated store. A local TypeScript match still required the parent check. Invalid parent configuration blocked execution and restoring it allowed the next run.
 - [x] Repeat the nested TypeScript and Vitest workflows after moving receipt dispatch into the native verifier at `d31039898e`. Both selections passed with matching live authorities. The installed Node regression also passed on the current runtime. All 44 verification commands completed on the macOS arm64 3.63.0 wheel with version-specific skips. The wheel matched 1,276 source files and excluded 31 retired modules.
 - [ ] Retire the launcher callback when native execution can consume every live answer.
+- [x] Use the Rust dispatch plan to bound worker retries. The macOS arm64 wheel paired runtime `165fa0b099` with the empty-plan fix in `0e5b70047a`. All 1,282 Guard Python files matched the latter commit. The installed 3.63.0 worker refreshed a superseded generation once and accepted the current generation directly. The standalone planner answered when a pre-tool resident call returned no decision. Forcing 3.62.0 into this wheel refused policy publication with `native_command_control_authority_not_current`.
 - [ ] Verify approval dispatch, outage renderer limits and the Windows contained lane wait in the final installed build.
 - [ ] Verify mismatched events in the final wheel. Test long workspace receipts, cold Windows directories, older Watch responses after review expiry, prompt and tool failures and Watch retirement before sidecar publication.
 - [x] At `3481513ca6` on macOS arm64, pause the first deferred writer after a post-tool timeout and fill both delivery slots. With 3.63.0 and 3.62.0 selected in turn, the next hook returned only a worker failure. An independent dispatch replied before release. The two admitted callbacks ran in reply order and a fresh hook succeeded after release.
