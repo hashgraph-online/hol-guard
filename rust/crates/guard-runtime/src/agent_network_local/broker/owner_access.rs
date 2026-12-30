@@ -376,6 +376,9 @@ pub(super) struct Owner {
 
 impl Owner {
     pub(super) fn authorize_preview(&self, home: &Path) -> Result<(), Failure> {
+        if self.recipient_profile().is_some() {
+            return Err((403, json!({"error":"inbox_only"})));
+        }
         CACHE.get(self.generation, self.binding(), || self.pairing.exchange())?;
         self.verify(home)
     }

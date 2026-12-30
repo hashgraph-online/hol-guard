@@ -1169,12 +1169,16 @@ def run_guard_device_connect_command(
             raise ValueError("Use the original Cluster invitation.")
         if not cluster_access_enabled(store.guard_home):
             raise ValueError("Turn on Clusters in Experimental settings in Guard alpha first.")
-        if store.get_oauth_local_credentials(allow_primary=True):
+        if store.guard_source != "default" or store.get_oauth_local_credential_health()["configured"]:
             raise ValueError("Use a separate Guard profile to keep the existing sign-in.")
         runtime_id, runtime_label = f"cluster-{recipient_profile}", "Private Cluster inbox"
         scopes = ("guard:cluster.inbox", "guard:offline_access")
         cloud_actions_declined = True
-    prepare_guard_cloud_connect_authorization(store)
+    prepared = prepare_guard_cloud_connect_authorization(store)
+    if recipient_profile is not None and (
+        prepared["existing_sign_in_valid"] or store.get_oauth_local_credential_health()["configured"]
+    ):
+        raise ValueError("Use a separate Guard profile to keep the existing sign-in.")
     device = store.get_device_metadata()
     _, allowed_origin = resolve_connect_url(connect_url)
     oauth_client = resolve_guard_oauth_client_config(allowed_origin)
@@ -1242,7 +1246,9 @@ def run_guard_device_connect_command(
             continue
         break
     if recipient_profile is not None and (
-        set(token_result.scope.split()) != set(scopes) or not cluster_access_enabled(store.guard_home)
+        set(token_result.scope.split()) != set(scopes)
+        or not cluster_access_enabled(store.guard_home)
+        or store.get_oauth_local_credential_health()["configured"]
     ):
         raise RuntimeError("Cluster inbox approval changed. Reconnect from Guard.")
     if token_result.refresh_token is None:

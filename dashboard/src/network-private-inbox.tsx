@@ -4,8 +4,9 @@ import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import type { AgentNetworkLocalStatus } from "./guard-api";
 import { useNetworkDraft } from "./use-network-draft";
 import { isDeviceRef, profileLabels, workNameProblem } from "./network-choice-labels";
-import { connectPrivateInbox, deviceProfiles, NetworkInviteProfileMismatch, NetworkConsentRequired, NetworkSelectionChanged, type DeviceProfilePage } from "./network-enrollment-api";
+import { activateRecipient, connectPrivateInbox, deviceProfiles, NetworkInviteProfileMismatch, NetworkConsentRequired, NetworkSelectionChanged, type DeviceProfilePage, type InboxRecipient } from "./network-enrollment-api";
 import { enrollmentError } from "./network-enrollment-copy";
+import { ProfileDevices } from "./network-profile-devices";
 
 type MessagingProps = {
   children: ReactNode; suggestion?: string; inactive?: boolean; continueLabel?: string;
@@ -34,6 +35,8 @@ export function PrivateInbox({ network, device, suggestion, inactive, signIn, do
   const problemId = useId();
   const [consent, setConsent] = useState(signIn);
   const [page, setPage] = useState<DeviceProfilePage>();
+  const [recipient, setRecipient] = useState<InboxRecipient>();
+  const [requesting, requestApproval] = useState(false);
   const [selected, select] = useState("");
   const [draft, rename] = useState<string>();
   const name = draft ?? (suggestion && !suggestion.includes("@") && suggestion.length <= 80 ? suggestion.trim() : "");
@@ -60,8 +63,14 @@ export function PrivateInbox({ network, device, suggestion, inactive, signIn, do
     setError("");
     setBusy(false);
     setPage(undefined);
-    deviceProfiles({ action: "list" }).then(result => {
+    setRecipient(undefined);
+    requestApproval(false);
+    deviceProfiles({ action: "list" }, true).then(result => {
       if (id !== version.current) return;
+      if ("recipient_profile_id" in result) {
+        setRecipient(result);
+        return;
+      }
       setPage(result);
       select(result.profiles.find(p => p.thisDevice)?.id ?? "");
     }).catch(reason => {
@@ -73,6 +82,23 @@ export function PrivateInbox({ network, device, suggestion, inactive, signIn, do
   }, [inactive, consent, revision, paired, listed]);
 
   async function connect() {
+    if (recipient) {
+      if (busy || inactive || !name.trim() || problem) return;
+      const id = version.current;
+      setBusy(true);
+      setError("");
+      try {
+        const address = await activateRecipient(recipient, name.trim(), network, device);
+        if (id !== version.current) return;
+        setPaired(true);
+        done(address);
+      } catch {
+        if (id === version.current) setError("Check that the owner approved this device and the profile name matches the invitation.");
+      } finally {
+        if (id === version.current) setBusy(false);
+      }
+      return;
+    }
     if (!page || busy || inactive || (first && (!name.trim() || problem))) return;
     let creating = first;
     const id = version.current;
@@ -142,7 +168,20 @@ export function PrivateInbox({ network, device, suggestion, inactive, signIn, do
     <p>{skip ? "Connect this device to get the owner’s invite and exchange encrypted notes after you join."
       : "Send and receive encrypted messages on this device. Your profile stays out of the public directory."}</p>
     {consent && <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => setConsent(false)} />}
-    {!consent && !page && !error && <p role="status">Checking your profile…</p>}
+    {!consent && !page && !recipient && !error && <p role="status">Checking your profile…</p>}
+    {recipient && !inactive && <div className="space-y-3">
+      <label className="block">Profile name on the invitation
+        <input className="mt-1 block w-full rounded-lg border p-2" maxLength={80} value={name}
+          disabled={busy || requesting} onChange={event => rename(event.target.value)} /></label>
+      {problem && <p role="alert">{problem}</p>}
+      {requesting ? <ProfileDevices scope={recipient.scope} inboxOnly
+        profile={{ id: recipient.recipient_profile_id, name: name.trim(), thisDevice: false }}
+        refresh={() => requestApproval(false)} /> :
+        <ActionButton disabled={busy || !name.trim() || !!problem} onClick={() => requestApproval(true)}>Request approval</ActionButton>}
+      <ActionButton disabled={busy || !name.trim() || !!problem} onClick={() => void connect()}>
+        {busy ? "Connecting…" : "Connect approved device"}
+      </ActionButton>
+    </div>}
     {!consent && needsApproval && (network ? <p>Open Profiles in the Agents tab and request approval from a device you’ve already connected.</p> : children)}
     {!consent && page && !needsApproval &&
       <form className="space-y-3" onSubmit={event => { event.preventDefault(); void connect(); }}>
@@ -160,10 +199,10 @@ export function PrivateInbox({ network, device, suggestion, inactive, signIn, do
         </ActionButton>
       </form>}
     {error && <p role="alert">{error}</p>}
-    {!consent && ((!page && error) || needsApproval) &&
+    {!consent && ((!page && !recipient && error) || needsApproval) &&
       <ActionButton variant="quiet" disabled={inactive || busy || profilePending} onClick={refresh}>Refresh profile</ActionButton>}
     {skip && <ActionButton variant="quiet" disabled={inactive || busy || profilePending} onClick={skip}>Join without messaging</ActionButton>}
-    {!consent && network && <ActionButton variant="quiet" disabled={inactive || busy} onClick={() => showListed(true)}>
+    {!consent && !recipient && network && <ActionButton variant="quiet" disabled={inactive || busy} onClick={() => showListed(true)}>
       Reconnect a listed agent
     </ActionButton>}
   </section>;
