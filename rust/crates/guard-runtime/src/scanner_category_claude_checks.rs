@@ -65,7 +65,7 @@ fn marketplace_entry(entry: Option<&Entry>) -> Check {
     let mut findings = Vec::new();
     if let Some(entry) = entry {
         let index = entry.index;
-        if let Some(conflicts) = entry.conflicts {
+        if let Some(conflicts) = entry.conflicts.0 {
             findings.push(finding("CLAUDE_MARKETPLACE_COMPONENTS_CONFLICT",
                 "Claude marketplace entry conflicts with plugin.json",
                 format!("Claude Code cannot load plugins[{index}] with strict mode disabled and these component fields present: {}.", slot(conflicts)),
@@ -92,7 +92,7 @@ fn marketplace_entry(entry: Option<&Entry>) -> Check {
 
 fn marketplace_structure(p: &Package) -> Check {
     if !p.marketplace {
-        return marketplace_entry(p.entry.as_ref());
+        return marketplace_entry(p.entry.0.as_ref());
     }
     let mut findings = Vec::new();
     if p.root_strict_present {
@@ -102,7 +102,7 @@ fn marketplace_structure(p: &Package) -> Check {
             r#"Remove root-level "strict". Set boolean "strict" on a plugin entry, or omit it to default to true."#,
             p.marketplace_location, "medium"));
     }
-    let Some(plugins) = &p.plugins_strict else {
+    let Some(plugins) = &p.plugins_strict.0 else {
         findings.insert(
             0,
             finding(
@@ -252,7 +252,7 @@ pub(super) fn package(p: &Package) -> Vec<Check> {
         marketplace_structure(p),
         relative_paths(p),
     ];
-    if let Some(index) = p.entry_suffix {
+    if let Some(index) = p.entry_suffix.0 {
         for (i, check) in checks.iter_mut().enumerate() {
             if i != 2 {
                 for finding in &mut check.findings {
@@ -263,7 +263,7 @@ pub(super) fn package(p: &Package) -> Vec<Check> {
             }
         }
     }
-    if let Some(c) = &p.components {
+    if let Some(c) = &p.components.0 {
         checks.push(components(c));
     }
     checks

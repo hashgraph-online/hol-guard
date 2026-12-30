@@ -152,3 +152,19 @@ def test_gemini_native_applicability_is_bound_to_observed_category(
     monkeypatch.setattr(category_native, "runtime_answer", malformed)
     with pytest.raises(category_native.NativeCategoryValidationError):
         gemini.run_gemini_checks(package)
+
+
+@pytest.mark.parametrize("captures", [0, 2])
+def test_selected_category_requires_one_observation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, captures: int
+) -> None:
+    package = _package(tmp_path)
+
+    def malformed_transport(_category, prepare, *_args, **_kwargs):
+        for _ in range(captures):
+            assert prepare() is not None
+        return ()
+
+    monkeypatch.setattr(gemini, "run_native_category", malformed_transport)
+    with pytest.raises(category_native.NativeCategoryValidationError, match="exactly one"):
+        gemini.run_gemini_checks(package)

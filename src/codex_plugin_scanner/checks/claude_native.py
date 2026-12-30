@@ -12,7 +12,7 @@ from typing import cast
 
 from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult
-from .category_native import CheckContract, run_native_category
+from .category_native import CheckContract, NativeCategoryValidationError, run_native_category
 from .category_observed_binding import require_observed_checks
 from .claude_category_binding import claude_bindings
 from .claude_observations import ClaudeObservation, ComponentsObservation, observe_components
@@ -242,15 +242,16 @@ def native_claude_checks(
             ),
         )
     observations: list[ClaudeObservation] = []
-    prepared: tuple[dict[str, object], Sequence[str]] | None = None
+    prepared: list[tuple[dict[str, object], Sequence[str]]] = []
     used_legacy = False
 
     def prepare() -> tuple[dict[str, object], Sequence[str]] | None:
-        nonlocal prepared
-        prepared = prepare_claude_facts(
+        item = prepare_claude_facts(
             packages, include_components=include_components, shared=shared, observations=observations
         )
-        return prepared
+        if item is not None:
+            prepared.append(item)
+        return item
 
     def compatibility() -> tuple[CheckResult, ...]:
         nonlocal used_legacy
@@ -259,6 +260,8 @@ def native_claude_checks(
 
     result = run_native_category("claude", prepare, compatibility, contracts, allow_captured_fallback=True)
     if not used_legacy:
-        assert prepared is not None
-        require_observed_checks(result, claude_bindings(*prepared))
+        if len(prepared) != 1:
+            raise NativeCategoryValidationError("Native category requires exactly one captured observation.")
+        facts, slots = prepared[0]
+        require_observed_checks(result, claude_bindings(facts, slots))
     return result
