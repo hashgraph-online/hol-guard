@@ -143,20 +143,36 @@ def local_cli_contained_grant(
         _raise_store_failure(store, verdict["store_error"])
     if set(verdict) != {"action", "grant", "route"} or not isinstance(verdict["action"], str):
         raise GrantVerificationError
+    action = verdict["action"]
+    payload = response.get("payload")
+    if not isinstance(payload, dict) or payload.get("action") != action:
+        raise GrantVerificationError
     fields, route = verdict["grant"], verdict["route"]
     if fields is None and route is None:
-        return verdict["action"], None, None
+        if (
+            not set(payload) <= {"action", "connector"}
+            or action == ALLOW_CONTAINED_WITH_GRANT
+            or (action != current_action and action not in ("allow", "block", "review"))
+        ):
+            raise GrantVerificationError
+        return action, None, None
     if (
-        not isinstance(fields, dict)
+        action != ALLOW_CONTAINED_WITH_GRANT
+        or set(payload) != {"action", "contained_grant", "contained_route"}
+        or not isinstance(fields, dict)
+        or set(fields) != {"cli_id", "identity_hash", "name", "capabilities"}
         or not isinstance(route, dict)
+        or set(route) != set(_WIRE["route"]) | {"reason"}
         or not all(isinstance(value, str) for value in route.values())
         or not all(isinstance(fields.get(key), str) for key in ("cli_id", "identity_hash", "name"))
         or not isinstance(fields.get("capabilities"), list)
         or not all(isinstance(value, str) for value in fields["capabilities"])
+        or fields != payload["contained_grant"]
+        or route != payload["contained_route"]
     ):
         raise GrantVerificationError
     grant = ContainedGrant(fields["cli_id"], fields["identity_hash"], fields["name"], tuple(fields["capabilities"]))
-    return verdict["action"], grant, route
+    return action, grant, route
 
 
 def launch_env(path: str | None) -> dict[str, str]:

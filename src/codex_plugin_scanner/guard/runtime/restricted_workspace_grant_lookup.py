@@ -69,7 +69,7 @@ def decided_grant(command: str, *, workspace: Path, home: Path) -> ContainedGran
     store = _STORE.get()
     if store is None:
         return None
-    from ..local_cli_hook import GrantVerificationError, local_cli_contained_grant
+    from ..local_cli_hook import ALLOW_CONTAINED_WITH_GRANT, GrantVerificationError, local_cli_contained_grant
 
     try:
         decision = local_cli_contained_grant(
@@ -90,7 +90,7 @@ def decided_grant(command: str, *, workspace: Path, home: Path) -> ContainedGran
     action, grant, _route = decision
     if action == _WIRE["blocked"]:
         raise RestrictedPytestError("contained_test_authorization_failed", GRANT_BLOCKED)
-    return grant
+    return grant if action == ALLOW_CONTAINED_WITH_GRANT else None
 
 
 def granted_denial_note(grant: ContainedGrant | None) -> Callable[[Iterable[bytes]], str | None]:

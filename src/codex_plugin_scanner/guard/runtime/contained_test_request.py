@@ -313,7 +313,7 @@ def authorization_plan(
         bounded_input=True,
     )
     budget.remaining_deadline()
-    if not result:
+    if not result or set(result) != {"command", "directories", "receipt"}:
         raise _reject()
     try:
         steps = bound_contained_steps(request, result, deadline=deadline)
@@ -333,9 +333,13 @@ def authorization_plan(
         or steps["count"] != len(directories)
         or not isinstance(mode, str)
         or mode != result.get("receipt")
+        or mode not in ("live", "carry", "anchor", "anchor_required")
+        or (operation != "runner" and mode != "live")
+        or operation not in ("runner", "capability", "anchor", "literal")
         or not isinstance(role, str)
-        or role not in ("planned", "capability")
+        or role != ("capability" if operation == "capability" else "planned")
         or not isinstance(carry, bool)
+        or carry != (mode == "carry")
     ):
         raise _reject()
     return AuthorizationPlan(text, directories, mode, role, carry)

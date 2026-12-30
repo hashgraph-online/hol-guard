@@ -202,3 +202,112 @@ def test_state_grant_is_bound_to_both_receipts(tmp_path: Path, monkeypatch: pyte
                 recheck()
     finally:
         close_native_residents(guard)
+
+
+@pytest.mark.parametrize(
+    ("raw_action", "raw_grant", "action", "with_grant", "mutation", "expected"),
+    [
+        ("allow", False, "allow", True, None, "changed"),
+        ("review", False, "review", True, None, "changed"),
+        ("block", False, "block", True, None, "changed"),
+        ("review", False, "allow-contained-with-grant", True, None, "changed"),
+        ("allow-contained-with-grant", True, "allow", False, None, "changed"),
+        ("allow-contained-with-grant", True, "allow-contained-with-grant", False, None, "changed"),
+        ("allow-contained-with-grant", True, "allow-contained-with-grant", True, "identity", "changed"),
+        ("allow-contained-with-grant", True, "allow-contained-with-grant", True, "capability", "changed"),
+        ("allow-contained-with-grant", True, "allow-contained-with-grant", True, "route", "changed"),
+        ("allow", True, "allow", False, None, "changed"),
+        ("unrecognized", False, "unrecognized", False, None, "changed"),
+        ("allow", False, "allow", False, None, "none"),
+        ("review", False, "review", False, None, "none"),
+        ("sandbox-required", False, "sandbox-required", False, None, "none"),
+        ("block", False, "block", False, None, "blocked"),
+        ("allow-contained-with-grant", True, "allow-contained-with-grant", True, None, "grant"),
+    ],
+)
+def test_decoded_grant_requires_contained_action(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    raw_action: str,
+    raw_grant: bool,
+    action: str,
+    with_grant: bool,
+    mutation: str | None,
+    expected: str,
+) -> None:
+    """A verifier cannot change which action or grant the resident answered."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from typing import cast
+
+    from codex_plugin_scanner.guard import local_cli_hook
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    store = cast(
+        GuardStore,
+        SimpleNamespace(
+            guard_home=tmp_path,
+            path=tmp_path / "guard.db",
+            guard_source="synthetic",
+            _repair_store_permissions=lambda: None,
+        ),
+    )
+    calls: list[str] = []
+    monkeypatch.setattr(local_cli_hook, "ensure_resident_prerequisite", lambda *_: True)
+    monkeypatch.setattr(local_cli_hook.store_storage_gate, "hold_storage_gate", lambda *_, **__: nullcontext())
+
+    def grant_fields() -> dict[str, object]:
+        return {
+            "cli_id": "local-cli.sample-aaaaaaaa",
+            "identity_hash": "a" * 64,
+            "name": "sample",
+            "capabilities": ["loopback-network"],
+        }
+
+    def route_fields() -> dict[str, object]:
+        return {**local_cli_hook._WIRE["route"], "reason": "synthetic"}
+
+    def observe(**kwargs: object) -> dict[str, object]:
+        calls.append("observation")
+        request = cast("dict[str, object]", kwargs["request"])
+        payload: dict[str, object] = {"action": raw_action}
+        if raw_grant:
+            payload.update(contained_grant=grant_fields(), contained_route=route_fields())
+        return {
+            "schema": local_cli_hook._RESULT_SCHEMA,
+            "request_id": request["request_id"],
+            "request_sha256": "sha256:" + local_cli_hook._canonical_request_sha256(request),
+            "status": "ok",
+            "code": "ok",
+            "payload": payload,
+        }
+
+    def settle(_feature: str, _command: str, request: dict[str, object], **_: object) -> dict[str, object]:
+        calls.append(str(request["operation"]))
+        grant, route = grant_fields(), route_fields()
+        if mutation == "identity":
+            grant["identity_hash"] = "b" * 64
+        elif mutation == "capability":
+            grant["capabilities"] = ["state-dir-read"]
+        elif mutation == "route":
+            route["reason"] = "different reason"
+        return {
+            "action": action,
+            "grant": grant if with_grant else None,
+            "route": route if with_grant else None,
+        }
+
+    monkeypatch.setattr(local_cli_hook, "_resident_request", observe)
+    monkeypatch.setattr(runtime_request, "runtime_answer", settle)
+    with lookup.grant_store(store):
+        if expected in ("changed", "blocked"):
+            reason = lookup.GRANT_CHANGED if expected == "changed" else lookup.GRANT_BLOCKED
+            with pytest.raises(lookup.RestrictedPytestError, match=reason):
+                lookup.decided_grant("sample", workspace=tmp_path, home=tmp_path)
+        else:
+            grant = lookup.decided_grant("sample", workspace=tmp_path, home=tmp_path)
+            if expected == "grant":
+                assert grant is not None and grant.capabilities == ("loopback-network",)
+            else:
+                assert grant is None
+    assert calls == ["observation", "settle"]
