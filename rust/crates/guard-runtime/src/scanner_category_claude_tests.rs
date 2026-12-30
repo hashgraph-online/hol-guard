@@ -25,6 +25,31 @@ fn whole_category_and_shared_aggregate_match_legacy_python() {
 }
 
 #[test]
+fn required_nullable_fields_distinguish_explicit_null_from_omission() {
+    for field in ["entry_suffix", "entry", "plugins_strict", "components"] {
+        let cases = vectors();
+        let original = cases
+            .iter()
+            .find(|row| row["facts"]["packages"][0][field].is_null())
+            .unwrap();
+        let slots = original["slot_count"].as_u64().unwrap() as usize;
+        let mut facts = original["facts"].clone();
+        assert_eq!(evaluate(facts.clone(), slots).unwrap(), original["checks"]);
+        assert!(facts["packages"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove(field)
+            .is_some());
+        assert!(evaluate(facts, slots).is_err(), "missing {field}");
+    }
+    let mut entry = json!({"index": 0, "location": 0, "conflicts": null, "hooks_invalid": false});
+    let present: Entry = serde_json::from_value(entry.clone()).unwrap();
+    assert!(present.conflicts.0.is_none());
+    entry.as_object_mut().unwrap().remove("conflicts");
+    assert!(serde_json::from_value::<Entry>(entry).is_err());
+}
+
+#[test]
 fn malformed_facts_never_become_completed_checks() {
     let original = vectors().remove(0);
     let slots = original["slot_count"].as_u64().unwrap() as usize;

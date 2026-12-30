@@ -256,3 +256,19 @@ def test_legacy_relative_label_is_lazy_for_a_differently_spelled_inside_file(tmp
     target.write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError):
         claude.check_hooks_and_skills(package)
+
+
+@pytest.mark.parametrize("captures", [0, 2])
+def test_selected_category_requires_one_observation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, captures: int
+) -> None:
+    packages, include, _ = cases(tmp_path)[0]
+
+    def malformed_transport(_category, prepare, *_args, **_kwargs):
+        for _ in range(captures):
+            assert prepare() is not None
+        return ()
+
+    monkeypatch.setattr(claude_native, "run_native_category", malformed_transport)
+    with pytest.raises(category_native.NativeCategoryValidationError, match="exactly one"):
+        claude.run_claude_checks(packages[0], include_components=include)

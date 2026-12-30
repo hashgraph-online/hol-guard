@@ -9,6 +9,8 @@ use super::{contains_symlink_component, resolve_candidate, SourcePathDecision};
 
 #[path = "source_path_agent_notes.rs"]
 mod agent_notes;
+#[path = "source_path_literal_name.rs"]
+mod literal_name;
 #[path = "token_words.rs"]
 mod token_words;
 use token_words::credential_qualified;
@@ -374,9 +376,8 @@ fn classify(
     {
         return SourcePathDecision::deny("path_traversal");
     }
-    if stripped
-        .chars()
-        .any(|character| matches!(character, '*' | '?' | '{' | '}'))
+    if literal_name::has_pattern_characters(stripped)
+        && (documents || !literal_name::names_existing_file(target, cwd, home))
     {
         return SourcePathDecision::deny("glob_pattern");
     }

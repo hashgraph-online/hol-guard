@@ -14,7 +14,7 @@ else:
 from ..ecosystems.gemini import HOOKS_CONFIG
 from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult, Finding, Severity
-from .category_native import CheckContract, run_native_category
+from .category_native import CheckContract, NativeCategoryValidationError, run_native_category
 from .category_observed_binding import require_observed_checks
 from .ecosystem_common import SEMVER_RE
 from .gemini_category_binding import gemini_bindings
@@ -324,14 +324,16 @@ def _contracts(observation: GeminiObservation) -> tuple[CheckContract, ...]:
 def run_gemini_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
     """Run the complete category once on the selected native scanner when supported."""
     observation: GeminiObservation | None = None
-    prepared: tuple[dict[str, object], tuple[str, ...]] | None = None
+    prepared: list[tuple[dict[str, object], tuple[str, ...]]] = []
     used_legacy = False
 
     def prepare() -> tuple[dict[str, object], tuple[str, ...]] | None:
-        nonlocal observation, prepared
+        nonlocal observation
         observation = prepare_gemini_observation(package, tomllib.loads)
-        prepared = observation.request() if observation is not None else None
-        return prepared
+        item = observation.request() if observation is not None else None
+        if item is not None:
+            prepared.append(item)
+        return item
 
     def contracts() -> tuple[CheckContract, ...]:
         assert observation is not None
@@ -344,6 +346,8 @@ def run_gemini_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
 
     result = run_native_category("gemini", prepare, compatibility, contracts, allow_captured_fallback=True)
     if not used_legacy:
-        assert prepared is not None
-        require_observed_checks(result, gemini_bindings(*prepared))
+        if len(prepared) != 1:
+            raise NativeCategoryValidationError("Native category requires exactly one captured observation.")
+        facts, slots = prepared[0]
+        require_observed_checks(result, gemini_bindings(facts, slots))
     return result

@@ -7,10 +7,14 @@ const INVALID: &str = "invalid Claude category facts";
 const MAX_PACKAGES: usize = 32;
 const MAX_FACTS: usize = 512;
 
-fn required_option<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+// A present null is a legitimate observation; an absent key is not.
+// The non-Option field type and explicit deserializer preserve that distinction.
+struct RequiredNullable<T>(Option<T>);
+
+fn required_nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
-) -> Result<Option<T>, D::Error> {
-    Option::deserialize(deserializer)
+) -> Result<RequiredNullable<T>, D::Error> {
+    Option::deserialize(deserializer).map(RequiredNullable)
 }
 
 #[derive(Deserialize)]
@@ -29,16 +33,16 @@ struct Package {
     exists: bool,
     name_nonempty_text: bool,
     version_shape: VersionShape,
-    #[serde(deserialize_with = "required_option")]
-    entry_suffix: Option<u32>,
-    #[serde(deserialize_with = "required_option")]
-    entry: Option<Entry>,
+    #[serde(deserialize_with = "required_nullable")]
+    entry_suffix: RequiredNullable<u32>,
+    #[serde(deserialize_with = "required_nullable")]
+    entry: RequiredNullable<Entry>,
     root_strict_present: bool,
-    #[serde(deserialize_with = "required_option")]
-    plugins_strict: Option<Vec<StrictShape>>,
+    #[serde(deserialize_with = "required_nullable")]
+    plugins_strict: RequiredNullable<Vec<StrictShape>>,
     paths: Vec<PathShape>,
-    #[serde(deserialize_with = "required_option")]
-    components: Option<Components>,
+    #[serde(deserialize_with = "required_nullable")]
+    components: RequiredNullable<Components>,
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -62,8 +66,8 @@ enum StrictShape {
 struct Entry {
     index: u32,
     location: usize,
-    #[serde(deserialize_with = "required_option")]
-    conflicts: Option<usize>,
+    #[serde(deserialize_with = "required_nullable")]
+    conflicts: RequiredNullable<usize>,
     hooks_invalid: bool,
 }
 
@@ -226,23 +230,23 @@ fn validate(input: &Input, slot_count: usize) -> bool {
     let mut facts = 0;
     for p in &input.packages {
         if p.marketplace != first.marketplace
-            || p.components.is_some() != first.components.is_some()
+            || p.components.0.is_some() != first.components.0.is_some()
             || p.manifest_location >= slot_count
             || p.marketplace_location >= slot_count
-            || (p.marketplace && (p.entry.is_some() || p.components.is_some()))
-            || (!p.marketplace && (p.root_strict_present || p.plugins_strict.is_some()))
+            || (p.marketplace && (p.entry.0.is_some() || p.components.0.is_some()))
+            || (!p.marketplace && (p.root_strict_present || p.plugins_strict.0.is_some()))
         {
             return false;
         }
-        facts += 6 + p.paths.len() + p.plugins_strict.as_ref().map_or(0, Vec::len);
-        if let Some(entry) = &p.entry {
+        facts += 6 + p.paths.len() + p.plugins_strict.0.as_ref().map_or(0, Vec::len);
+        if let Some(entry) = &p.entry.0 {
             if entry.location >= slot_count
-                || entry.conflicts.is_some_and(|index| index >= slot_count)
+                || entry.conflicts.0.is_some_and(|index| index >= slot_count)
             {
                 return false;
             }
         }
-        if let Some(c) = &p.components {
+        if let Some(c) = &p.components.0 {
             facts += 1 + c.hooks.len() + c.skills.len();
             if c.default_location >= slot_count
                 || c.hooks.iter().any(|h| {
