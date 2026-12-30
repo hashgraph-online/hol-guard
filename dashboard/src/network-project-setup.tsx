@@ -153,6 +153,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     setProofError(null);
     restoreFocus.current = true;
     setReuse([]);
+    setRemember(false);
     setPath("");
     setStep("idle");
   }
@@ -192,6 +193,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     } catch {
       if (signal.aborted) return;
       if (team && folder) {
+        if (folder !== path) setRemember(false);
         setPath(folder);
         setStep("unknown");
         return;
@@ -261,7 +263,6 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       setHelp("Guard couldn’t confirm project notes are ready. Check your settings before trying again.");
     }
   }
-
   const receipt = useRef<ContextWorkspaceScope | null>(null);
   async function chooseFolder(folder: string) {
     receipt.current = null;
