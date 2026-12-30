@@ -12,21 +12,29 @@ stops the run.
 
 from __future__ import annotations
 
+import os
 import sqlite3
-from collections.abc import Callable, Iterable, Iterator
+import time
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .. import store_storage_gate
+from ..models import GuardAction
+from ..native_context import ensure_resident_prerequisite
+from ..native_execution import _resident_request
+from ..native_guard_store import _raise_for_code
 from ..native_hook_availability import offline_availability
+from ..native_stdio import resident_exchange
+from ..sqlite_tuning import sqlite_connect_timeout_seconds, sqlite_operation_deadline_monotonic
 from .contained_denial_note import denial_answer, denial_note
 from .restricted_pytest_model import PYTEST_INVALID_COMMAND_REASON_CODE, RestrictedPytestError
 from .restricted_workspace_grants import ExpectedGrant
 
 if TYPE_CHECKING:
-    from ..local_cli_hook import ContainedGrant
     from ..store import GuardStore
 
 _WIRE = offline_availability()["resident_transport"]["local_cli"]
@@ -64,12 +72,110 @@ def contained_guard_home() -> Path | None:
     return None if guard_home is None else Path(guard_home).resolve()
 
 
+class GrantVerificationError(RuntimeError):
+    """The resident answered but the launcher could not authenticate the reply."""
+
+
+@dataclass(frozen=True, slots=True)
+class ContainedGrant:
+    """The allowed grant a sandbox-bound command runs widened by."""
+
+    cli_id: str
+    identity_hash: str
+    name: str
+    capabilities: tuple[str, ...]
+
+    def prepare_input(self) -> dict[str, object]:
+        """The ``grant`` field of ``prepare_workspace_contained``."""
+        return {"identity_hash": self.identity_hash, "name": self.name, "capabilities": list(self.capabilities)}
+
+
+_OBSERVATION = {
+    "feature": "workspace-grant-observation-v1",
+    "command": ["workspace-grant-observation", "--stdio"],
+    "max_frame": 2 * 1024 * 1024,
+    "reply_limit": 2 * 1024 * 1024,
+    "request": "send",
+    "result": "result",
+}
+ALLOW_CONTAINED_WITH_GRANT: str = _WIRE["contained"]
+
+
+def local_cli_contained_grant(
+    store: GuardStore,
+    *,
+    command: str,
+    cwd: Path,
+    home_dir: Path | None,
+    current_action: GuardAction,
+    reason_code: str | None,
+    grant_allowed: bool = True,
+    path: str | None = None,
+) -> tuple[str, ContainedGrant | None, Mapping[str, str] | None] | None:
+    deadline = time.monotonic() + 10.0
+    if (limit := sqlite_operation_deadline_monotonic()) is not None:
+        deadline = min(deadline, limit)
+        if deadline <= time.monotonic():
+            raise TimeoutError("Guard storage operation deadline expired.")
+    if not ensure_resident_prerequisite(store.guard_home):
+        return None
+    env = dict(os.environ)
+    if path is not None:
+        env["PATH"] = path
+    facts: dict[str, object] = {
+        "store_path": str(store.path),
+        "guard_home": str(store.guard_home),
+        "source": store.guard_source,
+        "busy_timeout_ms": max(1, int(sqlite_connect_timeout_seconds() * 1000)),
+        "command": command,
+        "cwd": str(cwd),
+        "home_dir": None if home_dir is None else str(home_dir),
+        "user_home": str(Path.home()),
+        "env": env,
+        "current_reason_code": reason_code,
+        "current_action": current_action,
+        "grant_allowed": grant_allowed,
+    }
+    with store_storage_gate.hold_storage_gate(store.guard_home, exclusive=False):
+        try:
+            verdict = resident_exchange(_OBSERVATION, facts, store.guard_home, deadline, _resident_request)
+        except (RuntimeError, OSError, ValueError) as error:
+            raise GrantVerificationError from error
+        finally:
+            store._repair_store_permissions()
+    if verdict is None or verdict.get("unbound") is True:
+        return None
+    if "store_error" in verdict:
+        _raise_store_failure(store, verdict["store_error"])
+    fields = verdict["grant"]
+    grant = (
+        None
+        if fields is None
+        else ContainedGrant(fields["cli_id"], fields["identity_hash"], fields["name"], tuple(fields["capabilities"]))
+    )
+    return verdict["action"], grant, verdict["route"]
+
+
+def _raise_store_failure(store: GuardStore, code: str) -> None:
+    """Raise the store failure as a store call would, recovering the store first."""
+
+    try:
+        _raise_for_code(code, None)
+    except sqlite3.DatabaseError as failure:
+        # The step already ran against the failed store: recover it for the
+        # next call, then surface this failure.
+        try:
+            store._recover_fatal_sqlite_store(failure)
+        except Exception as recovery_error:
+            raise recovery_error from failure
+        raise
+
+
 def decided_grant(command: str, *, workspace: Path, home: Path) -> ContainedGrant | None:
     """The grant the store decides for a sandbox-required `command` now."""
     store = _STORE.get()
     if store is None:
         return None
-    from ..local_cli_hook import ALLOW_CONTAINED_WITH_GRANT, GrantVerificationError, local_cli_contained_grant
 
     try:
         decision = local_cli_contained_grant(

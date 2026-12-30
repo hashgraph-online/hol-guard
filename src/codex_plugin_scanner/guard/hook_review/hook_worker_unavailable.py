@@ -11,15 +11,14 @@ from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ..native_hook_availability import (
-    _same_field,
     canonical_harness,
     offline_availability,
     offline_event_name,
+    outage_request,
     projected_route,
-    standalone_unavailable_event,
 )
 from ..native_hook_render import native_render_cli, native_unavailable_event_response
 from ..resident_evidence_edge import PostToolEvidenceAttempt
@@ -97,18 +96,14 @@ def deliver_outage(
     spec = contract["outage_delivery"]["structured"]
     projection = native.get(spec["projection"])
     delivery = native.get(spec["delivery"])
-    bound = (
-        isinstance(delivery, dict)
-        and isinstance(projection, dict)
-        and any(_same_field(projection, allowed) for allowed in spec["documents"].values())
-        and _same_field(delivery, {**response, **projection})
-    )
+    # The driver retains a complete delivery only after rebuilding it from
+    # the accepted base response and one of its two fixed overlays.
     context = {
         "$probe": probe,
         "$original": original and native.get("event_name") == event_name,
         "$current": deadline is None or monotonic() < deadline,
         "$complete": spec["delivery"] in native,
-        "$bound": bound,
+        "$bound": isinstance(delivery, dict),
     }
     action = projected_route(spec["route"], native, context)
     if action == "base":
@@ -131,31 +126,58 @@ def deliver_outage(
 def render_outage(
     *,
     resident: Callable[[], dict[str, object] | None],
-    standalone: Callable[[], dict[str, object] | None],
+    standalone: Callable[[], dict[str, object] | None] | None = None,
+    fallback: dict[str, object] | None = None,
     expected_event: str,
+    deadline: float | None = None,
 ) -> dict[str, object]:
     """Run the packaged read-only attempts. Never reuse another event's verdict or evidence."""
-    renderers = {"resident": resident, "standalone": standalone}
-    protocol = offline_availability()["outage_protocol"]
-    expected = protocol["event_overrides"].get(expected_event, expected_event)
-    for name in protocol["renderers"]:
+    from ..native_hook_edge_envelope import edge_projection
+
+    facts: dict[str, object] = {"outage": expected_event}
+    if fallback is not None:
+        facts["fallback"] = fallback
+
+    def render(step: dict[str, object]) -> dict[str, object]:
         try:
-            reply = renderers[name]()
+            renderer = resident if step["op"] == "resident" else standalone
+            reply = renderer() if renderer else None
         except (OSError, RuntimeError, TypeError, ValueError):
             reply = None
-        document = reply if isinstance(reply, dict) else {}
-        event = document.get("event_name")
-        facts = {
-            "$identified": "event_name" in document,
-            "$response": isinstance(document.get("response"), dict),
-            "$matches": isinstance(event, str) and bool(event) and event == expected,
-        }
-        action = projected_route(protocol["reply"], {}, facts)
-        if action == "accept":
-            return document
-        if action != "retry":
-            break
-    return {}
+        return {"ok": True, "value": reply}
+
+    return edge_projection(facts, None, deadline, render)
+
+
+def worker_outage(
+    payload: dict[str, object],
+    harness: str,
+    event: str,
+    guard_home: Path,
+    deadline: float | None,
+    workspace: Path | None,
+    structured: bool,
+    watch_continue: bool = False,
+    **fields: Any,
+) -> dict[str, object]:
+    """The native session handles the read-only fallback without another process."""
+    fallback = outage_request(payload, False, watch_continue, **fields)
+    fallback.update(harness=harness, include_structured_outage=structured)
+    return render_outage(
+        expected_event=event,
+        deadline=deadline,
+        fallback=fallback,
+        resident=lambda: native_unavailable_event_response(
+            payload,
+            harness,
+            guard_home=guard_home,
+            deadline=deadline,
+            include_structured_outage=structured,
+            workspace=workspace,
+            watch_continue=watch_continue,
+            **fields,
+        ),
+    )
 
 
 def unavailable_event_code(event_name: str) -> str:
@@ -179,21 +201,7 @@ def unavailable_event_response(
     # All supported writers accept a separate activity handoff. Rendering must
     # be read-only so an unanswered call cannot cause a second evidence write.
     worker_event = offline_event_name(payload, worker=True)
-    stamps = render_outage(
-        expected_event=worker_event,
-        resident=lambda: native_unavailable_event_response(
-            payload,
-            harness,
-            guard_home=guard_home,
-            deadline=deadline,
-            record_post_tool_activity=False,
-            include_structured_outage=True,
-            workspace=workspace,
-        ),
-        standalone=lambda: standalone_unavailable_event(
-            payload, harness, deadline=deadline, include_structured_outage=True
-        ),
-    )
+    stamps = worker_outage(payload, harness, worker_event, guard_home, deadline, workspace, True)
     event = stamps.get("event_name")
     response = stamps.get("response")
     probe = True

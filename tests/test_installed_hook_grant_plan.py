@@ -245,8 +245,7 @@ def test_decoded_grant_requires_contained_action(
     from types import SimpleNamespace
     from typing import cast
 
-    from codex_plugin_scanner.guard import local_cli_hook
-    from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.native_context import _canonical_request_sha256
 
     store = cast(
         GuardStore,
@@ -258,8 +257,8 @@ def test_decoded_grant_requires_contained_action(
         ),
     )
     calls: list[str] = []
-    monkeypatch.setattr(local_cli_hook, "ensure_resident_prerequisite", lambda *_: True)
-    monkeypatch.setattr(local_cli_hook.store_storage_gate, "hold_storage_gate", lambda *_, **__: nullcontext())
+    monkeypatch.setattr(lookup, "ensure_resident_prerequisite", lambda *_: True)
+    monkeypatch.setattr(lookup.store_storage_gate, "hold_storage_gate", lambda *_, **__: nullcontext())
 
     def grant_fields() -> dict[str, object]:
         return {
@@ -270,7 +269,7 @@ def test_decoded_grant_requires_contained_action(
         }
 
     def route_fields() -> dict[str, object]:
-        return {**local_cli_hook._WIRE["route"], "reason": "synthetic"}
+        return {**lookup._WIRE["route"], "reason": "synthetic"}
 
     def observe(**kwargs: object) -> dict[str, object]:
         calls.append("observation")
@@ -279,16 +278,17 @@ def test_decoded_grant_requires_contained_action(
         if raw_grant:
             payload.update(contained_grant=grant_fields(), contained_route=route_fields())
         return {
-            "schema": local_cli_hook._RESULT_SCHEMA,
+            "schema": lookup._WIRE["result"],
             "request_id": request["request_id"],
-            "request_sha256": "sha256:" + local_cli_hook._canonical_request_sha256(request),
+            "request_sha256": "sha256:" + _canonical_request_sha256(request),
             "status": "ok",
             "code": "ok",
             "payload": payload,
+            "client_settlement": settle(),
         }
 
-    def settle(_feature: str, _command: str, request: dict[str, object], **_: object) -> dict[str, object]:
-        calls.append(str(request["operation"]))
+    def settle() -> dict[str, object]:
+        calls.append("settle")
         grant, route = grant_fields(), route_fields()
         if mutation == "identity":
             grant["identity_hash"] = "b" * 64
@@ -302,8 +302,7 @@ def test_decoded_grant_requires_contained_action(
             "route": route if with_grant else None,
         }
 
-    monkeypatch.setattr(local_cli_hook, "_resident_request", observe)
-    monkeypatch.setattr(runtime_request, "runtime_answer", settle)
+    monkeypatch.setattr(lookup, "_resident_request", observe)
     with lookup.grant_store(store):
         if expected in ("changed", "blocked"):
             reason = lookup.GRANT_CHANGED if expected == "changed" else lookup.GRANT_BLOCKED

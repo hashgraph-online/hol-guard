@@ -73,6 +73,7 @@ impl Plan {
 const CHANNELS: [(&str, &str); 2] = [("claude-code", "notice"), ("codex", "live_wait")];
 const ORDINARY: &str = "ordinary";
 const NOTICE_RESERVE_MS: u64 = 1000;
+const MAX_NOTICE_RESERVE_MS: u64 = 60_000;
 
 // Only the queue transaction may use a live wait payload or notice key.
 // Reserve a second for the write on both sides of the optional key read.
@@ -83,6 +84,26 @@ fn queue_delivery(harness: &str) -> Value {
         .find_map(|&(host, channel)| (name == host).then_some(channel))
         .unwrap_or(ORDINARY);
     json!({"harness": harness, "channel": channel, "notice_reserve_ms": NOTICE_RESERVE_MS})
+}
+
+/// A stamp is optional for older clients. A conflicting stamp must never
+/// be treated as absent, even when the caller has time to query the store.
+pub(crate) fn checked_delivery(facts: &Value) -> Option<Value> {
+    let harness = facts["harness"].as_str()?;
+    let mut expected = queue_delivery(harness);
+    let stamp = facts.get("stamp")?;
+    if stamp.is_null() {
+        return (facts["expired"] == false).then_some(expected);
+    }
+    let reserve = stamp["notice_reserve_ms"].as_u64()?;
+    if stamp["harness"] != harness
+        || stamp["channel"] != expected["channel"]
+        || !(1..=MAX_NOTICE_RESERVE_MS).contains(&reserve)
+    {
+        return None;
+    }
+    expected["notice_reserve_ms"] = json!(reserve);
+    Some(expected)
 }
 
 const REASON: &str = "reason";
@@ -367,7 +388,7 @@ pub(crate) fn delivery_plan() -> Value {
             "channels": std::collections::BTreeMap::from(CHANNELS),
             "default": ORDINARY,
             "notice_reserve_ms": NOTICE_RESERVE_MS,
-            "max_notice_reserve_ms": 60_000
+            "max_notice_reserve_ms": MAX_NOTICE_RESERVE_MS
         },
         "settlement": settlement(),
         // A stored rule can carry a different note from the outer answer.
@@ -384,7 +405,7 @@ pub(crate) fn delivery_plan() -> Value {
     plan
 }
 
-fn route(edge: &Value, recording: bool, workspace: bool) -> &'static str {
+pub(crate) fn route(edge: &Value, recording: bool, workspace: bool) -> &'static str {
     if edge["local_cli_rule_blocked"] == true {
         return "custom_block";
     }

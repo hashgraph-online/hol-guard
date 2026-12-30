@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any, TypedDict
 
 from . import restricted_git, restricted_node_test, restricted_node_tool, restricted_vitest
-from .contained_authority import AUTHORITY, settled_authority
+from .contained_authority import settled_authority
 from .contained_command_prefix import (
     _assignments_applied,
     read_program_kind,
     read_program_preflight,
 )
 from .contained_test_request import (
+    AuthorizationPlan,
     PlanBudget,
     _names_pytest,
     _reject,
@@ -26,6 +29,7 @@ from .contained_test_request import (
 )
 from .contained_test_request import read_contained_test_request as read_contained_test_request
 from .contained_wrapper import (
+    OutputFilter,
     anchored_sibling_root,
     bounded_output,
     peel_contained_wrapper,
@@ -37,6 +41,30 @@ from .restricted_pytest import RestrictedPytestError, prepare_restricted_pytest,
 from .restricted_pytest_model import PYTEST_INVALID_COMMAND_REASON_CODE
 from .restricted_workspace import receipt_matches
 from .restricted_workspace_windows import run_windows_chain, run_workspace_contained
+
+
+class _Run(TypedDict):
+    authorize: Callable[[dict[str, object]], object]
+    timeout_seconds: int
+    home_dir: Path | None
+    merge_stderr: bool
+
+
+def _drive(
+    effect: Callable[[dict[str, Any]], dict[str, object]], current: Callable[[], object], **facts: object
+) -> str:
+    from ..native_hook_direct import _DRIVER
+    from ..native_runtime import native_runtime_status
+    from ..native_stdio import driver_path, exchange
+
+    deadline = time.monotonic() + 120
+    path = driver_path(_DRIVER, deadline, native_runtime_status(deadline_monotonic=deadline))
+    if path is None:
+        raise _reject()
+    answer = exchange(path, deadline, _DRIVER, {"contained": facts}, effect, propagate_callback_errors=True)
+    if not isinstance(answer, dict) or not isinstance(route := answer.get("route"), str):
+        raise _reject(current())
+    return route
 
 
 def run_authorized_contained_test(
@@ -62,217 +90,154 @@ def run_authorized_contained_test(
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
         raise _reject()
-    if cwd is None:
-        cwd = workspace
+    cwd = cwd or workspace
+    original_input: dict[str, object] = dict(tool_input)
+    text = tool_input["command"]
     refusals: list[RestrictedPytestError] = []
-    if (
-        sys.platform == "win32"
-        and runs_from_workspace(tool_input, workspace)
-        and runs_from_workspace({"cwd": str(cwd)}, workspace)
-    ):
-        # An AppContainer needs a native step plan because it has no shell.
-        first = settled_authority(authorize, payload)
-        if receipt_matches(first) and isinstance(first, Mapping):
-            stepped = run_windows_chain(
+    receipt: object = None
+    root = directory = workspace
+    rooted: dict[str, object] = {}
+    changed: dict[str, object] = {}
+    status: int | None = None
+    peeled: str | tuple[str, Path, OutputFilter | None] | None = None
+    program: tuple[list[str], dict[str, str] | None, int | None, dict[str, object]] | None = None
+    unreadable: Exception | None = None
+
+    def entry(step: dict[str, Any]) -> dict[str, object]:
+        nonlocal receipt, root, directory, rooted, changed, status, peeled, program, unreadable
+        op = step["op"]
+        result: dict[str, object] = {"ok": True}
+        if op in ("receipt", "authorize", "route"):
+            receipt = settled_authority(authorize, rooted if step.get("rooted") else payload)
+            if op == "receipt":
+                result["workspace"] = receipt_matches(receipt) and isinstance(receipt, Mapping)
+            if op == "route":
+                result["route"] = receipt_route(receipt)
+        elif op == "chain" and isinstance(receipt, Mapping):
+            status = run_windows_chain(
                 payload,
                 workspace=workspace,
-                authorize=authorize,
-                first_receipt=first,
-                home_dir=home_dir,
-                timeout_seconds=timeout_seconds,
-                refusals=refusals,
-            )
-            if stepped is not None:
-                return stepped
-    if "cwd" in tool_input:
-        receipt = settled_authority(authorize, payload)
-        root, retry, rooted, changed = directory_plan(payload, receipt=receipt, workspace=workspace, home=home_dir)
-        if retry:
-            # Reauthorize the rooted call before falling back to the explicit directory change.
-            first = settled_authority(authorize, rooted)
-            if receipt_matches(first) and isinstance(first, Mapping):
-                rooted_input = rooted["tool_input"]
-                command = str(rooted_input["command"]) if isinstance(rooted_input, dict) else None
-                try:
-                    step = (
-                        peel_contained_wrapper(command, workspace=root, home=home_dir) if command is not None else None
-                    )
-                except (OSError, RuntimeError, ValueError):
-                    step = None
-                if step is not None:
-                    # Reapply wrapper planning to the rooted call without its cwd argument.
-                    return run_authorized_contained_test(
-                        rooted,
-                        _budget=budget,
-                        workspace=root,
-                        authorize=authorize,
-                        timeout_seconds=timeout_seconds,
-                        cwd=root,
-                        home_dir=home_dir,
-                        merge_stderr=merge_stderr,
-                    )
-                return run_workspace_contained(
-                    rooted,
-                    workspace=root,
-                    cwd=root,
-                    authorize=authorize,
-                    first_receipt=first,
-                    home_dir=home_dir,
-                    timeout_seconds=timeout_seconds,
-                    merge_stderr=merge_stderr,
-                )
-        return run_authorized_contained_test(
-            changed,
-            _budget=budget,
-            workspace=workspace,
-            authorize=authorize,
-            timeout_seconds=timeout_seconds,
-            cwd=cwd,
-            home_dir=home_dir,
-            merge_stderr=merge_stderr,
-        )
-
-    def run_workspace(receipt: object, route: str | None = None) -> int | None:
-        """Run in the workspace sandbox when Rust issued that profile, else None."""
-        matches = receipt_matches(receipt) if route is None else route == "workspace"
-        if not matches or not isinstance(receipt, Mapping):
-            return None
-        return run_workspace_contained(
-            payload,
-            workspace=workspace,
-            cwd=cwd,
-            authorize=authorize,
-            first_receipt=receipt,
-            home_dir=home_dir,
-            timeout_seconds=timeout_seconds,
-            merge_stderr=merge_stderr,
-            refusals=refusals,
-        )
-
-    try:
-        peeled = peel_contained_wrapper(tool_input["command"], workspace=workspace, home=home_dir, cwd=cwd)
-    except (OSError, RuntimeError, ValueError) as error:
-        # Pipelines and lists the wrapper cannot peel (`| sort`, `&&`) still
-        # run as issued when Rust chose the workspace sandbox for them.
-        receipt = settled_authority(authorize, payload)
-        exit_code = run_workspace(receipt)
-        if exit_code is None:
-            if isinstance(error, RestrictedPytestError):
-                raise
-            raise _reject(receipt) from error
-        return exit_code
-    if isinstance(peeled, str):
-        # A trailing group runs the command list inside it, and a virtualenv
-        # activation hands its verdict to the command after it; the pre-tool
-        # pass answered for that command. The call as issued must carry the
-        # receipt; the projected command is then re-authorized on its own and
-        # planned from the text the answer named.
-        receipt = settled_authority(authorize, payload)
-        if receipt_route(receipt) not in ("workspace", "contained"):
-            raise _reject(receipt)
-        return run_authorized_contained_test(
-            {**payload, "tool_input": {**tool_input, "command": peeled}},
-            _budget=budget,
-            workspace=workspace,
-            authorize=authorize,
-            timeout_seconds=timeout_seconds,
-            cwd=cwd,
-            home_dir=home_dir,
-            merge_stderr=merge_stderr,
-        )
-
-    if peeled is not None:
-        # The wrapped original must carry the receipt; the core is then
-        # re-authorized in its resolved directory by the recursive call.
-        receipt = settled_authority(authorize, payload)
-        core, directory, output = peeled
-        workspace, action = wrapper_scope(
-            tool_input["command"], core, directory, workspace=workspace, cwd=cwd, home=home_dir, receipt=receipt
-        )
-        if action == "workspace":
-            if not isinstance(receipt, Mapping):
-                raise _reject()
-            return run_workspace_contained(
-                payload,
-                workspace=workspace,
-                cwd=workspace,
                 authorize=authorize,
                 first_receipt=receipt,
                 home_dir=home_dir,
                 timeout_seconds=timeout_seconds,
-                merge_stderr=merge_stderr,
+                refusals=refusals,
             )
+            result["ended"] = status is not None
+        elif op == "directory":
+            root, retry, rooted, changed = directory_plan(payload, receipt=receipt, workspace=workspace, home=home_dir)
+            result["retry"] = retry
+        elif op == "peel":
+            try:
+                peeled = (
+                    peel_contained_wrapper(text, workspace=root, home=home_dir)
+                    if step.get("rooted")
+                    else peel_contained_wrapper(text, workspace=workspace, home=home_dir, cwd=cwd)
+                )
+                result["shape"] = "projection" if isinstance(peeled, str) else "wrapper" if peeled else "plain"
+            except (OSError, RuntimeError, ValueError) as error:
+                unreadable = error
+                result["shape"] = "plain" if step.get("rooted") else "invalid"
+        elif op == "scope" and isinstance(peeled, tuple):
+            core, directory, _ = peeled
+            root, action = wrapper_scope(
+                text, core, directory, workspace=workspace, cwd=cwd, home=home_dir, receipt=receipt
+            )
+            result["action"] = action
+        elif op == "sibling":
+            sibling = anchored_sibling_root(text, workspace=workspace, cwd=cwd, home=home_dir)
+            result["found"] = sibling is not None
+            root = sibling or workspace
+        elif op == "program":
+            try:
+                program = read_program_preflight(text)
+            except (ValueError, RestrictedPytestError) as error:
+                unreadable = error
+            result.update(assignments=program is not None and program[1] is not None, core=bool(program and program[0]))
+        else:
+            raise _reject()
+        return result
+
+    windows = (
+        sys.platform == "win32"
+        and runs_from_workspace(tool_input, workspace)
+        and runs_from_workspace({"cwd": str(cwd)}, workspace)
+    )
+    route = _drive(entry, lambda: receipt, phase="entry", windows=windows, directory="cwd" in tool_input)
+    common = _Run(authorize=authorize, timeout_seconds=timeout_seconds, home_dir=home_dir, merge_stderr=merge_stderr)
+
+    def run_workspace(first: object) -> int | None:
+        if not receipt_matches(first) or not isinstance(first, Mapping):
+            return None
+        return run_workspace_contained(
+            payload, workspace=workspace, cwd=cwd, first_receipt=first, refusals=refusals, **common
+        )
+
+    if route == "ended" and status is not None:
+        return status
+    if route in ("workspace", "root_workspace", "sibling_workspace", "scope_workspace") and isinstance(
+        receipt, Mapping
+    ):
+        return run_workspace_contained(
+            rooted if route == "root_workspace" else payload,
+            workspace=workspace if route == "workspace" else root,
+            cwd=cwd if route == "workspace" else root,
+            first_receipt=receipt,
+            refusals=refusals if route == "workspace" else None,
+            **common,
+        )
+    if route == "invalid":
+        if isinstance(unreadable, RestrictedPytestError):
+            raise unreadable
+        raise _reject(receipt) from unreadable
+    if route in ("root", "changed"):
+        return run_authorized_contained_test(
+            rooted if route == "root" else changed,
+            workspace=root if route == "root" else workspace,
+            cwd=root if route == "root" else cwd,
+            _budget=budget,
+            **common,
+        )
+    if route == "project" and isinstance(peeled, str):
+        return run_authorized_contained_test(
+            {**payload, "tool_input": {**tool_input, "command": peeled}},
+            workspace=workspace,
+            cwd=cwd,
+            _budget=budget,
+            **common,
+        )
+    if route in ("wrapped", "core") and isinstance(peeled, tuple):
+        core, directory, output = peeled
+        common["merge_stderr"] = output is not None and output.merge_stderr
         with bounded_output(output):
             exit_code = run_authorized_contained_test(
                 {**payload, "cwd": str(directory), "tool_input": {**tool_input, "command": core}},
-                _budget=budget,
-                workspace=workspace,
-                authorize=authorize,
-                timeout_seconds=timeout_seconds,
+                workspace=root,
                 cwd=directory,
-                home_dir=home_dir,
-                merge_stderr=output is not None and output.merge_stderr,
-                wrapped=payload if action == "wrapped" else None,
+                wrapped=payload if route == "wrapped" else None,
+                _budget=budget,
+                **common,
             )
         status_line = output.status_line(exit_code) if output is not None else None
         if status_line is None:
-            # The shell reached no echo, so the command ends on the status the
-            # run itself reached, which after a bounded filter is the filter's
-            # and after a chain its last stage's.
             return exit_code if output is None else output.ended(exit_code)
-        # The shell's status is the echo's own.
         sys.stdout.write(status_line)
         sys.stdout.flush()
         return 0
-
-    anchored = anchored_sibling_root(tool_input["command"], workspace=workspace, cwd=cwd, home=home_dir)
-    receipt = settled_authority(authorize, payload) if anchored is not None else None
-    if anchored is not None and receipt_matches(receipt) and isinstance(receipt, Mapping):
-        # An absolute script in a sibling repository runs from that root, as
-        # after `cd <root> &&`; any other receipt takes the paths below.
-        return run_workspace_contained(
-            payload,
-            workspace=anchored,
-            cwd=anchored,
-            authorize=authorize,
-            first_receipt=receipt,
-            home_dir=home_dir,
-            timeout_seconds=timeout_seconds,
-            merge_stderr=merge_stderr,
-        )
-    program = None
-    unreadable: Exception | None = None
-    try:
-        program = read_program_preflight(tool_input["command"])
-    except (ValueError, RestrictedPytestError) as error:
-        unreadable = error
-    if program is not None and program[1] is not None:
-        core, assignments = program[0], program[1]
-        # Like a wrapper: the original carries the receipt, then the core is
-        # authorized again and runs with the assignments exported (a dropped
-        # data setting too). A workspace receipt runs the original as issued.
-        receipt = settled_authority(authorize, payload)
-        route = receipt_route(receipt)
-        exit_code = run_workspace(receipt, route)
-        if exit_code is not None:
-            return exit_code
-        if not core or route != "contained":
-            raise _reject(receipt if core else None)
-        with _assignments_applied(assignments):
-            literal = authorization_plan("literal", core, budget=budget)
+    if route == "assign" and program is not None and program[1] is not None:
+        with _assignments_applied(program[1]):
+            literal = authorization_plan("literal", program[0], budget=budget)
             return run_authorized_contained_test(
                 {**payload, "tool_input": {**tool_input, "command": literal.command}},
-                _budget=budget,
                 workspace=workspace,
-                authorize=authorize,
-                timeout_seconds=timeout_seconds,
                 cwd=cwd,
-                home_dir=home_dir,
-                merge_stderr=merge_stderr,
-                # Keep the policy check for tools supplied by the parent.
                 wrapped=wrapped,
                 issued=receipt if isinstance(receipt, Mapping) else None,
+                _budget=budget,
+                **common,
             )
+    if route != "plan":
+        raise _reject(None if route == "empty" else receipt)
 
     planned_command: list[str] | None = None
     try:
@@ -282,6 +247,7 @@ def run_authorized_contained_test(
         command, _, clock, classification = program
         if clock is not None:
             timeout_seconds = min(timeout_seconds, clock)
+            common["timeout_seconds"] = timeout_seconds
 
         kind = read_program_kind(command, classification)
         package_test = kind == "package_test"
@@ -289,31 +255,24 @@ def run_authorized_contained_test(
             command = list(resolve_package_test(command, workspace=workspace, cwd=cwd))
             kind = read_program_kind(command, resolved=True)
         planned_command = command
-        inline_plan = node_tool_plan = git_plan = vitest_plan = node_test_plan = None
-        if kind == "inline_eval":
-            inline_plan = prepare_restricted_inline_eval(command, workspace=workspace, cwd=cwd, home_dir=home_dir)
-        elif kind == "node_tool":
-            node_tool_plan = restricted_node_tool.prepare_restricted_node_tool(
-                command, workspace=workspace, cwd=cwd, home_dir=home_dir
-            )
-        elif kind == "git":
-            git_plan = restricted_git.prepare_restricted_git(command, workspace=workspace, cwd=cwd, home_dir=home_dir)
-        elif kind == "vitest":
-            vitest_plan = restricted_vitest.prepare_restricted_vitest(
-                command, workspace=workspace, cwd=cwd, home_dir=home_dir
-            )
-        elif kind == "node_test":
-            node_test_plan = restricted_node_test.prepare_restricted_node_test(
-                command, workspace=workspace, cwd=cwd, home_dir=home_dir
+        prepare = {
+            "inline_eval": prepare_restricted_inline_eval,
+            "node_tool": restricted_node_tool.prepare_restricted_node_tool,
+            "git": restricted_git.prepare_restricted_git,
+            "vitest": restricted_vitest.prepare_restricted_vitest,
+            "node_test": restricted_node_test.prepare_restricted_node_test,
+        }.get(kind)
+        prepared = None
+        if prepare is None:
+            if kind != "pytest":
+                raise _reject()
+            prepare_restricted_pytest(
+                command, workspace=workspace, cwd=cwd, home_dir=home_dir, read_only_workspace=True
             )
         else:
-            prepare_restricted_pytest(
-                command,
-                workspace=workspace,
-                cwd=cwd,
-                home_dir=home_dir,
-                read_only_workspace=True,
-            )
+            prepared = prepare(command, workspace=workspace, cwd=cwd, home_dir=home_dir)
+            if prepared is None:
+                raise _reject()
     except RestrictedPytestError as error:
         # The read-only planners reject the mutating shapes (`git add && git
         # commit`, `node -e`, `./todo.py`) that Rust sends to the workspace
@@ -339,14 +298,8 @@ def run_authorized_contained_test(
     # Native authority names the receipt this planned run must carry, from the
     # same reason table the hook renders receipts with. A run the workspace
     # sandbox took never needs it, so it is asked only once that sandbox declines.
-    plan_profile: str | None = None
-    if inline_plan is not None:
-        plan_profile = inline_plan.profile_version
-    elif node_tool_plan is not None:
-        plan_profile = node_tool_plan.profile_version
-
-    plan = vitest_plan if vitest_plan is not None else node_tool_plan
-    plan_cwd = getattr(plan, "cwd", None)
+    plan_profile = prepared.profile_version if prepared is not None and kind in ("inline_eval", "node_tool") else None
+    plan_cwd = getattr(prepared, "cwd", None) if kind in ("vitest", "node_tool") else None
     context = {
         "kind": kind,
         "profile": plan_profile,
@@ -356,85 +309,100 @@ def run_authorized_contained_test(
         "plan": str(plan_cwd) if isinstance(plan_cwd, Path) else None,
     }
 
-    def verify(response: object, role: str, mode: str, argv: tuple[str, ...] = ()) -> None:
-        action = check_receipt(kind, plan_profile, command, response, role=role, mode=mode, issued=issued is not None)
-        if action == "finish":
-            return
-        if wrapped is None:
-            raise _reject(response)
-        if action == "original":
-            retry = dict(wrapped)
-        elif action == "anchor":
-            issued_input = wrapped.get("tool_input")
-            if not isinstance(issued_input, dict):
+    runner = None if kind == "git" else prepared
+
+    def verify(phase: str, argv: tuple[str, ...] = ()) -> None:
+        response = receipt
+        steps: AuthorizationPlan | None = None
+
+        def effect(step: dict[str, Any]) -> dict[str, object]:
+            nonlocal response, steps, argv
+            op = step["op"]
+            if op == "check":
+                action = check_receipt(
+                    kind,
+                    plan_profile,
+                    command,
+                    response,
+                    role=step["role"],
+                    mode=step["mode"],
+                    issued=issued is not None,
+                )
+                return {"ok": True, "action": action}
+            if op == "steps":
+                operation = step["operation"]
+                if operation == "literal":
+                    steps = authorization_plan(operation, command, budget=budget)
+                else:
+                    if operation == "runner" and runner is not None:
+                        argv = runner.command
+                    steps = authorization_plan(operation, argv, budget=budget, **context)
+                return {"ok": True, "count": len(steps.directories), "role": steps.role, "mode": steps.mode}
+            if op == "budget":
+                budget.remaining_deadline()
+                return {"ok": True}
+            if op == "live" and steps is not None:
+                directory = steps.directories[step["index"]]
+                retry = {**payload, "tool_input": {**original_input, "command": steps.command}}
+                if directory is not None:
+                    retry["cwd"] = directory
+            elif op == "original" and wrapped is not None:
+                retry = dict(wrapped)
+            elif op == "anchor" and wrapped is not None and isinstance(original := wrapped.get("tool_input"), dict):
+                anchor = authorization_plan("anchor", argv, budget=budget, **context)
+                retry = {**wrapped, "tool_input": {**original, "command": anchor.command}}
+            else:
                 raise _reject()
-            anchor = authorization_plan("anchor", argv, budget=budget, **context)
-            retry = {**wrapped, "tool_input": {**issued_input, "command": anchor.command}}
-        else:
-            raise _reject(response)
-        fresh = settled_authority(authorize, retry)
-        if check_receipt(kind, plan_profile, command, fresh, role=role, issued=issued is not None) != "finish":
-            raise _reject(fresh)
-
-    verify(receipt, "package" if package_test else "planned", "initial")
-    if package_test:
-        literal = authorization_plan("literal", command, budget=budget)
-        underlying = {**payload, "tool_input": {**tool_input, "command": literal.command}}
-        verify(settled_authority(authorize, underlying), literal.role, literal.mode)
-
-    def reauthorize(operation: str, argv: tuple[str, ...]) -> None:
-        steps = authorization_plan(operation, argv, budget=budget, **context)
-        request = {**payload, "tool_input": {**tool_input, "command": steps.command}}
-        for directory in steps.directories:
-            current = request if directory is None else {**request, "cwd": directory}
-            response = settled_authority(authorize, current)
-            if steps.carry:
+            response = settled_authority(authorize, retry)
+            if step.get("carry"):
                 response = carried_receipt(response, issued)
-            verify(response, steps.role, steps.mode, argv)
-            budget.remaining_deadline()
+            return {"ok": True}
+
+        if (
+            _drive(
+                effect,
+                lambda: response,
+                phase=phase,
+                kind=kind,
+                wrapped=wrapped is not None,
+                package=package_test,
+                runner=runner is not None,
+            )
+            != "verified"
+        ):
+            raise _reject(response)
+
+    verify("planned")
 
     def authorize_capability(argv: tuple[str, ...]) -> None:
-        reauthorize("capability", argv)
+        verify("capability", argv)
 
-    runner = inline_plan or node_tool_plan or vitest_plan or node_test_plan
-    if (AUTHORITY["runner_rechecks"][kind] is None) != (runner is None):
-        raise _reject()
-    if runner is not None:
-        reauthorize("runner", runner.command)
-
-    if inline_plan is not None:
-        return run_restricted_inline_eval(
-            inline_plan,
-            timeout_seconds=timeout_seconds,
-            authorize_capability=authorize_capability,
-            merge_stderr=merge_stderr,
+    if prepared is not None:
+        if kind == "git":
+            return restricted_git.run_restricted_git(
+                prepared, timeout_seconds=timeout_seconds, merge_stderr=merge_stderr
+            )
+        if kind in ("inline_eval", "node_tool"):
+            execute = (
+                run_restricted_inline_eval if kind == "inline_eval" else restricted_node_tool.run_restricted_node_tool
+            )
+            return execute(
+                prepared,
+                timeout_seconds=timeout_seconds,
+                authorize_capability=authorize_capability,
+                merge_stderr=merge_stderr,
+            )
+        run = (
+            restricted_vitest.run_restricted_vitest
+            if kind == "vitest"
+            else restricted_node_test.run_restricted_node_test
         )
-    if node_tool_plan is not None:
-        return restricted_node_tool.run_restricted_node_tool(
-            node_tool_plan,
-            timeout_seconds=timeout_seconds,
-            authorize_capability=authorize_capability,
-            merge_stderr=merge_stderr,
-        )
-    if git_plan is not None:
-        return restricted_git.run_restricted_git(git_plan, timeout_seconds=timeout_seconds, merge_stderr=merge_stderr)
-    if vitest_plan is not None:
-        return restricted_vitest.run_restricted_vitest(
+        return run(
             command,
             workspace=workspace,
             cwd=cwd,
             timeout_seconds=timeout_seconds,
-            prepared_plan=vitest_plan,
-            authorize_capability=authorize_capability,
-            merge_stderr=merge_stderr,
-        )
-    if node_test_plan is not None:
-        return restricted_node_test.run_restricted_node_test(
-            command,
-            workspace=workspace,
-            cwd=cwd,
-            timeout_seconds=timeout_seconds,
-            prepared_plan=node_test_plan,
+            prepared_plan=prepared,
             authorize_capability=authorize_capability,
             merge_stderr=merge_stderr,
         )

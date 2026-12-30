@@ -336,14 +336,14 @@ def bind_resident(binary: str) -> Path:
 
 
 def memoized_compose(home: Path) -> Compose:
-    from codex_plugin_scanner.guard.native_hook_artifact_compose import native_hook_compose
+    from codex_plugin_scanner.guard.native_resident_query import resident_query
 
     answers: dict[str, dict[str, Any]] = {}
 
     def compose(kind: str, fields: dict[str, Any]) -> dict[str, Any]:
         key = kind + json.dumps(fields, sort_keys=True)
         if key not in answers:
-            answers[key] = native_hook_compose(kind, fields, guard_home=home)
+            answers[key] = resident_query(kind, fields, guard_home=home)
         return answers[key]
 
     return compose

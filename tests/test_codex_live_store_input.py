@@ -89,7 +89,7 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(
     monkeypatch.setattr(revalidation_module, "native_runtime_status", lambda **_kwargs: runtime)
     monkeypatch.setattr(revalidation_module, "_call", precheck)
     monkeypatch.setattr(revalidation_module, "_project_input", no_extra_projection)
-    monkeypatch.setattr(revalidation_module, "native_hook_compose", unexpected_settlement)
+    monkeypatch.setattr(revalidation_module, "resident_query", unexpected_settlement)
     prepared = (
         {
             "precheck": {

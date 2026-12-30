@@ -28,7 +28,7 @@ fn canonical_uuid(text: &str) -> bool {
         && text.split('-').all(lowercase_hex)
 }
 
-fn request_id(text: &str) -> bool {
+pub(crate) fn request_id(text: &str) -> bool {
     text.strip_prefix(REQUEST_PREFIX)
         .is_some_and(|rest| rest.len() == REQUEST_HEX_LEN && lowercase_hex(rest))
 }

@@ -479,6 +479,8 @@ mod backup;
 pub(crate) mod control;
 #[path = "hook_removal_controller.rs"]
 pub(crate) mod controller;
+#[path = "hook_removal_driver.rs"]
+pub(crate) mod driver;
 #[path = "hook_removal_sweep_replace.rs"]
 mod replacement;
 use replacement::replace;

@@ -207,6 +207,9 @@ pub(crate) fn availability_query(payload: &Map<String, Value>) -> Value {
             .filter(|value| !value.is_empty());
         response["runtime_harness"] = json!(harness);
     }
+    if let Some(request) = payload.get("worker_dispatch") {
+        response["worker_dispatch"] = json!(crate::hook_worker_route::dispatch(request, &response));
+    }
     if let Some(route) = payload
         .get("worker_route_request")
         .and_then(Value::as_object)

@@ -124,17 +124,6 @@ def _literal_int(node: ast.expr, path: Path, depth: int = 0) -> int | None:
 
     if depth > 16:
         return None
-    if path == _GUARD / "native_hook_artifact_compose.py" and ast.unparse(node) == (
-        "_QUERIES[kind].get('max_request_bytes', _WIRE['max_request_bytes'])"
-    ):
-        # Check every query override and the fallback without importing the bridge.
-        contract = _GUARD / "contracts" / "hook-offline-availability.v1.json"
-        wire = json.loads(contract.read_text(encoding="utf-8"))["resident_transport"]["artifact"]
-        default = wire[_BOUND_KEYWORD]
-        bounds = [default, *(q.get(_BOUND_KEYWORD, default) for q in wire["queries"].values())]
-        if not wire["queries"] or not all(type(bound) is int and bound > 0 for bound in bounds):
-            return None
-        return max(bounds)
     if isinstance(node, ast.Constant):
         return node.value if isinstance(node.value, int) else None
     if isinstance(node, ast.Name):
@@ -211,6 +200,13 @@ def _sites() -> list[_Site]:
                     value=_literal_int(node, path),
                 )
             )
+    # The native driver now supplies these bounds to the shared transport.
+    contract = _GUARD / "contracts" / "hook-offline-availability.v1.json"
+    wire = json.loads(contract.read_text(encoding="utf-8"))["resident_transport"]["artifact"]
+    default = wire[_BOUND_KEYWORD]
+    bounds = [default, *(q.get(_BOUND_KEYWORD, default) for q in wire["queries"].values())]
+    assert wire["queries"] and all(type(bound) is int and bound > 0 for bound in bounds)
+    sites.append(_Site(module=contract.name, line=1, source="artifact", value=max(bounds)))
     return sites
 
 

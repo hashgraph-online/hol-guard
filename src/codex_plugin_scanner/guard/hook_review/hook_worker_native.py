@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from ..native_hook_availability import offline_availability
+from ..native_hook_direct import _DRIVER as _DRIVER
 from ..native_hook_direct import dispatch_native_review
-from ..native_hook_edge_envelope import completed_harness_response, handoff_plan, pre_tool_handoff
+from ..native_hook_edge_envelope import completed_harness_response
 from ..native_hook_render import (
     native_allowed_exact_command_block_response,
     native_posture_granted,
@@ -19,6 +21,7 @@ from ..native_resident_client import (
     record_native_resident_client_failure_code,
 )
 from ..native_runtime import NativeRuntimeStatus
+from ..native_stdio import NestedExchange, driver_path, exchange
 from ..resident_evidence_edge import PostToolEvidenceAttempt, evidence_plan
 from .hook_native_review_approval import pause_native_pre_tool_for_approval
 from .hook_worker_native_evidence import (
@@ -39,8 +42,7 @@ from .hook_worker_unavailable import structured_outage_overlay, unavailable_even
 
 
 def _edge_harness_response(edge: Mapping[str, object], deadline: float | None = None) -> dict[str, object]:
-    """The harness response Rust rendered for the edge decision."""
-
+    """Return the native rendering, including observations from legacy edges."""
     rendered = edge["harness_response"]
     if not isinstance(rendered, dict):
         raise ValueError(_OUTAGES["invalid"]["reason_code"])
@@ -48,7 +50,6 @@ def _edge_harness_response(edge: Mapping[str, object], deadline: float | None = 
 
 
 _OUTAGES = offline_availability()["pre_tool"]["outages"]
-_REFRESH = offline_availability()["review_refresh"]
 
 
 class _HookWorkerMetrics(Protocol):
@@ -56,7 +57,10 @@ class _HookWorkerMetrics(Protocol):
 
 
 if TYPE_CHECKING:
+    from typing_extensions import Unpack
+
     from ..store import GuardStore
+    from .hook_worker_native_review import ReviewInputs
 
 
 class _HookWorkerNativeHost(Protocol):
@@ -112,41 +116,8 @@ class HookWorkerNativeMixin:
         )
         return {**response, **overlay} if overlay else response
 
-    def _review_native_edge(
-        self: _HookWorkerNativeHost,
-        *,
-        payload: dict[str, object],
-        harness: str,
-        event_name: str,
-        default_harness: str,
-        home_dir: Path,
-        guard_home: Path,
-        workspace: Path | None,
-        deadline: float | None,
-        claim_saved_approval: bool = True,
-        claimed_saved_allow_hash: str | None = None,
-        claimed_approval_request_id: str | None = None,
-        policy_snapshot: Mapping[str, object] | None = None,
-        workspace_policy_observed: bool = False,
-        post_tool_evidence: PostToolEvidenceAttempt | None = None,
-    ) -> dict[str, object]:
-        return review_native_edge(
-            self,
-            payload=payload,
-            harness=harness,
-            event_name=event_name,
-            default_harness=default_harness,
-            home_dir=home_dir,
-            guard_home=guard_home,
-            workspace=workspace,
-            deadline=deadline,
-            claim_saved_approval=claim_saved_approval,
-            claimed_saved_allow_hash=claimed_saved_allow_hash,
-            claimed_approval_request_id=claimed_approval_request_id,
-            policy_snapshot=policy_snapshot,
-            workspace_policy_observed=workspace_policy_observed,
-            post_tool_evidence=post_tool_evidence,
-        )
+    def _review_native_edge(self: _HookWorkerNativeHost, **request: Unpack[ReviewInputs]) -> dict[str, object]:
+        return review_native_edge(self, **request)
 
     # Rust owns transition request identity validation before this edge runs.
     def _review_native_edge_with_snapshot(
@@ -175,11 +146,29 @@ class HookWorkerNativeMixin:
         post_tool_evidence = delivery.attempt if delivery is not None else None
         if post_tool_evidence is None and evidence_plan(event_name)["edge"] == "post":
             post_tool_evidence = PostToolEvidenceAttempt()
-        rejections = _REFRESH["rejections"].get(event_name, {})
-        edge: dict[str, object] | None = None
-        for attempt in _REFRESH["dispatch_attempts"]:
+        from ..resident_evidence_dispatch import writer_methods
+
+        accepted_edge: dict[str, object] = {}
+        native_event, native_harness = event_name, harness
+        limit = (deadline if deadline is not None else time.monotonic() + 60) + 1
+        facts: dict[str, object] = {
+            "event": event_name,
+            "claim": claim_saved_approval,
+            "writer": callable(getattr(self.activity_writer, writer_methods()["pre"], None)),
+            "uncertain": post_tool_evidence is not None and post_tool_evidence.uncertain,
+            "deferred": defer_accepted_recording,
+            "workspace": workspace is not None,
+            "state": 0 if policy_snapshot is None else 1 + int(policy_snapshot.get("mode") == "enforce"),
+        }
+
+        def dispatch(request: dict[str, Any], nested: NestedExchange | None) -> dict[str, object]:
+            nonlocal accepted_edge, accepted_receipt, native_event, native_harness
+            if deadline is not None and time.monotonic() >= deadline:
+                return {"ok": True, "answered": False, "uncertain": True}
             edge, direct_answer = dispatch_native_review(
                 self,
+                operation=request,
+                nested=nested,
                 payload=payload,
                 harness=harness,
                 event_name=event_name,
@@ -194,42 +183,134 @@ class HookWorkerNativeMixin:
                 claim_saved_approval=claim_saved_approval,
                 **({"post_tool_evidence": post_tool_evidence} if post_tool_evidence is not None else {}),
             )
-            if edge is not None:
+            reply: dict[str, object] = {
+                "ok": True,
+                "answered": edge is not None,
+                "failure": native_resident_client_failure_code(),
+                "uncertain": post_tool_evidence is not None and post_tool_evidence.uncertain,
+            }
+            if edge is None:
+                return reply
+            accepted_edge = edge
+            if post_tool_evidence is not None:
+                post_tool_evidence.observe_edge(direct_answer, edge.get("activity_recorded") is True)
+            accepted_receipt = self._record_native_decision_receipt(edge.get("receipt"))
+            if delivery is not None:
+                delivery.receipt = accepted_receipt
+                delivery.receipt_recorded = edge.get("receipt_recorded") is True
+                delivery.activity_recorded = edge.get("activity_recorded") is True
+            if not direct_answer:
+                native_event, native_harness = str(edge["event_name"]), str(edge["harness"])
+                reply.update(
+                    edge=edge,
+                    accepted=accepted_receipt is not None,
+                    combined=final_pre_tool_handoff_supported(self),
+                    expired=deadline is not None and time.monotonic() >= deadline,
+                    recording=recording_only,
+                )
+            return reply
+
+        def respond(request: dict[str, Any], nested: NestedExchange | None = None) -> dict[str, object] | None:
+            nonlocal policy_snapshot, recording_only
+            op = request.get("op")
+            if op in ("direct", "edge"):
+                return dispatch(request, nested)
+            if op == "refresh" and policy_snapshot is not None:
+                if deadline is not None and time.monotonic() >= deadline:
+                    return {"ok": True}
+                fresh = superseded_post_tool_snapshot(
+                    self, policy_snapshot, event_name, guard_home=guard_home, workspace=workspace, deadline=deadline
+                )
+                if fresh is None:
+                    return {"ok": True}
+                policy_snapshot = fresh
+                recording_only = native_posture_granted(
+                    "recording", fresh, harness, guard_home=guard_home, deadline=deadline
+                )
+                record_native_resident_client_failure_code(None)
+                return {"ok": True, "enforce": fresh.get("mode") == "enforce"}
+            native_result = cast("Mapping[str, object]", accepted_edge["result"])
+            if op == "approval":
+                callback = pause_native_pre_tool_for_approval(
+                    self.store,
+                    harness=native_harness,
+                    payload=payload,
+                    native_result=native_result,
+                    native_receipt=accepted_receipt,
+                    nested=nested,
+                    workspace=workspace,
+                    guard_home=guard_home,
+                    home_dir=home_dir,
+                    deadline=deadline,
+                    claim_saved_approval=claim_saved_approval,
+                    claimed_saved_allow_hash=claimed_saved_allow_hash,
+                    claimed_approval_request_id=claimed_approval_request_id,
+                    local_cli_rule=cast("Mapping[str, object] | None", accepted_edge.get("local_cli_rule")),
+                    exact_command_block=accepted_edge.get("exact_command_block"),
+                    queue_stamp=accepted_edge.get("queue_delivery"),
+                    review_evidence=cast("Mapping[str, object] | None", accepted_edge.get("review_evidence")),
+                )
+                return {"ok": True, "response": callback}
+            if op == "exact":
+                edge_hint = accepted_edge.get("exact_command_block")
+                command_check = native_allowed_exact_command_block_response(
+                    self.store,
+                    harness=native_harness,
+                    payload=payload,
+                    native_result=native_result,
+                    workspace=workspace,
+                    edge_hint=edge_hint,
+                    deadline=deadline,
+                )
+                return {"ok": True, "response": command_check.response, "failure": command_check.failure_code}
+
+            if op == "post":
                 if post_tool_evidence is not None:
-                    post_tool_evidence.observe_edge(direct_answer, edge.get("activity_recorded") is True)
-                accepted_receipt = self._record_native_decision_receipt(edge.get("receipt"))
-                if delivery is not None:
-                    delivery.receipt = accepted_receipt
-                    delivery.receipt_recorded = edge.get("receipt_recorded") is True
-                    delivery.activity_recorded = edge.get("activity_recorded") is True
-                if direct_answer:
-                    return _edge_harness_response(edge, deadline), True
-                break
-            failure = native_resident_client_failure_code()
-            state = 0 if policy_snapshot is None else 1 + int(policy_snapshot.get("mode") == "enforce")
-            row = rejections.get(failure)
-            route = attempt[row[state]][int(direct_answer)] if row and row[state] else None
-            if route == "fence":
+                    post_tool_evidence.activity_submitted = True
+                submit_post_tool_edge(
+                    self,
+                    harness=native_harness,
+                    payload=payload,
+                    receipt=accepted_receipt,
+                    receipt_recorded=request["receipt_recorded"],
+                    activity_recorded=accepted_edge.get("activity_recorded") is True,
+                    discovery_recorded=accepted_edge.get("post_tool_discovery_recorded") is True,
+                )
+            elif op == "receipt":
+                submit_edge_receipt(self, accepted_receipt, recorded=False)
+            elif op == "activity":
+                _record_native_pre_activity(
+                    self,
+                    native_harness,
+                    payload,
+                    request["response"],
+                    accepted_receipt,
+                    recorded=request["recorded"],
+                    receipt_recorded=request["receipt_recorded"],
+                )
+            else:
+                return None
+            return {"ok": True}
+
+        path = driver_path(_DRIVER, limit, self._native_runtime_status())
+        result = (
+            exchange(path, limit, _DRIVER, facts, respond, propagate_callback_errors=True, nested_responder=respond)
+            if path
+            else None
+        )
+        outcome: dict[str, Any] = result if isinstance(result, dict) else {}
+        failure = outcome.get("failure")
+        if isinstance(failure, str):
+            if outcome.get("rejection") == "fence":
                 raise PolicySourceFenceBusyError(failure)
-            if route == "refresh" and failure is not None and policy_snapshot is not None:
+            if outcome.get("rejection") == "refresh" and policy_snapshot is not None:
                 raise NativePolicyBindingRefreshError(
                     failure, policy_snapshot.get("generation"), recording_only=recording_only
                 )
-            if route != "post" or policy_snapshot is None:
-                break
-            refreshed = superseded_post_tool_snapshot(
-                self, policy_snapshot, event_name, guard_home=guard_home, workspace=workspace, deadline=deadline
-            )
-            if refreshed is None:
-                break
-            # The tool already ran; review its result once under the binding
-            # that replaced ours instead of answering PostToolUse fail-safe.
-            policy_snapshot = refreshed
-            recording_only = native_posture_granted(
-                "recording", refreshed, harness, guard_home=guard_home, deadline=deadline
-            )
-            record_native_resident_client_failure_code(None)
-        if edge is None:
+        if outcome.get("direct") is True:
+            edge = accepted_edge
+            return _edge_harness_response(edge, deadline), True
+        if not accepted_edge:
             if post_tool_evidence is not None and post_tool_evidence.claim_outage_activity(event_name, {}):
                 self._record_post_tool_activity(
                     harness=harness,
@@ -249,135 +330,24 @@ class HookWorkerNativeMixin:
                 ),
                 False,
             )
-        native_event = str(edge["event_name"])
-        native_harness = str(edge["harness"])
-        # The edge's decoder admits only a mapping result.
-        native_result = cast("Mapping[str, object]", edge["result"])
-        receipt_recorded = edge.get("receipt_recorded") is True
-
-        plan = evidence_plan(native_event)
-        operation = plan["completion"][int(accepted_receipt is not None)]
-        uncertain = post_tool_evidence is not None and post_tool_evidence.uncertain
-        writers = plan["immediate"][int(uncertain)][int(defer_accepted_recording)]
-        evidence = writers[int(final_pre_tool_handoff_supported(self))]
-        if operation == "post":
-            if "post" in evidence:
-                if post_tool_evidence is not None:
-                    post_tool_evidence.activity_submitted = True
-                submit_post_tool_edge(
-                    self,
-                    harness=native_harness,
-                    payload=payload,
-                    receipt=accepted_receipt,
-                    receipt_recorded=receipt_recorded or "hold_receipt" in evidence,
-                    activity_recorded=edge.get("activity_recorded") is True,
-                    discovery_recorded=edge.get("post_tool_discovery_recorded") is True,
-                )
-            return (_edge_harness_response(edge, deadline), True)
-
-        if "receipt" in evidence:
-            submit_edge_receipt(self, accepted_receipt, recorded=receipt_recorded)
-            receipt_recorded = True
-
-        if operation == "invalid":
-            return (
-                _record_unavailable_native(
-                    self,
-                    payload,
-                    harness=native_harness,
-                    event_name=native_event,
-                    reason_code=_OUTAGES["invalid"]["reason_code"],
-                    guard_home=guard_home,
-                ),
-                False,
-            )
-        if operation == "review":
-
-            def unavailable(reason_code: str, *, reason: str | None = None) -> tuple[dict[str, object], bool]:
-                if "flush_on_failure" in evidence:
-                    submit_edge_receipt(self, accepted_receipt, recorded=receipt_recorded)
-                return (
-                    _record_unavailable_native(
-                        self,
-                        payload,
-                        harness=native_harness,
-                        event_name=native_event,
-                        reason_code=reason_code,
-                        reason=reason,
-                        guard_home=guard_home,
-                        deadline=deadline,
-                    ),
-                    False,
-                )
-
-            route = pre_tool_handoff(edge, recording=recording_only, workspace=workspace, deadline=deadline)
-            handoff = handoff_plan(route)
-            if not handoff:
-                return unavailable(_OUTAGES["invalid"]["reason_code"])
-            callback: dict[str, object] | None = None
-            failure: str | None = None
-            if handoff.get("call") == "approval":
-                callback = pause_native_pre_tool_for_approval(
-                    self.store,
-                    harness=native_harness,
-                    payload=payload,
-                    native_result=native_result,
-                    native_receipt=accepted_receipt,
-                    workspace=workspace,
-                    guard_home=guard_home,
-                    home_dir=home_dir,
-                    deadline=deadline,
-                    claim_saved_approval=claim_saved_approval,
-                    claimed_saved_allow_hash=claimed_saved_allow_hash,
-                    claimed_approval_request_id=claimed_approval_request_id,
-                    local_cli_rule=cast("Mapping[str, object] | None", edge.get("local_cli_rule")),
-                    exact_command_block=edge.get("exact_command_block"),
-                    queue_stamp=edge.get("queue_delivery"),
-                    review_evidence=cast("Mapping[str, object] | None", edge.get("review_evidence")),
-                )
-            elif handoff.get("call") == "exact":
-                edge_hint = edge.get("exact_command_block")
-                command_check = native_allowed_exact_command_block_response(
-                    self.store,
-                    harness=native_harness,
-                    payload=payload,
-                    native_result=native_result,
-                    workspace=workspace,
-                    edge_hint=edge_hint,
-                    deadline=deadline,
-                )
-                callback, failure = command_check.response, command_check.failure_code
-
-            outcomes = cast("list[list[dict[str, Any]]]", handoff["delivery"])
-            terminal = outcomes[int(failure is not None)][int(callback is not None)]
-            if (outage := terminal.get("outage")) is not None:
-                return unavailable(
-                    failure if failure is not None else outage["reason_code"], reason=outage.get("reason")
-                )
-            answer: object = {"edge": edge, "callback": callback}
-            for field in terminal["path"]:
-                answer = answer.get(field) if isinstance(answer, Mapping) else None
-            if not isinstance(answer, dict):
-                return unavailable(_OUTAGES["invalid"]["reason_code"])
-            response = completed_harness_response(answer, edge, deadline)
-            recorded = terminal["recorded"][int(edge.get("activity_recorded") is True)]
-            if delivery is not None:
-                if terminal["reviewed"]:
-                    delivery.reviewed_harness = native_harness
-                if "stage_activity" in evidence:
-                    delivery.activity_recorded = recorded
-            if "activity" in evidence:
-                _record_native_pre_activity(
-                    self,
-                    native_harness,
-                    payload,
-                    response,
-                    accepted_receipt,
-                    recorded=recorded,
-                    receipt_recorded=receipt_recorded,
-                )
-            return response, True
-        return (_edge_harness_response(edge, deadline), True)
+        response = outcome.get("response")
+        if not isinstance(response, dict):
+            return _record_unavailable_native(
+                self,
+                payload,
+                harness=native_harness,
+                event_name=native_event,
+                reason_code=outcome.get("reason_code", _OUTAGES["invalid"]["reason_code"]),
+                reason=outcome.get("reason"),
+                guard_home=guard_home,
+                deadline=deadline,
+            ), False
+        if delivery is not None:
+            if outcome.get("reviewed") is True:
+                delivery.reviewed_harness = native_harness
+            if "activity_recorded" in outcome:
+                delivery.activity_recorded = outcome["activity_recorded"] is True
+        return response, True
 
     def _record_native_decision_receipt(self: _HookWorkerNativeHost, receipt: object) -> Mapping[str, object] | None:
         """Pass through the receipt the native edge already checked."""

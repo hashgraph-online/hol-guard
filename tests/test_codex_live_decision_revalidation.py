@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from codex_plugin_scanner.guard import codex_live_decision_revalidation as revalidation_module
-from codex_plugin_scanner.guard import native_hook_artifact_compose as hook_compose
+from codex_plugin_scanner.guard import native_resident_query as hook_compose
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_adapter import NativeHookAdapterError
 from codex_plugin_scanner.guard.runtime.actions import normalize_harness_payload
@@ -21,7 +21,15 @@ pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 
 def revalidate_codex_live_allow(*args, **kwargs) -> bool:
     review = revalidation_module.review_codex_live_allow(*args, **kwargs)
-    return review is not None and hook_compose.legacy_live_allow_authorized(review, kwargs.get("guard_home"))
+    if review is None:
+        return False
+    try:
+        result = hook_compose.resident_query(
+            "codex_live_allow_settle", {"fresh_review": dict(review)}, guard_home=kwargs.get("guard_home")
+        )
+    except hook_compose.ResidentQueryError:
+        return False
+    return result.get("fresh_allow_authorized") is True
 
 
 def _raw_input_runtime() -> SimpleNamespace:
@@ -46,13 +54,13 @@ def native_live_allow(
     queries are routed to the session home instead.
     """
 
-    compose = hook_compose.native_hook_compose
+    compose = hook_compose.resident_query
 
     def session_compose(kind, fields, *, guard_home):
         return compose(kind, fields, guard_home=_native_context_home)
 
-    monkeypatch.setattr(revalidation_module, "native_hook_compose", session_compose)
-    monkeypatch.setattr(hook_compose, "native_hook_compose", session_compose)
+    monkeypatch.setattr(revalidation_module, "resident_query", session_compose)
+    monkeypatch.setattr(hook_compose, "resident_query", session_compose)
     native_input = revalidation_module._native_input
 
     def session_input(facts, hook_input, *, workspace, home_dir, guard_home):

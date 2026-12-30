@@ -115,7 +115,13 @@ def test_invalid_start_keeps_managed_and_unmanaged_targets_unknown(tmp_path: Pat
 
 
 def test_installed_removal_checks_the_fresh_ledger_before_uninstall(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.hook_removal_sweep import SweepUnavailableError, checked_targets, removal_preflight
+    from codex_plugin_scanner.guard.hook_removal_sweep import (
+        _WIRE,
+        SweepUnavailableError,
+        _runtime,
+        checked_targets,
+        removal_plan_request,
+    )
 
     context = _context(tmp_path)
     config = context.home_dir / ".claude" / "settings.json"
@@ -124,7 +130,11 @@ def test_installed_removal_checks_the_fresh_ledger_before_uninstall(tmp_path: Pa
     original = config.read_bytes()
     roster = ("claude-code",)
     start = {"source": "default", "now": "2026-12-17T00:00:00+00:00"}
-    prepared = removal_preflight(context, roster, set(roster), dry_run=False, start=start)
+    prepared = _runtime(
+        {"op": "preflight", "plan": removal_plan_request(context, roster, set(roster)), "start": start},
+        feature=_WIRE["preflight"][1],
+    )
+
     rows = checked_targets(prepared, roster, start)
     assert [row["harness"] for row in rows] == list(roster)
     workflow = prepared["workflow"]
@@ -149,12 +159,12 @@ def test_installed_removal_checks_the_fresh_ledger_before_uninstall(tmp_path: Pa
 
 
 def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.hook_removal_sweep import SweepUnavailableError, check_report, removal_route
+    from codex_plugin_scanner.guard.hook_removal_sweep import SweepUnavailableError, check_report
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 
     if not runtime_offers("native-hook-removal-recovery-report-v1", allow_bundled_helper=True):
         pytest.skip("runtime does not support native removal control")
-    assert removal_route() is not None
+    assert runtime_offers("native-hook-removal-driver-v1", allow_bundled_helper=True)
     context = _context(tmp_path)
     config = context.home_dir / ".claude" / "settings.json"
     config.parent.mkdir()

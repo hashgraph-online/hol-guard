@@ -35,10 +35,14 @@ def driver_path(plan: Mapping[str, Any], deadline: float, status: NativeRuntimeS
     return offered(native_bundled_helper_status(deadline_monotonic=deadline))
 
 
+class FrameTooLargeError(ValueError):
+    """The frame was rejected before any bytes were sent."""
+
+
 def encode_frame(message: dict[str, object], limit: int) -> bytes:
     frame = json.dumps(message, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\n"
     if len(frame) > limit:
-        raise ValueError("native frame exceeds the wire limit")
+        raise FrameTooLargeError("native frame exceeds the wire limit")
     return frame
 
 
@@ -51,12 +55,76 @@ def decode_frame(line: bytes, limit: int) -> dict[str, object]:
     return message
 
 
+Responder = Callable[[dict[str, object]], dict[str, object] | None]
+NestedExchange = Callable[[dict[str, object], Responder], dict[str, Any]]
+
+
+def driver_exchange(
+    plan: Mapping[str, Any],
+    deadline: float,
+    request: dict[str, object],
+    respond: Responder,
+    *,
+    status: NativeRuntimeStatus | None = None,
+    nested: NestedExchange | None = None,
+    propagate: bool = False,
+    nested_responder: Callable[[dict[str, object], NestedExchange], dict[str, object] | None] | None = None,
+) -> dict[str, Any] | None:
+    """Use the active channel or open one verified driver for this dialogue."""
+    if nested is not None:
+        return nested(request, respond)
+    if time.monotonic() >= deadline:
+        return None
+    if status is None:
+        from .native_runtime import native_runtime_status
+
+        status = native_runtime_status(deadline_monotonic=deadline)
+    path = driver_path(plan, deadline, status)
+    if path is None:
+        return None
+    result = exchange(
+        path, deadline, plan, request, respond, propagate_callback_errors=propagate, nested_responder=nested_responder
+    )
+    return result if isinstance(result, dict) else None
+
+
+def session(
+    command: str,
+    deadline: float,
+    request: dict[str, object],
+    respond: Responder,
+    *,
+    limit: int,
+    probe: float | None = None,
+) -> dict[str, Any] | None:
+    """Run a single v1 request/result dialogue with a verified executable."""
+    from .native_runtime import native_runtime_status
+
+    plan = {
+        "command": [command, "--stdio"],
+        "feature": f"{command}-v1",
+        "max_frame": limit,
+        "reply_limit": limit,
+        "request": "request",
+        "result": "result",
+    }
+    until = deadline if probe is None else min(probe, deadline)
+    path = driver_path(plan, until, native_runtime_status(deadline_monotonic=until))
+    if path is None:
+        return None
+    result = exchange(path, deadline, plan, request, respond, propagate_callback_errors=True)
+    return result if isinstance(result, dict) else None
+
+
 def exchange(
     executable: Path,
     deadline: float,
     plan: Mapping[str, Any],
     request: dict[str, object] | Callable[[], dict[str, object]],
     respond: Callable[[dict[str, object]], dict[str, object] | None],
+    *,
+    propagate_callback_errors: bool = False,
+    nested_responder: Callable[[dict[str, object], NestedExchange], dict[str, object] | None] | None = None,
 ) -> str | dict[str, object] | None:
     """Never replay a callback after a missing response or an ambiguous write."""
     limit: int = plan["max_frame"]
@@ -94,6 +162,27 @@ def exchange(
         process.stdin.write(frame)
         process.stdin.flush()
 
+    def nested(initial: dict[str, object], respond_nested: Responder) -> dict[str, Any]:
+        if not in_callback or process.stdout is None:
+            raise RuntimeError("No active callback")
+        frame: dict[str, object] | None = initial
+        while frame is not None and time.monotonic() < deadline:
+            if stop is not None and stop.is_set():
+                break
+            send(frame, plan["reply_limit"])
+            message = decode_frame(process.stdout.readline(limit + 1), limit)
+            if time.monotonic() >= deadline or (stop is not None and stop.is_set()):
+                break
+            result = message.get(plan["nested_result"])
+            if isinstance(result, dict):
+                return result
+            data = message.get(plan["request"])
+            if not isinstance(data, dict):
+                break
+            frame = respond_nested(data)
+        raise RuntimeError("Native callback interrupted")
+
+    in_callback = False
     try:
         threading.Thread(target=stop_at_deadline, name="hol-guard-native-driver", daemon=True).start()
         if time.monotonic() >= deadline or (stop is not None and stop.is_set()):
@@ -114,12 +203,19 @@ def exchange(
             data = message.get(plan["request"]) if "request" in plan else message
             if not isinstance(data, dict):
                 return None
-            reply = respond(data)
+            in_callback = True
+            reply = (
+                nested_responder(data, nested)
+                if nested_responder is not None and data.get("op") in plan["nested_ops"]
+                else respond(data)
+            )
+            in_callback = False
             if reply is None or time.monotonic() >= deadline or (stop is not None and stop.is_set()):
                 return None
             send(reply, plan["reply_limit"])
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
-        pass
+        if in_callback and propagate_callback_errors:
+            raise
     finally:
         done.set()
         if process.poll() is None:
@@ -130,3 +226,38 @@ def exchange(
             process.stdin.close()
         process.stdout.close()
     return None
+
+
+def resident_exchange(
+    plan: Mapping[str, Any],
+    facts: dict[str, object],
+    guard_home: Path,
+    deadline: float,
+    send: Callable[..., dict[str, object] | None],
+) -> dict[str, Any] | None:
+    """Forward at most one request under the caller's resident selection."""
+    from .native_runtime import native_runtime_status
+
+    status = native_runtime_status(deadline_monotonic=deadline)
+    path = driver_path(plan, deadline, status)
+    if path is None:
+        raise RuntimeError("Native driver unavailable")
+    dispatched = False
+    answered = False
+
+    def forward(options: dict[str, object]) -> dict[str, object] | None:
+        nonlocal dispatched, answered
+        remaining = deadline - time.monotonic()
+        if dispatched or remaining <= 0:
+            return None
+        dispatched = True
+        response = send(status=status, guard_home=guard_home, timeout_seconds=remaining, **options)
+        answered = response is not None
+        return {"response": response}
+
+    result = exchange(path, deadline, plan, facts, forward)
+    if isinstance(result, dict) and not dispatched and set(result) == {"error"} and isinstance(result["error"], str):
+        return result
+    if not isinstance(result, dict) or not dispatched:
+        raise RuntimeError("Native driver did not complete")
+    return result if answered else None

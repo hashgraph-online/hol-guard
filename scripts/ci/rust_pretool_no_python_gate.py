@@ -321,18 +321,40 @@ def _bridge_failures(root: Path) -> list[str]:
             root / "src/codex_plugin_scanner/guard/native_hook_edge.py",
             (
                 'offline_availability()["resident_transport"]["edge"]',
-                'required_features = set(_EDGE["required"])',
-                'required_features.update(profile.get("requires", ()))',
-                'structured = normalized_harness in offline_availability()["structured"].get(canonical, {})',
-                '"structured": structured',
-                '"unstructured": not structured',
-                '"configured": structured_output_config is not None',
-                'channels = {name for name, needs in _EDGE["channels"].items() if available.issuperset(needs)}',
-                'for channel in channels.intersection(("rules", "review", "view", "binding")):',
-                'requirement = _EDGE[channel]',
-                'required_features.update([requirement] if isinstance(requirement, str) else requirement)',
-                "features = set(status.capabilities.features)",
-                "not required_features <= features",
+                'result = edge_projection({"raw": facts}, nested, deadline_monotonic, forward)',
+                '"features": list(status.capabilities.features)',
+                'if step["op"] != "transmit":',
+                'encoded = encode_frame_payload(step["frame"], raw)',
+                'if result.get("accepted") is True and isinstance(response_payload, dict):',
+            ),
+        )
+    )
+    failures.extend(
+        required_tokens(
+            root / "rust/crates/guard-runtime/src/worker_raw.rs",
+            (
+                "let Ok(admitted) = admission::admit(facts) else {",
+                'let options = &admitted["options"];',
+                ".extend(options.as_object().ok_or(INVALID)?.clone());",
+                "let Ok(envelope) = envelope::build(&frame) else {",
+                "response::inspect(",
+                '"admitted":admitted',
+            ),
+        )
+    )
+    failures.extend(
+        required_tokens(
+            root / "rust/crates/guard-runtime/src/worker_admission.rs",
+            (
+                "crate::resident_hook_edge_envelope::transport()",
+                '!offered(&plan["required"])',
+                'profile.get("requires").is_some_and(|needs| !offered(needs))',
+                "crate::hook_direct::pi::structured_mediation(harness, &event)",
+                '"structured" => structured',
+                '"unstructured" => !structured',
+                'plan["channels"][name]',
+                'for name in ["rules", "review", "view", "binding"]',
+                "channel(name) && !offered(&plan[name])",
             ),
         )
     )
@@ -412,7 +434,7 @@ def _worker_failures(root: Path) -> list[str]:
         failures.append("missing native review transport")
     else:
         calls = function_calls(function_node(direct_path, "dispatch_native_review"))
-        for required in ("evidence_plan", "native_hook_direct", "_review_raw_hook_native"):
+        for required in ("exchange", "native_hook_direct", "_review_raw_hook_native"):
             if required not in calls:
                 failures.append(f"dispatch_native_review does not invoke {required}")
     # The resident renders the harness response for the edge decision; the

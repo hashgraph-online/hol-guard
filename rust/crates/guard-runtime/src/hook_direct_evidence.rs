@@ -477,7 +477,7 @@ impl DirectEvidenceQueue {
 mod drain_ops;
 #[cfg(test)]
 pub(crate) use drain_ops::commit_test_batch;
-pub(crate) use drain_ops::delivery_plan;
+pub(crate) use drain_ops::{delivery_plan, worker};
 #[cfg(test)]
 pub(crate) use drain_ops::drain;
 #[cfg(windows)]

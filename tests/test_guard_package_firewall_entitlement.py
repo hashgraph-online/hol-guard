@@ -11,9 +11,9 @@ import pytest
 from codex_plugin_scanner.guard import native_runner_authority as native_runner_authority_module
 from codex_plugin_scanner.guard import package_firewall_entitlement as entitlement_module
 from codex_plugin_scanner.guard.cli import connect_flow
-from codex_plugin_scanner.guard.native_hook_artifact_compose import (
-    NativeHookComposeError,
-    NativeHookComposeValidationError,
+from codex_plugin_scanner.guard.native_resident_query import (
+    ResidentQueryError,
+    ResidentQueryValidationError,
 )
 from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
 from codex_plugin_scanner.guard.package_firewall_entitlement import (
@@ -46,7 +46,7 @@ def test_package_firewall_access_is_answered_by_the_resident(monkeypatch: pytest
             "operation_allowed": True,
         }
 
-    monkeypatch.setattr(entitlement_module, "native_hook_compose", answer)
+    monkeypatch.setattr(entitlement_module, "resident_query", answer)
     entitlement = {"allowed": False, "reason": "guard_cloud_reconnect_required"}
     home = Path("/guard-home")
 
@@ -87,7 +87,7 @@ def test_package_firewall_access_without_an_operation_reads_only_the_projections
             "operation_allowed": None,
         }
 
-    monkeypatch.setattr(entitlement_module, "native_hook_compose", answer)
+    monkeypatch.setattr(entitlement_module, "resident_query", answer)
 
     access = package_firewall_access({"allowed": False, "reason": "paid_guard_cloud_required"})
 
@@ -100,11 +100,11 @@ def test_an_unavailable_resident_does_not_decide_package_firewall_access(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def unavailable(kind: str, fields: dict[str, object], *, guard_home: Path | None) -> dict[str, object]:
-        raise NativeHookComposeError("native_hook_artifact_compose_unavailable")
+        raise ResidentQueryError("native_hook_artifact_compose_unavailable")
 
-    monkeypatch.setattr(entitlement_module, "native_hook_compose", unavailable)
+    monkeypatch.setattr(entitlement_module, "resident_query", unavailable)
 
-    with pytest.raises(NativeHookComposeError):
+    with pytest.raises(ResidentQueryError):
         package_firewall_access(
             {"allowed": True, "reason": "paid_entitlement_active"},
             operation="install",
@@ -352,9 +352,9 @@ def test_the_cli_block_payload_fails_closed_when_the_resident_cannot_compose(
     from codex_plugin_scanner.guard.cli.commands_support_workspace import _package_firewall_block_payload
 
     def unavailable(kind: str, fields: dict[str, object], *, guard_home: Path | None) -> dict[str, object]:
-        raise NativeHookComposeError("native_hook_artifact_compose_unavailable")
+        raise ResidentQueryError("native_hook_artifact_compose_unavailable")
 
-    monkeypatch.setattr(entitlement_module, "native_hook_compose", unavailable)
+    monkeypatch.setattr(entitlement_module, "resident_query", unavailable)
 
     status, payload = _package_firewall_block_payload(
         entitlement={"allowed": False, "reason": "paid_guard_cloud_required"},
@@ -368,7 +368,7 @@ def test_the_cli_block_payload_fails_closed_when_the_resident_cannot_compose(
     assert payload["available_actions"] == []
 
 
-@pytest.mark.parametrize("error", [NativeHookComposeError("unavailable"), NativeHookComposeValidationError("bad")])
+@pytest.mark.parametrize("error", [ResidentQueryError("unavailable"), ResidentQueryValidationError("bad")])
 def test_a_runtime_that_cannot_answer_entitles_nothing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -396,7 +396,7 @@ def test_a_runtime_that_cannot_answer_entitles_nothing(
     def refuse(*args: object, **kwargs: object) -> dict[str, object]:
         raise error
 
-    monkeypatch.setattr(entitlement_module, "native_hook_compose", refuse)
+    monkeypatch.setattr(entitlement_module, "resident_query", refuse)
     entitlement = package_firewall_entitlement_or_denied(cast("GuardStore", _Rows()))
 
     assert entitlement["allowed"] is False
