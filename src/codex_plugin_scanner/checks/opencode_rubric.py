@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from functools import lru_cache
-from importlib.resources import files
 from typing import TypedDict, cast
 
-from ..models import CheckResult, Finding, Severity
+from ..models import CheckResult
 from .category_native import CheckContract
-from .category_observed_binding import CheckBinding, FindingBinding
+from .category_observed_binding import CheckBinding, FindingBinding, materialize_observed_check, read_category_rubric
 from .opencode_observations import Observation
 
 RUBRIC_SHA = "853d9962da5fe66e6453f59f595585b07f4ac9931c4f535935c04dc5698c3538"
@@ -25,12 +22,7 @@ class Rubric(TypedDict):
 
 @lru_cache(maxsize=1)
 def rubric() -> Rubric:
-    resource = files("codex_plugin_scanner").joinpath("guard/contracts/data/scanner/opencode-category.v1.json")
-    with resource.open("rb") as stream:
-        raw = stream.read(16_385).replace(b"\r\n", b"\n")
-    if hashlib.sha256(raw).hexdigest() != RUBRIC_SHA:
-        raise ValueError("Packaged OpenCode rubric digest mismatch.")
-    return cast(Rubric, json.loads(raw))
+    return cast(Rubric, read_category_rubric("opencode-category.v1.json", RUBRIC_SHA, "OpenCode"))
 
 
 def binding(observation: Observation) -> tuple[CheckContract, CheckBinding]:
@@ -65,29 +57,7 @@ def binding(observation: Observation) -> tuple[CheckContract, CheckBinding]:
 
 def materialize(observation: Observation) -> CheckResult:
     contract, expected = binding(observation)
-    findings = tuple(
-        Finding(
-            rule_id=row.rule,
-            severity=Severity(contract.rules[row.rule]),
-            category="opencode",
-            title=row.title,
-            description=row.description,
-            remediation=row.remediation,
-            file_path=row.path,
-        )
-        for row in expected.findings
-    )
-    maximum = contract.max_points if expected.applicable else 0
-    return CheckResult(
-        name=contract.name,
-        passed=not findings,
-        points=maximum if not findings else 0,
-        max_points=maximum,
-        message=expected.message,
-        applicable=expected.applicable,
-        completed=expected.completed,
-        findings=findings,
-    )
+    return materialize_observed_check(contract, expected, "opencode")
 
 
 def wire(observations: tuple[Observation, ...]) -> tuple[dict[str, object], tuple[str, ...]]:
