@@ -20,11 +20,13 @@ const ERR_NAME: &str = "native_runner_authority_hermes_non_utf8_path";
 const ERR_IDENTITY: &str = "native_runner_authority_hermes_skill_identity_invalid";
 const PLAIN_TEXT_LIMIT: usize = 2048;
 const DESCRIPTION_LIMIT: usize = 200;
-/// Deterministic per-document cap on extracted code-block + plain-text bytes
-/// so large Hermes skill documents stay well below the 2 MiB native wire cap
-/// without omitting skills or making one skill's hash depend on another.
+/// Deterministic per-document cap on serialized JSON bytes for extracted
+/// code-block + plain-text `args` so large Hermes skill documents stay well
+/// below the 2 MiB native wire cap without omitting skills or making one
+/// skill's hash depend on another.
 const SKILL_RISK_ARGS_BYTE_LIMIT: usize = 4 * 1024;
 const SKILL_FILE_RISK_ARGS_BYTE_LIMIT: usize = 1024;
+const MAX_RISK_ARGS_ITEMS: usize = 32;
 
 const SCOPE: Scope<'static> = Scope {
     harness: "hermes",
@@ -96,39 +98,45 @@ fn truncate_utf8(text: &str, max_bytes: usize) -> &str {
     &text[..end]
 }
 
+fn json_string_wire_len(text: &str) -> usize {
+    serde_json::to_string(text).map_or(text.len() + 2, |encoded| encoded.len()) + 1
+}
+
 fn risk_args(content: &str, max_bytes: usize) -> (Vec<String>, bool, bool) {
     let blocks = code_blocks(content);
     let has_blocks = !blocks.is_empty();
     let mut args = Vec::new();
-    let mut used_bytes = 0usize;
+    let mut used_bytes = 2usize; // "[]"
     let mut truncated = false;
     for block in blocks {
-        if used_bytes >= max_bytes {
+        if args.len() >= MAX_RISK_ARGS_ITEMS || used_bytes + 3 >= max_bytes {
             truncated = true;
             break;
         }
-        let remaining = max_bytes - used_bytes;
-        if block.len() > remaining {
+        let item_len = json_string_wire_len(&block);
+        if used_bytes + item_len > max_bytes {
+            let remaining = max_bytes.saturating_sub(used_bytes + 3);
             let clipped = truncate_utf8(&block, remaining);
-            if !clipped.is_empty() {
-                used_bytes += clipped.len();
+            if !clipped.is_empty() && used_bytes + json_string_wire_len(clipped) <= max_bytes {
+                used_bytes += json_string_wire_len(clipped);
                 args.push(clipped.to_owned());
             }
             truncated = true;
             break;
         }
-        used_bytes += block.len();
+        used_bytes += item_len;
         args.push(block);
     }
     let plain = plain_markdown(content, PLAIN_TEXT_LIMIT);
     if !plain.is_empty() {
-        if used_bytes >= max_bytes {
+        if args.len() >= MAX_RISK_ARGS_ITEMS || used_bytes + 3 >= max_bytes {
             truncated = true;
         } else {
-            let remaining = max_bytes - used_bytes;
-            if plain.len() > remaining {
+            let item_len = json_string_wire_len(&plain);
+            if used_bytes + item_len > max_bytes {
+                let remaining = max_bytes.saturating_sub(used_bytes + 3);
                 let clipped = truncate_utf8(&plain, remaining);
-                if !clipped.is_empty() {
+                if !clipped.is_empty() && used_bytes + json_string_wire_len(clipped) <= max_bytes {
                     args.push(clipped.to_owned());
                 }
                 truncated = true;
@@ -245,11 +253,14 @@ fn scan_skill(
         metadata.insert(key, value);
     }
     let mut signals = inspection_signals(&inspection, "Hermes skill");
-    if args_truncated && !inspection.analysis_truncated {
-        signals.push(
-            "Hermes skill risk preview is truncated; review the complete content before approval."
-                .to_owned(),
-        );
+    if args_truncated {
+        metadata.insert("analysis_truncated".to_owned(), json!(true));
+        if !inspection.analysis_truncated {
+            signals.push(
+                "Hermes skill risk preview is truncated; review the complete content before approval."
+                    .to_owned(),
+            );
+        }
     }
     if !identity.complete {
         signals
@@ -299,11 +310,14 @@ fn scan_skill(
                 file_metadata.insert(key, value);
             }
             let mut file_signals = inspection_signals(&file_inspection, "Hermes skill file");
-            if file_args_truncated && !file_inspection.analysis_truncated {
-                file_signals.push(
-                    "Hermes skill file risk preview is truncated; review the complete content before approval."
-                        .to_owned(),
-                );
+            if file_args_truncated {
+                file_metadata.insert("analysis_truncated".to_owned(), json!(true));
+                if !file_inspection.analysis_truncated {
+                    file_signals.push(
+                        "Hermes skill file risk preview is truncated; review the complete content before approval."
+                            .to_owned(),
+                    );
+                }
             }
             if !file_signals.is_empty() {
                 file_metadata.insert("runtime_request_signals".to_owned(), json!(file_signals));
