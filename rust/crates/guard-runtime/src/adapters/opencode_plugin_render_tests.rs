@@ -23,13 +23,21 @@ fn cases() -> Vec<Value> {
         let end = "raise SystemExit(main_from_argv([json.dumps(config)]))";
         let old = &source[start..start + source[start..].find(end).unwrap() + end.len()];
         let new = concat!(
-            "from codex_plugin_scanner.guard.bounded_cli_hook_bridge import forward_native;",
+            "from codex_plugin_scanner.guard.cli.runtime_forward import forward_native;",
             "root=Path(codex_plugin_scanner.__file__).resolve().parent.parent;",
-            "sys.exit(forward_native([sys.executable,str(root)],'bounded-hook-bridge-opencode-forward-v1','--opencode-forward',25))"
+            "sys.exit(forward_native([sys.executable,str(root)],'bounded-hook-bridge-opencode-forward-v1','bounded-hook-bridge','--opencode-forward',25))"
         );
         case["source"] = Value::String(
             source
                 .replace("import json,os,sys;trusted=", "import os,sys;trusted=")
+                .replace(
+                    "guard.codex_hook_windows_job",
+                    "guard.native_process_stop_scope",
+                )
+                .replace(
+                    "assign_current_process_to_windows_hook_job",
+                    "windows_process_lease",
+                )
                 .replace(old, new),
         );
     }

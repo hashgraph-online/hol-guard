@@ -41,6 +41,11 @@ pub(crate) const SELF_COMMITTING_READS: &[&str] = &[
 /// and still give the answer the resident would: every snapshot, and every
 /// read whose writes all go through the store connection.
 pub(crate) fn answerable_in_isolation(method: &str) -> bool {
+    // The new summary must use the original resident reads if a foreign
+    // owner does not know it. Never widen that to local isolated execution.
+    if method == crate::guard_store_state_ops::assessment_summary::METHOD {
+        return false;
+    }
     match method_kind(method) {
         Some(Kind::Snapshot) => true,
         Some(Kind::Read) => !SELF_COMMITTING_READS.contains(&method),
@@ -128,6 +133,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "list_workspace_assessment_runs"
         | "latest_workspace_assessment_run"
         | "list_latest_assessed_workspace_runs"
+        | crate::guard_store_state_ops::assessment_summary::METHOD
         | "workspace_assessment_feed_digest"
         | "get_runtime_state"
         | "read_local_cli_grant"
@@ -193,6 +199,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "read_local_mcp_skills"
         | "workflow_capability_plan"
         | "get_approval_request"
+        | "get_launch_approval_rows"
         | "get_raw_approval_request_snapshot"
         | "list_approval_requests"
         | "list_approval_request_page"
@@ -237,7 +244,8 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "command_queue_lane_rows"
         // Two rows read as one consent pair.
         | "exact_cloud_review_state"
-        | "consumer_artifact_history" => Kind::Snapshot,
+        | "consumer_artifact_history"
+        | "workspace_fix_verification_pending" => Kind::Snapshot,
         // The authority revision and the two continuity rows a commit is
         // checked against, as one view.
         "custom_extension_continuity_rows" => Kind::Snapshot,
@@ -327,6 +335,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "upsert_provenance_cache"
         | "next_aibom_trust_attestation_sequence"
         | "add_receipt"
+        | "record_headless_receipt"
         | "record_tool_call_evidence"
         | "record_native_decision_receipt"
         | "set_receipt_action_envelope"
@@ -365,6 +374,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "record_repair_self_check"
         | "commit_workspace_assessment_sent"
         | "settle_workspace_fix_proposals"
+        | "verify_workspace_fix_proposals"
         | "store_prepared_workspace_fix_proposals"
         | "set_workspace_fix_proposal_state"
         | "record_policy_bundle_failure_ack"

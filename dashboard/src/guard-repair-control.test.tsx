@@ -182,6 +182,15 @@ assert.doesNotMatch(confirmedMarkup, /Backup copies may exist in:/);
 assert.equal(normalizeHookRemovalReport({ ...removal, outcome_unconfirmed: "true" }).outcome_unconfirmed, false);
 assert.throws(() => normalizeHookRemovalReport(null));
 
+// Folded checks open from a full-size target, in a colour the theme defines.
+const foldedMarkup = renderToStaticMarkup(
+  <GuardRepairStepList
+    steps={[{ step: "daemon", title: "Guard daemon", status: "ok", summary: "Healthy.", needs_attention: [], budget_exhausted: false }]}
+  />,
+);
+assert.match(foldedMarkup, /<summary class="[^"]*\bpy-3\b[^"]*\btext-brand-dark\b/);
+assert.doesNotMatch(foldedMarkup, /brand-primary/);
+
 const idleRemoval = renderToStaticMarkup(<GuardHookRemovalPanel />);
 assert.match(idleRemoval, /Remove Guard from all apps/);
 assert.match(idleRemoval, /Review and remove/);

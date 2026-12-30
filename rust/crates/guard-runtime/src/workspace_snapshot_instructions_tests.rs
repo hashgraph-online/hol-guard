@@ -60,7 +60,7 @@ fn an_approval_bypass_instruction_is_reported_without_its_text() {
     let instructions = scan(root.path());
 
     assert_eq!(instructions["schema"], "guard.workspace-instructions.v1");
-    assert_eq!(instructions["detector_version"], "instruction-file-v1");
+    assert_eq!(instructions["detector_version"], "instruction-file-v2");
     assert_eq!(instructions["status"], "complete");
     assert_eq!(instructions["files_scanned"], 1);
     assert_eq!(

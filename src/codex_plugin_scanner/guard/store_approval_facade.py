@@ -23,7 +23,10 @@ _LOGGER = logging.getLogger(__name__)
 class StoreApprovalsMixin:
     @staticmethod
     def _pause_effect_args(action: str, method: str, args: Mapping[str, object]) -> dict[str, object]:
-        return {"action": action, "method": method, "args": dict(args)}
+        effect: dict[str, object] = {"action": action, "method": method, "args": dict(args)}
+        if action == "queue" and (method == "queue_bound_bash_review" or args.get("respond") == {"native_review": {}}):
+            effect["hook_reply"] = "v1"
+        return effect
 
     def native_review_pause_effect(
         self,
@@ -208,6 +211,11 @@ class StoreApprovalsMixin:
             _LOGGER.warning("Connector setup context not recorded (%s)", queued["connector_context_error"])
         if codex_live_wait is not None and queued.get("live_wait") not in {"seeded", "not_live"}:
             _LOGGER.warning("Codex live wait not resumable for %s (%s)", queued["request_id"], queued.get("live_wait"))
+        if _pause_effect and "hook_reply" in queued:
+            reply = queued["hook_reply"]
+            if not isinstance(reply, dict) or reply.get("request_id") != queued["request_id"]:
+                return None
+            return reply
         setup = queued.get("connector_setup")
         if "row" not in queued:
             read_back = self._read_back_queued_request(queued["request_id"])

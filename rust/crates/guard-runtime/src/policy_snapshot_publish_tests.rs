@@ -476,6 +476,9 @@ fn direct_lane_observations_bind_only_an_unambiguous_proof() {
     let input = json!({"path": root.join("config.toml"), "stat": null});
     let lane = json!({
         "workspaces": [root, root, "relative", ""],
+        "home_dir": "relative",
+        "harness_postures": {"host": "watch"},
+        "contained_sink_command": [root.join("sink"), ""],
         "inputs": [
             input,
             {"path": root.join("guard.db-wal"), "stat": null},
@@ -492,6 +495,7 @@ fn direct_lane_observations_bind_only_an_unambiguous_proof() {
         pushes[0]["request"]["direct_lane"],
         json!({
             "workspaces": [root],
+            "harness_postures": {"host": "watch"},
             "inputs": [input]
         })
     );

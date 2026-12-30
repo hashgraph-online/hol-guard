@@ -25,9 +25,18 @@ fn write_delivery_uncertain(
     error.request_may_have_arrived
         && crate::strict_json_value(payload).is_ok_and(|envelope| {
             match envelope["operation"].as_str() {
-                Some("guard_store") => {
-                    envelope["request"]["method"] == "prepare_codex_live_decision"
-                }
+                Some("guard_store") => match envelope["request"]["method"].as_str() {
+                    Some(
+                        "prepare_codex_live_decision"
+                        | "verify_workspace_fix_proposals"
+                        | "record_headless_receipt",
+                    ) => true,
+                    Some("add_receipt") => {
+                        envelope["request"]["args"]["receipt"]["approval_source"].as_str()
+                            == Some("guard-cloud-headless")
+                    }
+                    _ => false,
+                },
                 Some("runner_authority") => matches!(
                     envelope["request"]["kind"].as_str(),
                     Some("continuation_store_begin" | "continuation_store_finalize")
@@ -298,6 +307,13 @@ fn try_state(
         return Err(EVIDENCE_SUBMISSION_UNCERTAIN.to_owned());
     }
     match reply {
+        Ok(reply) if fallback::headless_peer_response_invalid(payload, &reply) => {
+            // A peer-supplied marker or malformed frame is not evidence of
+            // no write. End delivery without fallback or rediscovery.
+            return Ok(StateOutcome::Answered(
+                crate::resident_protocol::invalid_request_response(false),
+            ));
+        }
         Ok(reply) if preserve_owner => return Ok(StateOutcome::Answered(reply)),
         // A foreign resident that rejects this runtime's policy snapshot or
         // a request it predates never will admit it; replace it with a
@@ -454,3 +470,7 @@ mod watch_delivery_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "managed_resident_workspace_fix_delivery_tests.rs"]
+mod workspace_fix_write_delivery_tests;

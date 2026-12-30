@@ -221,6 +221,22 @@ def test_a_protection_lifecycle_command_runs_under_the_longer_budget(
     )
 
 
+def test_a_guarded_package_install_runs_under_the_longer_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It reads a whole `node.exe`; running out of time there stops the install with no review to answer."""
+
+    seen: list[float | None] = []
+
+    def _dispatch(_args: Namespace, **_kwargs: object) -> int:
+        seen.append(native_context_budget.context_digest_timeout_floor())
+        return 0
+
+    monkeypatch.setattr(commands_router, "_dispatch_guard_command", _dispatch)
+
+    assert commands_router.run_guard_command(Namespace(guard_command="protect")) == 0
+    assert seen == [native_context_budget._LIFECYCLE_TIMEOUT_SECONDS]
+    assert native_context_budget.context_digest_timeout_floor() is None
+
+
 def test_an_ordinary_command_does_not(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert _route(monkeypatch, tmp_path, "trust", "_run_guard_trust_command") is None
 

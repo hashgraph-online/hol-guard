@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 
 import pytest
 
-from codex_plugin_scanner.guard.native_hook_decision import _INVALID, NativeHookDecisionError
+from codex_plugin_scanner.guard.native_resident_decision import ResidentDecisionError
 from tests import containment_rewrite_client as route_module
 
 
@@ -79,7 +79,7 @@ def native_containment_route(
     def validate(payload: dict[str, Any]) -> None:
         route = payload.get("route")
         if set(payload) != {"kind", "route"} or not isinstance(route, str) or route not in _ROUTES:
-            raise NativeHookDecisionError(_INVALID)
+            raise ResidentDecisionError(route_module._INVALID)
 
     return str(route_module._ask("containment_route", inputs, guard_home, validate, deadline)["route"])
 
@@ -115,7 +115,7 @@ def native_containment_sink(
 
     def validate(answer: dict[str, Any]) -> None:
         if set(answer) != {"kind", "profile", "kept_because"}:
-            raise NativeHookDecisionError(_INVALID)
+            raise ResidentDecisionError(route_module._INVALID)
         route_module._validate_sink(answer, inputs)
 
     answer = route_module._ask("containment_sink", inputs, guard_home, validate, deadline)

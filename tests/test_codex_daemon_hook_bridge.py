@@ -20,7 +20,7 @@ import pytest
 from ci.native_daemon_harness import NativeGuardDaemon as GuardDaemonServer
 from codex_plugin_scanner.guard import native_daemon_manage as daemon_manager
 from codex_plugin_scanner.guard.config import load_guard_config
-from codex_plugin_scanner.guard.hook_execution_environment import (
+from codex_plugin_scanner.guard.native_payload_facts import (
     HOOK_EXECUTION_ENVIRONMENT_KEY,
     collect_hook_execution_environment,
 )

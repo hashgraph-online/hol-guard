@@ -121,6 +121,8 @@ pub fn contained_matcher_stage(program: &str, arguments: &[String]) -> bool {
     contained_wrapper::output_filters::matcher_stage(program, arguments)
 }
 #[cfg(windows)]
+pub use workspace_contained::entry::replaceable_saves;
+#[cfg(windows)]
 pub use workspace_contained::entry::windows::{fits_command_line, reads_past_the_copy};
 pub(crate) use workspace_contained::entry::ENTRY_REASON_TEXT;
 mod claude_session_outputs;
@@ -194,6 +196,8 @@ mod compound_reason;
 mod config_memo;
 mod control_flow_chain;
 mod control_flow_flatten;
+#[cfg(unix)]
+mod entered_scratch;
 mod environment_names;
 mod fanout_metadata;
 mod fanout_reads;
@@ -280,6 +284,7 @@ mod helm_usage;
 pub(crate) mod help_probes;
 mod heredoc_page_dump;
 mod home_program_metadata;
+mod home_script_spelling;
 mod hook_neutering;
 mod host_facts;
 mod installed_program_path;
@@ -480,6 +485,7 @@ mod workspace_contained_xargs_sed_tests;
 mod worktree_add;
 mod worktree_maintenance;
 mod worktree_writes;
+pub(crate) use worktree_writes::linked_worktree_dirs;
 mod wrangler_reads;
 mod yaml_query_reads;
 

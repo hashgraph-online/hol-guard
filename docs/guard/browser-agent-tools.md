@@ -112,6 +112,32 @@ keeps asking.
 A page can hold a frame from another site. The product's block names only the tab, so Guard judges a click in
 such a frame by the tab's address.
 
+### Playwright started by the agent tool
+
+The public Playwright server names the page it ended on in a section of its own answer. When it runs as
+the agent tool's own server, started with the published package name and a browser of its own, Guard keeps
+the pages the agent opened there too, per session and in memory only. On such a page these need no question:
+the list of network requests, resizing the window, scrolling, and a script that Guard can prove only reads
+the page. In Claude Code and Codex, listing the tabs, opening an empty tab and switching between tabs the
+agent opened need none either.
+
+A page is known only when the address that was opened and the page the server names are on the same site.
+After a click, typing, a key or any other step that can move the page, Guard asks again until the server
+has named the page once more. A step the person was asked about counts as one that may have run. Such a
+step may also have changed the tabs, so listing and switching tabs ask from then on, and a tab step that
+failed or a closed page ends everything Guard knew. Clicks, typing and scripts that do more than read keep
+their question, on a local page too. So does everything when the server is started with a settings file,
+attaches to a browser that is already running, or runs under a name Guard does not know. Other public
+drivers are not covered.
+
+A page can send itself to another site. The page or a script writes the answer of a script and the lists of
+console messages and requests, so a page named in such an answer proves nothing. A list of tabs holds the
+titles and addresses of other tabs. Guard does not count such text as coming from the page that was opened,
+so private text in it is not free to go back there.
+
+Several Cursor windows can share one server, so in Cursor the steps on tabs keep their question, and a step
+in one window that could move the page ends what Guard knew in the others.
+
 ## Starting a connected driver
 
 A driver at exactly the version the person connected starts without a new question. Another version, a tag

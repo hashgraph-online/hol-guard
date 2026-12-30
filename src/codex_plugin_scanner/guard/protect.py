@@ -9,7 +9,7 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -488,11 +488,11 @@ def _build_install_receipt(request: ProtectRequest, verdict: ProtectVerdict) -> 
 
 
 def _is_package_tool_request(request: ProtectRequest) -> bool:
-    if request.package_manager is not None:
-        return True
     from .shims import package_shim_supported_managers
 
-    return request.executor.strip().lower() in package_shim_supported_managers()
+    tool = PureWindowsPath(request.executor.strip().lower())  # `npx.CMD` on Windows
+    name = tool.stem if tool.suffix in {".cmd", ".exe", ".bat", ".ps1"} else tool.name
+    return request.package_manager is not None or name in package_shim_supported_managers()
 
 
 def _command_fingerprint(command: list[str]) -> str:

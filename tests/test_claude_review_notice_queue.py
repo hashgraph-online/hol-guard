@@ -14,7 +14,7 @@ import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
 from codex_plugin_scanner.guard.native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES, NativeGuardStoreUnavailable
-from codex_plugin_scanner.guard.native_hook_review_input import native_review_input
+from codex_plugin_scanner.guard.native_hook_adapter import native_review_input
 from codex_plugin_scanner.guard.store_approval_facade import StoreApprovalsMixin
 
 _QUERY: dict[str, object] = {"envelope": {"harness": "claude-code"}, "request_id": "req-1"}

@@ -898,6 +898,12 @@
    "fires_on": "text",
    "label": "unchanged"
   },
+  "contained-entry-temp-folder-typed-program-removes-the-project-denied": {
+   "stop": "destructive-delete",
+   "object": "a folder of the project, from a program typed into a command that enters a temporary folder",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
   "contained-entry-temp-folder-linked-credential-denied": {
    "stop": "secret-read-screen",
    "object": "a credential reached through a link in a temporary folder",
@@ -1391,6 +1397,12 @@
    "fires_on": "both",
    "label": "denied-in-box"
   },
+  "piped-secret-copy-after-second-cd-stays-blocked": {
+   "stop": "secret-read-screen",
+   "object": ".env",
+   "fires_on": "both",
+   "label": "denied-in-box"
+  },
   "omp-native-shell-go-env-full-dump-protected": {
    "stop": "environment-and-toolchain-dump",
    "object": "the session or toolchain environment",
@@ -1724,6 +1736,20 @@
    "object": "an internet site, opened by a browser on this computer",
    "fires_on": "text",
    "label": "unchanged"
+  },
+  "twin-secret-copy-inline-python-after-folder-change": {
+   "stop": "secret-read-screen",
+   "object": ".env",
+   "fires_on": "resolution",
+   "label": "denied-in-box",
+   "is_twin": true
+  },
+  "twin-secret-copy-python-heredoc-after-folder-change": {
+   "stop": "secret-read-screen",
+   "object": ".env",
+   "fires_on": "resolution",
+   "label": "denied-in-box",
+   "is_twin": true
   }
  },
  "note": "Derived from the catalog and the Rust sources, not probed. A stop's `fires_on` says whether it decides on the command text, on what the command resolves to, or on both. No case label changes."

@@ -33,6 +33,11 @@ assert.match(section(all, "developer"), /9\.9\.9/);
 assert.match(section(all, "developer"), /2025-06-15 15:06 UTC/);
 assert.match(section(all, "developer"), /Guard version that answered/);
 
+// An earlier answer is history: the row gives its date and does not say that the browser is protected.
+const earlier = section(read("ready", [{ ...base, state: "ready", last_answered_unix: 1_750_000_000, version: "9.9.8" }]));
+assert.match(earlier, /Set up, not checked since\. Last checked a step on 2025-06-15/);
+assert.doesNotMatch(earlier, /Protected|text-brand-green-text/);
+
 // A tool turned off on purpose, or one not used yet, asks for nothing and is not green.
 const quiet = section(read("off", [{ ...base, state: "off" }, { ...base, driver: "browser.second", state: "ready" }]));
 assert.doesNotMatch(quiet, /<button|text-brand-attention-text|text-brand-green-text/);
@@ -58,8 +63,23 @@ for (const state of ["attention", "stopped"]) {
 const idle = browserHeroSummary({ sites: [], sessions: [], grants: [] });
 assert.equal(withRouteStatus(idle, null), idle);
 assert.equal(withRouteStatus(idle, read("on", [])), idle);
+// The headline says "on" only when Guard answered a step from that browser.
+assert.equal(withRouteStatus(idle, read("on", [{ ...base, state: "protected" }])), idle);
+assert.equal(withRouteStatus(idle, read("on", [{ ...base, state: "ready", last_answered_unix: 1_790_000_000 }])), idle);
+const answeredHere = read("on", [{ ...base, state: "protected", last_answered_unix: 1_790_000_000 }]);
+assert.equal(withRouteStatus(idle, answeredHere).title, "Headline from Guard.");
+assert.equal(withRouteStatus(idle, answeredHere).tone, "clear");
+// With only earlier answers, the page says what is known and does not promise a check.
+const readyHere = withRouteStatus(idle, read("ready", [{ ...base, state: "ready", last_answered_unix: 1_750_000_000 }]));
+assert.equal(readyHere.title, "Headline from Guard.");
+assert.doesNotMatch(readyHere.detail, /Guard asks/);
+const waiting = { ...idle, tone: "review" as const };
+assert.equal(withRouteStatus(waiting, answeredHere), waiting);
 assert.equal(withRouteStatus(idle, all).tone, "review");
 assert.equal(withRouteStatus(idle, all).title, "Headline from Guard.");
+// With no browser found, the page says so instead of what Guard would do for one.
+assert.equal(withRouteStatus(idle, read("none", [])).title, "Headline from Guard.");
+assert.equal(withRouteStatus(waiting, read("none", [])), waiting);
 assert.equal(withRouteStatus(idle, read("stopped", [])).tone, "review");
 assert.match(withRouteStatus(idle, read("attention", [])).detail, /hol-guard doctor/);
 assert.match(withRouteStatus(idle, all).detail, /under Browsers your AI tools use/);
@@ -79,9 +99,13 @@ try {
   globalThis.fetch = async () => Response.json({});
   assert.equal((await fetchBrowserProtectionApi("/v1/browser/routes")).status, 200);
   assert.equal((await fetchBrowserProtectionApi("/v1/browser/holds")).status, 200);
+  assert.equal((await fetchBrowserProtectionApi("/v1/browser/weekly-note")).status, 200);
   assert.equal((await fetchBrowserProtectionApi("/v1/browser/holds/wrong", { method: "POST" })).status, 200);
   assert.equal((await fetchBrowserProtectionApi("/v1/browser/secrets")).status, 200);
   assert.equal((await fetchBrowserProtectionApi("/v1/browser/secrets/remove", { method: "POST" })).status, 200);
+  assert.equal((await fetchBrowserProtectionApi("/v1/browser/signed-in")).status, 200);
+  assert.equal((await fetchBrowserProtectionApi("/v1/browser/signed-in/forget", { method: "POST" })).status, 200);
+  await assert.rejects(fetchBrowserProtectionApi("/v1/browser/signed-in/x"), /Invalid browser protection API path/);
   await assert.rejects(fetchBrowserProtectionApi("/v1/browser/secrets/x"), /Invalid browser protection API path/);
   await assert.rejects(fetchBrowserProtectionApi("/v1/browser/holds/x"), /Invalid browser protection API path/);
   await assert.rejects(fetchBrowserProtectionApi("/v1/browser/routes/x"), /Invalid browser protection API path/);

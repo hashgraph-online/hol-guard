@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from codex_plugin_scanner.guard import hook_removal, hook_removal_preflight, hook_removal_workflow
+from codex_plugin_scanner.guard import hook_removal
 from codex_plugin_scanner.guard.cli import commands_remove_hooks
 from codex_plugin_scanner.guard.hook_removal_sweep import SweepUnavailableError
 from tests.test_guard_hook_removal import _context
@@ -45,8 +45,8 @@ def test_plan_only_runtime_can_preview_but_cannot_remove(tmp_path: Path, monkeyp
     def unavailable(*_args, **_kwargs):
         raise SweepUnavailableError("no preflight")
 
-    monkeypatch.setattr(hook_removal_preflight, "removal_preflight", unavailable)
-    monkeypatch.setattr(hook_removal_preflight, "supports_removal_preflight", lambda: False)
+    monkeypatch.setattr(hook_removal, "removal_preflight", unavailable)
+    monkeypatch.setattr(hook_removal, "supports_removal_preflight", lambda: False)
     monkeypatch.setattr(hook_removal, "removal_plans", lambda *_args: [ROW])
     context = _context(tmp_path)
     preview = hook_removal.remove_all_guard_hooks(context=context, store=_store(), dry_run=True)
@@ -66,8 +66,8 @@ def test_missing_preflight_never_certifies_an_empty_scan(
         assert not supports_preflight
         return []
 
-    monkeypatch.setattr(hook_removal_preflight, "removal_preflight", unavailable)
-    monkeypatch.setattr(hook_removal_preflight, "supports_removal_preflight", lambda: supports_preflight)
+    monkeypatch.setattr(hook_removal, "removal_preflight", unavailable)
+    monkeypatch.setattr(hook_removal, "supports_removal_preflight", lambda: supports_preflight)
     monkeypatch.setattr(hook_removal, "removal_plans", legacy_scan)
     preview = hook_removal.remove_all_guard_hooks(context=_context(tmp_path), store=_store(), dry_run=True)
     assert preview["status"] == "planned"
@@ -84,6 +84,7 @@ def test_stop_daemon_requires_completed_removal(tmp_path: Path, monkeypatch: pyt
     context = _context(tmp_path)
     stopped: list[Path] = []
     monkeypatch.setattr(commands_remove_hooks, "removal_gate_enabled", lambda _home: True)
+    monkeypatch.setattr(commands_remove_hooks, "validate_grant", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(commands_remove_hooks, "lifecycle_authority_home", lambda home, **_kwargs: home)
     monkeypatch.setattr(commands_remove_hooks, "remove_all_guard_hooks", lambda **_kwargs: {"status": status})
     monkeypatch.setattr(daemon_stop, "stop_guard_daemon", lambda home: stopped.append(home))
@@ -98,6 +99,36 @@ def test_stop_daemon_requires_completed_removal(tmp_path: Path, monkeypatch: pyt
     assert stopped == ([] if status == "partial" else [context.guard_home])
 
 
+@pytest.mark.parametrize(("dry_run", "status"), [(False, "partial"), (True, "planned"), (False, "planned")])
+def test_conflicting_shutdown_reply_cannot_stop_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool, status: str
+) -> None:
+    from codex_plugin_scanner.guard import daemon_stop
+
+    context = _context(tmp_path)
+    output = StringIO()
+    remove = Mock(return_value={"status": status})
+    stop = Mock()
+    monkeypatch.setattr(commands_remove_hooks, "removal_gate_enabled", lambda _home: True)
+    monkeypatch.setattr(commands_remove_hooks, "validate_grant", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(commands_remove_hooks, "lifecycle_authority_home", lambda home, **_kwargs: home)
+    monkeypatch.setattr(commands_remove_hooks, "remove_all_guard_hooks", remove)
+    monkeypatch.setattr(
+        commands_remove_hooks, "removal_control", Mock(return_value={"success": True, "stop_daemon": True})
+    )
+    monkeypatch.setattr(daemon_stop, "stop_guard_daemon", stop)
+    code = commands_remove_hooks.run_hook_removal(
+        argparse.Namespace(json=True, stop_daemon=True, dry_run=dry_run),
+        guard_home=context.guard_home,
+        context=context,
+        store=_store(),
+        output_stream=output,
+    )
+    assert code == 1 and json.loads(output.getvalue()) == {"status": status}
+    remove.assert_called_once()
+    stop.assert_not_called()
+
+
 def test_lost_disposition_preserves_report_without_retry_or_shutdown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -108,6 +139,7 @@ def test_lost_disposition_preserves_report_without_retry_or_shutdown(
     remove = Mock(return_value=report)
     decide = Mock(side_effect=SweepUnavailableError("lost reply"))
     monkeypatch.setattr(commands_remove_hooks, "removal_gate_enabled", lambda _home: True)
+    monkeypatch.setattr(commands_remove_hooks, "validate_grant", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(commands_remove_hooks, "lifecycle_authority_home", lambda home, **_kwargs: home)
     monkeypatch.setattr(commands_remove_hooks, "remove_all_guard_hooks", remove)
     monkeypatch.setattr(commands_remove_hooks, "removal_control", decide)
@@ -155,17 +187,15 @@ def test_removal_takes_the_native_plan_after_confirmation(tmp_path: Path, monkey
         )
         return prepared
 
-    def adapter(
-        ctx: HarnessContext, plans: list[hook_removal.HarnessPlan], ledger: dict[str, object]
-    ) -> dict[str, object]:
+    def adapter(ctx: HarnessContext, plans: list[dict[str, object]], ledger: dict[str, object]) -> dict[str, object]:
         assert steps == ["confirmed", "scanned"]
-        assert ctx == context and [plan.to_dict() for plan in plans] == [ROW]
+        assert ctx == context and plans == [{"harness": "codex", "reasons": ["managed_install"], "hook_count": 0}]
         assert ledger is prepared
         steps.append("adapter")
         return {"status": "removed"}
 
-    monkeypatch.setattr(hook_removal_preflight, "removal_preflight", preflight)
-    monkeypatch.setattr(hook_removal_workflow, "run_native_workflow", adapter)
+    monkeypatch.setattr(hook_removal, "removal_preflight", preflight)
+    monkeypatch.setattr(hook_removal, "_dispatch", adapter)
     output = StringIO()
     assert (
         commands_remove_hooks.run_hook_removal(
@@ -181,10 +211,14 @@ def test_removal_takes_the_native_plan_after_confirmation(tmp_path: Path, monkey
     assert json.loads(output.getvalue()) == {"status": "removed"}
 
 
-@pytest.mark.parametrize("fault", ["repeated", "unknown", "resumed", "wrong_source", "wrong_time", "missing_id"])
+@pytest.mark.parametrize(
+    "fault", ["repeated", "unknown", "resumed", "wrong_source", "wrong_time", "missing_id", "overflow", "boolean"]
+)
 def test_invalid_native_start_never_dispatches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     def preflight(*_args: object, start: dict[str, str], **_kwargs: object) -> dict[str, object]:
         row = {"harness": "codex", "reasons": ["managed_install"], "hook_count": 0}
+        if fault in {"overflow", "boolean"}:
+            row["hook_count"] = 2**64 if fault == "overflow" else True
         if fault == "unknown":
             row["reasons"] = ["hook_scan_unavailable"]
         workflow: dict[str, object] = {
@@ -200,8 +234,8 @@ def test_invalid_native_start_never_dispatches(tmp_path: Path, monkeypatch: pyte
             workflow["now"] = "1970-01-01T00:00:00Z"
         return {"workflow": workflow, "receipt_id": "" if fault == "missing_id" else "a" * 32}
 
-    monkeypatch.setattr(hook_removal_preflight, "removal_preflight", preflight)
-    monkeypatch.setattr(hook_removal_workflow, "run_native_workflow", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(hook_removal, "removal_preflight", preflight)
+    monkeypatch.setattr(hook_removal, "_dispatch", Mock(side_effect=AssertionError))
     report = hook_removal.remove_all_guard_hooks(context=_context(tmp_path), store=_store())
     assert report["status"] == "partial" and report["removed_hook_count"] == 0
 
@@ -226,8 +260,8 @@ def test_terminal_or_unavailable_preflight_never_calls_an_adapter(
     def no_adapter(*_args: object, **_kwargs: object) -> bool:
         pytest.fail("the preflight did not authorize adapter work")
 
-    monkeypatch.setattr(hook_removal_preflight, "removal_preflight", preflight)
-    monkeypatch.setattr(hook_removal_workflow, "run_native_workflow", no_adapter)
+    monkeypatch.setattr(hook_removal, "removal_preflight", preflight)
+    monkeypatch.setattr(hook_removal, "_dispatch", no_adapter)
     report = hook_removal.remove_all_guard_hooks(context=_context(tmp_path), store=_store(), dry_run=dry_run)
     assert report["status"] == status
     if status == "partial":
@@ -264,13 +298,13 @@ def test_post_state_never_accepts_an_unverified_plan(
 
 
 def test_confirmation_sends_scan_inputs_to_the_native_prompt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from codex_plugin_scanner.guard import hook_removal_presence, hook_removal_sweep
+    from codex_plugin_scanner.guard import hook_removal_sweep
 
     scan = Mock(return_value={"remaining_harnesses": [ROW], "clean": False})
     monkeypatch.setattr(hook_removal, "removal_scan", hook_removal_sweep.removal_scan)
     monkeypatch.setattr(hook_removal_sweep, "runtime_answer", scan)
     plans: list[dict[str, object]] = []
-    monkeypatch.setattr(hook_removal_presence, "require_typed_presence", lambda plan: plans.append(plan))
+    monkeypatch.setattr(hook_removal, "_confirm_plan", plans.append)
     context = _context(tmp_path)
     hook_removal.confirm_hook_removal(context, _store())
     scan.assert_not_called()

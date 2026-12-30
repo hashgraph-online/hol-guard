@@ -72,7 +72,7 @@ export {
   TotpEnrollmentQrPanel,
 } from "./totp-enrollment-qr-panel";
 import { TotpEnrollmentQrPanel } from "./totp-enrollment-qr-panel";
-import { PulseSettingsPanel } from "./pulse-settings-panel";
+import { PulseSettingsPanel, type PulseRefreshState } from "./pulse-settings-panel";
 import {
   SettingsSaveProofModal,
   resolveSettingsSaveProofKind,
@@ -90,6 +90,7 @@ import type {
   GuardSettings,
   GuardSettingsExport,
   GuardSettingsPayload,
+  GuardPulseSettingsPayload,
 } from "./guard-types";
 import { SettingsSectionShell } from "./settings/settings-section-shell";
 import { SettingsFormSection, SettingsSelectRow, SettingsToggleRow } from "./settings/settings-row-primitives";
@@ -550,6 +551,9 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
   const [pendingPosture, setPendingPosture] = useState<ProtectionPosture | null>(null);
   const [activeTab, setActiveTab] = useState<LocalSettingsTabKey>(() => resolveInitialSettingsTab(window.location.search));
   const [pulseSetupOpen, setPulseSetupOpen] = useState(false);
+  // A committed Pulse change must stay blocked even when the Approval tab unmounts.
+  const [pulseRefreshRequired, setPulseRefreshRequired] = useState<PulseRefreshState>(null);
+  const requirePulseRefresh = useCallback((state: "on" | "off") => setPulseRefreshRequired(state), []);
   const [searchQuery, setSearchQuery] = useState("");
   useEffect(() => {
     if (!returnToExtensions || activeTab !== "approval" || state.kind !== "ready") return;
@@ -627,6 +631,7 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
             setApprovalGateCooldown(gate.cooldown_seconds);
             setApprovalGateStrictAllDecisions(gate.strict_all_decisions);
             onApprovalGateChange?.(gate);
+            setPulseRefreshRequired(null);
           }
       },
       onFailing: (reason) => {
@@ -1338,10 +1343,10 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
     }
   }, [totpActionPassword, approvalGateTotpCode, onApprovalGateChange]);
 
-  const handlePulseSettingsPayload = useCallback((payload: GuardSettingsPayload) => {
-    const normalized = normalizeSettingsPayload(payload);
-    const nextGate = normalized.settings.approval_gate;
-    if (!nextGate) return;
+  const handlePulseSettingsPayload = useCallback((payload: GuardPulseSettingsPayload) => {
+    // A committed Pulse mutation can return only its gate when settings projection fails.
+    const nextGate = "settings" in payload ? normalizeSettingsPayload(payload).settings.approval_gate : payload.approval_gate;
+    if (!nextGate) throw new Error("Pulse settings unavailable.");
     setState((current) => current.kind === "ready"
       ? { ...current, payload: { ...current.payload, settings: { ...current.payload.settings, approval_gate: nextGate } } }
       : current);
@@ -1873,6 +1878,8 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
                   gateConfig={draft.approval_gate ?? null}
                   savedGateConfig={savedSettingsRef.current?.approval_gate ?? null}
                   onSettingsPayload={handlePulseSettingsPayload}
+                  refreshRequired={pulseRefreshRequired}
+                  onRefreshRequired={requirePulseRefresh}
                   onSetupOpenChange={setPulseSetupOpen}
                 />
               }

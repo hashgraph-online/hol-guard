@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 
 import {
   applyBrowserChange,
-  BrowserProtectionApiError,
+  codeOf,
   previewBlock,
   previewDevice,
   previewForget,
@@ -28,10 +28,6 @@ type ChangeState =
   | { kind: "working" }
   | { kind: "confirm"; preview: BrowserChangePreview; resume?: string }
   | { kind: "message"; text: string; tone: "done" | "error" };
-
-function codeOf(error: unknown): string {
-  return error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed";
-}
 
 async function previewFor(request: ChangeRequest): Promise<BrowserChangePreview> {
   switch (request.kind) {

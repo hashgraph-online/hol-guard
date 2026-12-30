@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from copy import deepcopy
 from typing import TYPE_CHECKING
 
 from ..approvals import approval_prompt_plan
+from ..native_approval_scope import ApprovalScopeUnavailableError
+from ..native_hook_availability import offline_availability
 from ..native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
-from ..native_hook_render import native_evaluation_has_terminal_policy_action
+from ..native_hook_render import native_posture_granted
 
 
 def _managed_install_for(store: GuardStore, harness: str) -> dict[str, object] | None:
@@ -55,10 +58,7 @@ def _headless_approval_resolver(
         # user, and the resident that produced the evaluation decides that. A
         # resident that cannot answer leaves the verdict standing rather than
         # opening an approval flow that could only reach the wrong outcome.
-        terminal = native_evaluation_has_terminal_policy_action(
-            args.harness, payload, guard_home=context.guard_home
-        )
-        if terminal is None or terminal:
+        if not native_posture_granted("approval", payload, args.harness, guard_home=context.guard_home):
             return payload
         managed_install = _managed_install_for(store, args.harness)
         approval_flow = approval_prompt_flow(args.harness, managed_install=managed_install)
@@ -98,18 +98,18 @@ def _headless_approval_resolver(
                 if not plan["wait"]:
                     payload.update(plan["patch"])
                     return payload
-                result = wait_for_approval_requests(
-                    store=store,
+                result = store.wait_launch_approvals(
                     request_ids=plan["request_ids"],
                     timeout_seconds=config.approval_wait_timeout_seconds,
                 )
                 # Send only settlement fields, never the full store records.
                 rows = result.get("items")
+                fields = offline_availability()["launch_settlement_fields"]
                 settlement = {
                     "resolved": result.get("resolved"),
                     "pending_request_ids": result.get("pending_request_ids"),
                     "items": [
-                        {key: row.get(key) for key in ("request_id", "status", "resolution_action")}
+                        {key: row.get(key) for key in fields}
                         if isinstance(row, dict) else None
                         for row in (rows if isinstance(rows, list) else [])
                     ],
@@ -117,17 +117,16 @@ def _headless_approval_resolver(
                 decision = native_runner_authority(
                     "hook_launch_approval", {**request, "result": settlement}, guard_home=context.guard_home,
                 )
-            except NativeRunnerAuthorityError:
-                payload["blocked"] = True
-                payload["approval_wait"] = {
-                    "resolved": False,
-                    "pending_request_ids": [item for item in request_ids if isinstance(item, str) and item.strip()],
-                    "items": [],
-                    "reason": "approval_authority_unavailable",
-                }
+            except (NativeRunnerAuthorityError, ApprovalScopeUnavailableError, sqlite3.Error, OSError):
+                outage = offline_availability()["launch_approval_outage"]
+                patch = deepcopy(outage["patch"])
+                patch["approval_wait"]["pending_request_ids"] = [
+                    item for item in request_ids if isinstance(item, str) and item.strip()
+                ]
+                payload.update(patch)
                 if client is not None and result is not None:
                     with suppress(RuntimeError):
-                        client.update_operation_status(operation_id=payload["operation_id"], status="blocked")
+                        client.update_operation_status(operation_id=payload["operation_id"], **outage["operation"])
                 return payload
             payload["approval_wait"] = result
             payload.update(decision["patch"])

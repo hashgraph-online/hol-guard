@@ -393,3 +393,81 @@ def test_stale_family_block_keeps_the_current_evaluation(monkeypatch: pytest.Mon
     evaluation, disposition, reused = _call(_Store(decision))
     assert evaluation.policy_action == "review"  # type: ignore[attr-defined]
     assert (disposition, reused) == (None, None)
+
+
+def test_blood_update_requires_the_new_resolver_and_never_accepts_a_retained_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    view = {
+        "policy_action": "require-reapproval",
+        "reasons": [{"code": "blood_update_resolution"}],
+        "packages": [],
+    }
+    evaluation = SimpleNamespace(policy_action="require-reapproval")
+
+    def transport(_request: object, _guard_home: object, *, feature: str, **_kwargs: object) -> dict[str, object]:
+        calls.append(feature)
+        return _reply(claim="store", claim_disposition="retained", reused=True)
+
+    monkeypatch.setattr(bridge, "_transport", transport)
+    with pytest.raises(bridge.NativePackagePolicyResolveError):
+        bridge._call(
+            {"evaluation": view, "decision": {"action": "allow"}},
+            Path("/synthetic"),
+            evaluation=evaluation,
+            claim_saved_approval=True,
+        )
+    assert calls == [bridge._BLOOD_FRESH_FEATURE]
+
+
+def test_blood_update_missing_native_resolution_marker_fails_before_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    artifact = SimpleNamespace(
+        harness="codex",
+        artifact_id="command:blood",
+        publisher=None,
+        metadata={"package_manager": "blood", "intent_kind": "sync", "notes": ["blood pkg update"]},
+    )
+    store = _Store(None)
+    monkeypatch.setattr(store, "resolve_policy_decision_lookup", lambda *_a, **_kw: pytest.fail("unexpected lookup"))
+    with pytest.raises(bridge.NativePackagePolicyResolveError, match="marker unavailable"):
+        _call(store, artifact=artifact)
+    assert not store.claims
+
+
+def test_blood_finalize_requires_fresh_review_feature_if_marked(monkeypatch: pytest.MonkeyPatch) -> None:
+    features: list[object] = []
+    monkeypatch.setattr(finalize, "ensure_resident_prerequisite", lambda _home: True)
+
+    def resident_request(**kwargs: object) -> None:
+        features.append(kwargs["required_features"])
+        return None
+
+    monkeypatch.setattr(finalize, "_resident_request", resident_request)
+    request = {"evaluation": {"reasons": [{"code": "blood_update_resolution"}]}}
+    assert finalize._call(request, Path("/synthetic")) is None
+    assert features == [(finalize._FINALIZE_FEATURE, bridge._BLOOD_FRESH_FEATURE)]
+
+
+@pytest.mark.parametrize("claim_saved_approval", [True, False])
+def test_blood_fresh_preview_cannot_substitute_for_a_real_claim(
+    monkeypatch: pytest.MonkeyPatch, claim_saved_approval: bool
+) -> None:
+    request = {
+        "evaluation": {
+            "policy_action": "require-reapproval",
+            "reasons": [{"code": "blood_update_resolution"}],
+            "packages": [],
+        },
+        "decision": {"action": "allow"},
+    }
+    monkeypatch.setattr(
+        bridge, "_transport", lambda *_a, **_kw: _reply(reused=True, claim_disposition="consumed", claim=None)
+    )
+    evaluation = SimpleNamespace(policy_action="require-reapproval")
+    if claim_saved_approval:
+        with pytest.raises(bridge.NativePackagePolicyResolveError):
+            bridge._call(request, Path("/synthetic"), evaluation=evaluation, claim_saved_approval=True)
+    else:
+        payload = bridge._call(request, Path("/synthetic"), evaluation=evaluation, claim_saved_approval=False)
+        assert payload["reused"] is True and payload["claim"] is None

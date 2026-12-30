@@ -30,7 +30,6 @@ use crate::codex_hook_bridge_direct_resident::{
 use crate::codex_hook_response::{POST_TOOL_USE, PRE_TOOL_USE};
 
 pub(crate) const STATE_DIRECTORY: &str = "native-runtime";
-const DIRECT_RESULT_SCHEMA: &str = "guard-hook-direct-result.v1";
 const USER_PROMPT_SUBMIT: &str = "UserPromptSubmit";
 /// Claude Code's permission dialog, which the resident answers from the
 /// session's permission notice, and Codex's, which it leaves to Codex.
@@ -355,7 +354,9 @@ pub(crate) fn answered_response(output: &[u8]) -> Option<String> {
 /// [`answered_response`], telling a deferral from a reply it cannot use.
 fn answered_response_reporting(output: &[u8]) -> Result<String, DirectMiss> {
     let result: Value = serde_json::from_slice(output).map_err(|_| DirectMiss::Unanswered)?;
-    if result.get("schema").and_then(Value::as_str) != Some(DIRECT_RESULT_SCHEMA) {
+    if result.get("schema").and_then(Value::as_str)
+        != Some(crate::hook_direct::HOOK_DIRECT_RESULT_SCHEMA)
+    {
         return Err(DirectMiss::Unanswered);
     }
     match result.get("outcome").and_then(Value::as_str) {

@@ -13,7 +13,7 @@ use crate::windows_node_build::{
 };
 use crate::windows_readonly::{canonical, first_on_path, workspace_and_cwd, BACKEND};
 use guard_command::pretool::windows_workspace::{
-    admitted, is_scratch_target, Action, Link, Program, Run, Stderr,
+    admitted, is_scratch_target, Action, Chain, Link, Program, Run, Stderr,
 };
 use guard_command::restricted_command::RestrictedPytestError;
 use serde_json::{json, Value};
@@ -47,15 +47,15 @@ fn node_unavailable() -> RestrictedPytestError {
 
 fn run_plan(
     run: &Run,
-    root: &Path,
+    chain: &Chain,
     backend: &Path,
     node: Option<&Path>,
     bun: Option<&Path>,
     search_path: &str,
 ) -> Result<Value, RestrictedPytestError> {
-    let (workspace, cwd) = workspace_and_cwd(root, &run.cwd)?;
+    let (workspace, cwd) = workspace_and_cwd(&chain.root, &run.cwd)?;
     if let Some(plan) =
-        crate::windows_workspace_python::plan(run, &workspace, &cwd, backend, search_path)
+        crate::windows_workspace_python::plan(run, chain, &workspace, &cwd, backend, search_path)
     {
         return plan;
     }
@@ -136,7 +136,7 @@ fn run_plan(
         } => {
             named = crate::windows_node_test::bun_executable(
                 runtime,
-                canonical(root).as_deref().unwrap_or(root),
+                canonical(&chain.root).as_deref().unwrap_or(&chain.root),
             )
             .ok_or_else(|| error(UNAVAILABLE, "The Bun runtime could not be resolved."))?;
             named.as_path()
@@ -232,6 +232,7 @@ fn redirect_file<'a>(
     root: &Path,
     run: &'a Run,
     home: Option<&str>,
+    boxed: bool,
 ) -> Result<Option<&'a Path>, RestrictedPytestError> {
     let Some(file) = run.redirect.as_deref() else {
         return Ok(None);
@@ -246,8 +247,7 @@ fn redirect_file<'a>(
             ))
         };
     }
-    let folder = file
-        .parent()
+    let folder = crate::windows_box::save_folder(file, boxed)
         .ok_or_else(|| error(INVALID, "Protected runs require a local command list."))?;
     read_cwd(root, folder)?;
     Ok(Some(file))
@@ -258,6 +258,7 @@ fn link(link: Link) -> &'static str {
         Link::First => "first",
         Link::And => "and",
         Link::Then => "then",
+        Link::Or => "or",
     }
 }
 
@@ -280,8 +281,7 @@ pub(crate) fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
         .ok_or_else(invalid)?
         .chain;
     let search_path = text(input, "search_path").unwrap_or_default();
-    // Only a list with a Node or shim step needs Node on the path; a Bun or
-    // Python list runs on a machine without it.
+    // Only a list with a Node or shim step needs Node on the path.
     let node = if chain.steps.iter().any(|step| {
         matches!(&step.action, Action::Run(run) if matches!(run.program, Program::Node { .. } | Program::Shim { .. }))
     }) {
@@ -389,10 +389,10 @@ pub(crate) fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             Action::Run(run) => json!({
                 "link": link(step.link),
                 "kind": "run",
-                "plan": run_plan(run, &chain.root, &backend, node.as_deref(), bun.as_deref(), search_path)?,
+                "plan": run_plan(run, &chain, &backend, node.as_deref(), bun.as_deref(), search_path)?,
                 "stderr": stderr(run.stderr),
                 "output": run.output.as_ref().map(crate::contained_wrapper_plan_op::encode_output),
-                "redirect": redirect_file(&chain.root, run, text(input, "home"))?,
+                "redirect": redirect_file(&chain.root, run, text(input, "home"), boxed)?,
                 "scratch_log": run.scratch_log,
             }),
         });
@@ -452,14 +452,16 @@ mod tests {
         };
         let inside = root.join("calc.log");
         assert_eq!(
-            redirect_file(&root, &run(Some(inside.clone())), None).unwrap(),
+            redirect_file(&root, &run(Some(inside.clone())), None, false).unwrap(),
             Some(inside.as_path())
         );
-        assert_eq!(redirect_file(&root, &run(None), None).unwrap(), None);
+        assert_eq!(redirect_file(&root, &run(None), None, false).unwrap(), None);
         let outside = tempfile::tempdir().unwrap();
         let outside = std::fs::canonicalize(outside.path()).unwrap();
-        assert!(redirect_file(&root, &run(Some(outside.join("calc.log"))), None).is_err());
-        assert!(redirect_file(&root, &run(Some(root.join("missing/calc.log"))), None).is_err());
+        assert!(redirect_file(&root, &run(Some(outside.join("calc.log"))), None, false).is_err());
+        let made_later = run(Some(root.join("missing/calc.log")));
+        assert!(redirect_file(&root, &made_later, None, false).is_err());
+        assert!(redirect_file(&root, &made_later, None, true).is_ok());
     }
 
     #[test]
@@ -491,8 +493,8 @@ mod tests {
                 .join("Temp")
                 .join("x.log"),
         ] {
-            assert!(redirect_file(&root, &run(file.clone()), None).is_err());
-            assert!(redirect_file(&root, &run(file), home).is_err());
+            assert!(redirect_file(&root, &run(file.clone()), None, false).is_err());
+            assert!(redirect_file(&root, &run(file), home, false).is_err());
         }
     }
 }

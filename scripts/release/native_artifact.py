@@ -30,7 +30,9 @@ except ModuleNotFoundError:
 
 WORKFLOW = ".github/workflows/release-native-prepare.yml"
 PREFIX = "release-native-warm-"
-MAX_ARTIFACT_BYTES = 128 * 1024 * 1024
+MIB = 1024 * 1024
+# One prepared runtime already comes to about 110 MiB on Linux.
+MAX_ARTIFACT_BYTES = 256 * MIB
 MAX_WARM_BYTES = 5 * MAX_ARTIFACT_BYTES
 # Stored ZIP entries add names, headers and a central directory, not a second
 # copy of the binaries. This reserve exceeds the overhead for our three files.
@@ -118,7 +120,7 @@ def upload_allowed(api: API, directory: Path) -> bool:
     if {entry.name for entry in entries} != names() or any(not p.is_file() or p.is_symlink() for p in entries):
         raise ValueError("unexpected prepared artifact files")
     if sum(entry.stat().st_size for entry in entries) + ZIP_RESERVE > MAX_ARTIFACT_BYTES:
-        raise RetentionDeniedError("prepared artifact exceeds 128 MiB ceiling")
+        raise RetentionDeniedError(f"prepared artifact exceeds {MAX_ARTIFACT_BYTES // MIB} MiB ceiling")
     # The feature reservation concerns only these five names, independently of
     # unrelated CI artifacts. A repository allocation additionally needs a full
     # bounded inventory; an incomplete or changing snapshot cannot admit storage.
@@ -135,7 +137,7 @@ def upload_allowed(api: API, directory: Path) -> bool:
             raise RetentionDeniedError("warm artifact family exceeds bounded admission scan")
         warm_bytes += retained_bytes(artifacts)
     if warm_bytes + MAX_WARM_BYTES > MAX_WARM_BYTES:
-        raise RetentionDeniedError("retained warm artifacts consume the 640 MiB admission budget")
+        raise RetentionDeniedError(f"retained warm artifacts consume the {MAX_WARM_BYTES // MIB} MiB admission budget")
     budget = os.environ.get("RELEASE_NATIVE_ARTIFACT_BUDGET_BYTES", "")
     if budget and repository_artifact_bytes(api) + MAX_WARM_BYTES > int(budget):
         raise RetentionDeniedError("repository artifact budget cannot admit a warm run")

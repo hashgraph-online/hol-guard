@@ -323,7 +323,6 @@ def test_signed_but_invalid_prior_inverse_never_authorizes_resumption(inverse, m
     import hashlib
 
     from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
-    from codex_plugin_scanner.guard.codex_hook_recovery import _PURPOSE
     from tests.codex_hook_integrity_fixtures import load_hook_secret
     from tests.codex_hook_paths_support import canonical_manifest_bytes
 
@@ -356,7 +355,7 @@ def test_signed_but_invalid_prior_inverse_never_authorizes_resumption(inverse, m
         record,
         key_home=str(secret.guard_home),
         key_id=secret.key_id,
-        purpose=_PURPOSE,
+        purpose="codex-hook-publication-inverse",
         signed_at=marker["owner_operation_id"],
     )
     journal.write_bytes(canonical_manifest_bytes(record) + b"\n")
@@ -407,7 +406,7 @@ def test_real_configured_native_protection_before_inverse_retirement(
     assert plan.verification_workspace is not None
     store = GuardStore(context.guard_home)
     daemon = OwnedDaemonLifecycle(context.home_dir, context.guard_home, identity.path)
-    original_remove = publication._remove_record
+    original_publication = publication.native_transition_files.publication
     try:
         with codex_install_transaction(context.guard_home, config, actor=PUBLICATION_INVERSE_ACTION) as owner:
             store.set_managed_install(
@@ -444,10 +443,14 @@ def test_real_configured_native_protection_before_inverse_retirement(
                 monkeypatch.setattr(observer, "observe_configured_codex_hook", tamper)
             elif boundary == "retirement-interrupted":
 
-                def interrupt(_home):
-                    raise OSError("injected retirement interruption")
+                def interrupt(op, home, **fields):
+                    if op == "remove":
+                        assert fields["journal_identity"] == list(pending._journal_identity)
+                        assert fields["journal_sha256"] == pending._journal_sha256
+                        raise OSError("injected retirement interruption")
+                    return original_publication(op, home, **fields)
 
-                monkeypatch.setattr(publication, "_remove_record", interrupt)
+                monkeypatch.setattr(publication.native_transition_files, "publication", interrupt)
             if boundary == "retire":
                 proof = publication.verify_and_retire_codex_publication_inverse(pending, receipt_store=store)
                 evidence = verified_admission_payload(proof)
@@ -491,7 +494,7 @@ def test_real_configured_native_protection_before_inverse_retirement(
             assert failure.value.reason == "codex_hook_recovery_explicit_inverse_pending"
             assert participant_digests(context, config, manifest) == retained
         if boundary == "retirement-interrupted":
-            monkeypatch.setattr(publication, "_remove_record", original_remove)
+            monkeypatch.setattr(publication.native_transition_files, "publication", original_publication)
             with codex_install_transaction(context.guard_home, config, actor=PUBLICATION_INVERSE_ACTION) as owner:
                 recovery_deadline = time.monotonic() + 30
                 resumed = bind_codex_publication_inverse_verification(

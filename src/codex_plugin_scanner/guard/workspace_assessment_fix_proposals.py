@@ -1,8 +1,7 @@
 """Reviewed dependency fix proposals for workspace assessment findings.
 
-A proposal is one minimal ``package.json`` version-spec edit that moves a
-directly declared npm dependency to a finding's fix version. It moves through
-three separate steps and never runs on its own:
+A proposal is a minimal ``package.json`` version edit moving a direct npm
+dependency to a finding's fix. It never runs on its own:
 
 * prepare asks the native ``workspace-fix`` command for the edits (it reads
   only manifests the assessment inventory covers) and stores each edit, its
@@ -14,10 +13,9 @@ three separate steps and never runs on its own:
 * verification marks the proposal fixed only after a later, complete
   supply-chain run, started after the apply, no longer reports the finding.
 
-Python keeps the request handling and the state machine; the stored rows, the
-manifest scan, edit planning, diff, hashing and file replacement are native.
-Guard does not run a package manager or any project code, so the lockfile is
-left for the user to update with their own tooling.
+Python coordinates requests; Rust owns stored rows, manifest scan, edit planning,
+diff, hashing, file replacement and current verification. Guard never runs a
+package manager or project code; users update lockfiles themselves.
 """
 
 from __future__ import annotations
@@ -31,11 +29,14 @@ from typing import Any, Final
 
 from . import native_workspace_fix as native
 from . import workspace_assessment_store as assessments
+from .native_context import _native_runtime_status_memo
+from .native_guard_store import NativeGuardStoreUnavailable
 from .store_workspace_assessment_schema import MAX_FIX_DIFF_BYTES
 from .workspace_assessment_worker import queue_manual_run
 from .workspace_fix_proposal_pages import native_pages as _pages
 from .workspace_fix_proposal_pages import native_row as _row
 from .workspace_fix_proposal_pages import native_text as _text
+from .workspace_fix_verification_pending import SCHEMA_REPAIR_DEFERRED, pending_verification
 
 MAX_LISTED_PROPOSALS: Final = 100
 MAX_PROPOSALS_PER_PREPARE: Final = 20
@@ -54,6 +55,8 @@ _ROOT_UNAVAILABLE: Final = frozenset(
 _MAX_FIELD_CHARS: Final = 128
 # Newer runs finishing during each native call can only delay settling.
 _VERIFY_ATTEMPTS: Final = 3
+_VERIFY_STORE_FEATURE: Final = "workspace-fix-verification-store-v1"
+_VERIFY_STORE_UNSUPPORTED: Final = "workspace_fix_verification_unsupported"
 _VERIFY_RUN_KEYS: Final = ("run_id", "snapshot_digest", "started_at_ms", "coverage", "findings")
 _VERIFY_PROPOSAL_KEYS: Final = (
     "proposal_id",
@@ -211,26 +214,59 @@ def list_proposals(
 ) -> list[dict[str, object]]:
     """Newest proposals of a worktree, after settling any that a later run decides."""
 
-    verify_proposals(store, keys, now_ms=now_ms)
+    verify_proposals(store, keys, now_ms=now_ms, _allow_unconfirmed_listing=True)
     wanted = max(1, min(limit, MAX_LISTED_PROPOSALS))
     args: dict[str, object] = {**_key_args(keys), "limit": wanted}
     rows = _pages(store, "list_workspace_fix_proposals", args, "before", frozenset(_COLUMNS), limit=wanted)
     return [_payload(row) for row in rows]
 
 
-def verify_proposals(store: Any, keys: assessments.WorktreeKeys, *, now_ms: int) -> None:
-    """Settle applied proposals against the worktree's newest assessed run.
-
-    Only the newest run is consulted, so the outcome is deterministic. The
-    native runtime decides each verdict: a run that cannot vouch for the whole
-    supply-chain input leaves a proposal as it is, and nothing but such a run
-    can mark one fixed. An unavailable native runtime also changes nothing.
-    A run that finishes while the native runtime answers is consulted next.
+def verify_proposals(
+    store: Any, keys: assessments.WorktreeKeys, *, now_ms: int, _allow_unconfirmed_listing: bool = False
+) -> None:
+    """Settle only against the newest run that vouches for the full input.
+    Current native selection and settlement are atomic; prior-runtime retries
+    require a newer run. Insufficient evidence changes nothing.
     """
 
+    if _native_verification_available():
+        pending = pending_verification(store, _key_args(keys), try_only=_allow_unconfirmed_listing)
+        if pending is False or pending is SCHEMA_REPAIR_DEFERRED:
+            if pending is False:  # Keep the historical strict no-work decode.
+                assessments.latest_assessed_run(store, keys)
+            return
+        if pending is True:
+            try:
+                settled = store._native_store_call(
+                    "verify_workspace_fix_proposals", {**_key_args(keys), "now_ms": now_ms}
+                )
+            except NativeGuardStoreUnavailable as error:
+                if error.reason != "native_guard_store_unavailable":
+                    raise
+                if not (_allow_unconfirmed_listing and (error.missing_transport_frame or error.uncertain_frame)):
+                    raise
+                # Read actual rows without replaying a write whose result is uncertain.
+                return
+            if isinstance(settled, bool):
+                return  # A current success or refusal never permits legacy replay.
+            if type(settled) is not str or settled != _VERIFY_STORE_UNSUPPORTED:
+                raise RuntimeError("native verify_workspace_fix_proposals returned no answer")
+        elif type(pending) is not str or pending != _VERIFY_STORE_UNSUPPORTED:
+            raise RuntimeError("native workspace_fix_verification_pending returned no answer")
     for _ in range(_VERIFY_ATTEMPTS):
         if _settle_against_newest(store, keys, now_ms=now_ms):
             return
+
+
+def _native_verification_available() -> bool:
+    status = _native_runtime_status_memo()
+    return bool(
+        status.available
+        and status.compatible
+        and status.identity is not None
+        and status.capabilities is not None
+        and _VERIFY_STORE_FEATURE in status.capabilities.features
+    )
 
 
 def _settle_against_newest(store: Any, keys: assessments.WorktreeKeys, *, now_ms: int) -> bool:

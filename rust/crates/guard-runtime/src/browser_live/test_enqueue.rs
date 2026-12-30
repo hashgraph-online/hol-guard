@@ -17,7 +17,7 @@ thread_local! {
 pub(super) fn intercept(record: &Record) -> bool {
     let (call, acted) = match record {
         Record::Blocked(call) | Record::Refused(call) => (call, false),
-        Record::Acted(call) => (call, true),
+        Record::Acted(call) | Record::Filled(call) => (call, true),
         Record::Used(_) | Record::Answered(_) | Record::Barrier(_) => return false,
     };
     let observer = OBSERVER.with(|slot| {

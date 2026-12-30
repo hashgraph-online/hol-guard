@@ -7,12 +7,9 @@ import pytest
 
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime import restricted_node_test as node
-from codex_plugin_scanner.guard.runtime.restricted_package_test import (
-    KIND_NAMES,
-    resolve_package_test,
-)
+from codex_plugin_scanner.guard.runtime.restricted_package_test import resolve_package_test
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
-from tests.restricted_native_clients import is_package_test
+from tests.restricted_native_clients import KIND_NAMES, is_package_test
 
 
 @pytest.mark.parametrize("manager", ["npm", "pnpm", "bun"])

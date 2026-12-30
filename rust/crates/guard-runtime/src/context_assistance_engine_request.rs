@@ -11,9 +11,17 @@ pub(crate) enum Request {
         device_ref: String,
         workspace: PathBuf,
         apps: Vec<String>,
+        previous_thread: Option<String>,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    ClusterDraft {
+        network_id: String,
+        device_ref: String,
+        update: Option<draft::Edit>,
     },
     #[cfg(feature = "agent_network_mls")]
     StartClusterThread {
+        draft_revision: Option<String>,
         network_id: String,
         device_ref: String,
         participants: Vec<(String, String)>,
@@ -46,6 +54,7 @@ pub(crate) enum Request {
     #[cfg(feature = "agent_network_mls")]
     ClusterNotes {
         scope_id: String,
+        network_id: Option<String>,
     },
     Data,
     ForgetHistory,

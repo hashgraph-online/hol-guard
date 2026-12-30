@@ -11,6 +11,27 @@ from codex_plugin_scanner.guard.native_hook_render import (
 )
 
 
+@pytest.mark.parametrize("value", [True, False, None, 0, 1, "true"])
+def test_posture_queries_require_opposite_explicit_answers(monkeypatch: pytest.MonkeyPatch, value: object) -> None:
+    from codex_plugin_scanner.guard import native_hook_render as render
+
+    calls = []
+
+    def answer(kind, harness, params, **kwargs):
+        calls.append((kind, harness, params))
+        return "document", {"value": value}
+
+    monkeypatch.setattr(render, "native_render_cli", answer)
+    payload = {"artifacts": [], "other": "omit"}
+    binding = {"mode": "observe"}
+    assert render.native_posture_granted("approval", payload, "cursor") is (value is False)
+    assert render.native_posture_granted("recording", binding, "cursor") is (value is True)
+    assert calls == [
+        ("terminal_policy_action", "cursor", {"evaluation": {"artifacts": []}}),
+        ("binding_recording_only", "codex", {"binding": binding, "harness": "cursor"}),
+    ]
+
+
 def test_availability_denies_inspection_and_high_impact_without_review(tmp_path: Path) -> None:
     allow = availability_harness_response(
         harness="cursor",

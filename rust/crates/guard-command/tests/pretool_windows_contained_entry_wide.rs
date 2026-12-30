@@ -6,7 +6,6 @@
 //! with the switch off.
 
 use crate::windows_chains::*;
-use guard_command::contained_entry;
 use guard_command::pretool::windows_container::answering;
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use guard_contracts::PreToolResultV1;
@@ -47,9 +46,7 @@ impl Bench {
     /// The decision with the switch off, then on.
     fn both(&self, command: &str) -> [PreToolResultV1; 2] {
         [false, true].map(|on| {
-            let names = on.then(|| HARNESS.to_owned()).into_iter().collect();
-            let gate = contained_entry::Gate::new(names).unwrap();
-            contained_entry::write(self.guard_home.path(), &gate).unwrap();
+            set_switch(self.guard_home.path(), on);
             evaluate_pre_tool_envelope_with_execution_context(
                 HARNESS,
                 "PreToolUse",

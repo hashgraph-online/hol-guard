@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 
 use super::claude_argv::{self as argv, Facts};
 use super::claude_install_target as install_target;
+use super::claude_lean as lean;
 use super::claude_sandbox_exclusion as sandbox_exclusion;
 use super::claude_settings as settings;
 use super::files::{self, Change, Doc, Object};
@@ -32,7 +33,8 @@ const NOT_JSON: &str = "Claude Code settings are not valid JSON.";
 const NOT_OBJECT: &str = "Claude Code settings must be a JSON object before installation.";
 const INSTALL_NOTE: &str = "Guard hook entries added to ~/.claude/settings.json";
 const UNINSTALL_NOTE: &str = "Guard hook entries removed from ~/.claude/settings.json";
-const SESSION_START_ERROR: &str =
+pub(super) const SESSION_ARITY: [usize; 2] = [2, 3];
+pub(super) const SESSION_START_ERROR: &str =
     "claude_session_start_argv_invalid: reinstall the managed Claude hooks with \
      `hol-guard install claude`";
 const UNINSTALL_EVENTS: [&str; 8] = [
@@ -77,6 +79,17 @@ fn read_lenient(ctx: &Ctx, path: &std::path::Path) -> Step<Object> {
         Some(Ok(object)) => object,
         _ => Object::default(),
     })
+}
+
+/// Whether `path` is missing or holds an object `read_lenient` can read.
+fn readable(ctx: &Ctx, path: &std::path::Path) -> bool {
+    match std::fs::read(ctx.absolute(path)) {
+        Ok(bytes) => matches!(
+            std::str::from_utf8(&bytes).ok().and_then(Object::parse),
+            Some(Ok(_))
+        ),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
 }
 
 /// The settings' `hooks` object, when it is one.
@@ -199,9 +212,15 @@ fn prepare_uninstall(ctx: &Ctx) -> Step<Value> {
             payload.set("hooks", hooks.value());
         }
     }
+    let record = lean::Record::read(&ctx.guard_home, &path);
+    let unlean = record.is_some_and(|record| lean::turn_off(&mut payload, &record));
+    // Settings that cannot be read keep what Guard wrote, so the record of it
+    // stays for a later `lean off`.
+    let deletes = (readable(ctx, &path) && lean::record_ends_with(&ctx.guard_home, &path))
+        .then(|| path_text(&lean::record_path(&ctx.guard_home)));
     let unshimmed = shim::settings_env(ctx, HARNESS, &mut payload, None, None)?;
     let unexcluded = sandbox_exclusion::wire(ctx, &mut payload, false, None)?;
-    if unshimmed || unexcluded || had_hooks {
+    if unshimmed || unexcluded || unlean || had_hooks {
         writes.push(json!({
             "path": path_text(&path),
             "text": payload.render_document("")?,
@@ -210,7 +229,7 @@ fn prepare_uninstall(ctx: &Ctx) -> Step<Value> {
     }
     Ok(json!({
         "writes": writes,
-        "deletes": [],
+        "deletes": deletes.as_slice(),
         "finish": { "notes": [UNINSTALL_NOTE] },
     }))
 }
@@ -314,7 +333,7 @@ pub(super) fn session_start(fields: &Map<String, Value>) -> Step<Value> {
         .iter()
         .map(|value| value.as_str().ok_or(Failure::Invalid))
         .collect::<Step<Vec<_>>>()?;
-    if !(2..=3).contains(&argv.len())
+    if !SESSION_ARITY.contains(&argv.len())
         || argv
             .iter()
             .any(|value| value.is_empty() || value.contains('\0'))

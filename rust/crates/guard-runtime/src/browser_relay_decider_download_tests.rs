@@ -188,6 +188,19 @@ fn any_other_download_is_asked_about_as_before() {
 }
 
 #[test]
+fn a_file_during_the_persons_turn_is_not_saved_and_not_asked_about() {
+    let now = Instant::now();
+    let mut decider = decider(&["elicit"]);
+    decider.calls = Some(clicked(FILES, now));
+    decider.persons_turn = || true;
+    assert_eq!(
+        decider.download(&plain(now)),
+        hold(browser_turn_loads::NO_FILES)
+    );
+    assert!(decider.authority.decided.is_empty());
+}
+
+#[test]
 fn a_document_from_a_blocked_site_goes_to_the_decision_that_knows_the_block() {
     use crate::browser_site_deny::call_deny_selectors;
     let now = Instant::now();

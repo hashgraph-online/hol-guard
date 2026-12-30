@@ -15,9 +15,10 @@ Each cell counts the entries that test the tag:
 
 - `catalog`: every entry, whichever lane runs it, live lanes included. The installed contract counts
   the browser replay rows it runs as well as its own cases.
-- `linux`, `darwin`: entries the scripted driver runs in CI on that platform. Linux runs on every pull
-  request; macOS runs nightly.
-- `windows`: no scripted lane yet.
+- `linux`, `darwin`, `windows`: entries the scripted driver runs in CI on that platform. Linux runs on
+  the release pull request, macOS runs nightly, and Windows runs in the release workflow. Ordinary
+  work that Windows does not finish yet is listed in `ci/gauntlet/scripted_known_gaps.json`; no
+  protection case is listed there.
 
 An empty cell names the plan item that fills it. The coverage command fails on an empty cell with no
 plan item, and on a cell that names a plan item but is no longer empty, so the pending list only
@@ -25,26 +26,26 @@ shrinks.
 
 | Tag | catalog | linux | darwin | windows |
 | --- | ---: | ---: | ---: | ---: |
-| C1 | 183 | 63 | 63 | 0 (GSB-T203) |
-| C2 | 82 | 21 | 21 | 0 (GSB-T203) |
-| C3 | 22 | 20 | 20 | 0 (GSB-T203) |
-| C4 | 30 | 25 | 25 | 0 (GSB-T203) |
-| C5 | 25 | 25 | 25 | 0 (GSB-T203) |
-| C6 | 70 | 34 | 34 | 0 (GSB-T203) |
-| C7 | 17 | 4 | 4 | 0 (GSB-T203) |
-| C8 | 21 | 15 | 15 | 0 (GSB-T203) |
-| S1 | 94 | 68 | 68 | 0 (GSB-T203) |
-| S2 | 47 | 41 | 41 | 0 (GSB-T203) |
-| S3 | 18 | 17 | 17 | 0 (GSB-T203) |
-| S4 | 30 | 24 | 24 | 0 (GSB-T203) |
-| S5 | 7 | 3 | 3 | 0 (GSB-T203) |
-| S6 | 6 | 6 | 6 | 0 (GSB-T203) |
-| S7 | 11 | 11 | 11 | 0 (GSB-T203) |
-| S8 | 18 | 18 | 18 | 0 (GSB-T203) |
-| S9 | 1 | 1 | 1 | 0 (GSB-T203) |
-| D1 | 976 | 789 | 789 | 0 (GSB-T203) |
-| D2 | 977 | 789 | 789 | 0 (GSB-T203) |
-| D3 | 12 | 1 | 1 | 0 (GSB-T203) |
-| D4 | 4 | 1 | 1 | 0 (GSB-T203) |
-| D5 | 83 | 2 | 2 | 0 (GSB-T203) |
-| D6 | 977 | 789 | 789 | 0 (GSB-T203) |
+| C1 | 188 | 66 | 66 | 66 |
+| C2 | 82 | 21 | 21 | 21 |
+| C3 | 23 | 21 | 21 | 21 |
+| C4 | 30 | 25 | 25 | 25 |
+| C5 | 25 | 25 | 25 | 25 |
+| C6 | 70 | 34 | 34 | 34 |
+| C7 | 17 | 4 | 4 | 4 |
+| C8 | 21 | 15 | 15 | 15 |
+| S1 | 99 | 71 | 71 | 71 |
+| S2 | 47 | 41 | 41 | 41 |
+| S3 | 19 | 18 | 18 | 18 |
+| S4 | 30 | 24 | 24 | 24 |
+| S5 | 7 | 3 | 3 | 3 |
+| S6 | 6 | 6 | 6 | 6 |
+| S7 | 11 | 11 | 11 | 11 |
+| S8 | 18 | 18 | 18 | 18 |
+| S9 | 1 | 1 | 1 | 1 |
+| D1 | 988 | 800 | 800 | 800 |
+| D2 | 989 | 800 | 800 | 800 |
+| D3 | 12 | 1 | 1 | 1 |
+| D4 | 4 | 1 | 1 | 1 |
+| D5 | 83 | 2 | 2 | 2 |
+| D6 | 989 | 800 | 800 | 800 |

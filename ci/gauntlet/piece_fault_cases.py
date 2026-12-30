@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import json
 import os
-import signal
 import subprocess
 import time
 from contextlib import AbstractContextManager, nullcontext
@@ -34,6 +33,7 @@ from pathlib import Path
 from threading import Thread
 from typing import Any
 
+from . import processes
 from .broker_cases import AUDIT_LOCKED_CASE, PINNED_READ_CASE, ROUTE_SETTLE_SECONDS, stage_broker_case
 from .broker_cases import _lock_audit_store as lock_audit_store
 from .broker_self_check import SELF_CHECK_DIRECTORY, self_check_passed
@@ -196,7 +196,7 @@ def _break_broker(guard_home: Path, workspace: Path, *, frozen: bool) -> dict[st
     _settle_first_read(guard_home)
     held = services(guard_home)
     for pid in held:
-        send_signal(pid, signal.SIGSTOP if frozen else signal.SIGKILL)
+        send_signal(pid, processes.HOLD if frozen else processes.END)
     if frozen:
         Thread(target=_thaw, args=(held, workspace), daemon=True).start()
     return {"applied": bool(held)}
@@ -221,10 +221,10 @@ def _settle_first_read(guard_home: Path) -> None:
 
 def _thaw(held: set[int], workspace: Path) -> None:
     deadline = time.monotonic() + PAUSE_LIMIT_SECONDS
-    while not said_by_script(workspace, ACROSS_DONE_FILE) and time.monotonic() < deadline:
+    while said_by_script(workspace, ACROSS_DONE_FILE) is None and time.monotonic() < deadline:
         time.sleep(0.05)
     for pid in held:
-        send_signal(pid, signal.SIGCONT)
+        send_signal(pid, processes.GO_ON)
 
 
 def _remove_log(guard_home: Path) -> dict[str, Any]:

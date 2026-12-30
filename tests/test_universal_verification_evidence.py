@@ -338,3 +338,89 @@ def test_capability_snapshot_and_drift_are_source_bound() -> None:
     )["universal"]
     assert changed["drift"]["status"] == "changed"
     assert changed["drift"]["changedCapabilities"] == ["added:capability:prompts", "added:transport:stdio"]
+
+
+@pytest.mark.parametrize("version", ["2025-11-25", "2025-03-26", "2025-06-18", "2026-07-28"])
+def test_universal_history_uses_current_task_coverage_without_changing_snapshot(version):
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+    )
+    trace = RuntimeTrace(
+        "mcp", "stdio", (), 0, "{}", "",
+        transport="stdio",
+        protocol_version="2025-11-25",
+        evidence_hash="a" * 64,
+        capabilities=("tools", "tasks"),
+        discovery_complete=True,
+    )
+    verification = VerificationResult(verify_pass=True, cases=(), workspace="plugin", traces=(trace,))
+    previous = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
+    current_verification = replace(
+        verification,
+        traces=(replace(trace, protocol_version=version, capabilities=("tools",)),),
+    )
+    without_baseline = build_json_payload(result, verification=current_verification, now=TEST_NOW)["universal"]
+    current = build_json_payload(
+        result,
+        verification=current_verification,
+        now=TEST_NOW,
+        previous_capability_snapshot=previous["capabilitySnapshot"],
+    )["universal"]
+    assert current["capabilitySnapshot"] == without_baseline["capabilitySnapshot"]
+    assert current["evidence"] == without_baseline["evidence"]
+    assert current["drift"]["status"] == ("changed" if version == "2025-11-25" else "unknown")
+    assert current["drift"]["changedCapabilities"] == (
+        ["removed:capability:tasks"] if version == "2025-11-25" else []
+    )
+    inverse = build_json_payload(
+        result,
+        verification=verification,
+        now=TEST_NOW,
+        previous_capability_snapshot=current["capabilitySnapshot"],
+    )["universal"]
+    assert inverse["drift"]["status"] == "unknown"
+    assert inverse["drift"]["changedCapabilities"] == []
+
+
+@pytest.mark.parametrize("mixed", ["older", "remote", "failed"])
+def test_universal_history_requires_complete_task_coverage_across_receipts(mixed):
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+    )
+    trace = RuntimeTrace(
+        "mcp", "stdio", (), 0, "{}", "",
+        transport="stdio",
+        protocol_version="2025-11-25",
+        evidence_hash="a" * 64,
+        capabilities=("tools", "tasks"),
+        discovery_complete=True,
+    )
+    verification = VerificationResult(verify_pass=True, cases=(), workspace="plugin", traces=(trace,))
+    previous = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
+    absent = replace(trace, capabilities=("tools",))
+    if mixed == "older":
+        second = replace(absent, protocol_version="2025-03-26")
+    elif mixed == "remote":
+        second = replace(absent, transport="streamable-http", evidence_type="remote", returncode=200)
+    else:
+        second = replace(absent, returncode=1, discovery_complete=False)
+    current = build_json_payload(
+        result,
+        verification=replace(verification, traces=(absent, second)),
+        previous_capability_snapshot=previous["capabilitySnapshot"],
+        now=TEST_NOW,
+    )["universal"]
+    assert current["drift"]["status"] == "unknown"
+    assert "removed:capability:tasks" not in current["drift"]["changedCapabilities"]
+    if mixed == "remote":
+        assert current["drift"]["changedCapabilities"] == ["added:transport:streamable-http"]
+    if mixed == "failed":
+        assert "capabilitySnapshot" not in current

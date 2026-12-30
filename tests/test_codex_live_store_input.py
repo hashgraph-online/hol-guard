@@ -58,7 +58,7 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(
     runtime = _raw_input_runtime()
     reviewed = []
     projection = {
-        "hook_payload": revalidation_module._Tagger().tag(hook_payload),
+        "hook_payload": revalidation_module.OrderedJson(revalidation_module._WIRE).tag(hook_payload),
         "precheck": {
             "review_required": True,
             "claimed_saved_allow_hash": "fixture-approval-hash",

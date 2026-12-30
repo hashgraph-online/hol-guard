@@ -78,6 +78,8 @@ pub(super) struct Backend {
     network_workspace_id: Option<String>,
     #[cfg(feature = "agent_network_mls")]
     network_sources: BTreeSet<String>,
+    #[cfg(feature = "agent_network_mls")]
+    pub(super) note_networks: BTreeSet<String>,
     restored: bool,
     deferred_scope: Option<(
         std::sync::Arc<guard_context_assistance::PreparedEvidenceGeneration>,
@@ -133,6 +135,8 @@ impl Backend {
             network_workspace_id: None,
             #[cfg(feature = "agent_network_mls")]
             network_sources: BTreeSet::new(),
+            #[cfg(feature = "agent_network_mls")]
+            note_networks: BTreeSet::new(),
             restored: false,
             deferred_scope: None,
         }

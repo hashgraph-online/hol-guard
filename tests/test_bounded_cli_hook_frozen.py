@@ -6,10 +6,12 @@ from typing import cast
 
 import pytest
 
-from codex_plugin_scanner.guard import bounded_cli_hook_bridge, native_caller
+from codex_plugin_scanner.guard import native_caller
+from codex_plugin_scanner.guard.cli import runtime_forward
 from codex_plugin_scanner.guard.codex_hook_launch_runtime import isolated_hook_environment
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_harness_client import ask
+from tests.bounded_cli_hook_test_support import NATIVE_BOUNDED_HOOK_COMMAND
 
 from .bounded_cli_hook_test_support import config as _config
 from .bounded_cli_hook_test_support import json_object as _json_object
@@ -24,7 +26,7 @@ def _native_answers(monkeypatch: pytest.MonkeyPatch) -> None:
     def python_answer(_harness: str) -> int:
         raise AssertionError("the native runtime must answer this hook")
 
-    monkeypatch.setattr(bounded_cli_hook_bridge, "_refuse", python_answer)
+    monkeypatch.setattr(runtime_forward, "_refuse", python_answer)
 
 
 def _signed_bundle_fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -104,7 +106,7 @@ def test_frozen_bounded_hook_runs_the_durable_native_bridge(
     command = _hook_argv(tmp_path, harness)
 
     durable = durable_copy(tmp_path / "guard-home", runtime, digest)
-    assert command[:2] == (str(durable), bounded_cli_hook_bridge.NATIVE_BOUNDED_HOOK_COMMAND)
+    assert command[:2] == (str(durable), NATIVE_BOUNDED_HOOK_COMMAND)
     assert len(command) == 3
     config = json.loads(command[2])
     assert config["python_executable"] == "/app/hol-guard"
@@ -128,7 +130,7 @@ def test_desktop_proxy_keeps_core_for_an_unsigned_writable_or_cross_bundle_proxy
     def keeps_core() -> None:
         command = _hook_argv(tmp_path, "grok")
         assert command[0] != "/bin/sh"
-        assert command[1] == bounded_cli_hook_bridge.NATIVE_BOUNDED_HOOK_COMMAND
+        assert command[1] == NATIVE_BOUNDED_HOOK_COMMAND
 
     monkeypatch.setenv("HOL_GUARD_DESKTOP_HOOK_PROXY", str(proxy))
     keeps_core()
@@ -204,9 +206,10 @@ def test_a_frozen_config_without_a_daemon_answer_fails_closed(
     _native_answers(monkeypatch)
     config = _frozen_config(tmp_path, variant)
     # The runtime never runs a config's argv, so a forged one changes nothing.
-    monkeypatch.setattr(bounded_cli_hook_bridge.sys, "frozen", frozen, raising=False)
-    monkeypatch.setattr(bounded_cli_hook_bridge.sys, "executable", str(tmp_path / "missing" / "hol-guard"))
+    monkeypatch.setattr(runtime_forward.sys, "frozen", frozen, raising=False)
+    monkeypatch.setattr(runtime_forward.sys, "executable", str(tmp_path / "missing" / "hol-guard"))
     returncode = _run_hook(monkeypatch, config, json.dumps({"hook_event_name": "PreToolUse"}))
 
     expected = ("block", 2) if variant == "hermes" else ("deny", 0)
     assert (_json_object(capfd.readouterr().out)["decision"], returncode) == expected
+    assert not (tmp_path / "guard-home" / "native-runtime").exists()

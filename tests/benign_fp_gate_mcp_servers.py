@@ -43,10 +43,10 @@ def server_script(home: Path) -> Path:
     return home / ".echo-mcp" / "server.py"
 
 
-def server_command(home: Path, server: str) -> list[str]:
+def server_command(home: Path, server: str, state: str = "none") -> list[str]:
     """The command a harness config launches for ``server``; the name in argv keeps each server's identity apart."""
     if server in BROWSER_SERVERS:
-        return browser_server_command(home, server)
+        return browser_server_command(home, server, state)
     return [sys.executable, "-u", str(server_script(home)), server]
 
 

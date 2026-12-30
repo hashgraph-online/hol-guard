@@ -303,9 +303,11 @@ def test_the_emit_render_ships_a_large_answer_under_its_own_budget(monkeypatch: 
     from codex_plugin_scanner.guard import native_hook_render as render
 
     budgets: dict[str, int] = {}
+    timeouts: list[float] = []
 
-    def resident(*, request, max_request_bytes, **_kwargs):
+    def resident(*, request, max_request_bytes, timeout_seconds, **_kwargs):
         budgets[str(request["kind"])] = max_request_bytes
+        timeouts.append(timeout_seconds)
 
     monkeypatch.setattr(render, "_resolve_digest_home", lambda home: home)
     monkeypatch.setattr(render, "ensure_resident_prerequisite", lambda _home: True)
@@ -328,6 +330,17 @@ def test_the_emit_render_ships_a_large_answer_under_its_own_budget(monkeypatch: 
         "hermes_bridge": render._DAEMON_REPLY_MAX_REQUEST_BYTES,
         "muse_bridge": render._DAEMON_REPLY_MAX_REQUEST_BYTES,
     }
+    assert timeouts == [5.0] * 5
+    for op in ("answer", "other"):
+        params = {"op": op, "probe_budget_ms": 100}
+        render.native_render_cli("cursor_shell_route", "cursor", params, guard_home=tmp_path)
+    render.native_render_cli("fail_closed_review_verdict", "cursor", {}, guard_home=tmp_path)
+    render.native_render_cli("exact_command_block", "cursor", {}, guard_home=tmp_path)
+    assert timeouts[-4:] == [9.0, 5.0, 0.25, 5.0]
+    assert budgets["exact_command_block"] == 6 * 1024 * 1024 - 64 * 1024
+    monkeypatch.setitem(render._TRANSPORT["limits"], "exact_command_block", 7 * 1024 * 1024)
+    assert render.native_render_cli("exact_command_block", "cursor", {}, guard_home=tmp_path) is None
+    assert len(timeouts) == 9
 
 
 def test_a_spent_review_budget_still_delivers_the_decided_answer(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -386,7 +399,9 @@ def test_native_delivery_refuses_an_unrenderable_reply_without_another_call(
     def unexpected_fallback(*_args, **_kwargs):
         pytest.fail("the resident already delivered the fail-closed answer")
 
-    monkeypatch.setattr(cli, "native_stderr_hook_failure", unexpected_fallback)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_runner_authority.native_runner_authority", unexpected_fallback
+    )
     stream = io.StringIO()
     # Muse's bridge cannot print a response with a lone surrogate.
     code = cli.emit_hook_review(

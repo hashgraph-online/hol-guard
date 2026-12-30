@@ -73,6 +73,8 @@ import type {
   SupplyChainRepairResult,
   SupplyChainSnapshot,
   GuardSettingsPayload,
+  GuardPulseConfirmation,
+  GuardPulseSettingsPayload,
   GuardSettingsExport,
   GuardHarnessPosturePatch,
   GuardSettings,
@@ -1345,7 +1347,7 @@ export async function fetchBrowserProtectionApi(input: string, init?: RequestIni
     }
     return fetchWithGuardAuth(input, init);
   }
-  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|secrets(?:\/remove)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|weekly-note|secrets(?:\/remove)?|signed-in(?:\/forget)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
@@ -2658,6 +2660,7 @@ export type AgentNetworkLocalStatus = {
     device_enrollment_ref?: string;
     local_app_setup?: boolean;
     can_start_codex?: boolean;
+    can_start_omp?: boolean;
     display_name: string;
     can_invite: boolean;
     membership_removed?: boolean;
@@ -2723,7 +2726,7 @@ export type AgentNetworkPreparedInvite = {
   relayQueued: boolean;
 };
 
-export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string };
+export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string; device_key_id?: string };
 
 export async function connectAgentNetworkRelay(pairingCode: string): Promise<{ relay_uaid: string | null }> {
   return readJson("/v1/agent-network/connect-relay", {
@@ -5517,7 +5520,7 @@ export async function pollApprovalGatePulse(requestId: string): Promise<{ status
 export async function confirmApprovalGatePulseEnrollment(payload: {
   request_id: string;
   cooldown_seconds: 0 | 900 | 3600;
-}): Promise<GuardSettingsPayload & { pulse_recovery_code: string }> {
+}): Promise<GuardPulseConfirmation> {
   return readJson("/v1/approval-gate/pulse/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -5529,7 +5532,7 @@ export async function confirmApprovalGatePulseEnrollment(payload: {
  * Return to the approval password. The Pulse layer asks the YID app first;
  * aborting `signal` stops waiting for it.
  */
-export async function disableApprovalGatePulse(signal?: AbortSignal): Promise<GuardSettingsPayload> {
+export async function disableApprovalGatePulse(signal?: AbortSignal): Promise<GuardPulseSettingsPayload> {
   return readJson("/v1/approval-gate/pulse/disable", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -5559,7 +5562,7 @@ export async function setApprovalGatePulseShowCommand(
 export async function recoverApprovalGatePulse(payload: {
   approval_password: string;
   pulse_recovery_code: string;
-}): Promise<GuardSettingsPayload> {
+}): Promise<GuardPulseSettingsPayload> {
   return readJson("/v1/approval-gate/pulse/recover", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

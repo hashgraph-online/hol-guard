@@ -45,6 +45,10 @@
         "surface": "hook_http_and_cli_events"
       },
       {
+        "module": "codex_plugin_scanner.guard.cli.runtime_forward",
+        "surface": "hook_http_and_cli_events"
+      },
+      {
         "module": "codex_plugin_scanner.guard.native_hook_edge",
         "surface": "hook_http_and_cli_events"
       },
@@ -287,7 +291,7 @@
       {
         "id": "install-uninstall-doctor",
         "category": "install_config",
-        "reason": "Install/uninstall/doctor/connect/pairing/OAuth/desktop-bootstrap CLI flows and repair/inverse lifecycle. codex_hook_recovery.py handles the hook-publication journal, called only from prepare_* migration/backup functions, prepare_install, the shim and cursor prepare functions and the excluded repair/inverse modules. commands_remove_hooks, hook_removal_presence, daemon_stop and commands_repair back the uninstall/repair CLI commands and are imported only by the commands_support facade and the excluded parser/dispatchers. cloud_actions_* and commands_dispatch_cloud_actions back `hol-guard cloud-actions` status, doctor, AI tool setup and the AI tool bridge, all of which use the `hol-guard connect` pairing, plus the one-time removal of sign-ins saved by alpha builds. The commands_support facade imports the dispatcher, which hook_worker also loads, but the dispatcher imports cloud_actions_* only inside its command handlers, so no hook run loads them.",
+        "reason": "Install/uninstall/doctor/connect/pairing/OAuth/desktop-bootstrap CLI flows and repair/inverse lifecycle. codex_hook_recovery.py handles the hook-publication journal, called only from prepare_* migration/backup functions, prepare_install, the shim and cursor prepare functions and the excluded repair/inverse modules. commands_remove_hooks, daemon_stop and commands_repair back the uninstall/repair CLI commands and are imported only by the commands_support facade and the excluded parser/dispatchers. cloud_actions_* and commands_dispatch_cloud_actions back `hol-guard cloud-actions` status, doctor, AI tool setup and the AI tool bridge, all of which use the `hol-guard connect` pairing, plus the one-time removal of sign-ins saved by alpha builds. The commands_support facade imports the dispatcher, which hook_worker also loads, but the dispatcher imports cloud_actions_* only inside its command handlers, so no hook run loads them.",
         "path": [
           "src/codex_plugin_scanner/guard/cli/install_*.py",
           "src/codex_plugin_scanner/guard/cli/uninstall_commands.py",
@@ -313,7 +317,6 @@
           "src/codex_plugin_scanner/guard/project_folder_picker.py",
           "src/codex_plugin_scanner/guard/dashboard_launcher.py",
           "src/codex_plugin_scanner/guard/codex_hook_recovery.py",
-          "src/codex_plugin_scanner/guard/hook_removal_presence.py",
           "src/codex_plugin_scanner/guard/daemon_stop.py",
           "src/codex_plugin_scanner/guard/cli/commands_remove_hooks.py",
           "src/codex_plugin_scanner/guard/cli/commands_repair.py",
@@ -491,12 +494,20 @@
     ],
     "reviewed_runtime": [
       {
-        "path": "src/codex_plugin_scanner/guard/native_policy_snapshot_direct_lane_hook_state.py",
-        "reason": "Count the full versioned direct-hook fact transport and its retained previous-runtime projection. The current Rust publisher normalizes optional observations; Python bounds framing and preserves old wire compatibility before dispatch. No policy or receipt authority is excluded."
+        "path": "src/codex_plugin_scanner/guard/native_resident_pool_selection.py",
+        "reason": "Count the complete resident pool route options, home membership, idle-stream borrowing and runtime identity matching helper. It preserves the existing bounded in-process admission, never launches or stops a resident, and does not decide request authority."
+      },
+      {
+        "path": "src/codex_plugin_scanner/guard/headless_receipt_facts.py",
+        "reason": "Count the complete headless receipt fact projection and exact response validation. The current native writer composes and commits the receipt; Python retains the finite producer-key catalog projection, privacy bounds and prior-runtime dispatch inputs. No runtime code or receipt authority is excluded."
       },
       {
         "path": "src/codex_plugin_scanner/guard/store_policy_trust_bundle_pages.py",
         "reason": "Count the bounded native policy trust-bundle page transport in full. It reassembles byte pages against a native snapshot correlation digest and returns decoded JSON only after binding; signature, trust and policy decisions remain with the existing authority. No runtime behavior is excluded."
+      },
+      {
+        "path": "src/codex_plugin_scanner/guard/settings_policy_view.py",
+        "reason": "Count the complete lazily imported settings display adapter and prior-runtime compatibility path. The current native resolver supplies effective posture, ordered harness rows and risk-action projection; Python preserves the editable public DTO and validates the bounded response."
       },
       {
         "path": "src/codex_plugin_scanner/guard/launcher_input_pipe.py",
@@ -513,10 +524,10 @@
       {
         "path": [
           "src/codex_plugin_scanner/guard/resident_evidence_client.py",
-          "src/codex_plugin_scanner/guard/resident_evidence_contained.py",
           "src/codex_plugin_scanner/guard/resident_evidence_edge.py",
           "src/codex_plugin_scanner/guard/route_metrics.py",
           "src/codex_plugin_scanner/guard/resident_evidence_drain.py",
+          "src/codex_plugin_scanner/guard/resident_evidence_drain_transport.py",
           "src/codex_plugin_scanner/guard/resident_evidence_dispatch.py"
         ],
         "reason": "Reviewed generic evidence adapters: the resident owns evidence persistence and native route decisions, while these callers carry bounded requests, acknowledgements, counters, and sanitized route dimensions. Count the complete adapters in runtime scope rather than treating their Python transport code as a decision implementation."
@@ -566,8 +577,6 @@
           "src/codex_plugin_scanner/guard/cli/commands_hook*.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_hook*.py",
           "src/codex_plugin_scanner/guard/bounded_cli_hook_bridge.py",
-          "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
-          "src/codex_plugin_scanner/guard/native_hook_bridge.py",
           "src/codex_plugin_scanner/guard/native_*.py",
           "src/codex_plugin_scanner/guard/proxy/*",
           "src/codex_plugin_scanner/guard/runtime/restricted_*.py",
@@ -619,10 +628,10 @@
           "src/codex_plugin_scanner/guard/native_owned.py",
           "src/codex_plugin_scanner/guard/codex_remote_client.py",
           "src/codex_plugin_scanner/guard/mcp_server_client.py",
-          "src/codex_plugin_scanner/guard/contained_sink_command.py",
+          "src/codex_plugin_scanner/guard/native_caller.py",
           "src/codex_plugin_scanner/guard/windows_paths.py"
         ],
-        "reason": "Reviewed: adapters: harness registry targets (codex, the Grok approval resume, the thin MCP server client, cursor native approval, attestation and path helpers). guard/contained_sink_command.py builds the contained test sink command hook routes hand to the native runtime. Loaded through the dynamic adapter registry and reached from approvals.py, cursor_hooks, hook workers and launch_command for run/protect. Install/diagnostics methods share the classes with the launch and approval paths, so the files stay whole in scope. guard/windows_paths.py is the trusted Windows profile lookup the native lifecycle lock uses to place its lock."
+        "reason": "Reviewed: adapters: harness registry targets (codex, the Grok approval resume, the thin MCP server client, cursor native approval, attestation and path helpers). guard/native_caller.py supplies the process facts the native launcher uses to build the contained command. Loaded through the dynamic adapter registry and reached from approvals.py, cursor_hooks, hook workers and launch_command for run/protect. Install/diagnostics methods share the classes with the launch and approval paths, so the files stay whole in scope. guard/windows_paths.py is the trusted Windows profile lookup the native lifecycle lock uses to place its lock."
       },
       {
         "path": "src/codex_plugin_scanner/guard/codex_hook_runtime_trust.py",
@@ -758,10 +767,9 @@
         "path": [
           "src/codex_plugin_scanner/guard/codex_hook_authority_record.py",
           "src/codex_plugin_scanner/guard/codex_hook_file_integrity.py",
-          "src/codex_plugin_scanner/guard/codex_hook_integrity.py",
           "src/codex_plugin_scanner/guard/codex_hook_manifest.py"
         ],
-        "reason": "Codex launch validation and installer operations load the manifest and integrity clients lazily. codex_hook_integrity uses codex_hook_authority_record to request the key identity from the Rust runtime. The native runtime constructs and authenticates recovery, repair request, publication inverse, and runtime transition records directly. The remaining manifest and integrity clients stay in runtime scope even though the bridge imports them on demand."
+        "reason": "The Rust adapter derives the manifest path and authenticates recovery, repair, inverse and transition records. Count the remaining authority record and manifest clients, validation deadlines and interpreter roots in runtime scope."
       },
       {
         "path": "src/codex_plugin_scanner/guard/protection_coverage.py",
@@ -811,9 +819,10 @@
       },
       {
         "path": [
-          "src/codex_plugin_scanner/guard/cli/command_inspection_client.py"
+          "src/codex_plugin_scanner/guard/cli/command_inspection_client.py",
+          "src/codex_plugin_scanner/guard/cli/inspection_presentation_wire.py"
         ],
-        "reason": "Reviewed and retained in runtime scope: `command test` and `command explain` reach it lazily from cli/commands_dispatch_local. It is transport only -- it starts or waits for the daemon within a fixed warm-up budget and returns the daemon's inspection, or a typed unavailable answer when the daemon cannot answer. The native runtime still owns the classification; nothing here derives a verdict, and an outage is never reported as no_match."
+        "reason": "Reviewed and retained in runtime scope: `command test` and `command explain` reach it lazily from cli/commands_dispatch_local. It is transport only -- it starts or waits for the daemon within a fixed warm-up budget and returns the daemon's inspection, or a typed unavailable answer when the daemon cannot answer. The native runtime still owns the classification; nothing here derives a verdict, and an outage is never reported as no_match. inspection_presentation_wire.py binds the optional finite display plan to the existing reply, strips reserved transport fields and retains legacy presentation when the reply is unavailable or invalid. It starts no additional native call and is counted in full."
       },
       {
         "path": [
@@ -1108,12 +1117,11 @@
         "category": "install_config",
         "path": "src/codex_plugin_scanner/guard/cursor_hook_ops.py",
         "symbols": [
-          "install_cursor_hooks",
           "rebind_stale_cursor_hooks"
         ],
         "entry_points": [],
-        "reason": "Cursor adapter editor, hooks and CLI install, uninstall and rebind; the native harness_adapter kind owns the editor MCP plan, the hooks file plan, the attestation key, the signed state, backups and which hook entries are Guard's. Python keeps the facts this process answers, the shim and the install transaction.",
-        "evidence": "install, prepare_install, uninstall and rebind_stale_cursor_hooks have no caller in any in-scope module; they are invoked by the excluded install, uninstall and repair dispatchers. The other symbols are called only from them. The report validates that no retained symbol or in-scope module references the excluded names."
+        "reason": "The native Cursor adapter owns installation, health checks and reconciliation. This caller requests reconciliation during repair.",
+        "evidence": "Runtime repair and artifact reconciliation call rebind_stale_cursor_hooks. The report checks that no retained symbol or in-scope module references it."
       },
       {
         "id": "approval-continuation-replay",
@@ -1410,13 +1418,11 @@
         "category": "install_config",
         "path": "src/codex_plugin_scanner/guard/native_resident_client.py",
         "symbols": [
-          "stop_native_resident",
-          "retire_native_resident_for_update",
-          "close_native_residents"
+          "retire_native_resident_for_update"
         ],
         "entry_points": [],
-        "reason": "Retiring the native resident before an update and closing residents after desktop qualification are lifecycle steps run by hol-guard update and the qualification command. Request-time resident calls in this module stay counted.",
-        "evidence": "rg -l 'retire_native_resident_for_update|close_native_residents' src -g '*.py' lists only cli/update_commands.py and cli/desktop_qualification.py outside native_resident_client.py; neither is in the runtime import closure.",
+        "reason": "Only update retirement is exclusive to lifecycle commands. The contained workspace closes its temporary helper after Git checks, so close_native_residents and stop_native_resident count as runtime code.",
+        "evidence": "rg -l 'retire_native_resident_for_update' src -g '*.py' lists cli/update_retirement.py and cli/desktop_converge.py outside native_resident_client.py. The workspace helper in runtime/restricted_workspace_git_links.py uses close_native_residents.",
         "root_function": true
       },
       {

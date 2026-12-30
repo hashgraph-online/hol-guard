@@ -10,6 +10,7 @@ const NOW: i64 = 1_900_000_000;
 fn store() -> Connection {
     let store = Connection::open_in_memory().expect("store");
     browser_live::prepare(&store).expect("tables");
+    crate::browser_notice_state::create_for_test(&store);
     store
         .execute_batch(
             "create table policy_decisions (decision_id integer primary key, harness text,

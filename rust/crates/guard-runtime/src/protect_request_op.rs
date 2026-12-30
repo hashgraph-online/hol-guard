@@ -8,7 +8,7 @@
 use crate::local_store_read::{open_read_only, require_store_path, table_exists};
 use crate::package_authority_op::request_digest_with_limit;
 use guard_command::protect_request::{
-    evaluate_protect_request_in, parse_protect_command, ProtectParseError, ProtectRequest,
+    evaluate_protect_request_in, parse_protect_command_in, ProtectParseError, ProtectRequest,
     ProtectTarget,
 };
 use guard_contracts::{
@@ -98,7 +98,8 @@ fn evaluate(
     if request.command.is_empty() {
         return Err("native_protect_request_command_empty".into());
     }
-    let parsed = parse_protect_command(&request.command).map_err(|error| match error {
+    let cwd = request.cwd.as_deref().map(std::path::Path::new);
+    let parsed = parse_protect_command_in(&request.command, cwd).map_err(|error| match error {
         ProtectParseError::InvalidUrl(message) => Failure {
             code: "native_protect_request_invalid_url",
             detail: Some(message),
@@ -112,7 +113,6 @@ fn evaluate(
         None => Vec::new(),
     };
     let advisories: Vec<Value> = rows.iter().map(|(_, advisory)| advisory.clone()).collect();
-    let cwd = request.cwd.as_deref().map(std::path::Path::new);
     let verdict = evaluate_protect_request_in(&parsed, &advisories, cwd);
     let matched_advisories: Vec<ProtectCachedAdvisoryV1> = verdict
         .matched
@@ -131,6 +131,50 @@ fn evaluate(
         risk_signals: verdict.risk_signals,
         matched_advisories,
     };
+    if parsed.package_manager.as_deref() == Some("blood")
+        && parsed.install_kind != "package_remove"
+        && verdict.action != "block"
+    {
+        let connection = if let Some(path) = request.store_path.as_deref() {
+            let path = require_store_path(path, &request.guard_home)
+                .map_err(|_| Failure::from("native_protect_request_store_path_invalid"))?;
+            open_read_only(&path).map_err(|_| Failure::from(STORE_UNAVAILABLE))?
+        } else {
+            None
+        };
+        let read = |key: &str| -> Option<Value> {
+            let text: String = connection
+                .as_ref()?
+                .query_row(
+                    "SELECT payload_json FROM sync_state WHERE state_key = ?1 LIMIT 1",
+                    [key],
+                    |row| row.get(0),
+                )
+                .ok()?;
+            serde_json::from_str(&text).ok()
+        };
+        let bundle = |workspace: &str| -> Option<Value> {
+            let text:String=connection.as_ref()?.query_row(
+                "SELECT response_json FROM guard_supply_chain_bundle_cache WHERE workspace_id = ?1 LIMIT 1",
+                [workspace], |row| row.get(0)).ok()?;
+            serde_json::from_str(&text).ok()
+        };
+        if let Some((block, warning)) = guard_command::blood_index::protect_warning(
+            read,
+            bundle,
+            parsed.install_kind == "package_update",
+            parsed.targets.iter().map(ProtectTarget::to_value),
+        ) {
+            let warning = format!("Blood index: {warning}");
+            verdict.risk_signals.push(warning.clone());
+            if block {
+                verdict.action = "block".into();
+                verdict.reason = warning;
+            } else {
+                verdict.reason = format!("{warning} {}", verdict.reason);
+            }
+        }
+    }
     crate::protect_broker_hold::apply(request, &mut verdict);
     Ok((parsed_request(&parsed), verdict))
 }

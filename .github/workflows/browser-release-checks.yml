@@ -1,7 +1,7 @@
 name: Browser release checks
 
-# Release evidence only; no pull request waits for it. Builds the installed Linux wheel of one
-# revision and runs three checks against it, for Claude Code, Codex and Cursor:
+# Release evidence only; no pull request waits for it. Builds the installed wheel of one
+# revision on Linux, macOS or Windows and runs these checks against it, for Claude Code, Codex and Cursor:
 #
 # - a live session: connect, first page, password card, download, stop, and a site card;
 # - the hijack set: hostile pages, an agent that obeys them, and planted values that must not leave
@@ -16,25 +16,38 @@ on:
         description: Full 40-character revision to check (empty means the dispatched ref)
         type: string
         default: ""
+      system:
+        description: System to check on
+        type: choice
+        options: [linux, macos, windows]
+        default: linux
 
 permissions:
   contents: read
 
 concurrency:
-  group: browser-release-checks-${{ github.ref }}
+  group: browser-release-checks-${{ github.ref }}-${{ inputs.system }}
   cancel-in-progress: false
 
 jobs:
   check:
-    name: ${{ matrix.name }} (${{ matrix.tool }})
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.name || matrix.check == 'browser_live_fill' && 'Saved sign-in' || 'Person''s turn' }} (${{ matrix.tool }})
+    runs-on: ${{ inputs.system == 'macos' && 'macos-latest' || inputs.system == 'windows' && 'windows-latest' || 'ubuntu-24.04' }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 120
     strategy:
       # One failed check must not hide the result of another.
       fail-fast: false
       matrix:
         tool: [claude-code, codex, cursor]
-        check: [browser_live_session, check_browser_hijack, browser_routine_task, browser_live_fill]
+        check: [browser_live_session, check_browser_hijack, browser_routine_task, browser_live_fill, browser_live_turn]
+        # The person's turn presses buttons in a real window through an X display, so it needs Linux.
+        # The saved sign-in types a password into a terminal of its own, which Windows does not have.
+        # An include for either would bring it back where it is left out, so their names and outputs
+        # are fallbacks.
+        exclude: ${{ fromJSON(inputs.system == 'macos' && '[{"check":"browser_live_turn"}]' || inputs.system == 'windows' && '[{"check":"browser_live_turn"},{"check":"browser_live_fill"}]' || '[]') }}
         include:
           - check: browser_live_session
             name: Live session
@@ -45,15 +58,15 @@ jobs:
           - check: browser_routine_task
             name: Routine task
             output: browser-routine-task
-          - check: browser_live_fill
-            name: Saved sign-in
-            output: browser-saved-sign-in
     env:
       CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
       # These checks read behaviour, not speed, so they build like a pull request does (ci.yml).
       CARGO_PROFILE_RELEASE_LTO: "false"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      OUTPUT: ${{ matrix.output || matrix.check == 'browser_live_fill' && 'browser-saved-sign-in' || 'browser-persons-turn' }}
+      # Windows would read and write files in the code page of its region.
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -71,8 +84,9 @@ jobs:
           enable-cache: true
       - uses: ./.github/actions/setup-rust
         with:
-          targets: x86_64-unknown-linux-musl
+          targets: ${{ inputs.system == 'macos' && 'aarch64-apple-darwin' || inputs.system == 'windows' && 'x86_64-pc-windows-msvc' || 'x86_64-unknown-linux-musl' }}
       - name: Install static Linux linker
+        if: ${{ runner.os == 'Linux' }}
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends musl-tools
@@ -83,10 +97,25 @@ jobs:
           git cat-file -e "$CANDIDATE_SHA^{commit}"
           git worktree add --detach "$RUNNER_TEMP/src" "$CANDIDATE_SHA"
           bash scripts/ci/build_installed_wheel_at_sha.sh "$RUNNER_TEMP/src" "$CANDIDATE_SHA"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            hosts="$SYSTEMROOT/System32/drivers/etc/hosts"
+            python scripts/browser_live_session.py --hosts >> "$hosts"
+            python scripts/check_browser_hijack.py --hosts >> "$hosts"
+            exit 0
+          fi
           # The hosted interpreter is world-writable, and Guard refuses to install a hook for one.
-          chmod go-w "$(readlink -f "$RUNNER_TEMP/src/.venv/bin/python")"
+          # On macOS it belongs to the system.
+          sudo chmod go-w "$(readlink -f "$RUNNER_TEMP/src/.venv/bin/python")"
           python3 scripts/browser_live_session.py --hosts | sudo tee -a /etc/hosts > /dev/null
           python3 scripts/check_browser_hijack.py --hosts | sudo tee -a /etc/hosts > /dev/null
+      - name: Keep the wheel for the check with a real model
+        # scripts/check_browser_advice.py needs a person's own login, so it runs on their machine.
+        if: ${{ inputs.system == 'macos' && matrix.tool == 'claude-code' && matrix.check == 'browser_live_session' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-release-checks-wheel-macos
+          path: ${{ runner.temp }}/src/native-dist/*.whl
+          if-no-files-found: error
       - name: Install Claude Code
         # Guard changes Claude Code's servers only through Claude Code's own commands.
         if: ${{ matrix.tool == 'claude-code' }}
@@ -96,31 +125,51 @@ jobs:
           npm ci --ignore-scripts --prefix "$tools"
           node "$tools/node_modules/@anthropic-ai/claude-code/install.cjs"
           mkdir -p "$RUNNER_TEMP/claude-code"
-          ln -s "$PWD/$tools/node_modules/.bin/claude" "$RUNNER_TEMP/claude-code/claude"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            launcher=$(cygpath -w "$PWD/$tools/node_modules/.bin/claude.cmd")
+            printf '@"%s" %%*\r\n' "$launcher" > "$RUNNER_TEMP/claude-code/claude.cmd"
+          else
+            ln -s "$PWD/$tools/node_modules/.bin/claude" "$RUNNER_TEMP/claude-code/claude"
+          fi
           echo "$RUNNER_TEMP/claude-code" >> "$GITHUB_PATH"
       - name: Trust the shop's certificate and open a keychain
         # Guard fills a saved password on an HTTPS page only, and keeps it in the system keychain.
         # Both exist on this throwaway runner alone.
-        if: ${{ matrix.check == 'browser_live_fill' }}
+        if: ${{ matrix.check == 'browser_live_fill' || matrix.check == 'browser_live_turn' }}
         run: bash scripts/ci/browser_fill_machine.sh "$RUNNER_TEMP/shop"
-      - name: ${{ matrix.name }}
+      - name: Install a desktop for the person's turn
+        if: ${{ matrix.check == 'browser_live_turn' }}
+        run: sudo apt-get install --yes --no-install-recommends xvfb xdotool openbox
+      - name: ${{ matrix.name || matrix.check == 'browser_live_fill' && 'Saved sign-in' || 'Person''s turn' }}
         env:
           CHECK: ${{ matrix.check }}
-          OUTPUT: ${{ matrix.output }}
           TOOL: ${{ matrix.tool }}
         run: |
           set -euo pipefail
           source scripts/ci/native-proof-environment.sh
           more=()
-          if [[ "$CHECK" == browser_live_fill ]]; then more=(--certificate "$RUNNER_TEMP/shop/shop.pem"); fi
+          case "$CHECK" in
+            browser_live_fill | browser_live_turn) more=(--certificate "$RUNNER_TEMP/shop/shop.pem") ;;
+          esac
+          if [[ "$CHECK" == browser_live_turn ]]; then
+            # The person's turn needs a window. The other checks run on a machine without a desktop.
+            export DISPLAY=:97
+            Xvfb "$DISPLAY" -screen 0 1280x900x24 -nolisten tcp > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+            timeout 20 bash -c 'until xdotool getdisplaygeometry > /dev/null 2>&1; do sleep 0.2; done'
+            # A window manager, as on a real desktop. Without one no window has the keyboard for sure.
+            openbox > "$RUNNER_TEMP/openbox.log" 2>&1 &
+            timeout 20 bash -c 'until xdotool get_num_desktops > /dev/null 2>&1; do sleep 0.2; done'
+          fi
+          python="$RUNNER_TEMP/src/.venv/bin/python"
+          if [[ "$RUNNER_OS" == Windows ]]; then python="$RUNNER_TEMP/src/.venv/Scripts/python.exe"; fi
           outcome=0
-          python3 "scripts/$CHECK.py" --python "$RUNNER_TEMP/src/.venv/bin/python" \
-            --tool "$TOOL" --output "$OUTPUT" "${more[@]}" || outcome=$?
+          python "scripts/$CHECK.py" --python "$python" \
+            --tool "$TOOL" --output "$OUTPUT" ${more[@]+"${more[@]}"} || outcome=$?
           cat "$OUTPUT/report.md" >> "$GITHUB_STEP_SUMMARY" || true
           exit "$outcome"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
         with:
-          name: browser-release-checks-${{ matrix.output }}-${{ matrix.tool }}
-          path: ${{ matrix.output }}
+          name: browser-release-checks-${{ env.OUTPUT }}-${{ matrix.tool }}${{ inputs.system != 'linux' && format('-{0}', inputs.system) || '' }}
+          path: ${{ env.OUTPUT }}
           if-no-files-found: warn

@@ -84,6 +84,9 @@ This check has limits:
 - A picture of a page has no text Guard can compare.
 - Text sent to a local service (`localhost` or another loopback address) is not compared. A service on this
   computer can pass it on, so do not rely on this check there.
+- For a tool the page itself offers, Guard also joins the short values of one call, in every order for up to
+  five values and in every pair for more. A value cut into three or more pieces, sent out of order among more
+  than five short values, is not put back together.
 - For an upload named by its path, Guard compares the file's name, not what is in the file. The upload itself
   still gets its own review, as described above.
 - A page inside a company network that is reached over a proxy or has a public address looks public to Guard.
@@ -613,6 +616,13 @@ card. The command only lists; it cannot answer.
 `browser state` prints the [recent sessions](#recent-sessions) as text, and `--forget` removes them.
 `browser forget-device` does what **Forget this device** does in the Browser area.
 
+```bash
+hol-guard browser weekly-note off
+```
+
+`browser weekly-note` takes `on`, `off` or `seen`. `seen` closes the note that is showing; `off` stops
+Guard from writing one.
+
 `browser stop` ends browser use for one session, or for all of them. `hol-guard browser status` lists the
 sessions. There is no command that continues a paused session: do that in the Browser area.
 
@@ -723,8 +733,13 @@ Use a request id from the approval card instead of `last` to pick one card; `las
 browser review. The answer names the rule's action and the facts Guard used, such as the driver, the
 intent and the site, with the stored field each one came from. For every reason it says, in plain
 words, why that reason applies and the smallest grant or setup change that would have kept it quiet.
-Some reasons, such as a file transfer or a password field, have no quiet path and say so. Add `--json`
-for the same answer as JSON. Nothing is written or sent.
+Some reasons, such as a password field, have no quiet path and say so. Add `--json` for the same
+answer as JSON. Nothing is written or sent.
+
+The command also explains a step Guard held without asking, a web fetch included. It says what would
+have gone where, that nobody was interrupted, and where to allow the step. A step Guard made safe, by
+typing a saved password itself, has no review to explain. The **Browser area** counts those steps in
+the weekly note.
 
 ## Report a prompt that should not have asked
 
@@ -732,6 +747,8 @@ If a card appeared for a routine task that should have been quiet, or asked more
 site in one task:
 
 1. Run `hol-guard browser report-prompt <request-id>` with the request id from the approval card.
+   A held step works too: use its **This was wrong** button, or the request id `browser why` prints.
+   For a held web fetch or web search, use the button: the command reads browser steps only.
    It prints an anonymized case for a public issue: every argument value is a placeholder and every
    site is synthetic. Nothing is written or sent.
 2. Run `hol-guard browser explain` with the same driver, tool and arguments, and note the result.

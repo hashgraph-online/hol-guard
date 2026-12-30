@@ -292,7 +292,11 @@ fn a_parent_liveness_pipe_reaches_the_child_and_closes_with_it() {
 
 #[test]
 fn a_hold_job_request_names_the_process_to_hold() {
-    let parsed = request(r#"{"op":"hold_job","process_id":42,"allow_breakaway":true}"#);
+    let plan = super::job_lease_plan();
+    let mut fields = plan["request"].clone();
+    fields[plan["pid"].as_str().unwrap()] = serde_json::json!(42);
+    fields[plan["option"].as_str().unwrap()] = serde_json::json!(true);
+    let parsed = request(&fields.to_string());
     assert!(matches!(
         parsed,
         Request::HoldJob {
@@ -317,8 +321,18 @@ fn holding_a_job_is_unavailable_off_windows() {
 fn a_launch_answer_reports_the_quarantine_as_settled() {
     let answered = launch(&["/bin/echo", "ok"], "", 5000, "");
     assert_eq!(answered["quarantine_settled"], true);
+    assert_eq!(answered["quarantine_action"], "settled");
     assert_eq!(answered["survivors"], serde_json::json!([]));
     assert_eq!(answered["containment_failed"], false);
+}
+
+#[test]
+fn quarantine_requires_consistent_settlement_and_survivor_stamps() {
+    assert_eq!(quarantine_action(true, true, false), "settled");
+    assert_eq!(quarantine_action(true, false, true), "track");
+    assert_eq!(quarantine_action(true, false, false), "unknown");
+    assert_eq!(quarantine_action(false, false, true), "unknown");
+    assert_eq!(quarantine_action(true, true, true), "unknown");
 }
 
 #[test]

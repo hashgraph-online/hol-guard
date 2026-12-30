@@ -23,7 +23,8 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.codex_hook_paths_support import hook_secret_path
 
 from .test_codex_hook_recovery import installed  # noqa: F401 -- shared fixture
-from .test_codex_hook_repair_authorization import PASSWORD, prepared_repair  # noqa: F401 -- shared fixture
+from .test_codex_hook_repair_authorization import PASSWORD
+from .test_codex_hook_repair_authorization import prepared_repair as prepared_repair
 from .test_codex_publication_preparation import _tree
 
 
@@ -31,6 +32,76 @@ def _args(*extra):
     parser = argparse.ArgumentParser()
     add_guard_root_parser(parser)
     return parser.parse_args(["apps", "repair", "codex", "--restore-authority", "--json", *extra])
+
+
+@pytest.mark.parametrize(
+    ("options", "reason"),
+    [
+        ({"restore_authority": False, "authority_request": "request"}, "restore_flag_required"),
+        ({"authority_request_sha256": "digest"}, "request_arguments_invalid"),
+        (
+            {"authority_request": "request", "authority_request_sha256": "digest", "dry_run": True},
+            "request_arguments_invalid",
+        ),
+        ({"authority_request": "request"}, "request_digest_invalid"),
+        ({"authority_request": "request", "authority_deadline_epoch": True}, "deadline_invalid"),
+        ({"harness": "other", "surface": "other"}, "codex_only"),
+        ({"surface": "other"}, "hooks_only"),
+    ],
+)
+def test_repair_preflight_refuses_before_authorization(monkeypatch, tmp_path, options, reason):
+    args = _args()
+    vars(args).update(options)
+    monkeypatch.setattr(command, "resolve_harness", lambda name: name)
+    monkeypatch.setattr(command, "hook_publication_pending", lambda home: False)
+    monkeypatch.setattr(command, "assert_transition_mutation_allowed", lambda home: None)
+    monkeypatch.setattr(command, "consume_desktop_lifecycle_env", lambda *a, **kw: pytest.fail("read factor"))
+    code, payload = command.run_codex_authority_repair(args, SimpleNamespace(guard_home=tmp_path), None, None)
+    assert code == 2
+    assert payload["error"] == f"authority_repair_{reason}"
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("pending", [True, False])
+def test_repair_preflight_capture_preserves_owner_scope(monkeypatch, tmp_path, pending):
+    from contextlib import contextmanager
+
+    held = []
+
+    @contextmanager
+    def transaction(*args, **kwargs):
+        held.append(True)
+        try:
+            yield
+        finally:
+            held.pop()
+
+    plan = SimpleNamespace(operation_id="op", subject=lambda: {})
+
+    def capture(path, prepared, **kwargs):
+        assert path == tmp_path / "request"
+        assert prepared is plan
+        assert bool(held) == pending
+        return "digest"
+
+    args = _args()
+    args.dry_run = True
+    args.authority_request = tmp_path / "request"
+    args.authority_deadline_epoch = time.time() + 30
+    monkeypatch.setattr(command, "resolve_harness", lambda name: name)
+    monkeypatch.setattr(command, "hook_publication_pending", lambda home: pending)
+    monkeypatch.setattr(command, "assert_transition_mutation_allowed", lambda home: None)
+    monkeypatch.setattr(command, "codex_install_transaction", transaction)
+    monkeypatch.setattr(command, "_hook_manifest_spec", lambda ctx: SimpleNamespace(config_path=tmp_path))
+    monkeypatch.setattr(command, "inspect_runtime", lambda **kw: object())
+    monkeypatch.setattr(command, "prepare_authenticated_hook_manifest_repair", lambda spec: object())
+    monkeypatch.setattr(command, "prepare_authenticated_hook_publication_inverse", lambda spec: object())
+    monkeypatch.setattr(command, "bind_codex_publication_inverse_verification", lambda *a, **kw: plan)
+    monkeypatch.setattr(command, "prepare_codex_hook_repair_verification", lambda *a, **kw: plan)
+    monkeypatch.setattr(command, "write_codex_hook_repair_request", capture)
+    code, payload = command.run_codex_authority_repair(args, SimpleNamespace(guard_home=tmp_path), None, tmp_path)
+    assert code == 0 and payload["request_sha256"] == "digest"
+    assert not held
 
 
 def _tree_without_resident_lease_state(root):
@@ -86,7 +157,7 @@ def test_parent_deadline_refuses_before_preparation_or_factors(
     assert not manifest.exists()
 
 
-def test_deadline_flag_alone_cannot_fall_through_to_generic_repair(prepared_repair, monkeypatch):  # noqa: F811
+def test_deadline_flag_alone_cannot_fall_through_to_generic_repair(prepared_repair, monkeypatch):
     context, _config, manifest, _plan = prepared_repair
     args = _args("--authority-deadline-epoch", str(time.time() + 20))
     args.restore_authority = False
@@ -98,7 +169,7 @@ def test_deadline_flag_alone_cannot_fall_through_to_generic_repair(prepared_repa
 
 
 @pytest.mark.usefixtures("native_hook_force")
-def test_approval_prompt_does_not_restart_expired_parent_budget(prepared_repair, monkeypatch):  # noqa: F811
+def test_approval_prompt_does_not_restart_expired_parent_budget(prepared_repair, monkeypatch):
     context, config, manifest, _plan = prepared_repair
     store = GuardStore(context.guard_home)
     before_config = config.read_bytes()
@@ -106,7 +177,7 @@ def test_approval_prompt_does_not_restart_expired_parent_budget(prepared_repair,
     epoch = time.time()
     observed = []
     monkeypatch.setattr(command, "time", SimpleNamespace(monotonic=lambda: now, time=lambda: epoch))
-    original_inspect = command.inspect_codex_repair_native_runtime
+    original_inspect = command.inspect_runtime
 
     def inspect(*, deadline_monotonic):
         observed.append(deadline_monotonic)
@@ -121,7 +192,7 @@ def test_approval_prompt_does_not_restart_expired_parent_budget(prepared_repair,
     def forbidden(*args, **kwargs):
         raise AssertionError("expired parent budget reached grant authentication")
 
-    monkeypatch.setattr(command, "inspect_codex_repair_native_runtime", inspect)
+    monkeypatch.setattr(command, "inspect_runtime", inspect)
     monkeypatch.setattr(command, "consume_desktop_lifecycle_env", lambda **kwargs: None)
     monkeypatch.setattr(command, "prompt_for_approval_gate", expire_during_prompt)
     monkeypatch.setattr(command, "require_high_risk", forbidden)
@@ -142,7 +213,7 @@ def test_approval_prompt_does_not_restart_expired_parent_budget(prepared_repair,
 
 
 @pytest.mark.usefixtures("native_hook_force")
-def test_dry_run_prepares_without_factors_or_publication(prepared_repair, tmp_path, monkeypatch):  # noqa: F811
+def test_dry_run_prepares_without_factors_or_publication(prepared_repair, tmp_path, monkeypatch):
     context, _config, manifest, _plan = prepared_repair
     store = GuardStore(context.guard_home)
     before = _tree_without_resident_lease_state(tmp_path)
@@ -159,7 +230,7 @@ def test_dry_run_prepares_without_factors_or_publication(prepared_repair, tmp_pa
 
 @pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.parametrize("proof", ["absent", "incorrect"])
-def test_refused_authentication_preserves_missing_authority(prepared_repair, monkeypatch, proof):  # noqa: F811
+def test_refused_authentication_preserves_missing_authority(prepared_repair, monkeypatch, proof):
     context, config, manifest, _plan = prepared_repair
     before_config = config.read_bytes()
     key_metadata = hook_secret_path(context.guard_home).stat()
@@ -188,7 +259,7 @@ def test_refused_authentication_preserves_missing_authority(prepared_repair, mon
 
 
 @pytest.mark.parametrize("journal", ["runtime-transition.json", "codex/pending-hook-publication.json"])
-def test_existing_inverse_reports_recovery_required_before_factors(prepared_repair, monkeypatch, journal):  # noqa: F811
+def test_existing_inverse_reports_recovery_required_before_factors(prepared_repair, monkeypatch, journal):
     context, _config, manifest, _plan = prepared_repair
     store = GuardStore(context.guard_home)
     pending_path = context.guard_home / "managed" / journal
@@ -275,7 +346,7 @@ def test_captured_request_apply_does_not_prepare_under_collected_factors(
         raise AssertionError("Captured request must not regenerate its plan or native inspection")
 
     monkeypatch.setattr(command, "prepare_authenticated_hook_manifest_repair", forbid_preparation)
-    monkeypatch.setattr(command, "inspect_codex_repair_native_runtime", forbid_preparation)
+    monkeypatch.setattr(command, "inspect_runtime", forbid_preparation)
     monkeypatch.setattr(command, "prepare_codex_hook_repair_verification", forbid_preparation)
     monkeypatch.setattr(command, "consume_desktop_lifecycle_env", lambda **kwargs: ApprovalGateInput(password=PASSWORD))
     daemon = GuardDaemonServer(store, host="127.0.0.1", port=0, home_dir=context.home_dir)
@@ -368,7 +439,7 @@ def test_verification_workspace_does_not_change_signed_installation_context(
     assert not manifest.exists()
 
 
-def test_verification_flag_alone_cannot_borrow_generic_repair_approval(prepared_repair):  # noqa: F811
+def test_verification_flag_alone_cannot_borrow_generic_repair_approval(prepared_repair):
     context, _config, manifest, _plan = prepared_repair
     args = _args("--authority-verification-workspace", str(context.home_dir))
     args.restore_authority = False

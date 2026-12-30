@@ -32,7 +32,8 @@ pub(super) fn approval_request(
     else {
         return Ok(None);
     };
-    const COLUMNS: [&str; 6] = [
+    const COLUMNS: [&str; 7] = [
+        "request_id",
         "artifact_id",
         "artifact_hash",
         "artifact_type",

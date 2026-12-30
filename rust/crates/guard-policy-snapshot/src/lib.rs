@@ -32,7 +32,9 @@ pub use direct_lane::{
     WindowsWorkspaceReadinessLease, WorkspaceReadinessLease, DIRECT_LANE_MAX_INPUTS,
     DIRECT_LANE_MAX_PATH_BYTES, DIRECT_LANE_MAX_WORKSPACES,
 };
-pub use direct_lane_hook_observations::normalize_direct_lane_hook_observations;
+pub use direct_lane_hook_observations::{
+    direct_lane_hook_observation_limits, normalize_direct_lane_hook_observations,
+};
 #[path = "policy_snapshot_validation.rs"]
 mod validation;
 pub use validation::{inspect_unverified_content, validate_v3};

@@ -2,6 +2,8 @@
 //! failed contained run Guard records.
 use crate::hook_evidence_writer_op::contained_failure::record_refusal;
 use guard_command::restricted_command::RestrictedPytestError;
+use guard_contained_process::box_layer::Hold;
+use guard_contained_process::{PROTECTED_LEFT, WITHHELD_LEFT};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -36,15 +38,34 @@ impl Refusal {
 
 impl From<RestrictedPytestError> for Refusal {
     fn from(error: RestrictedPytestError) -> Self {
-        let withheld = error
-            .message
-            .ends_with(guard_contained_process::WITHHELD_LEFT);
-        let message = if withheld {
-            guard_contained_process::WITHHELD_LEFT.to_owned()
+        if error.message.ends_with(PROTECTED_LEFT) {
+            return protected();
+        }
+        let withheld = error.message.ends_with(WITHHELD_LEFT);
+        failed(if withheld {
+            WITHHELD_LEFT
         } else {
-            error.message
-        };
-        failed(&message)
+            &error.message
+        })
+    }
+}
+
+/// The sandbox can never finish such a list, so the next try is asked about.
+fn protected() -> Refusal {
+    Refusal {
+        again: true,
+        ..failed(PROTECTED_LEFT)
+    }
+}
+
+/// Why nothing of a finished list was copied back.
+pub(super) fn not_copied(hold: &Hold) -> Refusal {
+    match hold {
+        Hold::ProtectedName(_) => protected(),
+        Hold::Journal(_) => {
+            failed("Guard could not keep an undo copy of what this command changed")
+        }
+        hold => failed(&format!("Guard did not copy the changes back ({hold})")),
     }
 }
 
@@ -90,4 +111,15 @@ pub(super) fn record(input: &Value, refusal: &Refusal) -> &'static str {
         &refusal.message,
         payload.as_object().cloned().unwrap_or_default(),
     )
+}
+
+/// What the person reads when a program in a sandbox of its own did not end
+/// well: it ran and its changes were refused, or it never ran.
+pub(crate) fn program_failure(failure: &str) -> String {
+    let ended = if failure.ends_with(PROTECTED_LEFT) {
+        "HOL Guard kept none of this program's changes"
+    } else {
+        "Protected evaluation could not run; execution was not completed"
+    };
+    format!("{ended}: {failure}")
 }

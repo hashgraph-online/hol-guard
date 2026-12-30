@@ -74,6 +74,7 @@ fn sweep_when_due(guard_home: &std::path::Path) {
         *last = Some(now);
     }
     crate::storage_retention::sweep_after_maintenance(guard_home);
+    crate::browser_notices::tick(guard_home);
 }
 
 /// Sends the weekly plugin install report when counts are on and the week
@@ -185,6 +186,7 @@ fn heartbeat(reads: &NativeReads, config: &ReadConfig, args: &Value) -> Option<V
         .store_write(config, "upsert_runtime_state", record)
         .ok()
         .map(|_| json!({"ok": true}));
+    crate::browser_notices::deliver_owed(config.guard_home());
     #[cfg(feature = "agent_network_mls")]
     if answer.is_some() {
         crate::agent_network_local::kick_membership_relay(config.guard_home());

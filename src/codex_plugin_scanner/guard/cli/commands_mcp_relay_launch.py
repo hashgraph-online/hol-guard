@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ..native_hook_bridge import native_hook_bridge_executable
+from ..native_runtime import persistent_executable
 
 RELAY_FEATURE = "mcp-stdio-relay-no-python-handoff-v1"
 _LEGACY_RELAY_FEATURE = "mcp-stdio-relay-v1"
@@ -86,7 +86,7 @@ def relay_argv(
     return argv
 
 
-def _previous_stable_relay_executable(guard_home: Path) -> Path | None:
+def _previous_stable_relay_executable() -> Path | None:
     """Validate the selected previous wheel before launch, not an unqualified old v1 relay."""
     from ..native_runtime import _manifest_for_bundled_identity, native_runtime_status
 
@@ -125,20 +125,19 @@ def _previous_stable_relay_executable(guard_home: Path) -> Path | None:
         metadata.trust_digest,
     ):
         raise _PreviousRelayProgramMismatchError
-    if not getattr(sys, "frozen", False):
-        return identity.path
-    from ..native_runtime_durable import durable_hook_runtime
-
-    return durable_hook_runtime(identity, guard_home)
+    return identity.path
 
 
 def run_relay(argv: list[str], *, guard_home: Path) -> int:
     """Replace this process with the native relay, or refuse with the repair."""
 
-    runtime = native_hook_bridge_executable(RELAY_FEATURE, guard_home=guard_home, no_stand_in=True)
+    runtime = persistent_executable(RELAY_FEATURE, guard_home=guard_home, no_stand_in=True)
+    # The pinned previous wheel cannot publish itself. Keep a frozen
+    # extraction alive until that exact verified relay exits.
+    borrowed = runtime is None and bool(getattr(sys, "frozen", False))
     if runtime is None:
         try:
-            runtime = _previous_stable_relay_executable(guard_home)
+            runtime = _previous_stable_relay_executable()
         except _PreviousRelayProgramMismatchError:
             print(_PROGRAM_MISMATCH, file=sys.stderr)
             return 1
@@ -149,7 +148,7 @@ def run_relay(argv: list[str], *, guard_home: Path) -> int:
     sys.stdout.flush()
     sys.stderr.flush()
     try:
-        if os.name == "nt":
+        if os.name == "nt" or borrowed:
             return subprocess.call(launch)
         os.execv(launch[0], launch)
     except OSError:

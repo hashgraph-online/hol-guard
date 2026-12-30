@@ -27,12 +27,12 @@ def test_internal_bounded_hook_dispatches_before_argument_parser(monkeypatch: py
     observed: list[str] = []
     monkeypatch.setattr("sys.frozen", True, raising=False)
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.bounded_cli_hook_bridge.main_from_argv",
+        "codex_plugin_scanner.guard.cli.runtime_forward.run_stored_command",
         lambda argv: observed.extend(argv) or 7,
     )
 
     assert main(["__guard-bounded-hook", '{"harness":"grok"}']) == 7
-    assert observed == ['{"harness":"grok"}']
+    assert observed == ["__guard-bounded-hook", '{"harness":"grok"}']
 
 
 def test_internal_bounded_hook_is_not_available_from_python_install(

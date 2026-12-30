@@ -32,7 +32,7 @@ pub(in crate::pretool) fn in_full(command: &str, workspace: &str, home: &str) ->
 }
 
 /// A character no shell reads as anything but itself.
-fn plain(character: char) -> bool {
+pub(in crate::pretool) fn plain(character: char) -> bool {
     character.is_ascii_alphanumeric() || "_./@+-".contains(character)
 }
 

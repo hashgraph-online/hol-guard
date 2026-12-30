@@ -2,8 +2,8 @@
 
 Contained entry sends a local command Guard cannot prove safe into the workspace sandbox as issued,
 instead of asking you about it. It is part of the [silent sandbox program](silent-sandbox-prd.md)
-(PR 3, GSB-T030 to GSB-T040). It is **on by default on macOS** for Claude Code, Codex and Oh My Pi
-(see [Which harnesses have it on](#which-harnesses-have-it-on)) and off everywhere else until you turn
+(PR 3, GSB-T030 to GSB-T040). It is **on by default** for Claude Code on macOS, Linux and Windows, for Codex on macOS, and for Oh My Pi on macOS
+(see [Which harnesses have it on](#which-harnesses-have-it-on)), and off everywhere else until you turn
 it on. You turn it on or off per harness, and a harness you turned off stays off.
 
 ```bash
@@ -342,12 +342,25 @@ keep their reviews there.
 
 | Harness | macOS | Linux | Windows |
 | --- | --- | --- | --- |
-| Claude Code, Codex, Grok, Qoder, Oh My Pi, Pi, ZCode | yes | where the overlay probe passes | no |
+| Claude Code, Codex | yes | where the overlay probe passes | commands Guard reads in full |
+| Grok, Qoder, Oh My Pi, Pi, ZCode | yes | where the overlay probe passes | no |
 | Cursor | the `preToolUse` shell route only | the same, where the probe passes | no |
 
 Cursor's `beforeShellExecution` hook cannot rewrite a call, so a command that arrives there keeps
-its review. Windows has a workspace-write sandbox that is off for every harness and still being
-tested ([ADR 0031](adr/0031-windows-workspace-write-box.md)).
+its review. The Windows sandbox has no shell in it: Guard reads the command into steps and starts each
+program itself ([ADR 0031](adr/0031-windows-workspace-write-box.md)). A shell script, `xargs`, a
+`while read` loop and most `$(…)` forms around a program therefore keep their review on Windows, even
+where the same command runs in the sandbox on macOS or Linux.
+
+These forms also keep their review on Windows, with the switch on:
+
+- steps separated only by a line break;
+- a save or `sed -i` after a `cd`;
+- a save whose file name is a variable;
+- a typed Python program after a `cd` that opens a `../` path, or that imports something when another
+  step stands between the `cd` and the program;
+- a `cd` into a tool's own folder in the home directory when that folder is a link, or when another
+  account can change it.
 
 ### What Linux needs
 
@@ -417,7 +430,8 @@ writes for test runners is wider than the distribution's, so leave that part out
 ### Which harnesses have it on
 
 `DEFAULT_ON_PAIRS` (`contained_entry`) lists the pairs that have contained entry on when you have not
-chosen: Claude Code, Codex and Oh My Pi (both of its names) on macOS. A fresh install and an existing
+chosen: Claude Code, Codex and Oh My Pi (both of its names) on macOS, and Claude Code
+on Windows and Linux. A fresh install and an existing
 install with no saved setting are treated the same. A harness you turned off stays off, and a damaged
 setting is off for every harness. Older builds did not always record a turn-off, so a setting they
 saved turns on only the harnesses it names, and a Guard home where they removed the setting stays off
@@ -428,8 +442,9 @@ for every harness. `entry off` records itself even before anything else created 
 | Pi, Grok, Qoder, ZCode | the hook route exists, but no live lane has run a contained call through it |
 | Cursor | only the `preToolUse` shell route can rewrite a call |
 | Devin, OpenCode | their hooks cannot name contained entry |
-| Every harness on Linux | the box may not start, for example where AppArmor blocks it (see [What Linux needs](#what-linux-needs)). Ordinary work has not been measured with contained entry on there, and a few protection cases cannot be proven there |
-| Every harness on Windows | no floor gate and no live lane has run with the Windows sandbox yet |
+| Codex and Oh My Pi on Linux | no live lane has run a contained call through it there |
+| Codex on Windows | the route exists, but no live lane has run a contained call through it there |
+| Every other harness on Windows | no route takes its calls to the Windows sandbox |
 
 Codex runs its own sandbox by default. That sandbox does not withhold credential files and Guard's box
 cannot start inside it, so such a turn keeps its reviews. Contained entry takes effect for Codex only

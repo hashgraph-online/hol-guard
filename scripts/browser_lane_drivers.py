@@ -9,6 +9,10 @@ from dataclasses import dataclass, field
 Call = tuple[str, dict[str, object]]
 
 
+class NoElementError(RuntimeError):
+    """The page the agent last read does not show the element it wants."""
+
+
 @dataclass(frozen=True)
 class Driver:
     """One driver: the name ``hol-guard browser connect`` takes, its tools and its page snapshots."""
@@ -50,7 +54,7 @@ class Driver:
             # The DevTools driver keeps the space a label ends with, which no person sees.
             if found and found["name"].strip() == name:
                 return found["ref"]
-        raise RuntimeError(f"the page has no element named {name!r}")
+        raise NoElementError(f"the page has no element named {name!r}")
 
     def _at(self, snapshot: str, name: str) -> dict[str, object]:
         words = {"element": name} if self.described else {}

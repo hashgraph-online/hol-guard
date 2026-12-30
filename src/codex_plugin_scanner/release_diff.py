@@ -13,6 +13,7 @@ from .capability_snapshot import valid_snapshot
 from .guard.mdm.runtime_request import runtime_answer
 from .release_diff_batch import collect_findings, finding_frames
 from .release_diff_native_reply import valid_reply
+from .task_coverage import project_task_comparison
 
 SCHEMA_VERSION = "release-diff.v1"
 _FEATURE = "native-scanner-release-diff-v1"
@@ -347,7 +348,7 @@ def build_release_diff(current: Mapping[str, object], baseline: Mapping[str, obj
         reply = _native_request(prepare, deadline, on_dispatch=mark_dispatched)
         if reply is not None:
             if not batched or reply.get("reason") == "invalid_universal_result":
-                return reply
+                return project_task_comparison(reply, current, baseline)
             batch_deadline = start + _BATCH_TIMEOUT
             if collect_findings(
                 reply,
@@ -355,7 +356,7 @@ def build_release_diff(current: Mapping[str, object], baseline: Mapping[str, obj
                 lambda request: _native_request(request, batch_deadline),
                 deadline=batch_deadline,
             ):
-                return reply
+                return project_task_comparison(reply, current, baseline)
             return _unavailable()
     except (RecursionError, ValueError):
         return _unavailable()

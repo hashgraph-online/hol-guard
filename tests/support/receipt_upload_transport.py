@@ -188,6 +188,8 @@ def _save_cursor(store: object, rowid: int | None, synced_at: str) -> None:
 
 
 def _post(store: object, auth: dict[str, object], body: bytes, *, refresh: bool) -> tuple[dict[str, object], bool]:
+    from tests.support.cloud_transport_error_oracles import _cloud_edge_block_from_http_error
+
     from codex_plugin_scanner.guard.runtime import runner
     from tests.support import cloud_sync_transport
 
@@ -209,7 +211,7 @@ def _post(store: object, auth: dict[str, object], body: bytes, *, refresh: bool)
         try:
             payload = send(auth)
         except urllib.error.HTTPError as error:
-            if error.code != 401 or runner._cloud_edge_block_from_http_error(error) is not None or not refresh:
+            if error.code != 401 or _cloud_edge_block_from_http_error(error) is not None or not refresh:
                 raise
             refreshed = True
             auth.clear()
@@ -217,7 +219,7 @@ def _post(store: object, auth: dict[str, object], body: bytes, *, refresh: bool)
             payload = send(auth)
     except urllib.error.HTTPError as error:
         if error.code == 401:
-            edge_block = runner._cloud_edge_block_from_http_error(error)
+            edge_block = _cloud_edge_block_from_http_error(error)
             if edge_block is not None:
                 raise RuntimeError(edge_block) from error
             raise runner.GuardSyncAuthorizationExpiredError(runner._guard_oauth_reauthorization_message()) from error

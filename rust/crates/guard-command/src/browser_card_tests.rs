@@ -451,3 +451,23 @@ fn the_element_name_drops_bidi_and_zero_width_characters() {
     assert_eq!(card.step.expect("step").agent_named, None);
     assert_eq!(card.detail.element_preview, None);
 }
+
+#[test]
+fn a_page_tool_card_says_what_runs_and_promises_a_lasting_answer_only_where_one_is_kept() {
+    use guard_contracts::{BrowserPageToolV1, BrowserProfileModeV1, BrowserVerbV1};
+    let mut request = first_valid_request();
+    request.action.verb = BrowserVerbV1::Evaluate;
+    request.action.step_kind = None;
+    request.action.secret_kind = None;
+    request.facts.page_tool = Some(BrowserPageToolV1 { name: None });
+    request.action.session.profile_mode = BrowserProfileModeV1::Isolated;
+    let own = browser_card(&request).unwrap();
+    assert!(own.headline.contains("use a tool this page offers"));
+    assert!(own.if_you_allow.contains("the page's own tool runs once"));
+    assert!(own
+        .always_allow_label
+        .starts_with("Always allow this page tool on "));
+    request.action.session.profile_mode = BrowserProfileModeV1::Shared;
+    let shared = browser_card(&request).unwrap();
+    assert_eq!(shared.always_allow_label, "Always allow this step");
+}

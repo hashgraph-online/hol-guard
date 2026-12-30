@@ -9,6 +9,7 @@ of using it up on an attempt nobody receives.
 from __future__ import annotations
 
 import time
+from contextlib import nullcontext
 from typing import Any
 
 import pytest
@@ -25,7 +26,7 @@ _PAYLOAD = {
 
 
 def _run(
-    tmp_path: Any, monkeypatch: Any, answer: str | None, *, event: str = "PreToolUse"
+    tmp_path: Any, monkeypatch: Any, answer: str | None, *, event: str = "PreToolUse", claim: bool = True
 ) -> tuple[dict[str, object], dict[str, Any], int]:
     worker = HookWorker(
         store=GuardStore(tmp_path / "guard-home"),
@@ -38,13 +39,14 @@ def _run(
         sent.update(kwargs)
         return answer
 
-    monkeypatch.setattr(
-        worker,
-        "_review_native_edge_with_snapshot",
-        lambda **_k: ({"policy_action": "allow", "approval_reuse_status": "accepted"}, True),
-    )
+    def review(**kwargs: Any):
+        assert kwargs["claim_saved_approval"] is False
+        assert kwargs["defer_accepted_recording"] is True
+        return {"policy_action": "allow", "approval_reuse_status": "accepted"}, True
+
+    monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", review)
     monkeypatch.setattr(review_module, "native_review_settle_claimed_payload", settle)
-    monkeypatch.setattr(review_module, "native_recording_only_for_binding", lambda *_a, **_k: False)
+    monkeypatch.setattr(review_module, "native_posture_granted", lambda *_a, **_k: False)
 
     def activity(_worker, _harness, payload, response, _receipt, **_flags):
         sent.setdefault("activities", []).append(payload["hook_event_name"])
@@ -72,6 +74,7 @@ def _run(
             guard_home=tmp_path / "guard-home",
             workspace=tmp_path / "workspace",
             deadline=deadline,
+            claim_saved_approval=claim,
             claimed_saved_allow_hash="sha256:claimed",
             claimed_approval_request_id="req-1",
             policy_snapshot={"generation": 1, "command_extensions_bound": True},
@@ -79,6 +82,20 @@ def _run(
     finally:
         worker.close()
     return response, sent, expected_ms
+
+
+def test_changed_binding_discards_staged_activity_and_spend(tmp_path, monkeypatch):
+    bindings = iter([(1,), (2,)])
+    monkeypatch.setattr(review_module, "native_review_fence", lambda **kwargs: nullcontext(None))
+    monkeypatch.setattr(review_module, "published_binding_token", lambda *args, **kwargs: next(bindings))
+    response, sent, _ = _run(tmp_path, monkeypatch, "allowed")
+    assert response == {"unavailable": "native_command_control_fence_unavailable"}
+    assert sent == {}
+
+
+def test_inspection_delivers_the_staged_activity_without_spending(tmp_path, monkeypatch):
+    _, sent, _ = _run(tmp_path, monkeypatch, "allowed", claim=False)
+    assert sent == {"activities": ["PreToolUse"]}
 
 
 def test_the_final_claimed_spend_sends_the_hooks_answer_by_time(tmp_path, monkeypatch):

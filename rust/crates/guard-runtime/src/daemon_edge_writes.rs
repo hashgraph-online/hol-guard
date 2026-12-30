@@ -314,9 +314,8 @@ pub(super) fn respond(
         let caller = authorize_write(request, &config.token)?;
         let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
         reads.report_activity();
-        let args = route_calls::extension_control_args("POST", request.path);
         let (status, body, no_store) =
-            route_calls::respond(args, &payload, route_calls::extension_control(config))?;
+            route_calls::respond_extension_control(config, request.path, payload)?;
         return Some((status, body, caller.cors_origin, no_store));
     }
     if request.method == "POST" && effects::writes(request.path) {
@@ -648,6 +647,23 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                 Some("create") => {
                     exact_fields(&["profile_version", "action", "scope", "name", "request_id"])
                 }
+                Some("join_inbox") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "expected_name",
+                    "device_key_id",
+                ]),
+                Some("private_inbox") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "expected_name",
+                    "network_id",
+                    "agent_ref",
+                ]),
                 Some("default" | "request_device" | "review_devices") => {
                     exact_fields(&["profile_version", "action", "scope", "profile_id"])
                 }

@@ -272,6 +272,15 @@ pub(crate) fn require_high_risk(
 ) -> Result<Option<ApprovalGateGrantV1>, ApprovalGateErrorV1> {
     let state = load_state(guard_home);
     if !enabled(&state) {
+        // The terminal-only alternative never calls the grant issuer. A gate
+        // disabled between selection and issuance cannot authorize removal.
+        if action == Some(crate::hook_removal_sweep::control::ACTION) {
+            return Err(err(
+                "approval_gate_configuration_required",
+                crate::hook_removal_sweep::control::GATE_REQUIRED,
+                423,
+            ));
+        }
         return Ok(None);
     }
     if let Some(g) = approval_gate_grant {

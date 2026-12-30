@@ -1,4 +1,4 @@
-"""Live file and interpreter attestation for Guard-managed Codex hooks.
+"""Validation deadlines and interpreter roots for Guard-managed Codex hooks.
 
 Authenticated manifests establish the expected hook identity. The native
 ``codex_hook_file_integrity`` kind describes trusted local files for those
@@ -26,6 +26,15 @@ class CodexHookIntegrityError(RuntimeError):
         super().__init__(message)
         self.reason = reason
         self.message = message
+
+    @classmethod
+    def from_reason(cls, kind: str, reason: str) -> CodexHookIntegrityError:
+        """Decode a bare reason from an earlier resident using the packaged diagnostics."""
+        from .native_hook_availability import offline_availability
+
+        plan = offline_availability()["manifest_refusals"]
+        code, message = plan[kind].get(reason, (reason, plan["fallback"]))
+        return cls(code, message)
 
 
 _VALIDATION_DEADLINE: ContextVar[float | None] = ContextVar("codex_hook_validation_deadline", default=None)
@@ -144,39 +153,6 @@ def _python_package_roots() -> tuple[Path, ...]:
                     add_root(prefix / lib_dir / version_dir / package_dir)
 
     return tuple(sorted(roots, key=str))
-
-
-_IO_REASON = "codex_hook_integrity_io_error"
-_IO_MESSAGE = "Guard could not verify the Codex hook installation; run repair and inspect file permissions."
-_TIMEOUT_SECONDS = 30.0
-
-
-def _native(op: str, **fields: object) -> dict[str, object]:
-    """Bound every integrity call and its reply by the active validation deadline."""
-
-    from .native_runner_authority import native_runner_authority
-
-    check_hook_validation_deadline()
-    request = {"op": op, "package_roots": [str(root) for root in _python_package_roots()], **fields}
-    try:
-        answer = native_runner_authority(
-            "codex_hook_file_integrity",
-            request,
-            timeout_seconds=_TIMEOUT_SECONDS,
-            deadline_monotonic=active_hook_validation_deadline(),
-        )
-    except (OSError, ValueError) as exc:
-        check_hook_validation_deadline()
-        raise CodexHookIntegrityError(_IO_REASON, _IO_MESSAGE) from exc
-    check_hook_validation_deadline()
-    error = answer.get("error")
-    if isinstance(error, dict):
-        reason, message = error.get("reason"), error.get("message")
-        if isinstance(reason, str) and isinstance(message, str):
-            raise CodexHookIntegrityError(reason, message)
-    if answer.get("ok") is not True or error is not None:
-        raise CodexHookIntegrityError(_IO_REASON, _IO_MESSAGE)
-    return answer
 
 
 __all__ = ["CodexHookIntegrityError"]

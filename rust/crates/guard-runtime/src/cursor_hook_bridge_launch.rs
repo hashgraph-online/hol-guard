@@ -10,13 +10,34 @@ use super::{reply_to, Client, Reply, EVENT_FLAG, FROZEN_CLIENT_COMMAND, PROJECT_
 use crate::bounded_hook_bridge::{read_hook_input, write_stdout, Input};
 use crate::claude_hook_bridge_render::py_strip;
 use crate::cursor_hook_bridge_response::unavailable_output;
-use crate::cursor_hook_bridge_script::read_client_constants;
+use crate::cursor_hook_bridge_script::{read_client_constants, read_unlinked_client};
 use crate::cursor_hook_descriptor;
 use crate::hook_env_stamp::{current_environment, environment_from, DecodedEnvironment};
 
 const ENV_PREFIX: &str = "HOL_GUARD_CURSOR_CAPTURED_";
 const CWD_ENV: &str = "HOL_GUARD_CURSOR_FROZEN_CWD";
 const BUDGET_ENV: &str = "HOL_GUARD_CURSOR_FROZEN_BUDGET_MS";
+
+/// The launcher needs this before discovery, including during a rolling upgrade.
+pub(crate) fn transport() -> serde_json::Value {
+    use super::{
+        FROZEN_BRIDGE_COMMAND, FROZEN_BRIDGE_FEATURE, FROZEN_MANAGED_COMMAND,
+        FROZEN_MANAGED_FEATURE,
+    };
+    use serde_json::json;
+
+    let legacy = json!([FROZEN_BRIDGE_FEATURE, FROZEN_BRIDGE_COMMAND, null]);
+    json!({
+        "timeout_seconds": crate::cursor_hook_script::HOOK_ENTRY_TIMEOUT_SECONDS,
+        "grace_ms": 250,
+        "client": FROZEN_CLIENT_COMMAND,
+        "prefix": ENV_PREFIX,
+        "cwd": CWD_ENV,
+        "budget": BUDGET_ENV,
+        "frozen": [[FROZEN_MANAGED_FEATURE, FROZEN_MANAGED_COMMAND, 3], legacy],
+        "source": [legacy],
+    })
+}
 
 pub(super) struct RuntimeInputs {
     pub(super) cwd: Option<PathBuf>,
@@ -84,11 +105,13 @@ pub(super) fn client(
         [_, isolated, script, flag, event]
             if (isolated == "-I" || isolated == FROZEN_CLIENT_COMMAND) && flag == EVENT_FLAG =>
         {
-            let script_path =
-                cwd.map_or_else(|| Path::new(script).to_path_buf(), |cwd| cwd.join(script));
+            let constants = match cwd {
+                Some(dir) => read_unlinked_client(&dir.join(script))?,
+                None => read_client_constants(Path::new(script))?,
+            };
             // The legacy client searches sys.argv starting at its script path.
             let event = if script == EVENT_FLAG { flag } else { event };
-            (read_client_constants(&script_path)?, event.as_str())
+            (constants, event.as_str())
         }
         _ => return None,
     };
@@ -109,27 +132,17 @@ fn unavailable(event: &str) -> i32 {
 }
 
 pub(crate) fn run(python_argv: &[String]) -> i32 {
-    run_bridge(python_argv, Launch::Installed)
+    run_bridge(python_argv, false)
 }
 
+// Both frozen command names must recheck the script immediately before
+// reading it, including when an older launcher already asked the resident.
 pub(crate) fn run_frozen(python_argv: &[String]) -> i32 {
-    run_bridge(python_argv, Launch::Frozen)
+    run_bridge(python_argv, true)
 }
 
-pub(crate) fn run_frozen_managed(python_argv: &[String]) -> i32 {
-    run_bridge(python_argv, Launch::FrozenManaged)
-}
-
-#[derive(Clone, Copy)]
-enum Launch {
-    Installed,
-    Frozen,
-    FrozenManaged,
-}
-
-fn run_bridge(python_argv: &[String], launch: Launch) -> i32 {
+fn run_bridge(python_argv: &[String], frozen: bool) -> i32 {
     let started = Instant::now();
-    let frozen = !matches!(launch, Launch::Installed);
     let event = if frozen {
         crate::cursor_hook_bridge_response::frozen_event(
             python_argv.get(3).map(String::as_str),
@@ -153,7 +166,7 @@ fn run_bridge(python_argv: &[String], launch: Launch) -> i32 {
     } else {
         RuntimeInputs::current()
     };
-    if matches!(launch, Launch::FrozenManaged)
+    if frozen
         && !python_argv.get(2).is_some_and(|script| {
             crate::harness_adapter::accepts_frozen_cursor_script(
                 Path::new(script),
@@ -213,7 +226,8 @@ mod tests {
         use crate::cursor_hook_bridge::tests::{client_text, HOOK_ARGV};
 
         let directory = tempfile::tempdir().unwrap();
-        let cwd = directory.path();
+        let root = directory.path().canonicalize().unwrap();
+        let cwd = root.as_path();
         std::fs::create_dir(cwd.join("project")).unwrap();
         let script = "hol-guard-cursor-hook.py";
         std::fs::write(cwd.join(script), client_text("/g", HOOK_ARGV, "3")).unwrap();

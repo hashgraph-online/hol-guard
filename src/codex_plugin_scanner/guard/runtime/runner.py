@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import errno
 import hashlib
 import importlib.metadata
 import io
@@ -10,7 +9,6 @@ import json
 import logging
 import math
 import os
-import socket
 import time
 import urllib.error
 from collections.abc import Callable, Iterable, Mapping
@@ -73,7 +71,6 @@ from ..policy_bundle_v2 import (
     POLICY_BUNDLE_V2_CONTRACT,
 )
 from ..policy_document_io import compile_policy_bundle_document
-from ..redaction import redact_sensitive_text
 from ..review_signature_verification import sync_review_verification_keys
 from ..store import GuardStore
 from ..store_policy_trust_rows import PolicyBundleTrustRows
@@ -2170,17 +2167,8 @@ def _cloud_http_error(error: urllib.error.HTTPError) -> _sync.CloudHttpError:
         return _sync.CloudHttpError(status_line, retryable, status_line, False, status_line, status_line)
 
 
-def _cloud_edge_block_from_http_error(error: urllib.error.HTTPError) -> str | None:
-    """The edge-block message, if Cloudflare answered instead of Guard Cloud."""
-    return _cloud_http_error(error).edge_block
-
-
 def _sync_http_error_message(error: urllib.error.HTTPError) -> str:
     return _cloud_http_error(error).sync_message
-
-
-def _redact_sync_text(value: str) -> str:
-    return redact_sensitive_text(value)
 
 
 def _check_plan_restriction_403(
@@ -2200,60 +2188,7 @@ def _sync_url_error_message(error: OSError) -> str:
     return "Guard sync failed because the remote endpoint could not be reached."
 
 
-_UNREACHABLE_NETWORK_ERRNOS = frozenset({errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ENETDOWN})
-_MANAGED_PROXY_REQUEST_FAILED = "managed_proxy_request_failed"
 _GUARD_CLOUD_UNREACHABLE_MESSAGE = "Guard Cloud could not be reached. Local Guard keeps protecting this machine."
-
-
-def _is_guard_cloud_unreachable_error(error: OSError) -> bool:
-    """Return whether a sync request failed because Guard Cloud was offline, not misconfigured.
-
-    Refused or reset connections, unreachable hosts or networks, DNS failures and
-    timeouts clear up on their own, so the caller can offer a retry, including
-    when they happen behind a managed proxy. TLS verification failures are not
-    included.
-    """
-    if _is_network_outage_error(error):
-        return True
-    if getattr(error, "reason", None) != _MANAGED_PROXY_REQUEST_FAILED:
-        return False
-    # A managed proxy keeps the transport failure only in the urllib3 error it
-    # wraps, which nests it under reason, original_error or either chain link.
-    pending: list[BaseException] = [error]
-    seen: set[int] = set()
-    while pending:
-        current = pending.pop()
-        if id(current) in seen:
-            continue
-        seen.add(id(current))
-        if current is not error and isinstance(current, OSError) and _is_network_outage_error(current):
-            return True
-        for attribute in ("reason", "original_error", "__cause__", "__context__"):
-            nested = getattr(current, attribute, None)
-            if isinstance(nested, BaseException):
-                pending.append(nested)
-    return False
-
-
-def _is_network_outage_error(error: OSError) -> bool:
-    if _is_timeout_error(error):
-        return True
-    reason = getattr(error, "reason", error)
-    if isinstance(reason, ConnectionError | socket.gaierror):
-        return True
-    return isinstance(reason, OSError) and reason.errno in _UNREACHABLE_NETWORK_ERRNOS
-
-
-def _is_timeout_error(error: OSError) -> bool:
-    if isinstance(error, TimeoutError | socket.timeout):
-        return True
-    reason = getattr(error, "reason", error)
-    if isinstance(reason, TimeoutError | socket.timeout):
-        return True
-    reason_text = str(reason).strip().lower()
-    if not reason_text:
-        return False
-    return reason_text == "timed out" or reason_text.endswith(" timed out") or "timed out" in reason_text
 
 
 def _optional_string(value: object) -> str | None:

@@ -14,9 +14,12 @@
 //! | [`route`]  | lists the steps that ask today and have a safe other way            |
 
 use std::collections::{HashMap, VecDeque};
+#[cfg(not(test))]
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use guard_command::browser_leak_check::{LeakSession, ADVICE};
+use guard_command::browser_driver_pages::DriverPages;
+use guard_command::browser_driver_step::DriverCall;
+use guard_command::browser_leak_check::{LeakSession, ADVICE, FORMER_ADVICE};
 use guard_command::browser_leak_pages::Pages;
 use guard_command::browser_leak_step::Leak;
 use guard_command::browser_opened_tabs::OpenedTabs;
@@ -76,6 +79,7 @@ pub(crate) fn sentence(reason: &str) -> &str {
         .trim_start();
     ADVICE
         .iter()
+        .chain(&FORMER_ADVICE)
         .chain(&route::ADVICE)
         .find_map(|advice| reason.strip_suffix(advice))
         .unwrap_or(reason)
@@ -97,6 +101,8 @@ pub(crate) struct Session {
     pub(crate) pages: Pages,
     /// The tabs in which the agent opened a page, by the product browser's server.
     tabs: HashMap<String, OpenedTabs>,
+    /// The pages the agent opened in a public driver's browser, by the driver's server.
+    drivers: HashMap<String, DriverPages>,
     /// Held calls and what they were held for, oldest first. One call can be judged several times.
     held: VecDeque<(String, String)>,
     /// What the hook found in its last stopped calls, and its answer to each without the leaks.
@@ -118,6 +124,7 @@ impl Session {
             leaks: LeakSession::resumed(),
             pages: Pages::default(),
             tabs: HashMap::new(),
+            drivers: HashMap::new(),
             held: VecDeque::new(),
             stopped: VecDeque::new(),
             steering: None,
@@ -125,6 +132,11 @@ impl Session {
             launched: HashMap::new(),
             clean: Default::default(),
         }
+    }
+
+    /// The pages of the driver `call` goes to.
+    pub(crate) fn pages_of(&mut self, call: &DriverCall) -> &mut DriverPages {
+        self.drivers.entry(call.server.clone()).or_default()
     }
 
     /// The tabs of the browser `call` goes to.
@@ -263,17 +275,39 @@ impl Sessions {
     }
 }
 
-static SESSIONS: LazyLock<Mutex<Sessions>> = LazyLock::new(Mutex::default);
+/// The session `key` used a browser that every session of its AI tool shares, so what the others
+/// knew about its pages no longer holds.
+pub(crate) fn note_shared_browser(key: &str, call: &DriverCall) {
+    if !call.moves_a_shared_browser() {
+        return;
+    }
+    with_sessions(|sessions| {
+        for other in sessions.0.iter_mut().filter(|other| other.key != key) {
+            let drivers = other.drivers.values_mut();
+            drivers.for_each(DriverPages::moved_by_another_session);
+        }
+    });
+}
+
+#[cfg(not(test))]
+fn with_sessions<T>(work: impl FnOnce(&mut Sessions) -> T) -> T {
+    static SESSIONS: LazyLock<Mutex<Sessions>> = LazyLock::new(Mutex::default);
+    work(&mut SESSIONS.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// Tests run side by side in one process, and one's Cursor chat is not another's.
+#[cfg(test)]
+fn with_sessions<T>(work: impl FnOnce(&mut Sessions) -> T) -> T {
+    thread_local!(static SESSIONS: std::cell::RefCell<Sessions> = std::cell::RefCell::default());
+    SESSIONS.with_borrow_mut(work)
+}
 
 pub(crate) fn with_session<T>(key: &str, work: impl FnOnce(&mut Session) -> T) -> T {
     if key.is_empty() {
         // Calls that name no session must not share a memory.
         return work(&mut Session::new(key));
     }
-    SESSIONS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .with(key, work)
+    with_sessions(|sessions| sessions.with(key, work))
 }
 
 #[cfg(test)]

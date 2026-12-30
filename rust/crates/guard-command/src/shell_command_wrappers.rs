@@ -8,6 +8,8 @@ pub(crate) use interpreter_options::legacy_shell_interpreter_command_payload;
 pub use interpreter_options::shell_interpreter_command_payload;
 #[path = "shell_command_wrappers_paths.rs"]
 mod paths;
+#[path = "shell_command_wrappers_thorn.rs"]
+pub(crate) mod thorn;
 pub use paths::is_trusted_absolute_command_path;
 
 #[cfg(test)]
@@ -47,7 +49,9 @@ pub fn normalize_transparent_shell_command(
             wrapper_chain: Vec::new(),
         };
     }
-    let (normalized_command, wrapper_chain) = normalize_command_text(stripped, 0, cwd, home_dir);
+    let (normalized_command, wrapper_chain) = thorn::compound(stripped, cwd, home_dir)
+        .map(|(cmd, wrappers)| (Some(cmd), wrappers))
+        .unwrap_or_else(|| normalize_command_text(stripped, 0, cwd, home_dir, true));
     ShellCommandNormalization {
         raw_command: stripped.to_owned(),
         normalized_command: normalized_command.unwrap_or_else(|| stripped.to_owned()),
@@ -55,13 +59,12 @@ pub fn normalize_transparent_shell_command(
     }
 }
 
-/// `_normalize_command_text` (:52-75) → `(normalized, wrappers)` where
-/// `normalized=None` maps to Python's `command_text` fallback in the caller.
 fn normalize_command_text(
     command_text: &str,
     depth: usize,
     cwd: Option<&Path>,
     home_dir: Option<&Path>,
+    project: bool,
 ) -> (Option<String>, Vec<String>) {
     if depth > 8 {
         return (Some(command_text.to_owned()), Vec::new());
@@ -74,8 +77,14 @@ fn normalize_command_text(
         return (Some(command_text.to_owned()), Vec::new());
     }
     let (prefix_env, index) = consume_leading_env_assignments(&parts, 0);
-    let (normalized, wrappers) =
-        normalize_parts(&parts[index..], depth, cwd, home_dir, Some(prefix_env));
+    let (normalized, wrappers) = normalize_parts(
+        &parts[index..],
+        depth,
+        cwd,
+        home_dir,
+        Some(prefix_env),
+        project && !command_text.contains(['\n', '\r', ';', '&', '|', '<', '>', '`', '$']),
+    );
     if wrappers.is_empty() {
         return (Some(command_text.to_owned()), Vec::new());
     }
@@ -85,13 +94,13 @@ fn normalize_command_text(
     }
 }
 
-/// `_normalize_parts` (:78-179) → `(text | None, wrappers)`.
 fn normalize_parts(
     parts: &[String],
     depth: usize,
     cwd: Option<&Path>,
     home_dir: Option<&Path>,
     initial_env: Option<Vec<String>>,
+    project: bool,
 ) -> (Option<String>, Vec<String>) {
     let mut current: Vec<String> = parts.to_vec();
     let mut preserved_env: Vec<String> = initial_env.unwrap_or_default();
@@ -106,6 +115,17 @@ fn normalize_parts(
             }
         }
         let command_name = command_name(&current[0], &preserved_env, cwd, home_dir);
+        if project && command_name == "thorn" {
+            let Some(invocation) = thorn::parse(&current[1..]) else {
+                break;
+            };
+            if invocation.child.is_empty() {
+                break;
+            }
+            wrappers.push(command_name);
+            current = invocation.child.to_vec();
+            continue;
+        }
         if LEAN_CTX_BINARIES.contains(&command_name.as_str()) {
             let normalized = unwrap_lean_ctx(&current);
             let Some((inner_command, suffix)) = normalized else {
@@ -113,7 +133,7 @@ fn normalize_parts(
             };
             wrappers.push(command_name);
             let (inner_text, inner_wrappers) =
-                normalize_command_text(&inner_command, depth + 1, cwd, home_dir);
+                normalize_command_text(&inner_command, depth + 1, cwd, home_dir, project);
             let inner_text = inner_text.unwrap_or_else(|| inner_command.clone());
             let suffix_text = if suffix.is_empty() {
                 String::new()
@@ -138,7 +158,7 @@ fn normalize_parts(
             };
             wrappers.push(command_name);
             let (inner_text, inner_wrappers) =
-                normalize_command_text(&inner_command, depth + 1, cwd, home_dir);
+                normalize_command_text(&inner_command, depth + 1, cwd, home_dir, project);
             let inner_text = inner_text.unwrap_or_else(|| inner_command.clone());
             let suffix_text = if suffix.is_empty() {
                 String::new()

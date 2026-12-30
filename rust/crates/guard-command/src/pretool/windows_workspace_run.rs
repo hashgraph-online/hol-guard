@@ -3,7 +3,7 @@
 //! sink does with its output.
 use super::home_bun::{self, HOME_BUN, HOME_BUN_MARK};
 use super::scratch::scratch_target;
-use super::{plain, remove, within, Program, Run, Stderr};
+use super::{files, inline, plain, remove, within, Program, Run, Stderr};
 use crate::pretool::contained_wrapper_plan::ContainedOutput;
 use crate::pretool::sink_peel::{
     filter_chain, operator, passthrough, python_resolved, stderr_redirect, word, Token,
@@ -58,19 +58,25 @@ pub(super) fn run(
         return None;
     }
     let words: Vec<&str> = words.iter().map(word).collect();
-    if words
+    let (program, rest) = program(&words, current, root, home)?;
+    // The program text ends the words of a `python3 -c` and goes to the
+    // interpreter as one argument, so a `;` or `>` inside it is Python, not
+    // the shell's. A run whose output goes to a file keeps the whole screen.
+    let typed = wide && file.is_none() && inline::typed(&program);
+    let screened = &words[..words.len() - usize::from(typed)];
+    if screened
         .iter()
         .any(|word| word.chars().any(|c| CORE_ARGUMENT_REJECT.contains(c)))
     {
         return None;
     }
-    let (program, rest) = program(&words, current, root, home)?;
     // An inline Python run is read only when `> file` takes its output or a
     // workspace `PYTHONPATH` setting is carried in front of it, which the
     // read-only route does not take; any other `python3 -c` keeps the route
-    // it had.
+    // it had, unless only the workspace sandbox reads the list.
     if matches!(&program, Program::Python { environment, .. } if environment.is_empty())
         && file.is_none()
+        && !wide
     {
         return None;
     }
@@ -80,11 +86,31 @@ pub(super) fn run(
     {
         return None;
     }
+    // A setting in front of a script is read for the workspace sandbox alone,
+    // and not with a saved file, which nothing binds until the run ends.
+    if (!wide || file.is_some())
+        && matches!(
+            program,
+            Program::PythonScript {
+                python_path: Some(_),
+                ..
+            }
+        )
+    {
+        return None;
+    }
     // `> /tmp/<name>.log` is a scratch log the sink keeps in the profile's
     // temporary folder; any other `/tmp` word keeps its review.
     let (redirect_file, scratch_log) = match file {
         Some(file) if file.starts_with("/tmp/") => (Some(scratch_target(file, home)?), true),
-        Some(file) => (Some(redirect_target(file, current, root)?), false),
+        Some(file) => {
+            let target = redirect_target(file, current, root).or_else(|| {
+                // Only the sandbox makes a folder and saves into it in one list.
+                files::save_in_new_folder(file, current, root)
+                    .filter(|entry| wide && !withheld(entry, root))
+            });
+            (Some(target?), false)
+        }
         None => (None, false),
     };
     let arguments = rest
@@ -139,7 +165,7 @@ fn redirect_target(target: &str, current: &Path, root: &Path) -> Option<PathBuf>
 /// Whether the sandbox withholds `entry` or a folder it is in, by its name as
 /// written or as stored: Windows also opens a file by its short name and with
 /// dots after it.
-fn withheld(entry: &Path, root: &Path) -> bool {
+pub(super) fn withheld(entry: &Path, root: &Path) -> bool {
     let named = |path: &Path| {
         let path = path.to_string_lossy().replace('\\', "/");
         let trimmed: Vec<&str> = path
@@ -252,6 +278,7 @@ fn program<'a>(
                         interpreter: (*first).to_owned(),
                         runtime_arguments,
                         script: script.clone(),
+                        python_path: None,
                     },
                     &rest[after..],
                 ))

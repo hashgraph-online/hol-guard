@@ -12,6 +12,53 @@ fn now_ms() -> u64 {
 }
 impl Backend {
     #[cfg(feature = "agent_network_mls")]
+    pub(in super::super) fn received_notes(
+        &self,
+        runtime: &VerifiedRuntime,
+        home: &std::path::Path,
+        network: &str,
+        selected: Option<&str>,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let (Some(Mode::Shared(domain)), Some(workspace)) =
+            (&self.mode, self.network_workspace_id.as_deref())
+        else {
+            return Ok(Vec::new());
+        };
+        self.check_cache_read()?;
+        if !self.access.read || !self.is_shared() {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        let mut notes = Vec::new();
+        let mut bytes = 0;
+        for (source, approved) in
+            crate::agent_network_local::reviewed_workspace_sources(home, workspace)
+        {
+            if approved.note_network.as_deref() != Some(network)
+                || !self.network_sources.contains(&source)
+            {
+                continue;
+            }
+            let Ok(docs) =
+                runtime.reviewed_network_documents(domain, &source, &approved.source_digest)
+            else {
+                continue;
+            };
+            for doc in docs.values() {
+                if selected.is_some_and(|id| id != doc.id)
+                    || notes.len() >= 32
+                    || bytes + doc.text.len() > 32768
+                {
+                    continue;
+                }
+                bytes += doc.text.len();
+                notes.push(
+                    json!({"id": doc.id, "text": doc.text, "received":format!("{source}:{}", approved.source_digest)}),
+                );
+            }
+        }
+        Ok(notes)
+    }
+    #[cfg(feature = "agent_network_mls")]
     pub(in super::super) fn bind_network_workspace(
         &mut self,
         scope: &guard_context_assistance::EvidenceScope,
@@ -36,6 +83,7 @@ impl Backend {
             return Ok(false);
         };
         let mut sources = BTreeSet::new();
+        let mut networks = BTreeSet::new();
         if self.can_admit_network_context(runtime) {
             for (source, approved) in
                 crate::agent_network_local::reviewed_workspace_sources(home, workspace)
@@ -56,9 +104,11 @@ impl Backend {
                         Err(error) => return Err(error),
                     }
                 }
+                networks.extend(approved.note_network);
                 sources.insert(source);
             }
         }
+        self.note_networks = networks;
         if sources == self.network_sources {
             return Ok(false);
         }

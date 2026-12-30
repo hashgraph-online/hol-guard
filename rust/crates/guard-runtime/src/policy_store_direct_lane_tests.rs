@@ -598,4 +598,19 @@ fn review_facts_bind_when_present_and_read_as_absent_otherwise() {
     assert_eq!(review.approval_center_origin, None);
     assert_eq!(review.blocked_request_mode, None);
     assert_eq!(review.review_oauth_source.as_deref(), Some("default"));
+
+    for cwd in ["/work/\0daemon".to_owned(), "/".repeat(4097)] {
+        let mut bound = binding(&fixture, "/work/repo");
+        bound["review_host_cwd"] = json!(cwd);
+        bound["review_oauth_source"] = json!("é".repeat(129));
+        bound["blocked_request_mode"] = json!("safe-alternative");
+        push(&fixture, Some(bound)).unwrap();
+        let review = fixture.store.admit_direct_binding().unwrap().review.clone();
+        assert_eq!(review.review_host_cwd, None);
+        assert_eq!(review.review_oauth_source, None);
+        assert_eq!(
+            review.blocked_request_mode.as_deref(),
+            Some("safe-alternative")
+        );
+    }
 }

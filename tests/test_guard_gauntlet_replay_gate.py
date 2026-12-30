@@ -21,8 +21,8 @@ from dataclasses import replace
 import pytest
 
 from ci.gauntlet.input_evidence import redact_value
-from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.native_payload_facts import collect_hook_execution_environment
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_case import contained_entry
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION

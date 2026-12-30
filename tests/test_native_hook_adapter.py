@@ -172,7 +172,7 @@ def test_policy_fields_reach_the_resident_complete(monkeypatch: pytest.MonkeyPat
 
 
 def test_long_strings_travel_in_lossless_chunks() -> None:
-    tagger = adapter._Tagger()
+    tagger = adapter.OrderedJson(adapter._WIRE)
     text = "é" * 400_000 + "\U0001f600" * 10
     tagged = tagger.tag({"k": text, "n": [text, "short"]})
     assert tagged[0] == "d" and tagged[2][0] == "c"  # type: ignore[index]
@@ -245,6 +245,21 @@ def test_over_cap_envelope_request_only_substitutes_root_output_blobs(monkeypatc
         "output",
         "[redacted]",
     ]
+
+
+@pytest.mark.parametrize("value", [["d", "x", 1, "x", 2], {"unframed": 1}, float("inf")])
+def test_malformed_nested_values_cannot_be_used_as_prepared_input(monkeypatch, value):
+    _recording_resident(monkeypatch, lambda request: _good(request, payload=["d", "input", value]))
+    with pytest.raises(adapter.NativeHookAdapterError, match="native_hook_adapter_payload_invalid"):
+        native_prepare_payload("codex", {})
+
+
+def test_digest_references_cannot_resolve_against_field_names(monkeypatch):
+    key = "k" * 100_000
+    digest = hashlib.sha256(key.encode()).hexdigest()
+    _recording_resident(monkeypatch, lambda request: _good(request, payload=["d", "blob", ["r", digest]]))
+    with pytest.raises(adapter.NativeHookAdapterError, match="native_hook_adapter_payload_invalid"):
+        native_prepare_payload("codex", {key: "small"})
 
 
 def test_digest_references_resolve_against_the_request(monkeypatch: pytest.MonkeyPatch) -> None:

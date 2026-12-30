@@ -81,9 +81,17 @@ pub fn isolated_guard_cli_command(
     package_root: &Path,
     guard_args: &[String],
 ) -> Vec<String> {
+    cli_command(
+        python_executable,
+        &canonical_or_self(package_root),
+        guard_args,
+    )
+}
+
+fn cli_command(python_executable: &str, root: &Path, guard_args: &[String]) -> Vec<String> {
     let bootstrap = format!(
         "import sys;sys.path.insert(0, {});from codex_plugin_scanner.cli import main;raise SystemExit(main(sys.argv[1:]))",
-        py_repr(&canonical_or_self(package_root)),
+        py_repr(root),
     );
     let mut cmd = vec![
         python_executable.to_string(),
@@ -93,6 +101,33 @@ pub fn isolated_guard_cli_command(
     ];
     cmd.extend(guard_args.iter().cloned());
     cmd
+}
+
+/// A frozen CLI accepts the arguments directly. For a source install, spell
+/// the canonical root for Git Bash before quoting it as a Python literal.
+/// Replacing backslashes in the finished literal can corrupt escaped quotes.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ContainedCliCommand {
+    python: String,
+    package_root: PathBuf,
+    frozen_cli: Option<String>,
+    windows: bool,
+}
+
+impl ContainedCliCommand {
+    pub(crate) fn prefix(self) -> Vec<String> {
+        if let Some(cli) = self.frozen_cli {
+            return vec![cli];
+        }
+        let root = canonical_or_self(&self.package_root);
+        if self.windows {
+            let portable = root.to_string_lossy().replace('\\', "/");
+            cli_command(&self.python, Path::new(&portable), &[])
+        } else {
+            cli_command(&self.python, &root, &[])
+        }
+    }
 }
 
 /// `isolated_daemon_start_command` (`codex_hook_launch_runtime.py`).

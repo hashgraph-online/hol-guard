@@ -36,6 +36,9 @@ mod codebase_report;
 #[path = "guard_store_workspace_assessment_latest.rs"]
 mod latest;
 
+#[path = "guard_store_workspace_assessment_summary.rs"]
+pub(crate) mod summary;
+
 pub(crate) fn handles(method: &str) -> bool {
     latest::handles(method)
         || matches!(
@@ -196,6 +199,17 @@ fn run_cursor(before: &Value, latest: bool) -> StoreResult<(Value, Value, Option
         return invalid();
     }
     Ok((created.clone(), run_id.clone(), saw))
+}
+
+// The native verification writer first selects the newest run using only
+// its id and bounded scope. Fetch large coverage/findings JSON from the
+// selected primary-key row, not from every historical candidate.
+pub(super) fn assessed_by_id_sql() -> String {
+    format!(
+        "select {RUN_COLUMNS}, r.findings_json from workspace_assessment_runs r \
+         where r.run_id = ? and r.codebase_key = ? and r.worktree_key = ? \
+           and r.state in ('completed', 'partial')"
+    )
 }
 
 /// `latest_assessed_run(keys)`: the newest completed or partial run of one

@@ -20,8 +20,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, get_args
 
 from .models import GuardAction
-from .native_hook_direct_contract import is_valid_direct_result
 from .native_resident_client import native_resident_client_request, record_native_resident_error_frame
+from .native_resident_uncertainty import is_uncertain_delivery_frame
+from .native_resident_wire import _RESULT_KEYS, _RESULT_SCHEMAS, _TRANSPORT, _matches_variant
 from .native_runtime import NativeRuntimeStatus, _isolated_environment, native_runtime_status
 from .native_runtime_resilience import (
     native_record_resident_failure,
@@ -36,14 +37,6 @@ _MAX_REQUEST_BYTES = 256 * 1024
 _RESIDENT_PROTOCOL_FEATURE = "resident-protocol-v2"
 _CONTAINED_EXECUTION_FEATURE = "contained-execution-v1"
 _MCP_STDIO_PROBE_FEATURE = "mcp-stdio-probe-v1"
-# Result envelopes that carry more than ``schema`` and ``result``.
-_RESULT_KEYS = {
-    "contained_node_execute": frozenset({"schema", "result", "refusal"}),
-    "hook_protection_admission": frozenset({"schema", "request_id", "result"}),
-    # Secret execution deliberately returns only child status and redacted
-    # metadata. The secret value never crosses this bridge.
-    "secret_execute": frozenset({"ok", "schema", "status", "redacted", "binding_digest"}),
-}
 
 
 def _valid_secret_execute_result(decoded: dict[str, object]) -> bool:
@@ -78,24 +71,22 @@ def _resident_request(
     record_success: bool = True,
     record_resilience: bool = True,
     status: NativeRuntimeStatus | None = None,
+    expected_runtime_sha256: str | None = None,
     diagnostic: bool = False,
     idle_only: bool = False,
     deadline_monotonic: float | None = None,
     on_send: Callable[[], None] | None = None,
     on_response: Callable[[], None] | None = None,
+    on_uncertain_response: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """Envelope + transport shared by all contained-execution ops.
 
-    ``on_response`` marks a received frame before validation without exposing
-    response bytes; it is not called when the transport returns no frame.
+    ``on_response`` marks any received frame; ``on_uncertain_response`` marks only the
+    exact launcher uncertainty frame. Neither exposes bytes or grants authority.
+    ``status`` avoids resolving the caller's runtime status a second time.
 
-    ``status`` is the caller's already-resolved runtime status; resolving it is
-    a stat-heavy walk that a caller recording resident health needs too, so it
-    is passed along instead of being resolved twice per request.
-
-    Pass ``record_success=False`` when the caller validates the reply further
-    and records success itself; otherwise a resident that keeps sending
-    unusable replies would reset the failure streak on every call. With
+    Pass ``record_success=False`` when the caller validates the reply further and records
+    success itself; otherwise unusable replies would reset the failure streak. With
     ``record_success=False`` every resident-originated ``None`` (transport,
     malformed or non-object body, wrong schema, unaccepted status) records its
     own failure here, so the caller must not record those again.
@@ -103,6 +94,8 @@ def _resident_request(
     if status is None:
         status = native_runtime_status()
     if not status.available or not status.compatible or status.identity is None or status.capabilities is None:
+        return None
+    if expected_runtime_sha256 is not None and expected_runtime_sha256 != status.identity.sha256:
         return None
     features = set(status.capabilities.features)
     if _RESIDENT_PROTOCOL_FEATURE not in features or required_feature not in features:
@@ -114,9 +107,7 @@ def _resident_request(
         "deadline_budget_ms": max(1, int(timeout_seconds * 1000)),
     }
     restart_deadline = (
-        deadline_monotonic
-        if operation in {"hook_adapter", "codex_live_input"} and "hook-adapter-restart-wait-v1" in features
-        else None
+        deadline_monotonic if operation in _TRANSPORT["restart"] and _TRANSPORT["restart_feature"] in features else None
     )
     if restart_deadline is not None:
         now_micros = time.time_ns() // 1_000
@@ -132,10 +123,12 @@ def _resident_request(
     send = native_resident_client_request
     if restart_deadline is not None:
         send = partial(send, deadline_monotonic=restart_deadline, native_restart_wait=True)
-    elif operation == "hook_review_pause" and deadline_monotonic is not None:
+    elif operation in _TRANSPORT["deadline"] and deadline_monotonic is not None:
         send = partial(send, deadline_monotonic=deadline_monotonic)
     if idle_only:
         send = partial(send, idle_only=True, deadline_monotonic=deadline_monotonic)
+    if expected_runtime_sha256 is not None:
+        send = partial(send, expected_runtime_sha256=expected_runtime_sha256)
     if on_send is not None:
         on_send()
     response = send(
@@ -152,6 +145,8 @@ def _resident_request(
         return None
     if on_response is not None:
         on_response()
+    if on_uncertain_response is not None and is_uncertain_delivery_frame(response):
+        on_uncertain_response()
     try:
         decoded = json.loads(response.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -168,29 +163,12 @@ def _resident_request(
         if record_resilience:
             native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_schema")
         return None
-    result_schema = {
-        "prompt_analyze": "guard-prompt-analyze-result.v1",
-        "mcp_stdio_probe": "guard-mcp-stdio-probe-result.v1",
-        "contained_node_execute": "guard-contained-node-execute-result.v2",
-        "contained_typescript_execute": "guard-contained-typescript-execute-result.v1",
-        "contained_package_script_execute": "guard-contained-package-script-execute-result.v1",
-        "contained_workspace_write_execute": "guard-contained-workspace-write-execute-result.v1",
-        "containment_health_probe": "guard-containment-health-probe-result.v1",
-        "contained_execute": "guard-contained-execute-result.v1",
-        "hook_payload_facts": "guard-hook-payload-facts-result.v1",
-        "hook_connector_facts": "guard-hook-connector-facts-result.v1",
-        "hook_policy_fence_window": "guard-hook-policy-fence-window-result.v1",
-        "hook_policy_admission": "guard-hook-policy-admission-result.v1",
-        "hook_protection_admission": "guard-hook-protection-admission-result.v1",
-        "hook_review_binding": "guard-hook-review-binding-result.v1",
-        "hook_review_pause": "guard-hook-review-pause-result.v1",
-        "hook_review_pause_effect": "guard-hook-review-pause-effect-result.v1",
-        "secret_execute": "guard.secret-exec-result.v1",
-    }.get(operation)
-    if operation == "hook_direct":
-        if not is_valid_direct_result(decoded):
+    result_schema = _RESULT_SCHEMAS.get(operation)
+    variants = _TRANSPORT["variants"].get(operation)
+    if variants is not None:
+        if not any(_matches_variant(decoded, fields) for fields in variants):
             if record_resilience:
-                native_record_resident_failure(status.identity.sha256, guard_home, reason="native_hook_direct_schema")
+                native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_schema")
             return None
     elif operation == "cloud_catalog":
         # Producer/completion replies use a strict payload/error union, with
@@ -225,23 +203,17 @@ def _resident_request(
             return None
     else:
         accepted = frozenset({"ok"})
-        if operation in {
+        if operation in _TRANSPORT["status_operations"]:
+            accepted = frozenset(_TRANSPORT["statuses"])
+        elif operation in {
             "mcp_proxy_decide",
             "policy_decision_lookup",
             "local_cli_grant_decide",
-            "local_cli_hook",
             "connector_setup_context",
             "guard_store",
-            "hook_evidence_writer",
-            "hook_post_tool_single_evidence",
-            "hook_post_tool_evidence",
-            "hook_post_tool_resume",
             "local_mcp_grant_decide",
             "contributed_mcp_decide",
             "approval_proof_decide",
-            "hook_decide",
-            "hook_adapter",
-            "codex_live_input",
             "request_context_build",
             "claim_approval_reuse_decisions",
             "approval_reuse_diagnostic",
@@ -257,12 +229,9 @@ def _resident_request(
             "extension_control",
             "extension_allow_hint",
             "approval_extension_recommendation",
-            "hook_authority_state",
             "extension_control_authority",
-            "hook_render",
             "protect_request",
             "protect_advisory_merge",
-            "hook_artifact_compose",
             "consumer_artifact_compose",
             "mcp_tool_call_identity",
             "package_context_build",

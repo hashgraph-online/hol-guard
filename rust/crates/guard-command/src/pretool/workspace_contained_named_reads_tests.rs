@@ -49,6 +49,8 @@ fn a_reader_is_granted_the_one_file_it_names() {
         format!("cat {shown}"),
         format!("grep -n error {shown}"),
         format!("tail -n 5 {shown} | head -2"),
+        format!("sed -n 1,5p {shown}"),
+        format!("sed -n 1,5p {shown} | sed 's/a/b/' | awk '{{print $1}}'"),
     ] {
         assert_eq!(
             grants(&command, &workspace),
@@ -67,6 +69,14 @@ fn a_command_that_could_change_the_file_is_not_admitted() {
     for command in [
         format!("rm {shown}"),
         format!("sed -i s/a/b/ {shown}"),
+        format!("sed -i.bak s/a/b/ {shown}"),
+        format!("sed -n -i 1,2p {shown}"),
+        format!("sed s/a/b/ {shown} -i"),
+        format!("sed -n 1p {shown} | sed 's/a/b/w {shown}.out'"),
+        format!("sed -n 1p {shown} | /usr/bin/sed 's/a/b/w {shown}.out'"),
+        format!("sed -n 1p {shown} | sed -n 'w {shown}.out'"),
+        format!("sed -n 1p {shown} | sed 's/a/b/e'"),
+        format!("sed -n 1p {shown} | awk '{{print > \"{shown}.out\"}}'"),
         format!("sort -o {shown} notes.txt"),
         format!("chmod 600 {shown}"),
     ] {
@@ -81,6 +91,12 @@ fn a_command_that_could_change_the_file_is_not_admitted() {
         &workspace,
         &[]
     ));
+    // A `sed` script that writes the file names it in the script, not as an
+    // operand. It is lent nothing, so the sandbox denies the write.
+    let command = format!("sed -n 'w {shown}' notes.txt");
+    assert_eq!(grants(&command, &workspace), Some(Vec::new()), "{command}");
+    let command = format!("sed -n 'w {shown}' {shown}");
+    assert_eq!(grants(&command, &workspace), None, "{command}");
     // Reading the file does not excuse writing it.
     let command = format!("cat {shown} > {shown}");
     assert!(crate::pretool::workspace_contained::redirect_leaves(

@@ -17,7 +17,7 @@ use guard_command::pretool::windows_workspace::{admitted, one_copy_runs, FileSte
 use guard_command::pretool::{fits_command_line, reads_past_the_copy};
 use guard_command::restricted_command::RestrictedPytestError;
 use guard_command::{contained_box_refusal, contained_entry};
-use guard_contained_process::box_layer::{Hold, Layer};
+use guard_contained_process::box_layer::Layer;
 use guard_undo_journal::Budget;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -28,8 +28,11 @@ use std::path::{Path, PathBuf};
 mod files_tests;
 #[path = "windows_box_output.rs"]
 mod output;
+#[cfg(test)]
+#[path = "windows_box_protected_tests.rs"]
+mod protected_tests;
 #[path = "windows_box_refusal.rs"]
-mod refusal;
+pub(super) mod refusal;
 #[cfg(test)]
 #[path = "windows_box_result_tests.rs"]
 mod result_tests;
@@ -40,6 +43,8 @@ mod steps;
 mod tests;
 
 use refusal::{failed, record, unavailable, Refusal, NOT_APPLIED, REFUSED};
+pub(crate) use steps::save_folder;
+use steps::saves_past;
 
 pub(crate) const COMMAND: &str = "contained-box-windows";
 /// Under the Guard home, beside the Unix journal's own folder.
@@ -219,7 +224,7 @@ fn eligible(plan: &Value, guard_home: &Path) -> bool {
             }
             Some("run") => {
                 changed = true;
-                if copies_environment(&step["plan"]) {
+                if copies_environment(&step["plan"]) || saves_past(step, root, &withholding) {
                     return false;
                 }
             }
@@ -405,19 +410,14 @@ fn run(request: &Request, sinks: &mut output::Sinks<'_>) -> Result<i32, Refusal>
     if plan["box"].is_null() || digest(&plan) != request.digest {
         return Err(changed());
     }
-    let guard_home = Path::new(request.input["guard_home"].as_str().unwrap_or_default());
-    execute(&plan, guard_home, request.timeout, sinks).map_err(|refusal| {
+    execute(&plan, request, sinks).map_err(|refusal| {
         let noted = refusal.again && note(&request.input, refusal.folder);
         refusal.noted(noted)
     })
 }
 
-fn execute(
-    plan: &Value,
-    guard_home: &Path,
-    timeout: u64,
-    sinks: &mut output::Sinks<'_>,
-) -> Result<i32, Refusal> {
+fn execute(plan: &Value, request: &Request, sinks: &mut output::Sinks<'_>) -> Result<i32, Refusal> {
+    let guard_home = Path::new(request.input["guard_home"].as_str().unwrap_or_default());
     let root = PathBuf::from(plan["root"].as_str().ok_or_else(invalid)?);
     let list = plan["steps"].as_array().ok_or_else(invalid)?;
     let journal = journal(guard_home, true).ok_or_else(|| {
@@ -426,7 +426,7 @@ fn execute(
     // Every run is read against the live workspace before anything starts.
     let prepared = runs(list)
         .map(|run| {
-            let arguments = launch(run, timeout).ok_or_else(invalid)?;
+            let arguments = launch(run, request.timeout).ok_or_else(invalid)?;
             box_run::prepare(&arguments).map_err(|error| unavailable(&error.message))
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -446,7 +446,9 @@ fn execute(
         ..unavailable(&format!(
             "Guard could not make a private copy of the workspace ({hold})."
         ))
-    })?;
+    })?
+    .protecting(guard_command::sandbox_write_rule(&root));
+    steps::saves::spare_work(&request.input)?;
     if layer.left_out() > 0 {
         let note = format!(
             "hol-guard: {} links or files with a second name are missing in the sandbox\n",
@@ -466,10 +468,7 @@ fn execute(
     let status = steps.run(list, sinks)?;
     let copied = layer.copy_back(&journal, &withhold).map_err(|stopped| {
         match (&stopped.call, &stopped.hold) {
-            (None, Hold::Journal(_)) => {
-                failed("Guard could not keep an undo copy of what this command changed")
-            }
-            (None, hold) => failed(&format!("Guard did not copy the changes back ({hold})")),
+            (None, hold) => refusal::not_copied(hold),
             (Some(call), hold) => Refusal {
                 reason: NOT_APPLIED.to_owned(),
                 message: format!(

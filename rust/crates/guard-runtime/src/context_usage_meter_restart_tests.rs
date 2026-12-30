@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::json;
 
-use super::{largest_before, largest_restart, sizes, Sizes, CHATS, TAIL};
+use super::{largest_before, largest_claude_restart, largest_restart, sizes, Sizes, CHATS, TAIL};
 
 fn later() -> Instant {
     Instant::now() + Duration::from_secs(60)
@@ -189,4 +189,49 @@ fn quoted_records_and_requests_without_a_size_are_not_counted() {
         first: Some(20_000),
     };
     assert_eq!(sizes(&path, TAIL, later()), expected);
+}
+
+#[test]
+fn claude_code_sessions_count_their_whole_input_and_not_their_sub_agents() {
+    let home = tempfile::tempdir().unwrap();
+    let project = home.path().join(".claude/projects/app");
+    create_dir_all(&project).unwrap();
+    let answer = |cached: u64, sidechain: bool| {
+        json!({"type": "assistant", "isSidechain": sidechain, "message": {"usage": {
+            "input_tokens": 4, "cache_creation_input_tokens": 1_000,
+            "cache_read_input_tokens": cached, "output_tokens": 9}}})
+        .to_string()
+    };
+    let boundary = json!({"type": "system", "subtype": "compact_boundary"}).to_string();
+    let lines = [
+        answer(20_000, false),
+        answer(150_000, false),
+        boundary,
+        answer(90_000, true),
+        answer(33_000, false),
+        answer(70_000, false),
+    ];
+    std::fs::write(project.join("a.jsonl"), lines.join("\n") + "\n").unwrap();
+    assert_eq!(largest_claude_restart(home.path(), None), Some(34_004));
+    assert_eq!(
+        largest_claude_restart(home.path(), Some("/no/such/folder")),
+        None
+    );
+}
+
+#[test]
+fn logs_of_sub_agents_do_not_crowd_out_a_session() {
+    let home = tempfile::tempdir().unwrap();
+    let project = home.path().join(".claude/projects/app");
+    let helpers = project.join("a/subagents");
+    create_dir_all(&helpers).unwrap();
+    let answer = |size: u64| {
+        json!({"type": "assistant", "message": {"usage": {"input_tokens": size}}}).to_string()
+    };
+    std::fs::write(project.join("a.jsonl"), answer(41_000) + "\n").unwrap();
+    for index in 0..CHATS {
+        let log = helpers.join(format!("agent-{index}.jsonl"));
+        std::fs::write(log, answer(90_000) + "\n").unwrap();
+    }
+    assert_eq!(largest_claude_restart(home.path(), None), Some(41_000));
 }

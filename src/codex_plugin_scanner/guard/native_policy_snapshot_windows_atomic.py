@@ -32,7 +32,6 @@ from .native_policy_snapshot_constants import POLICY_SNAPSHOT_MAX_BYTES, NativeP
 _PRIVATE_STATE_FEATURE = "native-windows-private-state-v1"
 _PRIVATE_DIRECTORY_FEATURE = "native-windows-private-directory-v1"
 PRIVATE_STATE_COMPARE_DELETE_FEATURE = "native-windows-private-state-compare-delete-v1"
-_ACK_RETIREMENT_FEATURE = "native-windows-evidence-ack-retirement-v1"
 _LEGACY_ACK_RETIREMENT_FEATURE = "native-windows-legacy-direct-lane-ack-retirement-v1"
 _PRIVATE_STATE_COMMAND = "windows-private-state"
 _PRIVATE_STATE_SCHEMA = "windows-private-state.v1"
@@ -390,8 +389,12 @@ def retire_windows_evidence_ack(
 ) -> None:
     """Send both existing receipts to the selected resident without replaying a lost operation."""
 
+    from .contracts.evidence import EVIDENCE_DELIVERY
     from .mdm.runtime_request import runtime_offers
-    from .native_windows_evidence_ack_driver import relay_ack_retirement
+    from .native_policy_snapshot_windows_resident import resident_private_state_answer
+    from .native_stdio import driver_path, exchange
+
+    driver = EVIDENCE_DELIVERY["publication"]["retirement"]
 
     now = time.monotonic()
     deadline = now + _PRIVATE_STATE_TIMEOUT_SECONDS
@@ -400,7 +403,7 @@ def retire_windows_evidence_ack(
     timeout = deadline - now
     if timeout <= 0:
         raise NativePolicySnapshotError("native_windows_evidence_ack_not_withdrawn")
-    combined = runtime_offers(_ACK_RETIREMENT_FEATURE, status_timeout_seconds=timeout)
+    combined = runtime_offers(driver["resident"], status_timeout_seconds=timeout)
 
     def receipt(entry: tuple[bytes, str | None] | None) -> dict[str, object] | None:
         if entry is None:
@@ -433,7 +436,13 @@ def retire_windows_evidence_ack(
             ):
                 return
         else:
-            answer = relay_ack_retirement(
+            executable = driver_path(driver, deadline)
+            if executable is None:
+                raise NativePolicySnapshotError("native_windows_evidence_ack_not_withdrawn")
+            result = exchange(
+                executable,
+                deadline,
+                driver,
                 {
                     "guard_home": str(guard_home.absolute()),
                     "state": {
@@ -445,8 +454,11 @@ def retire_windows_evidence_ack(
                         "content_b64": payload,
                     },
                 },
-                deadline=deadline,
+                lambda request: resident_private_state_answer(
+                    request, output_limit=driver["reply_limit"], deadline_monotonic=deadline
+                ),
             )
+            answer = result if isinstance(result, dict) else None
             if answer is not None and answer.get("deleted") is True:
                 return
             error = answer.get("error") if answer is not None else None

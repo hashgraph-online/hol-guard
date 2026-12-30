@@ -169,7 +169,7 @@ pub fn is_local(address: &str) -> bool {
 /// Whether `address` carries a random-looking part, as a link that signs its reader in does.
 pub fn has_unknown_part(address: &str) -> bool {
     Outgoing::read(address).is_some_and(|outgoing| {
-        crate::browser_leak_random::has_random_part(&outgoing.site, &outgoing.parts)
+        crate::browser_leak_random::has_random_part(&outgoing.site, &outgoing.parts, |_| false)
     })
 }
 
@@ -362,7 +362,7 @@ fn readable(bytes: Vec<u8>) -> Option<String> {
         .then(|| text.into_owned())
 }
 
-fn decoded(text: &str) -> String {
+pub(crate) fn decoded(text: &str) -> String {
     percent_encoding::percent_decode_str(text)
         .decode_utf8_lossy()
         .into_owned()

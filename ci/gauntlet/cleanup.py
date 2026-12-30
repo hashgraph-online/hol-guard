@@ -14,7 +14,8 @@ def cleanup_case_resources(
 ) -> dict[str, Any]:
     """Drain daemon workers before retiring native residents; attempt both steps.
 
-    ``failed`` is given each step that failed and the type of its error, which name nothing private.
+    ``failed`` is given each step that failed, the type of its error and the daemon's own fixed
+    names for what kept running. None of these names anything private.
     """
     failures: list[Exception] = []
     diagnostics: list[str] = []
@@ -27,7 +28,11 @@ def cleanup_case_resources(
         except Exception as exc:
             failures.append(exc)
             if failed is not None:
-                failed.append({"step": label, "error": type(exc).__name__})
+                row = {"step": label, "error": type(exc).__name__}
+                running = getattr(daemon, "unfinished_stop_steps", ()) if label == "installed-daemon" else ()
+                if running:
+                    row["still_running"] = ",".join(sorted(set(running)))
+                failed.append(row)
             diagnostics.append(f"{label}\n{traceback.format_exc()}")
     if failures:
         # Exception messages and paths stay out of public evidence exports.

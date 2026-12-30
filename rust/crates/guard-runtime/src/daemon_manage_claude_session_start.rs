@@ -13,6 +13,27 @@ use crate::harness_adapter::claude_session_start_owned::{launch_context, Prepare
 pub(crate) const FEATURE: &str = "claude-session-start-managed-v1";
 pub(super) const OP: &str = "claude_session_start";
 
+pub(crate) const REFRESH_LIMIT: Duration = Duration::from_secs(5);
+const COMPLETED: &str = "completed";
+const OUTPUT: &str = "output";
+
+fn defer() -> Value {
+    json!({"status": "compatibility"})
+}
+
+/// Only a definite refusal before preparation or an exact defer reply can
+/// authorize the legacy starter. A missing reply after preparation is final.
+pub(crate) fn launch_plan() -> Value {
+    json!({
+        "operation": OP, "feature": FEATURE, "defer": defer(),
+        "completed": {"status": COMPLETED}, "output": OUTPUT,
+        "unconfirmed": "Guard did not confirm the managed Claude SessionStart result.",
+        "handoff": ["$defer", [true], "legacy",
+            ["$missing", [true], ["$prepared", [false], "legacy", null],
+            ["$completed", [true], "deliver", null]]],
+    })
+}
+
 pub(super) fn answer(request: &Request, caller: &super::host::Caller, budget: Deadline) -> Value {
     let refuse = || json!({"error": "Guard could not authenticate the Claude SessionStart daemon launch. Run `hol-guard repair`.", "kind": "runtime"});
     let Some(deadline) = budget.0 else {
@@ -51,7 +72,6 @@ pub(super) fn answer(request: &Request, caller: &super::host::Caller, budget: De
     }
     // The caller may reuse the preparation on this reply, so prove it before
     // deferring a settings shape or a manager-compatible peer.
-    let defer = || json!({"status": "compatibility"});
     let Some(prepared) = Prepared::new(ctx, caller.frozen_runtime, &request.args) else {
         return defer();
     };
@@ -64,9 +84,9 @@ pub(super) fn answer(request: &Request, caller: &super::host::Caller, budget: De
         Ok(None) => return defer(),
         Err(failure) => return failure.reply(),
     };
-    let refresh_deadline = deadline.min(Instant::now() + Duration::from_secs(5));
+    let refresh_deadline = deadline.min(Instant::now() + REFRESH_LIMIT);
     match prepared.publish(&url, refresh_deadline) {
-        Some(output) => json!({"status": "completed", "output": output}),
+        Some(output) => json!({"status": COMPLETED, (OUTPUT): output}),
         None => {
             json!({"error": "Guard could not verify and refresh the managed Claude hooks. Run `hol-guard repair`.", "kind": "runtime"})
         }

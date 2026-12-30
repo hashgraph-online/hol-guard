@@ -11,6 +11,10 @@ use targets::{
     plan_note_output_target, relative_saved_reads, safe_output_target, sibling_heredoc_target,
 };
 
+// Keep the candidate path proof in tests until the launch binds its directory identity.
+#[cfg(test)]
+#[path = "redirect_entered_folder.rs"]
+mod entered_folder;
 #[path = "redirect_git_chain.rs"]
 pub(super) mod git_chain;
 #[path = "redirect_input.rs"]
@@ -54,6 +58,8 @@ pub(super) struct RedirectProjection {
     init_chain: bool,
     /// The literal targets the removed redirects write.
     pub(super) written: Vec<String>,
+    /// Those [`files_in_made_folders`] took, which later steps may show.
+    pub(super) saved: Vec<String>,
     /// Every redirect removed was an inert sink: a descriptor copy (`2>&1`)
     /// or a write to `/dev/null`. No file is opened and no standard input is
     /// supplied, so the projected text runs exactly the programs the raw text
@@ -115,6 +121,14 @@ pub(super) fn project(
     looped_reads(raw, context).or_else(|| project_text(raw, context))
 }
 
+/// The raw saved-list stop also guards the alternate Windows entry latch.
+/// Its caller has already parsed a multi-step workspace save, and must
+/// keep this text's review when reading the list without its redirect.
+pub(in crate::pretool) fn saved_list_raw_keeps_review(raw: &str) -> bool {
+    crate::pretool::literal_secrets::holds_literal_secret(raw)
+        || crate::native_command_controls::launch_text_hides_a_protected_path(raw)
+}
+
 /// A loop over plain words, or over the names a pattern matches, whose body
 /// reads each word through a redirect, `for f in a b; do wc -l < $f; done`,
 /// is the list it writes out, `wc -l < a; wc -l < b`, and each `<` there
@@ -130,6 +144,16 @@ fn looped_reads(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
 }
 
 fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<RedirectProjection> {
+    project_list(raw, context, false)
+}
+
+/// `planned_save` is for [`super::windows_saved_lists`] alone: the plain
+/// projection drops no save out of a list.
+pub(super) fn project_list(
+    raw: &str,
+    context: super::super::PathContext<'_>,
+    planned_save: bool,
+) -> Option<RedirectProjection> {
     // `$(cmd < path)` reads like `$(cat path | cmd)`; see [`substituted_input`].
     let substituted = super::substituted_input::rewrite(raw);
     let text = substituted.as_deref().unwrap_or(raw);
@@ -351,6 +375,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
         || model.uncertainty_reason.is_some()
         || model.segments.is_empty()
         || (chain
+            && !planned_save
             && git_chain.is_none()
             && !leading_write
             && !init_chain
@@ -410,6 +435,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
         git_chain,
         scratch_writes,
         init_chain,
+        saved: targets.iter().filter(|_| made_folders).cloned().collect(),
         written: targets,
         sink_log: false,
         windows_log: false,

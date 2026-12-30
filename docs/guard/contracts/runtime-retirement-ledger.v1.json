@@ -3,6 +3,30 @@
  "baseline_sha": "b22841ac004b9d8a6deccdeee1a1be3600fddfb9",
  "scope": "RMN-009 resident retirement complete; offline archive inspection retired to guard-archive via hol-guard-runtime archive-inspect; RMN-008 and RMN-010 through RMN-014 hook-oracle cutover incomplete pending live prompt, permission, and package caller closure",
  "retired_source_paths": [
+  "src/codex_plugin_scanner/guard/native_claude_session_start_transport.py",
+  "src/codex_plugin_scanner/guard/codex_hook_repair_native.py",
+  "src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py",
+  "src/codex_plugin_scanner/guard/native_windows_evidence_ack_driver.py",
+  "src/codex_plugin_scanner/guard/native_windows_hook_readiness.py",
+  "src/codex_plugin_scanner/guard/native_hook_bridge.py",
+  "src/codex_plugin_scanner/guard/native_runtime_durable.py",
+  "src/codex_plugin_scanner/guard/cli/commands_parser_hooks.py",
+  "src/codex_plugin_scanner/guard/native_hook_adapter_wire.py",
+  "src/codex_plugin_scanner/guard/native_hook_decision.py",
+  "src/codex_plugin_scanner/guard/native_hook_review_lease.py",
+  "src/codex_plugin_scanner/guard/hook_review/hook_workspace_convergence.py",
+  "src/codex_plugin_scanner/guard/native_hook_exact_command.py",
+  "src/codex_plugin_scanner/guard/hook_removal_preflight.py",
+  "src/codex_plugin_scanner/guard/hook_removal_workflow.py",
+  "src/codex_plugin_scanner/guard/hook_execution_environment.py",
+  "src/codex_plugin_scanner/guard/native_hook_direct_route.py",
+  "src/codex_plugin_scanner/guard/native_review_payload_facts.py",
+  "src/codex_plugin_scanner/guard/native_hook_render_posture.py",
+  "src/codex_plugin_scanner/guard/resident_evidence_batch.py",
+  "src/codex_plugin_scanner/guard/hook_removal_presence.py",
+  "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
+  "src/codex_plugin_scanner/guard/native_hook_direct_contract.py",
+  "src/codex_plugin_scanner/guard/native_hook_review_admission.py",
   "src/codex_plugin_scanner/guard/codex_config.py",
   "src/codex_plugin_scanner/guard/continuation_payload.py",
   "src/codex_plugin_scanner/guard/codex_live_hook_target.py",
@@ -9181,6 +9205,11 @@
   }
  ],
  "retired_bodies": [
+  {
+   "path": "src/codex_plugin_scanner/guard/bounded_cli_hook_bridge.py",
+   "source_sha256": "d38db89efe4160ae971d311e4f4820b65c8a717de4ea41e70581af2f85855e12",
+   "replacement_nodes": ["rust/crates/guard-runtime/src/bounded_hook_bridge_forward.rs::tests::subtracts_once_and_preserves_the_config_and_marker", "tests/test_installed_policy_snapshot_hook_observations.py::test_installed_retained_bounded_hook_entrypoints"]
+  },
   {
    "path": "src/codex_plugin_scanner/guard/runtime/secret_sensitivity.py",
    "source_sha256": "2f692c209f962b918c70a38b30235a8284d2889daa4df07e885dc584754a114b",

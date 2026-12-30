@@ -50,6 +50,7 @@ mod entry_node;
 mod entry_stdin;
 #[path = "entry_harm_late_import.rs"]
 mod late_import;
+pub(in crate::pretool) use late_import::runs_what_it_changed;
 #[path = "entry_lent_reads.rs"]
 mod lent_reads;
 #[path = "entry_harm_renamed.rs"]
@@ -96,7 +97,8 @@ pub(in crate::pretool) fn changes_by_another_name(
 
 /// Whether the command runs one program from its standard input, and every
 /// character of it was read as the interpreter reads it and none of it is
-/// held. No local module may be part of it.
+/// held. A local module may be part of it only when the folder it comes from
+/// is known after a `cd`, and is then read the same way.
 pub(in crate::pretool) fn reads_fed_code_in_full(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
@@ -112,13 +114,20 @@ pub(in crate::pretool) fn reads_fed_code_in_full(
     let [found] = programs.as_slice() else {
         return false;
     };
-    let [program] = found.sources.as_slice() else {
+    // A step reader that followed the `cd` found the folder the modules come
+    // from, and nothing before the program can change them there.
+    if found.sources.len() != 1
+        && (super::fed_folder::held().is_none()
+            || found.sources.iter().any(|source| writes(source))
+            || holds_beyond_writes_here(found, context))
+    {
         return false;
-    };
+    }
     // The Node screen only knows names, so Node code keeps its review here.
     found.language == Some(Language::Python)
         && found.complete
-        && reads_as_shown(program)
+        && !found.sources.is_empty()
+        && found.sources.iter().all(|source| reads_as_shown(source))
         && !program_holds(found, context)
         && segments.iter().enumerate().all(|(position, segment)| {
             segment

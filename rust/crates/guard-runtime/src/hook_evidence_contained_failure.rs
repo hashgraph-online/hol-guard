@@ -59,6 +59,26 @@ const SAVED: &str = "HOL Guard saved this contained run failure and will record 
 its local service catches up. Follow the note above; if the action fails the same way \
 again, run `hol-guard doctor` and report the reason code.";
 
+pub(crate) fn client_contract() -> Value {
+    json!({
+        "command": RECORD_COMMAND,
+        "feature": RECORD_FEATURE,
+        "diagnosis": RECORD_DIAGNOSIS_FEATURE,
+        "budget_ms": 3000,
+        "output_limit": 2048,
+        "codes": ["cause", "direct_defer"],
+        "code_pattern": "[a-z0-9_.:-]{1,64}",
+        "max_elapsed_ms": MAX_ELAPSED_MS,
+        "legacy": {
+            "action": "submit_contained_failure",
+            "timeout_ms": RECORD_BUDGET_MS,
+            "fields": ["harness", "kind", "reason_code", "exit_code", "payload"],
+            "unauthorized": UNAUTHORIZED_KIND,
+            "notes": [recording_note(false), recording_note(true)]
+        }
+    })
+}
+
 pub(crate) fn recording_note(recorded: bool) -> &'static str {
     if recorded {
         RECORDED

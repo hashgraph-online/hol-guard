@@ -145,8 +145,7 @@ fn a_site_goes_ahead_of_the_authority_ask_cause_and_names_no_path() {
 #[test]
 fn a_taken_failure_is_not_saved_and_names_its_authority_time() {
     let guard_home = tempfile::tempdir().unwrap();
-    let workspace = tempfile::tempdir().unwrap();
-    let workspace = std::fs::canonicalize(workspace.path()).unwrap();
+    let workspace = std::env::current_dir().unwrap().canonicalize().unwrap();
     let temp = tempfile::tempdir().unwrap();
     let (file, digest) = snapshot(temp.path(), &workspace);
     let args = arguments(guard_home.path(), &workspace, &file, &digest);
@@ -165,10 +164,27 @@ fn a_taken_failure_is_not_saved_and_names_its_authority_time() {
 }
 
 #[test]
-fn a_failure_after_the_request_is_read_carries_the_call() {
+fn a_different_launch_directory_preserves_the_request_and_omits_the_call() {
     let guard_home = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
-    let workspace = std::fs::canonicalize(workspace.path()).unwrap();
+    let (file, digest) = snapshot(guard_home.path(), workspace.path());
+    let args = arguments(guard_home.path(), workspace.path(), &file, &digest);
+    let (code, sent) = run(&args, Delivery::Queued);
+    assert_eq!(code, 126);
+    assert_eq!(sent.len(), 1);
+    let body = &sent[0].1["request"];
+    assert_eq!(body["diagnosis"]["cause"], "request_digest_or_workspace");
+    assert!(body["payload"].is_null());
+    assert_eq!(
+        hex::encode(Sha256::digest(std::fs::read(file).unwrap())),
+        digest
+    );
+}
+
+#[test]
+fn a_failure_after_the_request_is_read_carries_the_call() {
+    let guard_home = tempfile::tempdir().unwrap();
+    let workspace = std::env::current_dir().unwrap().canonicalize().unwrap();
     let temp = tempfile::tempdir().unwrap();
     let (file, digest) = snapshot(temp.path(), &workspace);
     // No resident runs for this Guard home, so authorization fails.
@@ -236,9 +252,12 @@ fn an_entry_command_the_sink_cannot_authorize_never_runs_on_the_host() {
     let gate = guard_command::contained_entry::Gate::new(["omp".to_owned()].into_iter().collect())
         .unwrap();
     guard_command::contained_entry::write(guard_home.path(), &gate).unwrap();
-    let workspace = tempfile::tempdir().unwrap();
-    let workspace = std::fs::canonicalize(workspace.path()).unwrap();
-    let marker = workspace.join("ran-on-host");
+    let workspace = std::env::current_dir().unwrap().canonicalize().unwrap();
+    let marker = guard_home.path().join("ran-on-host");
+    let command = format!(
+        "touch '{}'",
+        marker.display().to_string().replace('\'', "'\\''")
+    );
     let raw = serde_json::to_vec(&json!({
         "schema": REQUEST_SCHEMA,
         "workspace": workspace,
@@ -246,7 +265,7 @@ fn an_entry_command_the_sink_cannot_authorize_never_runs_on_the_host() {
             "hook_event_name": "PreToolUse",
             "tool_name": "bash",
             "tool_use_id": "call-entry",
-            "tool_input": { "command": "touch ran-on-host" },
+            "tool_input": { "command": command },
             "cwd": workspace,
         },
     }))
@@ -262,6 +281,7 @@ fn an_entry_command_the_sink_cannot_authorize_never_runs_on_the_host() {
     let args = arguments(guard_home.path(), &workspace, &file, &digest);
     let (code, sent) = run(&args, Delivery::Unconfirmed);
     assert_eq!(code, 126);
+    assert!(!file.exists(), "the valid request must reach authorization");
     assert!(!marker.exists(), "the command ran outside the sandbox");
     // An unconfirmed send may have been queued, so it is never sent twice.
     assert_eq!(sent.len(), 1);

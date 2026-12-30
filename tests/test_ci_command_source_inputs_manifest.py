@@ -309,7 +309,12 @@ def test_every_closure_file_is_text_the_identity_emitter_can_read() -> None:
 
 def test_scoped_host_lib_mounts_stay_inside_the_closure() -> None:
     """Every #[path] mount in the scoped host lib is a declared closure file."""
-    scoped = (WORKSPACE / "crates/guard-command-build/src/lib.rs").read_text(encoding="utf-8")
+    scoped_root = WORKSPACE / "crates/guard-command-build/src"
+    scoped = scoped_root.joinpath("lib.rs").read_text(encoding="utf-8")
+    # The static rule-source mounts remain at the host crate root via include!.
+    included = re.findall(r'include!\(\s*"([^"]+\.rs)"\s*\)', scoped)
+    assert included == ["sfrs_mounts.rs"]
+    scoped += scoped_root.joinpath(included[0]).read_text(encoding="utf-8")
     mounted = {
         f"src/{relative}" for relative in re.findall(r'#\[path = "\.\./\.\./guard-command/src/([^"]+)"\]', scoped)
     }

@@ -46,6 +46,7 @@ fn time_limit_starts_with_the_program() {
         git_metadata: None,
         winsock: false,
         node_preload: None,
+        errors_to_output: false,
     })
     .unwrap();
     assert!(slept.into_inner());

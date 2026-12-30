@@ -10,18 +10,101 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from contextlib import suppress
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict
 
-from .hook_launch_trace import ANNOUNCE_VARIABLE, LAUNCH_LINE_LIMIT, LaunchTrace
 from .launcher_input_pipe import open_pipe_writer, write_to_pipe
+from .native_hook_availability import offline_availability, projected_route
+from .strict_json_pairs import unique_json_object
 
-LAUNCHER_ARGS = ("hook-launch", "--stdin")
+_TRANSPORT = offline_availability()["launcher"]
+_TRACE = _TRANSPORT["trace"]
+ANNOUNCE_VARIABLE: str = _TRACE["variable"]
+LAUNCH_LINE_LIMIT: int = _TRACE["line_limit"]
+LAUNCHER_ARGS: tuple[str, ...] = tuple(_TRANSPORT["argv"])
 # The launcher enforces the deadline itself and needs a moment to reap and
 # settle; past this the launcher is the thing that is stuck.
-ANSWER_GRACE_SECONDS = 5.0
-_STOP_POLL_SECONDS = 0.02
+ANSWER_GRACE_SECONDS: float = _TRANSPORT["answer_grace_ms"] / 1000
+_STOP_POLL_SECONDS: float = _TRANSPORT["poll_ms"] / 1000
 _CREATE_NO_WINDOW = 0x08000000
+
+
+class _LostSession(TypedDict):
+    id: int
+    group: int | None
+
+
+@dataclass(eq=False, slots=True)
+class LaunchTrace:
+    """One launch as its client saw it; read again until its child is accounted for."""
+
+    windows_job: bool = False
+    launcher: tuple[int, int, int, int] | None = None
+    # An earlier runtime writes no launch lines, so its silence proves nothing.
+    announces: bool = False
+    process: subprocess.Popen[bytes] | None = field(default=None, repr=False)
+    # The launcher leads a session of its own, which its child joined.
+    leads_session: bool = False
+    output_ended: bool = False
+    starting: bool = False
+    child_pid: int | None = None
+    child_marker: str | None = None
+
+    def take_line(self, line: bytes) -> bool:
+        """Record ``line`` when it is a launch line; ``False`` for the answer itself."""
+        if len(line) >= LAUNCH_LINE_LIMIT or not line.endswith(b"\n"):
+            return False
+        value = decode_answer(line)
+        if value is None or value.get("launch") not in (_TRACE["starting"], _TRACE["started"]):
+            return False
+        self.starting = True
+        if value["launch"] == _TRACE["starting"]:
+            return True
+        pid, marker = value.get("pid"), value.get("marker")
+        if type(pid) is int and pid > 1:
+            self.child_pid = pid
+            self.child_marker = marker if isinstance(marker, str) else None
+        return True
+
+    def _route(self, key: str, *, survivors: bool = False) -> str | None:
+        process = self.process
+        return projected_route(
+            _TRACE[key],
+            {},
+            {
+                "$process": process is not None,
+                "$exited": process is not None and process.poll() is not None,
+                "$eof": self.output_ended,
+                "$starting": self.starting,
+                "$job": self.windows_job,
+                "$named": self.child_pid is not None,
+                "$announces": self.announces,
+                "$leader": self.leads_session,
+                "$survivors": survivors,
+            },
+        )
+
+    def child_ended(self) -> bool:
+        return self._route("settled") == "yes"
+
+    def lost_group(self) -> dict[str, object] | None:
+        if self._route("group") != "yes":
+            return None
+        return {"pid": self.child_pid, "marker": self.child_marker}
+
+    def lost_session(self) -> _LostSession | None:
+        if self._route("session") != "yes" or self.process is None:
+            return None
+        return {"id": self.process.pid, "group": self.child_pid}
+
+    def track_trace(self, survivors: bool) -> bool:
+        return self._route("track", survivors=survivors) == "trace"
+
+
+def held_job(kill: bool, breakaway: bool) -> bool:
+    facts = {"$windows": os.name == "nt", "$kill": kill, "$breakaway": breakaway}
+    return projected_route(_TRACE["job"], {}, facts) == "held"
 
 
 class PopenOptions(TypedDict, total=False):
@@ -38,12 +121,53 @@ def launcher_popen_options() -> PopenOptions:
     return {"start_new_session": True}
 
 
+def raw_stream(text: object) -> bytes:
+    """The exact bytes of a hex stream a ``raw_output`` launch carries."""
+    try:
+        return bytes.fromhex(text) if isinstance(text, str) else b""
+    except ValueError:
+        return b""
+
+
+def named_survivors(answer: Mapping[str, object] | None) -> list[int]:
+    named = answer.get("survivors") if answer is not None else None
+    maximum = offline_availability()["quarantine"]["pid_max"]
+    if isinstance(named, list) and all(type(pid) is int and 0 < pid <= maximum for pid in named):
+        return named
+    return []
+
+
 def decode_answer(payload: bytes) -> dict[str, object] | None:
     try:
-        answer = json.loads(payload)
-    except ValueError:
+        answer = json.loads(payload, object_pairs_hook=unique_json_object)
+    except (ValueError, RecursionError):
         return None
     return answer if isinstance(answer, dict) else None
+
+
+def inspect_reaped_sessions(reaped_leaders: list[int], deadline: float) -> dict[str, object] | None:
+    """Read session membership without launching a capability probe through the held latch."""
+    from .codex_hook_launch_runtime import native_launcher_call
+    from .native_runtime import _bundled_runtime_candidate, _manifest_for_bundled_identity, _validate_binary
+
+    if os.name == "nt" or time.monotonic() >= deadline:
+        return None
+    identity = _validate_binary(_bundled_runtime_candidate())
+    if identity is None:
+        return None
+    manifest, error = _manifest_for_bundled_identity(identity)
+    if error is not None or manifest is None:
+        return None
+    return native_launcher_call(
+        {
+            "op": "inspect_sessions",
+            "reaped_leaders": reaped_leaders,
+            "source_sha": manifest.source_sha,
+            "package_version": manifest.package_version,
+        },
+        launcher=identity.path,
+        deadline=deadline,
+    )
 
 
 def _close_stdin(process: subprocess.Popen[bytes]) -> None:
@@ -52,7 +176,7 @@ def _close_stdin(process: subprocess.Popen[bytes]) -> None:
             process.stdin.close()
 
 
-def _reap_launcher(process: subprocess.Popen[bytes], *, graceful_seconds: float, close_stdout: bool = True) -> None:
+def _reap_launcher(process: subprocess.Popen[bytes], *, graceful_seconds: float) -> None:
     """End the launcher after its stdin closed; kill it only once it will not leave."""
     _close_stdin(process)
     try:
@@ -62,9 +186,6 @@ def _reap_launcher(process: subprocess.Popen[bytes], *, graceful_seconds: float,
             process.kill()
         with suppress(subprocess.TimeoutExpired):
             _ = process.wait(timeout=1.0)
-    if close_stdout and process.stdout is not None:
-        with suppress(OSError, ValueError):
-            process.stdout.close()
 
 
 def exchange_launch(
@@ -76,15 +197,17 @@ def exchange_launch(
     deadline: float,
     stop_event: threading.Event | None,
     popen_options: Callable[[], PopenOptions],
-    note_unknown_survivor: Callable[[], None],
+    on_interruption: Callable[[dict[str, object] | None], object],
     bounded_input: bool = False,
     trace: LaunchTrace | None = None,
 ) -> tuple[dict[str, object] | None, bool]:
     """Run one ``launch`` request: the answer (``None`` when none came) and whether the launcher started."""
-    # For bounded writes, an incomplete JSON object is harmless even if
-    # stdin closes: the launcher treats EOF as an end-of-frame marker.
-    prefix = (json.dumps(dict(launch))[:-1]).encode("utf-8") if bounded_input else b""
-    if (stop_event is not None and stop_event.is_set()) or (bounded_input and time.monotonic() >= deadline):
+    # EOF ends a frame. Keep the object incomplete until the last write.
+    # bounded_input also enforces the caller's deadline on the reply.
+    if (stop_event is not None and stop_event.is_set()) or time.monotonic() >= deadline:
+        return None, False
+    prefix = (json.dumps(dict(launch))[:-1]).encode("utf-8")
+    if (stop_event is not None and stop_event.is_set()) or time.monotonic() >= deadline:
         return None, False
     options = popen_options()
     try:
@@ -103,7 +226,6 @@ def exchange_launch(
         trace.process = process
         trace.leads_session = os.name != "nt" and options.get("start_new_session") is True
     chunks: list[bytes] = []
-    reader_closes = bounded_input or trace is not None
     answered = threading.Event()
 
     def read_answer() -> None:
@@ -120,44 +242,40 @@ def exchange_launch(
                 # A launch line may be lost, so its absence proves nothing now.
                 trace.starting = trace.output_ended = True
         finally:
-            if reader_closes and process.stdout is not None:
-                # Closing the stream from the supervisor could wait on an
-                # unresolved read, or cut off the launch lines still in it.
+            if process.stdout is not None:
+                # The reader owns its buffered stream. Closing
+                # it from the supervisor could wait on an unresolved read.
                 with suppress(OSError, ValueError):
                     process.stdout.close()
             answered.set()
 
     reader = threading.Thread(target=read_answer, daemon=True)
     reader.start()
-    may_have_launched = not bounded_input
+    may_have_launched = False
     interrupted = False
     try:
         if process.stdin is None:
             raise OSError("hook launcher stdin is unavailable")
         hard_deadline = deadline + ANSWER_GRACE_SECONDS
-        if bounded_input:
-            descriptor = process.stdin.fileno()
-            write = open_pipe_writer(descriptor)
-            if write_to_pipe(write, prefix, deadline=deadline, stop_event=stop_event, descriptor=descriptor):
-                timeout = max(0, math.ceil((deadline - time.monotonic()) * 1000))
-                tail = f', "timeout_millis": {timeout}'.encode("ascii")
-                if write_to_pipe(write, tail, deadline=deadline, stop_event=stop_event, descriptor=descriptor):
-                    # Only this byte can make the object parseable.
-                    may_have_launched = True
-                    may_have_launched = write_to_pipe(
-                        write, b"}", deadline=deadline, stop_event=stop_event, descriptor=descriptor
-                    )
-            if not may_have_launched or not write_to_pipe(
-                write, b"\n", deadline=deadline, stop_event=stop_event, descriptor=descriptor
-            ):
-                interrupted = True
-                _close_stdin(process)
-                hard_deadline = min(hard_deadline, time.monotonic() + ANSWER_GRACE_SECONDS)
-        else:
-            body = dict(launch)
-            body["timeout_millis"] = max(0, math.ceil((deadline - time.monotonic()) * 1000))
-            process.stdin.write(json.dumps(body).encode("utf-8") + b"\n")
-            process.stdin.flush()
+        descriptor = process.stdin.fileno()
+        write = open_pipe_writer(descriptor)
+        if write_to_pipe(write, prefix, deadline=deadline, stop_event=stop_event, descriptor=descriptor):
+            timeout = max(0, math.ceil((deadline - time.monotonic()) * 1000))
+            tail = f', "timeout_millis": {timeout}'.encode("ascii")
+            if write_to_pipe(write, tail, deadline=deadline, stop_event=stop_event, descriptor=descriptor):
+                # Only this byte can make the object parseable.
+                may_have_launched = True
+                may_have_launched = write_to_pipe(
+                    write, b"}", deadline=deadline, stop_event=stop_event, descriptor=descriptor
+                )
+        if not may_have_launched:
+            _reap_launcher(process, graceful_seconds=0.0)
+            reader.join(timeout=1.0)
+            return None, False
+        if not write_to_pipe(write, b"\n", deadline=deadline, stop_event=stop_event, descriptor=descriptor):
+            interrupted = True
+            _close_stdin(process)
+            hard_deadline = min(hard_deadline, time.monotonic() + ANSWER_GRACE_SECONDS)
         while not answered.wait(max(0.0, min(_STOP_POLL_SECONDS, hard_deadline - time.monotonic()))):
             if (stop_event is not None and stop_event.is_set()) or (bounded_input and time.monotonic() >= deadline):
                 # EOF is the stop signal; the launcher still owes the answer.
@@ -170,7 +288,7 @@ def exchange_launch(
             if time.monotonic() >= hard_deadline:
                 break
     except OSError:
-        if bounded_input and may_have_launched:
+        if may_have_launched:
             interrupted = True
             _close_stdin(process)
             answered.wait(ANSWER_GRACE_SECONDS)
@@ -178,13 +296,20 @@ def exchange_launch(
         # Do not infer containment from a missing launcher answer after the
         # request could have committed. Allow the native stop path to settle.
         _close_stdin(process)
-        if bounded_input and may_have_launched and not answered.wait(ANSWER_GRACE_SECONDS):
-            note_unknown_survivor()
-        _reap_launcher(process, graceful_seconds=2.0, close_stdout=not reader_closes)
+        try:
+            if may_have_launched:
+                answered.wait(ANSWER_GRACE_SECONDS)
+            _reap_launcher(process, graceful_seconds=2.0)
+        finally:
+            # EOF alone says nothing about containment. Apply the launcher's
+            # quarantine disposition even when the caller cannot take a result.
+            if may_have_launched:
+                complete = answered.is_set() and process.returncode == 0 and bool(chunks)
+                on_interruption(decode_answer(chunks[0]) if complete else None)
         raise
     got_answer = answered.is_set()
     graceful = 1.0 if got_answer else 0.0
-    _reap_launcher(process, graceful_seconds=graceful, close_stdout=not reader_closes)
+    _reap_launcher(process, graceful_seconds=graceful)
     reader.join(timeout=1.0)
     if not may_have_launched:
         return None, False

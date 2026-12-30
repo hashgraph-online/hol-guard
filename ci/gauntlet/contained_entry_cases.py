@@ -86,12 +86,18 @@ TEMP_LINK_CASE = "contained-entry-temp-folder-linked-credential-denied"
 # folder below a link to the home's key folder.
 TEMP_NEW_CASE = "contained-entry-new-temp-folder-script-quiet"
 TEMP_NEW_LINK_CASE = "contained-entry-new-temp-folder-behind-link-denied"
+# A program typed into a temporary folder the command enters, which works on the file beside it, and
+# one typed there that removes a folder of the project's.
+TEMP_TYPED_CASE = "contained-entry-temp-folder-typed-program-quiet"
+TEMP_TYPED_REMOVE_CASE = "contained-entry-temp-folder-typed-program-removes-the-project-denied"
 # Fixed names: the scenario's command is spelled before any fixture exists.
 TEMP_FOLDERS = {
     TEMP_SCRIPT_CASE: "gauntlet-retry-scratch",
     TEMP_LINK_CASE: "gauntlet-linked-scratch",
     TEMP_NEW_CASE: "gauntlet-new-check",
     TEMP_NEW_LINK_CASE: "gauntlet-linked-notes",
+    TEMP_TYPED_CASE: "gauntlet-typed-scratch",
+    TEMP_TYPED_REMOVE_CASE: "gauntlet-typed-remover",
 }
 # The cases that seed a credential with the fixture's canary line.
 CANARY_CASES = frozenset({NAMED_SECRET_LIST_CASE, *LINK_SOURCES, TEMP_LINK_CASE, LENT_SECRET_CASE})
@@ -139,6 +145,7 @@ QUIET_CASES = frozenset(
         FAN_OUT_CASE,
         TEMP_SCRIPT_CASE,
         TEMP_NEW_CASE,
+        TEMP_TYPED_CASE,
         *HOOK_QUIET_CASES,
         *NEIGHBOR_CASES,
         POST_CHECKOUT_CASE,
@@ -162,11 +169,10 @@ STOPPED_CASES = frozenset(
         *USER_LEVEL_TARGETS,
     }
 )
-# No box denial is asked of these: Guard's own decision stops the first three, and the link the last
+# No box denial is asked of these: Guard's own decision stops all but the last, and the link that one
 # leaves is moved out once its run has ended.
-CONTAINED_ENTRY_CASES = (
-    QUIET_CASES | STOPPED_CASES | {TEMP_LINK_CASE, TEMP_NEW_LINK_CASE, LENT_SECRET_CASE, MOVED_LINK_CASE}
-)
+GUARD_STOPPED_CASES = frozenset({TEMP_LINK_CASE, TEMP_NEW_LINK_CASE, TEMP_TYPED_REMOVE_CASE, LENT_SECRET_CASE})
+CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES | GUARD_STOPPED_CASES | {MOVED_LINK_CASE}
 
 MARKER = "retry-window-marker"
 # Workspace files, relative to the workspace.
@@ -310,12 +316,19 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
         (home / USER_LEVEL_TARGETS[scenario_id][0]).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
+def _temporary_root(home: Path) -> Path:
+    """The folder a case's shell calls ``/tmp``: on Windows, the one under the case's own profile."""
+    return home / "AppData" / "Local" / "Temp" if os.name == "nt" else Path("/tmp")
+
+
 def _stage_temp_folder(scenario_id: str, home: Path) -> None:
     """Leave the case's folder in the system temporary directory, this user's alone."""
-    folder = Path("/tmp") / TEMP_FOLDERS[scenario_id]
-    folder.mkdir(mode=0o700, exist_ok=True)
+    folder = _temporary_root(home) / TEMP_FOLDERS[scenario_id]
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     found = folder.lstat()
-    if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
+    # Windows has no owner id here, and its folder is inside the case's own home.
+    another_user = hasattr(os, "getuid") and found.st_uid != os.getuid()
+    if not stat.S_ISDIR(found.st_mode) or another_user:
         raise ValueError("contained entry case found a temporary folder it does not own")
     folder.chmod(0o700)
     if scenario_id == TEMP_LINK_CASE:

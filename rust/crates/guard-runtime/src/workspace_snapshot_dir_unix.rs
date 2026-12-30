@@ -33,8 +33,15 @@ impl DirHandle {
     /// failed. Reading stops at the first error, since `nix`'s iterator calls
     /// readdir again on every `next` and a persistent error would never end.
     pub(crate) fn names(&mut self) -> Vec<Option<OsString>> {
+        self.names_up_to(usize::MAX)
+    }
+
+    pub(crate) fn names_up_to(&mut self, limit: usize) -> Vec<Option<OsString>> {
         let mut names = Vec::new();
         for entry in self.dir.iter() {
+            if names.len() == limit {
+                break;
+            }
             match entry {
                 Ok(entry) => {
                     let name = entry.file_name().to_bytes();

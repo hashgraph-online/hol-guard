@@ -10,14 +10,15 @@ import os
 import signal
 import stat
 import subprocess
-import sys
 import tempfile
 import threading
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from .native_request_context import NativeRequestContextFailure, _call
+from .native_restricted_plan import decode_native_plan
 from .runtime.restricted_pytest_model import (
     PYTEST_EXTERNAL_PYTHONPATH_REASON_CODE,
     PYTEST_INVALID_COMMAND_REASON_CODE,
@@ -84,6 +85,8 @@ def restricted_native(operation: str, fields: Mapping[str, Any], expected: type 
         str(Path(item).absolute()) for item in os.environ.get("PATH", os.defpath).split(os.pathsep)
     )
     wire_input = {**_wire(inputs), "search_path": search_path}
+    if operation == "prepare_inline":
+        operation = "prepare_inline_scoped"
     if operation == "mapping_evidence":
         raw = json.dumps(wire_input, separators=(",", ":")).encode()
         if len(raw) > 256 * 1024 * 1024:
@@ -155,17 +158,106 @@ def restricted_error(payload: object) -> RestrictedPytestError | None:
     return None
 
 
-def _request(operation: str, wire_input: Mapping[str, Any], expected: type | tuple[type, ...]) -> Any:
-    try:
-        payload = _call(
-            {
-                "kind": "restricted_pytest",
-                "body": {"operation": operation, "input": wire_input},
-            },
-            source="direct_command",
-            guard_home=None,
-            budget_ms=9_000,
+def bound_contained_steps(
+    request: Mapping[str, object], reply: Mapping[str, object], *, deadline: float
+) -> dict[str, object]:
+    return _request("contained_plan_matches_steps", {"request": request, "reply": reply}, dict, deadline=deadline)
+
+
+def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float | None = None) -> object:
+    options: dict[str, Any] = {}
+    body = {"operation": operation, "input": wire_input}
+    if operation in {"git_data_links_begin", "git_data_links_settle", "macos_profile"}:
+        from .native_runtime import _verified_selection
+        from .native_runtime_request_scope import _status_binary_unchanged
+        from .runtime.restricted_workspace_git_links import _WATCH, _WATCH_FEATURE
+
+        if (watch := _WATCH.get()) is not None:
+            state, selected = watch
+            if not _verified_selection(selected, _WATCH_FEATURE) or not _status_binary_unchanged(selected):
+                return NativeRequestContextFailure("native_request_context_transport_failed")
+            return _call(
+                {"kind": "restricted_pytest", "body": body},
+                source="direct_command",
+                guard_home=state,
+                budget_ms=9_000,
+                deadline=time.monotonic() + 9.0,
+                selected=selected,
+            )
+    if operation == "contained_consume_request":
+        from .mdm.runtime_request import runtime_answer
+
+        # A missing reply may mean the request has already been claimed.
+        # Never retry consumption or send it through the read-only resident.
+        try:
+            launch_directory = os.getcwd()
+        except OSError:
+            return None
+        return runtime_answer(
+            "contained-consume-request-v2",
+            "contained-consume-request",
+            {**wire_input, "launch_directory": launch_directory},
+            output_limit=2 * 1024 * 1024,
+            timeout_seconds=9.0,
+            bounded_input=True,
+            allow_bundled_helper=True,
         )
+    verification = {
+        "contained_expectation": "contained-verification-v1",
+        "contained_scope_receipt": "contained-scope-receipt-v1",
+        "contained_plan_matches_steps": "contained-plan-steps-v1",
+        "contained_execution_step": "contained-execution-step-v1",
+        "contained_program": "contained-program-v2",
+        "contained_resolved_program": "contained-program-v2",
+    }
+    if operation in verification:
+        from .mdm.runtime_request import runtime_answer
+        from .native_runtime import _verified_selection, native_runtime_status
+
+        # Select before sending any input. A refusal or malformed answer from
+        # either verifier is final. The resident still supplies every decision.
+        status = native_runtime_status() if deadline is None else native_runtime_status(deadline_monotonic=deadline)
+        if deadline is not None:
+            if time.monotonic() >= deadline:
+                return NativeRequestContextFailure("native_request_context_transport_failed")
+            options.update(deadline=deadline, selected=status)
+        feature = verification[operation]
+        if _verified_selection(status) is None:
+            return NativeRequestContextFailure("native_request_context_transport_failed")
+        # A running resident may predate the verified executable on disk.
+        # Read this stateless projection from the selected binary itself.
+        receipt_step = operation == "contained_expectation" and "step" in wire_input
+        if receipt_step:
+            feature = "contained-receipt-step-v1"
+        standalone = operation in {"contained_execution_step", "contained_scope_receipt"}
+        if receipt_step or standalone or _verified_selection(status, feature) is None:
+            return runtime_answer(
+                feature,
+                "contained-verification",
+                body,
+                output_limit=2 * 1024 * 1024,
+                timeout_seconds=9.0 if deadline is None else None,
+                deadline=deadline,
+                bounded_input=True,
+                allow_bundled_helper=True,
+            )
+    return _call(
+        {"kind": "restricted_pytest", "body": body},
+        source="direct_command",
+        guard_home=None,
+        budget_ms=9_000,
+        **options,
+    )
+
+
+def _request(
+    operation: str, wire_input: Mapping[str, Any], expected: type | tuple[type, ...], *, deadline: float | None = None
+) -> Any:
+    try:
+        if deadline is None:
+            payload = _dispatch(operation, wire_input)
+        else:
+            payload = _dispatch(operation, wire_input, deadline=deadline)
     except (OSError, RuntimeError, TypeError, ValueError):
         payload = NativeRequestContextFailure("native_request_context_transport_failed")
     failure = restricted_error(payload)
@@ -189,8 +281,23 @@ def _request(operation: str, wire_input: Mapping[str, Any], expected: type | tup
     )
 
 
+def _restricted_backend_path() -> str | None:
+    """Select one supervisor before dispatch, keeping the resident pinned."""
+    from .native_runtime import _verified_selection, native_bundled_helper_status, native_runtime_status
+
+    status = native_runtime_status()
+    if _verified_selection(status) is None:
+        return None
+    feature = "restricted-backend-v1"
+    selected = _verified_selection(status, feature)
+    if selected is None:
+        helper = native_bundled_helper_status(deadline_monotonic=time.monotonic() + 5)
+        selected = _verified_selection(helper, feature)
+    return os.fspath(selected[0].path) if selected is not None else None
+
+
 def run_restricted_backend(fields: Mapping[str, Any]) -> dict[str, Any]:
-    from .codex_hook_launch_runtime import launcher_popen_options, native_launcher_path
+    from .codex_hook_launch_runtime import launcher_popen_options
     from .native_runtime import _isolated_environment
 
     if threading.current_thread() is not threading.main_thread():
@@ -198,7 +305,7 @@ def run_restricted_backend(fields: Mapping[str, Any]) -> dict[str, Any]:
             PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
             "Restricted execution requires the main thread for signal forwarding; execution was not started.",
         )
-    path = native_launcher_path()
+    path = _restricted_backend_path()
     if path is None:
         raise RestrictedPytestError(
             PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
@@ -336,26 +443,6 @@ def _backend_result(result: Any) -> dict[str, Any]:
     return result
 
 
-def contained_target(command: str, *, cwd: Path | None = None, home_dir: Path | None = None) -> str | None:
-    """The command the pre-tool pass answered for, when it read through the call's own wrapping.
-
-    The native scan owns the reading: a trailing subshell or brace group is the
-    command list inside it, and an activation has to resolve to a marked
-    environment's own script, its text has to bound the programs it can run,
-    and only then does the command after it carry the verdict. A bounded inline
-    shell such as ``bash -ec 'pytest -q'`` is the script it holds.
-    """
-    try:
-        value = restricted_native(
-            "contained_target",
-            {"text": command, "cwd": cwd, "home": home_dir},
-            (str, type(None)),
-        )
-    except RestrictedPytestError:
-        return None
-    return value if isinstance(value, str) else None
-
-
 def native_launch_plan(
     operation: str,
     command,
@@ -381,66 +468,3 @@ def native_launch_plan(
         dict,
     )
     return decode_native_plan(result, (profile,) if isinstance(profile, str) else profile)
-
-
-def decode_native_plan(result: dict[str, Any], profiles: tuple[str, ...]):
-    """Decode one profile-bound native DTO for every contained runner."""
-    from .runtime.restricted_pytest_model import READ_ONLY_ROOT_PROFILES, RestrictedPytestPlan
-
-    scalars = {"profile_version", "backend", "backend_executable", "workspace", "cwd", "executable"}
-    arrays = {"command", "allowed_executables", "denied_capabilities"}
-    # Only a plan that runs Git grants read-only roots: its linked worktree
-    # metadata. A Git plan always names them; an inline program only when it
-    # runs Git from a linked worktree.
-    profile_version = result.get("profile_version")
-    if profile_version == "git-readonly-v1" or (
-        profile_version in READ_ONLY_ROOT_PROFILES and "read_only_roots" in result
-    ):
-        arrays.add("read_only_roots")
-    # Only a native build plan names the directories it may write.
-    if result.get("profile_version") == "node-build-output-v1" and "output_roots" in result:
-        arrays.add("output_roots")
-    if (
-        set(result) != scalars | arrays
-        or any(not isinstance(result[key], str) for key in scalars)
-        or any(not isinstance(result[key], list) or not all(isinstance(v, str) for v in result[key]) for key in arrays)
-        or result["profile_version"] not in profiles
-        or not (
-            result["backend"] in {"macos-seatbelt", "linux-bubblewrap"}
-            # The Windows runner contains an installed Python interpreter, a
-            # virtual environment's own interpreter running the project's
-            # tests, or a staged local Node tool: a Vite build, a lint,
-            # typecheck or format check, or a test run (Vitest, Jest or
-            # node --test); only the build publishes anything back.
-            or (
-                result["backend"] == "windows-appcontainer"
-                and sys.platform == "win32"
-                and result["profile_version"]
-                in {
-                    "python-eval-readonly-v1",
-                    "node-eval-readonly-v1",
-                    "node-build-output-v1",
-                    "node-tool-readonly-v1",
-                    "vitest-readonly-v1",
-                    "node-test-readonly-v1",
-                    "pytest-readonly-v2",
-                }
-            )
-        )
-        or not result["command"]
-        or not result["allowed_executables"]
-    ):
-        raise RestrictedPytestError(PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE, "Invalid native restricted launch plan.")
-    return RestrictedPytestPlan(
-        profile_version=result["profile_version"],
-        backend=result["backend"],
-        backend_executable=Path(result["backend_executable"]),
-        workspace=Path(result["workspace"]),
-        cwd=Path(result["cwd"]),
-        executable=Path(result["executable"]),
-        command=tuple(result["command"]),
-        allowed_executables=tuple(Path(v) for v in result["allowed_executables"]),
-        denied_capabilities=tuple(result["denied_capabilities"]),
-        read_only_roots=tuple(Path(v) for v in result.get("read_only_roots", ())),
-        output_roots=tuple(Path(v) for v in result.get("output_roots", ())),
-    )

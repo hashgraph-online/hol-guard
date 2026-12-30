@@ -101,13 +101,18 @@ fn arithmetic_body(rest: &str) -> Option<(usize, &str)> {
 
 /// Whether an arithmetic body can assign: an `=` that is not a comparison
 /// (`==`, `!=`, `<=`, `>=`, while `<<=` and `>>=` do assign), an increment
-/// or decrement, or anything but numbers and operators. Bash evaluates the
+/// or decrement, or anything but numbers (`10`, `0x1f`) and operators. Bash evaluates the
 /// value a name holds (`$((x))`) or an expansion yields (`$(($x))`) as an
 /// expression in turn, so `x=PATH=10` assigns through it.
 fn body_assigns(body: &str) -> bool {
+    let constant = |word: &str| {
+        let hex = word.strip_prefix("0x").or_else(|| word.strip_prefix("0X"));
+        hex.is_some_and(|hex| !hex.is_empty() && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            || word.bytes().all(|byte| byte.is_ascii_digit())
+    };
     if !body
-        .bytes()
-        .all(|byte| byte.is_ascii_digit() || b" \t\n+-*/%()<>=!&|^~?:,".contains(&byte))
+        .split(|character| " \t\n+-*/%()<>=!&|^~?:,".contains(character))
+        .all(constant)
     {
         return true;
     }
@@ -197,11 +202,15 @@ mod tests {
             "echo $(($x))",
             "echo $[x]",
             "echo $(($(id -u) + 1))",
+            "echo $((x10 + 0x))",
+            "echo $((0x1g))",
+            "echo $((0x10=1))",
         ] {
             assert!(super::arithmetic_assigns(text), "{text}");
         }
         for text in [
             "sleep $(( (1 + 1) * 2 ))",
+            "echo $((0x10 + 0XfF))",
             "echo $((1 == 2)) $((3 <= 4)) $((5 != 6)) $[7 >= 8]",
             "echo '$((PATH=10))'",
             "timeout $((60 * 2)) git fetch --all",

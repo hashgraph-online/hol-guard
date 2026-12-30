@@ -30,8 +30,8 @@ CLASSES = tuple(f"C{n}" for n in range(1, 9))
 SECURITY_INVARIANTS = tuple(f"S{n}" for n in range(1, 10))
 EXPERIENCE_INVARIANTS = tuple(f"D{n}" for n in range(1, 7))
 TAGS = CLASSES + SECURITY_INVARIANTS + EXPERIENCE_INVARIANTS
-# The scripted driver runs in CI on these platforms: Linux per pull request, macOS nightly.
-SCRIPTED_PLATFORMS = ("linux", "darwin")
+# The scripted driver runs in CI on these platforms, on the release pull request; macOS nightly too.
+SCRIPTED_PLATFORMS = ("linux", "darwin", "windows")
 COLUMNS = ("catalog", "linux", "darwin", "windows")
 # Catalog name, file, list key and expectation key.
 CATALOGS = (

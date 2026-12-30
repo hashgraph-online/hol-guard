@@ -121,8 +121,11 @@ fn apply_to_call(
     }
     let weaker = ActionFloor::parse(&result.minimum_action)
         .is_some_and(|floor| floor <= ActionFloor::Review);
-    // The relay raises a saved secret's own ask, on the page it reads right before the value goes in.
-    let relay_asks = || site_grant::relay::types_saved_secret(harness, payload) && launch().relayed;
+    // The relay raises a saved secret's own ask, on the page it reads right before the value goes in,
+    // and answers a call to the person itself.
+    let home = std::path::Path::new(&source.guard_home);
+    let relay_asks =
+        || site_grant::relay::relay_answers(harness, payload, home) && launch().relayed;
     if weaker && always_asks(&policy, &fields) && !relay_asks() {
         return steered(result, "require-reapproval", BROWSER_REVIEW, ALWAYS_ASK);
     }

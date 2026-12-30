@@ -3,21 +3,89 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
-from .hook_workspace_convergence import converge_direct_workspace
-from .hook_workspace_driver import run_workspace_driver, workspace_driver_path
+from ..native_stdio import driver_path, exchange
+from .hook_fail_closed import WORKSPACE_STEPS
+
+_DRIVER = WORKSPACE_STEPS["driver"]
 
 if TYPE_CHECKING:
     from .hook_worker import HookWorker
 
 
-def _resident_streak(publisher: Any) -> int:
+def _drive(
+    deadline: float,
+    observe: Callable[[dict[str, object]], dict[str, object]],
+    *,
+    mode: Literal["binding", "observe"] = "binding",
+    binding_ready: Callable[[], bool] | None = None,
+    binding_after_loss: Callable[[], bool] | None = None,
+    runtime_status: NativeRuntimeStatus | None = None,
+    cold_start: bool = False,
+) -> str:
+    """Exchange publisher observations once under the caller's deadline."""
+    plan = _DRIVER[mode]
+    initial = None
+    if plan["initial"][int(cold_start)]:
+        initial = observe(dict(_DRIVER["begin"]))
+        if binding_after_loss is not None and binding_after_loss():
+            return cast(str, _DRIVER["recovered"][1])
+    status = runtime_status or native_runtime_status(
+        deadline_monotonic=min(deadline, time.monotonic() + plan["probe_ms"] / 1000),
+        backoff_on_probe_failure=plan["backoff"],
+    )
+    executable = driver_path(_DRIVER, deadline, status)
+    outcome = (
+        "unavailable"
+        if executable is None
+        else _exchange_observations(executable, deadline, observe, binding_ready, initial)
+    )
+    result = plan["result"][outcome]
+    if result == "recover":
+        result = _DRIVER["recovered"][int(binding_after_loss is not None and binding_after_loss())]
+    return cast(str, result)
+
+
+def _exchange_observations(
+    executable: Path,
+    deadline: float,
+    observe: Callable[[dict[str, object]], dict[str, object]],
+    binding_ready: Callable[[], bool] | None,
+    initial: dict[str, object] | None,
+) -> str:
+    def respond(message: dict[str, object]) -> dict[str, object] | None:
+        nonlocal initial
+        if initial is not None and message != _DRIVER["begin"]:
+            return None
+        if message == _DRIVER["confirm"]:
+            return None if binding_ready is None else {_DRIVER["ack"]: binding_ready()}
+        observation = observe(message) if initial is None else initial
+        initial = None
+        return {key: observation.get(key) for key in _DRIVER["fields"]}
+
+    def start() -> dict[str, object]:
+        remaining, required = _DRIVER["start"]
+        return {remaining: max(0, int((deadline - time.monotonic()) * 1000)), required: binding_ready is not None}
+
+    outcome = exchange(executable, deadline, _DRIVER, start, respond)
+    return outcome if isinstance(outcome, str) else "unavailable"
+
+
+def publication_failure(publisher: Any, phase: str) -> dict[str, object]:
+    limits = WORKSPACE_STEPS["failure"]
+    error = getattr(publisher, "last_error", None)
+    if error is not None and (not isinstance(error, str) or len(error) > limits["max_error_chars"]):
+        error = limits["invalid"][phase]
     reader = getattr(publisher, "resident_failure_streak", None)
     streak = reader() if callable(reader) else 0
-    return streak if isinstance(streak, int) else 0
+    return {
+        "last_error": error,
+        "resident_failure_streak": min(max(0, streak), limits["max_streak"]) if type(streak) is int else 0,
+    }
 
 
 def _overlay_pending(worker: HookWorker, workspace: Path | None) -> bool:
@@ -113,7 +181,7 @@ def prepare_workspace_policy(
         confirmed_binding = acknowledged_binding()
         return confirmed_binding is not None
 
-    outcome = converge_direct_workspace(
+    outcome = _drive(
         readiness_deadline,
         lambda step: observe_direct_workspace(
             worker, workspace, step, deadline=readiness_deadline, for_readiness=for_readiness
@@ -151,27 +219,18 @@ def workspace_readiness_facts(
             return _readiness_observation(
                 worker, workspace, covered=False, include_proof=include_proof, observed_only=True
             )
-        status = native_runtime_status(deadline_monotonic=min(deadline, time.monotonic() + 0.05))
-        executable = workspace_driver_path(status, deadline=deadline)
-        if executable is not None:
-            facts = {}
+        facts = {}
 
-            def observe(step: dict[str, object]) -> dict[str, object]:
-                observation = observe_direct_workspace(
-                    worker, workspace, step, deadline=deadline, for_readiness=include_proof
-                )
-                facts.clear()
-                facts.update(observation)
-                return observation
-
-            outcome = run_workspace_driver(executable, deadline, observe, None, None)
-            if outcome == "ready":
-                return {key: facts[key] for key in ("workspace_preparation", "direct_lane_proof") if key in facts}
-            # A lost driver reply may follow registration or a wait. A
-            # verified workspace binding can still answer without repeating either.
-            return _readiness_observation(
-                worker, workspace, covered=False, include_proof=include_proof, observed_only=True
+        def observe(step: dict[str, object]) -> dict[str, object]:
+            observation = observe_direct_workspace(
+                worker, workspace, step, deadline=deadline, for_readiness=include_proof
             )
+            facts.clear()
+            facts.update(observation)
+            return observation
+
+        if _drive(deadline, observe, mode="observe") == "ready":
+            return {key: facts[key] for key in WORKSPACE_STEPS["driver"]["facts"] if key in facts}
 
     return _readiness_observation(worker, workspace, covered=False, include_proof=include_proof, observed_only=True)
 
@@ -212,23 +271,14 @@ def workspace_readiness_step(
 ) -> dict[str, object]:
     """Execute one registration or condition wait requested by the Rust edge."""
 
-    from .hook_fail_closed import WORKSPACE_STEPS
-
     if not isinstance(step, dict) or (not allow_late_ready and time.monotonic() >= deadline):
         return {}
     action = step.get("action")
-    calls = WORKSPACE_STEPS["actions"].get(action) if isinstance(action, str) else None
-    if calls is None:
+    plan = WORKSPACE_STEPS["actions"].get(action) if isinstance(action, str) else None
+    if plan is None or step.keys() != set(plan["fields"]):
         return {}
     wait_ms = step.get("wait_ms")
-    if "wait" in calls:
-        if (
-            set(step) != {"action", "wait_ms"}
-            or type(wait_ms) is not int
-            or not 0 < wait_ms <= WORKSPACE_STEPS["max_wait_ms"]
-        ):
-            return {}
-    elif set(step) != {"action"}:
+    if "wait_ms" in step and (type(wait_ms) is not int or not 0 < wait_ms <= WORKSPACE_STEPS["max_wait_ms"]):
         return {}
 
     publisher = worker.policy_snapshot_publisher
@@ -238,43 +288,39 @@ def workspace_readiness_step(
     registration_result: dict[str, object] = {}
     registration_required = False
     publishing = worker._publish_native_policy
-    if publishing and getattr(publisher, "closed", False) is not True and time.monotonic() < deadline:
-        read_receipt = getattr(publisher, "workspace_registration_receipt", None)
-        # A daemon that has not restarted after an upgrade still sends the
-        # earlier request shape, which registered the workspace on every step.
-        read_receipt = read_receipt if registration is not None and workspace is not None else None
-        register = getattr(publisher, "register_workspace", None)
-        if callable(register) and ("register" in calls or not callable(read_receipt)):
-            if "register" in calls and registration_probe is not None:
-                _ = register(workspace, deadline=deadline, registration_probe=registration_probe)
-            else:
-                _ = register(workspace, deadline=deadline)
-        if callable(read_receipt):
-            receipt = read_receipt(workspace)
-            # Reject a stale receipt before waiting on the replacement's ACK.
-            # The daemon issues a fresh begin if registration is needed.
-            registration_required = receipt is None or ("check" in calls and registration != {"receipt": receipt})
-            registration_result["workspace_registration"] = {"receipt": None if registration_required else receipt}
-
-    if (
-        publishing
-        and not registration_required
-        and getattr(publisher, "closed", False) is not True
-        and time.monotonic() < deadline
-    ):
-        publisher.start()
-        admissible = getattr(publisher, "workspace_admissible_without_overlay", None)
-        if callable(admissible) and time.monotonic() < deadline:
-            covered = bool(admissible(workspace, deadline=deadline))
-        if time.monotonic() < deadline and getattr(publisher, "closed", False) is not True:
-            if "nudge" in calls and callable(nudge):
-                _ = nudge()
-            if type(wait_ms) is int and callable(wait):
-                wait_deadline = min(deadline, time.monotonic() + wait_ms / 1_000)
-                if not covered and _overlay_pending(worker, workspace):
-                    _ = wait(wait_deadline, workspace=workspace)
+    read_receipt = getattr(publisher, "workspace_registration_receipt", None)
+    registered = registration is not None and workspace is not None and callable(read_receipt)
+    for call in plan["registered" if registered else "legacy"]:
+        if not publishing or getattr(publisher, "closed", False) is True or time.monotonic() >= deadline:
+            break
+        if call in ("register", "register_with_probe"):
+            register = getattr(publisher, "register_workspace", None)
+            if callable(register):
+                if call == "register_with_probe" and registration_probe is not None:
+                    _ = register(workspace, deadline=deadline, registration_probe=registration_probe)
                 else:
-                    _ = wait(wait_deadline)
+                    _ = register(workspace, deadline=deadline)
+        elif call in ("capture", "verify") and callable(read_receipt):
+            receipt = read_receipt(workspace)
+            if receipt is None or (call == "verify" and registration != {"receipt": receipt}):
+                registration_result["workspace_registration"] = {"receipt": None}
+                registration_required = True
+                break
+            registration_result["workspace_registration"] = {"receipt": receipt}
+        elif call == "start":
+            publisher.start()
+        elif call == "coverage":
+            admissible = getattr(publisher, "workspace_admissible_without_overlay", None)
+            if callable(admissible):
+                covered = bool(admissible(workspace, deadline=deadline))
+        elif call == "nudge" and callable(nudge):
+            _ = nudge()
+        elif call == "wait_uncovered_overlay" and type(wait_ms) is int and callable(wait):
+            wait_deadline = min(deadline, time.monotonic() + wait_ms / 1_000)
+            if not covered and _overlay_pending(worker, workspace):
+                _ = wait(wait_deadline, workspace=workspace)
+            else:
+                _ = wait(wait_deadline)
 
     expired = time.monotonic() >= deadline
     if expired and not allow_late_ready:
@@ -283,15 +329,11 @@ def workspace_readiness_step(
         worker, workspace, covered=covered, include_proof=include_proof, observed_only=expired or registration_required
     )
     response.update(registration_result)
-    last_error = getattr(publisher, "last_error", None)
-    if last_error is not None and (not isinstance(last_error, str) or len(last_error) > 128):
-        last_error = "native_workspace_publication_error"
     response["workspace_convergence"] = {
         "closed": publishing and getattr(publisher, "closed", False) is True,
         "can_wait": publishing and callable(wait),
         "can_nudge": callable(nudge),
-        "last_error": last_error,
-        "resident_failure_streak": min(max(0, _resident_streak(publisher)), 1_000_000),
+        **publication_failure(publisher, "observation"),
         "remaining_ms": max(0, int((deadline - time.monotonic()) * 1_000)),
     }
     return response

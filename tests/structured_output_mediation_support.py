@@ -117,6 +117,15 @@ def _mediation(action: str, reason_code: str, **extra: object) -> dict[str, obje
     }
 
 
+MEDIATION_FIELD = "structured_content_mediation"
+OUTAGE_WITHHOLD = {
+    MEDIATION_FIELD: {
+        "schema": "guard-structured-content-mediation.v1",
+        "action": "withhold",
+        "reason_code": "structured_native_edge_unavailable",
+    }
+}
+
 FORWARD = _mediation("forward", "structured_clean_forward", content_sha256="c" * 64)
 WITHHOLD = _mediation("withhold", "structured_content_unproved")
 

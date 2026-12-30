@@ -11,7 +11,7 @@ use super::super::safe_writes::screens::regenerated_hidden_names;
 use super::super::workspace_contained::entry::budget;
 use super::remove::{git_name, linked};
 use super::run_step::device_name;
-use super::{operator, plain, print, python_resolved, word, Action, Chain, Program, Token};
+use super::{operator, plain, print, python_resolved, word, Action, Chain, Link, Program, Token};
 use crate::node_build_output::single_link_file;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -292,10 +292,131 @@ fn whole_tree(path: &Path, allowed: &dyn Fn(&Path) -> bool) -> bool {
     true
 }
 
+/// The file `> operand` names in a folder that is not there yet, read as a
+/// path a file step makes. [`saves_without_folder`] asks for that step.
+pub(super) fn save_in_new_folder(operand: &str, current: &Path, root: &Path) -> Option<PathBuf> {
+    inside(operand, current, root).filter(|file| file.parent().is_some_and(absent))
+}
+
+/// Whether a run saves into a folder that is not there when it starts: one no
+/// earlier `mkdir` of the list makes, or one the list took away before. The
+/// shell would not start that program at all.
+pub(super) fn saves_without_folder(chain: &Chain) -> bool {
+    let mut changes = Folders::default();
+    for step in &chain.steps {
+        if step.link == Link::Then {
+            changes.run_either_way();
+        }
+        match &step.action {
+            Action::Files(FileStep::Mkdir { paths, parents }) => {
+                for path in paths {
+                    changes.make(path, *parents, step.link == Link::And);
+                }
+            }
+            Action::Files(FileStep::Move { from: paths, .. })
+            // `rm` without `-r` leaves a folder where it is.
+            | Action::Remove {
+                paths,
+                recursive: true,
+                ..
+            } => changes.take_away(paths),
+            Action::Files(FileStep::Touch { paths }) => {
+                paths.iter().for_each(|path| changes.occupy(path));
+            }
+            Action::Files(
+                FileStep::Write { to, .. } | FileStep::Copy { to, folder: false, .. },
+            ) => changes.occupy(to),
+            Action::Run(run) if !run.scratch_log => {
+                let Some(file) = &run.redirect else {
+                    continue;
+                };
+                if file.parent().is_some_and(|folder| !changes.hold(folder)) {
+                    return true;
+                }
+                changes.occupy(file);
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The folders a list makes (`true`) and takes away (`false`), in order.
+#[derive(Default)]
+struct Folders {
+    changes: Vec<(String, bool)>,
+    /// Folders made only if the steps before an `&&` succeeded. A step after
+    /// `;` runs either way, so it cannot count on them.
+    supposed: Vec<usize>,
+    /// Names a step may have made a file of. No folder is counted on there or
+    /// below, even once the file is removed.
+    files: Vec<String>,
+}
+
+impl Folders {
+    fn make(&mut self, path: &Path, parents: bool, supposed: bool) {
+        if path.ancestors().any(|folder| self.is_file(folder)) {
+            return;
+        }
+        let before = self.changes.len();
+        if parents {
+            self.changes
+                .extend(path.ancestors().map(|folder| (folded(folder), true)));
+        } else if path.parent().is_some_and(|parent| self.hold(parent)) {
+            self.changes.push((folded(path), true));
+        }
+        if supposed {
+            self.supposed.extend(before..self.changes.len());
+        }
+    }
+
+    /// Notes a step that makes a file of `path`, unless a folder is there.
+    fn occupy(&mut self, path: &Path) {
+        if !self.hold(path) {
+            self.files.push(folded(path));
+        }
+    }
+
+    fn is_file(&self, path: &Path) -> bool {
+        self.files.contains(&folded(path)) || (!absent(path) && !path.is_dir())
+    }
+
+    fn take_away(&mut self, paths: &[PathBuf]) {
+        self.changes
+            .extend(paths.iter().map(|path| (folded(path), false)));
+    }
+
+    /// Forgets the folders a step after `;` cannot count on.
+    fn run_either_way(&mut self) {
+        for index in self.supposed.drain(..).rev() {
+            self.changes.remove(index);
+        }
+    }
+
+    /// Whether `folder` is there after these changes.
+    fn hold(&self, folder: &Path) -> bool {
+        let name = folded(folder);
+        let last = self.changes.iter().rev().find(|(path, made)| {
+            name.strip_prefix(path.as_str())
+                .is_some_and(|rest| rest.is_empty() || (!made && rest.starts_with('/')))
+        });
+        last.map_or_else(|| folder.is_dir(), |(_, made)| *made)
+    }
+}
+
+/// A path as Windows compares names.
+fn folded(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/").to_lowercase()
+}
+
+fn absent(folder: &Path) -> bool {
+    std::fs::symlink_metadata(folder)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// Whether a run starts a script an earlier file step wrote. The hook judged
 /// the file that was there, so such a list keeps its review.
 pub(super) fn starts_what_it_wrote(chain: &Chain) -> bool {
-    let folded = |path: &Path| path.to_string_lossy().replace('\\', "/").to_lowercase();
     let mut written: Vec<String> = Vec::new();
     for step in &chain.steps {
         match &step.action {
