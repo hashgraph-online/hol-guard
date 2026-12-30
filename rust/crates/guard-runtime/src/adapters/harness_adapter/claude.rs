@@ -48,7 +48,7 @@ const UNINSTALL_EVENTS: [&str; 8] = [
 ];
 
 /// `claude_managed_settings_path`: hooks are always installed globally.
-fn settings_path(ctx: &Ctx) -> PathBuf {
+pub(super) fn settings_path(ctx: &Ctx) -> PathBuf {
     ctx.home.join(".claude").join("settings.json")
 }
 
@@ -111,6 +111,24 @@ fn detect(spec: &Spec, ctx: &Ctx) -> Step<Value> {
     let available = which::resolve_command(ctx, spec.executable, &[candidate(ctx)]).is_some()
         || which::user_directory_command(ctx, spec.executable, &ctx.home, &[]).is_some();
     detection(spec, found, available)
+}
+
+/// Whether `path` holds readable JSON with `disableAllHooks` not `true` and
+/// Guard's required hook entries intact.
+pub(super) fn hooks_intact(ctx: &Ctx, path: &std::path::Path) -> bool {
+    let Ok(contract) = hook_contract() else {
+        return false;
+    };
+    let Ok(bytes) = std::fs::read(ctx.absolute(path)) else {
+        return false;
+    };
+    let Ok(Value::Object(payload)) = serde_json::from_slice::<Value>(&bytes) else {
+        return false;
+    };
+    if payload.get("disableAllHooks") == Some(&Value::Bool(true)) {
+        return false;
+    }
+    missing_events(&contract, &payload).is_ok_and(|missing| missing.is_empty())
 }
 
 /// `mark_missing_guard_hooks`: an "active" setup whose settings lost Guard's

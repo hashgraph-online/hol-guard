@@ -9,7 +9,9 @@
 
 use serde_json::{json, Map, Value};
 
-use super::{codex_live_read, describe, grok_protection_checks, proof, route, Ctx, Failure, Step};
+use super::{
+    claude, codex_live_read, describe, grok_protection_checks, proof, route, Ctx, Failure, Step,
+};
 
 pub(super) fn handles(op: &str) -> bool {
     op == "live_hook_verification"
@@ -74,6 +76,21 @@ fn proven(ctx: &Ctx, harness: &str, install: &Value, codex: &Map<String, Value>)
             .ok()?
             .get("verified")?
             .as_bool(),
+        // Claude Code's settings.json is shared with the user and other tools,
+        // so unrelated edits must not degrade health while Guard's hooks stay
+        // intact and disableAllHooks is not true. Other recorded files keep
+        // the whole-file SHA-256 check.
+        "claude-code" => {
+            let shared = crate::transition_files::resolve_lenient(
+                &ctx.absolute(&claude::settings_path(ctx)),
+            );
+            let verified = proof::verify_except(
+                ctx,
+                install.get("manifest").unwrap_or(&Value::Null),
+                |path| (path == shared).then(|| claude::hooks_intact(ctx, path)),
+            );
+            Some(verified == Some(true))
+        }
         _ => {
             Some(proof::verify(ctx, install.get("manifest").unwrap_or(&Value::Null)) == Some(true))
         }

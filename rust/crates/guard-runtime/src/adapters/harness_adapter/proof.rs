@@ -105,6 +105,17 @@ pub(crate) fn bind(ctx: &Ctx, manifest: &Map<String, Value>) -> Step<PyVal> {
 
 /// `verify_managed_install_proof`: `None` when the manifest carries no proof.
 pub(crate) fn verify(ctx: &Ctx, manifest: &Value) -> Option<bool> {
+    verify_except(ctx, manifest, |_| None)
+}
+
+/// Like [`verify`], but lets `override_check` validate specific shared paths
+/// (such as Claude Code's user `settings.json`) while keeping the whole-file
+/// SHA-256 check for every other artifact.
+pub(crate) fn verify_except(
+    ctx: &Ctx,
+    manifest: &Value,
+    mut override_check: impl FnMut(&Path) -> Option<bool>,
+) -> Option<bool> {
     let proof = manifest.get("protection_artifact_proof")?.as_object()?;
     if proof.get("schema_version").and_then(Value::as_str) != Some(SCHEMA) {
         return None;
@@ -119,7 +130,10 @@ pub(crate) fn verify(ctx: &Ctx, manifest: &Value) -> Option<bool> {
         };
         let path = allowed_file(ctx, artifact.get("path"));
         match (path, artifact.get("sha256").and_then(Value::as_str)) {
-            (Some(path), Some(expected)) => sha256(&path).as_deref() == Some(expected),
+            (Some(path), Some(expected)) => match override_check(&path) {
+                Some(ok) => ok,
+                None => sha256(&path).as_deref() == Some(expected),
+            },
             _ => false,
         }
     }))
