@@ -1,9 +1,13 @@
 """A separate Python tool in a package does not decide how a fixed Git call is ranked."""
 
+import ast
+from pathlib import Path
+
 import pytest
 
 from codex_plugin_scanner.integrations.process_evidence import review_processes
 from codex_plugin_scanner.integrations.process_package import standalone_script
+from codex_plugin_scanner.integrations.separate_python import separate_python
 from codex_plugin_scanner.models import Finding, Severity
 
 GIT = """import subprocess
@@ -15,6 +19,7 @@ SEPARATE_TOOL = """#!/usr/bin/env python3
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -50,6 +55,41 @@ def test_separate_maintainer_tool_does_not_hide_fixed_git_arguments(tmp_path):
     (tmp_path / "tools").mkdir()
     (tmp_path / "tools" / "vendor-files.py").write_text(SEPARATE_TOOL)
     assert _launch_severity(tmp_path, "skills/publish/scripts/wrap.py", 3) == Severity.MEDIUM
+
+
+def test_separate_tool_may_read_its_own_options(tmp_path):
+    (tmp_path / "wrap.py").write_text(GIT)
+    options = """
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--upstream', type=Path, required=True)
+    parser.add_argument('--commit')
+    args = parser.parse_args()
+    if args.commit:
+        print(args.upstream.is_dir(), args.commit)
+"""
+    (tmp_path / "tool.py").write_text(SEPARATE_TOOL + options)
+    assert _launch_severity(tmp_path, "wrap.py", 3) == Severity.MEDIUM
+
+
+def test_many_launches_do_not_read_the_file_again_each_time(monkeypatch):
+    count = 300
+    lines = ["import subprocess"]
+    lines += [f"def f{n}(*a): subprocess.run(['git', *a])" for n in range(count)]
+    lines += [f"f{n}('ls-files')" for n in range(count)]
+    data = "\n".join(lines).encode()
+    walk = ast.walk
+    size = sum(1 for _ in walk(ast.parse(data)))
+    visited = []
+
+    def counted(node):
+        for item in walk(node):
+            visited.append(1)
+            yield item
+
+    monkeypatch.setattr(ast, "walk", counted)
+    assert separate_python(Path("tool.py"), data)
+    assert len(visited) <= 2 * size
 
 
 @pytest.mark.parametrize(
@@ -88,6 +128,24 @@ def test_separate_maintainer_tool_does_not_hide_fixed_git_arguments(tmp_path):
         ("tool.py", "import os\nos.system(text)"),
         ("tool.py", "import os\nos.execvp(name, names)"),
         ("tool.py", "import os\nos.environ['PATH'] = name"),
+        ("tool.py", "items = (x for x in ())\nitems.gi_frame.f_builtins['__im' + 'port__']('wr' + 'ap')"),
+        ("tool.py", "match json:\n    case object(decoder=object(scanner=found)):\n        found('wr' + 'ap')"),
+        ("tool.py", "re.enum.bltns.getattr(json, '__im' + 'port__')('wr' + 'ap')"),
+        ("tool.py", "from re import enum as found"),
+        ("tool.py", "import json.decoder"),
+        ("tool.py", "import typing\ntyping.operator.attrgetter('sys.mod' + 'ules')(typing)"),
+        ("tool.py", "help('wr' + 'ap')"),
+        ("tool.py", "show = help"),
+        ("tool.py", "made = type('Made', (), {})"),
+        ("tool.py", "class Made:\n    pass"),
+        ("tool.py", "Path.parse_args = print"),
+        ("tool.py", "def main():\n    args = (x for x in ())\n    print(args.gi_frame)"),
+        ("tool.py", "def main(args):\n    print(args.gi_frame)"),
+        ("tool.py", "def main(parser):\n    args = parser.parse_args(None, json)\n    print(args.decoder)"),
+        ("tool.py", "def main(parser):\n    args = parser.parse_args()\n    args = json\n    print(args.decoder)"),
+        ("tool.py", "def main(parser):\n    args = parser.parse_args()\n    print(args.found.decoder)"),
+        ("tool.py", "def main(parser):\n    args = parser.parse_args()\n    print(args.__class__)"),
+        ("tool.py", "#" * 70_000),
         ("tool.py", "if"),
         ("subprocess.py", ""),
         ("Subprocess.py", ""),
