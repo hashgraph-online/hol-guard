@@ -158,15 +158,10 @@ def restricted_error(payload: object) -> RestrictedPytestError | None:
     return None
 
 
-def contained_plan_matches(
-    request: Mapping[str, object], reply: Mapping[str, object], *, deadline: float | None = None
-) -> bool:
-    if deadline is None:
-        deadline = time.monotonic() + 9.0
-    if time.monotonic() >= deadline:
-        return False
-    matched = _request("contained_plan_matches", {"request": request, "reply": reply}, bool, deadline=deadline)
-    return matched is True and time.monotonic() < deadline
+def bound_contained_steps(
+    request: Mapping[str, object], reply: Mapping[str, object], *, deadline: float
+) -> dict[str, object]:
+    return _request("contained_plan_matches_steps", {"request": request, "reply": reply}, dict, deadline=deadline)
 
 
 def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float | None = None) -> object:
@@ -210,7 +205,7 @@ def _dispatch(operation: str, wire_input: Mapping[str, Any], *, deadline: float 
     verification = {
         "contained_expectation": "contained-verification-v1",
         "contained_scope_receipt": "contained-scope-receipt-v1",
-        "contained_plan_matches": "contained-plan-binding-v1",
+        "contained_plan_matches_steps": "contained-plan-steps-v1",
         "contained_execution_step": "contained-execution-step-v1",
         "contained_program": "contained-program-v2",
         "contained_resolved_program": "contained-program-v2",

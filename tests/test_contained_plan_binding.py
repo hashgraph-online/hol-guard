@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from codex_plugin_scanner.guard import native_execution, native_runtime
-from codex_plugin_scanner.guard.native_restricted_pytest import contained_plan_matches
+from codex_plugin_scanner.guard.native_restricted_pytest import bound_contained_steps
 from codex_plugin_scanner.guard.runtime.contained_authority import AUTHORITY
 from codex_plugin_scanner.guard.runtime.contained_command_prefix import read_program_kind, read_program_preflight
 from codex_plugin_scanner.guard.runtime.contained_test_request import PlanBudget, authorization_plan, wrapper_scope
@@ -327,18 +327,21 @@ def test_wrapped_tool_cannot_drop_the_parent_check(tmp_path: Path) -> None:
         "plan": str(child),
         "wrapped": True,
     }
-    command, directories, mode = authorization_plan("runner", argv, **context)
+    plan = authorization_plan("runner", argv, **context)
+    assert plan.role == "planned" and not plan.carry
+    command, directories, mode = plan.command, plan.directories, plan.mode
     assert mode == "anchor_required"
     issued = AUTHORITY["transitions"]["issued"]
     assert issued[mode] == {"accept": "anchor"}
     assert "retry_wrapped" not in issued["initial"]
     request = {"operation": "runner", "command": argv, **context}
     reply = {"command": command, "directories": directories, "receipt": "anchor"}
-    assert not contained_plan_matches(request, reply)
-    anchored, _, _ = authorization_plan("anchor", argv, **context)
-    assert str(config) in anchored
+    with pytest.raises(RestrictedPytestError):
+        bound_contained_steps(request, reply, deadline=time.monotonic() + 9)
+    anchored = authorization_plan("anchor", argv, **context)
+    assert str(config) in anchored.command
     context["wrapped"] = False
-    assert authorization_plan("runner", argv, **context)[2] == "anchor"
+    assert authorization_plan("runner", argv, **context).mode == "anchor"
 
 
 def test_live_runner_requires_the_original_command_and_every_directory(tmp_path: Path) -> None:
@@ -347,11 +350,18 @@ def test_live_runner_requires_the_original_command_and_every_directory(tmp_path:
     project.mkdir(parents=True)
     argv = ("node", "vitest.mjs", "run", "a file's name.ts")
     context: dict[str, Any] = {"kind": "vitest", "workspace": str(tmp_path), "cwd": str(caller), "plan": str(project)}
-    command, directories, mode = authorization_plan("runner", argv, **context)
+    plan = authorization_plan("runner", argv, **context)
+    assert plan.role == "planned" and not plan.carry
+    command, directories, mode = plan.command, plan.directories, plan.mode
     assert directories == [str(tmp_path), str(caller), str(project)]
     request = {"operation": "runner", "command": argv, **context}
     reply = {"command": command, "directories": directories, "receipt": mode}
-    assert contained_plan_matches(request, reply)
+    assert bound_contained_steps(request, reply, deadline=time.monotonic() + 9) == {
+        "count": 3,
+        "mode": "live",
+        "role": "planned",
+        "carry": False,
+    }
     for change in (
         {"command": "node vitest.mjs run"},
         {"directories": directories[:-1]},
@@ -360,9 +370,16 @@ def test_live_runner_requires_the_original_command_and_every_directory(tmp_path:
         {"directories": [directories[0], directories[1], directories[1]]},
         {"receipt": "carry"},
     ):
-        assert not contained_plan_matches(request, {**reply, **change})
-    assert not contained_plan_matches({**request, "command": argv[:-1]}, reply)
-    assert contained_plan_matches(request, reply)
+        with pytest.raises(RestrictedPytestError):
+            bound_contained_steps(request, {**reply, **change}, deadline=time.monotonic() + 9)
+    with pytest.raises(RestrictedPytestError):
+        bound_contained_steps({**request, "command": argv[:-1]}, reply, deadline=time.monotonic() + 9)
+    assert bound_contained_steps(request, reply, deadline=time.monotonic() + 9) == {
+        "count": 3,
+        "mode": "live",
+        "role": "planned",
+        "carry": False,
+    }
 
 
 @pytest.mark.skipif(os.getenv("HOL_GUARD_TEST_USE_INSTALLED") != "1", reason="requires installed runtime")
@@ -391,7 +408,7 @@ def test_installed_plan_deadline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 
     def send(**kwargs: Any) -> object:
         reply = resident(**kwargs)
-        if b"contained_plan_matches" in kwargs["payload"]:
+        if b"contained_plan_matches_steps" in kwargs["payload"]:
             return deliver("resident", kwargs["deadline_monotonic"], reply)
         return reply
 

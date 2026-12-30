@@ -30,6 +30,7 @@ pub(crate) fn verify(bytes: &[u8]) -> Result<Value, String> {
         "contained_wrapper_scope" => Ok(crate::contained_run_directory::wrapper_scope(
             &request.input,
         )),
+        "contained_plan_matches_steps" => Ok(bound_steps(&request.input)),
         "contained_plan_matches" => Ok(matches_plan(&request.input)),
         operation @ ("contained_expectation"
         | "contained_program"
@@ -51,6 +52,31 @@ pub(crate) fn matches_plan(input: &Value) -> Value {
         .ok()
         .and_then(|request| request.answer());
     json!({"value": expected.is_some_and(|plan| input.get("reply") == Some(&plan))})
+}
+
+/// Choose the callback and receipt source only after independently binding
+/// every argument, directory and receipt mode. Keep large commands in the
+/// original reply, outside the resident's smaller response envelope.
+pub(crate) fn bound_steps(input: &Value) -> Value {
+    if matches_plan(input)["value"] != true {
+        return Value::Null;
+    }
+    let reply = &input["reply"];
+    let role = match input["request"]["operation"].as_str() {
+        Some("capability") => "capability",
+        Some("runner" | "anchor" | "literal") => "planned",
+        _ => return Value::Null,
+    };
+    let Some(directories) = reply["directories"].as_array() else {
+        return Value::Null;
+    };
+    let mode = &reply["receipt"];
+    json!({"value": {
+        "count": directories.len(),
+        "role": role,
+        "mode": mode,
+        "carry": mode == "carry",
+    }})
 }
 
 #[derive(Deserialize)]

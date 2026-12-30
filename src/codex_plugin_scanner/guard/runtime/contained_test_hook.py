@@ -259,9 +259,9 @@ def run_authorized_contained_test(
         if not core or route != "contained":
             raise _reject(receipt if core else None)
         with _assignments_applied(assignments):
-            literal, _, _ = authorization_plan("literal", core, budget=budget)
+            literal = authorization_plan("literal", core, budget=budget)
             return run_authorized_contained_test(
-                {**payload, "tool_input": {**tool_input, "command": literal}},
+                {**payload, "tool_input": {**tool_input, "command": literal.command}},
                 _budget=budget,
                 workspace=workspace,
                 authorize=authorize,
@@ -368,8 +368,8 @@ def run_authorized_contained_test(
             issued_input = wrapped.get("tool_input")
             if not isinstance(issued_input, dict):
                 raise _reject()
-            anchored, _, _ = authorization_plan("anchor", argv, budget=budget, **context)
-            retry = {**wrapped, "tool_input": {**issued_input, "command": anchored}}
+            anchor = authorization_plan("anchor", argv, budget=budget, **context)
+            retry = {**wrapped, "tool_input": {**issued_input, "command": anchor.command}}
         else:
             raise _reject(response)
         fresh = settled_authority(authorize, retry)
@@ -378,29 +378,29 @@ def run_authorized_contained_test(
 
     verify(receipt, "package" if package_test else "planned", "initial")
     if package_test:
-        literal, _, _ = authorization_plan("literal", command, budget=budget)
-        underlying = {**payload, "tool_input": {**tool_input, "command": literal}}
-        verify(settled_authority(authorize, underlying), "planned", "live")
+        literal = authorization_plan("literal", command, budget=budget)
+        underlying = {**payload, "tool_input": {**tool_input, "command": literal.command}}
+        verify(settled_authority(authorize, underlying), literal.role, literal.mode)
 
-    def reauthorize(operation: str, argv: tuple[str, ...], role: str) -> None:
-        text, directories, mode = authorization_plan(operation, argv, budget=budget, **context)
-        request = {**payload, "tool_input": {**tool_input, "command": text}}
-        for directory in directories:
+    def reauthorize(operation: str, argv: tuple[str, ...]) -> None:
+        steps = authorization_plan(operation, argv, budget=budget, **context)
+        request = {**payload, "tool_input": {**tool_input, "command": steps.command}}
+        for directory in steps.directories:
             current = request if directory is None else {**request, "cwd": directory}
             response = settled_authority(authorize, current)
-            if mode == "carry":
+            if steps.carry:
                 response = carried_receipt(response, issued)
-            verify(response, role, mode, argv)
+            verify(response, steps.role, steps.mode, argv)
             budget.remaining_deadline()
 
     def authorize_capability(argv: tuple[str, ...]) -> None:
-        reauthorize("capability", argv, "capability")
+        reauthorize("capability", argv)
 
     runner = inline_plan or node_tool_plan or vitest_plan or node_test_plan
     if (AUTHORITY["runner_rechecks"][kind] is None) != (runner is None):
         raise _reject()
     if runner is not None:
-        reauthorize("runner", runner.command, "planned")
+        reauthorize("runner", runner.command)
 
     if inline_plan is not None:
         return run_restricted_inline_eval(

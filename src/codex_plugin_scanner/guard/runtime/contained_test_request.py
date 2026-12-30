@@ -10,6 +10,7 @@ import hashlib
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 from ..desktop_core_currency import OUT_OF_SYNC_REASON, superseded_desktop_core
 from .contained_authority import AUTHORITY, authority_unavailable
@@ -285,11 +286,19 @@ class PlanBudget:
         return self.deadline
 
 
+class AuthorizationPlan(NamedTuple):
+    command: str
+    directories: list[str | None]
+    mode: str
+    role: str
+    carry: bool
+
+
 def authorization_plan(
     operation: str, command: tuple[str, ...] | list[str], *, budget: PlanBudget | None = None, **fields: object
-) -> tuple[str, list[str | None], str]:
+) -> AuthorizationPlan:
     from ..mdm.runtime_request import runtime_answer
-    from ..native_restricted_pytest import contained_plan_matches
+    from ..native_restricted_pytest import bound_contained_steps
 
     budget = budget or PlanBudget()
     deadline = budget.remaining_deadline()
@@ -304,25 +313,29 @@ def authorization_plan(
         bounded_input=True,
     )
     budget.remaining_deadline()
-    if not result or set(result) != {"command", "directories", "receipt"}:
+    if not result:
         raise _reject()
-    text, directories, mode = result["command"], result["directories"], result["receipt"]
+    try:
+        steps = bound_contained_steps(request, result, deadline=deadline)
+    except RestrictedPytestError as error:
+        raise _reject() from error
+    budget.remaining_deadline()
+    text, directories = result.get("command"), result.get("directories")
+    mode, role, carry = steps.get("mode"), steps.get("role"), steps.get("carry")
     if (
-        not isinstance(text, str)
+        set(steps) != {"count", "mode", "role", "carry"}
+        or not isinstance(text, str)
         or not text
         or "\x00" in text
         or not isinstance(directories, list)
         or not 1 <= len(directories) <= 3
+        or type(steps["count"]) is not int
+        or steps["count"] != len(directories)
         or not isinstance(mode, str)
-        or mode not in ("live", "carry", "anchor", "anchor_required")
-        or (operation != "runner" and mode != "live")
+        or mode != result.get("receipt")
+        or not isinstance(role, str)
+        or role not in ("planned", "capability")
+        or not isinstance(carry, bool)
     ):
         raise _reject()
-    try:
-        matches = contained_plan_matches(request, result, deadline=deadline)
-    except RestrictedPytestError as error:
-        raise _reject() from error
-    budget.remaining_deadline()
-    if matches is not True:
-        raise _reject()
-    return text, directories, mode
+    return AuthorizationPlan(text, directories, mode, role, carry)

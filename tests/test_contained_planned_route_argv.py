@@ -9,9 +9,9 @@ from codex_plugin_scanner.guard.runtime.contained_test_request import authorizat
 
 
 def planned_route_argv(command: list[str]) -> list[str]:
-    text, directories, mode = authorization_plan("runner", command, kind="node_test")
-    assert directories == [None] and mode == "live"
-    return shlex.split(text)
+    plan = authorization_plan("runner", command, kind="node_test")
+    assert plan.directories == [None] and plan.mode == "live"
+    return shlex.split(plan.command)
 
 
 # Only Unix plans contained runs, so only there does a plan carry the flag.

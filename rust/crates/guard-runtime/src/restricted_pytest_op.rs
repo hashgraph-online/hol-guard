@@ -42,6 +42,11 @@ pub(crate) fn evaluate(
         budget.check()?;
         return Ok(result);
     }
+    if operation == "contained_plan_matches_steps" {
+        let result = crate::contained_authorization_plan::bound_steps(input);
+        budget.check()?;
+        return Ok(result);
+    }
     if operation == "contained_plan_matches" {
         let result = crate::contained_authorization_plan::matches_plan(input);
         budget.check()?;
