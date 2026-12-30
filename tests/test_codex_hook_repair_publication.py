@@ -65,7 +65,6 @@ def test_provisional_manifest_only_and_ordinary_commit_refused(prepared_repair):
         with pytest.raises(TransitionError, match="authority_repair_native_binding_missing"):
             repair.verify_and_commit_codex_hook_repair(pending)
         assert hook_publication_pending(context.guard_home)
-        pending.compare("after")
         assert len(pending.binding) == 1
         assert len(bytes.fromhex(pending.binding[0])) == 32
         changed = replace(authorization, approved_subject=authorization.approved_subject + "-changed")
