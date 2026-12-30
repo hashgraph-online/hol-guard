@@ -8,22 +8,23 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `a363bb3948`, the 43 remaining Guard Python paths containing `hook` total 11,444 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `e09c23bc8b`, the 43 remaining Guard Python paths containing `hook` total 11,435 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
   | Worker, routes and server registry | 12 | 3,491 |
   | Native adapters and projections | 10 | 3,238 |
-  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,870 |
+  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,845 |
   | CLI | 4 | 947 |
-  | Other entry points, containment and removal | 8 | 1,898 |
+  | Other entry points, containment and removal | 8 | 1,914 |
 
-  Count each path once. At `a363bb3948`, 92 other Guard modules imported at least one of these 43 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
+  Count each path once. At `e09c23bc8b`, 92 other Guard modules imported at least one of these 43 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
 
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [x] Compare the packaged worker exception replies with a live 3.63.0 resident for Pi, OMP and the three aliases on macOS arm64. Each returned an unrestricted destination with readable, empty configuration, withheld on invalid configuration and recovered after removal. The 3.62.0 probe returned `absent` in all three states. Its fallback withheld for all five names.
 - [x] Derive repair and inverse subjects during native capture. On macOS arm64, the installed wheel at `24100c2df4` requested a plan and then creation for each kind. At `5e9b7b5c17` both traces showed only creation. Both files reopened with the same plans and subjects. The installed repair checks with current and previous runtimes refused a changed operation or config and recovered after restoration. The inverse check refused a changed journal before creating a file.
 - [x] Verify inverse capture on the installed macOS arm64 wheel at `39a02a5187`. Rust refused changed decoded configuration and accepted the restored request. Reopening preserved the approval subject. The trace showed load and final verification with no separate plan call. All 49 installed verification commands completed successfully. Platform skips still need their own evidence.
+- [x] At `e09c23bc8b` on macOS arm64, the installed 3.63.0 wheel returned a comparison identity instead of three snapshots during repair publication. A substituted identity and a substituted legacy config both failed before the write. Configured-hook verification committed the valid repair. Recovery after process exit restored the authenticated pair. Capture and reopen checks with both runtime selections rejected changed plans and accepted the restored inputs.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
 - [x] At `3e8fbcd3b3`, verify the Rust callback role and receipt source on the installed macOS arm64 wheel. The inline runner could carry a receipt. A capability could not reuse it. The 3.63.0 selection passed 14 installed checks. The 3.62.0 selection passed 13 and skipped the package retry that needs the current catalog. The current CLI and in-process launcher ran nested TypeScript and refused replay. Both sinks rejected a sibling working directory without consuming the request. The Python callback still transports each live request.
 - [x] Bind wrapper and directory planning to the original receipt in Rust. On macOS arm64 at `a3c423d2f3`, both runtime selections refused invalid receipts and retargeted aliases, then recovered. The nested TypeScript and Vitest runs passed. A separate TypeScript call with a tool-level working directory required review on both the previous build and this one. Neither executed it.

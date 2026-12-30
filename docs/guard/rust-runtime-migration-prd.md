@@ -34,6 +34,8 @@ When a caller is interrupted after the request could have started a child, apply
 
 For repair, Rust must derive the approval subject and proof generation from the same checked plan. Compare the files before and after publication. Only the published generation with a pinned executable and workspace can enter configured-hook observation. Recheck the live grant around each comparison. Keep the inverse available until the configured hook produces valid proof.
 
+For provisional publication, return a comparison identity for the ordered config, manifest and receipt snapshots. Rust must compare it with the authenticated journal before the manifest write. A matching identity alone cannot authorize a write. Exercise the earlier full receipt format in the same PR and refuse substitutions in either format.
+
 Close the migration only after checking both the source tree and the installed wheel for remaining Python hook behavior. Follow indirect imports and commands saved by earlier versions. Verify denial, recovery and removal on the same candidate. A green build alone cannot establish that Rust owns every hook path.
 
 Apply the same 256 KiB canonical wrapper request limit when the selected runtime needs the packaged verifier. Read the next step from a verified executable even if a resident started before the upgrade. Leave live authorization with the resident.
