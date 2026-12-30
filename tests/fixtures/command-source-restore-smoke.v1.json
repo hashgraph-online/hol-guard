@@ -447,6 +447,134 @@
       "expected_effective_segments": [],
       "id": "restore_smoke_other",
       "rule_id": "command.restore-smoke.run"
+    },
+    {
+      "command": "restore-smoke --config backup.json",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "restore_smoke_inactive",
+      "rule_id": "command.restore-smoke.run"
+    },
+    {
+      "command": "restore-smoke --config backup.json",
+      "disabled_permissions": [
+        "command.restore-smoke.permission.run"
+      ],
+      "enabled_extensions": [
+        "command.restore-smoke"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "restore_smoke_disabled",
+      "rule_id": "command.restore-smoke.run"
+    },
+    {
+      "command": "/opt/bin/restore-smoke --config backup.json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.restore-smoke"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "restore_smoke_path",
+      "rule_id": "command.restore-smoke.run"
+    },
+    {
+      "command": "restore-smoke.cmd --config backup.json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.restore-smoke"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "restore_smoke_cmd",
+      "rule_id": "command.restore-smoke.run"
+    },
+    {
+      "command": "restore-smoke-legacy.exe --config backup.json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.restore-smoke"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "restore_smoke_exe",
+      "rule_id": "command.restore-smoke.run"
+    },
+    {
+      "command": "restore-smoke --config \"test data/backup.json\" --junit \"test reports/result.xml\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.restore-smoke"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "restore_smoke_quoted",
+      "rule_id": "command.restore-smoke.run"
+    },
+    {
+      "command": "restore-smoke --help && restore-smoke --config backup.json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.restore-smoke"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "restore_smoke_compound",
+      "rule_id": "command.restore-smoke.run"
+    },
+    {
+      "command": "restore-smoke --config backup.json | cat",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.restore-smoke"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "restore_smoke_pipe",
+      "rule_id": "command.restore-smoke.run"
+    },
+    {
+      "command": "restore-smoke --config",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.restore-smoke"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "restore_smoke_missing",
+      "rule_id": "command.restore-smoke.run"
+    },
+    {
+      "command": "env restore-smoke --config backup.json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.restore-smoke"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "restore_smoke_wrapper",
+      "rule_id": "command.restore-smoke.run"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"
