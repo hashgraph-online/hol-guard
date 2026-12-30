@@ -38,7 +38,10 @@ _SCRIPT_TEXT_SINK_RE = re.compile(
     r"|Deno\s*\.\s*(?:Command|run)\b|Worker|Blob|createObjectURL|postMessage"
     r"|innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|srcdoc|setAttribute|dangerouslySet"
     r"|createElement|(?:textContent|innerText|\.\s*text)\s*=(?!=)|createWriteStream|(?:write|append)File"
-    r"|(?:globalThis|window|global|self|this|Reflect)\s*(?:\?\.\s*)?\["
+    r"|(?:globalThis|window|global|self|this)\s*(?:\?\.\s*)?\["
+    # These read a member by a name given as text.
+    r"|\bReflect\b|getOwnPropertyDescriptor"
+    r"|[{,]\s*\[[^\[\]\n]{1,80}\]\s*:[^{}\n]{0,80}\}\s*=(?![=>])"
     # A member whose name is only known when the script runs.
     r"|[\w$)\]]\s*(?:\?\.\s*)?\[(?!\s*(?:\d+|[\"'`][^\"'`\\]*[\"'`])\s*\])[^\[\]\n]+\]\s*(?:\?\.\s*)?\("
     r"|[\w$)\]]\s*(?:\?\.\s*)?\[[^\[\]\n]*(?:[\"'`]\s*\+|\+\s*[\"'`]|\$\{)"
