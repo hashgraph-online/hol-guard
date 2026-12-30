@@ -316,7 +316,7 @@ def test_generated_tool_result_keeps_checked_excerpt_after_local_content_cap(tmp
     assert "block-24" not in returned_text
 
 
-def _read_result(source: str, text: str, response: dict[str, object]) -> dict[str, object]:
+def _read_result(source: str, text: str, response: dict[str, object], **kwargs: object) -> dict[str, object]:
     return _run_generated_callback_payload(
         source,
         [{"type": "text", "text": text}],
@@ -324,6 +324,7 @@ def _read_result(source: str, text: str, response: dict[str, object]) -> dict[st
         tool_name="read",
         tool_input={"path": "notes/rows.md"},
         details={},
+        **kwargs,
     )
 
 
@@ -367,3 +368,28 @@ def test_generated_read_too_large_to_send_whole_keeps_its_source_ref(tmp_path: P
     assert payload["guard_source_ref"]["output_chars"] == len(text)
     assert len(payload["tool_response"]) == 12_000
     assert payload["tool_response_summary"]["excerpt_truncated"] is True
+
+
+def test_generated_near_limit_read_falls_back_to_source_summary_after_transport_metadata(tmp_path: Path) -> None:
+    # Control characters measure as six JSON bytes each, so this payload sits
+    # just below the reference cap before runGuard adds transport metadata.
+    text = "\x01" * 873_391
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    allow = {"decision": "allow", "model_output_action": "allow_original", "reviewed_output_sha256": digest}
+    result = _read_result(
+        _generated_source(tmp_path),
+        text,
+        allow,
+        transport_metadata_pad_chars=4_096,
+    )
+
+    assert result["attempts"] == [
+        {"tool_response": True, "tool_response_summary": False},
+        {"tool_response": True, "tool_response_summary": True},
+    ]
+    payload = result["payload"]
+    assert len(payload["tool_response"]) == 12_000
+    assert payload["tool_response_summary"]["output_chars"] == len(text)
+    assert payload["tool_response_summary"]["output_sha256"] == digest
+    assert payload["tool_response_summary"]["excerpt_truncated"] is True
+    assert result["preserved"] is True
