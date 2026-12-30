@@ -262,7 +262,8 @@ export default function OverviewConversation({
   const enough = projects.length > 0;
   const composing = nativeSetup || enough || !!message || !!order.length || !!brief || draft.recovering;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
-  const alternative = chats.length > 1 && chats.every(p => snapshots?.get(p.scope_id)?.status.state === "closed")
+  const alternative = chats.length > 1 && !full && (!received(attachment) || canForward) &&
+    chats.every(p => snapshots?.get(p.scope_id)?.status.state === "closed")
     ? localAlternative(choices, chats, targets, attachment?.scope_id) : undefined;
   let sendLabel = "Send to " + choices.length + " agents";
   if (choices.length === 1) sendLabel = "Send to " + name(choices[0].app);

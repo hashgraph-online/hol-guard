@@ -357,6 +357,8 @@ fn rpc(
                     return Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,
                         "message":"Call get_context_status with an empty arguments object and a valid JSON-RPC 2.0 request ID."}}));
                 }
+                // A valid retry supersedes any previous setup diagnostic.
+                link.discovery.store(2, Ordering::Relaxed);
             } else if link.session.lock().ok()?.is_none() {
                 return Some(json!({"jsonrpc":"2.0","id":id,"result":{"isError":true,
                     "content":[{"type":"text","text":"Call get_context_status first to request project access in Guard."}]}}));
