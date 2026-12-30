@@ -10,7 +10,8 @@ import { ContextAgentsPanel } from "./context-assistance/agents-panel";
 import { ContextNotesPanel, type ApprovedSuggestion } from "./context-assistance/notes-panel";
 import { FolderPickerDialog } from "./context-assistance/folder-picker";
 import { ProjectFilesPicker } from "./context-assistance/project-files-picker";
-import { forgetProject, readRecentProjects, rememberProject } from "./context-assistance/recent-projects";
+import { forgetProject } from "./context-assistance/recent-projects";
+import { useRecentFolder } from "./network-recent-folder";
 import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { activeProjects, canEnableNotes, canExpand, confirmedProject, needsRoom, notesChange, projectNames, reusableProjects, setupClusterTeam } from "./network-project-sessions";
 import { fetchSettings } from "./guard-api";
@@ -118,14 +119,11 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   app: string; name: string; settings: () => void; ready: (scope: ContextWorkspaceScope, team?: ContextWorkspaceScope[]) => void;
 }) {
   const sending = app === "dashboard";
-  const [recent, setRecent] = useState(() => sending ? [] : readRecentProjects());
+  const [path, setPath] = useState("");
   const [expanded, setExpanded] = useState<string>();
   const suggestedFolder = expanded ?? suggestion;
-  // A team choice shouldn't also appear as a shortcut for its first app.
-  const recentApp = team ? "cluster-team" : app;
-  const shortcut = !additional && !existing && !previousFolder && !suggestedFolder
-    ? recent.find(item => item.app === recentApp && !item.files.length)?.workspace : undefined;
-  const [remember, setRemember] = useState(false);
+  const { shortcut: saved, canSave, remember, setRemember, rememberFolder } = useRecentFolder(app, !!team, path);
+  const shortcut = !additional && !existing && !previousFolder && !suggestedFolder ? saved : undefined;
   const request = useRef<AbortController | null>(null);
   const requestedFolder = useRef<string | undefined>(undefined);
   const restoreFocus = useRef(false);
@@ -134,7 +132,6 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [step, setStep] = useState<"idle" | "checking" | "pick" | "review" | "proof" | "approving" | "saving" | "unknown" | "revoked">("idle");
   const [revokedId, setRevokedId] = useState("");
-  const [path, setPath] = useState("");
   const [reuse, setReuse] = useState<ContextWorkspaceScope[]>([]);
   const [filesAllowed, setFilesAllowed] = useState(false);
   const [showFiles, setShowFiles] = useState(false);
@@ -268,7 +265,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   const receipt = useRef<ContextWorkspaceScope | null>(null);
   async function chooseFolder(folder: string) {
     receipt.current = null;
-    setRemember(false);
+    if (!team || folder !== path) setRemember(false);
     setShowFiles(false);
     setFiles([]);
     setPath(folder);
@@ -300,11 +297,6 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (!signal.aborted) setStep("unknown");
     }
   }
-  function rememberFolder() {
-    if (!sending && remember && !readRecentProjects().some(item => item.workspace === path)) {
-      rememberProject({ workspace: path, app: recentApp, files: [] });
-    }
-  }
   async function save(proof?: ContextProof) {
     if (!sending && !accessMode && (step === "review" || step === "proof")) return;
     if (refreshing || !path || (step !== "review" && step !== "proof" && step !== "unknown" && step !== "revoked")) return;
@@ -317,11 +309,9 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         team.onSaving?.(true);
         const result = await setupClusterTeam(team, path, proof, signal, reuse);
         if (signal.aborted) return;
-        if (typeof result === "string") setStep(result);
-        else {
-          rememberFolder();
-          ready(result[0], result);
-        }
+        if (typeof result === "string") return setStep(result);
+        rememberFolder();
+        ready(result[0], result);
         return;
       }
       if (step === "revoked") {
@@ -454,7 +444,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         <span><strong className="block">{title}</strong>{description}</span>
       </label>)}
     </fieldset>}
-    {!sending && !recent.some(item => item.workspace === path) && <label className="flex min-h-11 items-center gap-2">
+    {canSave && <label className="flex min-h-11 items-center gap-2">
       <input type="checkbox" checked={remember} disabled={step !== "review"} onChange={event => setRemember(event.target.checked)} />
       Save this folder path in CIGAR’s recent projects in this browser. You’ll still approve access after a restart.
     </label>}
@@ -476,7 +466,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       <p>Reopen a recent project for {name}? Choose permissions again before connecting.</p>
       <p className="break-all font-medium"><bdi>{shortcut}</bdi></p>
       <ActionButton ref={reviewButton} disabled={refreshing || step !== "idle"} onClick={() => void start(shortcut)}>Review access for {name}</ActionButton>
-      <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setRecent(forgetProject(shortcut))}>Remove from recent projects</ActionButton>
+      <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => forgetProject(shortcut)}>Remove from recent projects</ActionButton>
     </div>}
     {existing && !help && <p>Project notes are off. You may need to approve this folder again after restarting them.</p>}
     {help && <><p role="status">{help}</p><ActionButton onClick={settings}>Open CIGAR settings in a new tab</ActionButton></>}
