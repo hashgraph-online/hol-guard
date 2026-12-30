@@ -392,11 +392,7 @@ fn discover(state_base: &Path) -> Option<Resident> {
 }
 
 /// Send once.
-fn send(
-    resident: &Resident,
-    payload: &[u8],
-    deadline: Instant,
-) -> Result<Vec<u8>, delivery::Miss> {
+fn send(resident: &Resident, payload: &[u8], deadline: Instant) -> Result<Vec<u8>, delivery::Miss> {
     let timeout = remaining(deadline);
     if timeout < MINIMUM_TIMEOUT {
         return Err(delivery::Miss::Unsent);
