@@ -60,10 +60,20 @@ pub(crate) fn retry_bounds() -> Bounds {
     links::BOUNDS.once_refused()
 }
 
+/// What a search ahead of the launch says of a folder.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Fit {
+    Fits,
+    /// It holds too much, or something the box cannot take.
+    Refused,
+    /// The search ran out of time. A quieter machine may answer otherwise.
+    Slow,
+}
+
 /// Whether every search the launch runs over `workspace` finishes within
 /// `bounds` and under the launch's other limits, and the box can keep the
 /// hooks of every repository nested in it.
-pub(crate) fn workspace_fits(workspace: &Path, home: Option<&Path>, bounds: Bounds) -> bool {
+pub(crate) fn workspace_fit(workspace: &Path, home: Option<&Path>, bounds: Bounds) -> Fit {
     let linked = crate::pretool::workspace_git_config::linked_git_dirs(workspace, home)
         .and_then(|(common, _)| common.parent().map(Path::to_path_buf));
     // The launch also lists the workspace and a linked worktree's shared
@@ -86,17 +96,32 @@ pub(crate) fn workspace_fits(workspace: &Path, home: Option<&Path>, bounds: Boun
             crate::pretool::post_merge_hook::box_serves_repository(repository, workspace)
         })
     };
-    links::found_within(&roots, bounds)
-        .is_ok_and(|found| together(&found.counts) && serves(&found.nested))
+    let found = match links::found_within(&roots, bounds) {
+        Ok(found) => found,
+        Err(error) if error.reason_code == links::LINK_CHECK_SLOW_REASON_CODE => return Fit::Slow,
+        Err(_) => return Fit::Refused,
+    };
+    let fits = together(&found.counts)
+        && serves(&found.nested)
         && (!cfg!(target_os = "linux")
             || roots
                 .iter()
-                .all(|root| super::workspace_linux::masks_fit(root)))
+                .all(|root| super::workspace_linux::masks_fit(root)));
+    if fits {
+        Fit::Fits
+    } else {
+        Fit::Refused
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn workspace_fits(workspace: &Path, home: Option<&Path>, bounds: Bounds) -> bool {
+    workspace_fit(workspace, home, bounds) == Fit::Fits
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{fit_bounds, links, retry_bounds, workspace_fits, Bounds};
+    use super::{fit_bounds, links, retry_bounds, workspace_fit, workspace_fits, Bounds, Fit};
 
     /// Whether a folder of `files` files, once refused, is taken again when
     /// the launch itself takes twelve entries.
@@ -137,6 +162,28 @@ mod tests {
         assert!(fits(&tree, 10));
         assert!(!fits(&tree, 9));
         assert!(fits(&main, 6));
+    }
+
+    #[test]
+    fn a_search_out_of_time_is_told_from_a_folder_with_too_many_entries() {
+        let folder = tempfile::tempdir().unwrap();
+        for number in 0..4 {
+            std::fs::write(folder.path().join(format!("note-{number}.txt")), "x").unwrap();
+        }
+        let no_time = Bounds {
+            time: std::time::Duration::ZERO,
+            ..links::BOUNDS
+        };
+        assert_eq!(workspace_fit(folder.path(), None, no_time), Fit::Slow);
+        let few = Bounds::of_entries(3);
+        assert_eq!(workspace_fit(folder.path(), None, few), Fit::Refused);
+        assert_eq!(workspace_fit(folder.path(), None, links::BOUNDS), Fit::Fits);
+        // Too many entries stay too many however long the search took.
+        let neither = Bounds {
+            entries: 0,
+            ..no_time
+        };
+        assert_eq!(workspace_fit(folder.path(), None, neither), Fit::Refused);
     }
 
     #[test]

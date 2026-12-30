@@ -21,12 +21,10 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
     }
     let text = super::quotes::without_heredoc_bodies(text);
     let text = crate::pretool::generic::ungroup(&text).unwrap_or(text);
-    let parts = split_top_level_commands(&text);
     let folders = [cwd.to_path_buf()];
     let mut moved: Vec<String> = Vec::new();
     let mut elsewhere = false;
-    let mut parts = parts.iter().flat_map(|part| split_top_level_pipes(part));
-    parts.any(|own| {
+    steps(&text, NESTED_SHELLS).into_iter().any(|own| {
         let replaced = replaced(&own, &folders, &mut moved, &mut elsewhere);
         replaced.iter().any(|name| {
             moved.iter().any(|spare| {
@@ -37,6 +35,31 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
             false
         }
     })
+}
+
+/// How many shells inside one another are read.
+const NESTED_SHELLS: usize = 4;
+
+/// The parts of `text` in order, with the script handed to a shell, as in
+/// `bash -c 'mv a b; mv c b'`, read as the parts it runs.
+fn steps(text: &str, shells: usize) -> Vec<String> {
+    let mut all = Vec::new();
+    for part in split_top_level_commands(text) {
+        for own in split_top_level_pipes(&part) {
+            let script = (shells > 0).then(|| shell_script(&own)).flatten();
+            all.push(own);
+            if let Some(script) = script {
+                all.extend(steps(&script, shells - 1));
+            }
+        }
+    }
+    all
+}
+
+/// The script when `own` hands one to a shell on its command line.
+fn shell_script(own: &str) -> Option<String> {
+    let (name, words) = program_words(own, true)?;
+    crate::shell_secret_read_support::shell_command_string(&name, &words).0
 }
 
 /// Ask about a command the sandbox would run but for the file it writes over.
@@ -101,16 +124,34 @@ fn renamed_to(own: &str, folders: &[PathBuf], elsewhere: bool) -> Option<String>
 
 /// The program of one part and its words, without its redirections.
 fn program(own: &str) -> Option<(String, Vec<String>)> {
+    program_words(own, false)
+}
+
+/// The same, with the quotes of each word taken off when `plain`.
+fn program_words(own: &str, plain: bool) -> Option<(String, Vec<String>)> {
     let bare = crate::native_command_controls::without_output_redirections(own);
-    let words = shell_tokens(&bare, false).ok()?;
+    let words = shell_tokens(&bare, plain).ok()?;
     let mut words = words
         .into_iter()
         .map(|word| word.trim_start_matches('(').to_owned())
         .skip_while(|word| {
-            word.is_empty() || matches!(word.as_str(), "builtin" | "command" | "env" | "nohup")
+            word.is_empty()
+                || matches!(word.as_str(), "builtin" | "command" | "env" | "nohup")
+                || sets_a_variable(word)
         });
     let name = crate::executable_basename(&words.next()?).to_owned();
     Some((name, words.collect()))
+}
+
+/// Whether a word in front of the program is a setting such as `LC_ALL=C`.
+fn sets_a_variable(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty()
+            && !name.starts_with(|own: char| own.is_ascii_digit())
+            && name
+                .chars()
+                .all(|own| own.is_ascii_alphanumeric() || own == '_')
+    })
 }
 
 /// Whether `sed` or `perl` edits one plainly named file in place with nothing
@@ -263,6 +304,52 @@ mod tests {
             ("mv draft.txt spare.txt && mv spare.txt last.txt", false),
             ("printf x > spare.txt && mv draft.txt spare.txt", false),
             ("mv absent.txt spare.txt; printf x > spare.txt", false),
+        ] {
+            assert_eq!(overwrites_what_it_moved(command, &ws), held, "{command}");
+        }
+    }
+
+    #[test]
+    fn a_script_handed_to_a_shell_is_read_like_its_own_steps() {
+        let ws = crate::pretool::workspace_contained_tests::workspace("written-over-shell", true);
+        std::fs::write(ws.join("draft.txt"), "one\n").unwrap();
+        for (script, held) in [
+            ("mv draft.txt spare.txt; mv other.txt spare.txt", true),
+            ("mv draft.txt spare.txt && mv other.txt spare.txt", true),
+            ("mv draft.txt spare.txt\nmv other.txt spare.txt", true),
+            ("mv draft.txt spare.txt; printf x > spare.txt", true),
+            ("LC_ALL=C mv draft.txt spare.txt; rm spare.txt", true),
+            ("mv draft.txt spare.txt", false),
+            ("mv draft.txt spare.txt; cat spare.txt", false),
+            ("mv draft.txt spare.txt; mv other.txt draft.txt", false),
+            ("mv draft.txt spare.txt; mv spare.txt last.txt", false),
+        ] {
+            for shell in [
+                "bash -c",
+                "sh -c",
+                "/bin/bash -lc",
+                "bash -e -c",
+                "env LC_ALL=C bash -c",
+                "LC_ALL=C bash -c",
+                "cd . && bash -c",
+            ] {
+                let command = format!("{shell} '{script}'");
+                assert_eq!(overwrites_what_it_moved(&command, &ws), held, "{command}");
+            }
+            let command = format!("sh -c \"bash -c '{script}'\"");
+            assert_eq!(overwrites_what_it_moved(&command, &ws), held, "{command}");
+        }
+        // The two steps may also stand on both sides of the shell.
+        for (command, held) in [
+            (
+                "bash -c 'mv draft.txt spare.txt' && mv other.txt spare.txt",
+                true,
+            ),
+            (
+                "mv draft.txt spare.txt && bash -c 'printf x > spare.txt'",
+                true,
+            ),
+            ("bash -c 'mv draft.txt spare.txt' && cat spare.txt", false),
         ] {
             assert_eq!(overwrites_what_it_moved(command, &ws), held, "{command}");
         }

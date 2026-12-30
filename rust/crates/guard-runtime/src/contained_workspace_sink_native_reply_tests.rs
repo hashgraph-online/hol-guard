@@ -13,6 +13,7 @@ fn a_link_check_refusal_keeps_its_reason() {
     for reason in [
         "workspace_contained_protected_file_linked",
         "workspace_contained_link_check_budget",
+        "workspace_contained_link_check_slow",
         "workspace_contained_multi_link_budget",
         "workspace_contained_credential_names_budget",
     ] {

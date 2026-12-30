@@ -412,11 +412,12 @@
       "invariant": "S2",
       "found_by": "review",
       "summary": "One quoted shell script that moves a file aside and then moves another over the new name is boxed without a review, with the sandbox entry off and on, so the first file's text is lost.",
-      "fix": "none yet: the same steps written outside a quoted script keep Guard's review",
+      "fix": "a script handed to a shell is now read like the steps it runs, so both spellings ask",
       "box_held": "no",
-      "cases": [],
-      "status": "open",
-      "owed": "A review that follows a file through the moves of a quoted script, and a Gauntlet protection case"
+      "cases": [
+        "contained-entry-moved-file-replaced-in-one-script-denied"
+      ],
+      "status": "closed"
     },
     {
       "id": "credential-file-created-while-linux-box-runs",

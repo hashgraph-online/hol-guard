@@ -7,6 +7,7 @@ use super::{Failure, Outcome, SANDBOX_UNAVAILABLE};
 use crate::git_data_links::{self, Roots};
 
 const TOO_LARGE_REASON: &str = "workspace_contained_link_check_budget";
+const SLOW_REASON: &str = "workspace_contained_link_check_slow";
 
 pub(super) struct Watch {
     record: Option<PathBuf>,
@@ -36,7 +37,9 @@ impl Watch {
         let marks = marks.map(|(marker, sentinel)| (Path::new(marker), Path::new(sentinel)));
         let begun = git_data_links::begin(launch.guard_home, &roots, marks, std::process::id())
             .map_err(|unchecked| {
-                let reason = if unchecked.too_large {
+                let reason = if unchecked.slow {
+                    SLOW_REASON
+                } else if unchecked.too_large {
                     TOO_LARGE_REASON
                 } else {
                     SANDBOX_UNAVAILABLE
