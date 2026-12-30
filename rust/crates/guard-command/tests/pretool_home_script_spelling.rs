@@ -58,6 +58,9 @@ impl Home {
         let full = command.replace("H/", &format!("{home}/"));
         for harness in HARNESSES {
             let expected = self.judge(harness, &full, Some(home));
+            if cfg!(target_os = "macos") {
+                assert_eq!(expected.reason_code, CONTAINED, "{harness}: {full}");
+            }
             for shortcut in shortcuts {
                 let written = command.replace("H/", shortcut);
                 let result = self.judge(harness, &written, Some(home));
@@ -90,6 +93,56 @@ fn a_skill_script_by_the_home_shortcut_runs_contained() {
     // A shell handed a variable is stopped before the script is looked at.
     let shell = "bash H/.agents/skills/notes/scripts/run.sh";
     home.same_answer(shell, &["~/"]);
+}
+
+/// A loose file in the shared temporary folder, where agents keep a draft.
+struct Fed(String);
+
+impl Fed {
+    fn new(name: &str, end: &str) -> Self {
+        let path = format!("/tmp/{name}-{}{end}", std::process::id());
+        std::fs::write(&path, "hello\n").unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Fed {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+#[test]
+fn a_skill_script_fed_a_file_outside_the_project_runs_contained() {
+    let home = Home::new("import re, sys\nprint(len(re.findall('a', sys.stdin.read())))\n");
+    let draft = Fed::new("hg-fed-draft", ".md");
+    let draft = &draft.0;
+    for command in [
+        format!("python3 H/{SCRIPT} < {draft}"),
+        format!("python3 -I H/{SCRIPT} < {draft}"),
+        format!("python3 H/{SCRIPT} < {draft}; echo done"),
+    ] {
+        home.same_answer(&command, &["~/", "$HOME/"]);
+    }
+}
+
+#[test]
+fn a_skill_script_fed_a_file_it_may_not_read_keeps_its_review() {
+    let home = Home::new("import sys\nprint(len(sys.stdin.read()))\n");
+    let hidden = Fed::new(".hg-fed-draft", ".md");
+    let key = Fed::new("hg-fed-id_ed25519", "");
+    for command in [
+        format!("python3 ~/{SCRIPT} < {}", hidden.0),
+        format!("python3 ~/{SCRIPT} < {}", key.0),
+        format!("python3 ~/{SCRIPT} < ~/.ssh/id_ed25519"),
+    ] {
+        let result = home.judge("claude-code", &command, home.0.home.to_str());
+        assert!(
+            matches!(result.minimum_action.as_str(), "review" | "block"),
+            "{command}: {}",
+            result.minimum_action
+        );
+    }
 }
 
 #[test]

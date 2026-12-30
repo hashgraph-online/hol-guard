@@ -1377,7 +1377,29 @@ fn evaluate_envelope(
                         false,
                     )
                 });
-            return redirect_projection::join(projected, raw, &projection, planned);
+            let mut joined = redirect_projection::join(projected, raw, &projection, planned);
+            // `python3 ~/check.py < notes.md` was judged as a pipe above, which
+            // no longer shows the redirect. Its full spelling still does.
+            nested_spelling::settle(
+                &mut joined,
+                signals.command.as_deref(),
+                payload,
+                context,
+                controls,
+                |payload| {
+                    evaluate_envelope(
+                        harness,
+                        event,
+                        payload,
+                        controls,
+                        deadline,
+                        caller_context,
+                        execution_environment,
+                        true,
+                    )
+                },
+            );
+            return joined;
         }
     }
     let task_metadata = event == "PreToolUse"

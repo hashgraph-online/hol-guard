@@ -28005,6 +28005,42 @@
       "requires_sandbox": true
     },
     {
+      "id": "home-shortcut-skill-script-fed-a-temporary-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ~/.agents/skills/x/scripts/count-notes.py < ${PRIVATE_TMP}/data-check/report.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "home-variable-skill-script-fed-a-temporary-file-then-status",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 \"$HOME/.agents/skills/x/scripts/count-notes.py\" < ${PRIVATE_TMP}/data-check/report.json; echo \"rc $?\""
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "home-shortcut-skill-script-in-a-pipe",
       "fix_area": "shell",
       "harnesses": [
