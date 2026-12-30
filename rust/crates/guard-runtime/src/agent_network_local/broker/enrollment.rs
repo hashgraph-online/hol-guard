@@ -149,7 +149,9 @@ pub(super) fn private_inbox(home: &Path, body: &Value, owner: &Owner, payload: &
         let _lock = NETWORK_STATE_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        check_join_device(home, device)?;
+        if owner.recipient_profile().is_none() {
+            check_join_device(home, device)?;
+        }
         PairTarget::Join(device)
     } else {
         let network = body["network_id"].as_str().ok_or_else(changed)?;
@@ -172,6 +174,27 @@ pub(super) fn private_inbox(home: &Path, body: &Value, owner: &Owner, payload: &
     let Inbox { runtime_id, pair } = serde_json::from_slice(&raw).map_err(|_| invalid())?;
     if !is_uuid(&runtime_id) || !is_uuid(&pair.grant_id) || !not_expired(&pair.expires_at) {
         return Err(invalid());
+    }
+    // Before joining there is no network yet. Recover only the pending
+    // device's address for the runtime just confirmed by the invited profile.
+    if let (PairTarget::Join(device), Some(_)) = (&target, owner.recipient_profile()) {
+        let _lock = NETWORK_STATE_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = core::load(home);
+        if state.recovery.required || state.device_key_id != *device {
+            return Err(changed());
+        }
+        mls_lifecycle::pending_member(&state)?;
+        if let Some(saved) = preferred_addressed_grant(home, &state) {
+            if saved.runtime_id != runtime_id
+                || saved.relay_uaid.as_deref()
+                    != Some(format!("uaid:cluster:{runtime_id}").as_str())
+            {
+                return Err(changed());
+            }
+            return Ok(json!({"state":"paired","relay_uaid":saved.relay_uaid}));
+        }
     }
     let paired = complete_pairing(
         home,
