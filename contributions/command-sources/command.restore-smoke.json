@@ -1,0 +1,109 @@
+{
+  "extension": {
+    "action_classes": [
+      "restore_config_execution"
+    ],
+    "aliases": [],
+    "conflicts": [],
+    "delegated_protection": null,
+    "dependencies": [],
+    "description": "Review restore commands executed from configuration files and optional JUnit report writes.",
+    "ecosystem_ids": [],
+    "executables": [
+      "restore-smoke",
+      "restore-smoke-legacy"
+    ],
+    "extension_id": "command.restore-smoke",
+    "homepage": "https://github.com/ahmetkoyuturkder-cmd/restore-smoke",
+    "icon": {
+      "kind": "none"
+    },
+    "license": "MIT",
+    "name": "restore-smoke",
+    "permissions": [
+      {
+        "action_classes": [
+          "restore_config_execution"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Review restore commands executed from configuration files and optional JUnit report writes.",
+        "example_command": "restore-smoke --config backup.json",
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Run a configured restore",
+        "permission_id": "command.restore-smoke.permission.run",
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Inspect the config contents, runner privileges and report destination before approval."
+        ],
+        "typed_capabilities": []
+      }
+    ],
+    "project_markers": [],
+    "publisher": {
+      "display_name": "Blay",
+      "id": "community.blay",
+      "url": "https://github.com/ahmetkoyuturkder-cmd/restore-smoke"
+    },
+    "reference_urls": [
+      "https://github.com/ahmetkoyuturkder-cmd/restore-smoke"
+    ],
+    "required": false,
+    "risk_classes": [
+      "destructive_shell"
+    ],
+    "rules": [
+      {
+        "action_classes": [
+          "restore_config_execution"
+        ],
+        "default_mode": "review",
+        "description": "Review restore commands executed from configuration files and optional JUnit report writes.",
+        "matcher": {
+          "config": {
+            "executables": [
+              "restore-smoke",
+              "restore-smoke.cmd",
+              "restore-smoke.exe",
+              "restore-smoke-legacy",
+              "restore-smoke-legacy.cmd",
+              "restore-smoke-legacy.exe"
+            ],
+            "required_flags": [],
+            "subcommands": [],
+            "forbidden_flags": [
+              "--help",
+              "-h"
+            ]
+          },
+          "op": "executable.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.restore-smoke.permission.run",
+        "risk_classes": [
+          "destructive_shell"
+        ],
+        "rule_id": "command.restore-smoke.run",
+        "rule_version": "1.0.0",
+        "safe_variants": [],
+        "safer_alternatives": [
+          "Inspect the config contents, runner privileges and report destination before approval."
+        ],
+        "severity": "high",
+        "title": "Run restore-smoke configuration"
+      }
+    ],
+    "safer_alternatives": [
+      "Inspect the config contents, runner privileges and report destination before approval."
+    ],
+    "source": "built-in",
+    "version": "1.0.0"
+  },
+  "schema": "guard.command-extension-source.v1"
+}
