@@ -1267,6 +1267,7 @@ def run_guard_device_connect_command(
         cloud_user_profile=token_result.cloud_user_profile,
         runtime_id=runtime_id,
         runtime_label=runtime_label,
+        require_empty=recipient_profile is not None,
         access_token=token_result.access_token,
         access_token_expires_at=token_result.access_token_expires_at,
         now=timestamp,

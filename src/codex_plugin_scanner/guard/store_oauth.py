@@ -175,7 +175,15 @@ class StoreOAuthConnectMixin:
         access_token: str | None = None,
         access_token_expires_at: str | None = None,
         force_primary_secret_rewrite: bool = False,
+        require_empty: bool = False,
     ) -> None:
+        # Check under the credential lock, including a sign-in completed while
+        # the other device's approval page was open.
+        if require_empty and (
+            self.get_sync_payload(self._oauth_local_credentials_state_key) is not None
+            or self._oauth_secret_is_recoverable_without_payload()
+        ):
+            raise ValueError("Use a separate Guard profile to keep the existing sign-in.")
         normalized_issuer = resolve_guard_oauth_client_config(issuer).issuer
         secret_payload = {
             "refresh_token": refresh_token,
