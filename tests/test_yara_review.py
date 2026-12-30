@@ -87,8 +87,15 @@ def test_listed_strings_only_exclude_and_follow_every_attack_string() -> None:
     for rule_id, exclusions in YARA_EXCLUSION_STRINGS.items():
         declared, condition = rules[rule_id]
         assert exclusions <= set(declared)
+        prefixes = re.findall(r"\$(\w*)\*", condition)
+        if re.search(r"\bthem\b", condition):
+            prefixes.append("")
         last_attack = -1
         for index, name in enumerate(declared):
+            if name[1:].startswith(tuple(prefixes)):
+                assert name not in exclusions, f"{rule_id} {name} is part of a group"
+                last_attack = index
+                continue
             uses = list(re.finditer(rf"(?<!\w)([#$@!]){re.escape(name[1:])}(?!\w)", condition))
             excluding = 0
             for use in uses:
