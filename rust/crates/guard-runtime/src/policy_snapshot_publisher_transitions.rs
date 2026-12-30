@@ -21,6 +21,11 @@ pub(crate) fn hook_observation_transport() -> Value {
     json!({
         "feature": super::DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE,
         "fields": fields,
+        "requires": [super::DIRECT_LANE_OBSERVATIONS_FEATURE, super::DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE],
+        "required_flags": ["local_cli_block_rules", "evidence_drain"],
+        "true_only": ["connector_setup_notice", "resident_activity"],
+        "key_pair": KEY_FIELDS,
+        "sorted_maps": ["harness_postures"],
         "limits": guard_policy_snapshot::direct_lane_hook_observation_limits(),
         "legacy": {"schema": FACTS_SCHEMA, "command": COMMAND, "feature": FACTS_FEATURE},
     })

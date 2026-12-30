@@ -15,8 +15,9 @@ from zipfile import ZipFile
 import pytest
 
 import codex_plugin_scanner
+from codex_plugin_scanner.guard import native_policy_publisher_transitions as transitions
 from codex_plugin_scanner.guard import native_policy_snapshot_business_bridge as business
-from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane_hook_state as hook_state
+from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as direct_lane
 from codex_plugin_scanner.guard.hook_review.hook_fail_closed import PAUSE_DELIVERY
 from codex_plugin_scanner.guard.native_hook_availability import native_worker_event_route
 from codex_plugin_scanner.guard.native_hook_review_binding import native_hook_review_binding
@@ -184,12 +185,14 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
     assert sys.prefix != sys.base_prefix and package.is_relative_to(Path(sys.prefix).resolve())
     wheel = Path(os.environ["HOL_GUARD_MCP_INSTALLED_WHEEL"]).resolve()
     with ZipFile(wheel) as archive:
+        assert "codex_plugin_scanner/guard/native_policy_snapshot_direct_lane_hook_state.py" not in archive.namelist()
         for filename in (
             "guard/contracts/hook-fail-closed-envelopes.v1.json",
             "guard/native_hook_availability.py",
             "guard/contracts/hook-offline-availability.v1.json",
             "guard/native_policy_snapshot_direct_lane.py",
-            "guard/native_policy_snapshot_direct_lane_hook_state.py",
+            "guard/native_policy_publisher_transitions.py",
+            "guard/native_policy_snapshot_codec.py",
             "guard/native_policy_snapshot_publication.py",
             "guard/native_policy_snapshot_publisher_transport.py",
         ):
@@ -205,13 +208,13 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
     if current:
         assert status.identity.sha256 == manifest["runtime_sha256"]
         assert status.capabilities.build_sha == manifest["source_sha"]
-        assert hook_state.DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE in features
+        assert transitions.OBSERVATIONS["feature"] in features
     else:
         assert os.environ["HOL_GUARD_MCP_RUNTIME_KIND"] == "previous"
         assert status.capabilities.build_sha == _PREVIOUS_SOURCE
         prior, _ = _manifest_for_bundled_identity(status.identity, expected_package_version="3.62.0")
         assert prior is not None and prior.source_sha == _PREVIOUS_SOURCE
-        assert hook_state.DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE not in features
+        assert transitions.OBSERVATIONS["feature"] not in features
 
     # The prior runtime understands availability but returns only event facts.
     # Recover the route from the installed helper without changing the resident.
@@ -259,13 +262,13 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
         assert observations is not None
         old_base = direct_lane_binding(observations)
         assert old_base is not None
-        expected = hook_state.with_direct_hook_state(old_base, **fields)
+        expected = direct_lane.with_direct_hook_state(old_base, **fields)
+        assert expected is not None and expected["local_cli_block_rules"] is True
+        assert "connector_setup_notice" not in expected and "resident_activity" not in expected
+        optional = {"home_dir", "harness_postures", "contained_sink_command", "integrity_key_b64", "integrity_key_id"}
+        assert optional.intersection(expected) == (optional if valid else set())
         base = observations if DIRECT_LANE_OBSERVATIONS_FEATURE in features else old_base
-        observed = (
-            hook_state.with_direct_hook_observations(base, **fields)
-            if current
-            else hook_state.with_direct_hook_state(base, **fields)
-        )
+        observed = direct_lane.with_direct_hook_state(base, features=features, **fields)
         pushes = []
 
         def client(*, _pushes=pushes, **kwargs):

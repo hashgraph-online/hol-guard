@@ -1,19 +1,23 @@
-"""Decode the native publisher's process-wide, observation-free dispatch tables."""
+"""Read native publisher dispatch tables and project optional fields before publication."""
 
 from __future__ import annotations
 
 import contextlib
 import json
+import os
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
+from .mdm import runtime_request
 from .mdm.runtime_request import runtime_answer
-from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _digest_v3
+from .native_hook_availability import offline_availability
+from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _digest_v3, bounded_text
 from .native_policy_snapshot_constants import NativePolicySnapshotError
 
+OBSERVATIONS = offline_availability()["hook_observations"]
 _SCHEMA = "guard-policy-publisher-transitions.v1"
 # The complete v1 program is invariant across installations. Reject even a
 # well-shaped reply that changes a single transition before sharing it.
@@ -35,6 +39,45 @@ class PublisherTransitions:
 
 
 _loaded: PublisherTransitions | None = None
+
+
+def project_optional_fields(
+    binding: Mapping[str, object], *, deadline: float | None = None
+) -> dict[str, object] | None:
+    """Ask Rust which optional fields an earlier publisher can carry before its first push."""
+    plan = OBSERVATIONS["legacy"]
+    limit = time.monotonic() + 2.0
+    facts = {k: binding[k] for k in OBSERVATIONS["fields"] if k in binding}
+    secret, identifier = OBSERVATIONS["key_pair"]
+    # Only the alphabet membership and length may leave this process for projection.
+    if secret in facts:
+        encoded = bounded_text(facts[secret], OBSERVATIONS["limits"]["encoded_key_bytes"])
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        facts[secret] = "".join("A" if ch in alphabet else "!" for ch in encoded)
+    answer = runtime_request.runtime_answer(
+        plan["feature"],
+        plan["command"],
+        {
+            "schema": plan["schema"],
+            "observations": facts,
+            "single_root_absolute": os.name == "nt" and os.path.isabs("\\"),
+        },
+        deadline=min(limit, deadline) if deadline is not None else limit,
+        output_limit=1024,
+        bounded_input=True,
+        allow_bundled_helper=True,
+    )
+    fields = answer.get("fields") if answer and answer.get("schema") == plan["schema"] else None
+    if not isinstance(fields, list) or any(not isinstance(k, str) or k not in facts for k in fields):
+        return None
+    if len(set(fields)) != len(fields) or (secret in fields) != (identifier in fields):
+        return None
+    result = {k: v for k, v in binding.items() if k not in facts or k in fields}
+    for key in OBSERVATIONS["sorted_maps"]:
+        value = result.get(key)
+        if isinstance(value, dict):
+            result[key] = dict(sorted(value.items()))
+    return result
 
 
 def _table(rows: object) -> _Table:

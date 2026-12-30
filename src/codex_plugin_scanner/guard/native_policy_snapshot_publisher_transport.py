@@ -11,6 +11,7 @@ from typing import Any, cast
 
 from .contracts.evidence import EVIDENCE_DELIVERY
 from .mdm.runtime_request import runtime_answer
+from .native_policy_publisher_transitions import OBSERVATIONS, project_optional_fields
 from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _strict_json_loads_v3, _valid_digest_v3
 from .native_policy_snapshot_constants import (
     _PUBLISH_STARTUP_TIMEOUT_SECONDS,
@@ -20,10 +21,6 @@ from .native_policy_snapshot_constants import (
     NativePolicySnapshotError,
 )
 from .native_policy_snapshot_direct_lane import DIRECT_LANE_OBSERVATIONS_FEATURE
-from .native_policy_snapshot_direct_lane_hook_state import (
-    DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE,
-    legacy_hook_state_from_observations,
-)
 from .native_policy_snapshot_generation import _clear_request_key, native_policy_snapshot_publish_request_v3
 from .native_policy_snapshot_policy import materialize_scope_request
 from .native_policy_snapshot_resident_recovery import NativePolicySnapshotRetryError as NativePolicySnapshotRetryError
@@ -163,9 +160,7 @@ def _publish_snapshot_v3(
     planned_windows_consumer = False
     sent_consumer: str | None = None
     normalize_lane = DIRECT_LANE_OBSERVATIONS_FEATURE in getattr(capabilities, "features", ())
-    normalize_hook_state = normalize_lane and DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE in getattr(
-        capabilities, "features", ()
-    )
+    normalize_hook_state = set(getattr(capabilities, "features", ())).issuperset(OBSERVATIONS["requires"])
 
     def make_head(features: frozenset[str]) -> tuple[bytearray, float]:
         nonlocal planned_consumer, planned_windows_consumer
@@ -218,7 +213,7 @@ def _publish_snapshot_v3(
             if normalize_hook_state:
                 settings["normalize_direct_hook_state"] = os.name == "nt" and os.path.isabs("\\")
         request_bytes = _canonical_json_bytes_v3(materialize_scope_request(publication_request, features))
-        _fit_settings(settings, preparation_deadline, DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE not in features)
+        _fit_settings(settings, preparation_deadline, OBSERVATIONS["feature"] not in features)
         lane = settings.get("direct_lane")
         publication = lane.get("evidence_consumer") if isinstance(lane, dict) else None
         planned_consumer = publication if isinstance(publication, str) else None
@@ -297,7 +292,7 @@ def _fit_settings(settings: dict[str, object], deadline: float | None, legacy: b
         legacy or len(_canonical_json_bytes_v3(settings)) > POLICY_SNAPSHOT_MAX_BYTES
     ):
         settings.pop("normalize_direct_hook_state")
-        lane = legacy_hook_state_from_observations(lane, deadline=deadline)
+        lane = project_optional_fields(lane, deadline=deadline)
         settings["direct_lane"] = lane
     if lane is None or len(_canonical_json_bytes_v3(settings)) > POLICY_SNAPSHOT_MAX_BYTES:
         settings.pop("direct_lane")

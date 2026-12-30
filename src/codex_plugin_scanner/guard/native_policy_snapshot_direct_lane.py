@@ -21,13 +21,13 @@ import contextlib
 import os
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 
 from .contracts.evidence import EVIDENCE_DELIVERY
-from .native_policy_publisher_transitions import LANE_REVISION
+from .native_policy_publisher_transitions import LANE_REVISION, OBSERVATIONS, project_optional_fields
+from .native_policy_snapshot_codec import bounded_arguments, bounded_base64, bounded_text, bounded_text_map
 from .native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
-from .native_policy_snapshot_direct_lane_hook_state import with_direct_hook_state as with_direct_hook_state
 from .native_policy_snapshot_direct_lane_owner import (
     AckTarget,
     WorkspaceReadinessLease,
@@ -45,8 +45,6 @@ DIRECT_LANE_ACK_LEASE_MS = 45_000
 # Renew once a third of the lease has elapsed so slow polls under load cannot lapse it.
 DIRECT_LANE_ACK_RENEW_REMAINING_MS = 30_000
 
-# Mirrors the resident limits in guard-policy-snapshot's direct_lane module.
-
 # Serializes each barrier value change with its file operation, so a renewal
 # can never resurrect an ACK that a concurrent withdrawal just unlinked.
 _ACK_LOCK = threading.Lock()
@@ -56,6 +54,48 @@ _ACK_LOCK = threading.Lock()
 _EVIDENCE_CONSUMER_LOCK = threading.Lock()
 DIRECT_LANE_OBSERVATIONS_FEATURE = "native-policy-snapshot-direct-lane-observations-v1"
 LANE_BINDING_FEATURE = "native-policy-direct-lane-binding-v3"
+
+
+def with_direct_hook_state(
+    binding: Mapping[str, object] | None,
+    *,
+    features: Collection[str] = (),
+    home_dir: str,
+    harness_postures: Mapping[str, str],
+    local_cli_block_rules: bool,
+    evidence_drain: bool,
+    contained_sink_command: Sequence[str] | None = None,
+    integrity_key: tuple[bytes, str] | None = None,
+    connector_setup_notice: bool = False,
+    resident_activity: bool = False,
+) -> dict[str, object] | None:
+    """Frame host observations once for native selection, including on older publishers."""
+    if binding is None:
+        return None
+    flags = {
+        "local_cli_block_rules": local_cli_block_rules,
+        "evidence_drain": evidence_drain,
+        "connector_setup_notice": connector_setup_notice,
+        "resident_activity": resident_activity,
+    }
+    limits = OBSERVATIONS["limits"]
+    replaced = binding.keys() & set(OBSERVATIONS["fields"])
+    bound = {k: v for k, v in binding.items() if k not in replaced and k not in flags}
+    bound.update({k: flags[k] for k in OBSERVATIONS["required_flags"]})
+    bound.update({k: True for k in OBSERVATIONS["true_only"] if flags[k]})
+    bound["home_dir"] = bounded_text(home_dir, limits["path_bytes"])
+    bound["harness_postures"] = bounded_text_map(harness_postures, limits["postures"], limits["harness_bytes"])
+    if contained_sink_command is not None:
+        bound["contained_sink_command"] = bounded_arguments(
+            contained_sink_command, limits["sink_args"], limits["argument_bytes"]
+        )
+    if integrity_key is not None:
+        key, identifier = OBSERVATIONS["key_pair"]
+        bound[key] = bounded_base64(integrity_key[0], limits["raw_key_bytes"])
+        bound[identifier] = bounded_text(integrity_key[1], limits["key_id_bytes"])
+    if replaced or not set(features).issuperset(OBSERVATIONS["requires"]):
+        return project_optional_fields(bound)
+    return bound
 
 
 def direct_lane_binding(

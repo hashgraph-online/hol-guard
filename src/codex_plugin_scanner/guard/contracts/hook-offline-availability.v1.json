@@ -101,6 +101,11 @@
   "hook_observations": {
     "feature": "native-policy-snapshot-direct-lane-hook-observations-v1",
     "fields": ["home_dir", "harness_postures", "contained_sink_command", "integrity_key_b64", "integrity_key_id"],
+    "requires": ["native-policy-snapshot-direct-lane-observations-v1", "native-policy-snapshot-direct-lane-hook-observations-v1"],
+    "required_flags": ["local_cli_block_rules", "evidence_drain"],
+    "true_only": ["connector_setup_notice", "resident_activity"],
+    "key_pair": ["integrity_key_b64", "integrity_key_id"],
+    "sorted_maps": ["harness_postures"],
     "limits": {
       "path_bytes": 4096,
       "postures": 32,
