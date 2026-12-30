@@ -247,6 +247,7 @@ def test_script_comments_are_quiet(tmp_path: Path, suffix: str, source: str) -> 
         "import { shared } from './state.js'; const { push } = shared; push.call(shared, 'eval(x)');\n",
         "import { shared } from './state.js'; const { push: put } = shared; put.apply(shared, ['eval(x)']);\n",
         "import { shared } from './state.js'; Object.setPrototypeOf(shared, { payload: 'eval(x)' });\n",
+        "import { shared } from './state.js'; import { mutate } from './mutator.js'; mutate(shared, { payload: 'eval(x)' });\n",
         "import { shared } from './state.js'; shared['push']('eval(x)');\n",
         "import { shared } from './state.js'; shared.values.set('a', 'eval(x)');\n",
         "import { shared } from './state.js'; const own = shared; own.add('eval(x)');\n",

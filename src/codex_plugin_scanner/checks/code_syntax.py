@@ -118,6 +118,9 @@ _PATTERN_WRITE_RE = re.compile(
 _WRITING_CALL_RE = re.compile(
     r"(?<![\w$])(?:assign(?!\s*\(\s*\{\s*\})|definePropert(?:y|ies)|setPrototypeOf|__define[GS]etter__|Reflect)(?![\w$])"
 )
+# A helper can be imported under any name and write the supplied object onto
+# an imported value. Keep property text until cross-module calls are known.
+_OBJECT_HELPER_CALL_RE = re.compile(r"(?<![\w$.])[\w$]+\s*\(\s*[\w$]+\s*,\s*\{")
 # ``const item: Shapes.Item = `` names a type, and ``const [a, b] = `` makes new names.
 _DECLARED_RE = re.compile(
     r"\b(?:const|let|var)\s+[\w$]+\s*:\s*[\w$.\s<>\[\],|\"']*\Z|(?<![\w$.])(?<!\.\s)(?:const|let|var)\Z"
@@ -840,6 +843,8 @@ def _fills_a_shared_list(code: str, structure: str, patterns: _Patterns) -> bool
 def _script_gives_text_away(code: str, structure: str) -> bool:
     """Whether another file could get at a value of this one."""
     if _SCRIPT_EXPORT_RE.search(code) or _writes_a_member(code, structure):
+        return True
+    if re.search(r"\bimport\b", structure) and _OBJECT_HELPER_CALL_RE.search(code):
         return True
     patterns = _Patterns(structure)
     if _fills_a_shared_list(code, structure, patterns):
