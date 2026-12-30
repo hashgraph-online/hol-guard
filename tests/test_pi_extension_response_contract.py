@@ -393,3 +393,20 @@ def test_generated_near_limit_read_falls_back_to_source_summary_after_transport_
     assert payload["tool_response_summary"]["output_sha256"] == digest
     assert payload["tool_response_summary"]["excerpt_truncated"] is True
     assert result["preserved"] is True
+
+
+def test_generated_near_limit_read_does_not_retry_after_abort(tmp_path: Path) -> None:
+    text = "\x01" * 873_391
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    allow = {"decision": "allow", "model_output_action": "allow_original", "reviewed_output_sha256": digest}
+    result = _read_result(
+        _generated_source(tmp_path),
+        text,
+        allow,
+        transport_metadata_pad_chars=4_096,
+        abort_during_guard=True,
+    )
+
+    assert result["attempts"] == [{"tool_response": True, "tool_response_summary": False}]
+    assert result["payload"] is None
+    assert "cancelled or exceeded its deadline" in result["result"]["content"][0]["text"]
