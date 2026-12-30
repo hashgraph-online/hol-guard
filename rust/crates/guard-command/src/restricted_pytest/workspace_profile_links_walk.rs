@@ -10,6 +10,7 @@ use listing::{Kind, Lister};
 
 use super::{Bounds, FileId, LINKED_PROTECTED_REASON_CODE, LINK_CHECK_BUDGET_REASON_CODE};
 use crate::restricted_command::RestrictedPytestError;
+use crate::restricted_pytest::git_folders::Counts;
 
 #[path = "workspace_profile_links_listing.rs"]
 mod listing;
@@ -59,10 +60,20 @@ pub(super) fn walk(
     root: &Path,
     bounds: Bounds,
     sensitive: &dyn Fn(&str, bool) -> bool,
-    mut visit: impl FnMut(&Path, &str, Entry<'_>),
+    visit: impl FnMut(&Path, &str, Entry<'_>),
 ) -> Result<bool, RestrictedPytestError> {
+    counting(root, bounds, sensitive, visit).map(|(stable, _)| stable)
+}
+
+/// [`walk`], also saying how much it listed.
+pub(super) fn counting(
+    root: &Path,
+    bounds: Bounds,
+    sensitive: &dyn Fn(&str, bool) -> bool,
+    mut visit: impl FnMut(&Path, &str, Entry<'_>),
+) -> Result<(bool, Counts), RestrictedPytestError> {
     let started = Instant::now();
-    let mut seen = 0usize;
+    let mut counts = Counts::default();
     let mut stable = true;
     let mut lister = Lister::default();
     let mut pending = vec![(root.to_path_buf(), String::new(), false)];
@@ -81,9 +92,11 @@ pub(super) fn walk(
             }
             Err(_) => return Err(unfound()),
         }
+        let in_git = relative == ".git" || relative.starts_with(".git/");
         while let Some(entry) = lister.next_entry() {
-            seen += 1;
-            if seen > bounds.entries || started.elapsed() > bounds.time {
+            counts.all += 1;
+            counts.in_git += usize::from(in_git);
+            if counts.all > bounds.entries || started.elapsed() > bounds.time {
                 return Err(budget());
             }
             let entry = match entry {
@@ -147,7 +160,7 @@ pub(super) fn walk(
             }
         }
     }
-    Ok(stable)
+    Ok((stable, counts))
 }
 
 /// An entry removed after its directory was listed.

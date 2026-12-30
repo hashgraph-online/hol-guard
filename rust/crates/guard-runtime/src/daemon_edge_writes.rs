@@ -647,6 +647,14 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                 Some("create") => {
                     exact_fields(&["profile_version", "action", "scope", "name", "request_id"])
                 }
+                Some("join_inbox") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "expected_name",
+                    "device_key_id",
+                ]),
                 Some("private_inbox") => exact_fields(&[
                     "profile_version",
                     "action",

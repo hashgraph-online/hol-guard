@@ -2242,6 +2242,10 @@ mod funsub_tests;
 mod prefix_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_syntax_check_tests.rs"]
+mod syntax_check_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_operands_tests.rs"]
 mod operands_tests;
 

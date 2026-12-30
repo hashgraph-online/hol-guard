@@ -36,7 +36,7 @@ export async function connectorStatus(
     state: "open" | "closed";
     session_id?: string;
     waiting?: boolean;
-    discovery?: "waiting" | "initializing" | "tools_requested" | "setup_failed";
+    discovery?: "waiting" | "initializing" | "tools_requested" | "setup_failed" | "conversation_missing";
   };
 }
 
@@ -60,7 +60,7 @@ export function CloudConnector({
   skip,
 }: {
   inline?: ChatSnapshot | null;
-  skip?: () => void;
+  skip?: { label: string; run: () => void };
   onChange?: () => void;
   onConnecting?: (active: boolean) => void;
   scope: ContextWorkspaceScope;
@@ -233,6 +233,8 @@ export function CloudConnector({
     switch (discovery) {
       case "wrong_project":
         return `${name} connected to a different project. Disconnect it and choose this project when reconnecting.`;
+      case "conversation_missing":
+        return "Guard couldn’t tell which Grok chat asked for access. Nothing was shared. Disconnect and use a connector that identifies the chat. Your draft stays here.";
       case "setup_failed":
         return `Guard couldn’t start a connection for ${name}. Disconnect it and try again. Your draft stays here.`;
       case "unconfirmed":
@@ -271,8 +273,8 @@ export function CloudConnector({
         <>
           {open === false && <p>Guard can’t reach {name} yet. Opening the app won’t connect it. Your draft stays here.</p>}
           {skip && open === false && snapshot?.status.state === "closed" && (
-            <ActionButton variant="quiet" disabled={disabled || busy || !!proof} onClick={skip}>
-              Continue without {name}
+            <ActionButton variant="quiet" disabled={disabled || busy || !!proof} onClick={skip.run}>
+              {skip.label}
             </ActionButton>
           )}
         </>

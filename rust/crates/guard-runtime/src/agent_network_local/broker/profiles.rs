@@ -131,19 +131,34 @@ fn request(body: &Value, scope: &str) -> Reply {
         return Err((409, json!({"error":"network_selection_changed"})));
     }
     match action {
-        "private_inbox" if valid_name(&body["expected_name"]) => {
-            exact(
-                body,
-                &[
-                    "profile_version",
-                    "action",
-                    "scope",
-                    "profile_id",
-                    "expected_name",
-                    "network_id",
-                    "agent_ref",
-                ],
-            )?;
+        "private_inbox" | "join_inbox" if valid_name(&body["expected_name"]) => {
+            if action == "join_inbox" {
+                exact(
+                    body,
+                    &[
+                        "profile_version",
+                        "action",
+                        "scope",
+                        "profile_id",
+                        "expected_name",
+                        "device_key_id",
+                    ],
+                )?;
+                payload["action"] = json!("private_inbox");
+            } else {
+                exact(
+                    body,
+                    &[
+                        "profile_version",
+                        "action",
+                        "scope",
+                        "profile_id",
+                        "expected_name",
+                        "network_id",
+                        "agent_ref",
+                    ],
+                )?;
+            }
             payload["profileId"] = json!(body["profile_id"]
                 .as_str()
                 .filter(|id| is_uuid(id))

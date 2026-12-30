@@ -69,6 +69,14 @@ fn entry_is_the_only_launcher(text: &str, workspace: &Path, home: &str) -> bool 
     if let Some(projected) = super::generic::contained_target(text, context) {
         return projected != text && entry_is_the_only_launcher(&projected, workspace, home);
     }
+    let plan = super::contained_wrapper_plan(text, root, None, Some(home), None);
+    // Guard's own sink runs text whose `cd` it cannot take off from the
+    // session's workspace, whatever folder the `cd` enters. The runtime's sink
+    // starts it in that folder, where it was judged.
+    if plan.refusal.is_some() && plan.anchored_sibling_root.is_some() {
+        return super::generic::contained_publish::split(text).is_none()
+            && exact_shape(text, workspace).is_none();
+    }
     if !super::workspace_contained::scratch::followable(text, workspace, Path::new(home)) {
         return false;
     }
@@ -77,7 +85,6 @@ fn entry_is_the_only_launcher(text: &str, workspace: &Path, home: &str) -> bool 
     {
         return false;
     }
-    let plan = super::contained_wrapper_plan(text, root, None, Some(home), None);
     if plan.worktree_add.is_some() {
         return false;
     }

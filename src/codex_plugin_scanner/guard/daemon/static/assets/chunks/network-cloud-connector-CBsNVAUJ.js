@@ -182,6 +182,8 @@ function CloudConnector({
     switch (discovery) {
       case "wrong_project":
         return `${name} connected to a different project. Disconnect it and choose this project when reconnecting.`;
+      case "conversation_missing":
+        return "Guard couldn’t tell which Grok chat asked for access. Nothing was shared. Disconnect and use a connector that identifies the chat. Your draft stays here.";
       case "setup_failed":
         return `Guard couldn’t start a connection for ${name}. Disconnect it and try again. Your draft stays here.`;
       case "unconfirmed":
@@ -225,10 +227,7 @@ function CloudConnector({
             name,
             " yet. Opening the app won’t connect it. Your draft stays here."
           ] }),
-          skip && open === false && snapshot?.status.state === "closed" && /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "quiet", disabled: disabled || busy || !!proof, onClick: skip, children: [
-            "Continue without ",
-            name
-          ] })
+          skip && open === false && snapshot?.status.state === "closed" && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: disabled || busy || !!proof, onClick: skip.run, children: skip.label })
         ] }),
         retrying && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard couldn’t check the connection. Trying again…" }),
         snapshot === null ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
