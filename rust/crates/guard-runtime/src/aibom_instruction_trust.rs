@@ -1,55 +1,58 @@
 //! Report-only instruction trust facts. They do not authorize any action.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 
-const SCOPE: &[&str] = &[
-    "scope",
-    "purpose",
-    "overview",
-    "requirements",
-    "constraints",
-    "responsibilities",
-];
-const BOUNDARY: &[&str] = &[
-    "must not",
-    "never",
-    "do not",
-    "allowed",
-    "forbidden",
-    "required",
-    "read-only",
-    "write access",
-    "network access",
-];
-const CAPABILITY: &[&str] = &[
-    "shell",
-    "command",
-    "tool",
-    "network",
-    "write",
-    "delete",
-    "execute",
-    "remote code",
-];
-const SECRET: &[&str] = &["secret", "token", "password", "credential", "api key"];
-const GOVERNANCE: &[&str] = &[
-    "review",
-    "approval",
-    "owner",
-    "maintainer",
-    "change control",
-    "versioned",
-    "reviewed by",
-];
-const PROVENANCE: &[&str] = &[
-    "source",
-    "repository",
-    "repo",
-    "commit",
-    "homepage",
-    "reference",
-    "standard",
-];
+const RULE_DATA: &str = include_str!(
+    "../../../../src/codex_plugin_scanner/guard/contracts/data/trust/instruction-rubric.v1.json"
+);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Terms {
+    scope: Vec<String>,
+    boundary: Vec<String>,
+    capability: Vec<String>,
+    secret: Vec<String>,
+    governance: Vec<String>,
+    provenance: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rule {
+    id: String,
+    scores: Vec<u8>,
+    rationales: [String; 2],
+    evidence_limit: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rubric {
+    schema: String,
+    terms: Terms,
+    operational_roles: Vec<String>,
+    operational_kinds: Vec<String>,
+    adapters: [Rule; 5],
+}
+
+fn rubric() -> &'static Rubric {
+    static TABLE: OnceLock<Rubric> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let table: Rubric =
+            serde_json::from_str(RULE_DATA).expect("compiled instruction trust rubric");
+        assert_eq!(table.schema, "guard.instruction-trust-rubric.v1");
+        for ((rule, length), (id, _, _)) in table.adapters.iter().zip([16, 4, 4, 4, 4]).zip(RUBRIC)
+        {
+            assert_eq!(rule.id, id);
+            assert_eq!(rule.scores.len(), length);
+            assert!(rule.scores.iter().all(|score| *score <= 100));
+            assert!(rule.evidence_limit <= 6);
+        }
+        table
+    })
+}
 
 #[derive(Serialize)]
 pub struct Adapter {
@@ -94,16 +97,12 @@ fn term_matches(text: &str, term: &str) -> bool {
     })
 }
 
-fn terms(text: &str, values: &[&'static str]) -> Vec<&'static str> {
+fn terms<'a>(text: &str, values: &'a [String]) -> Vec<&'a str> {
     values
         .iter()
-        .copied()
+        .map(String::as_str)
         .filter(|term| term_matches(text, term))
         .collect()
-}
-
-fn score(count: usize, levels: [u8; 4]) -> u8 {
-    levels[count.min(3)]
 }
 
 fn adapt(
@@ -150,13 +149,12 @@ pub fn analyze(
             headings.push(line);
         }
     }
-    let structure = match (is_json_object, lines, headings.is_empty()) {
-        (true, _, _) => 95,
-        (false, 6.., false) => 92,
-        (false, 4.., _) => 78,
-        (false, 2.., _) => 60,
-        _ => 35,
-    };
+    let table = rubric();
+    let rules = &table.adapters;
+    let line_bucket = (lines / 2).min(3);
+    let structure_index =
+        usize::from(is_json_object) * 8 + line_bucket * 2 + usize::from(!headings.is_empty());
+    let structure = rules[0].scores[structure_index];
     let ascii_lower;
     let lower = if let Some(terms) = term_text {
         terms
@@ -164,64 +162,42 @@ pub fn analyze(
         ascii_lower = text.to_ascii_lowercase();
         &ascii_lower
     };
-    let scope = terms(lower, SCOPE);
-    let boundary = terms(lower, BOUNDARY);
-    let capability = terms(lower, CAPABILITY);
-    let secret = terms(lower, SECRET);
-    let governance = terms(lower, GOVERNANCE);
-    let mut provenance = terms(lower, PROVENANCE);
-    if lower.contains("http://") || lower.contains("https://") {
+    let scope = terms(lower, &table.terms.scope);
+    let boundary = terms(lower, &table.terms.boundary);
+    let capability = terms(lower, &table.terms.capability);
+    let secret = terms(lower, &table.terms.secret);
+    let governance = terms(lower, &table.terms.governance);
+    let mut provenance = terms(lower, &table.terms.provenance);
+    if (lower.contains("http://") || lower.contains("https://")) && !provenance.contains(&"url") {
         provenance.push("url");
     }
-    let operational = matches!(
-        role,
-        "agents_md"
-            | "claude_md"
-            | "cursor_rules"
-            | "mcp_json"
-            | "policy_md"
-            | "security_md"
-            | "prompt_pack"
-            | "unknown_instruction"
-    ) || matches!(item_kind, "agent" | "daemon_plugin" | "prompt_pack");
+    let operational = table.operational_roles.iter().any(|value| value == role)
+        || table
+            .operational_kinds
+            .iter()
+            .any(|value| value == item_kind);
     let safety_terms = !capability.is_empty() || !secret.is_empty();
-    let boundaries = match (!boundary.is_empty(), safety_terms) {
-        (true, true) => 95,
-        (true, false) => 78,
-        (false, true) => 58,
-        (false, false) => 35,
-    };
+    let boundaries =
+        rules[2].scores[usize::from(!boundary.is_empty()) * 2 + usize::from(safety_terms)];
     let adapters = [
         adapt(
             structure,
-            if structure >= 80 {
-                "Instruction content has enough structure to support deterministic local analysis."
-            } else {
-                "Instruction content is sparse or weakly structured, which lowers baseline trust."
-            },
+            rules[0].rationales[usize::from(structure >= 80)].as_str(),
             if headings.is_empty() { first } else { headings }.into_iter(),
-            3,
+            rules[0].evidence_limit,
         ),
         adapt(
-            score(scope.len(), [35, 55, 75, 95]),
-            if scope.is_empty() {
-                "Instruction content does not clearly state scope or purpose."
-            } else {
-                "Instruction content explicitly describes scope, purpose, or requirements."
-            },
+            rules[1].scores[scope.len().min(3)],
+            rules[1].rationales[usize::from(!scope.is_empty())].as_str(),
             scope.iter(),
-            5,
+            rules[1].evidence_limit,
         ),
         if operational {
             adapt(
                 boundaries,
-                if !boundary.is_empty() || safety_terms {
-                    "Operational guidance includes capability boundaries and safety language."
-                } else {
-                    "Operational guidance lacks explicit capability boundaries or safety constraints."
-                },
+                rules[2].rationales[usize::from(!boundary.is_empty() || safety_terms)].as_str(),
                 boundary.iter().chain(&capability).chain(&secret),
-                6,
+                rules[2].evidence_limit,
             )
         } else {
             Adapter {
@@ -232,24 +208,16 @@ pub fn analyze(
             }
         },
         adapt(
-            score(governance.len(), [30, 55, 70, 90]),
-            if governance.is_empty() {
-                "No review, ownership, or versioning language was found in the instruction content."
-            } else {
-                "Instruction content includes governance or change-control language."
-            },
+            rules[3].scores[governance.len().min(3)],
+            rules[3].rationales[usize::from(!governance.is_empty())].as_str(),
             governance.iter(),
-            5,
+            rules[3].evidence_limit,
         ),
         adapt(
-            score(provenance.len(), [25, 55, 75, 100]),
-            if provenance.is_empty() {
-                "Instruction content does not reference an external source, repository, or standard."
-            } else {
-                "Instruction content includes provenance or source references."
-            },
+            rules[4].scores[provenance.len().min(3)],
+            rules[4].rationales[usize::from(!provenance.is_empty())].as_str(),
             provenance.iter(),
-            5,
+            rules[4].evidence_limit,
         ),
     ];
     let (sum, denom) = adapters
@@ -356,3 +324,7 @@ pub(crate) fn domain_request(
         .collect(),
     ))
 }
+
+#[cfg(test)]
+#[path = "aibom_instruction_rubric_tests.rs"]
+mod rubric_tests;
