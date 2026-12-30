@@ -4,11 +4,14 @@ import json
 from pathlib import Path
 from urllib.error import HTTPError
 
+import pytest
+
 from codex_plugin_scanner import __version__
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.scanner import scan_plugin
 from codex_plugin_scanner.submission import (
     SubmissionMetadata,
+    _manifest_repository,
     build_submission_issue_body,
     build_submission_issue_title,
     build_submission_payload,
@@ -205,6 +208,22 @@ def test_resolve_submission_metadata_normalizes_npm_repository_urls(tmp_path: Pa
     )
 
     assert metadata.plugin_url == "https://github.com/acme/sample-opencode-plugin.git"
+
+
+@pytest.mark.parametrize(
+    ("repository", "expected"),
+    [
+        ("git://github.com/acme/plugin.git", "https://github.com/acme/plugin.git"),
+        ("GIT://GitHub.com/acme/plugin", "https://github.com/acme/plugin"),
+        ("git+git://github.com/acme/plugin", "https://github.com/acme/plugin"),
+        ("github:acme/plugin", "https://github.com/acme/plugin"),
+        ("acme/plugin", "https://github.com/acme/plugin"),
+        ("git://github.com.example.com/acme/plugin", "git://github.com.example.com/acme/plugin"),
+        ("git://example.com/git://github.com/acme", "git://example.com/git://github.com/acme"),
+    ],
+)
+def test_manifest_repository_maps_only_github_addresses(repository: str, expected: str) -> None:
+    assert _manifest_repository({"repository": repository}) == expected
 
 
 def test_resolve_submission_metadata_accepts_uppercase_repository_scheme(tmp_path: Path) -> None:

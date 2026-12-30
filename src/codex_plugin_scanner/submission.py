@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import HTTPError
@@ -167,11 +168,9 @@ def _manifest_repository(manifest: dict[str, object]) -> str | None:
         url = url[4:]
     if not url:
         return None
-    lowered = url.lower()
-    if lowered.startswith("git://github.com/"):
-        url = f"https://github.com/{url[len('git://github.com/') :]}"
-    elif lowered.startswith("github:"):
-        url = f"https://github.com/{url[len('github:') :]}"
+    on_github = re.fullmatch(r"(?:git://github\.com/|github:)(.*)", url, re.IGNORECASE)
+    if on_github is not None:
+        url = f"https://github.com/{on_github.group(1)}"
     elif url.count("/") == 1 and ":" not in url and not url.startswith("."):
         owner, name = url.split("/", 1)
         if owner and name and all(char.isalnum() or char in "._-" for char in owner + name):
