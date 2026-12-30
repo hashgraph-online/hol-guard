@@ -143,6 +143,17 @@ def test_installed_scanner_score_decision_current_or_prior(monkeypatch: pytest.M
     assert _selected_identity(kind) == selected
 
 
+def test_installed_agent_plugins_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.scanner_agent_plugins_installed_support import assert_installed_agent_plugins
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_agent_plugins(
+        kind, tmp_path, monkeypatch, Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]), selected[0]
+    )
+    assert _selected_identity(kind) == selected
+
+
 def _state(store: GuardStore):
     with closing(sqlite3.connect(store.path)) as connection:
         connection.execute("pragma query_only=ON")
