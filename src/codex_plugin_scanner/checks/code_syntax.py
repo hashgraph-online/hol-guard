@@ -116,7 +116,7 @@ _PATTERN_WRITE_RE = re.compile(
 )
 # ``Object.assign({}, options)`` fills a new object.
 _WRITING_CALL_RE = re.compile(
-    r"(?<![\w$])(?:assign(?!\s*\(\s*\{\s*\})|definePropert(?:y|ies)|__define[GS]etter__|Reflect)(?![\w$])"
+    r"(?<![\w$])(?:assign(?!\s*\(\s*\{\s*\})|definePropert(?:y|ies)|setPrototypeOf|__define[GS]etter__|Reflect)(?![\w$])"
 )
 # ``const item: Shapes.Item = `` names a type, and ``const [a, b] = `` makes new names.
 _DECLARED_RE = re.compile(
