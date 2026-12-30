@@ -7,9 +7,11 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import TypeVar
 
 LIVE_HOOK_VERIFICATION_CACHE_TTL_SECONDS = 15.0
 _MAX_CACHE_ENTRIES = 32
+_V = TypeVar("_V")
 
 
 @dataclass
@@ -47,7 +49,7 @@ def installs_cache_signature(installs: Sequence[Mapping[str, object]]) -> str:
     )
 
 
-def _prune_oldest(cache: dict[tuple[str, str], tuple[float, object]]) -> None:
+def _prune_oldest(cache: dict[tuple[str, str], tuple[float, _V]]) -> None:
     if len(cache) > _MAX_CACHE_ENTRIES:
         oldest = min(cache, key=lambda key: cache[key][0])
         cache.pop(oldest, None)
@@ -95,7 +97,7 @@ def get_or_probe_live_hook_verification(
             all_active_verified = bool(result) and all(result.get(harness) is True for harness in active_harnesses)
             if all_active_verified and all(result.values()):
                 _HOOK_CACHE[cache_key] = (time.monotonic(), dict(result))
-                _prune_oldest(_HOOK_CACHE)  # type: ignore[arg-type]
+                _prune_oldest(_HOOK_CACHE)
             _HOOK_INFLIGHT.pop(cache_key, None)
             inflight.event.set()
     return result
@@ -117,5 +119,5 @@ def get_or_probe_canonical_installs(
     result = probe()
     with _LOCK:
         _CANONICAL_CACHE[cache_key] = (time.monotonic(), [dict(item) for item in result])
-        _prune_oldest(_CANONICAL_CACHE)  # type: ignore[arg-type]
+        _prune_oldest(_CANONICAL_CACHE)
     return result
