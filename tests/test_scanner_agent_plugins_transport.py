@@ -16,8 +16,24 @@ from codex_plugin_scanner.guard.plugin_kit import cli
 _SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 
 
-@pytest.mark.parametrize("kind", ["valid", "state", "request_sha256", "metadata", "envelope", "nested"])
-def test_selected_reply_rejects_ambiguous_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "valid",
+        "valid_failed",
+        "state",
+        "request_sha256",
+        "metadata",
+        "envelope",
+        "nested",
+        "wrong_digest",
+        "wrong_index",
+        "failed_without_error",
+    ],
+)
+def test_selected_reply_rejects_ambiguous_or_unbound_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
     status = SimpleNamespace(
         available=True,
         compatible=True,
@@ -54,6 +70,22 @@ def test_selected_reply_rejects_ambiguous_json(tmp_path: Path, monkeypatch: pyte
             encoded = encoded.replace('"ok": true', '"ok": false, "ok": true')
         elif kind == "nested":
             encoded = "[" * 2000 + "0" + "]" * 2000
+        elif kind in {"wrong_digest", "wrong_index", "failed_without_error", "valid_failed"}:
+            document = json.loads(encoded)
+            result = document["result"]
+            if kind == "wrong_digest":
+                assert digest != "0" * 64
+                result["request_sha256"] = "0" * 64
+            elif kind == "wrong_index":
+                result["package_index"] = 8
+            else:
+                result["state"] = "failed"
+                result["metadata"]["conformant"] = "false"
+                if kind == "valid_failed":
+                    result["diagnostics"] = [
+                        {"code": "synthetic_format_error", "level": "error", "section": None, "location": "plugin.json"}
+                    ]
+            encoded = json.dumps(document)
         return SimpleNamespace(
             stdout=encoded,
             returncode=0,
@@ -66,6 +98,8 @@ def test_selected_reply_rejects_ambiguous_json(tmp_path: Path, monkeypatch: pyte
     check, integration = agent_plugins.check_agent_plugins(tmp_path, 7, _SCHEMA)
     assert len(calls) == 1
     assert json.loads(calls[0])["scanner_package_index"] == 7
-    assert check.passed == check.completed == (kind == "valid")
-    assert integration.status == ("completed" if kind == "valid" else "unavailable")
-    assert integration.findings_count == 0
+    assert check.passed == (kind == "valid")
+    completed = kind in {"valid", "valid_failed"}
+    assert check.completed == completed
+    assert integration.status == ("completed" if completed else "unavailable")
+    assert integration.findings_count == (1 if kind == "valid_failed" else 0)
