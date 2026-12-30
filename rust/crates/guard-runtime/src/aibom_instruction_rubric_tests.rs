@@ -42,12 +42,21 @@ fn packaged_instruction_rubric_preserves_historical_scores_and_evidence() {
         ] {
             assert_eq!(domain[key], expected[key], "{} {key}", row["case"]);
         }
-        for (native, historical) in domain["adapters"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .zip(expected["adapters"].as_array().unwrap())
-        {
+        let native_adapters = domain["adapters"].as_array().unwrap();
+        let historical_adapters = expected["adapters"].as_array().unwrap();
+        assert_eq!(
+            native_adapters.len(),
+            historical_adapters.len(),
+            "{}",
+            row["case"]
+        );
+        assert_eq!(
+            actual.adapters.len(),
+            historical_adapters.len(),
+            "{}",
+            row["case"]
+        );
+        for (native, historical) in native_adapters.iter().zip(historical_adapters) {
             for key in ["adapter_id", "label", "weight", "emitted"] {
                 assert_eq!(native[key], historical[key], "{} {key}", row["case"]);
             }
