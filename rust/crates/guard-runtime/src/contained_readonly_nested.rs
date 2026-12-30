@@ -11,9 +11,9 @@ pub(in super::super) fn eligible(core: &str, root: &Path, directory: &Path) -> b
         && matches!(program(core), Some((None, (_, _, Kind::NodeTool))))
 }
 
-pub(super) struct Nested<'a> {
-    pub(super) original: &'a Map<String, Value>,
-    pub(super) directory: &'a Path,
+pub(in super::super) struct Nested<'a> {
+    pub(in super::super) original: &'a Map<String, Value>,
+    pub(in super::super) directory: &'a Path,
 }
 
 impl Nested<'_> {
