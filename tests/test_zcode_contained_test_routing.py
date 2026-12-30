@@ -59,6 +59,7 @@ def _discard(argv: list[str]) -> None:
     ],
 )
 def test_routes_multifile_vitest_to_authenticated_sink(containment_resident, tmp_path, monkeypatch, harness, keys):
+    native_host = sys.platform == "darwin"
     monkeypatch.setattr(sys, "platform", "darwin")
     event_key, tool_key, input_key = keys
     payload = {
@@ -73,7 +74,14 @@ def test_routes_multifile_vitest_to_authenticated_sink(containment_resident, tmp
     assert updated["timeout"] == 120000
     argv = _argv(result)
     try:
-        assert "execute-contained-test" in argv
+        if native_host:
+            from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+            identity = native_runtime_status().identity
+            assert identity is not None
+            assert argv[:2] == [str(identity.path), "contained-workspace-sink"]
+        else:
+            assert "execute-contained-test" in argv
         assert argv[argv.index("--harness") + 1] == harness
         assert argv[argv.index("--guard-home") + 1] == str(tmp_path / "guard")
         assert argv[argv.index("--home") + 1] == str(tmp_path)
@@ -133,7 +141,8 @@ def test_without_a_workspace_the_receipt_stands_unasked(monkeypatch, tmp_path):
 
 @pytest.fixture
 def routing_inputs(containment_resident, tmp_path, monkeypatch):
-    monkeypatch.setattr(sys, "platform", "darwin")
+    # Request another host so the resident uses the supplied launcher.
+    monkeypatch.setattr(sys, "platform", "linux" if sys.platform == "darwin" else "darwin")
     return {
         "hookEventName": "PreToolUse",
         "toolName": "Bash",
