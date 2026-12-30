@@ -18,8 +18,9 @@
 
 use super::{
     changes_directory, exact_model, exact_model_within, forks, leading_cd_target, plain_segment,
-    separators, MAX_SEGMENTS,
+    separators, unfollowed_directory_change, MAX_SEGMENTS,
 };
+use crate::pretool::directory_targets::logical_climb::climbs_through_a_link;
 use crate::pretool::segment_proof::{
     cwd_read_executable, exact_safe_segment_with_context, makes_absolute_folders,
 };
@@ -36,6 +37,13 @@ const MAX_POSSIBLE_DIRECTORIES: usize = 12;
 
 /// Bound the proofs of one walk, each a step in one directory.
 const MAX_PROOFS: usize = 256;
+
+/// Whether every later directory change goes where its text says.
+pub(super) fn cds_can_be_followed(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    exact_model(model)
+        && !model.segments[1..].iter().any(unfollowed_directory_change)
+        && !climbs_through_a_link(model, context)
+}
 
 pub(in crate::pretool) fn read_only_cd_walk(
     model: &CanonicalCommandV1,
@@ -68,12 +76,17 @@ pub(in crate::pretool) fn read_only_cd_walk(
     {
         return false;
     }
-    if crate::pretool::git_helper_context::leaves_a_helper_unprobed(model, context) {
+    if climbs_through_a_link(model, context)
+        || crate::pretool::git_helper_context::leaves_a_helper_unprobed(model, context)
+    {
         return false;
     }
     let mut reach = Reach::from(start);
     // Every directory a `cd` could have left behind, for the Git reads.
     let mut possible = vec![start.to_owned()];
+    // `cd <a> || echo none` never prints when nothing stops the `cd`. The
+    // step is still read, in the folder the list started in.
+    let unreached = possible.clone();
     let mut changes = 0usize;
     let mut proofs = 0usize;
     for (index, segment) in model.segments.iter().enumerate() {
@@ -83,12 +96,13 @@ pub(in crate::pretool) fn read_only_cd_walk(
         if !changes_directory(segment) {
             let directories = if git_step(model, index) {
                 &possible
+            } else if reach.here().is_empty() {
+                &unreached
             } else {
                 reach.here()
             };
             proofs += directories.len();
             let proved = proofs <= MAX_PROOFS
-                && !directories.is_empty()
                 && directories.iter().all(|cwd| {
                     let there = PathContext {
                         cwd: Some(cwd),
@@ -111,7 +125,7 @@ pub(in crate::pretool) fn read_only_cd_walk(
         // walk does not model. `cd -` goes back to `$OLDPWD`, not to a folder
         // named `-`. `! cd <dir>` succeeds when the `cd` failed.
         if segment.executable.as_deref() != Some("cd")
-            || !segment.text.trim_start().starts_with("cd")
+            || !spells_cd_first(segment)
             || (index == 0 && !leads_the_text(model))
             || segment
                 .arguments
@@ -146,6 +160,16 @@ pub(in crate::pretool) fn read_only_cd_walk(
     }
     // A chain with one `cd` is the leading-`cd` proofs' own shape.
     changes >= 2
+}
+
+/// Whether the step starts with `cd` itself, however it is quoted, and not
+/// with a word such as `!` before it.
+fn spells_cd_first(segment: &CommandSegmentV1) -> bool {
+    segment
+        .text
+        .split_whitespace()
+        .next()
+        .is_some_and(|word| word.replace(['\'', '"', '\\'], "") == "cd")
 }
 
 /// Whether nothing stands before the first step, such as the `!` that turns
@@ -279,7 +303,7 @@ pub(in crate::pretool) fn and_chained_cds(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<Vec<(CanonicalCommandV1, Option<String>)>> {
-    if !exact_model(model) {
+    if !exact_model(model) || climbs_through_a_link(model, context) {
         return None;
     }
     let separators = separators(model)?;

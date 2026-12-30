@@ -28,7 +28,10 @@ use crate::{CanonicalCommandV1, CommandSegmentV1};
 #[path = "command_sequences_cd_walk.rs"]
 mod cd_walk;
 pub(in crate::pretool) use cd_walk::and_chained_cds;
-use cd_walk::{and_chained_cd_reads, and_chained_cd_reads_before_report, cd_then_read_sequence};
+use cd_walk::{
+    and_chained_cd_reads, and_chained_cd_reads_before_report, cd_then_read_sequence,
+    cds_can_be_followed,
+};
 
 // The flat proof after one leading `cd` checks each step once where it runs,
 // so only the parser bounds its length; an unrolled `for` loop easily passes
@@ -207,7 +210,7 @@ pub(in crate::pretool) fn leading_semicolon_cd_nested(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<(String, CanonicalCommandV1)> {
-    if !exact_model(model) || model.segments[1..].iter().any(unfollowed_directory_change) {
+    if !cds_can_be_followed(model, context) {
         return None;
     }
     let separators = separators(model)?;
@@ -251,7 +254,7 @@ pub(in crate::pretool) fn leading_and_cd_nested(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<(String, CanonicalCommandV1, CanonicalCommandV1)> {
-    if !exact_model(model) || model.segments[1..].iter().any(unfollowed_directory_change) {
+    if !cds_can_be_followed(model, context) {
         return None;
     }
     let separators = separators(model)?;

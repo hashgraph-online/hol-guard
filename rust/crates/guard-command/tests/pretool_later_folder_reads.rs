@@ -44,6 +44,9 @@ fn a_read_after_a_later_cd_is_proved_in_the_folder_it_runs_in() {
         "cd ~/code/app-portal && ls; cd ~/code/service-api && wc -l only-api.txt src/index.ts".to_owned(),
         format!("cd {code}/app-portal && grep -c zz only-web.txt || echo none; cd {code}/service-api && cat only-api.txt"),
         format!("cd {code}/app-portal && cat only-web.txt; cd {code}/service-api && {long}"),
+        format!("cd {code}/app-portal || echo none; cd {code}/service-api && cat only-api.txt"),
+        format!("cd {code}/app-portal && cat only-web.txt; 'cd' {code}/service-api && cat only-api.txt"),
+        format!("\\cd {code}/app-portal && cat only-web.txt; \\cd {code}/service-api && cat only-api.txt"),
     ] {
         assert_eq!(action(&space, &command), "allow", "{command}");
     }
@@ -70,12 +73,40 @@ fn a_later_cd_keeps_the_review_of_what_it_leads_to() {
         ),
         // `!` runs the read where the failed `cd` left the shell.
         format!("! cd {code}/app-portal && cat .env; cd {code}/app-portal && ls"),
+        format!("{web}; ! cd {code}/service-api && cat only-api.txt"),
+        format!("cd {code}/app-portal || cat {code}/service-api/.env; cd {code}/service-api && ls"),
         // A step that may leave a program or a setting behind is no read.
         format!("{web}; PATH=. ; cd {code}/service-api && cat only-api.txt"),
         format!("{web}; pushd {code}/service-api && cat .env"),
     ] {
         assert_ne!(action(&space, &command), "allow", "{command}");
     }
+}
+
+/// The shell climbs out of the path it was given, so `cd ..` after a link goes
+/// to the folder that holds the link and not to the one that holds its target.
+#[test]
+fn a_climb_after_a_link_keeps_the_review_of_the_folder_the_shell_enters() {
+    let (space, _cleanup) = folder_of_projects("later-folder-link");
+    let code = space.project.display();
+    write(&space.project.join("app-portal/deep/only-deep.txt"), "x\n");
+    write(&space.project.join("app-portal/report.txt"), "x\n");
+    let link = |from: &str, to: &str| {
+        std::os::unix::fs::symlink(space.project.join(from), space.project.join(to)).unwrap();
+    };
+    link("app-portal/deep", "alias");
+    link("service-api/.env", "report.txt");
+    for command in [
+        format!("cd {code}/alias && cat only-deep.txt; cd .. && cat report.txt"),
+        format!("cd {code}/alias && cat only-deep.txt && cd .. && cat report.txt"),
+        format!("cd {code}/alias; cd ..; cat report.txt"),
+        "cd ~/code/alias && cat only-deep.txt; cd .. && cat report.txt".to_owned(),
+    ] {
+        assert_ne!(action(&space, &command), "allow", "{command}");
+    }
+    let command =
+        format!("cd {code}/app-portal/deep && cat only-deep.txt; cd .. && cat report.txt");
+    assert_eq!(action(&space, &command), "allow", "{command}");
 }
 
 /// The Git floor inspects a repository's helpers only where it follows the
