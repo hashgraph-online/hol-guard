@@ -281,9 +281,11 @@ pub(super) fn only_checks_syntax(piece: &str, text: &str) -> bool {
         .filter(|word| !word.is_empty())
         .skip_while(|word| SHELL_PREFIXES.contains(word) && !is_launcher(word))
         .collect();
-    // The piece is a slice of the text, so where it starts says which loop it
-    // stands in. One that is not a slice of it stands in none.
-    let at = (piece.as_ptr() as usize).checked_sub(text.as_ptr() as usize);
+    // The shell's name is a slice of the text, so where it starts says which
+    // loop it stands in. One that is not a slice of it stands in none.
+    let at = words
+        .first()
+        .and_then(|shell| (shell.as_ptr() as usize).checked_sub(text.as_ptr() as usize));
     syntax_check::only_checks_syntax(&words, |name| {
         at.is_some_and(|at| syntax_check::loops_over_scripts(text, at, name))
     })

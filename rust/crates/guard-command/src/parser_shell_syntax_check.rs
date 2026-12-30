@@ -145,9 +145,9 @@ pub(crate) fn loops_over_scripts(text: &str, at: usize, name: &str) -> bool {
     };
     let header = text[..start].trim_end_matches([' ', '\t']);
     let opens_a_loop = header.len() < start
-        && header.strip_suffix("for").is_some_and(|before| {
-            before.is_empty() || before.ends_with([' ', '\t', '\n', ';', '&', '|', '(', '{'])
-        });
+        && header
+            .strip_suffix("for")
+            .is_some_and(|before| starts_a_command(before) && ends_in_plain_text(before));
     let Some(body) = text.get(start + name.len()..at) else {
         return false;
     };
@@ -157,8 +157,15 @@ pub(crate) fn loops_over_scripts(text: &str, at: usize, name: &str) -> bool {
     let mut list = list.split_whitespace();
     let listed = list.next() == Some("in");
     let scripts: Vec<&str> = list.map(|word| word.trim_matches(['"', '\''])).collect();
+    // Without its `do` the shell reads no loop here, only words that look
+    // like one.
+    let has_a_body = steps
+        .trim_start()
+        .strip_prefix("do")
+        .is_some_and(|rest| rest.starts_with(char::is_whitespace));
     opens_a_loop
         && listed
+        && has_a_body
         && !scripts.is_empty()
         && scripts.iter().all(|script| {
             script.starts_with(|first: char| in_a_name(first) || matches!(first, '.' | '/'))
@@ -175,6 +182,62 @@ pub(crate) fn loops_over_scripts(text: &str, at: usize, name: &str) -> bool {
             .iter()
             .chain(SHELLS)
             .any(|name| defines_a_function(text, name))
+}
+
+/// Whether the word after `before` is one the shell reads as a command.
+fn starts_a_command(before: &str) -> bool {
+    let before = before.trim_end_matches([' ', '\t']);
+    before.is_empty()
+        || before.ends_with(['\n', ';', '&', '|', '(', '{'])
+        || before
+            .rsplit(|character: char| character.is_whitespace() || character == ';')
+            .next()
+            .is_some_and(|word| ["do", "then", "else"].contains(&word))
+}
+
+/// Whether the shell reads what follows `before` as commands, and not as part
+/// of a quoted word, a comment or a heredoc. Quoting this walk does not
+/// follow, such as `$'...'` or a substitution between double quotes, and a
+/// quote inside a comment all answer no.
+fn ends_in_plain_text(before: &str) -> bool {
+    let mut quote = None;
+    let mut starts_a_word = true;
+    let mut last = ' ';
+    let mut characters = before.chars().peekable();
+    while let Some(character) = characters.next() {
+        let next = characters.peek().copied();
+        match (quote, character) {
+            (Some(open), close) if open == close => quote = None,
+            (Some('\''), _) => {}
+            (_, '\\') => match characters.next() {
+                None => return false,
+                // The shell drops the pair, so the word goes on as it was.
+                Some('\n') => continue,
+                Some(_) => starts_a_word = false,
+            },
+            (Some(_), '`') => return false,
+            (Some(_), '$') if matches!(next, Some('(' | '{')) => return false,
+            (Some(_), _) => {}
+            (None, '\'' | '"') if last == '$' => return false,
+            (None, '\'' | '"') => {
+                quote = Some(character);
+                starts_a_word = false;
+            }
+            (None, '<') if next == Some('<') => return false,
+            (None, '#') if starts_a_word => loop {
+                match characters.next() {
+                    None | Some('\'' | '"') => return false,
+                    Some('\n') => break,
+                    Some(_) => {}
+                }
+            },
+            (None, _) => {
+                starts_a_word = character.is_whitespace() || ";&|()".contains(character);
+            }
+        }
+        last = character;
+    }
+    quote.is_none()
 }
 
 /// Commands that print or test and set no variable.
