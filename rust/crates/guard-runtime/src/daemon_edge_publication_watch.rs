@@ -36,12 +36,8 @@ const NEEDS_REINSTALL: &str = "native_command_program_binding_mismatch";
 /// Transient load/contention errors that should wait for `SILENT_AFTER`
 /// rather than killing `library-serve` and `daemon-workers` at `STUCK_AFTER`.
 fn is_transient_load_error(error: &str) -> bool {
-    matches!(
-        error,
-        "native_client_timed_out"
-            | "native_approval_authority_busy"
-            | "native_policy_snapshot_resident_changed"
-    )
+    error == "native_client_timed_out"
+        || crate::hook_policy_admission_op::TRANSIENT_PUBLICATION_ERRORS.contains(&error)
 }
 
 /// How long ago the refusing publisher's latest fault began. One that never

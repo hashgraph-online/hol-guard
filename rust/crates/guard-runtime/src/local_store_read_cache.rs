@@ -35,6 +35,9 @@ struct FileKey {
     path: PathBuf,
     device: u64,
     inode: u64,
+    mode: u32,
+    uid: u32,
+    gid: u32,
 }
 
 struct Idle {
@@ -157,6 +160,9 @@ fn file_key(store_path: &Path) -> Option<FileKey> {
     metadata.is_file().then(|| FileKey {
         device: metadata.dev(),
         inode: metadata.ino(),
+        mode: metadata.mode(),
+        uid: metadata.uid(),
+        gid: metadata.gid(),
         path,
     })
 }

@@ -76,11 +76,53 @@ fn idle_elapsed(state: &State) -> bool {
         ))
 }
 
-const CONFIG_RELOAD_FALLBACK: Duration = Duration::from_secs(30);
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HomeConfigStamp {
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+    #[cfg(unix)]
+    mode: u32,
+    #[cfg(unix)]
+    uid: u32,
+    #[cfg(unix)]
+    gid: u32,
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
 
-fn config_metadata_stamp(home: &std::path::Path) -> Option<(u64, Option<std::time::SystemTime>)> {
-    let meta = std::fs::metadata(home.join("config.toml")).ok()?;
-    Some((meta.len(), meta.modified().ok()))
+/// Returns a metadata stamp only for a regular, non-symlink, single-link
+/// `config.toml`. Symlinks, hard links, or missing/unreadable files return
+/// `None` so the caller falls back to full `read_home_config` validation.
+fn trusted_config_stamp(home: &std::path::Path) -> Option<HomeConfigStamp> {
+    let meta = std::fs::symlink_metadata(home.join("config.toml")).ok()?;
+    if !meta.file_type().is_file() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() != 1 {
+            return None;
+        }
+        Some(HomeConfigStamp {
+            dev: meta.dev(),
+            ino: meta.ino(),
+            mode: meta.mode(),
+            uid: meta.uid(),
+            gid: meta.gid(),
+            len: meta.len(),
+            modified: meta.modified().ok(),
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        Some(HomeConfigStamp {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+        })
+    }
 }
 
 pub(super) fn start_watcher(
@@ -91,8 +133,7 @@ pub(super) fn start_watcher(
     std::thread::Builder::new()
         .name("guard-cigar-settings".into())
         .spawn(move || {
-            let mut last_stamp: Option<Option<(u64, Option<std::time::SystemTime>)>> = None;
-            let mut last_reload = Instant::now();
+            let mut cached_home: Option<(HomeConfigStamp, serde_json::Map<String, Value>)> = None;
             loop {
                 std::thread::sleep(Duration::from_secs(1));
                 let Some(shared) = weak.upgrade() else {
@@ -159,18 +200,33 @@ pub(super) fn start_watcher(
                         break;
                     }
                 }
-                let stamp = config_metadata_stamp(&home);
-                let due = last_stamp.as_ref() != Some(&stamp)
-                    || last_reload.elapsed() >= CONFIG_RELOAD_FALLBACK;
-                if !due {
-                    continue;
+                let stamp = trusted_config_stamp(&home);
+                let current = match (&stamp, &cached_home) {
+                    (Some(now_stamp), Some((prev_stamp, home_map))) if now_stamp == prev_stamp => {
+                        crate::guard_config_load::context_assistance_from_cached_home(
+                            &home, home_map,
+                        )
+                    }
+                    _ => {
+                        cached_home = None;
+                        match crate::guard_config_load::read_home_config(&home) {
+                            Ok(home_map) => {
+                                let res =
+                                    crate::guard_config_load::context_assistance_from_cached_home(
+                                        &home, &home_map,
+                                    );
+                                if let Some(after) = trusted_config_stamp(&home) {
+                                    if stamp.as_ref() == Some(&after) {
+                                        cached_home = Some((after, home_map));
+                                    }
+                                }
+                                res
+                            }
+                            Err(err) => Err(err),
+                        }
+                    }
                 }
-                last_stamp = Some(stamp);
-                last_reload = Instant::now();
-                let current = crate::guard_config_load::context_assistance_config(&home)
-                    .unwrap_or_else(|_| {
-                        AssistanceSettings::unavailable("configuration_unavailable")
-                    });
+                .unwrap_or_else(|_| AssistanceSettings::unavailable("configuration_unavailable"));
                 if configure(&shared, current, Some(generation)).is_err() {
                     break;
                 }
