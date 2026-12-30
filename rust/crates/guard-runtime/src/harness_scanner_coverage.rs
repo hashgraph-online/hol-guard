@@ -346,6 +346,59 @@ mod tests {
         assert!(project_report(br#"{"schema":"guard.scanner-guard-coverage-report.v2","harnesses":[{"harness":1,"mask":2}],"detected":1,"hostless":false}"#).is_err());
     }
 
+    // The wheel's hostless/older-runtime compatibility data is generated from
+    // this projection. If the bundled contract changes, regenerate the table
+    // from scanner-guard-coverage (one full mask per harness) and update its
+    // SHA-256 pin in guard_coverage_bridge.py.
+    #[test]
+    fn packaged_coverage_table_matches_native_projection() {
+        use sha2::{Digest, Sha256};
+
+        let request = json!({
+            "schema": SCHEMA,
+            "harnesses": (0..HARNESS.len())
+                .map(|harness| json!({"harness": harness, "mask": 15}))
+                .collect::<Vec<_>>()
+        });
+        let response = project(&serde_json::to_vec(&request).unwrap()).unwrap();
+        let rows = response["coverage"].as_array().unwrap();
+        let coverage: serde_json::Map<String, Value> = HARNESS
+            .iter()
+            .zip(rows)
+            .map(|(harness, row)| ((*harness).to_owned(), row.clone()))
+            .collect();
+        let contract_sha256 = format!(
+            "{:x}",
+            Sha256::digest(crate::harness_protection_contract::CONTRACT.as_bytes())
+        );
+        let generated = json!({
+            "schema": "guard.scanner-guard-coverage-table.v1",
+            "contract_sha256": contract_sha256,
+            "coverage": coverage,
+        });
+        let packaged: Value = serde_json::from_str(include_str!(
+            "../../../../src/codex_plugin_scanner/guard/contracts/scanner-guard-coverage-table.v1.json"
+        ))
+        .unwrap();
+        assert_eq!(packaged, generated);
+    }
+
+    #[test]
+    fn pretooluse_claims_respect_tool_filters() {
+        let event = |tools: Vec<String>| Event {
+            event: "PreToolUse".into(),
+            mode: "blocking".into(),
+            tools,
+            claim: None,
+            declared_actions: Vec::new(),
+        };
+        let filtered = event(vec!["Write".into(), "Edit".into(), "MultiEdit".into()]);
+        let unfiltered = event(Vec::new());
+        assert!(!matches(&filtered, SURFACES[0].1));
+        assert!(!matches(&unfiltered, SURFACES[1].1));
+        assert!(matches(&unfiltered, SURFACES[0].1));
+    }
+
     #[test]
     fn static_claim_order_and_missing_surfaces() {
         let value = project(br#"{"schema":"guard.scanner-guard-coverage.v1","harnesses":[{"harness":1,"mask":10},{"harness":2,"mask":2}]}"#).unwrap();
