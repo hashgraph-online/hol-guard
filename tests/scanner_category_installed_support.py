@@ -18,6 +18,7 @@ from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.models import ScanOptions, ScanResult
 from codex_plugin_scanner.scanner import scan_plugin
 from tests.scanner_claude_category_fixtures import cases, legacy, oracle_vectors
+from tests.scanner_kimi_category_installed_support import assert_installed_kimi
 
 
 def _fixture(root: Path, category: str) -> NormalizedPackage:
@@ -201,3 +202,5 @@ def assert_installed_categories(
     else:
         assert calls == []
     assert Path(category_native.__file__).resolve().is_relative_to(package)
+
+    assert_installed_kimi(kind, tmp_path, monkeypatch, wheel, selected_binary)
