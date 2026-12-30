@@ -192,6 +192,7 @@ fn pair(home: &Path, body: &Value) -> Reply {
 
 enum PairTarget<'a> {
     Enrollment(&'a Intent),
+    Join(&'a str),
     Device {
         network: &'a str,
         reference: &'a str,
@@ -229,7 +230,7 @@ fn complete_pairing(
                             && grant.grant_id == grant_id
                             && match target {
                                 PairTarget::Enrollment(_) => grant.relay_uaid.is_some(),
-                                PairTarget::Device { .. } => {
+                                PairTarget::Device { .. } | PairTarget::Join(_) => {
                                     grant.relay_uaid.as_deref()
                                         == Some(format!("uaid:cluster:{runtime_id}").as_str())
                                 }
@@ -254,6 +255,9 @@ fn complete_pairing(
         Some((runtime_id, _, _, PairTarget::Enrollment(intent))) => {
             intent.verify_pair_locked(home, runtime_id)?
         }
+        Some((_, _, _, PairTarget::Join(device))) => {
+            check_join_device(home, device)?;
+        }
         Some((runtime_id, _, _, PairTarget::Device { network, reference })) => {
             let state = core::load(home);
             if !mls_lifecycle::active_member(&state, network)
@@ -277,6 +281,20 @@ fn complete_pairing(
     // entry, which readers ignore and a future pairing can reclaim.
     relay_worker::record_membership_runtime(home, &grant.runtime_id)?;
     store_grant(&mut store, &grant)
+}
+
+// A new member has no Cluster to bind to yet. Only provision an unaddressed
+// local join identity. Never replace an existing destination on a retry.
+fn check_join_device(home: &Path, device: &str) -> Result<(), (u16, Value)> {
+    let state = core::load(home);
+    if state.recovery.required
+        || state.device_key_id != device
+        || preferred_relay_address(home, &state).is_some()
+    {
+        return Err((409, json!({"error":"network_selection_changed"})));
+    }
+    mls_lifecycle::pending_member(&state)?;
+    Ok(())
 }
 
 fn grant_key(runtime_id: &str) -> String {

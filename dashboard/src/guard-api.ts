@@ -2726,7 +2726,7 @@ export type AgentNetworkPreparedInvite = {
   relayQueued: boolean;
 };
 
-export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string };
+export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string; device_key_id?: string };
 
 export async function connectAgentNetworkRelay(pairingCode: string): Promise<{ relay_uaid: string | null }> {
   return readJson("/v1/agent-network/connect-relay", {
