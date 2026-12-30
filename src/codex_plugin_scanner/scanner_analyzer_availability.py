@@ -39,69 +39,9 @@ def _inapplicable(integration: IntegrationResult) -> bool:
     return exempt and not _input_coverage(integration) and not _failed_analyzers(integration)
 
 
-def _incomplete_integrations(result: ScanResult) -> list[str]:
-    complete_statuses = {"enabled", "completed", "passed", "ok"}
-    return [
-        integration.name
-        for integration in result.integrations
-        if integration.status.strip().lower() not in complete_statuses and not _inapplicable(integration)
-    ]
-
-
 def _integration_analyzers(integration: IntegrationResult) -> tuple[str, ...]:
     raw = _metadata(integration, "analyzers", "")
     return tuple(name.strip() for name in raw.split(",") if name.strip()) if isinstance(raw, str) else ()
-
-
-def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
-    """Expose unavailable analyzer coverage without treating it as a pass."""
-
-    complete_statuses = {"enabled", "completed", "passed", "ok"}
-    gaps: list[dict[str, object]] = []
-    for integration in result.integrations:
-        status = integration.status.strip().lower()
-        failed_analyzers = _failed_analyzers(integration)
-        if _inapplicable(integration):
-            continue
-        input_coverage = _input_coverage(integration)
-        if status in complete_statuses and input_coverage:
-            kind = "analyzer_skipped" if input_coverage == 2 else "analyzer_incomplete"
-            gaps.append(
-                {"id": f"{kind}:{integration.name}", "kind": kind, "name": integration.name, "status": "partial"}
-            )
-        if status in complete_statuses and not failed_analyzers:
-            continue
-        kind = {
-            "unavailable": "analyzer_unavailable",
-            "timed_out": "analyzer_timeout",
-            "timeout": "analyzer_timeout",
-            "failed": "analyzer_failed",
-            "error": "analyzer_failed",
-            "skipped": "analyzer_skipped",
-        }.get(status, "analyzer_incomplete")
-        analyzers = _integration_analyzers(integration)
-        if failed_analyzers:
-            for analyzer in failed_analyzers:
-                gaps.append(
-                    {
-                        "id": f"analyzer_failed:{integration.name}:{analyzer}",
-                        "kind": "analyzer_failed",
-                        "name": integration.name,
-                        "status": "partial" if status in complete_statuses else status or "unknown",
-                        "analyzer": analyzer,
-                    }
-                )
-            continue
-        gap: dict[str, object] = {
-            "id": f"{kind}:{integration.name}",
-            "kind": kind,
-            "name": integration.name,
-            "status": status or "unknown",
-        }
-        if analyzers:
-            gap["analyzers"] = list(analyzers)
-        gaps.append(gap)
-    return gaps
 
 
 _ANALYZER_SCHEMA = "guard.scanner-analyzer-availability.v1"
@@ -117,12 +57,31 @@ _ANALYZER_KINDS = (
 )
 
 
+_Fact = tuple[int, int, bool, bool]
+_Row = tuple[bool, bool, int, int]
+
+
+def _expected_row(fact: _Fact) -> _Row:
+    """The finite native response contract, also used by older runtimes."""
+    status, coverage, inapplicable, failed = fact
+    if inapplicable:
+        return False, False, 0, 0
+    complete = status == 1
+    gap = 6 if failed else 0 if complete else max(1, status) - int(status > 1)
+    return True, not complete, coverage if complete else 0, gap
+
+
+def _legacy_rows(facts: list[_Fact]) -> list[list[object]]:
+    return [list(_expected_row(fact)) for fact in facts]
+
+
 class NativeAnalyzerAvailabilityError(ValueError):
     """A selected runtime could not provide complete analyzer coverage."""
 
 
 def analyzer_availability(result: ScanResult) -> tuple[int, list[dict[str, object]], list[tuple[str, list[str]]]]:
     selected = False
+    legacy = False
     gaps: list[dict[str, object]] = []
     basis: list[tuple[str, list[str]]] = []
     incomplete = 0
@@ -161,75 +120,51 @@ def analyzer_availability(result: ScanResult) -> tuple[int, list[dict[str, objec
             names = tuple(it.status.strip().lower() for it in batch)
             failed = tuple(_failed_analyzers(it) for it in batch)
 
-            def request(
-                members: tuple[IntegrationResult, ...] = batch,
-                states: tuple[str, ...] = names,
-                reported_failures: tuple[tuple[str, ...], ...] = failed,
-            ) -> dict[str, object]:
+            facts = [
+                (statuses.get(status, 0), _input_coverage(it), _inapplicable(it), bool(failures))
+                for it, status, failures in zip(batch, names, failed, strict=True)
+            ]
+
+            def request(members: list[_Fact] = facts) -> dict[str, object]:
                 nonlocal selected
                 selected = True
-                return {
-                    "schema": _ANALYZER_SCHEMA,
-                    "rows": [
-                        (
-                            statuses.get(status, 0),
-                            _input_coverage(it),
-                            _inapplicable(it),
-                            bool(failures),
-                        )
-                        for it, status, failures in zip(members, states, reported_failures, strict=True)
-                    ],
-                }
+                return {"schema": _ANALYZER_SCHEMA, "rows": members}
 
-            answer = runtime_answer(
-                _ANALYZER_FEATURE, "scanner-analyzer-availability", request, deadline=deadline, output_limit=128 * 1024
-            )
-            if answer is None and not selected and not native_process_stop_requested():
-                return (
-                    len(_incomplete_integrations(result)),
-                    _analyzer_gaps(result),
-                    [
-                        (it.name, sorted(set(_integration_analyzers(it))))
-                        for it in result.integrations
-                        if not _inapplicable(it)
-                    ],
+            rows: object = None
+            if not legacy:
+                answer = runtime_answer(
+                    _ANALYZER_FEATURE,
+                    "scanner-analyzer-availability",
+                    request,
+                    deadline=deadline,
+                    output_limit=128 * 1024,
                 )
-            if answer is None or set(answer) != {"schema", "rows"} or answer["schema"] != _ANALYZER_SCHEMA:
-                raise NativeAnalyzerAvailabilityError(_ANALYZER_ERROR)
-            rows = answer["rows"]
+                if answer is None and not selected and not native_process_stop_requested():
+                    legacy = True
+                elif answer is None or set(answer) != {"schema", "rows"} or answer["schema"] != _ANALYZER_SCHEMA:
+                    raise NativeAnalyzerAvailabilityError(_ANALYZER_ERROR)
+                else:
+                    rows = answer["rows"]
+            if legacy:
+                rows = _legacy_rows(facts)
             if (
                 not isinstance(rows, list)
                 or len(cast(list[object], rows)) != len(batch)
-                or time.monotonic() >= deadline
+                or (not legacy and time.monotonic() >= deadline)
             ):
                 raise NativeAnalyzerAvailabilityError(_ANALYZER_ERROR)
-            for it, status, failures, row in zip(batch, names, failed, cast(list[object], rows), strict=True):
+            for it, status, failures, fact, row in zip(
+                batch, names, failed, facts, cast(list[object], rows), strict=True
+            ):
                 if not isinstance(row, list) or len(cast(list[object], row)) != 4:
                     raise NativeAnalyzerAvailabilityError(_ANALYZER_ERROR)
                 include, missing, partial, gap = cast(list[object], row)
-                applicable = not _inapplicable(it)
-                status_code = statuses.get(status, 0)
-                incomplete_status = status_code != 1
-                expected_partial = _input_coverage(it) if applicable and not incomplete_status else 0
-                # Bind the finite reply kind to the request: a nonzero but
-                # different label would silently change the public fingerprint.
-                expected_gap = 0
-                if applicable:
-                    if failures:
-                        expected_gap = 6
-                    elif incomplete_status:
-                        expected_gap = status_code - 1 if status_code > 1 else 1
                 if (
                     type(include) is not bool
                     or type(missing) is not bool
                     or type(partial) is not int
                     or type(gap) is not int
-                    or not 0 <= partial <= 2
-                    or not 0 <= gap <= 6
-                    or include != applicable
-                    or missing != (applicable and incomplete_status)
-                    or partial != expected_partial
-                    or gap != expected_gap
+                    or (include, missing, partial, gap) != _expected_row(fact)
                 ):
                     raise NativeAnalyzerAvailabilityError(_ANALYZER_ERROR)
                 if not include:
