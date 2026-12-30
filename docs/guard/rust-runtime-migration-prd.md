@@ -228,6 +228,8 @@ The one-shot launcher and the packaged compatibility plan must agree on quaranti
 
 Include workspace convergence in the same PR. Rust specifies the order of publisher calls for both legacy clients and receipt-aware clients. A changed receipt must stop the old wait before it can observe a replacement publisher's acknowledgement. Closing the publisher during a retry must prevent the next condition wait.
 
+Verify both publisher generations with the same installed wheel in #11095. Compare the packaged field requirements with the running Rust binary, then check publication with the current and previous residents. Remove retired modules from both wheel variants and check indirect imports separately.
+
 Use the same Rust validator for current and earlier direct lane publishers. Current publishers normalize observations during publication. For earlier versions, the packaged helper must validate the observations before the publisher adds any integrity key or evidence ownership. Missing proof must defer to the daemon. An invalid optional field must disable the capability that requires it.
 
 For saved decisions, keep environment values and integrity keys out of the compatibility helper. Bind the digest to the observed state and recheck the observations before publication. The resident validates approval origin, working directory, source and mode independently so that a malformed fact cannot authorize a review.
