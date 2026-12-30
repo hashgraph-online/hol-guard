@@ -8,7 +8,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `3827db1129`, the 42 remaining Guard Python paths containing `hook` total 11,201 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `99e8c5c030`, the 42 remaining Guard Python paths containing `hook` total 11,201 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
@@ -36,6 +36,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] Compare the installed macOS arm64 wheel at `5d7ba175af` with its source. All 1,276 Guard Python files matched byte for byte, including the same 43 hook paths and 92 direct importers. Repeat the comparison after removal.
 - [ ] Authenticate the issuing hook and bind its workspace, harness, home and command to the request. Reject substitutions even when the caller supplies a matching file digest and working directory.
 - [x] Check grant verification on macOS arm64 with native build `a45412df7d` and the Python adapter at `a363bb3948`. Both 3.63.0 and 3.62.0 refused mismatched replies and preserved independent review. A fresh grant worked. The loopback suggestion left access off. All 1,282 installed Guard Python files matched the source and 31 retired paths were absent.
+- [x] At `99e8c5c030` on macOS arm64, the installed callback used the Rust retry plan with the current authority and a separately installed 3.62.0 authority. Each recovered after one expired request, returned a policy block without retrying and allowed the next ordinary request. Forcing the older runtime into the current authority timed out. Both matching pairs passed the grant check. Both sinks refused a sibling launch. All 1,281 installed Guard modules matched and 32 retired paths were absent.
 - [ ] Exercise native receipt retry with a temporary outage, an explicit block and recovery on the combined installed candidate. Verify host steps keep a single retry schedule.
 - [x] On macOS arm64 at `9730a23e17`, compare the packaged review and availability contracts with the installed Rust CLI. Both matched. With 3.63.0 and 3.62.0, inspection preserved a one-time approval and honored a block. A new grant invalidated the original sandbox plan. Both runtime selections refused launch after the grant was blocked or its state directory changed. The installed wheel matched all 1,281 Guard Python files and excluded 32 retired paths.
 - [ ] Retire the Python grant transport with the contained launcher. Keep the grant recheck immediately before launch.
@@ -45,7 +46,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] Verify the installed macOS arm64 wheel at `9e6fdedbb9`. All 1,281 Guard Python modules matched the source and 32 retired paths were absent. The native outage contract matched the installed copy before and after a malformed request. All 22 event probes left activity recording to the caller. Both 3.63.0 and 3.62.0 passed the installed publisher checks. Windows job lifetime remains unverified.
 - [x] At `971f9cc53f`, the installed macOS arm64 publisher sent the expected observations with both 3.63.0 and 3.62.0. Replacing a binding cleared stale capabilities. Each optional flag could be enabled independently.
 - [ ] Remove the remaining Python framing in `native_policy_snapshot_direct_lane.py` and `native_policy_publisher_transitions.py` in #11095. The separate hook state module is gone. Check that both resident versions still receive the same bounded observations.
-- [ ] Finish the source and wheel inventory. At `3827db1129`, the cleanup gate tracks 8,070 lines across 30 Python files for hook control and transport. This scope overlaps the filename inventory above. Both wheel variants passed the gate. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
+- [ ] Finish the source and wheel inventory. At `99e8c5c030`, the cleanup gate tracks 8,070 lines across 30 Python files for hook control and transport. This scope overlaps the filename inventory above. Both wheel variants passed the gate. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 
 ### Installed behavior
 
