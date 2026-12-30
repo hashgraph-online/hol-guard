@@ -1,21 +1,6 @@
-//! The native sink for a read-only run: an evaluation (`python -c`, `node
-//! -e`, `bun -e`), a Vitest run, a `node --test` run, a package manager's own
-//! test script, a local lint, typecheck or build tool, a Git inspection or a
-//! pytest run the resident sent to its own profile. A build writes only the
-//! directory its plan names; a package test runs as the runner it spells.
-//!
-//! Guard's own sink runs such a call in three steps: it reads the program
-//! the command stands behind, plans the run, and asks the live resident
-//! again — for the call as issued and, except for Git and pytest, for the
-//! planned argv — before it starts the planned argv under a read-only
-//! sandbox with a private home and temporary directory. This replays those
-//! steps for the plain shape, a call with no wrapper or directory change in
-//! front of the program, and for one with settings in front: the call as
-//! issued draws the receipt and the plain run behind the settings runs with
-//! the inert ones carried. The edge routes nothing else here. macOS and
-//! Linux each start the plan under their own sandbox (`backend`).
-//!
-//! Rust owns every verdict: the resident's receipts, the operations' plan.
+//! Plan a restricted run and recheck its receipt before entering the sandbox.
+//! Nested Node tools keep the workspace for dependency resolution and must
+//! satisfy policy in both the run directory and the original workspace.
 
 use serde::Deserialize;
 
@@ -26,6 +11,8 @@ use super::*;
 
 #[path = "contained_readonly_backend.rs"]
 mod backend;
+#[path = "contained_readonly_nested.rs"]
+pub(super) mod nested;
 #[path = "contained_readonly_node.rs"]
 pub(super) mod node_runtime;
 
@@ -78,7 +65,7 @@ pub(super) const VITEST_PROFILE: &str = "vitest-readonly-v1";
 const NODE_TEST_PROFILE: &str = "node-test-readonly-v1";
 const GIT_PROFILE: &str = "git-readonly-v1";
 const PYTEST_PROFILE: &str = "pytest-readonly-v2";
-const NODE_TOOL_PROFILE: &str = "node-tool-readonly-v1";
+pub(super) const NODE_TOOL_PROFILE: &str = "node-tool-readonly-v1";
 const NODE_BUILD_PROFILE: &str = "node-build-output-v1";
 const PACKAGE_PROFILE: &str = "package-test-readonly-v1";
 #[cfg(test)]
@@ -112,11 +99,7 @@ pub(crate) fn readonly_route(response: &Map<String, Value>) -> Option<Route> {
     })
 }
 
-/// Whether the native sink runs this call, issued from `workspace`: a
-/// read-only run of the plain shape and of the kind its route names, bare
-/// or behind a wrapper the sink peels (`wrapper::native_core`), on the host
-/// whose sandbox it builds, with no `cwd` argument for Guard's own sink to
-/// turn into a directory change.
+/// Only route a call whose wrapper and program the sink can reproduce.
 pub(crate) fn readonly_shape(
     response: &Value,
     original: &Map<String, Value>,
@@ -139,7 +122,9 @@ fn plain_call(
         && original
             .get("command")
             .and_then(Value::as_str)
-            .and_then(|command| super::wrapper::native_core(command, workspace, home))
+            .and_then(|command| {
+                super::wrapper::route_core(command, workspace, home, route.1 == NODE_TOOL_PROFILE)
+            })
             .and_then(|core| program(&core))
             .is_some_and(|(_, (_, _, kind))| kind == route_kind(route))
 }
@@ -186,6 +171,7 @@ pub(super) struct ReadonlyPlan {
 
 /// Run the read-only call `route` names for `payload` in `workspace`.
 pub(super) fn run(
+    nested: Option<nested::Nested<'_>>,
     payload: &Map<String, Value>,
     workspace: &Path,
     authority: &Authority<'_>,
@@ -243,7 +229,13 @@ pub(super) fn run(
         Kind::Package => return Err(Failure::unauthorized_at("readonly_package_unresolved")),
     };
     let mut plan = clock::time(Stage::Profile, || {
-        prepare(operation, &argv, workspace, home)
+        prepare(
+            operation,
+            &argv,
+            workspace,
+            nested.as_ref().map_or(workspace, |run| run.directory),
+            home,
+        )
     })?;
     if profile.is_some_and(|profile| plan.profile_version != profile) {
         return Err(Failure::new(SANDBOX_UNAVAILABLE, INVALID_PLAN));
@@ -275,18 +267,22 @@ pub(super) fn run(
     }
     // Asked again after planning, then for the planned argv except Git and
     // pytest, whose plans prove their own executable.
-    authorize_route(authority, payload, route, Stage::SinkReceipt)?;
-    if !matches!(kind, Kind::Git | Kind::Pytest) {
-        authorize_route(
-            authority,
-            &with_command(
-                payload,
-                &guard_command::restricted_pytest::planned_route_argv(&plan.command),
-                None,
-            ),
-            route,
-            Stage::SinkReceipt,
-        )?;
+    if let Some(run) = nested {
+        run.verify(authority, payload, &plan, &argv, route)?;
+    } else {
+        authorize_route(authority, payload, route, Stage::SinkReceipt)?;
+        if !matches!(kind, Kind::Git | Kind::Pytest) {
+            authorize_route(
+                authority,
+                &with_command(
+                    payload,
+                    &guard_command::restricted_pytest::planned_route_argv(&plan.command),
+                    None,
+                ),
+                route,
+                Stage::SinkReceipt,
+            )?;
+        }
     }
     if plan.profile_version == NODE_BUILD_PROFILE {
         return super::node_build::run(payload, workspace, authority, plan, timeout, signals);
@@ -381,6 +377,7 @@ fn prepare(
     operation: &str,
     argv: &[String],
     workspace: &Path,
+    cwd: &Path,
     home: &Path,
 ) -> Outcome<ReadonlyPlan> {
     let mut command = argv.to_vec();
@@ -391,7 +388,7 @@ fn prepare(
     let mut input = json!({
         "command": command,
         "workspace": workspace,
-        "cwd": workspace,
+        "cwd": path_text(cwd)?,
         "home": wire_path(home),
         "platform": HOST_PLATFORM,
         "backend_executable": null,

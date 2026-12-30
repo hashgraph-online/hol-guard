@@ -51,7 +51,17 @@ fn the_edge_sends_a_core_the_sink_runs_from_the_root() {
     let (home, workspace) = (home.path().to_str().unwrap(), root.path().to_str().unwrap());
     let canonical = std::fs::canonicalize(workspace).unwrap();
     let canonical = canonical.to_str().unwrap();
-    let core = |command: &str| native_core(command, workspace, home);
+    let core = |command: &str| route_core(command, workspace, home, false);
+    let nested = "cd sub && npx tsc -p tsconfig.json";
+    assert_eq!(core(nested), None);
+    assert_eq!(
+        route_core(nested, workspace, home, true).as_deref(),
+        Some("npx tsc -p tsconfig.json")
+    );
+    assert_eq!(
+        route_core("cd sub && pytest -q", workspace, home, true),
+        None
+    );
     for (command, expected) in [
         ("pytest -q", "pytest -q"),
         ("pytest -q 2>&1", "pytest -q"),
