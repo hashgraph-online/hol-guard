@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TypedDict
+from typing import NamedTuple, TypedDict
 from zipfile import ZipFile
 
 import pytest
@@ -105,8 +105,13 @@ def test_installed_unbound_flush_requires_a_resident_reply(tmp_path: Path) -> No
     publisher = SimpleNamespace(
         _last_runtime_status=status, direct_evidence_transport=lambda: (executable, native_resident_client_request)
     )
-    host = SimpleNamespace(guard_home=home, policy_snapshot_publisher=publisher, activity_writer=None)
-    drain = ResidentEvidenceDrain(host)
+
+    class DrainHost(NamedTuple):
+        guard_home: Path
+        policy_snapshot_publisher: object
+        activity_writer: object | None
+
+    drain = ResidentEvidenceDrain(DrainHost(home, publisher, None))
     try:
         # The unpublished resident has no verifier and refuses a final flush.
         drain.drain_once(deadline_monotonic=time.monotonic() + 4)
@@ -284,6 +289,16 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
         assert optional.intersection(expected) == (optional if valid else set())
         base = observations if DIRECT_LANE_OBSERVATIONS_FEATURE in features else old_base
         observed = direct_lane.with_direct_hook_state(base, features=features, **fields)
+        # An inherited binding must not carry a prior publisher's capabilities.
+        stale = {**base, "home_dir": "relative", "connector_setup_notice": True, "resident_activity": True}
+        assert direct_lane.with_direct_hook_state(stale, features=features, **fields) == expected
+        for notice, activity in ((True, False), (False, True), (True, True)):
+            advertised = direct_lane.with_direct_hook_state(
+                base, features=features, connector_setup_notice=notice, resident_activity=activity, **fields
+            )
+            assert advertised is not None
+            assert advertised.get("connector_setup_notice") is (True if notice else None)
+            assert advertised.get("resident_activity") is (True if activity else None)
         pushes = []
 
         def client(*, _pushes=pushes, **kwargs):

@@ -23,7 +23,11 @@ pub(crate) fn hook_observation_transport() -> Value {
         "fields": fields,
         "requires": [super::DIRECT_LANE_OBSERVATIONS_FEATURE, super::DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE],
         "required_flags": ["local_cli_block_rules", "evidence_drain"],
-        "true_only": ["connector_setup_notice", "resident_activity"],
+        "optional_flags": {
+            "connector_setup_notice": ["connector_setup_notice", [true], true, null],
+            "resident_activity": ["resident_activity", [true], true, null]
+        },
+        "projection": ["$replaced", [true], "legacy", ["$supported", [true], "inline", "legacy"]],
         "key_pair": KEY_FIELDS,
         "sorted_maps": ["harness_postures"],
         "limits": guard_policy_snapshot::direct_lane_hook_observation_limits(),

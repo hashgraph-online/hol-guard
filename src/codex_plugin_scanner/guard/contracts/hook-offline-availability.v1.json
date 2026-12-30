@@ -103,7 +103,11 @@
     "fields": ["home_dir", "harness_postures", "contained_sink_command", "integrity_key_b64", "integrity_key_id"],
     "requires": ["native-policy-snapshot-direct-lane-observations-v1", "native-policy-snapshot-direct-lane-hook-observations-v1"],
     "required_flags": ["local_cli_block_rules", "evidence_drain"],
-    "true_only": ["connector_setup_notice", "resident_activity"],
+    "optional_flags": {
+      "connector_setup_notice": ["connector_setup_notice", [true], true, null],
+      "resident_activity": ["resident_activity", [true], true, null]
+    },
+    "projection": ["$replaced", [true], "legacy", ["$supported", [true], "inline", "legacy"]],
     "key_pair": ["integrity_key_b64", "integrity_key_id"],
     "sorted_maps": ["harness_postures"],
     "limits": {
