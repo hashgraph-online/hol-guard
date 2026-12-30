@@ -1,5 +1,5 @@
 use super::super::{output_bounded, repository_inert, spawns, with_memo, Bounded, LISTING_LIMIT};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -7,24 +7,26 @@ fn soon() -> Instant {
     Instant::now() + Duration::from_secs(20)
 }
 
-/// A stand-in for Git that runs `body` with the query's words in `$*`.
-fn stand_in(name: &str, body: &str) -> (PathBuf, Command) {
+/// A stand-in for Git that runs `body` with the query's words in `$*`, in a
+/// new folder of its own that goes away with the returned guard.
+fn stand_in(body: &str) -> (tempfile::TempDir, Command) {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("guard-ahead-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(root.join("hooks")).unwrap();
+    let mode = |path: &Path, mode| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let kept = tempfile::tempdir().unwrap();
+    let root = kept.path().canonicalize().unwrap();
+    std::fs::create_dir(root.join("hooks")).unwrap();
     // A folder others may write to is refused, whatever the caller's umask.
-    for folder in [root.clone(), root.join("hooks")] {
-        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let root = root.canonicalize().unwrap();
+    mode(&root.join("hooks"), 0o755);
     let binary = root.join("git");
     std::fs::write(&binary, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    mode(&binary, 0o755);
     let mut base = Command::new(&binary);
     base.env_clear()
         .env("PATH", "/usr/bin:/bin")
         .current_dir(&root);
-    (root, base)
+    (kept, base)
 }
 
 /// Each question answers only once the other one is under way too.
@@ -50,7 +52,7 @@ fn words(text: &str) -> Vec<String> {
 
 #[test]
 fn the_index_and_the_repository_are_asked_about_side_by_side() {
-    let (root, base) = stand_in("both", &meeting("\"$PWD\""));
+    let (_root, base) = stand_in(&meeting("\"$PWD\""));
     let status = words("status --short");
     with_memo(|| {
         let before = spawns();
@@ -63,13 +65,12 @@ fn the_index_and_the_repository_are_asked_about_side_by_side() {
         );
         assert_eq!(spawns() - before, 2);
     });
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn an_answer_asked_for_early_still_refuses() {
     let gitlink = "case \"$*\" in *ls-files*) printf '160000 0 0\\tsub\\0' ;; *) exit 1 ;; esac";
-    let (root, base) = stand_in("gitlink", gitlink);
+    let (_root, base) = stand_in(gitlink);
     let status = words("status --short");
     with_memo(|| {
         drop(super::ask(&base, "status", &status, soon()));
@@ -78,12 +79,11 @@ fn an_answer_asked_for_early_still_refuses() {
             Some(false)
         );
     });
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn a_question_cut_off_early_is_asked_again() {
-    let (root, base) = stand_in("cut-off", "[ -e ready ] || exec sleep 30");
+    let (root, base) = stand_in("[ -e ready ] || exec sleep 30");
     let index = |deadline| {
         let mut query = super::super::index_listing(&base).unwrap();
         output_bounded(&mut query, deadline, LISTING_LIMIT)
@@ -93,17 +93,16 @@ fn a_question_cut_off_early_is_asked_again() {
         let short = started + Duration::from_millis(200);
         drop(super::ask(&base, "status", &words("status"), short));
         assert!(started.elapsed() < Duration::from_secs(20));
-        std::fs::write(Path::new(&root).join("ready"), "").unwrap();
+        std::fs::write(root.path().join("ready"), "").unwrap();
         let before = spawns();
         assert!(matches!(index(soon()), Bounded::Completed(..)));
         assert_eq!(spawns() - before, 1);
     });
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn nothing_is_asked_early_without_a_memo_or_for_another_read() {
-    let (root, base) = stand_in("none", "exit 0");
+    let (_root, base) = stand_in("exit 0");
     let before = spawns();
     drop(super::ask(&base, "status", &words("status"), soon()));
     with_memo(|| {
@@ -116,5 +115,4 @@ fn nothing_is_asked_early_without_a_memo_or_for_another_read() {
         ));
     });
     assert_eq!(spawns(), before);
-    std::fs::remove_dir_all(root).unwrap();
 }
