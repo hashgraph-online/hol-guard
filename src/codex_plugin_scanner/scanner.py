@@ -36,7 +36,7 @@ from .checks.skill_resources import check_skill_resources
 from .checks.skill_security import resolve_skill_security_context, run_skill_security_checks
 from .dependency_declarations import dependency_evidence
 from .ecosystems.base import EcosystemAdapter
-from .ecosystems.detect import detect_packages
+from .ecosystems.detect import codex_wrapper_kind, detect_packages
 from .ecosystems.registry import get_default_adapters, resolve_ecosystem
 from .ecosystems.types import Ecosystem, NormalizedPackage, PackageCandidate
 from .host_formats import host_format
@@ -393,6 +393,13 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         for package in packages
         if package.ecosystem == Ecosystem.CODEX and package.package_kind == "marketplace"
     )
+    opencode_package_roots = {
+        package.root_path.resolve()
+        for package in packages
+        if package.ecosystem == Ecosystem.OPENCODE
+        and package.manifest_path is not None
+        and package.manifest_path.name == "package.json"
+    }
     claude_plugins_by_root: dict[Path, list[NormalizedPackage]] = {}
     standalone_mcp_configs = frozenset(
         package.manifest_path.absolute()
@@ -476,6 +483,28 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                     for plugin in codex_repo_result.plugin_results
                 )
                 skipped_targets.extend(codex_repo_result.skipped_targets)
+                processed_packages.append(package)
+                continue
+
+            if (
+                package.package_kind == "single-plugin"
+                and package_root in opencode_package_roots
+                and codex_wrapper_kind(package_root, package.raw_manifest) == "invalid"
+            ):
+                # Keep the invalid wrapper's unique Codex checks and package
+                # metadata. The OpenCode pass owns common checks and providers.
+                # This partial view cannot stand in for a full Codex trust report.
+                categories.extend(
+                    CategoryResult(
+                        name=f"{prefix}{name}",
+                        checks=_maybe_rebase_checks(checks, package_root, scan_root_resolved, needs_rebase),
+                    )
+                    for name, checks in (
+                        ("Manifest Validation", manifest_report_checks(run_manifest_checks(package_root))),
+                        ("Best Practices", run_best_practice_checks(package_root)),
+                        ("Marketplace", run_marketplace_checks(package_root)),
+                    )
+                )
                 processed_packages.append(package)
                 continue
 
