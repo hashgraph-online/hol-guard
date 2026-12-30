@@ -301,3 +301,77 @@ fn a_workspace_spelled_through_a_linked_ancestor_still_classifies_its_own_source
 
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn an_existing_file_named_with_pattern_characters_is_scannable() {
+    use guard_secure_fs::{classify_project_document, classify_scannable_source_path};
+    let dir = fixture_root("literal-pattern-names");
+    let home = dir.join("home");
+    let cwd = home.join("workspace");
+    let outside = home.join("notes");
+    fs::create_dir_all(&cwd).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    let classify = |target: &str, allow_external| {
+        classify_scannable_source_path(target, &cwd, Some(&home), allow_external)
+    };
+    for name in ["What to give?.md", "a*b.md", "{name}.md"] {
+        // A pattern that names no file stays refused.
+        for allow_external in [true, false] {
+            assert!(!classify(name, allow_external).allowed, "{name}");
+        }
+        fs::write(cwd.join(name), "tea").unwrap();
+        fs::write(outside.join(name), "tea").unwrap();
+        for allow_external in [true, false] {
+            let decision = classify(name, allow_external);
+            assert!(decision.allowed, "{name}: {}", decision.reason_code);
+            assert_eq!(
+                decision.resolved_path,
+                Some(fs::canonicalize(cwd.join(name)).unwrap())
+            );
+        }
+        let external = outside.join(name);
+        assert!(classify(external.to_str().unwrap(), true).allowed, "{name}");
+        assert!(
+            !classify(external.to_str().unwrap(), false).allowed,
+            "{name}"
+        );
+        assert!(classify(&format!("~/notes/{name}"), true).allowed, "{name}");
+        // Project context keeps refusing these names.
+        assert_eq!(
+            classify_project_document(name, &cwd).reason_code,
+            "glob_pattern"
+        );
+    }
+    // The characters never hide a credential name, in either folder.
+    for name in [
+        "private.key?",
+        "{id_rsa}",
+        ".env*",
+        "auth?.json",
+        "credentials{}.md",
+    ] {
+        fs::write(cwd.join(name), "synthetic sensitive fixture").unwrap();
+        fs::write(outside.join(name), "synthetic sensitive fixture").unwrap();
+        assert!(!classify(name, true).allowed, "{name}");
+        assert!(
+            !classify(&format!("~/notes/{name}"), true).allowed,
+            "{name}"
+        );
+    }
+    // An ordinary project folder keeps its own rules around such a name.
+    fs::create_dir_all(cwd.join("src/auth")).unwrap();
+    for name in ["src/auth/{id}.ts", "src/auth/id.ts", "src/auth/{token}.ts"] {
+        fs::write(cwd.join(name), "export {}").unwrap();
+        assert!(classify(name, false).allowed, "{name}");
+    }
+    // A name the resolver trims is another file's name.
+    assert!(!classify("What to give?.md ", true).allowed);
+    // The other path checks still decide.
+    fs::create_dir_all(home.join(".ssh")).unwrap();
+    fs::write(home.join(".ssh/id?.md"), "synthetic sensitive fixture").unwrap();
+    assert!(!classify("~/.ssh/id?.md", true).allowed);
+    fs::create_dir_all(cwd.join("folder?.md")).unwrap();
+    assert!(!classify("folder?.md", true).allowed);
+    fs::remove_dir_all(dir).unwrap();
+}

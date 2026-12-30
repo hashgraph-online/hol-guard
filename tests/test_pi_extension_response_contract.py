@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+import pytest
+
 from tests.pi_extension_response_callback_support import (
     _run_generated_callback_payload,
     _run_generated_source_ref_fixture,
@@ -311,3 +313,29 @@ def test_generated_tool_result_keeps_checked_excerpt_after_local_content_cap(tmp
     assert returned_text.startswith("block-0\n")
     assert "block-23" in returned_text
     assert "block-24" not in returned_text
+
+
+@pytest.mark.parametrize("harness", ["pi", "omp"])
+@pytest.mark.parametrize(
+    ("reason_code", "matched"),
+    [
+        ("output_secret_match", True),
+        ("sensitive_path", True),
+        ("no_output_to_review", False),
+        ("scanner_budget_exhausted", False),
+        ("output_too_large", False),
+    ],
+)
+def test_watch_notice_claims_a_match_only_when_a_rule_matched(
+    tmp_path: Path, harness: str, reason_code: str, matched: bool
+) -> None:
+    result = _run_generated_callback_payload(
+        _generated_source(tmp_path, harness=harness),
+        [{"type": "text", "text": "original fixture text"}],
+        {"decision": "deny", "observe_mode": True, "reason_code": reason_code, "reason": "fixture"},
+    )
+
+    text = result["result"]["content"][0]["text"]
+    assert "original fixture text" not in text
+    assert ("matched a sensitive-output rule" in text) is matched
+    assert ("could not finish reviewing it" in text) is not matched
