@@ -68,9 +68,23 @@ fn types_python_then_reads(next: &str) -> bool {
         && word
             .chars()
             .all(|letter| letter.is_ascii_alphanumeric() || letter == '_')
+        && ends_the_step(beside)
         && only_reads(beside)
         && lines.any(|line| line == word)
         && lines.all(only_reads)
+}
+
+/// Redirects that name no file of the user's.
+const QUIET: [&str; 2] = ["2>&1", "2>/dev/null"];
+
+/// Whether `beside`, what stands after the end word on the program's own line,
+/// gives the program nothing but [`QUIET`] redirects. In `python3 <<'E' cat`
+/// the last word is no reader: it names the script Python runs.
+fn ends_the_step(beside: &str) -> bool {
+    beside
+        .split_whitespace()
+        .find(|word| !QUIET.contains(word))
+        .is_none_or(|word| word.starts_with([';', '|', '&']))
 }
 
 /// Whether every step of `text` is a plain reader or prints, with no expansion
@@ -78,7 +92,7 @@ fn types_python_then_reads(next: &str) -> bool {
 fn only_reads(text: &str) -> bool {
     let words: Vec<_> = text
         .split_whitespace()
-        .filter(|word| !matches!(*word, "2>&1" | "2>/dev/null"))
+        .filter(|word| !QUIET.contains(word))
         .collect();
     let text = words.join(" ").replace("&&", ";");
     !text.contains([

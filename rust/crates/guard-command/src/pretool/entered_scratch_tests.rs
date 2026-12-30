@@ -213,6 +213,11 @@ fn the_check_and_the_launch_name_the_same_folder() {
         format!("cd {at}\nnode - <<'EOF'\n1\nEOF"),
         format!("cd {at}\npython3 -mtool <<'EOF'\n1\nEOF"),
         format!("cd {at}\npython3 -u steps.py <<'EOF'\n1\nEOF"),
+        // A word after the end word is the script Python runs, not a reader.
+        format!("cd {at} && python3 <<'EOF' cat\nprint(1)\nEOF"),
+        format!("cd {at} && python3 <<'EOF' 2>&1 cat\nprint(1)\nEOF"),
+        format!("cd {at} && python3 <<'EOF' cat 2>/dev/null | head -5\nprint(1)\nEOF"),
+        format!("cd {at} && python3 - <<'EOF' ls; echo done\nprint(1)\nEOF"),
         // The box does not hold a link that lies beside its root.
         format!("cd {} && {TYPED}", place.at("to-repro").display()),
     ] {
