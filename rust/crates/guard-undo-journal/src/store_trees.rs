@@ -1,11 +1,12 @@
 //! Kept bytes that live in a cloned tree (see [`crate::trees`]), and
 //! removing a call's directories without waiting on every unlink.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use super::{CallWriter, Journal, BLOBS};
-use crate::record::{is_call_id, is_digest};
+use crate::record::{is_call_id, is_digest, Prior};
 use crate::trees;
 
 /// Where a kept regular file's bytes are.
@@ -49,6 +50,17 @@ impl CallWriter {
     /// background (see [`trees::discard_dir`]).
     pub(crate) fn discard_dir(&self, dir: &Path) {
         trees::discard_dir(dir, &self.session_dir());
+    }
+
+    /// Points every kept file named in `moved` at its new blob name.
+    pub(crate) fn rename_blobs(&mut self, moved: &HashMap<String, String>) {
+        for kept in &mut self.record.entries {
+            if let Prior::File { blob, .. } = &mut kept.prior {
+                if let Some(name) = moved.get(blob) {
+                    blob.clone_from(name);
+                }
+            }
+        }
     }
 
     /// A fresh tree blob name and the path to clone it to.

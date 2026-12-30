@@ -4,12 +4,35 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use super::{Journal, Sweep, STAGING_PREFIX};
 use crate::record::{is_call_id, is_digest};
 use crate::{unavailable, JournalError, Result};
 
 const RETIRED_PREFIX: &str = ".retired-";
+
+/// Leftovers past this many are waited for, so they cannot pile up.
+const MAX_LEFTOVERS: usize = 4;
+
+/// Removes a folder no record names, waiting at most `wait`. The removal goes
+/// on while this process lives, and a later sweep finishes what is left.
+fn remove_leftover(path: PathBuf, wait: Duration) {
+    let (done, finished) = mpsc::channel();
+    let removed = path.clone();
+    let spawned = std::thread::Builder::new()
+        .name("undo-journal-leftover".to_owned())
+        .spawn(move || {
+            let _ = fs::remove_dir_all(removed);
+            let _ = done.send(());
+        });
+    if spawned.is_ok() {
+        let _ = finished.recv_timeout(wait);
+    } else {
+        let _ = fs::remove_dir_all(path);
+    }
+}
 
 fn absent(path: &Path) -> bool {
     matches!(fs::symlink_metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound)
@@ -59,8 +82,10 @@ pub(super) fn retire_published_call(path: &Path) -> Result<bool> {
 impl Journal {
     /// Cleans dead writers and committed retirements. Returns whether any retirement could
     /// not settle; expiry must retain group markers in that case.
-    pub(crate) fn remove_staging(&self, _sweep: &Sweep) -> Result<bool> {
+    pub(crate) fn remove_staging(&self, _sweep: &Sweep, wait: Duration) -> Result<bool> {
         let mut unfinished = false;
+        let mut leftovers = 0;
+        let started = Instant::now();
         for entry in fs::read_dir(&self.sessions).map_err(unavailable("cannot read the journal"))? {
             let entry = entry.map_err(unavailable("cannot read the journal"))?;
             let Some(digest) = entry.file_name().to_str().map(str::to_owned) else {
@@ -86,7 +111,13 @@ impl Journal {
                     unfinished |=
                         sync_session(&session).is_err() || fs::remove_dir_all(call.path()).is_err();
                 } else if name.strip_prefix(STAGING_PREFIX).is_some_and(is_call_id) {
-                    let _ = fs::remove_dir_all(call.path());
+                    leftovers += 1;
+                    let wait = if leftovers > MAX_LEFTOVERS {
+                        Duration::MAX
+                    } else {
+                        wait.saturating_sub(started.elapsed())
+                    };
+                    remove_leftover(call.path(), wait);
                 }
             }
             let _ = fs::remove_dir(session);

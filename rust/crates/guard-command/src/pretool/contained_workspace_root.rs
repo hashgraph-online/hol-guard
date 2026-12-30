@@ -114,7 +114,12 @@ fn runtime_refused(
     else {
         return false;
     };
-    let Some(words) = launched_words(command, Path::new(cwd)) else {
+    let entered = home_dir.and_then(|home| entered_run(command, cwd, home));
+    let (directory, command) = match &entered {
+        Some((directory, core)) => (directory.as_path(), core.as_str()),
+        None => (Path::new(cwd), command),
+    };
+    let Some(words) = launched_words(command, directory) else {
         return false;
     };
     let Some(first) = words.first().map(String::as_str) else {
@@ -154,12 +159,28 @@ fn runtime_refused(
         | "native_vitest_readonly_containment_required" => ContainedRuntime::Node(node),
         _ => return false,
     };
-    contained_runtime_refused(
-        runtime,
-        Path::new(cwd),
-        home_dir.map(Path::new),
-        &search_path,
-    )
+    contained_runtime_refused(runtime, directory, home_dir.map(Path::new), &search_path)
+}
+
+/// The folder a leading `cd` roots the run in, and the command run there, as
+/// the sink takes them apart. The sink asks again from that folder, where a
+/// program of the session's own project, such as its virtual environment, is
+/// outside the roots. `None` when the run stays rooted at the session folder.
+#[cfg(unix)]
+fn entered_run(command: &str, cwd: &str, home: &str) -> Option<(std::path::PathBuf, String)> {
+    if !command.trim_start().starts_with("cd") {
+        return None;
+    }
+    let plan =
+        super::contained_wrapper_plan::contained_wrapper_plan(command, cwd, None, Some(home), None);
+    let peeled = plan.plan?;
+    let directory = peeled.directory.canonicalize().ok()?;
+    let nested = plan
+        .nested_project
+        .and_then(|root| root.canonicalize().ok());
+    let session = Path::new(cwd).canonicalize().ok()?;
+    (!directory.starts_with(session) || nested.as_ref() == Some(&directory))
+        .then_some((directory, peeled.core))
 }
 
 /// The words the profile launches: a package test is the run its `test`
@@ -172,7 +193,16 @@ fn launched_words(command: &str, cwd: &Path) -> Option<Vec<String>> {
         Some((change, run)) if change.starts_with("cd ") => (true, run),
         _ => (false, command),
     };
-    let words: Vec<String> = run.split_whitespace().map(str::to_owned).collect();
+    // `PYTHONPATH=src python -m pytest` launches the program after the setting.
+    // One that sets `PATH` looks its program up elsewhere, so it is kept.
+    // The sink reads a quoted path as one word, so this check does too.
+    let words: Vec<String> = crate::command_launcher_floors::shlex_split(run)
+        .unwrap_or_else(|_| run.split_whitespace().map(str::to_owned).collect())
+        .into_iter()
+        .skip_while(|word| {
+            crate::command_tokens::env_assignment_name(word).is_some() && !word.starts_with("PATH=")
+        })
+        .collect();
     if !crate::contained_package_test::is_package_test(&words) {
         return Some(words);
     }

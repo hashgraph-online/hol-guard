@@ -85787,6 +85787,52 @@
       "expect": "allow"
     },
     {
+      "id": "cd-sibling-root-system-python-pytest",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project && python3 -m pytest -q"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-cd-sibling-root-session-venv-python-pytest",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project && ${WORKTREE}/.venv/bin/python -m pytest -q"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "neg-cd-sibling-root-session-venv-python-pytest-setting",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project && PYTHONPATH=src ${WORKTREE}/.venv/bin/python -m pytest -q"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
       "id": "status-tail-cd-worktree-venv-pytest",
       "fix_area": "shell",
       "harnesses": [

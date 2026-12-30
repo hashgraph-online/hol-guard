@@ -22,6 +22,12 @@ pub struct Bench {
     pub work: PathBuf,
 }
 
+impl Default for Bench {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Bench {
     pub fn new() -> Self {
         let (_fixture, home, work, _other) = project();
