@@ -20,6 +20,17 @@ impl Bounds {
         }
     }
 
+    /// The margin for a folder once refused for its size. How many entries it
+    /// holds does not depend on how busy the machine is, so that keeps the
+    /// margin every folder gets. How long a search takes does, so the search
+    /// must finish in half the time.
+    fn once_refused(self) -> Self {
+        Self {
+            time: self.time / 2,
+            ..self.with_margin()
+        }
+    }
+
     #[cfg(test)]
     pub(in crate::restricted_pytest) fn of_entries(entries: usize) -> Self {
         Self {
@@ -39,14 +50,12 @@ pub(crate) fn fit_bounds() -> Bounds {
     links::BOUNDS.with_margin()
 }
 
-/// Half of the launch's limits: a folder once refused for its size is taken
-/// again only when it is clearly smaller, so it is not refused over and over.
-pub(crate) fn shrunk_bounds() -> Bounds {
-    let Bounds { entries, time } = links::BOUNDS;
-    Bounds {
-        entries: entries / 2,
-        time: time / 2,
-    }
+/// What a folder once refused for its size must fit to be taken again. One
+/// slow search on a busy machine refuses a folder of any size, so the entry
+/// limit is no lower than [`fit_bounds`] has it. A folder between the two
+/// would be taken when new and, once refused, never again.
+pub(crate) fn retry_bounds() -> Bounds {
+    links::BOUNDS.once_refused()
 }
 
 /// Whether every search the launch runs over `workspace` finishes within
@@ -67,6 +76,35 @@ pub(crate) fn workspace_fits(workspace: &Path, home: Option<&Path>, bounds: Boun
             || roots
                 .iter()
                 .all(|root| super::workspace_linux::masks_fit(root)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fit_bounds, links, retry_bounds, workspace_fits, Bounds};
+
+    /// Whether a folder of `files` files, once refused, is taken again when
+    /// the launch itself takes twelve entries.
+    fn taken_again(files: usize) -> bool {
+        let folder = tempfile::tempdir().unwrap();
+        for number in 0..files {
+            std::fs::write(folder.path().join(format!("note-{number}.txt")), "x").unwrap();
+        }
+        workspace_fits(folder.path(), None, Bounds::of_entries(12).once_refused())
+    }
+
+    #[test]
+    fn a_folder_refused_once_is_taken_again_at_the_size_a_new_one_is() {
+        // Over half the launch's limit, and within the margin a new one gets.
+        assert!(taken_again(8));
+        assert_eq!(retry_bounds().entries, fit_bounds().entries);
+    }
+
+    #[test]
+    fn a_folder_refused_once_stays_out_near_the_limit_or_when_slow_to_search() {
+        assert!(!taken_again(11));
+        assert!(retry_bounds().entries < links::BOUNDS.entries);
+        assert_eq!(retry_bounds().time, links::BOUNDS.time / 2);
+    }
 }
 
 #[cfg(test)]

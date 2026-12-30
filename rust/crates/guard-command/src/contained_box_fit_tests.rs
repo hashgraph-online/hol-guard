@@ -91,9 +91,13 @@ fn a_refused_launch_keeps_the_folder_out_until_the_note_ages() {
 }
 
 fn aged_note(guard: &std::path::Path) -> PathBuf {
+    note_of_age(guard, super::REFUSAL_AGE)
+}
+
+fn note_of_age(guard: &std::path::Path, age: Duration) -> PathBuf {
     let notes = std::fs::read_dir(guard.join(REFUSALS)).unwrap();
     let note = notes.flatten().next().unwrap().path();
-    let old = std::time::SystemTime::now() - super::REFUSAL_AGE - Duration::from_secs(5);
+    let old = std::time::SystemTime::now() - age - Duration::from_secs(5);
     let file = std::fs::File::options().write(true).open(&note).unwrap();
     file.set_modified(old).unwrap();
     note
@@ -134,6 +138,22 @@ fn a_folder_refused_for_its_size_stays_out_until_a_search_finds_it_smaller() {
 
     // Small enough now.
     let memory: Arc<Memory> = Arc::default();
+    recheck_with(&memory, &guard, &workspace, says(true));
+    settled(&memory);
+    assert!(!refused(Some(&guard), &workspace));
+}
+
+/// One slow search on a busy machine leaves the same note as a folder that is
+/// too large, so the folder is not kept out for an hour before the next look.
+#[test]
+fn a_folder_refused_for_its_size_is_searched_again_within_the_hour() {
+    let root = Root::new("retry");
+    let (workspace, guard) = (root.0.join("ws"), root.0.join("guard"));
+    let memory: Arc<Memory> = Arc::default();
+    assert!(record_too_large(&guard, &workspace));
+    let note = note_of_age(&guard, super::RETRY_AGE);
+    assert!(super::recent(super::written(&note).unwrap()));
+    assert!(refused(Some(&guard), &workspace));
     recheck_with(&memory, &guard, &workspace, says(true));
     settled(&memory);
     assert!(!refused(Some(&guard), &workspace));
