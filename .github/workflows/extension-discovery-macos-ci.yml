@@ -30,6 +30,13 @@ on:
       - 'rust/crates/guard-runtime/src/mcp_relay*.rs'
       - 'src/codex_plugin_scanner/guard/cli/commands_mcp_relay_launch.py'
       - 'tests/test_installed_mcp_retirement.py'
+      - 'tests/test_installed_contained_runner_retirement.py'
+      - 'tests/test_native_execution_transport_contract.py'
+      - 'tests/test_native_execution_review_boundaries.py'
+      - 'src/codex_plugin_scanner/guard/native_execution.py'
+      - 'src/codex_plugin_scanner/guard/contained_runner_result.py'
+      - 'rust/crates/guard-runtime/src/contained_op.rs'
+      - 'rust/crates/guard-contracts/src/contained_execution.rs'
       - 'tests/test_installed_extension_control_prepare.py'
       - 'tests/test_native_extension_control_mutation_prepare.py'
       - 'src/codex_plugin_scanner/guard/native_extension_control_mutation_prepare.py'
@@ -395,6 +402,7 @@ jobs:
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_hook_grant_plan.py tests/test_guard_restricted_git.py::test_actual_git_inspection_does_not_invoke_helpers tests/test_installed_hook_manifest_launch.py tests/test_installed_hook_queue_reply.py --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
           HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" \
             "$installed" -m pytest -q \
             tests/test_guard_restricted_inline_eval.py::test_actual_gate_heredoc_programs_run_with_the_selected_system_python \
@@ -406,6 +414,7 @@ jobs:
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_hook_grant_plan.py tests/test_guard_restricted_git.py::test_actual_git_inspection_does_not_invoke_helpers tests/test_installed_hook_manifest_launch.py tests/test_installed_hook_queue_reply.py::test_installed_silent_wait_tracks_only_the_linked_review --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
           HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
