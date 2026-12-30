@@ -15,6 +15,7 @@ from .guard_coverage_bridge import COVERAGE_UNSET, CoverageInput, resolve_covera
 from .models import Finding, ScanResult
 from .release_diff import build_release_diff
 from .reporting import build_json_payload, format_markdown, format_sarif
+from .rules.native_guidance import NativeRuleGuidanceError
 from .safe_output import write_text_atomic_no_follow
 from .sarif_projection import NativeSarifProjectionError
 
@@ -124,13 +125,16 @@ def build_action_scan_payload(
     release_baseline: dict[str, object] | None = None,
     coverage_presentation: CoverageInput = COVERAGE_UNSET,
 ) -> dict[str, object]:
-    payload = build_json_payload(
-        result,
-        profile=profile,
-        policy_pass=policy_pass,
-        raw_score=raw_score,
-        coverage_presentation=coverage_presentation,
-    )
+    try:
+        payload = build_json_payload(
+            result,
+            profile=profile,
+            policy_pass=policy_pass,
+            raw_score=raw_score,
+            coverage_presentation=coverage_presentation,
+        )
+    except NativeRuleGuidanceError as error:
+        raise NativeActionReportError(str(error)) from None
     root = Path(result.plugin_dir)
     lookup = _report_lookup(payload, root, with_diff=release_baseline is not None)
     portable = _portable_fields(payload, lookup)
@@ -255,7 +259,7 @@ def render_action_scan_output(
 
         try:
             return format_sarif(replace(result, findings=sarif_findings))
-        except NativeSarifProjectionError as error:
+        except (NativeSarifProjectionError, NativeRuleGuidanceError) as error:
             raise NativeActionReportError(str(error)) from None
     root = Path(result.plugin_dir)
     locations = native_locations(_scan_paths(result), root)
@@ -264,7 +268,10 @@ def render_action_scan_output(
     else:
         portable = _portable_scan_result(result, lambda path: locations[path].relative)
     if output_format == "markdown":
-        return format_markdown(portable, coverage_presentation=coverage_presentation)
+        try:
+            return format_markdown(portable, coverage_presentation=coverage_presentation)
+        except NativeRuleGuidanceError as error:
+            raise NativeActionReportError(str(error)) from None
     return build_plain_text(portable, coverage_presentation=coverage_presentation)
 
 
