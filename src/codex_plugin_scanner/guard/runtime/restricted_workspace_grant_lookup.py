@@ -69,7 +69,7 @@ def decided_grant(command: str, *, workspace: Path, home: Path) -> ContainedGran
     store = _STORE.get()
     if store is None:
         return None
-    from ..local_cli_hook import ALLOW_CONTAINED_WITH_GRANT, local_cli_contained_grant
+    from ..local_cli_hook import GrantVerificationError, local_cli_contained_grant
 
     try:
         decision = local_cli_contained_grant(
@@ -80,6 +80,8 @@ def decided_grant(command: str, *, workspace: Path, home: Path) -> ContainedGran
             current_action=_WIRE["route"]["minimum_action"],
             reason_code=_WIRE["route"]["reason_code"],
         )
+    except GrantVerificationError as error:
+        raise RestrictedPytestError(PYTEST_INVALID_COMMAND_REASON_CODE, GRANT_CHANGED) from error
     except _STORE_UNANSWERED:
         return None
     if decision is None:
@@ -88,7 +90,7 @@ def decided_grant(command: str, *, workspace: Path, home: Path) -> ContainedGran
     action, grant, _route = decision
     if action == _WIRE["blocked"]:
         raise RestrictedPytestError("contained_test_authorization_failed", GRANT_BLOCKED)
-    return grant if action == ALLOW_CONTAINED_WITH_GRANT else None
+    return grant
 
 
 def granted_denial_note(grant: ContainedGrant | None) -> Callable[[Iterable[bytes]], str | None]:
@@ -99,7 +101,7 @@ def granted_denial_note(grant: ContainedGrant | None) -> Callable[[Iterable[byte
     """
 
     store = _STORE.get()
-    if grant is None or store is None or "loopback-network" in grant.capabilities:
+    if grant is None or store is None:
         return denial_note
 
     def note(outputs: Iterable[bytes]) -> str | None:
@@ -107,9 +109,11 @@ def granted_denial_note(grant: ContainedGrant | None) -> Callable[[Iterable[byte
         if chosen is not None and loopback:
             # Best effort: the run's own result never depends on this write.
             with suppress(*_STORE_UNANSWERED):
-                store.note_local_cli_capability_cause(
-                    cli_id=grant.cli_id, identity_hash=grant.identity_hash, cause="connect_loopback"
-                )
+                observation = _grant_plan("loopback_denial", grant=asdict(grant))
+                if isinstance(cause := observation.get("cause"), str):
+                    store.note_local_cli_capability_cause(
+                        cli_id=grant.cli_id, identity_hash=grant.identity_hash, cause=cause
+                    )
         return chosen
 
     return note
@@ -119,7 +123,7 @@ def _grant_plan(operation: str, **fields: object) -> dict[str, object]:
     from ..mdm.runtime_request import runtime_answer
 
     result = runtime_answer(
-        _WIRE["plan_feature"],
+        _WIRE["reply_feature"],
         _WIRE["plan_command"],
         {"operation": operation, **fields},
         output_limit=64 * 1024,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import socket
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -106,6 +107,23 @@ def test_state_grant_is_bound_to_both_receipts(tmp_path: Path, monkeypatch: pyte
         with lookup.grant_store(store):
             grant = lookup.decided_grant(command, workspace=workspace, home=home)
             assert grant is not None and grant.capabilities == ("state-dir-read",)
+            service = LocalCliApiService(store=store)
+
+            def listed() -> dict[str, object]:
+                items = service.list_items(identity_hash=identity.identity_hash)["items"]
+                assert isinstance(items, list) and len(items) == 1 and isinstance(items[0], dict)
+                return items[0]
+
+            assert "suggested_capability" not in listed()
+            address = socket.inet_ntoa(socket.INADDR_LOOPBACK.to_bytes(4, "big"))
+            denied = [f"Error: connect EPERM {address}:8080".encode()]
+            lookup.granted_denial_note(replace(grant, capabilities=("loopback-network",)))(denied)
+            assert "suggested_capability" not in listed()
+            lookup.granted_denial_note(grant)(denied)
+            item = listed()
+            assert item["suggested_capability"] == "loopback-network"
+            capabilities = item["capabilities"]
+            assert isinstance(capabilities, dict) and capabilities["loopback-network"] == "off"
             state = home / ".samplecli"
             state.mkdir()
             expected = lookup.expected_grant(grant, home)
@@ -178,6 +196,8 @@ def test_state_grant_is_bound_to_both_receipts(tmp_path: Path, monkeypatch: pyte
                 expected_revision=store.read_local_cli_revision(),
                 updated_at=utc_now(),
             )
+            with pytest.raises(lookup.RestrictedPytestError, match=lookup.GRANT_BLOCKED):
+                lookup.decided_grant(command, workspace=workspace, home=home)
             with pytest.raises(lookup.RestrictedPytestError, match=lookup.GRANT_CHANGED):
                 recheck()
     finally:

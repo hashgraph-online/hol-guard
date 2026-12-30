@@ -9,6 +9,7 @@ use std::path::Path;
 pub(crate) const LEGACY_FEATURE: &str = "local-cli-hook-grant-plan-v1";
 pub(crate) const WIDENING_FEATURE: &str = "local-cli-hook-grant-plan-v2";
 pub(crate) const FEATURE: &str = "local-cli-hook-grant-plan-v3";
+pub(crate) const REPLY_FEATURE: &str = "local-cli-hook-grant-reply-v1";
 pub(crate) const COMMAND: &str = "local-cli-hook-grant-plan";
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -82,12 +83,29 @@ pub(crate) fn unchanged(first: Option<&Value>, now: Option<&Value>) -> bool {
     first == now
 }
 
+/// Do not suggest a permission that the granted command already has.
+pub(crate) fn loopback_cause(grant: &Value) -> Option<&'static str> {
+    let capabilities = grant.get("capabilities")?;
+    capabilities.as_array()?;
+    grant_capabilities(capabilities)
+        .ok()?
+        .iter()
+        .all(|name| name != "loopback-network")
+        .then_some("connect_loopback")
+}
+
 pub(crate) fn plan(input: &[u8]) -> Result<Value, String> {
     let invalid = "local_cli_grant_plan_invalid";
     if input.len() > 64 * 1024 {
         return Err(invalid.into());
     }
-    let request: Value = serde_json::from_slice(input).map_err(|_| invalid)?;
+    let request = crate::strict_json_value(input).map_err(|_| invalid)?;
+    if request["operation"] == "loopback_denial" {
+        return Ok(json!({"cause": loopback_cause(&request["grant"])}));
+    }
+    if request["operation"] == "settle" {
+        return Ok(settle(&request).unwrap_or_else(|| json!({"unbound": true})));
+    }
     if request["operation"] == "widening" {
         return Ok(json!({"accepted": widening(&request).is_some()}));
     }
@@ -119,13 +137,59 @@ pub(crate) fn plan(input: &[u8]) -> Result<Value, String> {
     }
 }
 
+/// Only the request binding and reply travel to this verifier. In particular,
+/// neither the caller environment nor the original command is needed again.
+fn settle(request: &Value) -> Option<Value> {
+    let reply = request.get("reply")?;
+    let id = request["request_id"].as_str()?;
+    let digest = request["request_sha256"].as_str()?;
+    if id.is_empty()
+        || digest.is_empty()
+        || reply["schema"] != guard_contracts::LOCAL_CLI_HOOK_RESULT_SCHEMA
+        || reply["request_id"] != id
+        || reply["request_sha256"] != digest
+    {
+        return None;
+    }
+    let code = reply["code"].as_str()?;
+    if reply["status"] == "error" && code.starts_with("native_guard_store_") {
+        return Some(json!({"store_error": code}));
+    }
+    if reply["status"] != "ok" || code != "ok" {
+        return None;
+    }
+    let payload = reply.get("payload")?;
+    let action = payload["action"].as_str()?;
+    let current = request["current_action"].as_str()?;
+    if action == crate::local_cli_hook_contained::ALLOW_CONTAINED_WITH_GRANT {
+        verify_widening(request, payload)?;
+        return Some(json!({
+            "action": action,
+            "grant": payload["contained_grant"],
+            "route": payload["contained_route"],
+        }));
+    }
+    if payload
+        .as_object()?
+        .keys()
+        .any(|key| !matches!(key.as_str(), "action" | "connector"))
+        || (action != current && !matches!(action, "allow" | "block" | "review"))
+    {
+        return None;
+    }
+    Some(json!({"action": action, "grant": null, "route": null}))
+}
+
 /// Check the digest-bound payload without passing the caller's environment
 /// to a second process. A prior resident may supply different reason text.
 fn widening(request: &Value) -> Option<()> {
+    verify_widening(request, request.get("payload")?)
+}
+
+fn verify_widening(request: &Value, payload: &Value) -> Option<()> {
     use crate::local_cli_hook_contained::{
         contained_route, ALLOW_CONTAINED_WITH_GRANT, OUTSIDE_ROOTS_REASON,
     };
-    let payload = request.get("payload")?;
     let mut route = contained_route();
     let current = request["current_action"].as_str()?;
     if request["grant_allowed"] != true

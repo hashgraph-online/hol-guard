@@ -1,4 +1,4 @@
-"""Unlisted CLI observation and grants: one resident call records and decides, Python presents."""
+"""Forward one CLI observation and pass its reply to the native grant verifier."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from .models import GuardAction
 from .native_context import _canonical_request_sha256, ensure_resident_prerequisite
 from .native_execution import _resident_request
 from .native_guard_store import _raise_for_code
-from .native_hook_availability import offline_availability, projected_route
+from .native_hook_availability import offline_availability
 from .sqlite_tuning import sqlite_connect_timeout_seconds, sqlite_operation_deadline_monotonic
 
 if TYPE_CHECKING:
@@ -25,12 +25,14 @@ if TYPE_CHECKING:
 _WIRE = offline_availability()["resident_transport"]["local_cli"]
 LOCAL_CLI_HOOK_FEATURE: str = _WIRE["feature"]
 _RESULT_SCHEMA: str = _WIRE["result"]
-_STORE_CODE_PREFIX = "native_guard_store_"
 _TIMEOUT_SECONDS = 10.0
 # The request carries the caller environment, as the identity call it replaces did.
 _MAX_REQUEST_BYTES = 2 * 1024 * 1024
 ALLOW_CONTAINED_WITH_GRANT: str = _WIRE["contained"]
-_PAYLOAD_FIELDS = frozenset(_WIRE["payload_fields"])
+
+
+class GrantVerificationError(RuntimeError):
+    """The resident answered but the launcher could not authenticate the reply."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,55 +107,47 @@ def local_cli_contained_grant(
         )
     # The resident may have written the store, as a store call would.
     store._repair_store_permissions()
-    if (
-        response is None
-        or response.get("schema") != _RESULT_SCHEMA
-        or response.get("request_id") != request["request_id"]
-        or response.get("request_sha256") != digest
-    ):
+    if response is None:
         return None
-    status, code, payload = response.get("status"), response.get("code"), response.get("payload")
-    if status == "error" and isinstance(code, str) and code.startswith(_STORE_CODE_PREFIX):
-        _raise_store_failure(store, code)
-    if status != "ok" or code != "ok" or not isinstance(payload, dict):
-        return None
-    if "action" not in payload or not set(payload) <= _PAYLOAD_FIELDS:
-        return None
-    action = payload["action"]
-    if not isinstance(action, str):
-        return None
-    if action == ALLOW_CONTAINED_WITH_GRANT:
-        from .mdm.runtime_request import runtime_answer
+    from .mdm.runtime_request import runtime_answer
 
-        deadline = time.monotonic() + 2.0
+    deadline = time.monotonic() + 2.0
+    if operation_deadline is not None:
+        deadline = min(deadline, operation_deadline)
+    try:
         verdict = runtime_answer(
-            _WIRE["plan_feature"],
+            _WIRE["reply_feature"],
             _WIRE["plan_command"],
             {
-                "operation": "widening",
+                "operation": "settle",
+                "request_id": request["request_id"],
+                "request_sha256": digest,
                 "current_action": current_action,
                 "current_reason_code": reason_code,
                 "grant_allowed": grant_allowed,
-                "payload": payload,
+                "reply": response,
             },
-            output_limit=4096,
-            deadline=deadline if operation_deadline is None else min(deadline, operation_deadline),
+            output_limit=64 * 1024,
+            deadline=deadline,
             bounded_input=True,
             allow_bundled_helper=True,
         )
-        if verdict is None or verdict.get("accepted") is not True:
-            return None
-        fields = payload["contained_grant"]
-        grant = ContainedGrant(fields["cli_id"], fields["identity_hash"], fields["name"], tuple(fields["capabilities"]))
-        return action, grant, payload["contained_route"]
-    # Only a grant can change the action, and only to allow, block or review.
-    if (
-        "contained_grant" in payload
-        or "contained_route" in payload
-        or projected_route(_WIRE["plain"], payload, {"$unchanged": action == current_action}) != "accept"
-    ):
+    except (OSError, RuntimeError, ValueError, TypeError) as error:
+        raise GrantVerificationError from error
+    # A lost verifier reply may conceal a block. Never repeat the observation.
+    if verdict is None or time.monotonic() >= deadline:
+        raise GrantVerificationError
+    if verdict == {"unbound": True}:
         return None
-    return action, None, None
+    if set(verdict) == {"store_error"} and isinstance(verdict["store_error"], str):
+        _raise_store_failure(store, verdict["store_error"])
+    if set(verdict) != {"action", "grant", "route"} or not isinstance(verdict["action"], str):
+        raise GrantVerificationError
+    fields = verdict["grant"]
+    grant = None
+    if fields is not None:
+        grant = ContainedGrant(fields["cli_id"], fields["identity_hash"], fields["name"], tuple(fields["capabilities"]))
+    return verdict["action"], grant, verdict["route"]
 
 
 def launch_env(path: str | None) -> dict[str, str]:

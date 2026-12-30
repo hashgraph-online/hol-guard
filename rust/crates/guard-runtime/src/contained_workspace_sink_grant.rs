@@ -128,11 +128,7 @@ impl<'a> LoopbackNote<'a> {
     pub(super) fn new(store: &'a LocalCliHookRequestV1, grant: Option<&'a Value>) -> Self {
         // A grant that already has local network access needs no suggestion.
         let grant = grant
-            .filter(|grant| {
-                grant["capabilities"]
-                    .as_array()
-                    .is_none_or(|names| !names.iter().any(|name| name == "loopback-network"))
-            })
+            .filter(|grant| local_cli_hook_grant_plan::loopback_cause(grant).is_some())
             .and_then(|grant| Some((grant["cli_id"].as_str()?, grant["identity_hash"].as_str()?)));
         Self {
             store_path: &store.store_path,

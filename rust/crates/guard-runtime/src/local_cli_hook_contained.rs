@@ -162,6 +162,7 @@ pub(crate) fn reply_contract() -> Value {
     }
     json!({
         "feature": guard_contracts::LOCAL_CLI_HOOK_FEATURE,
+        "reply_feature": crate::local_cli_hook_grant_plan::REPLY_FEATURE,
         "plan_feature": crate::local_cli_hook_grant_plan::FEATURE,
         "plan_command": crate::local_cli_hook_grant_plan::COMMAND,
         "workspace": guard_command::workspace_launch::contract(
@@ -171,11 +172,9 @@ pub(crate) fn reply_contract() -> Value {
         "request": guard_contracts::LOCAL_CLI_HOOK_REQUEST_SCHEMA,
         "result": guard_contracts::LOCAL_CLI_HOOK_RESULT_SCHEMA,
         "failures": {"changed": GRANT_CHANGED, "blocked": GRANT_BLOCKED},
-        "payload_fields": ["action", "connector", "contained_grant", "contained_route"],
         "blocked": BLOCK,
         "state_capabilities": STATE_CAPABILITIES,
         "contained": ALLOW_CONTAINED_WITH_GRANT,
-        "plain": ["$unchanged", [true], "accept", ["action", ["allow", BLOCK, "review"], "accept", null]],
         "route": route,
     })
 }
