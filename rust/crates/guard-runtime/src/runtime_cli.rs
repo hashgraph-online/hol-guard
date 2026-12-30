@@ -665,6 +665,12 @@ pub(super) fn run() -> Result<(), String> {
             write_json(&crate::scanner_dsh_validation::project(&bytes)?)
         }
         [command, flag]
+            if command == crate::scanner_mcp_manifest_trust::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_mcp_manifest_trust::project(&bytes)?)
+        }
+        [command, flag]
             if command == crate::scanner_skill_trust_rubric::COMMAND && flag == "--stdin" =>
         {
             let bytes = read_stdin_bounded()?;

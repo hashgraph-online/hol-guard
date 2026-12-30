@@ -123,6 +123,17 @@ def test_installed_scanner_categories_current_or_prior(tmp_path: Path, monkeypat
     assert _selected_identity(kind) == selected
 
 
+def test_installed_mcp_manifest_trust_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.scanner_mcp_manifest_trust_installed_support import assert_installed_mcp_manifest_trust
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_mcp_manifest_trust(
+        kind, tmp_path, monkeypatch, Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]), selected[0]
+    )
+    assert _selected_identity(kind) == selected
+
+
 def test_installed_plugin_release_evidence_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_native_plugin_release_evidence import _assert_installed_plugin_release_evidence
 
