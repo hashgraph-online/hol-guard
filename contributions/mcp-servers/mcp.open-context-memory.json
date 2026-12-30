@@ -1,1 +1,117 @@
-{"activation":"opt-in","description":"Self-hosted shared memory for AI agents and teams over stdio, stored in a local SQLite database. Read-only search, ask, brief, digest, summary, list, link, similarity, history and stats tools inherit Guard policy. Creating engines, saving, editing, pinning, archiving, importing and unknown tools require review. Off until you turn it on.","homepage":"https://github.com/prajwalsinha-ai/open-context-memory","icon":{"background":"#0B1E33","kind":"react-icon","name":"HiMiniCube"},"id":"mcp.open-context-memory","launch":{"command":"open-context-memory","kind":"direct-command"},"license":"MIT","name":"Open Context Memory","publisher":{"displayName":"Prajwal Sinha","id":"io.github.prajwalsinha-ai","url":"https://github.com/prajwalsinha-ai"},"referenceUrls":["https://github.com/prajwalsinha-ai/open-context-memory","https://github.com/prajwalsinha-ai/open-context-memory/blob/main/docs/mcp.md","https://github.com/prajwalsinha-ai/open-context-memory/blob/main/ocm/mcp_tools.py","https://github.com/prajwalsinha-ai/open-context-memory/blob/main/pyproject.toml"],"riskClasses":["local-sqlite-write","local-data-access","external-network-read"],"saferAlternatives":["Install from the GitHub repository in a dedicated Python environment, then configure the installed open-context-memory executable with --db PATH and the mcp subcommand over stdio.","Use a database file containing only memories the agent is meant to read. The stdio server runs as the local operator and does not add per-agent authorization.","Embeddings stay local by default. If OCM_EMBEDDING_URL is set, memory and search text can be sent to that configured embedding endpoint.","Keep create_engine, save_memory, edit_memory, pin_memory, import_text and unknown tools on review so shared-memory changes need explicit approval.","This entry matches direct stdio launches of open-context-memory. Interpreter wrappers such as python /path/to/app.py retain Guard's usual handling."],"schemaVersion":"guard.mcp-server-contribution.v1","tools":[{"name":"list_engines","state":"inherit"},{"name":"create_engine","state":"review"},{"name":"save_memory","state":"review"},{"name":"search_memory","state":"inherit"},{"name":"ask_memory","state":"inherit"},{"name":"get_brief","state":"inherit"},{"name":"get_digest","state":"inherit"},{"name":"get_summary","state":"inherit"},{"name":"get_memory","state":"inherit"},{"name":"edit_memory","state":"review"},{"name":"list_memories","state":"inherit"},{"name":"linked_memories","state":"inherit"},{"name":"similar_memories","state":"inherit"},{"name":"memory_history","state":"inherit"},{"name":"pin_memory","state":"review"},{"name":"import_text","state":"review"},{"name":"stats","state":"inherit"},{"name":"other","state":"review"}],"trustClass":"external","version":"1.0.0"}
+{
+  "activation": "opt-in",
+  "description": "Self-hosted shared memory for AI agents and teams over stdio, stored in a local SQLite database. Read-only search, ask, brief, digest, summary, list, link, similarity, history and stats tools inherit Guard policy. Creating engines, saving, editing, pinning, archiving, importing and unknown tools require review. Off until you turn it on.",
+  "homepage": "https://github.com/prajwalsinha-ai/open-context-memory",
+  "icon": {
+    "background": "#0B1E33",
+    "kind": "react-icon",
+    "name": "HiMiniCube"
+  },
+  "id": "mcp.open-context-memory",
+  "launch": {
+    "command": "open-context-memory",
+    "kind": "direct-command"
+  },
+  "license": "MIT",
+  "name": "Open Context Memory",
+  "publisher": {
+    "displayName": "Prajwal Sinha",
+    "id": "io.github.prajwalsinha-ai",
+    "url": "https://github.com/prajwalsinha-ai"
+  },
+  "referenceUrls": [
+    "https://github.com/prajwalsinha-ai/open-context-memory",
+    "https://github.com/prajwalsinha-ai/open-context-memory/blob/main/docs/mcp.md",
+    "https://github.com/prajwalsinha-ai/open-context-memory/blob/main/ocm/mcp_tools.py",
+    "https://github.com/prajwalsinha-ai/open-context-memory/blob/main/pyproject.toml"
+  ],
+  "riskClasses": [
+    "local-sqlite-write",
+    "local-data-access",
+    "external-network-read"
+  ],
+  "saferAlternatives": [
+    "Install from the GitHub repository in a dedicated Python environment, then configure the installed open-context-memory executable with --db PATH and the mcp subcommand over stdio.",
+    "Use a database file containing only memories the agent is meant to read. The stdio server runs as the local operator and does not add per-agent authorization.",
+    "Embeddings stay local by default. If OCM_EMBEDDING_URL is set, memory and search text can be sent to that configured embedding endpoint.",
+    "Keep create_engine, save_memory, edit_memory, pin_memory, import_text and unknown tools on review so shared-memory changes need explicit approval.",
+    "This entry matches direct stdio launches of open-context-memory. Interpreter wrappers such as python /path/to/app.py retain Guard's usual handling."
+  ],
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "tools": [
+    {
+      "name": "list_engines",
+      "state": "inherit"
+    },
+    {
+      "name": "create_engine",
+      "state": "review"
+    },
+    {
+      "name": "save_memory",
+      "state": "review"
+    },
+    {
+      "name": "search_memory",
+      "state": "inherit"
+    },
+    {
+      "name": "ask_memory",
+      "state": "inherit"
+    },
+    {
+      "name": "get_brief",
+      "state": "inherit"
+    },
+    {
+      "name": "get_digest",
+      "state": "inherit"
+    },
+    {
+      "name": "get_summary",
+      "state": "inherit"
+    },
+    {
+      "name": "get_memory",
+      "state": "inherit"
+    },
+    {
+      "name": "edit_memory",
+      "state": "review"
+    },
+    {
+      "name": "list_memories",
+      "state": "inherit"
+    },
+    {
+      "name": "linked_memories",
+      "state": "inherit"
+    },
+    {
+      "name": "similar_memories",
+      "state": "inherit"
+    },
+    {
+      "name": "memory_history",
+      "state": "inherit"
+    },
+    {
+      "name": "pin_memory",
+      "state": "review"
+    },
+    {
+      "name": "import_text",
+      "state": "review"
+    },
+    {
+      "name": "stats",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "trustClass": "external",
+  "version": "1.0.0"
+}
