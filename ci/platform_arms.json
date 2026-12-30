@@ -1,6 +1,6 @@
 {
  "schema_version": 1,
- "comment": "Every non-Unix behaviour arm in rust/crates/*/src — `#[cfg(..)]` attribute or `cfg!(..)` expression — with the verdict a reviewer gave it. scripts/ci/platform_arm_inventory.py keeps this list honest.",
+ "comment": "Every non-Unix behaviour arm in rust/crates/*/src \u2014 `#[cfg(..)]` attribute or `cfg!(..)` expression \u2014 with the verdict a reviewer gave it. scripts/ci/platform_arm_inventory.py keeps this list honest.",
  "arms": [
   {
    "file": "rust/crates/guard-command/src/adapters/hook/hook_adapter_paths.rs",
@@ -244,6 +244,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Starting the sandbox in a temporary folder needs the owner and mode of every folder on the way, which the Unix arm reads from the file system. Windows answers None, so no such folder becomes a sandbox root and the command keeps the review it had.",
+   "file": "rust/crates/guard-command/src/pretool/contained_workspace_root.rs",
+   "item": "fn entered_scratch(_command: &str, _folder: &Path, _home: &str) -> Option<std::path::PathBuf>",
+   "cfg": "not(unix)",
+   "body": "ba3710607f37"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Off Unix the hook does not ask the read-only planner's workspace question, because that planner (`restricted_pytest`) is built only on macOS and Linux. The route stays exactly what it was before this check existed, so Windows behaviour is unchanged; a session folder with no project marker there is not moved to the workspace sandbox.",
    "file": "rust/crates/guard-command/src/pretool/contained_workspace_root.rs",
    "item": "fn planner_accepts(_cwd: &Path, _home: Option<&Path>) -> bool",
@@ -281,6 +289,14 @@
    "item": "fn led_root -- cfg! expression",
    "cfg": "unix",
    "body": "94362e039608"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Starting the sandbox in a temporary folder needs the owner and mode of every folder on the way, which the Unix arm reads from the file system. Windows answers None, so no such folder becomes a sandbox root and the command keeps the review it had.",
+   "file": "rust/crates/guard-command/src/pretool/contained_wrapper_plan.rs",
+   "item": "fn entered_scratch(_command: &str, _folder: &std::path::Path, _home: &str) -> Option<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "fcf0eac5d45d"
   },
   {
    "verdict": "windows-unsupported",
