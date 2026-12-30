@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -246,3 +247,55 @@ def test_observation_exception_does_not_replay_or_advance_to_second_walk(tmp_pat
     with pytest.raises(ValueError, match="synthetic discovery failure"):
         code_quality.run_code_quality_checks(tmp_path)
     assert walks == [tmp_path]
+
+
+def test_slow_observation_does_not_spend_native_execution_budget(tmp_path: Path, monkeypatch) -> None:
+    from codex_plugin_scanner.guard import native_runtime
+
+    clock = [100.0]
+    (tmp_path / "safe.ts").write_text("const value = 2;", encoding="utf-8")
+    walk = code_quality._find_code_files
+    walks = []
+
+    def slow_walk(root, files=None):
+        walks.append(root)
+        clock[0] += 6.0
+        return walk(root, files)
+
+    monkeypatch.setattr(category_native.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(code_quality, "_find_code_files", slow_walk)
+    status_calls = []
+
+    def status(*, deadline_monotonic):
+        status_calls.append(deadline_monotonic)
+        return SimpleNamespace(
+            available=True,
+            compatible=True,
+            identity=SimpleNamespace(path=tmp_path / "synthetic-runtime"),
+            capabilities=SimpleNamespace(features=("native-scanner-code-quality-category-v1",)),
+        )
+
+    calls = []
+
+    def process(_path, args, **options):
+        calls.append(args)
+        wire = options["input_text"]
+        assert json.loads(wire)["facts"] == {"dynamic": [], "shell": []}
+        assert options["timeout_seconds"] == 5.0
+        assert options["bounded_input_deadline"] == 117.0
+        return json.dumps(
+            {
+                "schema": "guard-scanner-category-result.v1",
+                "category": "code-quality",
+                "request_sha256": hashlib.sha256(wire.encode("ascii")).hexdigest(),
+                "checks": _oracle()[0]["checks"],
+            }
+        )
+
+    monkeypatch.setattr(native_runtime, "native_runtime_status", status)
+    monkeypatch.setattr(native_runtime, "_run_native_process", process)
+    result = code_quality.run_code_quality_checks(tmp_path)
+    assert all(check.passed for check in result)
+    assert walks == [tmp_path, tmp_path]
+    assert calls == [("scanner-category-validation", "--stdin")]
+    assert status_calls == [105.0]

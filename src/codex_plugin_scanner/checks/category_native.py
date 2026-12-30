@@ -125,7 +125,9 @@ def run_native_category(
     closure uses its captured observations if a pre-dispatch bound or the
     explicit, request-bound native output limit refuses projection. With
     require_dispatch_for_bounded_request, a prepared and bound request that
-    never dispatches is a failure, not a bound refusal.
+    never dispatches is a failure, not a bound refusal. The status and native
+    process each get five seconds; time spent observing files does not spend
+    either budget.
     """
     if category not in _CATEGORIES:
         raise ValueError("Unknown scanner category.")
@@ -160,12 +162,17 @@ def run_native_category(
         nonlocal dispatched
         dispatched = True
 
+    # A scanner walk may take longer than the runtime command. For the strict
+    # prepared-request route, bound status and child execution separately from
+    # the original observations. Existing categories keep their deadline.
     response = runtime_answer(
         f"native-scanner-{category}-category-v1",
         "scanner-category-validation",
         request,
         output_limit=_RESULT_LIMIT + 1,
-        deadline=deadline,
+        deadline=None if require_dispatch_for_bounded_request else deadline,
+        timeout_seconds=5.0 if require_dispatch_for_bounded_request else None,
+        status_timeout_seconds=5.0 if require_dispatch_for_bounded_request else 10.0,
         on_dispatch=mark_dispatched,
         bounded_input=True,
     )
