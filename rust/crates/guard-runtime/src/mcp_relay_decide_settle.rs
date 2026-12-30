@@ -291,6 +291,9 @@ pub(super) fn settle(
             if let (Some(held), Some(call)) = (held, resolved.live.as_ref()) {
                 call.answered_soon(held);
             }
+            if let Some(call) = &leaving {
+                call.refused();
+            }
             if let Some(call) = leaving.filter(|_| decision.source == REASON_CODE) {
                 call.held(&decision.summary);
             }

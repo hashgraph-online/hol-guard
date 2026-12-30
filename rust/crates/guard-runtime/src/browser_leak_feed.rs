@@ -235,7 +235,7 @@ fn read_answer(
         // Only the relay knows that a browser is thrown away afterwards.
         let browser =
             !call.web && (call.stored || !session.clean.is_relayed(call.server.as_deref()));
-        if network || browser {
+        if network || (browser && !super::untold::tells_nothing(answer)) {
             session.clean.end();
         }
         return;

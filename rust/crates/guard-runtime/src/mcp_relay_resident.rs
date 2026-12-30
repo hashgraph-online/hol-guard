@@ -51,7 +51,9 @@ use zeroize::Zeroizing;
 
 const STATE_DIRECTORY: &str = "native-runtime";
 const RESULT_SCHEMA: &str = "guard-mcp-relay-decide-result.v1";
-const DECIDE_TIMEOUT: Duration = Duration::from_millis(1_000);
+/// A resident that may have seen a call is never asked about it twice, so this is all the time its
+/// answer gets. The first call of a session takes longer than a second on a busy Windows machine.
+const DECIDE_TIMEOUT: Duration = Duration::from_millis(if cfg!(windows) { 3_000 } else { 1_000 });
 const COMMIT_TIMEOUT: Duration = Duration::from_millis(250);
 /// The resident rolls a claim back unless it can commit well before this.
 const CLAIM_TIMEOUT: Duration = Duration::from_millis(3_000);

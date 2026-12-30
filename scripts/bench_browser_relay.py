@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from browser_relay_probe_driver import RESULT, SETTINGS
 from warm_path_probes import (
+    _CALL_TIMEOUT_SECONDS,
     _codex_proxy_command,
     _ProxySession,
     _run_install,
@@ -54,6 +55,8 @@ WATCH = 'protection_posture = "watch"\nmode = "observe"\n'
 NOTICE = "hol-guard mcp-relay: "
 RELAY_ON = "protocol protection is on for"
 _PROBE_SECONDS = 600.0
+# Starting the browser server is set-up, not a judged call, and a busy machine needs longer for it.
+_START_SECONDS = 120.0
 _PAGE = b"<!doctype html><title>Relay check</title><h1>Relay check page</h1>"
 
 
@@ -136,8 +139,16 @@ def notices(stderr: Path) -> list[str]:
     return [line.removeprefix(NOTICE)[:300] for line in lines if line.startswith(NOTICE)][:20]
 
 
-def send(session: _ProxySession, request: int, method: str, params: dict[str, object]) -> dict[str, object]:
-    _, answer = session.request({"jsonrpc": "2.0", "id": request, "method": method, "params": params})
+def send(
+    session: _ProxySession,
+    request: int,
+    method: str,
+    params: dict[str, object],
+    *,
+    seconds: float = _CALL_TIMEOUT_SECONDS,
+) -> dict[str, object]:
+    message: dict[str, object] = {"jsonrpc": "2.0", "id": request, "method": method, "params": params}
+    _, answer = session.request(message, seconds=seconds)
     result = answer.get("result")
     if not isinstance(result, dict):
         error = answer.get("error")
@@ -156,6 +167,7 @@ def start(session: _ProxySession) -> None:
             "capabilities": {},
             "clientInfo": {"name": "browser-relay-bench", "version": "1"},
         },
+        seconds=_START_SECONDS,
     )
     session.notify({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
