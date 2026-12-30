@@ -23,9 +23,10 @@ export function MessagingSetup(props: MessagingProps & {
     signIn={props.signInFirst === "required"} done={props.continueMessaging} />;
 }
 
-export function PrivateInbox({ network, device, suggestion, inactive, signIn, done, refreshCluster, continueLabel, children, skip, profilePending }: MessagingProps & {
+export function PrivateInbox({ network, device, suggestion, inactive, signIn, done, refreshCluster, continueLabel, children, skip, profilePending, recover }: MessagingProps & {
   network?: string; device: string; signIn: boolean; done: (address?: string) => void;
   skip?: () => void; profilePending?: boolean;
+  recover?: () => Promise<string | undefined>;
 }) {
   const [listed, showListed] = useState(false);
   const [paired, setPaired] = useState(false);
@@ -95,6 +96,14 @@ export function PrivateInbox({ network, device, suggestion, inactive, signIn, do
       done(address);
     } catch (reason) {
       if (id !== version.current) return;
+      if (recover && !creating && !(reason instanceof NetworkConsentRequired)) {
+        const saved = await recover().catch(() => undefined);
+        if (id !== version.current) return;
+        if (saved) {
+          done(saved);
+          return;
+        }
+      }
       if (reason instanceof NetworkConsentRequired) setConsent(true);
       else if (reason instanceof NetworkInviteProfileMismatch) {
         setError("This Cluster uses a different profile. Choose the one you joined with, or reconnect your listed agent.");
