@@ -36,6 +36,7 @@ export function PrivateInbox({ network, device, suggestion, inactive, signIn, do
   const [consent, setConsent] = useState(signIn);
   const [page, setPage] = useState<DeviceProfilePage>();
   const [recipient, setRecipient] = useState<InboxRecipient>();
+  const invitation = useRef(false);
   const [requesting, requestApproval] = useState(false);
   const [selected, select] = useState("");
   const [draft, rename] = useState<string>();
@@ -68,43 +69,37 @@ export function PrivateInbox({ network, device, suggestion, inactive, signIn, do
     deviceProfiles({ action: "list" }, true).then(result => {
       if (id !== version.current) return;
       if ("recipient_profile_id" in result) {
+        invitation.current = true;
         setRecipient(result);
         return;
       }
+      if (invitation.current) throw new NetworkConsentRequired();
       setPage(result);
       select(result.profiles.find(p => p.thisDevice)?.id ?? "");
     }).catch(reason => {
       if (id !== version.current) return;
-      if (reason instanceof NetworkConsentRequired) setConsent(true);
+      if (reason instanceof NetworkConsentRequired && invitation.current) setError("Open your Cluster invitation to reconnect this inbox.");
+      else if (reason instanceof NetworkConsentRequired) setConsent(true);
       else setError(enrollmentError(reason, false));
     });
     return () => { version.current++; };
   }, [inactive, consent, revision, paired, listed]);
 
   async function connect() {
-    if (recipient) {
-      if (busy || inactive || !name.trim() || problem) return;
-      const id = version.current;
-      setBusy(true);
-      setError("");
-      try {
-        const address = await activateRecipient(recipient, name.trim(), network, device);
-        if (id !== version.current) return;
-        setPaired(true);
-        done(address);
-      } catch {
-        if (id === version.current) setError("Check that the owner approved this device and the profile name matches the invitation.");
-      } finally {
-        if (id === version.current) setBusy(false);
-      }
-      return;
-    }
-    if (!page || busy || inactive || (first && (!name.trim() || problem))) return;
+    if ((!page && !recipient) || busy || inactive || ((first || recipient) && (!name.trim() || problem))) return;
     let creating = first;
     const id = version.current;
     setBusy(true);
     setError("");
     try {
+      if (recipient) {
+        const address = await activateRecipient(recipient, name.trim(), network, device);
+        if (id !== version.current) return;
+        setPaired(true);
+        done(address);
+        return;
+      }
+      if (!page) return;
       const current = first ? await deviceProfiles({ action: "setup", scope: page.scope, name: name.trim() }) : page;
       if (id !== version.current) return;
       creating = false;
@@ -130,7 +125,12 @@ export function PrivateInbox({ network, device, suggestion, inactive, signIn, do
           return;
         }
       }
-      if (reason instanceof NetworkConsentRequired) setConsent(true);
+      if (recipient && (reason instanceof NetworkConsentRequired || reason instanceof NetworkSelectionChanged)) {
+        setRecipient(undefined);
+        setError(reason instanceof NetworkConsentRequired
+          ? "Open your Cluster invitation to reconnect this inbox."
+          : "Refresh your profile and check that the owner approved this device.");
+      } else if (reason instanceof NetworkConsentRequired) setConsent(true);
       else if (reason instanceof NetworkInviteProfileMismatch) {
         setError("This Cluster uses a different profile. Choose the one you joined with, or reconnect your listed agent.");
       } else if (reason instanceof NetworkSelectionChanged) {
@@ -202,7 +202,7 @@ export function PrivateInbox({ network, device, suggestion, inactive, signIn, do
     {!consent && ((!page && !recipient && error) || needsApproval) &&
       <ActionButton variant="quiet" disabled={inactive || busy || profilePending} onClick={refresh}>Refresh profile</ActionButton>}
     {skip && <ActionButton variant="quiet" disabled={inactive || busy || profilePending} onClick={skip}>Join without messaging</ActionButton>}
-    {!consent && !recipient && network && <ActionButton variant="quiet" disabled={inactive || busy} onClick={() => showListed(true)}>
+    {!consent && !invitation.current && network && <ActionButton variant="quiet" disabled={inactive || busy} onClick={() => showListed(true)}>
       Reconnect a listed agent
     </ActionButton>}
   </section>;
