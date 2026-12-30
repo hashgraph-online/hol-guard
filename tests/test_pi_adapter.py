@@ -375,7 +375,7 @@ class TestPiInstall:
         # guard_payload_ref fallback still present
         assert "guard_payload_ref" in text
         # Reviewed excerpt still returned when not proven safe
-        assert "return reviewedToolResult([...reviewedContent, { type: 'text', text: shortened }]," in text
+        assert "return reviewedToolResult([{ type: 'text', text: shortened }, ...reviewedContent]," in text
 
     def test_watch_records_output_findings_without_bypassing_protected_tool_checks(self, tmp_path: Path) -> None:
         source = managed_extension_source(
@@ -514,7 +514,7 @@ class TestPiInstall:
         # When truncated, the reviewed excerpt (not the full unreviewed output) is
         # returned to Pi so omitted content never reaches the model.
         assert "function reviewedToolResult(" in text
-        assert "return reviewedToolResult([...reviewedContent, { type: 'text', text: shortened }]," in text
+        assert "return reviewedToolResult([{ type: 'text', text: shortened }, ...reviewedContent]," in text
         assert "guardPayload.tool_response = event.content" in text
         assert "stdout: toolOutput" not in text
         assert "tool_response: toolOutput" in text
@@ -542,7 +542,7 @@ class TestPiInstall:
         # guard_payload_ref fallback still present
         assert "guard_payload_ref" in text
         # Reviewed excerpt still returned when not proven safe
-        assert "return reviewedToolResult([...reviewedContent, { type: 'text', text: shortened }]," in text
+        assert "return reviewedToolResult([{ type: 'text', text: shortened }, ...reviewedContent]," in text
 
     def test_omp_install_writes_only_omp_extension(self, tmp_path: Path, monkeypatch) -> None:
         ctx = _ctx(tmp_path)

@@ -310,7 +310,8 @@ def test_generated_tool_result_keeps_checked_excerpt_after_local_content_cap(tmp
     assert returned.get("isError") is not True
     returned_text = returned["content"][0]["text"]
     assert isinstance(returned_text, str)
-    assert returned_text.startswith("block-0\n")
+    assert returned_text.startswith("HOL Guard shortened this result.")
+    assert "\nblock-0\n" in returned_text
     assert "block-23" in returned_text
     assert "block-24" not in returned_text
 
@@ -349,7 +350,20 @@ def test_generated_unreviewed_long_read_says_it_was_shortened(tmp_path: Path, ha
     source = _generated_source(tmp_path, harness=harness)
     text = "row of plain words here\n" * 900
     response = {"decision": "allow", "reason_code": "native_post_tool_unavailable"}
-    content = _read_result(source, text, response)["result"]["content"]
+    result = _read_result(source, text, response)["result"]["content"][0]["text"]
 
-    assert content[0]["text"] == text[:12_000]
-    assert "HOL Guard shortened this result" in content[1]["text"]
+    note, delivered = result.split("\n", 1)
+    assert note.startswith("HOL Guard shortened this result.")
+    assert len(result) <= 12_000
+    assert len(delivered) > 11_000 and text.startswith(delivered)
+
+
+def test_generated_read_too_large_to_send_whole_keeps_its_source_ref(tmp_path: Path) -> None:
+    # Each tab takes two characters in JSON, so the text outgrows the limit
+    # for a sent payload while the file itself is still small enough to scan.
+    text = "\t" * (3 * 1024 * 1024)
+    payload = _read_result(_generated_source(tmp_path), text, {"decision": "allow"})["payload"]
+
+    assert payload["guard_source_ref"]["output_chars"] == len(text)
+    assert len(payload["tool_response"]) == 12_000
+    assert payload["tool_response_summary"]["excerpt_truncated"] is True

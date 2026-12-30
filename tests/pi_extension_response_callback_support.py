@@ -88,6 +88,17 @@ def _run_generated_callback_payload(
         }
     )
     response_json = json.dumps(guard_response)
+    reviewed_start = source.index("function reviewedToolResult(")
+    reviewed_end = source.index("\n\ntype ApprovalPollResult", reviewed_start)
+    reviewed_result = (
+        source[reviewed_start:reviewed_end]
+        .replace(
+            "(content: unknown, details: unknown, isError?: boolean, deadlineAt?: number)",
+            "(content, details, isError, deadlineAt)",
+        )
+        .replace(" as string", "")
+        .replace(" as { content: unknown[]; details: unknown; isError?: boolean }", "")
+    )
     blocked_reason = "function modelVisibleBlockedReason(reason) { return `blocked: ${reason}`; }"
     if use_generated_blocked_reason:
         reason_start = source.index("function modelVisibleBlockedReason(")
@@ -147,9 +158,7 @@ function guardWatchPostureActive() {{ return false; }}
 function blockedToolResult(reason, details) {{
   return {{ content: [{{ type: "text", text: reason }}], details, isError: true }};
 }}
-function reviewedToolResult(content, details, isError) {{
-  return isError ? {{ content, details, isError: true }} : {{ content, details }};
-}}
+{reviewed_result}
 function handlerAbortSignal(ctx) {{
   const candidate = ctx?.signal;
   return candidate && typeof candidate === "object" && typeof candidate.aborted === "boolean"

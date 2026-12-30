@@ -312,15 +312,7 @@ fn evaluate_validated_envelope<Lease>(
         execution_intent_digest: Some(&intent_digest),
         review_anchor_digest: Some(&anchor_digest),
     };
-    // The receipt keeps the kind the hook sent. The policy join sees a large
-    // file read as the file read it is, so size never changes its action.
-    let mut review_kind = kind.clone();
-    if kind == GuardHookPayloadKindV2::EncryptedPayloadRef {
-        envelope.raw_payload = crate::edge_payload_reference::hydrate(&event_name, &envelope)?;
-        if payload_kind(&envelope.raw_payload)? == GuardHookPayloadKindV2::SourceFileRef {
-            review_kind = GuardHookPayloadKindV2::SourceFileRef;
-        }
-    }
+    let review_kind = crate::edge_payload_reference::settle(&event_name, &mut envelope, &kind)?;
     let (mut result, mut receipt) = match event_name.as_str() {
         "PreToolUse" | "UserPromptSubmit" => {
             let evaluated =
