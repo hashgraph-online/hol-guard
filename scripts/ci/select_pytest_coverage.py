@@ -39,17 +39,19 @@ def _time(value: object) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def _pages(path: str, field: str, fetch: Fetch) -> list[dict]:
+def _pages(path: str, field: str, fetch: Fetch, *, page_size: int = 100, timeout_seconds: float = 10.0) -> list[dict]:
+    if type(page_size) is not int or not 1 <= page_size <= 100:
+        raise ValueError("Invalid coverage API page size")
     result: list[dict] = []
     seen: set[int] = set()
     maximum = 20_000 if field == "artifacts" else 1000
     expected_total: int | None = None
-    for page in range(1, maximum // 100 + 1):
-        payload = fetch(f"{path}?per_page=100&page={page}", 10.0)
+    for page in range(1, (maximum + page_size - 1) // page_size + 1):
+        payload = fetch(f"{path}?per_page={page_size}&page={page}", timeout_seconds)
         if not isinstance(payload, dict) or type(payload.get("total_count")) is not int:
             raise ValueError("Invalid coverage API inventory")
         total, entries = payload["total_count"], payload.get(field)
-        if not 0 <= total <= maximum or not isinstance(entries, list) or len(entries) > 100:
+        if not 0 <= total <= maximum or not isinstance(entries, list) or len(entries) > page_size:
             raise ValueError("Coverage API inventory exceeds its bound")
         if expected_total is not None and total != expected_total:
             raise _InventoryPendingError("Coverage API inventory changed during pagination")
@@ -63,7 +65,7 @@ def _pages(path: str, field: str, fetch: Fetch) -> list[dict]:
             result.append(item)
         if len(result) == total:
             return result
-        if len(result) > total or len(entries) != 100:
+        if len(result) > total or len(entries) != page_size:
             raise _InventoryPendingError("Incomplete coverage API inventory")
     raise ValueError("Coverage API inventory exceeds pagination bound")
 
@@ -89,6 +91,8 @@ def _original_executions(
     fetch: Fetch,
     *,
     required: frozenset[str] | None = None,
+    jobs_page_size: int = 100,
+    jobs_timeout_seconds: float = 10.0,
 ) -> dict:
     """Prove inherited jobs against their real source attempts, not cloned IDs."""
     shard_names = [f"coverage (3.12, {index})" for index in range(barrier.SHARD_COUNT)]
@@ -97,7 +101,13 @@ def _original_executions(
     current: dict[str, dict] = {}
     intervals: dict[str, tuple[datetime, datetime]] = {}
     origins: dict[str, tuple[int, dict]] = {}
-    for job in _pages(f"{base}/attempts/{attempt}/jobs", "jobs", fetch):
+    for job in _pages(
+        f"{base}/attempts/{attempt}/jobs",
+        "jobs",
+        fetch,
+        page_size=jobs_page_size,
+        timeout_seconds=jobs_timeout_seconds,
+    ):
         name = job.get("name")
         if name not in required:
             continue
@@ -114,7 +124,13 @@ def _original_executions(
         if origins.keys() == required:
             break
         candidates: dict[str, dict] = {}
-        for job in _pages(f"{base}/attempts/{earlier}/jobs", "jobs", fetch):
+        for job in _pages(
+            f"{base}/attempts/{earlier}/jobs",
+            "jobs",
+            fetch,
+            page_size=jobs_page_size,
+            timeout_seconds=jobs_timeout_seconds,
+        ):
             name = job.get("name")
             if name not in required or name in origins:
                 continue
