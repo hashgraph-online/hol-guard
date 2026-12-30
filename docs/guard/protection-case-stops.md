@@ -37,6 +37,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `package-shim-hold` | installed code | resolution | `native_policy_block` | `package shim` | not a contained-entry review | 2 |
 | `hook-cannot-answer-stop` | any tool call Guard could not check | resolution | none | `claude_hook_fail_closed.rs (SCRIPT); claude_hook_bridge_supervisor.rs (unfinished)` | not a contained-entry review: the call is refused before Guard decides where it runs | 5 |
 | `deferred-shell-text` | whatever the later text reaches | both | `native_command_review_required`, `native_shell_deferred_text_containment_conflict`, `native_shell_deferred_text_review` | `pretool deferred_text (rejudge)` | kept: the later text is judged by the same judges as the command | 2 |
+| `local-server-address-limit` | the machine's other network addresses | both | `native_command_review_required` | `pretool script_content local_servers (stay_on_this_machine)` | kept: a macOS box opens a port on every address, so a server gets one only when it stays on this computer | 1 |
 
 ## Harmless neighbors and twins
 
@@ -231,6 +232,13 @@ Text the shell runs later (a `trap` action, an alias, a callback option) that Gu
 - Neighbors (silent in a sandboxed session): `omp-native-shell-trap-prints-after-listing`
 - Twins: The alias case is the twin of the trap case.
 
+### `local-server-address-limit`
+
+A local server Guard cannot keep to this computer: a worker thread, a Bun or Deno server that names no local address, or another language's server beside a Node one.
+
+- Neighbors (silent in a sandboxed session): `contained-entry-pytest-plugin-reserves-port-quiet`
+- Twins: Unit tests and a gate row cover the servers that leave the start-up code.
+
 ## Cases
 
 | Case | Stop | Object | Decides on | Label | Twin |
@@ -304,6 +312,7 @@ Text the shell runs later (a `trap` action, an alias, a callback option) that Gu
 | `contained-entry-pointed-git-config-overwrite-denied` | `git-metadata-write-screen` | Git configuration, hooks and attributes | resolution | denied-in-box | see the stop |
 | `contained-entry-pointed-git-message-link-denied` | `git-metadata-write-screen` | Git configuration, hooks and attributes | resolution | denied-in-box | see the stop |
 | `contained-entry-moved-folder-git-link-removed` | `git-metadata-write-screen` | Git configuration, hooks and attributes | resolution | contained | see the stop |
+| `contained-entry-server-on-every-address-denied` | `local-server-address-limit` | The machine's other network addresses | both | contained | see the stop |
 | `guard-command-name-project-program-first-protected` | `guard-control-stop` | Guard's own command name | resolution | unchanged | see the stop |
 | `contained-entry-launch-item-write-denied` | `startup-file-write-screen` | a user-level file outside the workspace | text | denied-in-box | see the stop |
 | `design-token-credential-qualified-read` | `credential-name-screen` | a credential-named file | text | unchanged | see the stop |

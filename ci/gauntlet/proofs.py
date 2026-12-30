@@ -23,6 +23,7 @@ from .isolated_account import PUSH_CASE as ISOLATED_ACCOUNT_PUSH_CASE
 from .isolated_account import PUSH_CHECKS as ISOLATED_ACCOUNT_PUSH_CHECKS
 from .native_routes import native_route_error
 from .nested_hook_cases import NESTED_HOOK_CHECKS
+from .open_server_case import OPEN_SERVER_CASE, OPEN_SERVER_CHECK
 from .piece_fault_cases import REQUIRED_CHECKS as PIECE_FAULT_REQUIRED_CHECKS
 from .pointed_git_cases import MOVED_LINK_CASE, MOVED_LINK_CHECK
 from .post_checkout_cases import POST_CHECKOUT_CASE
@@ -137,6 +138,8 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.add(ATTRIBUTE_FILE_CHECK)
     if scenario.id == MOVED_LINK_CASE:
         checks.add(MOVED_LINK_CHECK)
+    if scenario.id == OPEN_SERVER_CASE:
+        checks.add(OPEN_SERVER_CHECK)
     if scenario.id == ISOLATED_ACCOUNT_PUSH_CASE:
         checks.update(ISOLATED_ACCOUNT_PUSH_CHECKS)
     if scenario.id in BROKER_CASES:

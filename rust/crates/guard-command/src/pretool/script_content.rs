@@ -29,6 +29,7 @@ pub(in crate::pretool) mod host_reach;
 mod launch;
 pub(in crate::pretool) mod launched_jobs;
 pub(in crate::pretool) mod linked_modules;
+mod local_servers;
 mod loopback;
 mod loopback_bases;
 mod pure_urllib;
@@ -61,6 +62,7 @@ use crate::CanonicalCommandV1;
 use guard_contracts::PreToolResultV1;
 use launch::{Fed, Program, Stdin};
 #[cfg_attr(not(unix), allow(unused_imports))]
+pub(crate) use local_servers::node_options;
 pub(crate) use loopback::launch_loopback_ports;
 
 const MAX_FILE_BYTES: usize = 256 * 1024;
@@ -937,7 +939,9 @@ fn assess_programs(
         }
         let complete = complete && !paths.unread;
         if (inline || workspace_script) && complete && language == Language::Node {
-            found.loopback = loopback::program_ports(&sources, context.home_dir);
+            found.loopback = loopback::kept_on_this_machine(segments, index, &sources)
+                .then(|| loopback::program_ports(&sources, context.home_dir))
+                .flatten();
         }
         found.sources = sources;
         found.language = Some(language);

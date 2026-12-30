@@ -61,6 +61,30 @@ fn the_profile_grants_the_ports_the_command_serves_on() {
         .starts_with("(deny file-read* file-write* (regex"));
 }
 
+/// A run started without the setting that keeps its servers on this machine
+/// gets no port, and neither does one whose caller does not say.
+#[test]
+fn a_run_started_without_the_server_setting_gets_no_port() {
+    let server = "node -e \"require('node:http').createServer().listen(4173,'127.0.0.1')\"";
+    let mut run = input(server);
+    let ports = |run: &Input| beyond_the_bind(&workspace_profile::compose(run, &[], &[]).unwrap());
+    assert_eq!(ports(&run), workspace_profile::loopback_rules(&[4173]));
+    run.withhold_served_ports = true;
+    assert!(ports(&run).is_empty());
+
+    let (name, value) =
+        crate::restricted_pytest::server_setting(&run.command, Some("/w/proj"), None).unwrap();
+    assert_eq!(name, "NODE_OPTIONS");
+    assert!(value.starts_with("--import="));
+    let quiet = input("node --test");
+    assert!(
+        crate::restricted_pytest::server_setting(&quiet.command, Some("/w/proj"), None).is_none()
+    );
+
+    let unsaid: Input = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert!(unsaid.withhold_served_ports);
+}
+
 #[test]
 fn other_network_use_grants_nothing() {
     for command in [

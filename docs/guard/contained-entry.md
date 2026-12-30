@@ -45,7 +45,11 @@ With contained entry on for the harness, a review Guard raises only because it c
 command (`native_command_review_required`, or an extension review whose rules carry only risks the
 sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
 
-- no network, except per-run loopback grants Guard issues itself. On macOS a program may also
+- no network, except per-run loopback grants Guard issues itself. A server the sandbox runs answers
+  this computer only: on macOS, Guard starts Node with a small piece of code that gives a server
+  the address `127.0.0.1` unless it names a loopback one. A server that would not run that code,
+  such as one in Bun, Deno or a worker thread, must name `127.0.0.1` itself or it asks first. This
+  needs Node 18.19 or later. On macOS a program may also
   reserve a TCP port, because a common pytest plugin does so at startup, but it cannot listen on it
   or connect anywhere;
 - no access to your home folder, the session's secret environment, a PTY or the Docker socket;
@@ -186,6 +190,8 @@ In a sandboxed session the only things that stop or ask are:
    pins. [Protection cases and the stop that holds each](protection-case-stops.md) maps every
    protection case to its rule, its object, and whether the rule decides on the command text or
    on what the command resolves to.
+   On macOS this includes `local-server-address-limit` (screen `stay_on_this_machine`): a local
+   server Guard cannot keep to this computer asks instead of getting a port.
 2. **A held crossing class.** A crossing the box does not bound: package installs and one-shot
    executions, network clients and privilege escalation, and a commit that needs your signing
    keyring.

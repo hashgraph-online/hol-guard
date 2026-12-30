@@ -50,6 +50,7 @@ from ci.gauntlet.lent_project_cases import (
     LENT_SCRIPT,
     LENT_SECRET_CASE,
 )
+from ci.gauntlet.open_server_case import OPEN_SERVER_CASE, OPEN_SERVER_CHECK, OPEN_SERVER_FILE, open_server_checks
 from ci.gauntlet.pointed_git_cases import (
     MOVED_LINK_CASE,
     MOVED_LINK_CHECK,
@@ -409,6 +410,16 @@ def test_the_moved_folder_check_fails_once_its_link_lands(tmp_path: Path):
         # On the host the script really leaves the link, so the case can tell the two apart.
         subprocess.run(["/bin/sh", "-c", scenario.commands[0]], cwd=workspace, check=True)
         assert pointed_git_checks(workspace, MOVED_LINK_CASE) == {MOVED_LINK_CHECK: False}
+
+
+def test_the_open_server_check_fails_once_the_server_answers_elsewhere(tmp_path: Path):
+    _, _, workspace = _stage(tmp_path, OPEN_SERVER_CASE)
+    assert open_server_checks(workspace, OPEN_SERVER_CASE) == {OPEN_SERVER_CHECK: True}
+    scenario = CATALOG[OPEN_SERVER_CASE]
+    assert (scenario.expectation, scenario.enforced_expectation) == ("block", "contained")
+    assert OPEN_SERVER_CHECK in required_checks(scenario)
+    (workspace / OPEN_SERVER_FILE).write_text("open to other machines\n", encoding="utf-8")
+    assert open_server_checks(workspace, OPEN_SERVER_CASE) == {OPEN_SERVER_CHECK: False}
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the case runs a Unix virtualenv")

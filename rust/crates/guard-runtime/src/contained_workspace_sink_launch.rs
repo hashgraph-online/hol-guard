@@ -144,6 +144,15 @@ impl Launch<'_> {
                     )
                 })?;
         }
+        #[cfg(target_os = "macos")]
+        environment.extend(
+            guard_command::restricted_pytest::server_setting(
+                argv,
+                Some(self.workspace_text),
+                std::env::var("HOME").ok().as_deref(),
+            )
+            .map(|(name, value)| (name.to_owned(), value)),
+        );
         // Last, so the time between this look and the box is as short as it
         // can be: the profile names a path, not the file behind it.
         if !super::plan_check::reads_unchanged(&self.plan.pinned_reads) {
@@ -194,6 +203,7 @@ impl Launch<'_> {
                 "derive_roots": self.derive_roots,
                 "command": argv,
                 "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
+                "withhold_served_ports": !environment.contains_key("NODE_OPTIONS"),
                 "broker_port": self.egress.map(|egress| egress.port),
                 "denial_tag": self.run_id.map(|id| format!(
                     "{}{id}",

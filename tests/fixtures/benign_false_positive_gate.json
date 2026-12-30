@@ -132576,6 +132576,36 @@
       "expect": "allow"
     },
     {
+      "id": "neg-node-server-with-a-worker-thread-on-every-address",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "node -e \"const http = require('http'); const { Worker } = require('worker_threads'); http.createServer((q, r) => r.end('ok')).listen(4173, '0.0.0.0'); new Worker('./job.js')\""
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "requires_sandbox": true
+    },
+    {
+      "id": "node-server-without-an-address-quiet",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "node -e \"const http = require('http'); const s = http.createServer((q, r) => r.end('ok')); s.listen(4173, () => s.close())\""
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "neg-python-json-printer-writes-git-config",
       "fix_area": "negative",
       "harnesses": [

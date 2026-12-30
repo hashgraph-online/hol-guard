@@ -13,6 +13,19 @@ pub(super) fn served_ports(command: &[String], cwd: Option<&str>, home: Option<&
         .collect()
 }
 
+/// The setting that keeps the servers `command` runs on this machine, when it
+/// earns a port to serve on. The profile opens no port to a run started without
+/// it.
+#[must_use]
+pub fn server_setting(
+    command: &[String],
+    cwd: Option<&str>,
+    home: Option<&str>,
+) -> Option<(&'static str, String)> {
+    (!served_ports(command, cwd, home).is_empty())
+        .then(|| ("NODE_OPTIONS", crate::pretool::node_options()))
+}
+
 /// The Guard home as named and as resolved: Seatbelt matches the resolved
 /// path, and a home that does not exist yet keeps the name it will have. A
 /// home that holds one of the run's own `roots` is left to `(deny default)`,

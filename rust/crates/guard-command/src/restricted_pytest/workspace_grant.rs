@@ -255,7 +255,8 @@ pub(super) const TCP_BIND_ONLY: &str = "(allow network-bind (local tcp \"localho
 /// Bind, accept and connect on any port, with outbound limited to
 /// `localhost`. macOS does not limit the first two to loopback: a program that
 /// binds a wildcard address also accepts connections made to the machine's
-/// other addresses, and no filter on the peer changes that.
+/// other addresses, and no filter on the peer changes that. The workspace box
+/// keeps its Node servers on loopback another way (`server_setting`).
 pub(super) fn loopback_any_port() -> Vec<String> {
     vec![
         "(allow network-bind (local ip \"localhost:*\"))".to_owned(),
