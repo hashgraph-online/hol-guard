@@ -168,7 +168,7 @@
         [[true, true, true], {"claim_in_review": false, "defer_recording": true, "spend_after_check": true}]
       ],
       "selection": [
-        [[false, false, false], {"preview": "inspect", "peek": false, "spend": false, "late": ["pending", "allowed", "blocked"]}],
+        [[false, false, false], {"preview": "inspect", "peek": false, "spend": false, "late": []}],
         [[false, false, true], {"preview": "expired", "peek": false, "spend": false, "late": ["saved_decision", "custom_response", "pending"]}],
         [[false, true, false], {"preview": "claimed", "peek": false, "spend": false, "late": ["pending"]}],
         [[false, true, true], {"preview": "claimed", "peek": false, "spend": false, "late": ["pending"]}],

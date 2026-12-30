@@ -119,7 +119,7 @@ def select_review_pause(
         if preview.disposition == "expired":
             raise TimeoutError("Native approval review deadline expired")
         check_action(preview.disposition, preview.reuse)
-        if route["preview"] == "inspect" or (preview.reuse or preview.disposition) not in route["late"]:
+        if (preview.reuse or preview.disposition) not in route["late"]:
             require_review_time(deadline)
         return preview
     if preview is None:

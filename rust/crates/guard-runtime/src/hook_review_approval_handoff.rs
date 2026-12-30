@@ -49,7 +49,9 @@ fn pause(claim: bool, claimed: bool, expired: bool) -> Value {
     let late = match preview {
         "expired" => vec!["saved_decision", "custom_response", "pending"],
         "claimed" => vec!["pending"],
-        _ => vec!["pending", "allowed", "blocked"],
+        "terminal" => vec!["pending", "allowed", "blocked"],
+        // A read-only inspection has no settled spend to preserve after expiry.
+        _ => vec![],
     };
     json!({"preview": preview, "peek": peek, "spend": spend, "late": late})
 }
