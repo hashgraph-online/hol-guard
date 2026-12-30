@@ -28,18 +28,6 @@ def _not_applicable_results(message: str) -> tuple[CheckResult, ...]:
     return skipped_checks("mcp", message)
 
 
-def _availability_check(summary: CiscoMcpScanSummary, mode: str) -> CheckResult:
-    return cisco_checks("mcp", summary, mode, native=False)[0]
-
-
-def _findings_check(summary: CiscoMcpScanSummary) -> CheckResult:
-    return cisco_checks("mcp", summary, "auto", native=False)[1]
-
-
-def _analyzability_check(summary: CiscoMcpScanSummary) -> CheckResult:
-    return cisco_checks("mcp", summary, "auto", native=False)[2]
-
-
 def resolve_mcp_security_context(
     plugin_dir: Path,
     options: ScanOptions | None = None,

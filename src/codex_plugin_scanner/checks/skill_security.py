@@ -53,18 +53,6 @@ def _not_applicable_results(message: str) -> tuple[CheckResult, ...]:
     return skipped_checks("skill", message)
 
 
-def _availability_check(summary: CiscoSkillScanSummary, mode: str) -> CheckResult:
-    return cisco_checks("skill", summary, mode, native=False)[0]
-
-
-def _findings_check(summary: CiscoSkillScanSummary) -> CheckResult:
-    return cisco_checks("skill", summary, "auto", native=False)[1]
-
-
-def _analyzability_check(summary: CiscoSkillScanSummary) -> CheckResult:
-    return cisco_checks("skill", summary, "auto", native=False)[2]
-
-
 def _relative_skill_path(plugin_dir: Path, skill_path: Path) -> str:
     try:
         return Path(os.path.relpath(skill_path, plugin_dir)).as_posix()
