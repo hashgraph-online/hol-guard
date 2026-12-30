@@ -50366,6 +50366,14 @@ function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
+  const hasReadyRuntimeRef = reactExports.useRef(false);
+  const consecutiveRuntimeTimeoutsRef = reactExports.useRef(0);
+  reactExports.useEffect(() => {
+    if (runtime2.kind === "ready") {
+      hasReadyRuntimeRef.current = true;
+      consecutiveRuntimeTimeoutsRef.current = 0;
+    }
+  }, [runtime2.kind]);
   reactExports.useEffect(() => {
     let cancelled = false;
     let pollId;
@@ -50430,11 +50438,22 @@ function App() {
       const isNewestRuntime = runtimeOrder.begin();
       const runtimeSnapshot = fetchRuntimeSnapshot({ includeItems: false, includeReceipts: needsRuntimeReceipts }).then((snapshot) => {
         if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
+          hasReadyRuntimeRef.current = true;
+          consecutiveRuntimeTimeoutsRef.current = 0;
           setRuntime({ kind: "ready", snapshot });
         }
       }).catch((error) => {
         if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
           const message = error instanceof Error ? error.message : runtimeErrorMessage;
+          const isTransientTimeout = /^guard did not answer in time\.?$/i.test(message.trim());
+          if (hasReadyRuntimeRef.current && isTransientTimeout) {
+            consecutiveRuntimeTimeoutsRef.current += 1;
+            if (consecutiveRuntimeTimeoutsRef.current < 2) {
+              return;
+            }
+          } else {
+            consecutiveRuntimeTimeoutsRef.current = 0;
+          }
           setRuntime({ kind: "error", message });
         }
       });
