@@ -307,9 +307,7 @@ fn evaluate_validated_envelope<Lease>(
         execution_intent_digest: Some(&intent_digest),
         review_anchor_digest: Some(&anchor_digest),
     };
-    if kind == GuardHookPayloadKindV2::EncryptedPayloadRef {
-        envelope.raw_payload = crate::edge_payload_reference::hydrate(&event_name, &envelope)?;
-    }
+    let review_kind = crate::edge_payload_reference::settle(&event_name, &mut envelope, &kind)?;
     let (mut result, mut receipt) = match event_name.as_str() {
         "PreToolUse" | "UserPromptSubmit" => {
             let evaluated =
@@ -354,7 +352,7 @@ fn evaluate_validated_envelope<Lease>(
                 crate::policy_enforcement::apply_post_tool_policy_for_hook(
                     snapshot,
                     &request,
-                    kind.clone(),
+                    review_kind,
                     native,
                     origin_store,
                     envelope.recording_only,
