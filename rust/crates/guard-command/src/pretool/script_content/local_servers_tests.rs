@@ -166,7 +166,7 @@ fn another_server_beside_the_program_earns_no_port() {
 fn a_command_that_starts_no_server_may_run_beside_the_program() {
     for beside in [
         "echo started",
-        "git status --short",
+        "git rev-parse HEAD",
         "awk '{ print $1 }' notes.txt",
         "sed -n 1,5p notes.txt",
         "sort -u notes.txt",
@@ -189,6 +189,10 @@ fn a_program_that_leaves_the_start_up_code_behind_earns_no_port() {
         "const load = require('module').createRequire(__filename); load('dg' + 'ram')",
         "require('net').createServer()._listen2('0.0.0.0', 3000, 4);",
         "require('net')._createServerHandle('0.0.0.0', 3000, 4);",
+        "require('net').createServer()['_listen' + '2']('0.0.0.0', 3000, 4);",
+        "require('node:' + 'dg' + 'ram').createSocket('udp4').bind(3000);",
+        "const cp = require('child_process'); cp['sp' + 'awn']('python3', ['serve.py']);",
+        "const cp = require('child_process'); cp[name]('python3', ['serve.py']);",
         "delete process.env.NODE_OPTIONS;",
         "process.env = {};",
         "process.binding('tcp_wrap');",
@@ -206,6 +210,14 @@ fn a_program_that_leaves_the_start_up_code_behind_earns_no_port() {
         "const cp = require('child_process'); cp['fork']('./helper.js');",
         "const cp = require('child_process'); cp.spawn('npm', ['run', 'serve']);",
         "const cp = require('child_process'); cp.execFileSync('git', ['commit', '-m', 'x']);",
+        "const cp = require('child_process'); cp.execFileSync('git', ['diff']);",
+        "const cp = require('child_process'); cp.execFileSync('git', ['status', '--short']);",
+        "const cp = require('child_process'); cp.execFileSync('git', ['rev-parse', 'HEAD'], { env: { PATH: '.' } });",
+        "const cp = require('child_process'); process.env.PATH = '.'; cp.execFileSync('git', ['rev-parse', 'HEAD']);",
+        "const cp = require('child_process'); process.env.PATH += ':.'; cp.execFileSync('git', ['rev-parse', 'HEAD']);",
+        "const cp = require('child_process'); Object.assign(process.env, { PATH: '.' }); cp.execFileSync('git', ['rev-parse', 'HEAD']);",
+        "const cp = require('child_process'); cp.execFileSync('git', ['rev-parse', '; ./serve'], { shell: true });",
+        "require('inspector').open(3000, '0.0.0.0');",
         "require('cluster').setupPrimary({ exec: './helper.js' });",
     ] {
         let source = format!("{OPEN}{extra}\n");
@@ -214,7 +226,10 @@ fn a_program_that_leaves_the_start_up_code_behind_earns_no_port() {
     }
     for extra in [
         "const cp = require('child_process'); cp.execFileSync('git', ['rev-parse', 'HEAD']);",
+        "const cp = require('child_process'); const port = process.env.PORT || 3000; if (process.env.CI === '1') cp.execFileSync('git', ['rev-parse', 'HEAD']);",
         "const port = process.env.PORT;",
+        "const text = 'Listening on port ' + port + '.';",
+        "const routes = {}; routes[request.url](request, response);",
         "// worker_threads are not used here",
     ] {
         let source = format!("{OPEN}{extra}\n");
@@ -236,6 +251,10 @@ fn code_loaded_before_the_program_earns_no_port() {
         "--test-reporter=./open.mjs --test",
         "--input-type module -r ./open.js",
         "--no-warnings -r ./open.js",
+        "-e 1 --inspect=0.0.0.0:3000",
+        "-e 1 --require ./open.js",
+        "--eval=1 --import ./open.mjs",
+        "-p -e 1 -r ./open.js",
     ] {
         let command = format!("node {options} server.js");
         assert!(!stays(&command, 0, &[OPEN]), "{command}");
@@ -274,6 +293,57 @@ fn another_script_beside_the_server_is_read() {
     ] {
         let command = format!("node server.js & {beside}");
         assert_eq!(stays_in(&command, 0, &[OPEN], context), kept, "{command}");
+    }
+}
+
+#[test]
+fn an_inline_program_may_still_be_given_words_of_its_own() {
+    for beside in ["node -e 1 name", "node -p 1", "node -e 1 --no-warnings"] {
+        let command = format!("node server.js & {beside}");
+        assert!(stays(&command, 0, &[OPEN]), "{command}");
+    }
+}
+
+#[test]
+fn the_files_a_test_run_finds_are_read() {
+    let folder = tempfile::Builder::new()
+        .prefix("local-servers-")
+        .tempdir()
+        .unwrap();
+    let cwd = folder.path().to_str().unwrap();
+    let context = super::PathContext {
+        home_dir: Some(cwd),
+        cwd: Some(cwd),
+        ..super::PathContext::default()
+    };
+    let write = |name: &str, text: &str| {
+        let path = folder.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let worker = "const { Worker } = require('worker_threads');\n";
+    write("lib/worker.js", worker);
+    write("node_modules/tool/test/open.js", worker);
+    write("quiet.test.js", OPEN);
+    let command = "node --test && node server.js";
+    assert!(stays_in(command, 1, &[OPEN], context));
+    assert!(!stays_in(
+        "node --test quiet.test.js lib/worker.js && node server.js",
+        1,
+        &[OPEN],
+        context
+    ));
+    assert!(!stays_in(
+        "cd lib && node --test && node server.js",
+        2,
+        &[OPEN],
+        context
+    ));
+    for name in ["src/open.test.js", "test/deep/open.mjs", "open_test.ts"] {
+        write(name, worker);
+        assert!(!stays_in(command, 1, &[OPEN], context), "{name}");
+        std::fs::remove_file(folder.path().join(name)).unwrap();
+        assert!(stays_in(command, 1, &[OPEN], context), "{name}");
     }
 }
 

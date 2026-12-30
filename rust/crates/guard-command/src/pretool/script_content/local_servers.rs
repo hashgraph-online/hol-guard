@@ -18,19 +18,27 @@ use super::launch::{changes_directory, launched_program, Program};
 use super::{code_lines, read_graph, resolve, Entry, Language, PathContext, NODE_VALUE_OPTIONS};
 
 /// Runs in each Node process before its program. It is handed over inside the
-/// option itself, so no file in the box can replace it.
+/// option itself, so no file in the box can replace it. A connection to the
+/// second listener is counted as the server's own, so closing the server stops
+/// both and waits for the connections of both.
 const NODE_START_UP: &str = r#"import net from "node:net";
 const { apply } = Reflect;
-const listen = net.Server.prototype.listen;
+const { listen, close } = net.Server.prototype;
+const twins = new WeakMap();
 const near = (host) => host === "localhost" || host === "127.0.0.1" || host === "::1";
 const both = (host) => !host || /^\[?[0:]*:[0:]*\]?$/.test(host);
 const twin = (server) => {
   const port = server.address()?.port;
   if (!port) return;
   const { allowHalfOpen, pauseOnConnect } = server;
-  const other = net.createServer({ allowHalfOpen, pauseOnConnect }, (socket) => server.emit("connection", socket));
+  const other = net.createServer({ allowHalfOpen, pauseOnConnect }, (socket) => {
+    other._connections -= 1;
+    server._connections += 1;
+    socket.server = socket._server = server;
+    server.emit("connection", socket);
+  });
   other.on("error", () => {}).on("listening", () => server.listening || other.close()).unref();
-  server.once("close", () => other.close());
+  twins.set(server, other);
   apply(listen, other, [{ port, host: "::1" }]);
 };
 const start = (server, options, done) => {
@@ -52,6 +60,11 @@ net.Server.prototype.listen = function (...given) {
   }
   return apply(listen, this, given);
 };
+net.Server.prototype.close = function (...given) {
+  twins.get(this)?.close();
+  twins.delete(this);
+  return apply(close, this, given);
+};
 "#;
 
 /// The `NODE_OPTIONS` that keep a box's Node servers on this machine.
@@ -71,8 +84,9 @@ const BESIDE: &[&str] = &[
     "pushd", "popd", "curl", "kill", "wait", "head", "tail", "grep", "cut", "tr", "uniq", "wc",
     "jq", "diff", "date", "which", "mkdir", "rm", "cp", "mv", "tee", "tsc",
 ];
-/// Git commands that run no hook. An alias cannot take one of these names.
-const GIT_READS: &[&str] = &["status", "log", "diff", "show", "rev-parse", "ls-files"];
+/// The Git command that starts no other program. A setting of the repository
+/// can name one that `status`, `log`, `diff`, `show` or `ls-files` starts.
+const GIT_READ: &str = "rev-parse";
 /// A `trap` whose handler only stops processes, as `trap 'kill $pid' EXIT`.
 static STOPS_ON_EXIT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^trap\s+'kill\s[^';&|()`<]*(?:\|\|\s*(?:true|:)\s*)?'(?:\s+[A-Z0-9]+)+\s*$")
@@ -152,11 +166,11 @@ const WRAPPERS: &[&str] = &["nohup", "nice", "time", "timeout", "command", "env"
 static ENV_OPTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|[\s/;&|(])env\s+-").unwrap());
 /// Ways a Node program runs a server without the start-up code: a worker
-/// thread, a UDP socket, a module loaded in a way the network check does not
+/// thread, a UDP socket, an inspector of its own, a module loaded in a way the network check does not
 /// read, an environment it replaced, or what lies below `listen`.
 static LOSES_START_UP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"NODE_OPTIONS|\bworker_threads\b|\bdgram\b|\bgetBuiltinModule\b|\bcreateRequire\b|\b_(?:listen2|createServerHandle|setupListenHandle)\b|\bprocess\s*\.\s*(?:binding|_linkedBinding)\b|\bprocess\s*\.\s*env\s*=[^=]|\bprocess\s*\[|\bsetup(?:Primary|Master)\b",
+        r"NODE_OPTIONS|\bworker_threads\b|\binspector\b|\bdgram\b|\bgetBuiltinModule\b|\bcreateRequire\b|\b_(?:listen2|createServerHandle|setupListenHandle)\b|\bprocess\s*\.\s*(?:binding|_linkedBinding)\b|\bprocess\s*\.\s*env\s*=[^=]|\bprocess\s*\[|\bsetup(?:Primary|Master)\b",
     )
     .unwrap()
 });
@@ -171,14 +185,18 @@ static STARTERS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\b(?:spawn|spawnSync|execFile|execFileSync|exec|execSync)\b").unwrap()
 });
 static STARTER_KEPT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*[(,}]").unwrap());
-/// A Git command that runs no hook, with its words written out. The file
+/// A Git command that starts no other program, with its words written out. The file
 /// another Node process would run is not read, and a package tool runs
 /// whatever its script names, so neither is accepted.
-static STARTS_GIT_READ: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"^["'`]git["'`]\s*,\s*\[\s*["'`](?:status|log|diff|show|rev-parse|ls-files)["'`]"#)
-        .unwrap()
+static STARTS_GIT_READ: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"^["'`]git["'`]\s*,\s*\[\s*["'`]rev-parse["'`]"#).unwrap());
+static FORKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bfork\b|\bshell\b").unwrap());
+/// A read of one environment variable. In a program that starts Git, any other
+/// use of the environment could choose which program runs.
+static READS_VARIABLE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bprocess\s*\.\s*env\s*\.\s*\w+\s*([-+*/%|&?]{0,3}=?=?)").unwrap()
 });
-static FORKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bfork\b").unwrap());
+static ENVIRONMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\benv\b").unwrap());
 
 /// The servers Bun and Deno bring themselves.
 static OWN_SERVER: LazyLock<Regex> =
@@ -186,6 +204,11 @@ static OWN_SERVER: LazyLock<Regex> =
 /// A call of a method whose name is worked out, as in `server[name](3000)`.
 static COMPUTED_CALL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\]\s*(?:\?\.\s*)?\(").unwrap());
+/// A name put together from written-out pieces, as in `'_listen' + '2'`, which
+/// the checks for that name do not see. A program can hide a name in other
+/// ways, and those are not looked for.
+static JOINED_NAME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"["'`][\w:$]*["'`]\s*\+\s*["'`][\w:$]*["'`]"#).unwrap());
 static LISTENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\blisten\b").unwrap());
 /// `.listen(PORT, "127.0.0.1"`, with the port as one plain argument.
 static LISTENS_NEAR: LazyLock<Regex> = LazyLock::new(|| {
@@ -206,6 +229,7 @@ pub(super) fn stay_on_this_machine(
     context: PathContext<'_>,
 ) -> bool {
     segments.iter().all(keeps_start_up)
+        && (0..segments.len()).all(|at| test_files::stay(segments, at, at == launch, context))
         && segments
             .iter()
             .enumerate()
@@ -256,22 +280,34 @@ fn substitutes(text: &str) -> bool {
     false
 }
 
-/// Whether the options in front of a JavaScript program are all plain ones.
+/// Whether the options of a JavaScript runtime are all plain ones.
 /// `--require`, `--import` and `--env-file` run code or change the environment
 /// before the program, and `--inspect` opens a port of its own.
 fn loads_nothing_first(segment: &crate::CommandSegmentV1) -> bool {
     if !matches!(program(segment), "node" | "nodejs" | "tsx" | "bun" | "deno") {
         return true;
     }
+    // Deno also reads options behind the text of `eval`.
+    if segment
+        .arguments
+        .iter()
+        .any(|word| word.starts_with("--inspect"))
+    {
+        return false;
+    }
     let mut words = segment.arguments.iter().map(String::as_str).peekable();
     words.next_if(|word| matches!(*word, "run" | "eval"));
     while let Some(word) = words.next() {
-        if !word.starts_with('-')
-            || matches!(word, "-" | "--" | "-e" | "--eval" | "-p" | "--print")
-            || word.starts_with("--eval=")
-            || word.starts_with("--print=")
-        {
+        if !word.starts_with('-') || matches!(word, "-" | "--") {
             return true;
+        }
+        // Options are still read after a program given in the command.
+        if matches!(word, "-e" | "--eval" | "-p" | "--print") {
+            words.next_if(|source| !source.starts_with('-'));
+            continue;
+        }
+        if word.starts_with("--eval=") || word.starts_with("--print=") {
+            continue;
         }
         if PLAIN_OPTIONS.contains(&word) {
             continue;
@@ -307,11 +343,7 @@ fn runs_no_other_server(
         Some((Language::Node, Program::Script(script), false)) => {
             let moved = segments[..at].iter().any(changes_directory);
             (!moved || std::path::Path::new(script).is_absolute())
-                && resolve(script, context)
-                    .and_then(|path| read_graph(Language::Node, Entry::File(path)))
-                    .is_some_and(|(sources, complete)| {
-                        complete && sources_stay(program(segment), &sources)
-                    })
+                && script_stays(program(segment), script, context)
         }
         // Without a file, Node runs a program fed to it unless one of these is
         // given.
@@ -335,9 +367,7 @@ fn runs_nothing_else(segment: &crate::CommandSegmentV1) -> bool {
         "rg" => !words
             .iter()
             .any(|word| word.starts_with("--pre") || word.starts_with("--hostname-bin")),
-        "git" => words
-            .first()
-            .is_some_and(|word| GIT_READS.contains(&word.as_str())),
+        "git" => words.first().is_some_and(|word| word.as_str() == GIT_READ),
         "trap" => STOPS_ON_EXIT.is_match(segment.text.trim()),
         name => BESIDE.contains(&name),
     }
@@ -356,13 +386,22 @@ fn sources_stay(program: &str, sources: &[String]) -> bool {
 }
 
 fn node_source_stays(code: &str) -> bool {
-    if LOSES_START_UP.is_match(code) {
+    if LOSES_START_UP.is_match(code) || JOINED_NAME.is_match(code) {
         return false;
     }
     if !CHILD_PROCESS.is_match(code) {
         return true;
     }
+    let rest = READS_VARIABLE.replace_all(code, |found: &regex::Captures<'_>| {
+        if found[1].ends_with('=') && !found[1].ends_with("==") {
+            "env"
+        } else {
+            ""
+        }
+    });
     !FORKS.is_match(code)
+        && !ENVIRONMENT.is_match(&rest)
+        && !COMPUTED_CALL.is_match(code)
         && STARTERS
             .find_iter(code)
             .all(|name| STARTER_KEPT.is_match(&code[name.end()..]))
@@ -377,12 +416,24 @@ fn names_its_loopback_host(code: &str) -> bool {
     // The names are looked for in strings as well, for `server['listen']`.
     !CHILD_PROCESS.is_match(code)
         && !LOSES_START_UP.is_match(code)
+        && !JOINED_NAME.is_match(code)
         && !OWN_SERVER.is_match(code)
         && !COMPUTED_CALL.is_match(code)
         && LISTENS
             .find_iter(code)
             .all(|call| LISTENS_NEAR.is_match(&code[call.start()..]))
 }
+
+/// Whether the script at `script` and the local modules it imports are all
+/// read, and start no server that leaves this machine.
+fn script_stays(program: &str, script: &str, context: PathContext<'_>) -> bool {
+    resolve(script, context)
+        .and_then(|path| read_graph(Language::Node, Entry::File(path)))
+        .is_some_and(|(sources, complete)| complete && sources_stay(program, &sources))
+}
+
+#[path = "local_servers_test_files.rs"]
+mod test_files;
 
 #[cfg(test)]
 #[path = "local_servers_tests.rs"]
