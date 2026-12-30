@@ -214,6 +214,7 @@ mod cisco_containment;
 mod cisco_evidence;
 mod cisco_plan;
 mod cisco_preflight_op;
+mod scanner_cisco_security;
 #[cfg(test)]
 mod cisco_preflight_vectors_tests;
 mod claim_approval_reuse_op;
