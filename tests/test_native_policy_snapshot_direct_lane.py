@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard import contained_sink_command as sink_command
+from codex_plugin_scanner.guard import native_caller as sink_command
 from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as direct_lane
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     DIRECT_LANE_ACK_LEASE_MS,

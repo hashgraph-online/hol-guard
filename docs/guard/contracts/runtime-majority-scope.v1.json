@@ -628,10 +628,10 @@
           "src/codex_plugin_scanner/guard/native_owned.py",
           "src/codex_plugin_scanner/guard/codex_remote_client.py",
           "src/codex_plugin_scanner/guard/mcp_server_client.py",
-          "src/codex_plugin_scanner/guard/contained_sink_command.py",
+          "src/codex_plugin_scanner/guard/native_caller.py",
           "src/codex_plugin_scanner/guard/windows_paths.py"
         ],
-        "reason": "Reviewed: adapters: harness registry targets (codex, the Grok approval resume, the thin MCP server client, cursor native approval, attestation and path helpers). guard/contained_sink_command.py builds the contained test sink command hook routes hand to the native runtime. Loaded through the dynamic adapter registry and reached from approvals.py, cursor_hooks, hook workers and launch_command for run/protect. Install/diagnostics methods share the classes with the launch and approval paths, so the files stay whole in scope. guard/windows_paths.py is the trusted Windows profile lookup the native lifecycle lock uses to place its lock."
+        "reason": "Reviewed: adapters: harness registry targets (codex, the Grok approval resume, the thin MCP server client, cursor native approval, attestation and path helpers). guard/native_caller.py supplies the process facts the native launcher uses to build the contained command. Loaded through the dynamic adapter registry and reached from approvals.py, cursor_hooks, hook workers and launch_command for run/protect. Install/diagnostics methods share the classes with the launch and approval paths, so the files stay whole in scope. guard/windows_paths.py is the trusted Windows profile lookup the native lifecycle lock uses to place its lock."
       },
       {
         "path": "src/codex_plugin_scanner/guard/codex_hook_runtime_trust.py",

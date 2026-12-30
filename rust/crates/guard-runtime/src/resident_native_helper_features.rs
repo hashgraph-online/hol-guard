@@ -273,6 +273,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::harness_scanner_coverage::FEATURE,
     crate::harness_scanner_coverage::REPORT_FEATURE,
     "native-guard-home-resolve-v1",
+    crate::hook_launch_cli::SINK_FEATURE,
     "native-hook-launch-scan-v1",
     "native-hook-launch-scan-v2",
     "native-hook-launch-scan-launchers-v1",

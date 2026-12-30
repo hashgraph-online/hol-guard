@@ -393,7 +393,7 @@ def _ordered_call_names(node: ast.AST) -> list[str]:
     return names
 
 
-_CONTAINMENT_ADAPTER = Path("src/codex_plugin_scanner/guard/contained_sink_command.py")
+_CONTAINMENT_ADAPTER = Path("src/codex_plugin_scanner/guard/native_caller.py")
 _CONTAINMENT_DAEMON = Path("src/codex_plugin_scanner/guard/hook_review/hook_worker_native.py")
 # The routing tables the resident's ``containment_route``/``containment_sink`` replaced.
 _RETIRED_CONTAINMENT_TABLES = frozenset(
@@ -411,6 +411,11 @@ def _top_level_function(tree: ast.Module, name: str, path: Path) -> ast.Function
 def _assert_containment_routed_by_resident() -> None:
     """Containment routing is the resident's answer on the hook path; Python only does the I/O."""
 
+    if _CONTAINMENT_ADAPTER.with_name("contained_sink_command.py").exists():
+        raise RuntimeError("the retired contained command builder returned")
+    launcher = _read(Path("rust/crates/guard-runtime/src/hook_launch_cli.rs"))
+    if "Request::ContainedCliCommand(" not in launcher:
+        raise RuntimeError("the native launcher no longer builds the contained command")
     adapter = ast.parse(_read(_CONTAINMENT_ADAPTER), filename=str(_CONTAINMENT_ADAPTER))
     for node in adapter.body:
         targets = (

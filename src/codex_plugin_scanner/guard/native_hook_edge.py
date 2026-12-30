@@ -199,7 +199,7 @@ def review_raw_hook_native(
     sink_command: tuple[str, ...] | None = None
     if "sink" in channels and cwd is not None:
         # Without a workspace there is no snapshot to write, and the receipt stands.
-        from .contained_sink_command import contained_sink_command_prefix
+        from .native_caller import contained_sink_command_prefix
 
         sink_command = contained_sink_command_prefix()
     execution_context_supported = "context" in supports

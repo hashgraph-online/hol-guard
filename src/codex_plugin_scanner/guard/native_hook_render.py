@@ -309,7 +309,7 @@ def native_cursor_shell_route(
     deadline: float | None,
 ) -> dict[str, object] | None:
     """Pass the hook and any requested workspace or launcher facts to Rust."""
-    from .contained_sink_command import contained_sink_command_prefix
+    from .native_caller import contained_sink_command_prefix
     from .native_hook_edge import _capture_deadline
 
     params: dict[str, object] = {

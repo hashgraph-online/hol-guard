@@ -35,6 +35,7 @@ use crate::hook_process_spawn::{
     settle_quarantine, LaunchExtras,
 };
 
+pub(crate) const SINK_FEATURE: &str = "contained-cli-command-v1";
 pub(crate) const COMMAND: &str = "hook-launch";
 /// Input text rides in the request, so the request may be large.
 const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
@@ -74,6 +75,7 @@ enum Request {
         job_memory_limit_bytes: Option<usize>,
         active_process_limit: Option<u32>,
     },
+    ContainedCliCommand(crate::hook_process_spawn::ContainedCliCommand),
     GuardCliCommand {
         python: String,
         package_root: String,
@@ -373,6 +375,7 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
                 Err(message) => json!({ "error": message }),
             }
         }
+        Request::ContainedCliCommand(args) => json!({"command": args.prefix()}),
         Request::GuardCliCommand {
             python,
             package_root,

@@ -18,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from codex_plugin_scanner.guard.contained_sink_command import contained_sink_command_prefix
+from codex_plugin_scanner.guard.native_caller import contained_sink_command_prefix
 from codex_plugin_scanner.guard.native_execution import _resident_request
 from codex_plugin_scanner.guard.native_hook_availability import offline_availability
 from codex_plugin_scanner.guard.native_resident_decision import _MAX_REQUEST_BYTES as _MAX_REQUEST_BYTES

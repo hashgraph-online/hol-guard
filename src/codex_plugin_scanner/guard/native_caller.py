@@ -43,6 +43,45 @@ def hook_python() -> str:
     return str(executable.absolute())
 
 
+def contained_sink_command_prefix(
+    python_executable: str | None = None, package_root: Path | None = None
+) -> tuple[str, ...]:
+    """Send the current launcher facts to the native command builder."""
+    from .stable_guard_cli import resolve_frozen_guard_cli
+
+    return _contained_cli_command(
+        python_executable or sys.executable,
+        str(package_root or Path(__file__).resolve().parents[2]),
+        resolve_frozen_guard_cli() if getattr(sys, "frozen", False) else None,
+        sys.platform == "win32",
+    )
+
+
+@functools.lru_cache(maxsize=64)
+def _contained_cli_command(python: str, root: str, frozen: str | None, windows: bool) -> tuple[str, ...]:
+    from .mdm.runtime_request import runtime_answer
+
+    answer = runtime_answer(
+        "contained-cli-command-v1",
+        "hook-launch",
+        {
+            "op": "contained_cli_command",
+            "python": python,
+            "package_root": root,
+            "frozen_cli": frozen,
+            "windows": windows,
+        },
+        output_limit=1024 * 1024,
+        timeout_seconds=2.0,
+        bounded_input=True,
+        allow_bundled_helper=True,
+    )
+    command = answer.get("command") if answer is not None else None
+    if not isinstance(command, list) or not command or not all(isinstance(arg, str) and arg for arg in command):
+        raise RuntimeError("the native runtime is unavailable to build the contained command")
+    return tuple(command)
+
+
 def _native_runtime() -> dict[str, object] | None:
     """The validated native runtime the native side launches hooks and MCP
     relays through: its path, size, digest and features, or None."""

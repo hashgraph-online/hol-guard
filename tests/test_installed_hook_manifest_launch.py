@@ -75,6 +75,32 @@ while not (root / "release").exists() and time.monotonic() < end:
         assert (tmp_path / "finished").exists()
 
 
+def test_installed_contained_command_reaches_the_pinned_cli(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard import native_caller
+
+    root = Path(native_caller.__file__).resolve().parents[2]
+    assert root.is_relative_to(Path(sys.prefix).resolve())
+    assert not Path(native_caller.__file__).with_name("contained_sink_command.py").exists()
+    prefix = native_caller.contained_sink_command_prefix()
+    assert prefix[:3] == (sys.executable, "-I", "-c")
+    assert repr(root.as_posix()) in prefix[3]
+    result = subprocess.run(
+        [*prefix, "guard", "execute-contained-test", "--help"],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "HOME": str(tmp_path),
+            "USERPROFILE": str(tmp_path),
+            "HOL_GUARD_HOME": str(tmp_path / "guard"),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    assert "--request-file" in result.stdout and "--request-sha256" in result.stdout
+
+
 def test_installed_launch_preserves_manifest_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home, guard = tmp_path / "home", tmp_path / "guard"
     home.mkdir()
