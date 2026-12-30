@@ -1,5 +1,6 @@
 //! `bash -n deploy.sh` parses a script and runs none of it, so it does not
 //! take the review away from the steps it stands beside.
+use super::expansion_tests::decision_at;
 use super::tests::{controls, decision, github};
 
 const FAILED: &str = "native_command_extension_evaluation_failed";
@@ -128,11 +129,22 @@ fn a_name_the_text_does_not_show_to_hold_a_script_keeps_the_block() {
 #[test]
 fn a_node_check_and_a_shell_check_in_one_loop_are_allowed() {
     let controls = controls(serde_json::json!([]), false);
+    let home = tempfile::tempdir().unwrap();
+    let project = home.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    for name in ["app.js", "setup.sh", "a.sh", "b.sh"] {
+        std::fs::write(project.join(name), "").unwrap();
+    }
     for command in [
         "for n in 1 2; do node --check app.js; bash -n setup.sh; done",
         "for f in a.sh b.sh; do node --check app.js && bash -n \"$f\"; done",
     ] {
-        assert_eq!(decision(&controls, command).0, "allow", "{command}");
+        // A loader path the agent exports can make Node load code before the
+        // check, so the same loop is then for the user to decide.
+        for (exported, expected) in [(&[][..], "allow"), (&["LD_LIBRARY_PATH"][..], "review")] {
+            let (action, code) = decision_at(&controls, home.path(), &project, command, exported);
+            assert_eq!(action, expected, "{command}: {code}");
+        }
     }
 }
 
