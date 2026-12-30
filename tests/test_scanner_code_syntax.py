@@ -196,6 +196,31 @@ def test_script_comments_are_quiet(tmp_path: Path, suffix: str, source: str) -> 
         "const s = 'eval(x)'; node /* note */ [ // note\n'innerHTML'] = s;\n",
         "const s = 'eval(x)'; node[" + " " * 60 + "'innerHTML'] = s;\n",
         "const s = 'eval(x)'; node.return['innerHTML'] = s;\n",
+        "require('child_\\x70rocess').exec('node -e \"eval(2)\"');\n",
+        "require('child_\\u0070rocess').exec('node -e \"eval(2)\"');\n",
+        "require('child_\\u{70}rocess').exec('node -e \"eval(2)\"');\n",
+        "require('child_\\160rocess').exec('node -e \"eval(2)\"');\n",
+        "require('child_\\process').exec('node -e \"eval(2)\"');\n",
+        "import cp from 'child_\\x70rocess';\ncp.exec('node -e \"eval(2)\"');\n",
+        "require('child_' + 'process').exec('node -e \"eval(2)\"');\n",
+        "require(name).exec('node -e \"eval(2)\"');\n",
+        "import(`child_${rest}`).then((m) => m.exec('node -e \"eval(2)\"'));\n",
+        "await import('DATA:text/javascript,export default eval(\"2\")');\n",
+        "await import('d\\x61ta:text/javascript,export default eval(\"2\")');\n",
+        "await import('da\\nta:text/javascript,export default eval(\"2\")');\n",
+        "location.href = 'JavaScript:eval(x)';\n",
+        "const r = value as Box<number> / eval(payload) / 2;\n",
+        "const r = value as Box<Box<number>> / eval(payload) / 2;\n",
+        "const r = value as void / eval(payload) / 2;\n",
+        "const { write: w } = pipe; w('eval(x)');\n",
+        "const { a: { write: w } } = pipe; w('eval(x)');\n",
+        "const { a: [{ write: w }], b } = pipe; w('eval(x)');\n",
+        "const { write: w }: Pipe = pipe; w('eval(x)');\n",
+        "for (const { write: w } of pipes) w('eval(x)');\n",
+        "function go({ write: w }) { w('eval(x)'); }\n",
+        "function go(a, { write: w } = pipe, b) { w('eval(x)'); }\n",
+        "const go = (a, { write: w }) => w('eval(x)');\n",
+        "let w; ({ write: w } = pipe); w('eval(x)');\n",
     ),
 )
 def test_script_dynamic_calls_are_found(tmp_path: Path, suffix: str, source: str) -> None:
@@ -232,6 +257,12 @@ def test_script_dynamic_calls_are_found(tmp_path: Path, suffix: str, source: str
         "const note = 'eval(x) is refused'; const last = result.output;\n",
         "function f() { return /* note */ ['eval(input)', 'innerHTML']; }\n",
         "const reply = { body: 'eval(x) is refused' }; review.fetch(fake).run(reply);\n",
+        "function kind() { return 1; }\nconst note = 'eval(x)';\nconst kinds = { output: kind, user };\nkind();\n",
+        "const note = 'eval(x)'; use({ a: [{ output: kind }] }); kind();\n",
+        "const note = 'eval(x)'; const make = () => ({ output: kind }); kind();\n",
+        "const note = 'eval(x)'; const m = require('./rules'); const n = await import('./more.js');\n",
+        "const note = 'eval(x)'; const mark = '\\u2713 \\x41 done';\n",
+        "const pick = (text) => /eval(x)/.test(text);\n",
     ),
 )
 def test_script_text_the_file_cannot_run_is_quiet(tmp_path: Path, suffix: str, source: str) -> None:
@@ -243,6 +274,13 @@ def test_a_long_member_name_is_read_quickly() -> None:
     start = time.perf_counter()
     script_that_can_run(source)
     assert time.perf_counter() - start < 5
+
+
+def test_many_renamed_members_are_read_quickly() -> None:
+    source = "const all = " + "[" * 400 + "{ write: w }," * 20_000 + "]" * 400 + ";\n"
+    start = time.monotonic()
+    assert script_that_can_run(source) is not None
+    assert time.monotonic() - start < 10
 
 
 @pytest.mark.parametrize("word", ("write", "addx", "runIn", "eval_", "exec", "a "))

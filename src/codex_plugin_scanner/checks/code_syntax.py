@@ -12,6 +12,7 @@ import io
 import re
 import tokenize
 import warnings
+from bisect import bisect_left
 from typing import NamedTuple
 
 # Text handed to one of these can run, or reach a file or page that runs it.
@@ -41,6 +42,8 @@ _SCRIPT_TEXT_SINK_RE = re.compile(
     r"|(?:globalThis|window|global|self|this)\s*(?:\?\.\s*)?\["
     # These read a member by a name given as text.
     r"|\bReflect\b|getOwnPropertyDescriptor"
+    # A module whose name is only known when the script runs.
+    r"|\b(?:require|import|getBuiltinModule)\s*\((?!\s*(?:[\"'][^\"'\n]*[\"']|`[^`$]*`)\s*[,)])"
     r"|[{,]\s*\[[^\[\]\n]{1,80}\]\s*:[^{}\n]{0,80}\}\s*=(?![=>])"
     # A member whose name is only known when the script runs.
     r"|[\w$)\]]\s*(?:\?\.\s*)?\[(?!\s*(?:\d+|[\"'`][^\"'`\\]*[\"'`])\s*\])[^\[\]\n]+\]\s*(?:\?\.\s*)?\("
@@ -51,6 +54,9 @@ _SCRIPT_NAME_RE = re.compile(
     r"(?<![\w$])(?P<name>[\w$]+)"
     r"(?:(?P<call>(?:[\"'`]\s*\]\s*)?\s*(?:\??\.\s*(?:bind|call|apply)\s*)?(?:\?\.\s*)?\()|(?P<renamed>\s+as\s)|(?=\s*:\s*(?P<alias>[\w$]+)\s*[,}=]))?"
 )
+_BRACKET_RE = re.compile(r"[()\[\]{}]")
+# What follows a closing bracket tells a pattern or a parameter list from a plain value.
+_AFTER_A_PATTERN_RE = re.compile(r"\s*(?:(?P<typed>\??\s*:)|=(?![=>])|(?:of|in)\b|(?P<body>=>|\{)|(?P<inner>[,)\]}]))")
 _SCRIPT_ADDS_RE = re.compile(r"add|execute|inject|insert")
 _SCRIPT_CALLED_SINK_RE = re.compile(r"(?<![a-z])eval|write|append|output|send|render")
 # ``stdout.write`` without a call hands the function to another name. ``stats.evalCount``
@@ -75,8 +81,15 @@ _SCRIPT_REQUEST_BODY_RE = re.compile(
 # These name a sink inside a string: a module, or the scheme of a script address.
 _SCRIPT_SINK_NAME_RE = re.compile(
     r"[\"'`](?:node:)?(?:child_process|worker_threads|vm|repl)(?:/promises)?[\"'`]"
-    r"|javascript:|data:(?!image/(?:png|jpe?g|gif|webp)[;,])(?:[\w.+-]+/|[,;])"
+    r"|(?i:javascript:|data:(?!image/(?:png|jpe?g|gif|webp)[;,])(?:[\w.+-]+/|[,;]))"
 )
+# ``child_\x70rocess`` is another way to write ``child_process``.
+_SCRIPT_ESCAPE_RE = re.compile(
+    r"\\(?:u\{0*(?P<point>[0-9a-fA-F]{1,6})\}|u(?P<four>[0-9a-fA-F]{4})|x(?P<two>[0-9a-fA-F]{2})"
+    r"|(?P<octal>[0-3]?[0-7]{1,2})|(?P<plain>\r\n|[\s\S]))"
+)
+# The address of a script is read without these.
+_NOT_IN_AN_ADDRESS_RE = re.compile(r"[\t\n\r]")
 # After one of these words a bracket opens a list, not a member name.
 _WORDS_BEFORE_A_LIST = frozenset(
     {"return", "default", "case", "in", "typeof", "instanceof", "void", "delete", "throw", "else", "do", "new"}
@@ -414,10 +427,12 @@ class _ScriptReader:
 
     def _name(self, match: re.Match[str]) -> int:
         member = self.word == "."
+        # ``value as void / 2`` divides, although ``void /2/`` starts a pattern.
+        names_a_type = self.word in {"as", "satisfies"}
         self.word = "" if member else match[0]
         if member:
             self.before = "value"
-        elif match[0] in _UNSURE_WORDS:
+        elif names_a_type or match[0] in _UNSURE_WORDS:
             self.before = "unsure"
         else:
             self.before = "operator" if match[0] in _REGEX_AFTER_WORDS else "value"
@@ -447,8 +462,11 @@ class _ScriptReader:
         if self.content[index : index + 2] in {"++", "--"}:
             self.before, self.word = "unsure", ""
             return index + 2
-        # In TypeScript a mark after a value says it is set: ``total! / 2``.
-        self.before = "unsure" if character == "!" and self.before == "value" else "operator"
+        # In TypeScript a mark after a value says it is set: ``total! / 2``. A ``>`` can
+        # close a type before a division: ``value as Box<number> / 2``.
+        marks_a_value = character == "!" and self.before == "value"
+        closes_a_type = character == ">" and not self.content.endswith("=", 0, index)
+        self.before = "unsure" if marks_a_value or closes_a_type else "operator"
         self.word = "." if character == "." and not self.content.startswith("...", index) else ""
         return index + (3 if self.content.startswith("...", index) else 1)
 
@@ -567,8 +585,59 @@ def _names_a_member(code: str, start: int) -> bool:
     return True
 
 
+class _Patterns:
+    """Tell ``const { write: w } = pipe``, which names a value, from ``{ write: w }``, which holds one."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        self.starts: list[int] = []
+        self.inner: list[int] = []
+        self.parents: dict[int, int] = {}
+        self.ends: dict[int, int] = {}
+        self.known: dict[int, bool] = {-1: False}
+        opened = [-1]
+        for match in _BRACKET_RE.finditer(code):
+            if match[0] in "([{":
+                self.parents[match.start()] = opened[-1]
+                opened.append(match.start())
+            elif len(opened) > 1:
+                self.ends[opened.pop()] = match.end()
+            self.starts.append(match.start())
+            self.inner.append(opened[-1])
+
+    def names_a_value(self, index: int) -> bool:
+        """Whether the innermost bracket around ``index`` belongs to a pattern."""
+        at = bisect_left(self.starts, index) - 1
+        bracket = self.inner[at] if at >= 0 else -1
+        chain: list[int] = []
+        while bracket not in self.known:
+            chain.append(bracket)
+            answer = self._what_follows(bracket)
+            if answer is not None:
+                self.known[bracket] = answer
+                break
+            bracket = self.parents[bracket]
+        found = self.known[bracket]
+        self.known.update(dict.fromkeys(chain, found))
+        return found
+
+    def _what_follows(self, bracket: int) -> bool | None:
+        """Read what comes after a bracket closes. ``None`` leaves it to the bracket around it."""
+        if bracket not in self.ends:
+            return True
+        after = _AFTER_A_PATTERN_RE.match(self.code, self.ends[bracket])
+        if after is None:
+            return False
+        if self.code[bracket] == "(":
+            return bool(after["body"] or after["typed"])
+        if after["inner"]:
+            return None
+        return not after["body"]
+
+
 def _names_a_sink(code: str) -> bool:
     """Whether a name that runs, writes or sends text is called, here or under another name."""
+    patterns: _Patterns | None = None
     aliases: set[str] = set()
     called: set[str] = set()
     for match in _SCRIPT_NAME_RE.finditer(code):
@@ -583,7 +652,9 @@ def _names_a_sink(code: str) -> bool:
         if (match["call"] or match["renamed"] or match["alias"]) and _SCRIPT_CALLED_SINK_RE.search(name):
             if not match["alias"]:
                 return True
-            aliases.add(match["alias"])
+            patterns = patterns or _Patterns(code)
+            if patterns.names_a_value(match.start()):
+                aliases.add(match["alias"])
     return not aliases.isdisjoint(called)
 
 
@@ -591,6 +662,23 @@ def _script_uses_text(code: str) -> bool:
     if _SCRIPT_TEXT_SINK_RE.search(code) or _SCRIPT_HANDED_ON_RE.search(code) or _names_a_sink(code):
         return True
     return bool(_SCRIPT_REQUEST_RE.search(code) and _SCRIPT_REQUEST_BODY_RE.search(code))
+
+
+def _unescape(match: re.Match[str]) -> str:
+    written = match["point"] or match["four"] or match["two"]
+    number = int(written, 16) if written else int(match["octal"], 8) if match["octal"] else None
+    if number is not None:
+        return chr(number) if number <= 0x10FFFF else ""
+    plain = match["plain"]
+    return "" if plain[0] in _LINE_ENDS or plain in "tnr" else plain
+
+
+def _spells_a_sink(text: str) -> bool:
+    """Whether text that uses escapes names a module or an address that runs text."""
+    if "\\" not in text:
+        return False
+    written = _NOT_IN_AN_ADDRESS_RE.sub("", _SCRIPT_ESCAPE_RE.sub(_unescape, text))
+    return _SCRIPT_SINK_NAME_RE.search(f'"{written}"') is not None
 
 
 def script_that_can_run(content: str, *, markup: bool = True) -> str | None:
@@ -604,6 +692,10 @@ def script_that_can_run(content: str, *, markup: bool = True) -> str | None:
         return None
     code = _blank_spans(content, reader.comments)
     texts = [span for span in reader.texts if not _names_a_property(code, *span)]
-    if _SCRIPT_SINK_NAME_RE.search(code) or _script_uses_text(_blank_spans(code, texts)):
+    if (
+        _SCRIPT_SINK_NAME_RE.search(code)
+        or any(_spells_a_sink(content[start:end]) for start, end in reader.texts)
+        or _script_uses_text(_blank_spans(code, texts))
+    ):
         texts = [span for span in texts if _DIFF_TEXT_RE.match(content, *span)]
     return _blank_spans(code, texts)
