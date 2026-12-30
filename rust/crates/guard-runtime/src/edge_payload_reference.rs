@@ -78,8 +78,10 @@ pub(crate) fn resolve(payload: &Value, temp_dir: &Path) -> Result<Value, String>
     let opened = open(&key, &nonce, &mut sealed)?;
     let resolved: Map<String, Value> =
         serde_json::from_slice(opened).map_err(|_| "native_hook_payload_ref_payload_invalid")?;
-    // A reference names one inline payload; it never names another reference.
-    if resolved.contains_key("guard_payload_ref") || resolved.contains_key("guard_source_ref") {
+    // A reference never names another reference. The payload may describe the
+    // file a read returned: that `guard_source_ref` names no payload, and the
+    // review resolves, reads and scans the file itself as for an inline one.
+    if resolved.contains_key("guard_payload_ref") {
         return Err("native_hook_payload_ref_payload_invalid".to_owned());
     }
     for field in BOUND_FIELDS {

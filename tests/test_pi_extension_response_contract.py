@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+import pytest
+
 from tests.pi_extension_response_callback_support import (
     _run_generated_callback_payload,
     _run_generated_source_ref_fixture,
@@ -311,3 +313,43 @@ def test_generated_tool_result_keeps_checked_excerpt_after_local_content_cap(tmp
     assert returned_text.startswith("block-0\n")
     assert "block-23" in returned_text
     assert "block-24" not in returned_text
+
+
+def _read_result(source: str, text: str, response: dict[str, object]) -> dict[str, object]:
+    return _run_generated_callback_payload(
+        source,
+        [{"type": "text", "text": text}],
+        response,
+        tool_name="read",
+        tool_input={"path": "notes/rows.md"},
+        details={},
+    )
+
+
+@pytest.mark.parametrize("harness", ["pi", "omp"])
+def test_generated_long_read_is_sent_whole_with_its_source_ref(tmp_path: Path, harness: str) -> None:
+    source = _generated_source(tmp_path, harness=harness)
+    text = "row of plain words here\n" * 900
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    allow = {"decision": "allow", "model_output_action": "allow_original", "reviewed_output_sha256": digest}
+    result = _read_result(source, text, allow)
+
+    payload = result["payload"]
+    assert payload["tool_response"] == [{"type": "text", "text": text}]
+    assert payload["guard_source_ref"]["output_sha256"] == digest
+    assert "tool_response_summary" not in payload
+    assert result["preserved"] is True
+
+    short = _read_result(source, "row of plain words here\n", {"decision": "allow"})["payload"]
+    assert short["tool_response_summary"]["excerpt_truncated"] is False
+
+
+@pytest.mark.parametrize("harness", ["pi", "omp"])
+def test_generated_unreviewed_long_read_says_it_was_shortened(tmp_path: Path, harness: str) -> None:
+    source = _generated_source(tmp_path, harness=harness)
+    text = "row of plain words here\n" * 900
+    response = {"decision": "allow", "reason_code": "native_post_tool_unavailable"}
+    content = _read_result(source, text, response)["result"]["content"]
+
+    assert content[0]["text"] == text[:12_000]
+    assert "HOL Guard shortened this result" in content[1]["text"]
