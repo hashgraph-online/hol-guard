@@ -107,8 +107,24 @@ fn a_listed_python_keeps_its_evaluation_route() {
     std::fs::create_dir_all(ws.join(".venv/bin")).unwrap();
     std::fs::write(ws.join(".venv/pyvenv.cfg"), "home = /usr/bin\n").unwrap();
     std::os::unix::fs::symlink("/usr/bin/python3", ws.join(".venv/bin/python")).unwrap();
-    for command in ["python3 -c 'print(1)'", ".venv/bin/python -c 'print(1)'"] {
+    for command in [
+        "python3 -c 'print(1)'",
+        "'python3' '-c' 'print(1)'",
+        ".venv/bin/python -c 'print(1)'",
+        "'.venv/bin/python' '-c' 'print(1)'",
+    ] {
         assert!(plans(eval, command, &ws, home, system), "{command}");
+    }
+    let path = path_with(home, "unlisted/python", "python3");
+    let outside = home.join("unlisted/python/python3");
+    std::fs::create_dir_all(ws.join(".untrusted/bin")).unwrap();
+    std::os::unix::fs::symlink(&outside, ws.join(".untrusted/bin/python3")).unwrap();
+    for command in [
+        "'python3' '-c' 'print(1)'".to_owned(),
+        "'./.untrusted/bin/python3' '-c' 'print(1)'".to_owned(),
+        format!("'{}' '-c' 'print(1)'", outside.display()),
+    ] {
+        assert!(!plans(eval, &command, &ws, home, &path), "{command}");
     }
     if host() {
         // A program that only prints a constant is proven read-only and runs
