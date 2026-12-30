@@ -51,6 +51,35 @@ impl Place {
     }
 }
 
+fn only_the_runtime_launches(place: &Place, command: &str) -> bool {
+    let home = place.at("home");
+    let home = home.to_str().unwrap();
+    crate::pretool::runs_only_with_contained_entry(command, &place.at("home/app"), home)
+}
+
+/// A typed program after a `cd` into another project starts in that project,
+/// which only the runtime's sink does.
+#[test]
+fn a_typed_program_in_another_project_takes_the_runtime_sink() {
+    let place = Place::new("sibling");
+    let other = place.at("home/other");
+    std::fs::create_dir_all(other.join(".git")).unwrap();
+    std::fs::create_dir_all(other.join("docs")).unwrap();
+    let at = other.display();
+    for command in [
+        format!("cd {at} && {TYPED}"),
+        format!("cd {at}; {TYPED}"),
+        format!("cd {at}\n{TYPED}"),
+        format!("cd {at}/docs && {TYPED}"),
+    ] {
+        assert!(only_the_runtime_launches(&place, &command), "{command}");
+    }
+    // Guard's own sink prepares the same program in the session's project.
+    let own = place.at("home/app");
+    let own = format!("cd {} && {TYPED}", own.display());
+    assert!(!only_the_runtime_launches(&place, &own), "{own}");
+}
+
 impl Drop for Place {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -143,10 +172,25 @@ fn the_check_and_the_launch_name_the_same_folder() {
         // asks about the rest from there. No other folder is ever named.
         let whole = whole_text_folder(&command, &session, &home);
         assert!(whole.is_none_or(|root| root == folder), "{command}");
+        // Guard's own sink would start it in the session's project.
+        assert!(only_the_runtime_launches(&place, &command), "{command}");
     }
     let open = place.at("open");
     for command in [
         format!("cd {} && {TYPED}", open.display()),
+        // The shell runs a command inside a program it was not told to keep.
+        format!("cd {at} && python3 - <<EOF\nprint('$(node steps.mjs)')\nEOF"),
+        format!("cd {at} && python3 - <<EOF\nprint('`node steps.mjs`')\nEOF"),
+        // An open quote makes the shell read the next line as part of the word.
+        format!("cd {at} && python3 - <<'EOF\nx'; node steps.mjs\nEOF"),
+        format!("cd {at} && python3 - <<\"EOF'\nprint(1)\nEOF"),
+        // A joined line hides where the program ends.
+        format!("cd {at} && python3 - <<EOF\nprint(1) \\\nEOF\nnode steps.mjs\nEOF"),
+        // The shell picks the files these readers are given.
+        format!("cd {at} && python3 - <<'EOF'\nprint(1)\nEOF\ncat *.txt"),
+        format!("cd {at} && python3 - <<'EOF'\nprint(1)\nEOF\ncat row?.txt"),
+        format!("cd {at} && python3 - <<'EOF'\nprint(1)\nEOF\ncat [r]ows.txt"),
+        format!("cd {at} && python3 - <<'EOF'\nprint(1)\nEOF\nls ~"),
         // A program that is not in view, and a save made by the shell.
         format!("cd {at} && node --test"),
         format!("cd {at} && make check"),

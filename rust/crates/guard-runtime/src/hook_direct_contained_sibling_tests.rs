@@ -142,7 +142,10 @@ fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
     let root = fs::canonicalize(fixture.path()).unwrap();
     fs::create_dir_all(root.join("home/app/.git")).unwrap();
     fs::create_dir_all(root.join("home/app/sub")).unwrap();
+    fs::create_dir_all(root.join("home/report/.git")).unwrap();
     fs::create_dir_all(root.join("scratch")).unwrap();
+    let own = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    fs::set_permissions(root.join("scratch"), own).unwrap();
     let (workspace, home) = (root.join("home/app"), root.join("home"));
     let (workspace, home) = (workspace.to_str().unwrap(), home.to_str().unwrap());
     let scratch = root.join("scratch");
@@ -161,7 +164,10 @@ fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
         let input = json!({ "command": command }).as_object().unwrap().clone();
         native_shape(&denial, &input, workspace, home) || runtime_only(command)
     };
+    let typed = "python3 - <<'EOF'\nprint(1)\nEOF";
     for command in [
+        format!("cd {home}/report && {typed}"),
+        format!("cd {scratch} && {typed}"),
         format!("cd {scratch} && python3 s.py"),
         format!("cd {scratch} && bash s.sh | head -5"),
         format!("ls {scratch}; cd {scratch}"),

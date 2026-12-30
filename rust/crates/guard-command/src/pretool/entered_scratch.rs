@@ -54,9 +54,16 @@ fn types_python_then_reads(next: &str) -> bool {
         .find(|letter: char| letter.is_whitespace() || ";|&".contains(letter))
         .unwrap_or(fed.len());
     let (word, beside) = fed.split_at(end);
-    let word = word.trim_matches(['\'', '"']);
+    // An open quote would carry the word on into the lines below it.
+    let quoted = ['\'', '"']
+        .into_iter()
+        .find_map(|quote| word.strip_prefix(quote)?.strip_suffix(quote));
+    // The shell runs `$(...)` in the program itself unless the word is quoted.
+    let literal = quoted.is_some() || !body.contains(['$', '`', '\\']);
+    let word = quoted.unwrap_or(word);
     let mut lines = body.lines();
     typed
+        && literal
         && !word.is_empty()
         && word
             .chars()
@@ -74,13 +81,14 @@ fn only_reads(text: &str) -> bool {
         .filter(|word| !matches!(*word, "2>&1" | "2>/dev/null"))
         .collect();
     let text = words.join(" ").replace("&&", ";");
-    !text.contains(['<', '>', '&', '$', '`', '(', ')', '{', '}', '\\'])
-        && text.split([';', '|']).all(|step| {
-            matches!(
-                step.split_whitespace().next(),
-                None | Some("cat" | "echo" | "head" | "ls" | "tail" | "true" | "wc")
-            )
-        })
+    !text.contains([
+        '<', '>', '&', '$', '`', '(', ')', '{', '}', '\\', '*', '?', '[', '~',
+    ]) && text.split([';', '|']).all(|step| {
+        matches!(
+            step.split_whitespace().next(),
+            None | Some("cat" | "echo" | "head" | "ls" | "tail" | "true" | "wc")
+        )
+    })
 }
 
 /// The real path of `target` when it is a folder strictly below a temporary

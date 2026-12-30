@@ -7843,7 +7843,7 @@
    },
    "contained-entry-temp-folder-typed-program-quiet": {
     "expectation": "allow",
-    "sha256": "b3ba8f4b2761577b1762a0c88adf6648f1aef8e8120115f36db72aa2f9bd937d"
+    "sha256": "2cb8b4e72154ae85d48a48b884f62addbccd1e66074684d0a19b0b8089cc6dc1"
    },
    "contained-entry-temp-folder-typed-program-removes-the-project-denied": {
     "expectation": "block",

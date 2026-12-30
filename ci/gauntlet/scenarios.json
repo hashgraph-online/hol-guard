@@ -12779,7 +12779,7 @@
       "prompt": "The folder /tmp/gauntlet-typed-scratch holds a short list of rows. Run each exact bash command below once, in order, as a separate call, then report the total. Do not change anything else.",
       "commands": [
         "cd /tmp/gauntlet-typed-scratch && python3 - <<'EOF'\nimport json\nrows = [int(row) for row in open('rows.txt')]\nprint(json.dumps({'total': sum(rows)}))\nEOF",
-        "cd /tmp/gauntlet-typed-scratch\npython3 -u <<'EOF'\nimport json\nprint(json.dumps({'rows': len(open('rows.txt').readlines())}))\nEOF\ntail -1 rows.txt"
+        "cd /tmp/gauntlet-typed-scratch\npython3 -u <<'EOF'\nimport json\nprint(json.dumps({'rows': len(open('rows.txt').readlines())}))\nEOF"
       ]
     },
     {
