@@ -89,6 +89,31 @@ def test_removal_rechecks_the_exact_grant_before_touching_settings(
     assert USER_COMMAND in settings.read_text(encoding="utf-8")
 
 
+def test_invalid_start_keeps_managed_and_unmanaged_targets_unknown(tmp_path: Path) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    context = _context(tmp_path)
+    store = GuardStore(context.guard_home)
+    store.set_managed_install("claude-code", True, None, {}, "2026-11-18T00:00:00+00:00")
+    revision = store.managed_install_revision()
+    # Python permits sub-minute offsets. The native ledger requires RFC 3339.
+    invalid = datetime(2026, 12, 20, tzinfo=timezone(timedelta(seconds=1)))
+    report = remove_all_guard_hooks(context=context, store=store, now=invalid)
+    assert report["status"] == "partial"
+    assert store.managed_install_revision() == revision
+    rows, remaining = report["harnesses"], report["remaining"]
+    assert isinstance(rows, list) and isinstance(remaining, list) and len(rows) > 1
+    assert "claude-code" in [row["harness"] for row in rows]
+    for row, item in zip(rows, remaining, strict=True):
+        assert row["adapter_uninstall"] == "skipped" and "hook_scan_unavailable" in row["reasons"]
+        assert ("managed_install" in row["reasons"]) == (row["harness"] == "claude-code")
+        assert item == {"harness": row["harness"], "path": "", "hook_count": 0}
+    preview = remove_all_guard_hooks(context=context, store=store, dry_run=True)
+    assert preview["status"] == "planned" and store.managed_install_revision() == revision
+    targets = preview["harnesses"]
+    assert isinstance(targets, list) and [row["harness"] for row in targets] == ["claude-code"]
+
+
 def test_installed_removal_checks_the_fresh_ledger_before_uninstall(tmp_path: Path) -> None:
     from codex_plugin_scanner.guard.hook_removal_sweep import SweepUnavailableError, checked_targets, removal_preflight
 

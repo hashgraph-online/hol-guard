@@ -226,7 +226,7 @@ pub(crate) fn offline_reports() -> Value {
             {"empty": empty_scan(false), "status": partial_report()["status"]},
             {"empty": empty_scan(true), "status": preview_report()["status"]},
         ],
-        "unknown_rows": [false, true].map(|managed| unknown_row("", managed)),
+        "unknown_rows": ([false, true].map(|managed| unknown_row("", managed))),
         "failure_fields": {
             "harnesses": ["harness", "reasons"],
             "remaining": ["harness", "hook_count"]
