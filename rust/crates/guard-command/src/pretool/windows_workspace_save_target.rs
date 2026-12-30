@@ -136,7 +136,8 @@ mod tests {
         let planned = |command: &str, file: &str| {
             let chain = super::super::split_boxed(command, &root, home.to_str())
                 .unwrap_or_else(|| panic!("{command}"));
-            planned_save_target(&chain, &root.join(file))
+            // A planned save is spelled the way the list's own root is.
+            planned_save_target(&chain, &chain.root.join(file))
         };
         let nested = "mkdir -p there/new/deep && ls";
         for file in ["there/new/deep/run.log", "there/new/run.log"] {
@@ -158,8 +159,10 @@ mod tests {
         ));
         // The reader refuses to make this folder, so nothing is planned.
         let hidden = super::super::split_boxed("mkdir -p .git/new && ls", &root, home.to_str());
-        assert!(!hidden
-            .is_some_and(|chain| planned_save_target(&chain, &root.join(".git/new/run.log"))));
+        assert!(!hidden.is_some_and(|chain| planned_save_target(
+            &chain,
+            &chain.root.join(".git/new/run.log")
+        )));
     }
 
     #[cfg(unix)]

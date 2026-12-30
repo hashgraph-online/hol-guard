@@ -47,6 +47,8 @@ pub mod restore;
 #[cfg(unix)]
 pub mod retention;
 #[cfg(unix)]
+mod settle_trees;
+#[cfg(unix)]
 pub mod snapshot;
 #[cfg(unix)]
 pub mod store;

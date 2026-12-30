@@ -86,7 +86,8 @@ pub(super) fn removable(
     };
     let parent = std::fs::canonicalize(current.join(parts.as_path())).ok()?;
     let entry = parent.join(name);
-    if !within(&parent, root) || entry == root {
+    // Some systems resolve `file/` to the file, which holds no entry.
+    if !parent.is_dir() || !within(&parent, root) || entry == root {
         return None;
     }
     let inside = entry.strip_prefix(root).ok()?;

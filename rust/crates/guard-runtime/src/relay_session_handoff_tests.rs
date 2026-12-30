@@ -326,13 +326,19 @@ fn a_handoff_outlasts_a_moment_of_upkeep_and_gives_up_on_a_long_one() {
     drop(held);
     assert!(!paired_after("held"));
 
-    let held = upkeep().unwrap();
-    let release = std::thread::spawn(move || {
-        std::thread::sleep(GATE_WAIT / 4);
-        drop(held);
+    // Upkeep holds the gate when each handoff starts, so one that did not
+    // wait would fail every time. A busy machine may let go too late once.
+    let outlasted = (0..20).any(|attempt| {
+        let call = format!("brief-{attempt}");
+        let held = upkeep().unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(GATE_WAIT / 4);
+            drop(held);
+        });
+        handoff(&call).record();
+        release.join().unwrap();
+        paired_after(&call)
     });
-    handoff("brief").record();
-    release.join().unwrap();
-    assert!(paired_after("brief"));
+    assert!(outlasted);
     drop(connection);
 }

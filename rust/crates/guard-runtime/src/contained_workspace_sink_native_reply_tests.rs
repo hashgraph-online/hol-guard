@@ -21,3 +21,21 @@ fn a_link_check_refusal_keeps_its_reason() {
         assert_eq!(failure.message, "synthetic refusal");
     }
 }
+
+/// A refusal in the planner's own words reaches the agent as what happened and
+/// what to do. The planner still says exactly those words.
+#[test]
+fn a_refusal_that_says_nothing_useful_is_reworded() {
+    let planner = [
+        include_str!("../../guard-command/src/contained_argv.rs"),
+        include_str!("../../guard-command/src/restricted_pytest/workspace.rs"),
+    ];
+    for (unclear, clear) in UNCLEAR {
+        assert!(planner.iter().any(|source| source.contains(unclear)));
+        let reply = json!({"reason_code": INVALID_COMMAND, "message": unclear});
+        let failure = envelope(reply).unwrap_err();
+        assert_eq!(failure.reason, INVALID_COMMAND);
+        assert_eq!(failure.message, clear);
+        assert!(clear.contains("nothing ran. Run "));
+    }
+}
