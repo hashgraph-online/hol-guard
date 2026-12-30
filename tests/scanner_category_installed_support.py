@@ -128,6 +128,9 @@ def assert_installed_categories(
         encoding="utf-8",
     )
     expected_codex_marketplace = codex_marketplace_checks._legacy_run_marketplace_checks(codex_marketplace)
+    absent_marketplace = tmp_path / "empty-marketplace"
+    absent_marketplace.mkdir()
+    expected_absent_marketplace = codex_marketplace_checks._legacy_run_marketplace_checks(absent_marketplace)
     multi = tmp_path / "multi"
     _multi_category(multi)
     scan_options = ScanOptions(ecosystem="auto", cisco_skill_scan="off", cisco_mcp_scan="off")
@@ -166,6 +169,9 @@ def assert_installed_categories(
             gemini.run_gemini_checks(fixtures[1]),
         )
         actual_codex_marketplace = codex_marketplace_checks.run_marketplace_checks(codex_marketplace)
+        before_absent = list(calls)
+        assert codex_marketplace_checks.run_marketplace_checks(absent_marketplace) == expected_absent_marketplace
+        assert calls == before_absent
         actual_scan = _stable(scan_plugin(multi, scan_options))
         marketplace = claude.run_claude_checks(marketplace_packages[0], include_components=marketplace_include)
         shared_marketplace = claude.run_shared_claude_checks(shared_packages)

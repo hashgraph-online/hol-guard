@@ -54,6 +54,9 @@ def test_prior_and_explicit_output_limit_reuse_original_observations(tmp_path, m
         assert command == "scanner-category-validation"
         assert kwargs["bounded_input"]
         wire = prepare()
+        if raw is None:
+            assert wire is None
+            return None
         assert "PRIVATE_PATH" not in wire and str(tmp_path) not in wire
         path.unlink(missing_ok=True)
         kwargs["on_dispatch"]()
@@ -184,3 +187,59 @@ def test_bound_native_reply_cannot_hide_observed_failures(tmp_path, monkeypatch,
     else:
         with pytest.raises(category_native.NativeCategoryValidationError):
             marketplace.run_marketplace_checks(tmp_path)
+
+
+def test_three_absent_observations_need_no_native_dispatch_or_old_scoring(tmp_path, monkeypatch):
+    expected = marketplace._legacy_run_marketplace_checks(tmp_path)
+    original = marketplace.load_marketplace_context
+    calls = []
+
+    def load(root):
+        calls.append(root)
+        return original(root)
+
+    def selected(_feature, _command, prepare, **_kwargs):
+        assert prepare() is None
+        return None
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("Three captured absences need no old scoring or native dispatch")
+
+    monkeypatch.setattr(marketplace, "load_marketplace_context", load)
+    monkeypatch.setattr(category_native, "runtime_answer", selected)
+    for check in (
+        "_legacy_run_marketplace_checks",
+        "check_marketplace_json",
+        "check_policy_fields",
+        "check_sources_safe",
+    ):
+        monkeypatch.setattr(marketplace, check, forbidden)
+    assert marketplace.run_marketplace_checks(tmp_path) == expected
+    assert len(calls) == 3
+    assert all(not check.applicable and check.passed for check in expected)
+
+
+def test_mixed_absent_and_present_observations_still_dispatch(tmp_path, monkeypatch):
+    manifest = tmp_path / "marketplace.json"
+    manifest.write_text('{"name":"example","plugins":[]}', encoding="utf-8")
+    original = marketplace.load_marketplace_context
+    reads = 0
+
+    def load(root):
+        nonlocal reads
+        reads += 1
+        return None if reads == 1 else original(root)
+
+    def selected(_feature, _command, prepare, **kwargs):
+        wire = prepare()
+        facts = json.loads(wire)["facts"]
+        assert facts["json"]["status"] == "absent"
+        assert facts["policy"]["status"] == facts["sources"]["status"] == "present"
+        kwargs["on_dispatch"]()
+        return None
+
+    monkeypatch.setattr(marketplace, "load_marketplace_context", load)
+    monkeypatch.setattr(category_native, "runtime_answer", selected)
+    with pytest.raises(category_native.NativeCategoryValidationError):
+        marketplace.run_marketplace_checks(tmp_path)
+    assert reads == 3

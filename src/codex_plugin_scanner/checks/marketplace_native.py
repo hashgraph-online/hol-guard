@@ -213,6 +213,11 @@ class _Snapshot:
             observations = (self.json_observation(), self.policy_observation(), self.source_observation())
         except _InputLimitError:
             return None
+        self.facts = dict(zip(("json", "policy", "sources"), observations, strict=True))
+        # Three captured absences have a fixed zero-work result. Do not dispatch
+        # a category operation that could turn this ordinary absence into a timeout.
+        if self.all_absent():
+            return None
         slots: list[str] = []
         locations = []
         for index in range(len(observations)):
@@ -225,8 +230,10 @@ class _Snapshot:
         if self.invalid_value is not None:
             error_slot = len(slots)
             slots.append(self.invalid_value)
-        self.facts = dict(zip(("json", "policy", "sources"), observations, strict=True))
         return {**self.facts, "locations": locations, "error": error_slot}, tuple(slots)
+
+    def all_absent(self) -> bool:
+        return bool(self.facts) and all(observation["status"] == "absent" for observation in self.facts.values())
 
     def contracts(self) -> tuple[CheckContract, ...]:
         return tuple(
@@ -235,6 +242,18 @@ class _Snapshot:
         )
 
     def legacy_checks(self) -> tuple[CheckResult, ...]:
+        if self.all_absent():
+            return tuple(
+                CheckResult(
+                    name=name,
+                    passed=True,
+                    points=0,
+                    max_points=0,
+                    message="No marketplace.json found, check not applicable",
+                    applicable=False,
+                )
+                for name in _NAMES
+            )
         if not self.loaded:
             return legacy._legacy_run_marketplace_checks(self.root)
         captured = iter(self.path_issues)
