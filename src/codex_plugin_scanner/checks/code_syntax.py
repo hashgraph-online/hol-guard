@@ -105,6 +105,29 @@ _SCRIPT_EXPORT_RE = re.compile(
     # An escaped member name can spell any of these.
     r"|\[\s*[\"'`][^\"'`\n]*\\"
 )
+# A value written to a member can be read wherever that object is, and an object can be
+# reached in too many ways to list. Text is blank here, but its marks are not.
+_INDEX = r"\[(?=\s*[^\s\]])(?:[^\[\]]|\[[^\[\]]*\])*\]"
+_WRITE_MARK = r"\s*(?:\*\*|<<|>>>?|&&|\|\||\?\?|[-+*/%&|^])?=(?![=>])"
+_MEMBER_WRITE_RE = re.compile(r"(?<!\bthis)(?<=[\w$)\]}!])\s*(?:\??\.\s*[\w$]+|" + _INDEX + r")" + _WRITE_MARK)
+_PATTERN_WRITE_RE = re.compile(
+    r"(?:\.\s*[\w$]+|\w\s*" + _INDEX + r")\s*(?:,[^=;(){}\[\]]*)?[\]}]\s*\)?\s*=(?![=>])"
+    r"|\bfor\s*(?:await\s*)?\(\s*(?!(?:const|let|var)\b)[\w$]+(?:\s*\.\s*[\w$]+|\s*" + _INDEX + r")+\s*(?:of|in)\b"
+)
+# ``Object.assign({}, options)`` fills a new object.
+_WRITING_CALL_RE = re.compile(
+    r"(?<![\w$])(?:assign(?!\s*\(\s*\{\s*\})|definePropert(?:y|ies)|__define[GS]etter__|Reflect)(?![\w$])"
+)
+# ``const item: Shapes.Item = `` names a type, and ``const [a, b] = `` makes new names.
+_DECLARED_RE = re.compile(
+    r"\b(?:const|let|var)\s+[\w$]+\s*:\s*[\w$.\s<>\[\],|\"']*\Z|(?<![\w$.])(?<!\.\s)(?:const|let|var)\Z"
+)
+# A test may silence the console and put it back. No text is kept by that.
+_CONSOLE_WRITE_RE = re.compile(
+    r"(?<![\w$.])console\s*\.\s*(?P<method>[\w$]+)\s*=(?![=>])\s*"
+    r"(?:\([^()=]*\)\s*=>\s*(?:\{\s*\}|void\b[^|?+;\n]*;)|(?P<saved>[\w$]+)\s*;)"
+)
+_OWN_CONSOLE_RE = re.compile(r"\b(?:const|let|var|function|class|import)\s+console\b|[{,(:]\s*console\s*[,)}=]")
 # Outside a class ``this`` can be the exports of the file, or the global object.
 _THIS_RE = re.compile(r"(?<![\w$.])this(?![\w$])")
 _CLASS_HEAD_RE = re.compile(r"(?<![\w$.])class(?![\w$])[^(){}\[\];]*\Z")
@@ -717,9 +740,34 @@ def _names_a_sink(code: str, structure: str) -> bool:
     return not aliases.isdisjoint(called)
 
 
+def _puts_the_console_back(structure: str, write: re.Match[str]) -> bool:
+    """Whether ``console.log = log`` uses a name that only ever held that method."""
+    name, method = re.escape(write["saved"]), re.escape(write["method"])
+    kept = rf"const\s+{name}\s*=\s*console\s*\.\s*{method}\s*;|console\s*\.\s*{method}\s*=\s*{name}\s*;"
+    if name == method:
+        kept += rf"|const\s*\{{\s*{name}\s*\}}\s*=\s*console\s*;"
+    return re.search(rf"(?<![\w$.]){name}(?![\w$])", re.sub(kept, ";", structure)) is None
+
+
+def _writes_a_member(code: str, structure: str) -> bool:
+    """Whether the file puts a value on an object that another file might hold."""
+    if _WRITING_CALL_RE.search(code) or _PATTERN_WRITE_RE.search(structure):
+        return True
+    own_console = _OWN_CONSOLE_RE.search(structure) is not None
+    for match in _MEMBER_WRITE_RE.finditer(structure):
+        line = structure.rfind("\n", 0, match.start()) + 1
+        if _DECLARED_RE.search(structure[line : match.start()]):
+            continue
+        name = match.start() - len("console")
+        console = None if own_console or name < 0 else _CONSOLE_WRITE_RE.match(structure, name)
+        if console is None or (console["saved"] and not _puts_the_console_back(structure, console)):
+            return True
+    return False
+
+
 def _script_gives_text_away(code: str, structure: str) -> bool:
     """Whether another file could get at a value of this one."""
-    if _SCRIPT_EXPORT_RE.search(code):
+    if _SCRIPT_EXPORT_RE.search(code) or _writes_a_member(code, structure):
         return True
     patterns = _Patterns(structure)
     return any(not patterns.in_a_class(match.start()) for match in _THIS_RE.finditer(structure))

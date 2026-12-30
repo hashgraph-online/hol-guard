@@ -234,6 +234,23 @@ def test_script_comments_are_quiet(tmp_path: Path, suffix: str, source: str) -> 
         "const g = document['default' + 'View']; g.payload = 'eval(x)';\n",
         "const g = document[`default${'View'}`]; g.payload = 'eval(x)';\n",
         "const g = here ? globalThis : other; g.payload = 'eval(x)';\n",
+        "const key = 'defaultView'; const g = document[key]; g.payload = 'eval(x)';\n",
+        "const g = frames[0]; g['payload'] = 'eval(x)';\n",
+        "const s = 'eval(x)'; find().payload = s;\n",
+        "const s = 'eval(x)'; list[at[0]] = s;\n",
+        "const s = 'eval(x)'; item.payload ??= s;\n",
+        "const s = 'eval(x)'; [item.payload] = [s];\n",
+        "const s = 'eval(x)'; ({ a: item.payload } = { a: s });\n",
+        "const s = 'eval(x)';\nfor (item.payload of [s]) {}\n",
+        "const s = 'eval(x)'; item.const[key] = s;\n",
+        "const s = 'eval(x)'; Object.assign(item, { s });\n",
+        "const s = 'eval(x)'; Reflect.set(item, 'payload', s);\n",
+        "const s = 'eval(x)'; console.payload = s;\n",
+        "const s = 'eval(x)'; console.log = () => s;\n",
+        "const s = 'eval(x)'; console.log = () => void 0 || s;\n",
+        "const log = 'eval(x)'; console.log = log;\n",
+        "const { log } = console; function set(log) { console.log = log; } set('eval(x)');\n",
+        "const console = find(); const s = 'eval(x)'; console.log = () => {}; console.s = s;\n",
         "globalThis.payload ||= 'eval(x)';\n",
         "globalThis.payload ??= 'eval(x)';\n",
         "globalThis.shared.payload = 'eval(x)';\n",
@@ -463,3 +480,22 @@ def test_an_own_name_or_an_unrun_comment_is_quiet(tmp_path: Path, source: str) -
 )
 def test_a_nested_default_that_takes_the_builtin_is_found(tmp_path: Path, source: str) -> None:
     assert _eval_found(tmp_path, "plugin.py", source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "const { log } = console;\nconsole.log = () => {};\ncheck('eval(x)');\nconsole.log = log;\n",
+        "const warn = console.warn;\nconsole.warn = (...a: unknown[]) => void seen.push(a);\n"
+        "check('eval(x)');\nconsole.warn = warn;\n",
+        "const item: Shapes.Item = make();\ncheck('eval(x)');\n",
+        "const items: Item[] = [];\ncheck('eval(x)');\n",
+        "const [a, b] = pair;\ncheck('eval(x)');\n",
+        "for (const [key, value] of pairs) check('eval(x)');\n",
+        "const all = Object.assign({}, options);\ncheck('eval(x)');\n",
+        "if (item.size === 1 || item.size >= 2) check('eval(x)');\n",
+    ],
+)
+def test_text_stays_quiet_where_no_text_is_written_to_a_member(tmp_path: Path, source: str) -> None:
+    (tmp_path / "check.ts").write_text(source, encoding="utf-8")
+    assert check_no_eval(tmp_path).passed
