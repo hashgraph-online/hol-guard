@@ -75,7 +75,7 @@ pub fn classify_scannable_source_path(
 /// Source code named for them, such as `auth-session.ts`, implements a
 /// credential feature rather than storing one, and its content is scanned
 /// like any other file; credential directories still apply to it.
-fn credential_named_file(path: &Path) -> bool {
+pub(super) fn credential_named_file(path: &Path) -> bool {
     let source_code = path
         .extension()
         .and_then(|value| value.to_str())

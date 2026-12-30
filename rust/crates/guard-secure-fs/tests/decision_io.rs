@@ -359,6 +359,12 @@ fn an_existing_file_named_with_pattern_characters_is_scannable() {
             "{name}"
         );
     }
+    // An ordinary project folder keeps its own rules around such a name.
+    fs::create_dir_all(cwd.join("src/auth")).unwrap();
+    for name in ["src/auth/{id}.ts", "src/auth/id.ts", "src/auth/{token}.ts"] {
+        fs::write(cwd.join(name), "export {}").unwrap();
+        assert!(classify(name, false).allowed, "{name}");
+    }
     // A name the resolver trims is another file's name.
     assert!(!classify("What to give?.md ", true).allowed);
     // The other path checks still decide.

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::{
-    lowered_parts, resolve_candidate, sensitive_external_filename, sensitive_path_family,
+    lowered_parts, resolve_candidate, scannable::credential_named_file, sensitive_path_family,
     EXTERNAL_SENSITIVE_PARTS, SENSITIVE_SEARCH_BASENAMES,
 };
 
@@ -28,12 +28,16 @@ pub(super) fn names_existing_file(target: &str, cwd: &Path, home: Option<&Path>)
         return false;
     }
     let plain = target.replace(PATTERN_CHARACTERS, "");
-    let plain = Path::new(&plain);
-    let credential_named = sensitive_path_family(plain).is_some()
-        || sensitive_external_filename(plain)
-        || lowered_parts(plain).iter().any(|part| {
+    // Folders spelled without these characters keep their own scope's rules.
+    let changed_parts = lowered_parts(Path::new(target))
+        .into_iter()
+        .filter(|part| has_pattern_characters(part))
+        .map(|part| part.replace(PATTERN_CHARACTERS, ""));
+    let credential_named = sensitive_path_family(Path::new(&plain)).is_some()
+        || changed_parts.into_iter().any(|part| {
             SENSITIVE_SEARCH_BASENAMES.contains(&part.as_str())
                 || EXTERNAL_SENSITIVE_PARTS.contains(&part.as_str())
+                || credential_named_file(Path::new(&part))
         });
     !credential_named
         && resolve_candidate(target, Some(cwd), home.unwrap_or_else(|| Path::new("")))
