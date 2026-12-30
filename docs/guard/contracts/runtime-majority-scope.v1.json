@@ -522,6 +522,10 @@
         "reason": "Reviewed scanner score facts, policy gates, native reply validation, and standalone compatibility projection. Count the complete module, including retained Python scoring, in runtime scope."
       },
       {
+        "path": "src/codex_plugin_scanner/score_decision.py",
+        "reason": "Count the complete score-decision compatibility projection and exact native response binding in runtime scope. The native runtime owns the current report result; retained Python semantics remain counted."
+      },
+      {
         "path": [
           "src/codex_plugin_scanner/guard/resident_evidence_client.py",
           "src/codex_plugin_scanner/guard/resident_evidence_edge.py",
