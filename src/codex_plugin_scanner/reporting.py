@@ -54,16 +54,20 @@ def build_json_payload(
     now: datetime | None = None,
     evidence_max_age_hours: Mapping[str, int] | None = None,
     coverage_presentation: CoverageInput = COVERAGE_UNSET,
+    _project_public_guidance: bool = True,
 ) -> dict[str, object]:
     """Convert a scan result into a JSON-serializable payload."""
 
-    guidance = project_guidance(
-        finding.rule_id
-        for finding in (
-            *result.findings,
-            *(f for category in result.categories for check in category.checks for f in check.findings),
+    # Baseline-only internal comparison does not render public explanations.
+    guidance = None
+    if _project_public_guidance:
+        guidance = project_guidance(
+            finding.rule_id
+            for finding in (
+                *result.findings,
+                *(f for category in result.categories for check in category.checks for f in check.findings),
+            )
         )
-    )
     resolved_verify_pass = (
         verification.verify_pass if verification is not None and verify_pass is None else verify_pass is not False
     )

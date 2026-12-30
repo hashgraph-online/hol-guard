@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from typing import NamedTuple
 
 from ..guard.mdm.runtime_request import runtime_answer
+from ..guard.native_process_stop_scope import native_process_stop_requested
 from .analyzer_guidance import ANALYZER_GUIDANCE
 from .guidance_table import GUIDANCE_SHA256, guidance_table
 from .package_guidance import PACKAGE_GUIDANCE
@@ -38,6 +39,8 @@ def _known(rule: str) -> PublicGuidance | None:
 
 
 def project_guidance(rule_ids: Iterable[str]) -> dict[str, PublicGuidance]:
+    if native_process_stop_requested():
+        raise NativeRuleGuidanceError("Selected native scanner rule guidance unavailable; report stopped.")
     # Only public, packaged rule identifiers cross the process boundary.
     known = guidance_table()
     public = set(known["package"]) | set(known["analyzer"]) | set(known["specs"])
@@ -75,6 +78,8 @@ def project_guidance(rule_ids: Iterable[str]) -> dict[str, PublicGuidance]:
         on_dispatch=mark,
         reject_duplicate_reply_keys=True,
     )
+    if native_process_stop_requested():
+        raise NativeRuleGuidanceError("Selected native scanner rule guidance unavailable; report stopped.")
     if reply is None and not dispatched and not prepared:
         return {rule: row for rule in requested if (row := _known(rule)) is not None}
     header = {

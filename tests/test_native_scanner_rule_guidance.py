@@ -179,3 +179,81 @@ def test_action_guidance_failure_uses_existing_report_error(
             universal_output=str(sidecar),
         )
     assert sidecar.read_text(encoding="utf-8") == "prior report"
+
+
+@pytest.mark.parametrize("output_format", ["text", "markdown"])
+def test_baseline_only_does_not_dispatch_extra_guidance(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, output_format
+) -> None:
+    from codex_plugin_scanner.action_scan_reports import prepare_action_scan_reports
+    from codex_plugin_scanner.models import Finding, ScanResult, Severity
+    from codex_plugin_scanner.reporting import build_json_payload
+
+    rules = sorted(guidance_table()["analyzer"])[:11]
+    findings = tuple(Finding(rule, Severity.INFO, "synthetic", "Fixture", "Synthetic") for rule in rules)
+    scan = ScanResult(90, "A", (), "2026-01-01T00:00:00Z", str(tmp_path), findings=findings)
+    monkeypatch.setattr(native_guidance, "runtime_answer", lambda *args, **kwargs: None)
+    baseline = build_json_payload(scan)
+    calls = []
+
+    def transport(feature, command, make, **options):
+        calls.append(json.loads(make())["rules"])
+        options["on_dispatch"]()
+        raise native_guidance.NativeRuleGuidanceError("synthetic report unavailable")
+
+    monkeypatch.setattr(native_guidance, "runtime_answer", transport)
+    if output_format == "text":
+        result, _ = prepare_action_scan_reports(
+            scan,
+            output_format=output_format,
+            profile="default",
+            policy_pass=True,
+            raw_score=90,
+            release_baseline=baseline,
+            workspace=str(tmp_path),
+            include_annotations=False,
+            universal_output="",
+        )
+        assert result and not calls
+    else:
+        from codex_plugin_scanner.action_report_native import NativeActionReportError
+
+        with pytest.raises(NativeActionReportError):
+            prepare_action_scan_reports(
+                scan,
+                output_format=output_format,
+                profile="default",
+                policy_pass=True,
+                raw_score=90,
+                release_baseline=baseline,
+                workspace=str(tmp_path),
+                include_annotations=False,
+                universal_output="",
+            )
+        assert calls == [rules[:10]]
+
+
+def test_stop_does_not_run_prior_guidance(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(native_guidance, "native_process_stop_requested", lambda: True)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Cancellation attempted to render a report")
+
+    monkeypatch.setattr(native_guidance, "_known", forbidden)
+    monkeypatch.setattr(native_guidance, "runtime_answer", forbidden)
+    with pytest.raises(native_guidance.NativeRuleGuidanceError, match="report stopped"):
+        native_guidance.project_guidance(["README_MISSING"])
+
+
+def test_stop_between_status_and_dispatch_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    stopped = False
+
+    def transport(*args, **kwargs):
+        nonlocal stopped
+        stopped = True
+        return None
+
+    monkeypatch.setattr(native_guidance, "native_process_stop_requested", lambda: stopped)
+    monkeypatch.setattr(native_guidance, "runtime_answer", transport)
+    with pytest.raises(native_guidance.NativeRuleGuidanceError, match="report stopped"):
+        native_guidance.project_guidance(["README_MISSING"])

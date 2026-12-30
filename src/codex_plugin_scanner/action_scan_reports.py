@@ -124,6 +124,7 @@ def build_action_scan_payload(
     raw_score: int,
     release_baseline: dict[str, object] | None = None,
     coverage_presentation: CoverageInput = COVERAGE_UNSET,
+    _project_public_guidance: bool = True,
 ) -> dict[str, object]:
     try:
         payload = build_json_payload(
@@ -132,6 +133,7 @@ def build_action_scan_payload(
             policy_pass=policy_pass,
             raw_score=raw_score,
             coverage_presentation=coverage_presentation,
+            _project_public_guidance=_project_public_guidance,
         )
     except NativeRuleGuidanceError as error:
         raise NativeActionReportError(str(error)) from None
@@ -310,6 +312,7 @@ def prepare_action_scan_reports(
             raw_score=raw_score,
             release_baseline=release_baseline,
             coverage_presentation=coverage_presentation,
+            _project_public_guidance=output_format == "json" or bool(universal_output),
         )
         if release_baseline is not None:
             diff = payload.get("releaseDiff")
