@@ -194,9 +194,8 @@ mod tests {
                 forged["payload"][key] = json!(value);
                 assert!(ask(forged).is_err());
             }
-            let refused = ask(request).unwrap();
-            assert!(refused["artifact_error"].is_object());
-            assert!(refused.get("plan").is_none());
+            // Launch facts are mandatory even for a read-only preparation.
+            assert!(ask(request).is_err());
             assert_eq!(home.path().read_dir().unwrap().count(), 0);
         }
     }

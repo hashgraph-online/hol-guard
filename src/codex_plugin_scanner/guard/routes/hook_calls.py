@@ -255,8 +255,13 @@ def codex_live_decision(store: GuardStore, args: Mapping[str, Any]) -> dict[str,
 def codex_live_prepared(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     """Continue a decision whose authority preparation ran in the Rust edge."""
 
+    from ..library_call_deadline import LIBRARY_CALL_DEADLINE
     from ..library_calls import LibraryCallError
 
+    deadline = LIBRARY_CALL_DEADLINE.get()
+    if deadline is not None and time.monotonic() >= deadline:
+        # No review, acknowledgement or store effects after queue expiry.
+        return {"fresh_review": None}
     decoded = decode_prepared(store, args)
     if decoded.get("store_effects") is True:
         _codex_live_store_effects(store, decoded.get("outbox_generation"), decoded.get("failure"))
