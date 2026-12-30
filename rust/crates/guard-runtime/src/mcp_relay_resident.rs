@@ -258,45 +258,6 @@ impl ResidentRelayAuthority {
         self.exchange_until(guard_home, payload, Instant::now() + DECIDE_TIMEOUT)
     }
 
-    fn exchange_until(
-        &mut self,
-        guard_home: &Path,
-        payload: &[u8],
-        deadline: Instant,
-    ) -> Option<Vec<u8>> {
-        let state_base = guard_home.join(STATE_DIRECTORY);
-        let previous = match self.resident.take() {
-            Some(resident) => match send(&resident, payload, deadline) {
-                Ok(output) => {
-                    self.resident = Some(resident);
-                    return Some(output);
-                }
-                Err(retryable) => Some((resident.state, retryable)),
-            },
-            None => None,
-        };
-        let fresh = discover(&state_base)?;
-        // A resident that may have seen the request is never asked again: a
-        // retry goes only to a restarted resident or follows a teardown
-        // before authentication.
-        if let Some((state, retryable)) = previous {
-            let same = state.process_id == fresh.state.process_id
-                && state.process_start_marker == fresh.state.process_start_marker;
-            if same && !retryable {
-                self.resident = Some(fresh);
-                return None;
-            }
-        }
-        // The fresh resident is held whether or not its send landed: it is the
-        // one this round went to, so it is the one a caller reading the lane's
-        // runtime records the round against. A send that failed because the
-        // resident is gone fails the same way on the next call, which
-        // rediscovers from there.
-        let output = send(&fresh, payload, deadline);
-        self.resident = Some(fresh);
-        output.ok()
-    }
-
     /// Build the claim request one round sends.
     fn claim_payload(
         &self,
@@ -430,12 +391,15 @@ fn discover(state_base: &Path) -> Option<Resident> {
     })
 }
 
-/// Send once; `Err(true)` when the connection was torn down before the
-/// resident could read the request.
-fn send(resident: &Resident, payload: &[u8], deadline: Instant) -> Result<Vec<u8>, bool> {
+/// Send once.
+fn send(
+    resident: &Resident,
+    payload: &[u8],
+    deadline: Instant,
+) -> Result<Vec<u8>, delivery::Miss> {
     let timeout = remaining(deadline);
     if timeout < MINIMUM_TIMEOUT {
-        return Err(false);
+        return Err(delivery::Miss::Unsent);
     }
     let identity = crate::resident_client::ExpectedProcessIdentity {
         process_id: resident.state.process_id,
@@ -453,7 +417,7 @@ fn send(resident: &Resident, payload: &[u8], deadline: Instant) -> Result<Vec<u8
         timeout,
         &identity,
     )
-    .map_err(|error| error.retryable_teardown)
+    .map_err(|error| delivery::Miss::of(&error))
 }
 
 #[path = "mcp_relay_resident_authority.rs"]
@@ -464,6 +428,8 @@ mod browser;
 mod clean;
 #[path = "mcp_relay_resident_defer.rs"]
 pub(crate) mod defer;
+#[path = "mcp_relay_resident_delivery.rs"]
+mod delivery;
 #[path = "mcp_relay_resident_first_click.rs"]
 mod first_click;
 #[path = "mcp_relay_resident_lane.rs"]

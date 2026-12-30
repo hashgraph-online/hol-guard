@@ -32,7 +32,7 @@ else:
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bench_browser_relay import send, start
-from browser_lane_drivers import DRIVERS
+from browser_lane_drivers import DRIVERS, relay_cause
 from browser_lane_windows import opener as browser_stand_in
 from browser_lane_windows import own_folders, program, split
 from warm_path_probes import _ProxySession, alive_pids, clean_env, ensure_daemon, stop_services
@@ -232,13 +232,13 @@ class Lane:
 
     def agent_call(self, tool: str, arguments: dict[str, object]) -> Answer:
         """One browser call by the agent, tried again while Guard is still warming up."""
-        answer = self._heard_once(tool, arguments)
-        for _ in range(_UNDECIDED_TRIES):
+        for left in reversed(range(_UNDECIDED_TRIES + 1)):
+            answer = self._heard_once(tool, arguments)
             if answer.went or not any(words in answer.text for words in _UNDECIDED):
                 break
-            print(f"{tool}: Guard had no decision yet, trying again: {answer.text[:200]}", file=sys.stderr)
-            time.sleep(_UNDECIDED_PAUSE_SECONDS)
-            answer = self._heard_once(tool, arguments)
+            print(f"{tool}: no decision ({relay_cause(self.stderr)}), {left} left: {answer.text[:200]}", file=sys.stderr)
+            if left:
+                time.sleep(_UNDECIDED_PAUSE_SECONDS)
         return answer
 
     def _heard_once(self, tool: str, arguments: dict[str, object]) -> Answer:

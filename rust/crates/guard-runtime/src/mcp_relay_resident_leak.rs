@@ -162,15 +162,16 @@ impl ResidentRelayAuthority {
 
 /// The first answer `ask` gets before `deadline`; `None` when there is none in time.
 ///
-/// `ask` also says who it talked to. After a missed answer only `asked`, the resident from before
-/// the load, may let it go on: one that started since does not know what the agent read.
+/// `ask` also says who it talked to. Only `asked`, the resident from before the load, may let it go
+/// on: one that started since does not know what the agent read, and one try can already reach it.
+/// A relay that talked to nobody before takes the first answer, but not one after a miss.
 fn until_answered<Who: PartialEq>(
     deadline: Instant,
     asked: Option<Who>,
     mut ask: impl FnMut(Instant) -> (Option<bool>, Option<Who>),
 ) -> Option<bool> {
     let (mut answer, mut who) = ask(deadline);
-    if answer.is_some() {
+    if asked.is_none() && answer.is_some() {
         return answer;
     }
     loop {
@@ -272,6 +273,18 @@ mod tests {
             });
             assert_eq!(got, None);
         }
+    }
+
+    #[test]
+    fn a_resident_that_restarted_before_the_first_answer_cannot_let_the_page_load() {
+        let first = |before, who| {
+            until_answered(Instant::now() + LOAD_TIMEOUT, before, |_| {
+                (Some(false), Some(who))
+            })
+        };
+        assert_eq!(first(Some(1), 2), None);
+        assert_eq!(first(Some(1), 1), Some(false));
+        assert_eq!(first(None, 2), Some(false));
     }
 
     #[test]
