@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -163,6 +164,23 @@ def test_script_comments_are_quiet(tmp_path: Path, suffix: str, source: str) -> 
         "const s = 'eval(x)'; page.$eval('a', s);\n",
         "const s = 'eval(x)'; context.evalCode(s);\n",
         "const s = 'eval(x)'; const AsyncFunction = load(); new AsyncFunction(s);\n",
+        "import { writeFileSync as save } from 'node:fs';\nsave('out.js', 'eval(x)');\n",
+        "import { sendText as pass } from './pipe.js';\npass('eval(x)');\n",
+        "const { write: pass } = pipe;\npass('eval(x)');\n",
+        "const go = ({ write: pass = other }) => pass('eval(x)');\n",
+        "const pass = pipe.write;\npass('eval(x)');\n",
+        "const pass = pipe['write'];\npass('eval(x)');\n",
+        "const s = 'eval(x)'; fs['writeFileSync']('out.js', s);\n",
+        "const s = 'eval(x)'; pipe['write'](s);\n",
+        "const s = 'eval(x)'; pipe['wr\\x69te'](s);\n",
+        "const s = 'eval(x)'; overwrite(s);\n",
+        "const s = 'eval(x)'; this.overwrite(s);\n",
+        "const s = 'eval(x)'; page.addInitScript(s);\n",
+        "const s = 'eval(x)'; page.addScriptTag(s);\n",
+        "const s = 'eval(x)'; node[/* note */ 'innerHTML'] = s;\n",
+        "const s = 'eval(x)'; node /* note */ [ // note\n'innerHTML'] = s;\n",
+        "const s = 'eval(x)'; node[" + " " * 60 + "'innerHTML'] = s;\n",
+        "const s = 'eval(x)'; node.return['innerHTML'] = s;\n",
     ),
 )
 def test_script_dynamic_calls_are_found(tmp_path: Path, suffix: str, source: str) -> None:
@@ -190,11 +208,21 @@ def test_script_dynamic_calls_are_found(tmp_path: Path, suffix: str, source: str
         "const note = 'eval(x) is refused'; const img = 'data:image/png;base64,AAAA';\n",
         "const note = 'eval(x) is refused'; rows[0](1);\n",
         "const reply = { body: 'eval(x) is refused', user };\n",
+        "const note = 'eval(x) is refused'; const { log } = console; const kinds = { output: kind, user };\n",
+        "const note = 'eval(x) is refused'; const last = result.output;\n",
+        "function f() { return /* note */ ['eval(input)', 'innerHTML']; }\n",
         "const reply = { body: 'eval(x) is refused' }; review.fetch(fake).run(reply);\n",
     ),
 )
 def test_script_text_the_file_cannot_run_is_quiet(tmp_path: Path, suffix: str, source: str) -> None:
     assert not _eval_found(tmp_path, f"module{suffix}", source)
+
+
+@pytest.mark.parametrize("word", ("write", "addx", "runIn", "eval_", "exec", "a "))
+def test_a_very_long_name_is_read_quickly(tmp_path: Path, word: str) -> None:
+    started = time.process_time()
+    assert not _eval_found(tmp_path, "module.js", f"const note = 'eval(x) is refused'; const {word * 40_000} = 1;\n")
+    assert time.process_time() - started < 10
 
 
 @pytest.mark.parametrize(

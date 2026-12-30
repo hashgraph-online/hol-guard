@@ -130,7 +130,25 @@ WORD_UNIONS = [
 ]
 
 
-@pytest.mark.parametrize("extension", ["ts", "mts", "cts"])
+@pytest.mark.parametrize(
+    ("before", "found"),
+    [
+        ("", False),
+        ("const names: Array<string> = [];\n", False),
+        ("const half = (total) / 2;\n", False),
+        ("const view = <p>It's</p>;\n", True),
+        ("const view = () => { return<p>It's</p>; };\nconst text = `\n", True),
+        ("const text = `<p>\n", True),
+        ("const text = `\n", True),
+    ],
+)
+@pytest.mark.parametrize("union", WORD_UNIONS)
+def test_a_type_union_counts_only_before_the_first_tag(union: str, before: str, found: bool) -> None:
+    source = f"{before}{union}\nexport const End = () => <p>It's `done`</p>;\n"
+    assert (_first_hardcoded_secret_line(Path("src/input.tsx"), source) is not None) is found
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx", "mts", "cts"])
 @pytest.mark.parametrize("union", WORD_UNIONS)
 def test_a_type_union_of_words_holds_no_value(union: str, extension: str) -> None:
     source = f"const before = `text`;\n{union}\n"
@@ -203,6 +221,19 @@ def test_interpolated_assignment_does_not_hide_adjacent_secret():
         ('BOT_TOKEN: "$(BOT_TOKEN) actual-pass-937"', 1),
         ('BOT_TOKEN: "$(hunter2hunter2)"', 1),
         ('BOT_TOKEN: "$(printf actual-pass-937)"', 1),
+        ('publish --api_key="$(API_KEY)" --source feed', None),
+        ('publish --api_key="$(API_KEY)" \\\n  --source feed', None),
+        ('<add token="$(BOT_TOKEN)" name="feed" />', None),
+        ('<add token="$(BOT_TOKEN)"/>', None),
+        ('{"env": {BOT_TOKEN: "$(BOT_TOKEN)"}}', None),
+        ('BOT_TOKEN: "$(BOT_TOKEN)" # from the library', None),
+        ('BOT_TOKEN="$(BOT_TOKEN)" + "actual-pass-937"', 1),
+        ('BOT_TOKEN="$(BOT_TOKEN)"\n  + "actual-pass-937"', 1),
+        ('BOT_TOKEN="$(BOT_TOKEN)" "actual-pass-937"', 1),
+        ('BOT_TOKEN="$(BOT_TOKEN)""actual-pass-937"', 1),
+        ("BOT_TOKEN=\"$(BOT_TOKEN)\"'actual-pass-937'", 1),
+        ('BOT_TOKEN="$(BOT_TOKEN)"actual-pass-937', 1),
+        ('BOT_TOKEN="$(BOT_TOKEN)" -join "actual-pass-937"', 1),
     ],
 )
 def test_a_whole_pipeline_variable_is_a_reference(content, line):
@@ -391,6 +422,7 @@ def test_unreadable_or_live_values_in_tests_remain_findings(parts):
 @pytest.mark.parametrize("path", ["src/relay.py", "README.md", "examples/relay.py", "scripts/start.sh"])
 def test_self_described_values_outside_tests_remain_findings(path):
     assert _first_hardcoded_secret_line(Path(path), _test_assignment("fake-", "bot-", "token")) == 1
+    assert _first_hardcoded_secret_line(Path(path), _test_assignment("sword", "fish")) == 1
 
 
 def test_self_described_value_does_not_hide_a_later_secret():
@@ -414,6 +446,8 @@ def test_self_described_value_does_not_hide_a_later_secret():
         "\nelse:\n    pass",
         "\nif (ready) return;",
         ')["error"]["code"], 1)',
+        ")['error'] == 1",
+        ')["error"] is None',
     ],
 )
 def test_complete_test_literal_is_not_a_credential(tail):
@@ -438,6 +472,11 @@ def test_complete_test_literal_is_not_a_credential(tail):
         ".replace('test-secret-', ",
         ")['concat'](",
         ")['concat']?.(",
+        ")['concat'].call('', ",
+        ")['concat']?.call('', ",
+        ")['concat']['call']('', ",
+        ")['concat']\n  .call('', ",
+        ")['concat'] /* note */ (",
         ")[0] + ",
         " if flag else ",
         " or ",

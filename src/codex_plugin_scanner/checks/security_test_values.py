@@ -11,6 +11,8 @@ _STAND_IN_WORDS = frozenset(
     {"test", "tests", "testing", "fake", "dummy", "mock", "stub", "fixture", "sample", "example", "placeholder"}
     | {"invalid", "bogus", "synthetic", "sentinel"}
 )
+# The film password that tests use to show a value is hidden.
+_STAND_IN_VALUES = frozenset({"swordfish"})
 # Words that only name what a value is for. A value made of nothing else has no secret in it.
 _ROLE_WORDS = frozenset(
     {"access", "api", "auth", "bearer", "bot", "client", "credential", "key", "oauth", "password", "refresh"}
@@ -43,7 +45,8 @@ _MAX_DIGITS = 6
 _PADDING_RE = re.compile(r"[ \t]*\+[ \t]*([\"'])[A-Za-z0-9]\1[ \t]*\*[ \t]*[0-9]+")
 _VALUE_END_RE = re.compile(r"[ \t]*(?:\)[ \t]*)*(?P<end>[,;\]}]|(?<=[ \t])(?:#|//)|\r?\n|\Z)")
 # Text has no named entries, so ``call(secret="...")["error"]`` reads what the call returned.
-_CALL_RESULT_RE = re.compile(r"""\)\[(["'])\w+\1\](?![ \t]*(?:\?\.)?[ \t]*\()""")
+_CALL_RESULT_RE = re.compile(r"""\)(?:\["\w+"\]|\['\w+'\])+""")
+_COMPARED_RE = re.compile(r"[ \t]*(?:[=!]=|(?:is|in|not)\b)")
 _BLANKS_AND_COMMENTS_RE = re.compile(r"(?:\s|#[^\n]*|//[^\n]*)*")
 _CONTINUATION_RE = re.compile(
     r"[A-Za-z]{0,2}[\"'`]|[+.%*&|?\\]|(?:or|and|in|is|not)\b|else\b(?!\s*(?:[:{]|if\b))"
@@ -68,10 +71,17 @@ def is_complete_literal(content: str, start: int, end: int) -> bool:
     if start < 1 or content[start - 1] not in "\"'" or content[end : end + 1] != content[start - 1]:
         return False
     following = content[end + 1 : end + 1 + _LOOKAHEAD]
-    if _CALL_RESULT_RE.match(following):
+    result = _CALL_RESULT_RE.match(following)
+    if result and _COMPARED_RE.match(following, result.end()):
         return True
-    padding = _PADDING_RE.match(following)
-    value_end = _VALUE_END_RE.match(following, padding.end() if padding else 0)
+    added = result or _PADDING_RE.match(following)
+    return ends_a_value(content, end + 1 + (added.end() if added else 0))
+
+
+def ends_a_value(content: str, after: int) -> bool:
+    """Whether the text from ``after`` on closes a value without adding to it."""
+    following = content[after : after + _LOOKAHEAD]
+    value_end = _VALUE_END_RE.match(following)
     if value_end is None:
         return False
     if value_end["end"] and value_end["end"] in ",;]}":
@@ -79,7 +89,7 @@ def is_complete_literal(content: str, start: int, end: int) -> bool:
     blanks = _BLANKS_AND_COMMENTS_RE.match(following, value_end.start("end"))
     position = blanks.end() if blanks else 0
     if position == len(following):
-        return end + 1 + position == len(content)
+        return after + position == len(content)
     return _CONTINUATION_RE.match(following, position) is None
 
 
@@ -100,7 +110,7 @@ def is_self_described_test_value(value: str) -> bool:
     nothing. With one, a few digits and readable letters may be unlisted, too few to
     hold a secret, so a random value labelled ``test`` keeps its finding.
     """
-    if value.lower() in _STATE_WORDS:
+    if value.lower() in _STATE_WORDS | _STAND_IN_VALUES:
         return True
     parts = [part for part in re.split(r"[-_.:]", _STAND_IN_PHRASE_RE.sub("fake", value.rstrip("!"))) if part]
     if len(value) > 48 or not 2 <= len(parts) <= 7:

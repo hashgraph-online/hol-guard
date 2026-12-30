@@ -87,7 +87,6 @@ EXAMPLE_GENERIC_VALUES = {
     "secret-value",
     "secure123",
     "securep@ss1",
-    "swordfish",
     "testpass123",
 }
 ILLUSTRATIVE_PATH_HINTS = {"commands", "examples", "prompts", "rules", "skills"}

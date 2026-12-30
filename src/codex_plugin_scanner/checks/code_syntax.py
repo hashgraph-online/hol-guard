@@ -31,19 +31,27 @@ _RUNS_TEXT_RE = re.compile(r"""\bexec\b|(?<!\.)\bcompile\b|builtins\.compile|["'
 # The same for a script. ``pattern.exec(text)`` only searches, so a member named
 # ``exec`` counts where the file names a module that starts processes.
 _SCRIPT_TEXT_SINK_RE = re.compile(
-    r"(?<![a-z])eval(?:\w*\s*(?:\?\.\s*)?\(|(?!\w))|(?<![\w$])(?:Async)?(?:Generator)?Function(?![\w$])"
+    r"(?<![a-z])eval(?!\w)|(?<![\w$])(?:Async)?(?:Generator)?Function(?![\w$])"
     r"|\.\s*constructor|constructor(?!\s*\()|setTimeout|setInterval|setImmediate|execScript"
-    r"|\bvm\b|runIn\w*Context|_compile\b|requireFromString|evaluate\w*"
+    r"|\bvm\b|_compile\b|requireFromString|evaluate\w*"
     r"|(?<![.\w$])exec\w*\s*\(|exec(?:Sync|File\w*|a)\b|spawn|\bfork\b|\bBun\b|\bzx\b|shelljs|\$`"
     r"|Deno\s*\.\s*(?:Command|run)\b|Worker|Blob|createObjectURL|postMessage"
     r"|innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|srcdoc|setAttribute|dangerouslySet"
-    r"|createElement|(?:add|execute|inject|insert)\w*Script|(?:textContent|innerText|\.\s*text)\s*=(?!=)"
-    r"|(?:write|append|output|send|render)\w*\s*(?:\?\.\s*)?\(|createWriteStream"
+    r"|createElement|(?:textContent|innerText|\.\s*text)\s*=(?!=)|createWriteStream|(?:write|append)File"
     r"|(?:globalThis|window|global|self|this|Reflect)\s*(?:\?\.\s*)?\["
     # A member whose name is only known when the script runs.
-    r"|[\w$)\]]\s*(?:\?\.\s*)?\[(?!\s*(?:\d+|[\"'`][^\"'`]*[\"'`])\s*\])[^\[\]\n]+\]\s*(?:\?\.\s*)?\("
+    r"|[\w$)\]]\s*(?:\?\.\s*)?\[(?!\s*(?:\d+|[\"'`][^\"'`\\]*[\"'`])\s*\])[^\[\]\n]+\]\s*(?:\?\.\s*)?\("
     r"|[\w$)\]]\s*(?:\?\.\s*)?\[[^\[\]\n]*(?:[\"'`]\s*\+|\+\s*[\"'`]|\$\{)"
 )
+# Each name is read once and whole, so a long one costs no more than its length.
+_SCRIPT_NAME_RE = re.compile(
+    r"(?<![\w$])(?P<name>[\w$]+)"
+    r"(?:(?P<call>(?:[\"'`]\s*\]\s*)?\s*(?:\?\.\s*)?\()|(?P<renamed>\s+as\s)|(?=\s*:\s*(?P<alias>[\w$]+)\s*[,}=]))?"
+)
+_SCRIPT_ADDS_RE = re.compile(r"add|execute|inject|insert")
+_SCRIPT_CALLED_SINK_RE = re.compile(r"(?<![a-z])eval|write|append|output|send|render")
+# ``stdout.write`` without a call hands the function to another name.
+_SCRIPT_HANDED_ON_RE = re.compile(r"(?:\.\s*|\[\s*[\"'`])(?:write|append|send)(?![\w$])(?!\s*(?:\?\.\s*)?\()")
 # A request with a body sends text. Either one alone does not, and ``.fetch(name)``
 # only hands a function over.
 _SCRIPT_REQUEST_RE = re.compile(
@@ -56,10 +64,13 @@ _SCRIPT_SINK_NAME_RE = re.compile(
     r"[\"'`](?:node:)?(?:child_process|worker_threads|vm|repl)(?:/promises)?[\"'`]"
     r"|javascript:|data:(?!image/(?:png|jpe?g|gif|webp)[;,])(?:[\w.+-]+/|[,;])"
 )
-_MEMBER_NAME_RE = re.compile(r"[\w$)\]]\s*(?:\?\.\s*)?\[\s*[\"'`]\Z")
 # After one of these words a bracket opens a list, not a member name.
-_LIST_AFTER_WORD_RE = re.compile(
-    r"(?<![\w$.#])(?:return|default|case|in|typeof|instanceof|void|delete|throw|else|do|new)\s*\[\s*[\"'`]\Z"
+_WORDS_BEFORE_A_LIST = frozenset(
+    {"return", "default", "case", "in", "typeof", "instanceof", "void", "delete", "throw", "else", "do", "new"}
+)
+# Where a tag could open. A ``<`` right after another name starts type arguments instead.
+_TAG_START_RE = re.compile(
+    r"(?<![\w$])<|(?<![\w$.])(?:return|default|case|yield|await|else|do|in|of|typeof|void|delete|throw|new)<"
 )
 # Text with a space or a round bracket in it does not name a sink.
 _NOT_A_NAME_RE = re.compile(r"[^\\$]*[\s()][^\\$]*")
@@ -316,6 +327,7 @@ class _ScriptReader:
         self.before = "operator"
         self.word = ""
         self.line_broken = False
+        self.finished = False
         self.open: list[str] = []
 
     def _comment(self, start: int, end: int) -> int:
@@ -437,7 +449,8 @@ class _ScriptReader:
                 self.line_broken |= any(character in _LINE_ENDS for character in piece)
             else:
                 self.line_broken = piece.isspace() and (self.line_broken or piece in _LINE_ENDS)
-        return index is not None and not self.open
+        self.finished = index is not None
+        return self.finished and not self.open
 
 
 def _blank_spans(content: str, spans: list[tuple[int, int]]) -> str:
@@ -473,15 +486,72 @@ def script_text_spans(content: str) -> list[tuple[int, int]] | None:
     return None if reader is None else sorted(reader.comments + reader.texts)
 
 
-def _names_a_member(content: str, start: int, end: int) -> bool:
-    before = content[max(0, start - 40) : start]
-    if not _MEMBER_NAME_RE.search(before) or _LIST_AFTER_WORD_RE.search(before):
+def code_before_tags(content: str) -> tuple[int, list[tuple[int, int]]] | None:
+    """How far a TSX file reads as plain TypeScript, and where that part holds text.
+
+    Text between tags follows other rules, so nothing after the first possible tag counts.
+    """
+    tag = _TAG_START_RE.search(content)
+    head = content[: tag.start()] if tag else content
+    reader = _ScriptReader(head)
+    reader.read()
+    if not reader.finished or _LEGACY_COMMENT_RE.search(head):
+        return None
+    return len(head), sorted(reader.comments + reader.texts)
+
+
+def _back_over_blanks(code: str, index: int) -> int:
+    while index > 0 and code[index - 1].isspace():
+        index -= 1
+    return index
+
+
+def _names_a_member(code: str, start: int, end: int) -> bool:
+    """Whether a string is the name in ``value["name"]``. ``code`` has its comments blanked."""
+    if start < 1 or code[start - 1] not in "\"'`":
         return False
-    return _NOT_A_NAME_RE.fullmatch(content, start, end) is None
+    index = _back_over_blanks(code, start - 1)
+    if index < 1 or code[index - 1] != "[":
+        return False
+    index = _back_over_blanks(code, index - 1)
+    optional = code[max(0, index - 2) : index] == "?."
+    if optional:
+        index = _back_over_blanks(code, index - 2)
+    first = index
+    while first > 0 and (code[first - 1].isalnum() or code[first - 1] in "_$"):
+        first -= 1
+    if first == index:
+        if index < 1 or code[index - 1] not in ")]":
+            return False
+    elif not optional and code[first:index] in _WORDS_BEFORE_A_LIST:
+        owner = _back_over_blanks(code, first)
+        if owner < 1 or code[owner - 1] not in ".#":
+            return False
+    return _NOT_A_NAME_RE.fullmatch(code, start, end) is None
+
+
+def _names_a_sink(code: str) -> bool:
+    """Whether a name that runs, writes or sends text is called, here or under another name."""
+    aliases: set[str] = set()
+    called: set[str] = set()
+    for match in _SCRIPT_NAME_RE.finditer(code):
+        name = match["name"]
+        adds = _SCRIPT_ADDS_RE.search(name)
+        if adds and name.find("Script", adds.end()) != -1:
+            return True
+        if "Context" in name.partition("runIn")[2]:
+            return True
+        if match["call"]:
+            called.add(name)
+        if (match["call"] or match["renamed"] or match["alias"]) and _SCRIPT_CALLED_SINK_RE.search(name):
+            if not match["alias"]:
+                return True
+            aliases.add(match["alias"])
+    return not aliases.isdisjoint(called)
 
 
 def _script_uses_text(code: str) -> bool:
-    if _SCRIPT_TEXT_SINK_RE.search(code):
+    if _SCRIPT_TEXT_SINK_RE.search(code) or _SCRIPT_HANDED_ON_RE.search(code) or _names_a_sink(code):
         return True
     return bool(_SCRIPT_REQUEST_RE.search(code) and _SCRIPT_REQUEST_BODY_RE.search(code))
 
@@ -496,7 +566,7 @@ def script_that_can_run(content: str, *, markup: bool = True) -> str | None:
     if reader is None:
         return None
     code = _blank_spans(content, reader.comments)
-    texts = [span for span in reader.texts if not _names_a_member(content, *span)]
+    texts = [span for span in reader.texts if not _names_a_member(code, *span)]
     if _SCRIPT_SINK_NAME_RE.search(code) or _script_uses_text(_blank_spans(code, texts)):
         texts = [span for span in texts if _DIFF_TEXT_RE.match(content, *span)]
     return _blank_spans(code, texts)
