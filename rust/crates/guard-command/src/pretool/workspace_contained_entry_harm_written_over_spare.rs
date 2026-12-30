@@ -1,56 +1,206 @@
-//! The folders a command enters, and the names its moves give.
+//! The folders a command may be in, and where its moves put things.
 
-use std::path::PathBuf;
+use crate::parser_segments::shell_tokens;
+use std::path::{Component, Path, PathBuf};
 
-/// A folder a part of the command runs in.
-#[derive(Clone, Default)]
+/// A folder a part of the command may run in.
+#[derive(Clone, PartialEq)]
 pub(super) struct Place {
-    /// A number of its own, 0 for the folder the command starts in.
+    /// The `cd` that led here, 0 for the folder the command starts in.
     pub(super) number: usize,
     /// Where it is, when that is sure.
     pub(super) path: Option<PathBuf>,
-    /// How many folders below the first one it is.
-    pub(super) depth: usize,
+}
+
+/// More folders than this are not told apart.
+const PLACES: usize = 32;
+/// More moved names than this are not followed.
+pub(super) const SPARES: usize = 1_000;
+
+/// The folders `own`, the `cd` with this `number`, may leave the shell in. It
+/// is only the new one when every step of the command is `sure` to run and the
+/// folder is there. Otherwise the shell may still be where it was.
+pub(super) fn after(
+    places: &[Place],
+    own: &str,
+    number: usize,
+    moved: &[Spare],
+    sure: bool,
+) -> Vec<Place> {
+    let words = super::program(own).filter(|(name, _)| name == "cd");
+    let target = match words.as_ref().map(|(_, words)| words.as_slice()) {
+        Some([word]) if !word.starts_with('-') => Some(word.as_str()),
+        _ => None,
+    };
+    let mut led: Vec<Place> = Vec::new();
+    let mut there = true;
+    for place in places {
+        let path = target.and_then(|target| place.path_of(target));
+        let from = path.as_ref().and_then(|path| came_from(path, moved));
+        let real = match &from {
+            Some(origin) => origin.clone(),
+            None => path.clone(),
+        };
+        // A link leads elsewhere, and a folder that is not there yet may be
+        // made as one.
+        let folder = real.as_ref().is_some_and(|path| is_folder(path));
+        there &= folder && (from.is_some() || !real.is_some_and(|path| left(&path, moved)));
+        let place = Place {
+            number,
+            path: path.filter(|_| folder),
+        };
+        if !led.contains(&place) {
+            led.push(place);
+        }
+    }
+    if !(sure && there && led.len() == 1) {
+        for place in places {
+            if !led.iter().any(|own| own.path == place.path) {
+                led.push(place.clone());
+            }
+        }
+    }
+    if led.len() > PLACES {
+        return vec![Place { number, path: None }];
+    }
+    led
 }
 
 impl Place {
-    /// The place `own`, a `cd`, leads to. Only a plain name of folders that
-    /// are there, none of them a link, is followed.
-    pub(super) fn after(&self, own: &str, number: usize) -> Self {
-        let words = super::program(own).filter(|(name, _)| name == "cd");
-        let target = match words.as_ref().map(|(_, words)| words.as_slice()) {
-            Some([word]) if literal_below(word) => parts(word),
-            _ => Vec::new(),
+    /// The path of `name` used here, when both are spelled out. A climb out of
+    /// a link does not lead back, so it is not followed.
+    fn path_of(&self, name: &str) -> Option<PathBuf> {
+        let name = spelled(name)?;
+        let mut path = if name.starts_with('/') {
+            PathBuf::from("/")
+        } else {
+            self.path.clone()?
         };
-        let mut path = self.path.clone().filter(|_| !target.is_empty());
-        for part in &target {
-            path = path.map(|path| path.join(part)).filter(|path| {
-                path.symlink_metadata()
-                    .is_ok_and(|found| found.file_type().is_dir())
-            });
+        for part in Path::new(&name).components() {
+            match part {
+                Component::Normal(part) => path.push(part),
+                Component::ParentDir => {
+                    if is_link(&path) {
+                        return None;
+                    }
+                    path.pop();
+                }
+                _ => {}
+            }
         }
-        Self {
-            number,
-            path,
-            depth: self.depth + target.len(),
-        }
+        // The same file is spelled in one way, whatever links lead to it. The
+        // last part stays as it is, because a move takes the link itself.
+        let real = path.ancestors().skip(1).find_map(|folder| {
+            let rest = path.strip_prefix(folder).ok()?;
+            Some(folder.canonicalize().ok()?.join(rest))
+        });
+        Some(real.unwrap_or(path))
     }
 }
 
+fn is_folder(path: &Path) -> bool {
+    path.symlink_metadata()
+        .is_ok_and(|found| found.file_type().is_dir())
+}
+
+fn is_link(path: &Path) -> bool {
+    path.symlink_metadata()
+        .is_ok_and(|found| found.file_type().is_symlink())
+}
+
+fn is_there(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+/// `name` without its quotes, when the shell has nothing to work out in it.
+fn spelled(name: &str) -> Option<String> {
+    if name.is_empty() || name.contains(['$', '`', '*', '?', '[', '{', '~', '(']) {
+        return None;
+    }
+    if !name.contains(['"', '\'', '\\']) {
+        return Some(name.to_owned());
+    }
+    match shell_tokens(name, true).ok()?.as_slice() {
+        [name] if !name.is_empty() => Some(name.clone()),
+        _ => None,
+    }
+}
+
+/// What `path` has below `folder`, empty for the folder itself. Two names that
+/// differ in case only may be one file.
+fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
+    let same = |one: Component<'_>, other: Component<'_>| {
+        one == other
+            || one.as_os_str().to_string_lossy().to_lowercase()
+                == other.as_os_str().to_string_lossy().to_lowercase()
+    };
+    let mut rest = path.components();
+    for part in folder.components() {
+        if !same(rest.next()?, part) {
+            return None;
+        }
+    }
+    Some(rest.as_path().to_path_buf())
+}
+
+/// Where what is now at `path` was before the command, when a move put it
+/// there. `Some(None)` when that is not known.
+fn came_from(path: &Path, moved: &[Spare]) -> Option<Option<PathBuf>> {
+    moved.iter().rev().find_map(|spare| spare.exactly(path))
+}
+
+/// Whether a move may have taken away what was at `path`.
+fn left(path: &Path, moved: &[Spare]) -> bool {
+    moved
+        .iter()
+        .filter_map(|spare| spare.origin.as_ref())
+        .any(|origin| below(path, origin).is_some())
+}
+
 /// A name an `mv` gave.
+#[derive(Clone)]
 pub(super) struct Spare {
-    pub(super) name: String,
+    name: String,
     /// How many of its last parts tell it apart from other names there.
-    pub(super) last: usize,
+    last: usize,
     /// The number of the folder the `mv` ran in.
-    pub(super) place: usize,
+    place: usize,
+    /// The path of the name, when that is sure.
+    at: Option<PathBuf>,
     /// Where the file was before the command, when that is sure.
-    pub(super) origin: Option<PathBuf>,
+    origin: Option<PathBuf>,
 }
 
 impl Spare {
-    /// Whether `written`, used in the folder `place`, may be this one.
+    /// Whether `written`, used in the folder `place`, may be this file, or one
+    /// that moved along in this folder.
     pub(super) fn is(&self, written: &str, place: &Place) -> bool {
+        self.met(written, place).is_some()
+    }
+
+    /// The same, with where that file was before the command.
+    fn met(&self, written: &str, place: &Place) -> Option<Option<PathBuf>> {
+        if let (Some(path), Some(_)) = (place.path_of(written), &self.at) {
+            return self.exactly(&path);
+        }
+        if self.may_be(written, place) {
+            return Some(self.origin.clone());
+        }
+        let path = self.within(written, place)?;
+        is_there(&path).then_some(Some(path))
+    }
+
+    fn exactly(&self, path: &Path) -> Option<Option<PathBuf>> {
+        let rest = below(path, self.at.as_ref()?)?;
+        if rest.as_os_str().is_empty() {
+            return Some(self.origin.clone());
+        }
+        let path = self.origin.as_ref()?.join(rest);
+        is_there(&path).then_some(Some(path))
+    }
+
+    /// Whether two names of which one is not spelled out may be the same.
+    fn may_be(&self, written: &str, place: &Place) -> bool {
         let (own, name) = (parts(&self.name), parts(written));
         if own == name {
             return true;
@@ -58,54 +208,160 @@ impl Spare {
         // From another folder, or past a climb or a full path, only the last
         // part is sure to be spelled the same.
         if place.number != self.place || roams(&self.name) || roams(written) {
-            return ending(&own, 1) == ending(&name, 1) && !self.was(&name, place);
+            return ending(&own, 1) == ending(&name, 1);
         }
         place.number != 0 && ending(&own, self.last) == ending(&name, self.last)
     }
 
-    /// Whether `written` climbs back to the first folder and names the file as
-    /// it was called there before it moved, as in
-    /// `mv a.txt sub/ && cd sub && printf x > ../a.txt`. Were a `cd` on the way
-    /// not to run, the climb would end above that folder, away from this file.
-    fn was(&self, written: &[&str], place: &Place) -> bool {
-        let Some(mut first) = place.path.clone() else {
-            return false;
-        };
-        let climbs = written.iter().take_while(|part| **part == "..").count();
-        if self.place != 0 || roams(&self.name) || climbs == 0 || climbs != place.depth {
-            return false;
-        }
-        (0..climbs).for_each(|_| {
-            first.pop();
-        });
-        let old = &written[climbs..];
-        parts(&self.name) != old && self.origin == Some(first.join(old.join("/")))
-    }
-
-    /// Whether this is a folder and `written` a file that moved along in it.
-    pub(super) fn holds(&self, written: &str, place: &Place) -> bool {
-        self.within(written, place)
-            .is_some_and(|path| path.symlink_metadata().is_ok())
-    }
-
-    /// Where `written` was before this folder, which it is in, moved.
-    pub(super) fn within(&self, written: &str, place: &Place) -> Option<PathBuf> {
+    /// Where `written` was before this folder, which it may be in, moved.
+    fn within(&self, written: &str, place: &Place) -> Option<PathBuf> {
         let (own, name) = (parts(&self.name), parts(written));
         let rest = if place.number == self.place {
             name.strip_prefix(own.as_slice())?
         } else {
             name.as_slice()
         };
-        (!rest.is_empty() && literal_below(&rest.join("/")))
-            .then(|| self.origin.as_ref().map(|path| path.join(rest.join("/"))))?
+        let rest = rest.join("/");
+        if roams(&rest) || spelled(&rest).is_none() {
+            return None;
+        }
+        self.origin.as_ref().map(|path| path.join(rest))
     }
 }
 
-/// Whether a name is spelled out and stays below the folder it is used in.
-pub(super) fn literal_below(name: &str) -> bool {
-    let name = super::super::paths::unquoted(name);
-    let plain = |own: char| own.is_alphanumeric() || "._-+@/ ".contains(own);
-    !name.starts_with('-') && !roams(name) && name.chars().all(plain)
+/// What an `mv` moves, and where to.
+struct Move<'a> {
+    names: Vec<&'a str>,
+    target: &'a str,
+    /// Whether it is only two names, without an option.
+    bare: bool,
+}
+
+fn read_move(words: &[String]) -> Option<Move<'_>> {
+    let (mut names, mut folder, mut plain, mut bare) = (Vec::new(), None, false, true);
+    let mut words = words.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        let own = super::super::paths::unquoted(word);
+        if plain || !own.starts_with('-') || own == "-" {
+            names.push(word);
+            continue;
+        }
+        bare = false;
+        if own == "--" {
+            plain = true;
+        } else if let Some(long) = own.strip_prefix("--") {
+            // A long option may be cut short.
+            let (option, path) = long
+                .split_once('=')
+                .map_or((long, None), |(option, path)| (option, Some(path)));
+            if "target-directory".starts_with(option) {
+                folder = path.or_else(|| words.next());
+            }
+        } else if let Some((_, path)) = own.split_once('t') {
+            folder = Some(path)
+                .filter(|path| !path.is_empty())
+                .or_else(|| words.next());
+        }
+    }
+    let target = folder.or_else(|| names.pop())?;
+    bare &= names.len() == 1;
+    Some(Move {
+        names,
+        target,
+        bare,
+    })
+}
+
+/// Add the names that `own`, an `mv` of something that is there, gives it:
+/// the name written last, and that name with the old one behind it, for a
+/// folder. What a folder entered on the way holds is not looked up, and
+/// neither is a source the shell has yet to work out. A source that an earlier
+/// move put there is moved on with what it holds. It leaves its old name when
+/// every step of the command is `sure` to run and nothing can stop this one.
+pub(super) fn follow(own: &str, places: &[Place], moved: &mut Vec<Spare>, sure: Option<&str>) {
+    let Some((_, words)) = super::program(own).filter(|(name, _)| name == "mv") else {
+        return;
+    };
+    let Some(Move {
+        names,
+        target,
+        bare,
+    }) = read_move(&words)
+    else {
+        return;
+    };
+    let mut added = Vec::new();
+    for place in places {
+        let single = names.len() == 1;
+        for name in &names {
+            let source = place.path_of(name);
+            let earlier = moved.iter().rev().find_map(|spare| spare.met(name, place));
+            let there = place.number != 0
+                || earlier.is_some()
+                || source.as_ref().is_none_or(|path| is_there(path));
+            if !there {
+                continue;
+            }
+            let origin = earlier.unwrap_or_else(|| source.clone());
+            let mut give = |name: String, last, origin: Option<PathBuf>| {
+                let at = place.path_of(&name);
+                // What moved into this folder before goes along.
+                for spare in moved.iter() {
+                    let rest = source
+                        .as_ref()
+                        .zip(spare.at.as_ref())
+                        .and_then(|(source, at)| below(at, source))
+                        .filter(|rest| !rest.as_os_str().is_empty());
+                    if let (Some(rest), Some(at)) = (rest, &at) {
+                        let path = at.join(rest);
+                        added.push(Spare {
+                            name: path.to_string_lossy().into_owned(),
+                            at: Some(path),
+                            ..spare.clone()
+                        });
+                    }
+                }
+                added.push(Spare {
+                    name,
+                    last,
+                    place: place.number,
+                    at,
+                    origin,
+                });
+            };
+            give(format!("{target}/{}", last_part(name)), 2, origin.clone());
+            if single {
+                // What goes into a folder that is there keeps its own name in
+                // it, unless that folder was moved away before.
+                let into = place
+                    .path_of(target)
+                    .is_some_and(|path| path.is_dir() && !left(&path, moved));
+                // The folder itself is then what it was.
+                if !(into && sure.is_some()) {
+                    give(target.to_owned(), 1, origin.filter(|_| !into));
+                }
+            }
+        }
+    }
+    if let ([place], [name], Some(text), true) = (places, names.as_slice(), sure, bare) {
+        let (source, new) = (place.path_of(name), place.path_of(target));
+        if let (Some(source), Some(new)) = (source, new) {
+            // A name used once was not made by an earlier step either.
+            let free = !is_there(&new)
+                && new.parent().is_some_and(is_folder)
+                && text.matches(target).count() == 1
+                && below(&new, &source).is_none();
+            if free {
+                moved.retain(|spare| {
+                    spare
+                        .at
+                        .as_ref()
+                        .is_none_or(|at| below(at, &source).is_none())
+                });
+            }
+        }
+    }
+    moved.append(&mut added);
 }
 
 /// Whether a name may leave the folder it is used in.
@@ -114,7 +370,7 @@ fn roams(name: &str) -> bool {
     name.starts_with(['/', '~', '$', '`']) || name.split('/').any(|part| part == "..")
 }
 
-pub(super) fn parts(name: &str) -> Vec<&str> {
+fn parts(name: &str) -> Vec<&str> {
     super::super::paths::unquoted(name)
         .split('/')
         .filter(|part| !matches!(*part, "" | "."))
@@ -123,4 +379,9 @@ pub(super) fn parts(name: &str) -> Vec<&str> {
 
 fn ending<'a>(parts: &'a [&'a str], last: usize) -> &'a [&'a str] {
     &parts[parts.len().saturating_sub(last)..]
+}
+
+fn last_part(name: &str) -> &str {
+    let name = super::super::paths::unquoted(name).trim_end_matches('/');
+    name.rsplit('/').next().unwrap_or(name)
 }

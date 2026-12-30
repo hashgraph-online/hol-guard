@@ -256,28 +256,55 @@ pub(super) fn without_ansi_c_quotes(text: &str) -> String {
     }
     let characters: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
-    let (mut quote, mut fresh, mut at) = (None, true, 0);
-    // How many `${` are open: a `#` in one starts no comment.
-    let mut braces = 0_usize;
-    // Quotes inside `"$(…)"` are the inner command's own.
-    let substitutes = text.contains("$(") || text.contains('`');
+    let mut open: Vec<Open> = Vec::new();
+    let (mut fresh, mut at) = (true, 0);
+    let (mut deep, mut from) = (false, 0);
     while let Some(&current) = characters.get(at) {
+        // A quoted word inside another one, as in `"$(printf "a # ")"`, is read
+        // by nobody, and its quotes would be paired with those around it.
+        let was_deep = std::mem::replace(
+            &mut deep,
+            open.iter().filter(|own| **own == Open::Double).count() > 1,
+        );
+        if was_deep || deep {
+            let own = out.split_off(from);
+            out.push_str(&own.replace(['"', '\'', '#', '(', ')', '`', '\\'], "_"));
+        }
+        from = out.len();
         let next = characters.get(at + 1).copied();
+        let top = open.last().copied();
+        let double = top == Some(Open::Double);
+        let literal = double || top == Some(Open::Brace(true));
+        let within = open
+            .split_last()
+            .is_some_and(|(_, outer)| outer.contains(&Open::Double));
+        // A command inside `"$(…)"` is followed to its end and left as it is.
+        let inside = open.contains(&Open::Double);
         let begins = std::mem::replace(
             &mut fresh,
-            quote.is_none() && (current.is_whitespace() || ";&|()".contains(current)),
+            !literal && (current.is_whitespace() || ";&|()`".contains(current)),
         );
         // A comment may hold an apostrophe that opens nothing.
-        if current == '#' && begins && quote.is_none() && braces == 0 {
+        if current == '#' && begins && !literal && !matches!(top, Some(Open::Brace(_))) {
             let end = characters[at..].iter().position(|own| *own == '\n');
             let end = end.map_or(characters.len(), |end| at + end);
+            if inside {
+                out.extend(&characters[at..end]);
+            }
             at = end;
             continue;
         }
-        let escaped = match (current, next, quote) {
-            ('\\', Some('\''), None) => Some("\"'\""),
-            ('\\', Some('"'), None) => Some("'\"'"),
-            ('\\', Some('"'), Some('"')) if !substitutes => Some("\"'\"'\""),
+        // The brackets of a `case` in there do not pair, so nothing past it is
+        // taken for a comment.
+        if inside && begins && !literal && characters[at..].starts_with(&['c', 'a', 's', 'e', ' '])
+        {
+            out.extend(&characters[at..]);
+            break;
+        }
+        let escaped = match (current, next) {
+            ('\\', Some('\'')) if !inside && !literal => Some("\"'\""),
+            ('\\', Some('"')) if !inside && !literal => Some("'\"'"),
+            ('\\', Some('"')) if double && !within => Some("\"'\"'\""),
             _ => None,
         };
         if let Some(escaped) = escaped {
@@ -286,21 +313,24 @@ pub(super) fn without_ansi_c_quotes(text: &str) -> String {
             continue;
         }
         // An escaped character, or `$$`, opens nothing either.
-        let pair = current == '\\' && quote != Some('\'')
-            || current == '$' && next == Some('$') && quote.is_none();
-        if pair {
+        if current == '\\' || current == '$' && next == Some('$') && !literal {
             out.push(current);
             out.extend(next);
             at += 2;
             continue;
         }
-        if current == '$' && next == Some('\'') && quote.is_none() {
+        if current == '$' && next == Some('\'') && !literal {
             let mut end = at + 2;
             while characters.get(end).is_some_and(|own| *own != '\'') {
                 end += 1 + usize::from(characters[end] == '\\');
             }
             let end = (end + 1).min(characters.len());
             let word: String = characters[at..end].iter().collect();
+            at = end;
+            if inside {
+                out.push_str(&word);
+                continue;
+            }
             let plain = match crate::parser_segments::shell_tokens(&word, true).as_deref() {
                 Ok([plain]) => plain.clone(),
                 // Not a word that can be spelled here, nor a name to match.
@@ -309,20 +339,42 @@ pub(super) fn without_ansi_c_quotes(text: &str) -> String {
             out.push('\'');
             out.push_str(&plain.replace('\'', "'\"'\"'"));
             out.push('\'');
+            continue;
+        }
+        if current == '\'' && !literal {
+            let end = characters[at + 1..].iter().position(|own| *own == '\'');
+            let end = end.map_or(characters.len(), |length| at + length + 2);
+            out.extend(&characters[at..end]);
             at = end;
             continue;
         }
-        if quote.is_none() && current == '$' && next == Some('{') {
-            braces += 1;
-        } else if quote.is_none() && current == '}' {
-            braces = braces.saturating_sub(1);
+        if current == '$' && matches!(next, Some('(' | '{')) {
+            open.push(if next == Some('(') {
+                Open::Substitution
+            } else {
+                Open::Brace(literal)
+            });
+            out.push(current);
+            out.extend(next);
+            fresh = next == Some('(');
+            at += 2;
+            continue;
         }
-        if matches!(current, '\'' | '"') {
-            quote = match quote {
-                None => Some(current),
-                Some(open) if open == current => None,
-                open => open,
-            };
+        match current {
+            '"' if double => drop(open.pop()),
+            '"' => open.push(Open::Double),
+            '`' if open.contains(&Open::Tick) => {
+                while open.pop().is_some_and(|closed| closed != Open::Tick) {}
+                fresh = false;
+            }
+            '`' => open.push(Open::Tick),
+            '(' if !literal => open.push(Open::Paren),
+            // A word goes on behind `$(…)`, so `#` there is part of it.
+            ')' if matches!(top, Some(Open::Paren | Open::Substitution)) => {
+                fresh = open.pop() == Some(Open::Paren);
+            }
+            '}' if matches!(top, Some(Open::Brace(_))) => drop(open.pop()),
+            _ => {}
         }
         out.push(current);
         at += 1;

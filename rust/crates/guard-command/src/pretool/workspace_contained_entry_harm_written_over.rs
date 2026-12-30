@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 #[path = "workspace_contained_entry_harm_written_over_spare.rs"]
 mod spare;
-use spare::{literal_below, parts, Place, Spare};
+use spare::{Place, Spare};
 
 /// Whether a later part of `text` writes, replaces or deletes the name an
 /// earlier `mv` gave to a file that is there now.
@@ -20,11 +20,12 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
     let written = super::super::launch_folder::written();
     let text = written.as_ref().map_or(text, |written| written.text());
     // Most commands move nothing, and this reads a file name.
-    if !text.contains("mv") {
+    if !may_move(text) {
         return false;
     }
     let text = super::quotes::without_heredoc_bodies(text);
     let text = super::quotes::without_ansi_c_quotes(&text);
+    let sure = runs_every_step(&text).then(|| text.clone());
     let text = crate::pretool::generic::ungroup(&text).unwrap_or(text);
     let folders = [cwd.to_path_buf()];
     let mut steps = Vec::new();
@@ -32,34 +33,61 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
         return true;
     }
     let mut moved: Vec<Spare> = Vec::new();
-    // The folder each open shell is in, the outermost shell first.
-    let mut entered = vec![Place {
+    // The folders each open shell may be in, the outermost shell first.
+    let mut entered = vec![vec![Place {
         number: 0,
-        path: Some(cwd.to_path_buf()),
-        depth: 0,
-    }];
+        path: Some(cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf())),
+    }]];
     let mut reached = 0;
     steps.into_iter().any(|step| {
         // A shell starts where its caller is, and a `cd` in it ends with it.
         entered.truncate(step.shells + 1);
-        let mut place = entered.last().cloned().unwrap_or_default();
+        let mut places = entered.last().cloned().unwrap_or_default();
         if changes_folder(&step.text) {
             reached += 1;
-            place = place.after(&step.text, reached);
+            places = spare::after(&places, &step.text, reached, &moved, sure.is_some());
         }
         entered.truncate(step.shells);
-        entered.push(place.clone());
+        entered.push(places.clone());
         let replaced = replaced(&step.text, &folders);
-        replaced.iter().any(|name| {
-            moved
+        if replaced.iter().any(|name| {
+            places
                 .iter()
-                .any(|spare| spare.is(name, &place) || spare.holds(name, &place))
-        }) || {
-            let more = moved_to(&step.text, &folders, &place, &moved);
-            moved.extend(more);
-            false
+                .any(|place| moved.iter().any(|spare| spare.is(name, place)))
+        }) {
+            return true;
         }
+        spare::follow(&step.text, &places, &mut moved, sure.as_deref());
+        moved.len() > spare::SPARES
     })
+}
+
+/// Whether `text` may name `mv`, in quotes or with its letters written out.
+fn may_move(text: &str) -> bool {
+    let bare: String = text
+        .chars()
+        .filter(|own| !matches!(own, '\'' | '"' | '\\'))
+        .collect();
+    text.contains("$'") || bare.to_ascii_lowercase().contains("mv")
+}
+
+/// Whether each step of `text` runs when a later one does. Steps joined in one
+/// way only, all by `&&` or none of them, do. A program that takes a folder
+/// away or puts a link there makes a later step uncertain.
+fn runs_every_step(text: &str) -> bool {
+    const UNSURE: &[&str] = &[
+        "if", "while", "until", "for", "case", "select", "function", "alias", "exec", "eval",
+        "source", "trap", "env", "nohup", "nice", "timeout", "setsid", "stdbuf", "sudo", "doas",
+        "CDPATH", "CD", "rm", "rmdir", "unlink", "ln", "chmod", "popd", "pushd",
+    ];
+    let steps = text.replace("&&", "\u{0}");
+    let mixed = steps.contains('\u{0}') && steps.contains([';', '\n']);
+    if mixed || steps.contains(['|', '&', '(', '{']) {
+        return false;
+    }
+    !text
+        .split(|own: char| !own.is_ascii_alphanumeric())
+        .any(|word| UNSURE.contains(&word))
 }
 
 fn changes_folder(own: &str) -> bool {
@@ -184,86 +212,6 @@ fn replaced(own: &str, folders: &[PathBuf]) -> Vec<String> {
     names
 }
 
-/// The names an `mv` of something that is there gives it, each with how many
-/// of its last parts tell it apart: the name written last, and that name with
-/// the old one behind it, for a folder. What a folder entered on the way holds
-/// is not looked up, and neither is a source the shell has yet to work out. A
-/// source that an `earlier` move put there is moved on with what it holds.
-fn moved_to(own: &str, folders: &[PathBuf], place: &Place, earlier: &[Spare]) -> Vec<Spare> {
-    let Some((_, words)) = program(own).filter(|(name, _)| name == "mv") else {
-        return Vec::new();
-    };
-    let (mut names, mut folder, mut plain) = (Vec::new(), None, false);
-    let mut words = words.iter().map(|word| super::paths::unquoted(word));
-    while let Some(word) = words.next() {
-        if plain || !word.starts_with('-') || word == "-" {
-            names.push(word);
-        } else if word == "--" {
-            plain = true;
-        } else if let Some(long) = word.strip_prefix("--") {
-            // A long option may be cut short.
-            let (option, path) = long
-                .split_once('=')
-                .map_or((long, None), |(option, path)| (option, Some(path)));
-            if "target-directory".starts_with(option) {
-                folder = path.or_else(|| words.next());
-            }
-        } else if let Some((_, path)) = word.split_once('t') {
-            folder = Some(path)
-                .filter(|path| !path.is_empty())
-                .or_else(|| words.next());
-        }
-    }
-    let Some(target) = folder.or_else(|| names.pop()) else {
-        return Vec::new();
-    };
-    let before = |source: &str| {
-        earlier.iter().rev().find_map(|spare| {
-            if spare.is(source, place) {
-                return Some(spare.origin.clone());
-            }
-            let path = spare.within(source, place)?;
-            path.symlink_metadata().is_ok().then_some(Some(path))
-        })
-    };
-    let origin = |source: &str| {
-        before(source).unwrap_or_else(|| {
-            let path = place.path.as_ref().filter(|_| literal_below(source))?;
-            Some(path.join(parts(source).join("/")))
-        })
-    };
-    let there = |source: &&str| {
-        place.number != 0
-            || source.contains(['$', '`', '*', '?', '[', '{', '~'])
-            || before(source).is_some()
-            || folders
-                .iter()
-                .any(|folder| folder.join(source).symlink_metadata().is_ok())
-    };
-    let spare = |name, last, origin| Spare {
-        name,
-        last,
-        place: place.number,
-        origin,
-    };
-    names.retain(there);
-    let mut spares: Vec<Spare> = names
-        .iter()
-        .map(|source| {
-            let name = format!("{target}/{}", last_part(source));
-            spare(name, 2, origin(source))
-        })
-        .collect();
-    if let [source, ..] = names[..] {
-        // What goes into a folder that is there keeps its own name in it.
-        let folder = place.path.as_ref().map(|path| path.join(target));
-        let renamed = names.len() == 1 && !folder.is_some_and(|path| path.is_dir());
-        let origin = origin(source).filter(|_| renamed);
-        spares.push(spare(target.to_owned(), 1, origin));
-    }
-    spares
-}
-
 /// The program of one part and its words, without its redirections.
 fn program(own: &str) -> Option<(String, Vec<String>)> {
     program_words(own, false)
@@ -274,21 +222,50 @@ fn program_words(own: &str, plain: bool) -> Option<(String, Vec<String>)> {
     let bare = crate::native_command_controls::without_redirections(own);
     // Taken off here and not from a word, which may be a script of its own.
     let bare = bare.trim_start_matches(|own: char| own == '(' || own.is_whitespace());
-    let mut words = shell_tokens(bare, plain)
-        .ok()?
-        .into_iter()
-        .skip_while(|word| {
-            word.is_empty()
-                || matches!(word.as_str(), "builtin" | "command" | "env" | "nohup")
-                || matches!(
-                    word.as_str(),
-                    "do" | "then" | "else" | "if" | "while" | "until"
-                )
-                || matches!(word.as_str(), "{" | "!" | "exec")
-                || sets_a_variable(word)
-        });
-    let name = crate::executable_basename(&words.next()?).to_owned();
+    let mut words = shell_tokens(bare, plain).ok()?.into_iter();
+    let (mut wrapped, mut valued) = (false, false);
+    let name = words.find_map(|word| {
+        let name = unwritten(&word);
+        if std::mem::take(&mut valued) {
+            return None;
+        }
+        valued = wrapped && WITH_A_VALUE.contains(&name.as_str());
+        // An option or a time belongs to the wrapper in front of it.
+        if name.is_empty()
+            || sets_a_variable(&word)
+            || matches!(name.as_str(), "do" | "then" | "else" | "{" | "!")
+            || matches!(name.as_str(), "if" | "while" | "until")
+            || wrapped && name.starts_with(|own: char| own == '-' || own.is_ascii_digit())
+        {
+            return None;
+        }
+        wrapped = WRAPPERS.contains(&crate::executable_basename(&name));
+        (!wrapped).then_some(name)
+    })?;
+    let name = crate::executable_basename(&name).to_ascii_lowercase();
     Some((name, words.collect()))
+}
+
+/// Programs that run the one named behind them.
+const WRAPPERS: &[&str] = &[
+    "builtin", "command", "doas", "env", "exec", "nice", "nohup", "setsid", "stdbuf", "sudo",
+    "time", "timeout",
+];
+
+/// Their options that take the next word.
+const WITH_A_VALUE: &[&str] = &[
+    "-u", "-s", "-a", "-C", "-g", "--unset", "--signal", "--chdir", "--user",
+];
+
+/// `word` without its quotes and backslashes, as in `'mv'` or `m\v`.
+fn unwritten(word: &str) -> String {
+    if !word.contains(['\'', '"', '\\']) {
+        return word.to_owned();
+    }
+    match shell_tokens(word, true).as_deref() {
+        Ok([plain]) => plain.clone(),
+        _ => word.to_owned(),
+    }
 }
 
 /// Whether a word in front of the program is a setting such as `LC_ALL=C`.
@@ -410,11 +387,10 @@ fn up_to(text: &str, mark: char) -> Option<(&str, &str)> {
     None
 }
 
-fn last_part(name: &str) -> &str {
-    let name = super::paths::unquoted(name).trim_end_matches('/');
-    name.rsplit('/').next().unwrap_or(name)
-}
-
 #[cfg(test)]
 #[path = "workspace_contained_entry_harm_written_over_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workspace_contained_entry_harm_written_over_spelled_tests.rs"]
+mod spelled_tests;
