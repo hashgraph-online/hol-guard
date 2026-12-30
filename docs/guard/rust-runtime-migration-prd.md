@@ -18,6 +18,8 @@ Test both frozen Cursor command names with the same installed runtime. A previou
 
 Run the worker shutdown and removal checks on the same installed package. Hold a producer open while retiring its consumer. An empty page must leave shutdown pending until the producer finishes. Reject a failed page even if it carries a positive acknowledgement. Require a clean final page before releasing the writer.
 
+Use Rust’s removal targets for both preview and execution. If the ledger rejects the start time, report the scan as incomplete for every harness. Preserve managed status, skip uninstall and leave the ledger revision unchanged. A fresh preview must inspect the store again.
+
 After a managed uninstall, repeat the preview and removal. Both must return the exact empty scan produced by Rust without changing the install revision, settings or backup. Only a complete scan of a nonempty roster can authorize daemon shutdown on the grounds that nothing remains.
 
 Exercise both writer generations on that candidate. A recorded receipt can still link a pending pre-tool activity. After the tool runs, send only outstanding evidence. Split the submission only if the combined writer is absent. A lost reply must never trigger a second write or repeat discovery.
