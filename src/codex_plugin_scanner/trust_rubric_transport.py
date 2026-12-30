@@ -32,7 +32,7 @@ def project_scores(
     expected: list[Score | None],
     runtime: Callable[..., dict[str, object] | None],
 ) -> list[Score | None]:
-    """Bind the selected reply to the exact bounded facts; only pre-dispatch absence falls back."""
+    """Bind the selected reply to the exact bounded facts; only pre-selection absence falls back."""
     wire = json.dumps(
         {
             "schema": protocol.request_schema,
@@ -44,7 +44,13 @@ def project_scores(
         allow_nan=False,
         separators=(",", ":"),
     )
+    selected = False
     dispatched = False
+
+    def build_selected_request() -> str:
+        nonlocal selected
+        selected = True
+        return wire
 
     def mark_dispatched() -> None:
         nonlocal dispatched
@@ -53,16 +59,17 @@ def project_scores(
     reply = runtime(
         protocol.feature,
         protocol.command,
-        wire,
+        build_selected_request,
         output_limit=4096,
         deadline=time.monotonic() + 5.0,
         on_dispatch=mark_dispatched,
         bounded_input=True,
     )
-    if reply is None and not dispatched:
+    if reply is None and not selected and not dispatched:
         return expected
     if (
-        not dispatched
+        not selected
+        or not dispatched
         or reply is None
         or set(reply) != {"schema", "request_sha256", "scores"}
         or reply["schema"] != protocol.result_schema

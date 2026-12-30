@@ -136,7 +136,12 @@ def main() -> None:
 
         def observe_skill(feature, command, request, **kwargs):
             assert feature == skill_trust._FEATURE and command == skill_trust._COMMAND
-            assert str(root) not in request and "Synthetic" not in request and "example.invalid" not in request
+
+            def build_checked_request():
+                wire = request()
+                assert str(root) not in wire and "Synthetic" not in wire and "example.invalid" not in wire
+                return wire
+
             original_dispatch = kwargs["on_dispatch"]
 
             def mark_dispatched():
@@ -144,7 +149,7 @@ def main() -> None:
                 original_dispatch()
 
             kwargs["on_dispatch"] = mark_dispatched
-            return observed_skill(feature, command, request, **kwargs)
+            return observed_skill(feature, command, build_checked_request, **kwargs)
 
         with (
             patch.object(manifest_native, "native_manifest_checks", return_value=None),

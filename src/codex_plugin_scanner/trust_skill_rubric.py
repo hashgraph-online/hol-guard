@@ -75,10 +75,9 @@ def compat_scores(table: SkillRubric, facts: SkillFacts) -> list[int | None]:
         0,
     )
     penalty = sum(count * weight for count, weight in zip(facts["cisco_counts"], table["cisco_weights"], strict=True))
+    cisco_score = max(0, 100 - penalty) if facts["cisco_enabled"] else None
     return [
-        (max(0, 100 - penalty) if facts["cisco_enabled"] else None)
-        if row["id"] == "safety.cisco-scan"
-        else row["scores"][index]
+        cisco_score if row["id"] == "safety.cisco-scan" else row["scores"][index]
         for row, index in zip(table["adapters"], indices, strict=True)
     ]
 

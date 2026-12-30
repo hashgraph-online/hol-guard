@@ -126,7 +126,7 @@ def _upvote_fact(manifest: dict[str, object] | None) -> int:
     # Preserve the legacy arithmetic domain for enormous positive integers;
     # the curve is already rounded to 100 at 106 upvotes.
     _ = max(0, upvotes) / 20
-    return min(106, max(0, upvotes))
+    return int(min(106, max(0, upvotes)))
 
 
 def build_skill_domain(

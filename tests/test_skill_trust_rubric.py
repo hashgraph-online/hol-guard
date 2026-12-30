@@ -32,19 +32,24 @@ def test_complete_historical_skill_rubric_scores() -> None:
         assert rubric.compat_scores(table, facts) == row["scores"]
 
 
-@pytest.mark.parametrize("mode", ["prior", "honest", "refusal", "wrong-hash", "wrong-score", "bool-score"])
+@pytest.mark.parametrize(
+    "mode", ["prior", "honest", "pre-dispatch-timeout", "refusal", "wrong-hash", "wrong-score", "bool-score"]
+)
 def test_selected_skill_rubric_reply_is_bound_to_observations(mode: str, monkeypatch: pytest.MonkeyPatch) -> None:
     table = rubric.skill_rubric()
     facts = cast(rubric.SkillFacts, _vectors()[7]["facts"])
     expected = rubric.compat_scores(table, facts)
     calls = 0
 
-    def answer(_feature, _command, wire, **options):
+    def answer(_feature, _command, build, **options):
         nonlocal calls
         calls += 1
         assert options["bounded_input"]
-        assert json.loads(wire)["facts"] == facts
         if mode == "prior":
+            return None
+        wire = build()
+        assert json.loads(wire)["facts"] == facts
+        if mode == "pre-dispatch-timeout":
             return None
         options["on_dispatch"]()
         if mode == "refusal":
@@ -144,3 +149,34 @@ def test_skill_rubric_rejects_tampered_packaged_data(filename: str, monkeypatch:
             rubric.skill_rubric()
     finally:
         rubric.skill_rubric.cache_clear()
+
+
+@pytest.mark.parametrize("upvotes", [True, False])
+def test_boolean_upvotes_keep_the_historical_integer_score(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, upvotes: bool
+) -> None:
+    from codex_plugin_scanner import trust_skill_scoring as scoring
+    from codex_plugin_scanner.checks.skill_security import SkillSecurityContext
+
+    monkeypatch.setattr(scoring, "_skill_files", lambda *_a: (tmp_path / "SKILL.md",))
+    monkeypatch.setattr(scoring, "parse_skill_frontmatter", lambda *_a: {"name": "fixture", "description": "fixture"})
+    monkeypatch.setattr(scoring, "load_manifest", lambda *_a: {"upvotes": int(upvotes)})
+    with monkeypatch.context() as prior:
+        prior.setattr(rubric, "runtime_answer", lambda *_a, **_kw: None)
+        expected = scoring.build_skill_domain(tmp_path, SkillSecurityContext(None))
+    monkeypatch.setattr(scoring, "load_manifest", lambda *_a: {"upvotes": upvotes})
+
+    def selected(_feature, _command, build, **kwargs):
+        wire = build()
+        facts = json.loads(wire)["facts"]
+        assert type(facts["upvotes"]) is int and facts["upvotes"] == int(upvotes)
+        kwargs["on_dispatch"]()
+        return {
+            "schema": rubric._RESULT_SCHEMA,
+            "request_sha256": hashlib.sha256(wire.encode("ascii")).hexdigest(),
+            "scores": rubric.compat_scores(rubric.skill_rubric(), facts),
+        }
+
+    monkeypatch.setattr(rubric, "runtime_answer", selected)
+    assert expected is not None
+    assert scoring.build_skill_domain(tmp_path, SkillSecurityContext(None)) == expected
