@@ -106,7 +106,7 @@ fn trusted_config_stamp(home: &std::path::Path) -> Option<HomeConfigStamp> {
         if meta.nlink() != 1 {
             return None;
         }
-        Some(HomeConfigStamp {
+        return Some(HomeConfigStamp {
             dev: meta.dev(),
             ino: meta.ino(),
             mode: meta.mode(),
@@ -114,15 +114,10 @@ fn trusted_config_stamp(home: &std::path::Path) -> Option<HomeConfigStamp> {
             gid: meta.gid(),
             len: meta.len(),
             modified: meta.modified().ok(),
-        })
+        });
     }
-    #[cfg(not(unix))]
-    {
-        Some(HomeConfigStamp {
-            len: meta.len(),
-            modified: meta.modified().ok(),
-        })
-    }
+    #[allow(unreachable_code)]
+    None
 }
 
 pub(super) fn start_watcher(
