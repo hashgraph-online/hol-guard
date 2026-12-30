@@ -62,7 +62,9 @@ FIELD_NAME_MAP_RE = re.compile(
 )
 FIELD_NAME_ENTRY_RE = re.compile(r"""\s*([A-Za-z][A-Za-z0-9_]*)\s*:\s*(["'])([A-Za-z][A-Za-z0-9_]*)\2\s*""")
 GENERATED_TOKEN_RE = re.compile(r'\$\(openssl rand -(?:hex|base64) [1-9][0-9]{0,3}\)"(?=$|[\s;])')
-PIPELINE_VARIABLE_RE = re.compile(r"\$\((?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z][A-Za-z]*(?:\.[A-Z][A-Za-z]*)+)\)")
+PIPELINE_VARIABLE_RE = re.compile(
+    r"\$\((?:[A-Z]{2,24}|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z][A-Za-z]*(?:\.[A-Z][A-Za-z]*)+)\)"
+)
 SYMBOLIC_REFERENCE_RE = re.compile(r"\$[A-Z_][A-Z0-9_]*")
 KNOWN_TEMPLATE_MARKERS = frozenset({"$ARGUMENTS"})
 PASSWORD_NAVIGATION_KEYS = frozenset({"ForgotPassword", "ResetPassword", "ChangePassword"})
@@ -88,7 +90,8 @@ _UNION_MEMBER = rf"""(?:'{_UNION_WORDS}'|"{_UNION_WORDS}")"""
 _WORD_UNION = re.compile(
     r"^[ \t]*(?:(?:export[ \t]+)?type[ \t]+[A-Za-z_$][\w$]{0,127}[ \t]*="
     r"|readonly[ \t]+[A-Za-z_$][\w$]{0,127}[ \t]*\??:)"
-    rf"\s*(?:\|\s*)?{_UNION_MEMBER}(?:\s*\|\s*{_UNION_MEMBER}){{1,31}}[ \t]*;",
+    rf"\s*(?:\|\s*)?{_UNION_MEMBER}(?:\s*\|\s*{_UNION_MEMBER}){{1,31}}[ \t]*"
+    r"(?:;|\Z|(?=\r?\n\s*(?:[}\w@/]|\Z)))",
     re.MULTILINE,
 )
 

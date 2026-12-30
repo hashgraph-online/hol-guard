@@ -31,7 +31,8 @@ _RUNS_TEXT_RE = re.compile(r"""\bexec\b|(?<!\.)\bcompile\b|builtins\.compile|["'
 # The same for a script. ``pattern.exec(text)`` only searches, so a member named
 # ``exec`` counts where the file names a module that starts processes.
 _SCRIPT_TEXT_SINK_RE = re.compile(
-    r"(?<![a-z])eval|Function|\.\s*constructor|constructor(?!\s*\()|setTimeout|setInterval|setImmediate|execScript"
+    r"(?<![a-z])eval(?:\w*\s*(?:\?\.\s*)?\(|(?!\w))|(?<![\w$])(?:Async)?(?:Generator)?Function(?![\w$])"
+    r"|\.\s*constructor|constructor(?!\s*\()|setTimeout|setInterval|setImmediate|execScript"
     r"|\bvm\b|runIn\w*Context|_compile\b|requireFromString|evaluate\w*"
     r"|(?<![.\w$])exec\w*\s*\(|exec(?:Sync|File\w*|a)\b|spawn|\bfork\b|\bBun\b|\bzx\b|shelljs|\$`"
     r"|Deno\s*\.\s*(?:Command|run)\b|Worker|Blob|createObjectURL|postMessage"
@@ -39,12 +40,29 @@ _SCRIPT_TEXT_SINK_RE = re.compile(
     r"|createElement|(?:add|execute|inject|insert)\w*Script|(?:textContent|innerText|\.\s*text)\s*=(?!=)"
     r"|(?:write|append|output|send|render)\w*\s*(?:\?\.\s*)?\(|createWriteStream"
     r"|(?:globalThis|window|global|self|this|Reflect)\s*(?:\?\.\s*)?\["
+    # A member whose name is only known when the script runs.
+    r"|[\w$)\]]\s*(?:\?\.\s*)?\[(?!\s*(?:\d+|[\"'`][^\"'`]*[\"'`])\s*\])[^\[\]\n]+\]\s*(?:\?\.\s*)?\("
+    r"|[\w$)\]]\s*(?:\?\.\s*)?\[[^\[\]\n]*(?:[\"'`]\s*\+|\+\s*[\"'`]|\$\{)"
 )
+# A request with a body sends text. Either one alone does not, and ``.fetch(name)``
+# only hands a function over.
+_SCRIPT_REQUEST_RE = re.compile(
+    r"(?<![.\w$])fetch\s*(?:\?\.\s*)?\(|\.\s*fetch\s*(?:\?\.\s*)?\((?!\s*[\w$.]+\s*\))"
+    r"|\b[rR]equest\s*(?:\?\.\s*)?\("
+)
+_SCRIPT_REQUEST_BODY_RE = re.compile(r"\bbody\s*[:,}]")
 # These name a sink inside a string: a module, or the scheme of a script address.
 _SCRIPT_SINK_NAME_RE = re.compile(
-    r"child_process|worker_threads|javascript:|data:(?:[\w.+-]+/|[,;])|[\"'](?:node:)?(?:vm|repl)[\"']"
+    r"[\"'`](?:node:)?(?:child_process|worker_threads|vm|repl)(?:/promises)?[\"'`]"
+    r"|javascript:|data:(?!image/(?:png|jpe?g|gif|webp)[;,])(?:[\w.+-]+/|[,;])"
 )
 _MEMBER_NAME_RE = re.compile(r"[\w$)\]]\s*(?:\?\.\s*)?\[\s*[\"'`]\Z")
+# After one of these words a bracket opens a list, not a member name.
+_LIST_AFTER_WORD_RE = re.compile(
+    r"(?<![\w$.#])(?:return|default|case|in|typeof|instanceof|void|delete|throw|else|do|new)\s*\[\s*[\"'`]\Z"
+)
+# Text with a space or a round bracket in it does not name a sink.
+_NOT_A_NAME_RE = re.compile(r"[^\\$]*[\s()][^\\$]*")
 # A script cannot start with the header of a unified diff, so such text never runs.
 _DIFF_TEXT_RE = re.compile(r"--- (?:a/|/dev/null)[^\\\n]*(?:\\n|\n)\+\+\+ (?:b/|/dev/null)[^\\\n]*(?:\\n|\n)@@")
 # Markup and legacy HTML comments follow other rules than script text.
@@ -455,6 +473,19 @@ def script_text_spans(content: str) -> list[tuple[int, int]] | None:
     return None if reader is None else sorted(reader.comments + reader.texts)
 
 
+def _names_a_member(content: str, start: int, end: int) -> bool:
+    before = content[max(0, start - 40) : start]
+    if not _MEMBER_NAME_RE.search(before) or _LIST_AFTER_WORD_RE.search(before):
+        return False
+    return _NOT_A_NAME_RE.fullmatch(content, start, end) is None
+
+
+def _script_uses_text(code: str) -> bool:
+    if _SCRIPT_TEXT_SINK_RE.search(code):
+        return True
+    return bool(_SCRIPT_REQUEST_RE.search(code) and _SCRIPT_REQUEST_BODY_RE.search(code))
+
+
 def script_that_can_run(content: str, *, markup: bool = True) -> str | None:
     """Blank the comments of a script, and its text where nothing in the file could run it.
 
@@ -465,7 +496,7 @@ def script_that_can_run(content: str, *, markup: bool = True) -> str | None:
     if reader is None:
         return None
     code = _blank_spans(content, reader.comments)
-    texts = [span for span in reader.texts if not _MEMBER_NAME_RE.search(content, max(0, span[0] - 40), span[0])]
-    if _SCRIPT_SINK_NAME_RE.search(code) or _SCRIPT_TEXT_SINK_RE.search(_blank_spans(code, texts)):
+    texts = [span for span in reader.texts if not _names_a_member(content, *span)]
+    if _SCRIPT_SINK_NAME_RE.search(code) or _script_uses_text(_blank_spans(code, texts)):
         texts = [span for span in texts if _DIFF_TEXT_RE.match(content, *span)]
     return _blank_spans(code, texts)

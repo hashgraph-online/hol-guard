@@ -125,6 +125,8 @@ WORD_UNIONS = [
     "type VerdictToken = 'APPROVED' | 'NEEDS_REVISION' | 'REJECTED';",
     "export type Token = 'instance'\n  | 'constant';",
     "interface Kind {\n  id: string;\n  readonly token: 'instance' | 'constant';\n  other: RegExp;\n}",
+    "type Token = 'instance' | 'constant'",
+    "interface Kind {\n  readonly token: 'instance' | 'constant'\n}",
 ]
 
 
@@ -148,6 +150,7 @@ def test_a_type_union_of_words_holds_no_value(union: str, extension: str) -> Non
         "const token = 'instance' | 'constant';",
         "class Kind {\n  readonly token = 'instance';\n}",
         "type Token = 'instance' | 'constant' + suffix;",
+        "type Token = 'instance' | 'constant'\n  + suffix;",
     ],
 )
 def test_other_text_near_a_type_union_remains_a_finding(source: str) -> None:
@@ -192,6 +195,8 @@ def test_interpolated_assignment_does_not_hide_adjacent_secret():
     [
         ('OPENAI_API_KEY: "$(OPENAI_API_KEY)"', None),
         ('SYSTEM_ACCESSTOKEN: "$(System.AccessToken)"', None),
+        ('PASSWORD: "$(PASSWORD)"', None),
+        ('PASSWORD: "$(HUNTER22HUNTER22)"', 1),
         ("""includes(yaml, 'BOT_TOKEN: "$(BOT_TOKEN)"');""", None),
         ('BOT_TOKEN: "$(BOT_TOKEN)"\npassword: "actual-pass-937"', 2),
         ('BOT_TOKEN: "$(BOT_TOKEN)actual-pass-937"', 1),

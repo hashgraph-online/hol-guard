@@ -153,6 +153,16 @@ def test_script_comments_are_quiet(tmp_path: Path, suffix: str, source: str) -> 
         "const s = /eval(x)/.source; setTimeout(s, 1);\n",
         "const DIFF = '--- a/x.js\\n+++ b/x.js\\n@@\\n+eval(a);'; setTimeout('eval(x)', 1);\n",
         "const s = '--- a/x.js'; setTimeout('eval(x)', 1);\n",
+        "const s = 'eval(x)'; []['filter']['con' + 'structor'](s)();\n",
+        "const s = 'eval(x)'; const k = 'constructor'; []['filter'][k](s)();\n",
+        "const s = 'eval(x)'; []['filter'][`${a}structor`](s)();\n",
+        "const s = 'eval(x)'; fetch(url, { method: 'POST', body: s });\n",
+        "const body = 'eval(x)'; fetch(url, { body });\n",
+        "const body = 'eval(x)'; api.fetch(url, { body });\n",
+        "const r = new Request(url, { body: 'eval(x)' }); globalThis.fetch(r);\n",
+        "const s = 'eval(x)'; page.$eval('a', s);\n",
+        "const s = 'eval(x)'; context.evalCode(s);\n",
+        "const s = 'eval(x)'; const AsyncFunction = load(); new AsyncFunction(s);\n",
     ),
 )
 def test_script_dynamic_calls_are_found(tmp_path: Path, suffix: str, source: str) -> None:
@@ -172,6 +182,15 @@ def test_script_dynamic_calls_are_found(tmp_path: Path, suffix: str, source: str
         "class A { constructor(a) { this.a = a; this.note = 'no eval(x)'; } }\n",
         "const DIFF =\n  '--- a/x.ts\\n+++ b/x.ts\\n@@\\n+const x = eval(input);\\n';\n"
         "fs.writeFileSync('notes.txt', 'rule');\n",
+        "export function rules() {\n  return ['eval(input)'];\n}\n",
+        "export default ['eval(input)'];\n",
+        "const t = labels['eval(x)'];\n",
+        "const note = 'eval(x) is refused'; const isFunction = (v) => v; const y = evalCount;\n",
+        "const note = 'eval(x) is refused'; const doc = 'runs in child_process';\n",
+        "const note = 'eval(x) is refused'; const img = 'data:image/png;base64,AAAA';\n",
+        "const note = 'eval(x) is refused'; rows[0](1);\n",
+        "const reply = { body: 'eval(x) is refused', user };\n",
+        "const reply = { body: 'eval(x) is refused' }; review.fetch(fake).run(reply);\n",
     ),
 )
 def test_script_text_the_file_cannot_run_is_quiet(tmp_path: Path, suffix: str, source: str) -> None:
