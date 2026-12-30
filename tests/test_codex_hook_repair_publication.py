@@ -68,6 +68,10 @@ def test_provisional_manifest_only_and_ordinary_commit_refused(prepared_repair):
         pending.compare("after")
         assert len(pending.binding) == 1
         assert len(bytes.fromhex(pending.binding[0])) == 32
+        changed = replace(authorization, approved_subject=authorization.approved_subject + "-changed")
+        with pytest.raises(TransitionError, match="authority_repair_authorization_invalid"):
+            replace(pending, authorization=changed).compare("after")
+        pending.compare("after")
         with pytest.raises(CodexHookIntegrityError) as wrong_record:
             replace(pending, binding=("0" * 64,)).compare("after")
         assert wrong_record.value.reason == "codex_hook_recovery_repair_owner_mismatch"
@@ -188,8 +192,8 @@ def test_substituted_receipt_cannot_reach_manifest_write(prepared_repair, monkey
         assert op != "repair_apply"
         if op != "repair_publish":
             return original(op, home, **fields)
-        assert fields.pop("compact_receipt") is True
-        result = original(op, home, compact_receipt=compact, **fields)
+        assert fields.pop("bound_receipt") is True
+        result = original(op, home, bound_receipt=compact, **fields)
         if compact:
             assert set(result) == {"native_manifest_apply", "repair_identity"}
             result["repair_identity"] = "0" * 64

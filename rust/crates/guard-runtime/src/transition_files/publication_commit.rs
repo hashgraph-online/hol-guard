@@ -380,6 +380,9 @@ fn answer(op: &str, call: &mut Call<'_>) -> Step<Value> {
         "publication_authorize" => super::publication_authorize::plan(call),
         "publication_repair_authorize" => super::repair_claims::authorize(call),
         "publication_repair_claim" => super::repair_claims::claim(call),
+        "publication_repair_claim_check" if call.args.contains_key("repair_identity") => {
+            super::publication_repair_publish::check_bound(call)
+        }
         "publication_repair_claim_check" => super::repair_claims::check(call),
         "publication_repair_publish" => super::repair_claims::publish(call),
         "publication_remove" => retire(call),

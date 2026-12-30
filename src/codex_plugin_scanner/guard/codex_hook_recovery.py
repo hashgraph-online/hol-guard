@@ -97,27 +97,20 @@ def _owned(home: Path) -> str:
     return owner.operation_id
 
 
-def assert_owned_hook_repair_publication(
-    home: Path,
-    config: Path,
-    *,
-    repair_plan: dict[str, object],
-    binding: tuple[str, ...],
-    publication_monotonic: float,
-) -> None:
-    """Accept only the authenticated, exact provisional record owned now."""
-    owner = require_codex_install_owner(home)
-    fields = ("repair_identity",) if len(binding) == 1 else tuple(f"{key}_bytes" for key in _PUBLICATION["receipt"])
-    if len(binding) != len(fields):
+def assert_legacy_publication(pending: PendingCodexHookRepair, operation_id: str, repair_plan: object) -> None:
+    """Older residents need a separate journal assertion before checking the claim."""
+    plan = pending.authorization.plan
+    fields = tuple(f"{key}_bytes" for key in _PUBLICATION["receipt"])
+    if len(pending.binding) != len(fields):
         raise _error("receipt_invalid")
     _publication(
         "assert_repair",
-        home,
-        operation_id=owner.operation_id,
-        config=_path_text(config),
+        plan.guard_home,
+        operation_id=operation_id,
+        config=_path_text(plan.config_path),
         repair_plan=repair_plan,
-        publication_monotonic=publication_monotonic,
-        **dict(zip(fields, binding, strict=True)),
+        publication_monotonic=pending.publication_monotonic,
+        **dict(zip(fields, pending.binding, strict=True)),
     )
 
 

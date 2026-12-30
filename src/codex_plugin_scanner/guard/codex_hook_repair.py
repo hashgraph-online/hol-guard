@@ -18,7 +18,8 @@ from .codex_hook_file_integrity import hook_validation_deadline
 from .codex_hook_manifest import CODEX_AUTHORITY_REPAIR_ACTION, PreparedCodexHookRepair
 from .codex_hook_recovery import (
     _commit_verified_hook_repair_publication,
-    assert_owned_hook_repair_publication,
+    _publication,
+    assert_legacy_publication,
     hook_publication_pending,
     publication_binding,
     recover_hook_publication,
@@ -81,15 +82,7 @@ def _owner_and_pending(
     if owner.actor != CODEX_AUTHORITY_REPAIR_ACTION:
         raise TransitionError("authority_repair_owner_mismatch")
     assert_transition_mutation_allowed(plan.guard_home)
-    if publication is not None:
-        assert_owned_hook_repair_publication(
-            plan.guard_home,
-            plan.config_path,
-            repair_plan=plan.payload(),
-            binding=publication.binding,
-            publication_monotonic=publication.publication_monotonic,
-        )
-    elif hook_publication_pending(plan.guard_home):
+    if publication is None and hook_publication_pending(plan.guard_home):
         raise TransitionError("authority_repair_publication_pending")
     return owner
 
@@ -116,15 +109,21 @@ class CodexHookRepairAuthorization:
             self.plan.guard_home,
             requirement=LifecycleGateRequirement(CODEX_AUTHORITY_REPAIR_ACTION, self.approved_subject),
         ).resolve(strict=False)
-        # The runtime judges the owner, then the authority home, then the claim:
-        # it must be this grant's, for this subject (still the one the plan
-        # derives), owner and deadline, and for the one publication named here.
-        publication_record(
+        bound = publication is not None and len(publication.binding) == 1
+        fields: dict[str, object]
+        if publication is not None and bound:
+            fields = {**self.plan._fields(), "repair_identity": publication.binding[0]}
+        elif publication is not None:
+            checked = self.plan._checked()
+            assert_legacy_publication(publication, owner.operation_id, checked["payload"])
+            fields = {"current_subject": checked["subject"]}
+        else:
+            fields = {"current_subject": self.plan.subject()}
+        answer = _publication(
             "repair_claim_check",
             self.plan.guard_home,
             grant_id=self.grant.grant_id,
             subject=self.approved_subject,
-            current_subject=self.plan.subject(),
             owner_operation_id=self.owner_operation_id,
             owner_pid=self.owner_pid,
             current_owner_operation_id=owner.operation_id,
@@ -133,7 +132,10 @@ class CodexHookRepairAuthorization:
             current_authority_home=str(expected_home),
             deadline=self.deadline_monotonic,
             publication=None if publication is None else publication.publication_monotonic,
+            **fields,
         )
+        if bound and answer is not True:
+            raise TransitionError("native_transition_invalid")
         validate_grant(
             self.authority_home,
             self.grant,
@@ -300,7 +302,7 @@ def publish_codex_hook_repair(authorization: CodexHookRepairAuthorization) -> Pe
             grant_id=authorization.grant.grant_id,
             publication=publication_time,
             prepare_inverse=True,
-            compact_receipt=True,
+            bound_receipt=True,
             owner_operation_id=authorization.owner_operation_id,
             owner_pid=authorization.owner_pid,
             deadline=authorization.deadline_monotonic,

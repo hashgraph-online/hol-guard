@@ -40,7 +40,11 @@ fn prepare(args: &Map<String, Value>, ask: &Ask, events: &mut Vec<Value>) -> Ste
 
     // Older clients require the full receipt. New clients only need a
     // comparison identity for the authenticated inverse, never its bytes.
-    let compact = if args.get("compact_receipt") == Some(&Value::Bool(true)) {
+    // A bound receipt also promises a combined plan, owner and claim check.
+    // Older residents ignore the new option and send the three snapshots.
+    let compact = if args.get("bound_receipt") == Some(&Value::Bool(true))
+        || args.get("compact_receipt") == Some(&Value::Bool(true))
+    {
         Some(publication::repair_identity(
             &receipt["config"],
             &receipt["manifest"],
@@ -67,6 +71,37 @@ fn prepare(args: &Map<String, Value>, ask: &Ask, events: &mut Vec<Value>) -> Ste
         answer["native_manifest_apply"] = Value::Bool(true);
         answer
     })
+}
+
+/// Derive the journal payload and approval subject from the same plan.
+pub(super) fn check_bound(call: &mut Call<'_>) -> Step<Value> {
+    let checked = publication_repair_plan::plan(call)?;
+    let args = call.args;
+    let fields = json!({
+        "home": call.text("home")?,
+        "config": call.text("config")?,
+        "operation_id": call.text("current_owner_operation_id")?,
+        "repair_plan": checked["payload"],
+        "repair_identity": call.text("repair_identity")?,
+        "publication_monotonic": args.get("publication").ok_or(INVALID)?,
+    });
+    publication::assert_repair(&mut Call {
+        args: fields.as_object().ok_or(INVALID)?,
+        budget: call.budget,
+        events: Vec::new(),
+    })?;
+    if checked.get("subject") != args.get("subject")
+        || !args.get("publication").is_some_and(Value::is_number)
+        || !args.get("current_owner_pid").is_some_and(Value::is_u64)
+        || !args
+            .get("current_authority_home")
+            .is_some_and(Value::is_string)
+        || !args.get("authority_home").is_some_and(Value::is_string)
+    {
+        return Err(INVALID);
+    }
+    repair_claims::check(call)?;
+    Ok(Value::Bool(true))
 }
 
 fn legacy_write(path: &std::path::Path, payload: &Value) -> Value {
