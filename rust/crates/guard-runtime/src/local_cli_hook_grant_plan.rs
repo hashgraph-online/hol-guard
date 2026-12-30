@@ -6,6 +6,28 @@ use crate::local_cli_hook_contained::{grant_capabilities, STATE_CAPABILITIES};
 use serde_json::{json, Value};
 use std::path::Path;
 
+fn plain_action(current: &str, action: &str) -> bool {
+    guard_contracts::GuardAction::from_canonical(current).is_some()
+        && (action == current || matches!(action, "allow" | "block" | "review"))
+}
+
+/// Materialize the same action transitions for older resident replies.
+pub(crate) fn plain_actions() -> Value {
+    let actions = guard_contracts::GuardAction::LATTICE.map(guard_contracts::GuardAction::as_str);
+    Value::Object(
+        actions
+            .iter()
+            .map(|current| {
+                let allowed: Vec<_> = actions
+                    .iter()
+                    .filter(|action| plain_action(current, action))
+                    .collect();
+                (current.to_string(), json!(allowed))
+            })
+            .collect(),
+    )
+}
+
 pub(crate) const LEGACY_FEATURE: &str = "local-cli-hook-grant-plan-v1";
 pub(crate) const WIDENING_FEATURE: &str = "local-cli-hook-grant-plan-v2";
 pub(crate) const FEATURE: &str = "local-cli-hook-grant-plan-v3";
@@ -173,7 +195,7 @@ fn settle(request: &Value) -> Option<Value> {
         .as_object()?
         .keys()
         .any(|key| !matches!(key.as_str(), "action" | "connector"))
-        || (action != current && !matches!(action, "allow" | "block" | "review"))
+        || !plain_action(current, action)
     {
         return None;
     }

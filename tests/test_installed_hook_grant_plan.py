@@ -86,6 +86,9 @@ def test_state_grant_is_bound_to_both_receipts(tmp_path: Path, monkeypatch: pyte
     store = GuardStore(guard)
     try:
         store.record_local_cli_observation(identity, seen_at=utc_now(), surface="cli")
+        # Ask the same resident before and after the grant is recorded.
+        with lookup.grant_store(store):
+            assert lookup.decided_grant(command, workspace=workspace, home=home) is None
         passphrase = secrets.token_urlsafe(24)
         update_settings(
             guard,
@@ -105,6 +108,8 @@ def test_state_grant_is_bound_to_both_receipts(tmp_path: Path, monkeypatch: pyte
             }
         )
         with lookup.grant_store(store):
+            with pytest.raises(lookup.RestrictedPytestError, match=lookup.GRANT_CHANGED):
+                lookup.require_unchanged(None, command, workspace=workspace, home=home)
             grant = lookup.decided_grant(command, workspace=workspace, home=home)
             assert grant is not None and grant.capabilities == ("state-dir-read",)
             service = LocalCliApiService(store=store)

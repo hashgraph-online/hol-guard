@@ -17,6 +17,7 @@ from .native_context import _canonical_request_sha256, ensure_resident_prerequis
 from .native_execution import _resident_request
 from .native_guard_store import _raise_for_code
 from .native_hook_availability import offline_availability
+from .native_resident_wire import _matches_variant
 from .sqlite_tuning import sqlite_connect_timeout_seconds, sqlite_operation_deadline_monotonic
 
 if TYPE_CHECKING:
@@ -137,39 +138,28 @@ def local_cli_contained_grant(
     # A lost verifier reply may conceal a block. Never repeat the observation.
     if verdict is None or time.monotonic() >= deadline:
         raise GrantVerificationError
-    if verdict == {"unbound": True}:
+    if _matches_variant(verdict, {"unbound": True}):
         return None
     if set(verdict) == {"store_error"} and isinstance(verdict["store_error"], str):
         _raise_store_failure(store, verdict["store_error"])
-    if set(verdict) != {"action", "grant", "route"} or not isinstance(verdict["action"], str):
-        raise GrantVerificationError
-    action = verdict["action"]
+    spec = _WIRE["settlement"]
     payload = response.get("payload")
-    if not isinstance(payload, dict) or payload.get("action") != action:
+    action = verdict.get("action")
+    if not isinstance(payload, dict) or not isinstance(action, str):
         raise GrantVerificationError
-    fields, route = verdict["grant"], verdict["route"]
-    if fields is None and route is None:
-        if (
-            not set(payload) <= {"action", "connector"}
-            or action == ALLOW_CONTAINED_WITH_GRANT
-            or (action != current_action and action not in ("allow", "block", "review"))
-        ):
+    if _matches_variant(verdict, spec["plain"]):
+        if not _matches_variant(payload, {"action": [action]}, optional=spec["plain_optional"]):
+            raise GrantVerificationError
+        if action not in spec["plain_actions"].get(current_action, ()):
             raise GrantVerificationError
         return action, None, None
-    if (
-        action != ALLOW_CONTAINED_WITH_GRANT
-        or set(payload) != {"action", "contained_grant", "contained_route"}
-        or not isinstance(fields, dict)
-        or set(fields) != {"cli_id", "identity_hash", "name", "capabilities"}
-        or not isinstance(route, dict)
-        or set(route) != set(_WIRE["route"]) | {"reason"}
-        or not all(isinstance(value, str) for value in route.values())
-        or not all(isinstance(fields.get(key), str) for key in ("cli_id", "identity_hash", "name"))
-        or not isinstance(fields.get("capabilities"), list)
-        or not all(isinstance(value, str) for value in fields["capabilities"])
-        or fields != payload["contained_grant"]
-        or route != payload["contained_route"]
-    ):
+    if not _matches_variant(verdict, spec["widened"]):
+        raise GrantVerificationError
+    # Compare every field of the verified answer with the original resident payload.
+    if payload != {wire: verdict[key] for key, wire in spec["bindings"].items()}:
+        raise GrantVerificationError
+    fields, route = verdict["grant"], verdict["route"]
+    if not isinstance(fields, dict) or not isinstance(route, dict):
         raise GrantVerificationError
     grant = ContainedGrant(fields["cli_id"], fields["identity_hash"], fields["name"], tuple(fields["capabilities"]))
     return action, grant, route

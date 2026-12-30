@@ -1027,6 +1027,35 @@
         "changed": "The local CLI grant changed before launch.",
         "blocked": "This device blocked the local CLI this command launches."
       },
+      "settlement": {
+        "plain_actions": {
+          "allow": ["allow", "review", "block"],
+          "warn": ["allow", "warn", "review", "block"],
+          "review": ["allow", "review", "block"],
+          "require-reapproval": ["allow", "review", "require-reapproval", "block"],
+          "sandbox-required": ["allow", "review", "sandbox-required", "block"],
+          "block": ["allow", "review", "block"]
+        },
+        "plain_optional": {"connector": "object?"},
+        "plain": {"action": "string", "grant": "null", "route": "null"},
+        "widened": {
+          "action": ["allow-contained-with-grant"],
+          "grant": {
+            "cli_id": "nonempty",
+            "identity_hash": "nonempty",
+            "name": "nonempty",
+            "capabilities": "strings"
+          },
+          "route": {
+            "decision": ["deny"],
+            "minimum_action": ["sandbox-required"],
+            "policy_action": ["sandbox-required"],
+            "reason_code": ["native_workspace_containment_required"],
+            "reason": "nonempty"
+          }
+        },
+        "bindings": {"action": "action", "grant": "contained_grant", "route": "contained_route"}
+      },
       "reply_feature": "local-cli-hook-grant-reply-v1",
       "plan_feature": "local-cli-hook-grant-plan-v3",
       "plan_command": "local-cli-hook-grant-plan",

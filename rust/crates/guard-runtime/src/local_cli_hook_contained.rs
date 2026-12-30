@@ -160,7 +160,28 @@ pub(crate) fn reply_contract() -> Value {
     if let Some(fields) = route.as_object_mut() {
         fields.remove("reason");
     }
+    let mut bound_route = contained_route();
+    if let Some(fields) = bound_route.as_object_mut() {
+        for value in fields.values_mut() {
+            *value = json!([&*value]);
+        }
+        fields.insert("reason".into(), json!("nonempty"));
+    }
     json!({
+        "settlement": {
+            "plain_actions": crate::local_cli_hook_grant_plan::plain_actions(),
+            "plain_optional": {"connector": "object?"},
+            "plain": {"action": "string", "grant": "null", "route": "null"},
+            "widened": {
+                "action": [ALLOW_CONTAINED_WITH_GRANT],
+                "grant": {
+                    "cli_id": "nonempty", "identity_hash": "nonempty",
+                    "name": "nonempty", "capabilities": "strings"
+                },
+                "route": bound_route
+            },
+            "bindings": {"action": "action", "grant": "contained_grant", "route": "contained_route"}
+        },
         "feature": guard_contracts::LOCAL_CLI_HOOK_FEATURE,
         "reply_feature": crate::local_cli_hook_grant_plan::REPLY_FEATURE,
         "plan_feature": crate::local_cli_hook_grant_plan::FEATURE,
