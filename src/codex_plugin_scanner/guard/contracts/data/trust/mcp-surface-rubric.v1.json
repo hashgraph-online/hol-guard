@@ -1,0 +1,77 @@
+{
+  "schema": "guard.mcp-surface-rubric.v1",
+  "adapters": [
+    {
+      "id": "verification.config-integrity",
+      "scores": [
+        0
+      ],
+      "rationales": [
+        "Config-defined MCP fallback does not claim config-integrity without a parseable .mcp.json payload."
+      ]
+    },
+    {
+      "id": "verification.execution-safety",
+      "scores": [
+        0
+      ],
+      "rationales": [
+        "Config-defined MCP fallback does not infer execution-safety without scanner or payload-backed evidence."
+      ]
+    },
+    {
+      "id": "verification.transport-security",
+      "scores": [
+        0,
+        85,
+        25,
+        85,
+        40,
+        85,
+        25,
+        85,
+        100,
+        100,
+        100,
+        100
+      ],
+      "rationales": [
+        "Transport security was inferred from the MCP transport and endpoint protocol."
+      ]
+    },
+    {
+      "id": "metadata.server-naming",
+      "scores": [
+        0,
+        100
+      ],
+      "rationales": [
+        "No MCP server name was available from the agent configuration.",
+        "The MCP server definition provides an explicit server name."
+      ]
+    },
+    {
+      "id": "metadata.command-or-endpoint",
+      "scores": [
+        0,
+        100
+      ],
+      "rationales": [
+        "The MCP server definition is missing both command and endpoint details.",
+        "The MCP server definition includes a concrete command or endpoint."
+      ]
+    },
+    {
+      "id": "metadata.config-shape",
+      "scores": [
+        0,
+        60,
+        0,
+        100
+      ],
+      "rationales": [
+        "The MCP server definition has enough structure to infer command, endpoint, and transport shape."
+      ]
+    }
+  ]
+}
