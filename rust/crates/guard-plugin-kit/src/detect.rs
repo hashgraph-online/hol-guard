@@ -3,8 +3,8 @@
 //!
 //! The markers match the scanner's ecosystem adapters
 //! (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`,
-//! `gemini-extension.json`, marketplace manifests, `SKILL.md`) and add the MCP
-//! Registry `server.json`.
+//! `gemini-extension.json`, OpenCode `package.json`, marketplace manifests,
+//! `SKILL.md`) and add the MCP Registry `server.json`.
 
 mod servers;
 pub(crate) mod skill;
@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::check::is_kebab;
 use crate::config::Excludes;
 use crate::model::{Diagnostic, Marketplace, Plugin, Source, SourceKind};
 use crate::walk;
@@ -35,6 +36,7 @@ pub struct Detection {
 pub fn detect(root: &Path) -> Result<Detection, String> {
     let excludes = Excludes::load(root)?;
     let files = walk::files(root, "", &excludes)?;
+    let known: BTreeSet<String> = files.iter().map(|file| walk::display(file)).collect();
     let mut sources = Vec::new();
     for file in &files {
         if let Some(kind) = classify(file) {
@@ -59,6 +61,15 @@ pub fn detect(root: &Path) -> Result<Detection, String> {
             // Other tools use plugin.json and mcp.json too; only files that
             // name an Agent Plugins schema are sources.
             _ if agent_plugins_candidate(source.kind) => {}
+            _ if opencode_plugin_candidate(source.kind) => {
+                if has_gui_plugin_manifest(source, &known) {
+                    diagnostics.push(Diagnostic::error(
+                        "manifest_invalid_json",
+                        &source.path,
+                        "The manifest is not a JSON object.",
+                    ));
+                }
+            }
             _ => diagnostics.push(Diagnostic::error(
                 "manifest_invalid_json",
                 &source.path,
@@ -68,22 +79,41 @@ pub fn detect(root: &Path) -> Result<Detection, String> {
     }
 
     sources.retain(|source| {
-        !agent_plugins_candidate(source.kind)
-            || documents
+        if agent_plugins_candidate(source.kind) {
+            return documents
                 .get(&source.path)
                 .and_then(|document| document.get("$schema"))
                 .and_then(Value::as_str)
-                .is_some_and(|schema| schema.starts_with(AGENT_PLUGINS_SCHEMAS))
+                .is_some_and(|schema| schema.starts_with(AGENT_PLUGINS_SCHEMAS));
+        }
+        if opencode_plugin_candidate(source.kind) {
+            return documents
+                .get(&source.path)
+                .is_some_and(|document| is_opencode_plugin(source, document, &known));
+        }
+        true
     });
     let base = plugin_base(&sources);
     let mut plugin = Plugin {
         base: base.clone(),
         ..Plugin::default()
     };
-    for source in sources.iter().filter(|source| source.kind.is_plugin_root()) {
-        if source_base(source) != base {
-            continue;
-        }
+    let mut metadata_sources: Vec<&Source> = sources
+        .iter()
+        .filter(|source| source.kind.is_plugin_root() && source_base(source) == base)
+        .collect();
+    metadata_sources.sort_by(|left, right| {
+        left.kind
+            .cmp(&right.kind)
+            .then_with(|| {
+                left.path
+                    .matches('/')
+                    .count()
+                    .cmp(&right.path.matches('/').count())
+            })
+            .then_with(|| left.path.cmp(&right.path))
+    });
+    for source in metadata_sources {
         if let Some(document) = documents.get(&source.path) {
             merge_metadata(&mut plugin, source.kind, document);
         }
@@ -143,7 +173,6 @@ pub fn detect(root: &Path) -> Result<Detection, String> {
             format!("{base}/{name}")
         }
     };
-    let known: BTreeSet<String> = files.iter().map(|file| walk::display(file)).collect();
     if let Some(context) = plugin.context_file.take() {
         match context_path(&base, &context).filter(|path| known.contains(path)) {
             Some(path) => {
@@ -224,6 +253,7 @@ fn classify(file: &Path) -> Option<SourceKind> {
         ("gemini-extension.json", _) => Some(SourceKind::GeminiExtension),
         ("server.json", _) => Some(SourceKind::McpServer),
         (".mcp.json", _) => Some(SourceKind::McpConfig),
+        ("package.json", _) => Some(SourceKind::OpencodePlugin),
         ("SKILL.md", _) => Some(SourceKind::AgentSkill),
         _ => None,
     }
@@ -235,6 +265,44 @@ const AGENT_PLUGINS_SCHEMAS: &str = "https://agent-plugins.org/schemas/";
 /// Agent Plugins schema.
 fn agent_plugins_candidate(kind: SourceKind) -> bool {
     matches!(kind, SourceKind::AgentPlugin | SourceKind::AgentPluginMcp)
+}
+
+/// Kinds classified by file name alone, kept only when the package declares
+/// an OpenCode plugin dependency or ships a sibling `gui/plugin.toml`.
+fn opencode_plugin_candidate(kind: SourceKind) -> bool {
+    matches!(kind, SourceKind::OpencodePlugin)
+}
+
+fn opencode_workspace_root(path: &Path) -> &Path {
+    let parent = path.parent().unwrap_or(Path::new(""));
+    if parent.file_name().and_then(|name| name.to_str()) == Some(".opencode") {
+        parent.parent().unwrap_or(Path::new(""))
+    } else {
+        parent
+    }
+}
+
+fn has_gui_plugin_manifest(source: &Source, known: &BTreeSet<String>) -> bool {
+    let root = opencode_workspace_root(Path::new(&source.path));
+    known.contains(&walk::display(&root.join("gui/plugin.toml")))
+}
+
+fn is_opencode_plugin(source: &Source, document: &Value, known: &BTreeSet<String>) -> bool {
+    for field in [
+        "dependencies",
+        "devDependencies",
+        "peerDependencies",
+        "optionalDependencies",
+    ] {
+        if let Some(dependencies) = document.get(field).and_then(Value::as_object) {
+            if dependencies.contains_key("@opencode/plugin")
+                || dependencies.contains_key("@opencode-ai/plugin")
+            {
+                return true;
+            }
+        }
+    }
+    has_gui_plugin_manifest(source, known)
 }
 
 /// The directory a source's manifest describes ("" for the repository root).
@@ -249,16 +317,31 @@ fn source_base(source: &Source) -> String {
             .parent()
             .and_then(Path::parent)
             .unwrap_or(Path::new("")),
+        SourceKind::OpencodePlugin => opencode_workspace_root(path),
         _ => parent,
     };
     walk::display(base)
 }
 
 /// The shallowest plugin root; a tie goes to the earlier [`SourceKind`].
+/// OpenCode package manifests yield to dedicated plugin manifests when both exist.
 fn plugin_base(sources: &[Source]) -> String {
-    sources
+    let plugin_roots: Vec<&Source> = sources
         .iter()
         .filter(|source| source.kind.is_plugin_root())
+        .collect();
+    let dedicated: Vec<&Source> = plugin_roots
+        .iter()
+        .copied()
+        .filter(|source| source.kind != SourceKind::OpencodePlugin)
+        .collect();
+    let candidates = if dedicated.is_empty() {
+        plugin_roots
+    } else {
+        dedicated
+    };
+    candidates
+        .into_iter()
         .map(source_base)
         .min_by_key(|base| {
             (
@@ -297,6 +380,17 @@ pub(super) fn text(document: &Value, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// npm package names may be scoped (`@scope/name`); runtimes need a
+/// kebab-case plugin name, so strip the scope and reject incompatible names.
+fn opencode_package_name(name: &str) -> Option<String> {
+    let unscoped = name
+        .strip_prefix('@')
+        .and_then(|rest| rest.split_once('/'))
+        .map(|(_, name)| name)
+        .unwrap_or(name);
+    is_kebab(unscoped).then(|| unscoped.to_owned())
+}
+
 fn merge_metadata(plugin: &mut Plugin, kind: SourceKind, document: &Value) {
     let fill = |slot: &mut Option<String>, value: Option<String>| {
         if slot.is_none() {
@@ -307,6 +401,8 @@ fn merge_metadata(plugin: &mut Plugin, kind: SourceKind, document: &Value) {
         // MCP Registry names are reverse-DNS (`io.github.owner/server`); the
         // plugin name is the last segment.
         text(document, "name").map(|name| name.rsplit('/').next().unwrap_or(&name).to_owned())
+    } else if kind == SourceKind::OpencodePlugin {
+        text(document, "name").and_then(|name| opencode_package_name(&name))
     } else {
         text(document, "name")
     };
@@ -317,7 +413,17 @@ fn merge_metadata(plugin: &mut Plugin, kind: SourceKind, document: &Value) {
         &mut plugin.homepage,
         text(document, "homepage").or_else(|| text(document, "websiteUrl")),
     );
-    fill(&mut plugin.license, text(document, "license"));
+    let license = text(document, "license").or_else(|| {
+        document
+            .get("license")
+            .and_then(Value::as_object)
+            .and_then(|license| license.get("type"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+    });
+    fill(&mut plugin.license, license);
     let author = match document.get("author") {
         Some(Value::String(name)) => Some(name.trim().to_owned()).filter(|name| !name.is_empty()),
         Some(Value::Object(author)) => author
