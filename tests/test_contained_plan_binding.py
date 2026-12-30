@@ -352,10 +352,11 @@ def test_inline_runner_cannot_carry_its_receipt_into_a_capability(tmp_path: Path
         "cwd": str(tmp_path / "nested"),
     }
     argv = ("node", "-e", "console.log(1)")
-    runner = authorization_plan("runner", argv, **context)
+    budget = PlanBudget()
+    runner = authorization_plan("runner", argv, budget=budget, **context)
     assert runner.directories == [None]
     assert runner.role == "planned" and runner.mode == "carry" and runner.carry
-    capability = authorization_plan("capability", argv, **context)
+    capability = authorization_plan("capability", argv, budget=budget, **context)
     assert capability.directories == [context["workspace"], context["cwd"]]
     assert capability.role == "capability" and capability.mode == "live" and not capability.carry
     with pytest.raises(RestrictedPytestError):
