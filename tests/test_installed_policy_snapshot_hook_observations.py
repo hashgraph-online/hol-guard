@@ -29,6 +29,7 @@ from codex_plugin_scanner.guard.native_policy_snapshot_publisher_transport impor
 from codex_plugin_scanner.guard.native_resident_client import close_native_residents, native_resident_client_request
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.contained_request_scope_support import test_installed_contained_launch_scope_mismatch  # noqa: F401
 
 pytestmark = [
     pytest.mark.skipif(

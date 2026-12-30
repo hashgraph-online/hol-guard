@@ -205,6 +205,11 @@ fn workspace_path(workspace: &str) -> Mirror<Option<PathBuf>> {
     without_verbatim_prefix(resolved).map(Some)
 }
 
+/// Windows refuses a name holding `:` as invalid (123), not as missing.
+fn names_nothing(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::NotFound || (cfg!(windows) && error.raw_os_error() == Some(123))
+}
+
 /// `resolve(strict=False)`: the longest prefix of `path` that exists, read
 /// through its links, with the names below it appended unread.
 ///
@@ -216,7 +221,7 @@ fn workspace_path(workspace: &str) -> Mirror<Option<PathBuf>> {
 fn resolve_existing_prefix(path: &Path) -> Mirror<PathBuf> {
     match fs::canonicalize(path) {
         Ok(resolved) => return Ok(resolved),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) if names_nothing(&error) => {}
         Err(_) => return Err(Unmirrored),
     }
     let mut unread = Vec::new();
@@ -239,7 +244,7 @@ fn resolve_existing_prefix(path: &Path) -> Mirror<PathBuf> {
                 resolved.extend(unread.iter().rev());
                 return Ok(resolved);
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => current = parent,
+            Err(error) if names_nothing(&error) => current = parent,
             Err(_) => return Err(Unmirrored),
         }
     }

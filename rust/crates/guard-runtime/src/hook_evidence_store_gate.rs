@@ -75,6 +75,79 @@ pub(crate) fn hold_storage_gate(
     }
 }
 
+/// Only an actual lock collision may consume another launch approval poll.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StorageGatePollError {
+    Busy,
+    Unavailable,
+}
+
+fn definite_lock_contention(error: &io::Error) -> bool {
+    // fs2 exposes the platform's raw flock/LockFileEx contention code.
+    // A synthesized WouldBlock (notably quarantine) is not contention.
+    error.raw_os_error().is_some()
+        && error.raw_os_error() == fs2::lock_contended_error().raw_os_error()
+}
+
+/// The launch approval poll has a bounded wait and must distinguish a
+/// recoverable lock collision from a quarantine or storage failure. Keep the
+/// existing io::Result gate contract for other callers unchanged.
+pub(crate) fn hold_launch_approval_storage_gate(
+    guard_home: &Path,
+    wait: Duration,
+) -> Result<StorageGateHold, StorageGatePollError> {
+    let gate = open_storage_file(&guard_home.join(STORAGE_GATE_FILE_NAME), true)
+        .map_err(|_| StorageGatePollError::Unavailable)?;
+    if !gate
+        .metadata()
+        .map_err(|_| StorageGatePollError::Unavailable)?
+        .is_file()
+    {
+        return Err(StorageGatePollError::Unavailable);
+    }
+    let deadline = Instant::now()
+        .checked_add(wait)
+        .ok_or(StorageGatePollError::Unavailable)?;
+    loop {
+        match FileExt::try_lock_shared(&gate) {
+            Ok(()) => {
+                return StorageGateHold(gate)
+                    .require_complete_quarantine(guard_home)
+                    .map_err(|_| StorageGatePollError::Unavailable);
+            }
+            Err(error) if definite_lock_contention(&error) => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(StorageGatePollError::Busy);
+                }
+                std::thread::sleep(GATE_POLL.min(remaining));
+            }
+            Err(_) => return Err(StorageGatePollError::Unavailable),
+        }
+    }
+}
+
+#[cfg(all(test, any(unix, windows)))]
+mod launch_poll_tests {
+    use super::*;
+
+    #[test]
+    fn only_raw_file_lock_contention_is_retryable() {
+        assert!(definite_lock_contention(&fs2::lock_contended_error()));
+        for kind in [
+            io::ErrorKind::WouldBlock,
+            io::ErrorKind::TimedOut,
+            io::ErrorKind::PermissionDenied,
+            io::ErrorKind::NotFound,
+        ] {
+            assert!(!definite_lock_contention(&io::Error::new(
+                kind,
+                "synthetic non-lock failure",
+            )));
+        }
+    }
+}
+
 /// Inspect the current store while preventing cooperating writers and recovery
 /// from changing it. The drain must never wait for or create this gate.
 pub(crate) fn try_exclusive_storage_gate(guard_home: &Path) -> io::Result<StorageGateHold> {

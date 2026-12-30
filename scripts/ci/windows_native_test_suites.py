@@ -60,6 +60,17 @@ SUITES: dict[str, tuple[Target, ...]] = {
                     "hook_removal_sweep::progress::receipt::tests::"
                     "occupied_backup_root_skips_and_acknowledged_finish_retires_only_receipt_data",
                 ),
+                # Native no-follow inverse output removal.
+                (
+                    "--exact",
+                    "transition_files::tests::tests_output_removal::"
+                    "no_follow_inverse_removal_preserves_symlinked_parent_target",
+                ),
+                (
+                    "--exact",
+                    "transition_files::tests::tests_output_removal::"
+                    "no_follow_output_restores_declared_mode_and_removal_is_idempotent",
+                ),
                 # Browser protocol relay.
                 (
                     "browser_relay",
@@ -74,8 +85,11 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("windows_readonly::python", "--nocapture"),
                 # A hook program that is missing, damaged or stopped still stops the call.
                 ("claude_hook_fail_closed", "--nocapture"),
+                ("codex_hook_fail_closed", "--nocapture"),
                 # `Path` and a missing `HOME`, read as Windows and Git read them.
                 ("hook_env_stamp", "--nocapture"),
+                # A package context is built from Windows paths, not refused.
+                ("package_context_build_op", "context_digest::windows_tests", "--nocapture"),
             ),
         ),
         # Output-root identity and protected-directory publication must run
@@ -124,8 +138,12 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("pretool_windows_user_python_base", "--nocapture"),
                 # An unproven list enters the box whole, or keeps its review.
                 ("pretool_windows_contained_entry", "--nocapture"),
+                # Folders in the user home that only the user may change.
+                ("pretool_cd_into", "--nocapture"),
                 # Absolute paths the box layer cannot move.
                 ("box_layer_paths", "--nocapture"),
+                # Package contexts and the launches a saved approval can reuse.
+                ("package_context_windows", "--nocapture"),
             ),
         ),
         # A hidden index entry must not be mistaken for an absent sparse path.

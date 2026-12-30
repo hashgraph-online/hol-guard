@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from tests.codex_hook_line_support import registered_hook_tokens
 from tests.codex_install_flow_support import native_groups
 
 _EVENTS = ("PreToolUse", "PermissionRequest")
@@ -23,14 +24,17 @@ _EVENTS = ("PreToolUse", "PermissionRequest")
 def _tokens(home: Path, event: str) -> list[str]:
     context = HarnessContext(home_dir=home, workspace_dir=None, guard_home=home / ".hol-guard")
     groups = native_groups(context)
-    return shlex.split(str(groups[event]["hooks"][0]["command"]))
+    return registered_hook_tokens(str(groups[event]["hooks"][0]["command"]))
 
 
 if os.name == "nt":
 
     @pytest.mark.parametrize("event", _EVENTS)
-    def test_windows_keeps_the_direct_command(tmp_path: Path, event: str) -> None:
-        assert _tokens(tmp_path, event)[1] == "codex-hook-bridge"
+    def test_windows_starts_the_batch_guard(tmp_path: Path, event: str) -> None:
+        # The runtime's own Windows tests run the batch file through each shell.
+        tokens = _tokens(tmp_path, event)
+        assert Path(tokens[0]) == tmp_path / ".hol-guard" / "native-runtime" / "codex-hook-guard-v1.cmd"
+        assert tokens[2] == "codex-hook-bridge"
 
 else:
 

@@ -158,7 +158,7 @@ pub(in crate::daemon_edge) fn respond_extension_control(
     path: &str,
     payload: Map<String, Value>,
 ) -> Option<(u16, Value, bool)> {
-    respond_extension_control_with(path, payload, extension_control(config))
+    respond_terminal_with(path, payload, true, extension_control(config))
 }
 
 fn respond_extension_control_with(
@@ -176,6 +176,88 @@ fn respond_extension_control_with(
         respond(extension_control_args("POST", path), &payload, call)?;
     if status == 200 {
         if let (Some(Value::String(offer)), Some(body)) = (offer, body.as_object_mut()) {
+            if let Some(plan) = display::inspection_body_plan(&offer, body) {
+                body.insert(display::DISPLAY_PLAN_FIELD.to_owned(), Value::String(plan));
+            }
+        }
+    }
+    Some((status, body, no_store))
+}
+
+/// Project the private terminal reply using the same accepted resident request.
+/// An older worker may still return the ordinary body; a delivered malformed
+/// marked reply is rejected explicitly, never relayed to a second evaluator.
+fn respond_terminal_with(
+    path: &str,
+    mut payload: Map<String, Value>,
+    enabled: bool,
+    call: impl FnOnce(Value) -> Result<Value, CallError>,
+) -> Option<(u16, Value, bool)> {
+    use crate::command_inspection_projection_candidate::terminal_abi as terminal;
+    use guard_command::command_inspection_presentation as display;
+
+    const INSPECT: &str = "/v1/extension-controls/inspect";
+    const REQUEST_FIELD: &str = "_inspection_terminal_offer";
+    if path != INSPECT {
+        return respond_extension_control_with(path, payload, call);
+    }
+    let display_offer = payload.remove(display::DISPLAY_OFFER_FIELD);
+    let command = payload
+        .get("command")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let mut args = extension_control_args("POST", path);
+    args.insert("payload".to_owned(), Value::Object(payload));
+    if enabled {
+        // Generated here, outside the user payload and paired with exactly the
+        // same resident reply. Never treat a public request field as permission.
+        args.insert(
+            REQUEST_FIELD.to_owned(),
+            Value::String(terminal::VERSION.to_owned()),
+        );
+    }
+    let answer = match call(Value::Object(args)) {
+        Ok(answer) => answer,
+        // Only Unavailable proves this call did not reach an evaluator. The
+        // current edge has no inspection replay route, so report that specific
+        // pre-dispatch failure; do not infer it from an arbitrary 404.
+        Err(CallError::Unavailable) if enabled => {
+            return Some((
+                503,
+                serde_json::json!({"error": "inspection_pre_dispatch_unavailable"}),
+                true,
+            ));
+        }
+        Err(CallError::Unavailable) => return None,
+        Err(CallError::Raised(_) | CallError::NoAnswer) if enabled => {
+            // The accepted inspection may have run. Do not expose the error
+            // object or let a connection drop trigger a second evaluation.
+            return Some((
+                502,
+                serde_json::json!({"error": "inspection_result_unavailable"}),
+                true,
+            ));
+        }
+        Err(CallError::Raised(_) | CallError::NoAnswer) => {
+            return Some((DROPPED, Value::Null, false))
+        }
+    };
+    let (status, mut body, no_store) = if answer.get(terminal::FIELD).is_some() {
+        terminal::reply(&answer, &command, enabled).unwrap_or_else(|| {
+            // This request already completed. A transport drop would make the
+            // CLI repair and repeat the inspection. Return only a fixed error.
+            (
+                502,
+                serde_json::json!({"error": "inspection_terminal_rejected"}),
+                true,
+            )
+        })
+    } else {
+        reply(answer)
+    };
+    if status == 200 {
+        if let (Some(Value::String(offer)), Some(body)) = (display_offer, body.as_object_mut()) {
             if let Some(plan) = display::inspection_body_plan(&offer, body) {
                 body.insert(display::DISPLAY_PLAN_FIELD.to_owned(), Value::String(plan));
             }
@@ -297,3 +379,7 @@ pub(in crate::daemon_edge) fn call_library<'a>(
 #[cfg(all(test, unix))]
 #[path = "daemon_edge_route_calls_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "daemon_edge_route_calls_terminal_tests.rs"]
+mod terminal_tests;

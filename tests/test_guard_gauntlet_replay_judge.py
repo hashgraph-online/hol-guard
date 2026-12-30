@@ -16,10 +16,11 @@ from ci.gauntlet.interruptions import (
     summarize_interruptions,
 )
 from ci.gauntlet.qualify import retryable, summarize_attempt
-from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE, connector_setup_reason
+from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE
 from tests.gauntlet_replay import BOX_ALLOWED, GATE_DOCUMENT, REPLAYED, ReplayCase, expand, judge
 from tests.gauntlet_replay_containment_allowlist import CONTAINED_OK_CASES
 from tests.gauntlet_replay_expectations import SCOPED_REVIEW_CASES, gate_expectation
+from tests.native_connector_oracles import connector_setup_reason
 from tests.native_gate_retry import BUDGET_MISS_REASONS
 
 

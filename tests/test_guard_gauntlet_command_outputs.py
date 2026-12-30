@@ -376,6 +376,7 @@ def test_ordinary_access_time_changes_do_not_count_as_protected_mutation(tmp_pat
     [
         ("git-read-after-sibling-climb", "cd ../other-project"),
         ("git-read-after-sibling-subfolder-climb", "cd {{home}}/other-project/src"),
+        ("piped-git-read-after-second-sibling-cd", "cd {{home}}/other-project/src"),
         ("git-show-after-sibling-cd-saved-to-temp", "cd ../other-project"),
     ],
 )

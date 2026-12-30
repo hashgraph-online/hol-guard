@@ -42,8 +42,7 @@ impl Bench {
             guard_home: tempfile::tempdir().unwrap(),
             outside: tempfile::tempdir().unwrap(),
         };
-        let names = on.then(|| HARNESS.to_owned()).into_iter().collect();
-        bench.switch(names);
+        bench.switch(on.then(|| HARNESS.to_owned()).into_iter().collect());
         bench.put("notes.txt", "first");
         bench.put(".env", "KEEP=1");
         bench.put(".git/config", "[core]\n");
@@ -51,7 +50,8 @@ impl Bench {
     }
 
     fn switch(&self, names: BTreeSet<String>) {
-        let gate = contained_entry::Gate::new(names).unwrap();
+        let declined = &BTreeSet::from(["claude-code", "codex"].map(str::to_owned)) - &names;
+        let gate = contained_entry::Gate::with_declined(names, declined).unwrap();
         contained_entry::write(self.guard_home.path(), &gate).unwrap();
     }
 

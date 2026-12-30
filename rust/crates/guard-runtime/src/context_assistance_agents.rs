@@ -82,6 +82,10 @@ pub(crate) enum Input {
         arguments: ThreadReply,
     },
     Begin {},
+    #[cfg(feature = "agent_network_mls")]
+    BeginConnector {
+        binding: ConnectorBinding,
+    },
     Status {
         credential: Credential,
         #[serde(default)]
@@ -146,7 +150,20 @@ pub(crate) struct ThreadReply {
     pub(crate) text: String,
 }
 
+#[cfg(feature = "agent_network_mls")]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConnectorBinding {
+    pub(crate) network: String,
+    pub(crate) device: String,
+    pub(crate) app: String,
+    pub(crate) scope: String,
+    pub(crate) agent: String,
+}
+
 struct Session {
+    #[cfg(feature = "agent_network_mls")]
+    connector: Option<ConnectorBinding>,
     secret_hash: [u8; 32],
     single_turn: bool,
     scope_id: Option<String>,
@@ -171,6 +188,44 @@ impl Sessions {
     }
     pub(crate) fn begin(&mut self, now: Instant) -> Result<Value, RuntimeError> {
         self.create(now, false)
+    }
+    #[cfg(feature = "agent_network_mls")]
+    pub(crate) fn begin_connector(
+        &mut self,
+        now: Instant,
+        binding: ConnectorBinding,
+    ) -> Result<Value, RuntimeError> {
+        let result = self.begin(now)?;
+        let id = result["session_id"]
+            .as_str()
+            .ok_or(RuntimeError::ScopeDenied)?;
+        let session = self.sessions.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
+        session.connector = Some(binding);
+        Ok(result)
+    }
+    #[cfg(feature = "agent_network_mls")]
+    pub(crate) fn connector(&self, id: &str) -> Option<&ConnectorBinding> {
+        self.sessions.get(id)?.connector.as_ref()
+    }
+    #[cfg(feature = "agent_network_mls")]
+    pub(crate) fn check_connectors(
+        &self,
+        network: &str,
+        device: &str,
+        participants: &[(String, String)],
+        ids: &[String],
+    ) -> Result<(), RuntimeError> {
+        for ((session, scope), agent) in participants.iter().zip(ids) {
+            if self.connector(session).is_some_and(|binding| {
+                binding.network != network
+                    || binding.device != device
+                    || &binding.agent != agent
+                    || &binding.scope != scope
+            }) {
+                return Err(RuntimeError::ScopeDenied);
+            }
+        }
+        Ok(())
     }
     #[cfg(all(unix, feature = "agent_network_mls"))]
     pub(crate) fn begin_turn(&mut self, now: Instant) -> Result<Value, RuntimeError> {
@@ -205,6 +260,8 @@ impl Sessions {
         self.sessions.insert(
             id.clone(),
             Session {
+                #[cfg(feature = "agent_network_mls")]
+                connector: None,
                 single_turn,
                 secret_hash: Sha256::digest(credential.as_bytes()).into(),
                 scope_id: None,

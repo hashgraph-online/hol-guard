@@ -742,6 +742,12 @@ fn evaluate_request(
             // `argv_sha256`; only the approval binding reads this digest, and
             // only when a presentation-only option changed the spelling.
             if *package_manager_binding {
+                #[cfg(windows)]
+                guard_command::launch_identity::bind_package_manager_entrypoint(
+                    &mut identity,
+                    search_path.as_deref(),
+                    launch_env_value.as_ref(),
+                );
                 if let Some(binding) = guard_command::launch_identity::package_binding_argv_digest(
                     command.as_ref().unwrap_or(&Value::Null),
                     args,
@@ -987,3 +993,7 @@ pub(crate) fn evaluate_context_digest_bytes(bytes: &[u8]) -> Result<Vec<u8>, Str
 #[cfg(test)]
 #[path = "context_digest_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "context_digest_windows_tests.rs"]
+mod windows_tests;

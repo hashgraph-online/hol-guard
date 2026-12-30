@@ -31,6 +31,10 @@ _PACKAGE_SHIM_PARSER_MANAGERS = frozenset(
     }
 )
 
+# A first start reads the whole runtime, which takes over ten seconds on a busy
+# Windows machine. A resident that is already running answers in milliseconds.
+_RESIDENT_START_SECONDS = 20.0
+
 
 def package_shim_command_requires_guard(
     manager: str,
@@ -103,11 +107,19 @@ def _parse_shim_package_intent(raw_command: str, *, workspace: Path | None = Non
     shim's protected fallback rather than becoming a host-launch permission.
     """
     from .config import resolve_guard_home
+    from .native_context import ensure_resident_prerequisite
     from .native_package_authority import package_intent_parse_native
 
+    home = guard_home if guard_home is not None else resolve_guard_home()
+    # The fallback has Guard launch the real program by its full path, so the
+    # review it asks for names another command than the next run does, and an
+    # approval of the first never matches the second. A resident that is only
+    # starting must not cause that: give it its key and time to answer.
+    ensure_resident_prerequisite(home)
     return package_intent_parse_native(
         raw_command,
         workspace=workspace,
-        guard_home=guard_home if guard_home is not None else resolve_guard_home(),
+        guard_home=home,
+        timeout_seconds=_RESIDENT_START_SECONDS,
         require_answer=True,
     )

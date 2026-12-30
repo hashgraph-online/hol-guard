@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use crate::launch_identity::{build_runtime_launch_identity, runtime_launch_identity_is_reusable};
 use crate::package_context_environment::environment_policy_values;
 
-use super::Built;
+use super::{windows_paths, Built};
 
 /// The seam between the pure build and the native projections it depends on.
 pub trait Ports {
@@ -71,16 +71,26 @@ impl Ports for NativePorts {
             .iter()
             .map(|(key, value)| (key.clone(), Value::String(value.clone())))
             .collect();
-        build_runtime_launch_identity(
+        let env = Value::Object(env);
+        let cwd = windows_paths::native(cwd).unwrap_or_default();
+        #[cfg_attr(unix, allow(unused_mut))]
+        let mut identity = build_runtime_launch_identity(
             &Value::String(requested.to_owned()),
             &args,
             true,
             true,
             search_path,
-            Some(Path::new(cwd)),
+            Some(Path::new(&cwd)),
             None,
-            Some(&Value::Object(env)),
-        )
+            Some(&env),
+        );
+        #[cfg(windows)]
+        crate::launch_identity::bind_package_manager_entrypoint(
+            &mut identity,
+            search_path,
+            Some(&env),
+        );
+        identity
     }
 
     fn launch_identity_reusable(&mut self, identity: &Value) -> bool {

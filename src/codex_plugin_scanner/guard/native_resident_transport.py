@@ -1,4 +1,4 @@
-"""Deadline-bounded writes for the Rust resident-client stream."""
+"""Launcher command and deadline-bounded writes for the Rust resident-client stream."""
 
 from __future__ import annotations
 
@@ -8,6 +8,15 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import suppress
+from pathlib import Path
+
+
+def resident_client_command(executable: Path, state_dir: Path, expected_runtime_sha256: str | None) -> tuple[str, ...]:
+    command = (str(executable), "resident-client-stream", "--stdin", str(state_dir))
+    if expected_runtime_sha256 is not None:
+        # The launcher checks its loaded identity before any request frame.
+        command += ("--expected-runtime-sha256", expected_runtime_sha256)
+    return command
 
 
 def _write_frame_nonblocking(

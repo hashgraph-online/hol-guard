@@ -21,6 +21,13 @@ impl Word {
     }
 }
 
+/// Whether a `$` before `next` inside double quotes is the character itself.
+/// No parameter is named `"`, `|` or `)`, so bash and zsh both leave the `$`
+/// of `"end$"`, `"a$|b"` and `"(a$)"` as the end-of-line mark of a pattern.
+fn ends_a_pattern(next: Option<char>) -> bool {
+    matches!(next, Some('"' | '|' | ')'))
+}
+
 /// Split segment text into shell words, tracking where glob characters sit.
 /// `None` for anything beyond plain words and simple quotes, which makes the
 /// caller treat every glob character as unquoted.
@@ -29,7 +36,8 @@ impl Word {
 /// quotes it is an ordinary character. Inside double quotes it escapes only
 /// `$`, a backtick, `"`, `\` and a newline; before anything else it stays in
 /// the word, so `"a\|b"` hands the program `a\|b`, the alternation `grep`
-/// reads. Outside quotes a backslash may escape a bracket or parenthesis;
+/// reads. A `$` there is kept only where it cannot start an expansion.
+/// Outside quotes a backslash may escape a bracket or parenthesis;
 /// before anything else it still yields `None`.
 pub(in crate::pretool) fn quoted_words(text: &str) -> Option<Vec<Word>> {
     let mut words = Vec::new();
@@ -57,7 +65,10 @@ pub(in crate::pretool) fn quoted_words(text: &str) -> Option<Vec<Word>> {
                         }
                         _ => {}
                     }
-                } else if open == '"' && matches!(character, '$' | '`') {
+                } else if open == '"'
+                    && (character == '`'
+                        || character == '$' && !ends_a_pattern(characters.peek().copied()))
+                {
                     return None;
                 }
                 let word = current.get_or_insert_with(Word::default);

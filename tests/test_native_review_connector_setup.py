@@ -14,8 +14,9 @@ from typing import Any
 import pytest
 
 from codex_plugin_scanner.guard import native_package_review_plan as package_review
-from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE, connector_setup_reason
+from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
+from tests.native_connector_oracles import connector_setup_reason
 
 _CENTER = "http://guard.example.test"
 _URL = f"{_CENTER}/requests/abc"

@@ -235,6 +235,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "daemon-recovery-v1",
     "daemon-recovery-store-v1",
     "daemon-client-v1",
+    crate::daemon_client::INSPECTION_PHASE_FEATURE,
     "native-context-cli-v1",
     "native-macos-code-signing-v1",
     crate::release_sbom_admission::FEATURE,

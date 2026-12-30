@@ -145,5 +145,14 @@ export function useThreadDraft(network: string, device: string, composer: RefObj
       placeholder="What should they work on together?"
     />}
   </>;
-  return { message, flush, track, sent, field, recovering: !!offer };
+  function share(review?: (text: string) => void) {
+    if (!review || !message.trim() || offer) return null;
+    return <div className="space-y-1">
+      <ActionButton variant="outline" disabled={state !== "saved"} onClick={() => review(message)}>
+        Share with another device
+      </ActionButton>
+      <p className="text-sm text-slate-600">Choose a recipient and review before sending. Your original draft stays here.</p>
+    </div>;
+  }
+  return { message, flush, track, sent, field, share, recovering: !!offer };
 }

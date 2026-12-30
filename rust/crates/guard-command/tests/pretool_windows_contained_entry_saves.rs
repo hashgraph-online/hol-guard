@@ -5,7 +5,6 @@
 //! read alone cannot authorize an uncontained write.
 
 use crate::windows_chains::*;
-use guard_command::contained_entry;
 use guard_command::pretool::windows_container::answering;
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use serde_json::json;
@@ -38,9 +37,7 @@ impl Bench {
     /// What the call is decided as with the sandbox's switch off, then on.
     fn both(&self, command: &str) -> [(String, String); 2] {
         [false, true].map(|on| {
-            let names = on.then(|| HARNESS.to_owned()).into_iter().collect();
-            let gate = contained_entry::Gate::new(names).unwrap();
-            contained_entry::write(self.guard_home.path(), &gate).unwrap();
+            set_switch(self.guard_home.path(), on);
             // The names a session reports hold no CDPATH, so a bare folder
             // name is the one in the project.
             let environment = guard_contracts::GuardExecutionEnvironmentV1 {

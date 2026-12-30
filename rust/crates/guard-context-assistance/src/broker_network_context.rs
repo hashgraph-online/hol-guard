@@ -113,16 +113,7 @@ impl VerifiedRuntime {
             })
             .collect::<Result<_, _>>()?;
         let docs = documents(ordered, 32 * 1024)?;
-        let exact: Vec<_> = docs
-            .values()
-            .map(|doc| (&doc.id, &doc.text, doc.start_line))
-            .collect();
-        let mut hash = Sha256::new();
-        hash.update(b"guard-agent-network-context-source/v1\0");
-        hash.update(serde_json::to_vec(&exact).map_err(|_| RuntimeError::ContextStale)?);
-        if format!("{:x}", hash.finalize()) != expected_digest {
-            return Err(RuntimeError::ContextStale);
-        }
+        Self::verify_network_documents(&docs, expected_digest)?;
         self.brokers
             .domains
             .get_mut(&handle.id)
@@ -137,6 +128,44 @@ impl VerifiedRuntime {
                 },
             );
         Ok(())
+    }
+
+    fn verify_network_documents(
+        docs: &BTreeMap<String, ContextDocument>,
+        expected_digest: &str,
+    ) -> Result<(), RuntimeError> {
+        let exact: Vec<_> = docs
+            .values()
+            .map(|doc| (&doc.id, &doc.text, doc.start_line))
+            .collect();
+        let mut hash = Sha256::new();
+        hash.update(b"guard-agent-network-context-source/v1\0");
+        hash.update(serde_json::to_vec(&exact).map_err(|_| RuntimeError::ContextStale)?);
+        if format!("{:x}", hash.finalize()) != expected_digest {
+            return Err(RuntimeError::ContextStale);
+        }
+        Ok(())
+    }
+
+    /// Borrow a verified source without promoting it to permanent project notes.
+    pub fn reviewed_network_documents(
+        &self,
+        handle: &BrokerDomainHandle,
+        source: &str,
+        expected_digest: &str,
+    ) -> Result<&BTreeMap<String, ContextDocument>, RuntimeError> {
+        if !source.starts_with("network:") {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        let docs = &self
+            .brokers
+            .domain(handle)?
+            .sources
+            .get(source)
+            .ok_or(RuntimeError::ContextStale)?
+            .documents;
+        Self::verify_network_documents(docs, expected_digest)?;
+        Ok(docs)
     }
 
     /// Install documents only through the worker's exact reviewed-source CAS.

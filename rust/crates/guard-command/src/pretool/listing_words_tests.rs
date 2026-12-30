@@ -106,3 +106,29 @@ fn a_parser_spelling_shared_with_an_unquoted_glob_is_not_literal() {
     assert!(!words.contains(&r".env.[\$]*".to_owned()));
     assert!(!words.contains(&r".env.[$]*".to_owned()));
 }
+
+#[test]
+fn a_dollar_that_ends_a_quoted_pattern_is_kept() {
+    assert_eq!(
+        literal_words(r#"grep -nE ".{1,3}$" README.md"#),
+        ["grep", "-nE", ".{1,3}$", "README.md"]
+    );
+    assert_eq!(
+        literal_words(r#"grep -E "(a$)|b$|c*" notes.txt"#),
+        ["grep", "-E", "(a$)|b$|c*", "notes.txt"]
+    );
+    for text in [
+        r#"grep "a$b" notes.txt"#,
+        r#"grep "a$$" notes.txt"#,
+        r#"grep "a${b}$" notes.txt"#,
+        r#"grep "$(id)$" notes.txt"#,
+        r#"grep "a$?" notes.txt"#,
+        r#"grep "a$" $b"#,
+    ] {
+        assert!(literal_words(text).is_empty(), "{text}");
+    }
+    // The other word keeps its unquoted brace list.
+    assert!(
+        !literal_words(r#"grep -e "a$" -e {x,.env} notes.txt"#).contains(&"{x,.env}".to_owned())
+    );
+}

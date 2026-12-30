@@ -62,7 +62,9 @@ pub(super) fn reach(arguments: &[String]) -> Option<Reach> {
 /// copies, and nothing else. `--dry-run` reports what the same refresh would
 /// bring and updates no ref. `--tags` and `--no-tags` only widen or narrow
 /// the refs copied, and a tag carries no program. Fetch spells the dry run
-/// long only: its `-n` is `--no-tags`.
+/// long only: its `-n` is `--no-tags`. `--deepen=<n>` and `--unshallow` add
+/// older commits to a shallow clone. `--depth` is not here: it can cut the
+/// history a full clone already holds.
 fn inert_flag(argument: &str) -> bool {
     matches!(
         argument,
@@ -78,7 +80,10 @@ fn inert_flag(argument: &str) -> bool {
             | "--prune"
             | "-p"
             | "--dry-run"
-    )
+            | "--unshallow"
+    ) || argument.strip_prefix("--deepen=").is_some_and(|depth| {
+        depth.len() <= 9 && depth.bytes().all(|byte| byte.is_ascii_digit()) && !depth.is_empty()
+    })
 }
 
 /// The refresh spelled without a remote or a ref: `git fetch`, `git fetch
@@ -108,12 +113,29 @@ pub(super) fn origin_shaped_arguments(arguments: &[String]) -> bool {
             remote_seen = true;
             continue;
         }
-        if !named_ref(argument) {
+        if !named_ref(argument) && tracked_ref(argument).is_none() {
             return false;
         }
         refs += 1;
     }
     remote_seen && refs <= MAX_REFS
+}
+
+/// The remote-tracking ref a refspec writes, when it copies one branch of
+/// `origin` to that branch's own ref, such as
+/// `+refs/heads/main:refs/remotes/origin/main`. `git clone --depth 1` and
+/// `--single-branch` configure exactly this. The source has to be spelled in
+/// full: Git would resolve a bare `main` to a tag of that name when the remote
+/// has no such branch.
+pub(crate) fn tracked_ref(value: &str) -> Option<&str> {
+    let (source, target) = value
+        .strip_prefix('+')
+        .unwrap_or(value)
+        .strip_prefix("refs/heads/")?
+        .split_once(':')?;
+    let branch = target.strip_prefix("refs/remotes/origin/")?;
+    (branch == source && branch != "HEAD" && !branch.starts_with("refs/") && named_ref(branch))
+        .then_some(target)
 }
 
 fn named_ref(value: &str) -> bool {
@@ -153,6 +175,10 @@ mod tests {
             "git fetch -t origin main",
             "git fetch --progress origin",
             "git fetch -v origin",
+            "git fetch --unshallow origin",
+            "git fetch --deepen=50 origin main",
+            "git fetch origin refs/heads/main:refs/remotes/origin/main",
+            "git fetch origin +refs/heads/fix/a:refs/remotes/origin/fix/a",
         ] {
             assert_eq!(
                 plain_refresh(&segment(command), 0),
@@ -196,6 +222,16 @@ mod tests {
             "git fetch -P",
             "git fetch origin --dry-run=payload",
             "git fetch origin +main:main",
+            "git fetch origin main:refs/heads/main",
+            "git fetch origin main:refs/remotes/origin/main",
+            "git fetch origin main:refs/remotes/origin/other",
+            "git fetch origin main:refs/remotes/upstream/main",
+            "git fetch origin HEAD:refs/remotes/origin/HEAD",
+            "git fetch origin refs/tags/a:refs/remotes/origin/refs/tags/a",
+            "git fetch --depth=1 origin",
+            "git fetch --depth 1 origin main",
+            "git fetch --deepen= origin",
+            "git fetch --deepen=-1 origin",
             "git fetch origin $HOME",
             "git -c core.sshCommand=payload fetch origin",
             "git --exec-path=/tmp fetch origin",

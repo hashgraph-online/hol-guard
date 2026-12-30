@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import shlex
 import sys
 import time
 from collections.abc import Iterator
@@ -26,6 +25,7 @@ from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_daemon_peer import DaemonArtifactBinding
 from tests import codex_hook_integrity_fixtures as hook_integrity
 from tests import harness_ops_support as harness_support
+from tests.codex_hook_line_support import guarded_hook_argv
 from tests.codex_install_flow_support import native_hook_argv
 from tests.codex_legacy_roles import without_package_roles
 from tests.codex_toml_support import read_toml_payload
@@ -45,9 +45,8 @@ def frozen_codex_contract(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pyt
 def _installed_bridge(config: Path) -> list[str]:
     hooks = read_toml_payload(config)["hooks"]
     assert isinstance(hooks, dict)
-    tokens = shlex.split(hooks["PreToolUse"][-1]["hooks"][0]["command"])
-    # On macOS and Linux a shell guard runs Guard's own argv.
-    return tokens[6:] if tokens[3:4] == ["hol-guard-hook"] else tokens
+    # On macOS and Linux a shell guard runs Guard's own argv, on Windows a batch file does.
+    return guarded_hook_argv(hooks["PreToolUse"][-1]["hooks"][0]["command"])
 
 
 def _context(tmp_path: Path) -> HarnessContext:
