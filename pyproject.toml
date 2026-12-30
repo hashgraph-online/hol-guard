@@ -193,8 +193,9 @@ path = "scripts/build_command_projection_hook.py"
 
 [tool.hatch.build]
 artifacts = [
-    "src/codex_plugin_scanner/guard/contracts/data/trust/mcp-manifest-rubric.v1.json",
+    "src/codex_plugin_scanner/guard/contracts/data/scanner/kimi-category.v1.json",
     "src/codex_plugin_scanner/guard/contracts/data/trust/mcp-surface-rubric.v1.json",
+    "src/codex_plugin_scanner/guard/contracts/data/trust/mcp-manifest-rubric.v1.json",
     "src/codex_plugin_scanner/guard/contracts/data/trust/skill-baseline.v1.json",
     "src/codex_plugin_scanner/guard/contracts/data/trust/skill-rubric.v1.json",
     "src/codex_plugin_scanner/guard/daemon/static/**",
