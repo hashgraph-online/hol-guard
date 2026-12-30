@@ -143,7 +143,10 @@ def review_raw_hook_native(
         if step["op"] == "capture":
             from .native_caller import contained_sink_command_prefix
 
-            sink = contained_sink_command_prefix(deadline=deadline_monotonic) if step["sink"] else None
+            sink = None
+            if step["sink"]:
+                with suppress(RuntimeError, OSError):
+                    sink = contained_sink_command_prefix(deadline=deadline_monotonic)
             context = payload.get(HOOK_EXECUTION_ENVIRONMENT_KEY)
             if step["context"] and HOOK_EXECUTION_ENVIRONMENT_KEY not in payload:
                 context = current_hook_execution_environment(deadline=deadline_monotonic)
@@ -189,7 +192,8 @@ def review_raw_hook_native(
             return {"ok": False}
 
     try:
-        result = edge_projection({"raw": facts}, nested, deadline_monotonic, forward)
+        limit = deadline_monotonic + (_EDGE["rule_seconds"] if local_cli_rules is not None else 0)
+        result = edge_projection({"raw": facts}, nested, limit, forward)
     except (OSError, RuntimeError, TypeError, ValueError):
         result = {}
     if not sent or result.get("unsupported") is True:

@@ -204,7 +204,9 @@ def test_legacy_runtime_harness_uses_installed_rust_for_an_older_resident(
 
     monkeypatch.setattr("codex_plugin_scanner.guard.mdm.runtime_request.runtime_answer", runtime_answer)
     if decoded:
-        result = policy.native_runtime_harness_values(["Claude_Code"], guard_home=tmp_path, deadline=123.0)
+        result = policy._native_availability(
+            {"runtime_harness_values": ["Claude_Code"]}, guard_home=tmp_path, deadline=123.0
+        )
     else:
         result = policy.native_runtime_harness_query("runtime-harness=Claude_Code", guard_home=tmp_path, deadline=123.0)
     assert result == {"runtime_harness": harness}

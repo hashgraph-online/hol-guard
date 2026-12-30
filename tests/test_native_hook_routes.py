@@ -35,12 +35,19 @@ def test_hook_worker_uses_native_library_harness_override(
 ) -> None:
     guard_home = tmp_path / "guard-home"
 
-    def resolve(values: list[str], **kwargs: object) -> dict[str, object] | None:
+    def resolve(_payload: object, *, values: list[str], **kwargs: object) -> dict[str, object] | None:
         assert values == ["pi", value]
         assert kwargs["guard_home"] == guard_home
-        return projection
+        if projection is None:
+            return {}
+        return {
+            "harness": projection["runtime_harness"] or kwargs["default"],
+            "event": kwargs["event"],
+            "call": "review",
+            "claim": True,
+        }
 
-    monkeypatch.setattr(hook_worker, "native_runtime_harness_values", resolve)
+    monkeypatch.setattr(hook_worker, "native_worker_dispatch", resolve)
     monkeypatch.setattr(HookWorker, "_review_native_edge", lambda _self, **kwargs: {"harness": kwargs["harness"]})
     monkeypatch.setattr(hook_worker, "unavailable_event_response", lambda *_args, **_kwargs: {"harness": None})
     worker = HookWorker(store=GuardStore(guard_home), publish_native_policy=False)

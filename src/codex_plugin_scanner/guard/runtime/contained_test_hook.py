@@ -51,7 +51,11 @@ class _Run(TypedDict):
 
 
 def _drive(
-    effect: Callable[[dict[str, Any]], dict[str, object]], current: Callable[[], object], **facts: object
+    effect: Callable[[dict[str, Any]], dict[str, object]],
+    current: Callable[[], object],
+    *,
+    execution_seconds: int = 0,
+    **facts: object,
 ) -> str:
     from ..native_hook_direct import _DRIVER
     from ..native_runtime import native_runtime_status
@@ -61,7 +65,14 @@ def _drive(
     path = driver_path(_DRIVER, deadline, native_runtime_status(deadline_monotonic=deadline))
     if path is None:
         raise _reject()
-    answer = exchange(path, deadline, _DRIVER, {"contained": facts}, effect, propagate_callback_errors=True)
+    answer = exchange(
+        path,
+        deadline + max(0, execution_seconds),
+        _DRIVER,
+        {"contained": facts},
+        effect,
+        propagate_callback_errors=True,
+    )
     if not isinstance(answer, dict) or not isinstance(route := answer.get("route"), str):
         raise _reject(current())
     return route
@@ -134,7 +145,10 @@ def run_authorized_contained_test(
                     if step.get("rooted")
                     else peel_contained_wrapper(text, workspace=workspace, home=home_dir, cwd=cwd)
                 )
-                result["shape"] = "projection" if isinstance(peeled, str) else "wrapper" if peeled else "plain"
+                if isinstance(peeled, str):
+                    result["shape"] = "projection"
+                else:
+                    result["shape"] = "wrapper" if peeled else "plain"
             except (OSError, RuntimeError, ValueError) as error:
                 unreadable = error
                 result["shape"] = "plain" if step.get("rooted") else "invalid"
@@ -163,7 +177,14 @@ def run_authorized_contained_test(
         and runs_from_workspace(tool_input, workspace)
         and runs_from_workspace({"cwd": str(cwd)}, workspace)
     )
-    route = _drive(entry, lambda: receipt, phase="entry", windows=windows, directory="cwd" in tool_input)
+    route = _drive(
+        entry,
+        lambda: receipt,
+        phase="entry",
+        execution_seconds=timeout_seconds if windows else 0,
+        windows=windows,
+        directory="cwd" in tool_input,
+    )
     common = _Run(authorize=authorize, timeout_seconds=timeout_seconds, home_dir=home_dir, merge_stderr=merge_stderr)
 
     def run_workspace(first: object) -> int | None:

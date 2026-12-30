@@ -233,15 +233,14 @@ def _exchange_pause(
 def native_hook_review_pause_preview(
     store: object, *, select_without_spend: bool = False, select_expired_retry: bool = False, **facts: Any
 ) -> PausePreview | PauseSelection | None:
-    mode = (
-        "inspect"
-        if select_without_spend
-        else "expired"
-        if select_expired_retry
-        else "terminal"
-        if facts.get("terminal") is not None
-        else "preview"
-    )
+    if select_without_spend:
+        mode = "inspect"
+    elif select_expired_retry:
+        mode = "expired"
+    elif facts.get("terminal") is not None:
+        mode = "terminal"
+    else:
+        mode = "preview"
     reply = _exchange_pause(store, only=mode, **facts)
     if reply.get("missing"):
         return None

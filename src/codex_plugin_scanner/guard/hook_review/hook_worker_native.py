@@ -151,6 +151,8 @@ class HookWorkerNativeMixin:
         accepted_edge: dict[str, object] = {}
         native_event, native_harness = event_name, harness
         limit = (deadline if deadline is not None else time.monotonic() + 60) + 1
+        # The transport watchdog must outlive the resident rule lookup.
+        limit += offline_availability()["resident_transport"]["edge"]["rule_seconds"]
         facts: dict[str, object] = {
             "event": event_name,
             "claim": claim_saved_approval,
