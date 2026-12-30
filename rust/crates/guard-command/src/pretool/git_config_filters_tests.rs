@@ -216,6 +216,7 @@ fn one_evaluation_asks_each_filter_question_once() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_status_and_a_diff_read_the_attributes_files_once() {
     let git = git_binary();
