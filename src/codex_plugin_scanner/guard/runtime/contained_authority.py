@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping
 
-from ..native_hook_availability import offline_availability
+from ..native_hook_availability import offline_availability, projected_value
 
 AUTHORITY = offline_availability()["contained_authority"]
 CONTAINED_DIRECT_ANSWER_SECONDS: float = AUTHORITY["answer_ms"] / 1000
@@ -33,8 +33,14 @@ def settled_authority(
     wait = time.sleep if pause is None else pause
     started = time.monotonic()
     response = authorize(payload)
-    for delay in AUTHORITY["retries_ms"]:
-        if not authority_unavailable(response) or time.monotonic() - started > AUTHORITY["within_ms"] / 1000:
+    schedule = AUTHORITY["schedule"]
+    for delay in schedule["delays_ms"]:
+        retry = projected_value(
+            schedule["retry"],
+            response if isinstance(response, Mapping) else {},
+            {"$within": time.monotonic() - started <= schedule["within_ms"] / 1000},
+        )
+        if retry is not True:
             break
         wait(delay / 1000)
         started = time.monotonic()

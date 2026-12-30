@@ -25,13 +25,60 @@ const REFUSAL: &str = "Guard could not authorize this contained run.";
 /// The native sink and callback transport share a single retry schedule.
 /// A slow ask has already waited for readiness. Never retry a policy verdict.
 pub(crate) const RETRIES: [Duration; 2] = [Duration::from_millis(750); 2];
-pub(crate) const RETRY_WITHIN: Duration = Duration::from_secs(5);
-pub(crate) const UNAVAILABLE: [&str; 4] = [
+const RETRY_WITHIN: Duration = Duration::from_secs(5);
+const UNAVAILABLE: [&str; 4] = [
     "native_hook_render_unavailable",
     "native_hook_worker_exception",
     "native_hook_worker_unavailable",
     "native_pre_tool_unavailable",
 ];
+
+const DIRECT_ANSWER_MS: u64 = 2500;
+
+fn retry_outage(within: bool, unavailable: bool) -> bool {
+    within && unavailable
+}
+
+// A host step can retry a missing response. A receipt requires an explicit
+// outage and enough time left inside its original deadline.
+#[cfg(unix)]
+pub(crate) fn receipt_retry(
+    response: Option<&Map<String, Value>>,
+    elapsed: Duration,
+    remaining: Option<Duration>,
+    delay: Duration,
+) -> bool {
+    if remaining.is_some_and(|left| left <= delay) {
+        return false;
+    }
+    let unavailable = response.map_or(remaining.is_none(), |reply| {
+        reply
+            .get("reason_code")
+            .and_then(Value::as_str)
+            .is_some_and(|code| UNAVAILABLE.contains(&code))
+    });
+    retry_outage(elapsed <= RETRY_WITHIN, unavailable)
+}
+
+// The callback waits longer for the direct lane than the native sink.
+// Project the explicit-outage rule for hosts without a live verifier.
+fn callback_schedule() -> Value {
+    let within = RETRY_WITHIN + Duration::from_millis(DIRECT_ANSWER_MS) - RETRIES[0];
+    let route = |in_time| {
+        let yes = retry_outage(in_time, true);
+        let no = retry_outage(in_time, false);
+        if yes == no {
+            json!(yes)
+        } else {
+            json!(["reason_code", UNAVAILABLE, yes, no])
+        }
+    };
+    json!({
+        "within_ms": within.as_millis(),
+        "delays_ms": RETRIES.map(|delay| delay.as_millis()),
+        "retry": ["$within", [true], route(true), route(false)],
+    })
+}
 
 pub(crate) const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 
@@ -67,9 +114,8 @@ pub(crate) fn authority_plan() -> Value {
         // A Windows sink must give a running daemon time to restore its
         // exclusive acknowledgement before publishing a competing one.
         "lane_wait": {"nt": {"marker": "daemon-state.json", "wait_ms": 6000}},
-        "retries_ms": RETRIES.map(|delay| delay.as_millis()),
-        "answer_ms": 2500,
-        "within_ms": RETRY_WITHIN.as_millis() + (2500 - 750),
+        "schedule": callback_schedule(),
+        "answer_ms": DIRECT_ANSWER_MS,
         "unavailable": unavailable,
         "failure": REFUSED,
         "refusal": REFUSAL,

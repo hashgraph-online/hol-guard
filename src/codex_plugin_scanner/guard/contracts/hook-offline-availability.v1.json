@@ -1349,9 +1349,15 @@
     "receipt_only": "guard_containment_receipt_only",
     "sink_timeout_ms": 8000,
     "lane_wait": {"nt": {"marker": "daemon-state.json", "wait_ms": 6000}},
-    "retries_ms": [750, 750],
+    "schedule": {
+      "within_ms": 6750,
+      "delays_ms": [750, 750],
+      "retry": ["$within", [true], ["reason_code", [
+        "native_hook_render_unavailable", "native_hook_worker_exception",
+        "native_hook_worker_unavailable", "native_pre_tool_unavailable"
+      ], true, false], false]
+    },
     "answer_ms": 2500,
-    "within_ms": 6750,
     "unavailable": {
       "native_hook_render_unavailable": "Guard's native policy runtime did not answer (native_hook_render_unavailable), so this command was not run. Try it again; if it keeps failing, run `hol-guard repair`.",
       "native_hook_worker_exception": "Guard's native policy runtime did not answer (native_hook_worker_exception), so this command was not run. Try it again; if it keeps failing, run `hol-guard repair`.",

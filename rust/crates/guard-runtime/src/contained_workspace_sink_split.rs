@@ -12,7 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::*;
-use crate::contained_test_request::{RETRIES, RETRY_WITHIN, UNAVAILABLE};
+use crate::contained_test_request::{receipt_retry, RETRIES};
 
 #[cfg(test)]
 pub(crate) use guard_command::pretool::CONTAINED_PUBLISH_REASON as PUBLISH_REASON;
@@ -148,20 +148,11 @@ pub(super) fn settle_receipt(
     let mut started = Instant::now();
     let mut response = authorize();
     for delay in RETRIES {
-        let unavailable =
-            response
-                .as_ref()
-                .map_or(matches!(scope, RetryScope::HostStep), |response| {
-                    response
-                        .get("reason_code")
-                        .and_then(Value::as_str)
-                        .is_some_and(|code| UNAVAILABLE.contains(&code))
-                });
-        if !unavailable || started.elapsed() > RETRY_WITHIN {
-            break;
-        }
-        if matches!(scope, RetryScope::Receipt(end) if end.saturating_duration_since(Instant::now()) <= delay)
-        {
+        let remaining = match scope {
+            RetryScope::Receipt(end) => Some(end.saturating_duration_since(Instant::now())),
+            RetryScope::HostStep => None,
+        };
+        if !receipt_retry(response.as_ref(), started.elapsed(), remaining, delay) {
             break;
         }
         pause(delay);
