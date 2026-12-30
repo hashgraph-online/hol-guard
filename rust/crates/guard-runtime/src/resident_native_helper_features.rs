@@ -274,6 +274,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-business-source-current-fence-v2",
     crate::harness_scanner_coverage::FEATURE,
     crate::harness_scanner_coverage::REPORT_FEATURE,
+    crate::scanner_plugin_trust_rubric::FEATURE,
     "native-guard-home-resolve-v1",
     crate::hook_launch_cli::SINK_FEATURE,
     "native-hook-launch-scan-v1",
