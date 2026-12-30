@@ -35,6 +35,8 @@ export function LocalAgentProjects({ startable, choose, setup, refresh, apps, ro
   network: string; device: string; detected?: string[]; nativeSetup?: boolean; localPair?: boolean;
 }) {
   const [preferLocal, setPreferLocal] = useState<boolean>();
+  // A focus refresh can see the new grants before setup finishes confirming them.
+  const [savingTeam, setSavingTeam] = useState<string[]>();
   const [connecting, setConnecting] = useState<string>();
   const [connectionPending, setConnectionPending] = useState(false);
   // Keep only review references while the person connects a second app.
@@ -54,7 +56,8 @@ export function LocalAgentProjects({ startable, choose, setup, refresh, apps, ro
   useEffect(() => { if (roster) lastReady.current = roster; }, [roster]);
   const attached = new Set((roster ?? lastReady.current)
     .filter(a => a.network_id === network && a.state === "local").map(a => a.provider));
-  const localOnly = localPair && (preferLocal ?? (attached.has("omp") && !attached.has("grok-bot") && !attached.has("muse-cloud")));
+  const localOnly = savingTeam ? savingTeam === localTeam :
+    localPair && (preferLocal ?? (attached.has("omp") && !attached.has("grok-bot") && !attached.has("muse-cloud")));
   const starterApps = localOnly ? localTeam : cloudTeam;
   const starterNames = localOnly ? "Oh My Pi and Codex" : "Grok Bot, Muse and Codex";
   const missing = starterApps.filter(app => !attached.has(app));
@@ -186,15 +189,15 @@ export function LocalAgentProjects({ startable, choose, setup, refresh, apps, ro
     </div>
     {openConversation && projects?.some(canAsk) &&
       <ActionButton onClick={() => openConversation()}>Back to conversation</ActionButton>}
-    {nativeSetup && projects && !ready(starterApps) && <div className="rounded-xl bg-white p-4 space-y-2">
+    {nativeSetup && (savingTeam || (projects && !ready(starterApps))) && <div className="rounded-xl bg-white p-4 space-y-2">
       <h4 className="font-semibold">{starterNames}</h4>
       <p>Choose a project once. Each agent gets its own memory on this Mac. {localOnly
         ? "Guard will start both apps when you send."
         : "Cloud agents need a connector before they can receive a request."}</p>
-      {starterApps.every(app=>attached.has(app)) ?
+      {savingTeam || starterApps.every(app=>attached.has(app)) ?
         <Suspense fallback={<p>Opening setup…</p>}>
           <ProjectSetup key={JSON.stringify([network, device, starterApps])} app={starterApps[0]} name={starterNames} settings={setup}
-            team={{network,device,apps:starterApps}} refreshing={projectBusy}
+            team={{network, device, apps:starterApps, onSaving: active => setSavingTeam(active ? starterApps : undefined)}} refreshing={projectBusy}
             ready={(_, team) => {
               setReceipt(undefined);
               if (openConversation) openConversation(team?.map(({ app, scope_id }) => ({ app, scope_id })));
@@ -206,7 +209,7 @@ export function LocalAgentProjects({ startable, choose, setup, refresh, apps, ro
           {pending ? "Adding…" : nextLabel}
         </ActionButton>}
     </div>}
-    {nativeSetup && projects && localPair && !localOnly && !ready(localTeam) && (
+    {nativeSetup && !savingTeam && projects && localPair && !localOnly && !ready(localTeam) && (
       <ActionButton variant="outline" disabled={!roster || checking || !!pending || !!waiting.length}
         onClick={() => {
           setPreferLocal(true);
@@ -216,7 +219,7 @@ export function LocalAgentProjects({ startable, choose, setup, refresh, apps, ro
         {attached.size ? "Use Oh My Pi and Codex" : "Add Oh My Pi and Codex instead"}
       </ActionButton>
     )}
-    {nativeSetup && projects && localOnly && !ready(cloudTeam) && <ActionButton variant="quiet" disabled={!!pending || !!waiting.length}
+    {nativeSetup && !savingTeam && projects && localOnly && !ready(cloudTeam) && <ActionButton variant="quiet" disabled={!!pending || !!waiting.length}
       onClick={() => setPreferLocal(false)}>Use Grok Bot, Muse and Codex</ActionButton>}
     <p>Add an app even if it’s closed. You choose what to share next.</p>
     {failed ? <div role="status">

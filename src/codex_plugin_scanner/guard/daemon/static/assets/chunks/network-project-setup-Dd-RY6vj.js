@@ -1,12 +1,38 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, I as fetchSettings, l as listContextWorkspaces, a7 as controlContextAssistance, ch as manageContextWorkspace, cg as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-DSAeOG5o.js";
-import { c as canExpand, a as projectNames, b as canEnableNotes, n as needsRoom, d as activeProjects, e as notesChange, f as reusableProjects, s as setupClusterTeam, g as confirmedProject } from "./network-workspace-DuiVVu46.js";
+import { f as readRecentProjects, R as RECENT_PROJECTS_KEY, h as rememberProject, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError } from "./selection-settings-DSOUVhD6.js";
+import { c as canExpand, a as projectNames, b as canEnableNotes, n as needsRoom, d as activeProjects, e as notesChange, f as reusableProjects, s as setupClusterTeam, g as confirmedProject } from "./network-workspace-D8jL6X0k.js";
 import { C as CloudConnector } from "./network-cloud-connector-CBsNVAUJ.js";
 import "./index-DoSb_tty.js";
 import "./workspace-model-BB4u2Iu2.js";
 import "./connect-guard-cloud-button-vvdpaul5.js";
 import "./app-catalog-QSejsdJy.js";
 import "./api-Cg5mW65z.js";
+function useRecentFolder(app, team, path) {
+  const sending = app === "dashboard";
+  const [recent, setRecent] = reactExports.useState(() => sending ? [] : readRecentProjects());
+  const [remember, setRemember] = reactExports.useState(false);
+  reactExports.useEffect(() => {
+    if (sending) return;
+    const refresh = () => setRecent(readRecentProjects());
+    const changed = (e) => {
+      if (!e.key || e.key === RECENT_PROJECTS_KEY) refresh();
+    };
+    window.addEventListener("storage", changed);
+    window.addEventListener(RECENT_PROJECTS_KEY, refresh);
+    return () => {
+      window.removeEventListener("storage", changed);
+      window.removeEventListener(RECENT_PROJECTS_KEY, refresh);
+    };
+  }, [sending]);
+  const matches = (item) => team ? item.team : item.app === app && !item.files.length;
+  const canSave = !sending && !recent.some((item) => item.workspace === path && (!team || item.team));
+  function rememberFolder() {
+    if (!canSave || !remember) return;
+    if (!team && readRecentProjects().some((item) => item.workspace === path)) return;
+    rememberProject({ workspace: path, app: team ? "cluster-team" : app, files: [], ...team && { team: true } });
+  }
+  return { shortcut: recent.find(matches)?.workspace, canSave, remember, setRemember, rememberFolder };
+}
 function ClusterAppSetup({ app, name, network, device, gate, disabled, children }) {
   const [review, setReview] = reactExports.useState();
   const [proof, setProof] = reactExports.useState(false);
@@ -249,11 +275,11 @@ function ProjectConnection({ scope, name, settings, checking, reload, draft, rem
 }
 function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder: suggestion, previousFolder, additional, onExpand, team }) {
   const sending = app === "dashboard";
-  const [recent, setRecent] = reactExports.useState(() => sending ? [] : readRecentProjects());
+  const [path, setPath] = reactExports.useState("");
   const [expanded, setExpanded] = reactExports.useState();
   const suggestedFolder = expanded ?? suggestion;
-  const shortcut = !team && !additional && !existing && !previousFolder && !suggestedFolder ? recent.find((item) => item.app === app && !item.files.length)?.workspace : void 0;
-  const [remember, setRemember] = reactExports.useState(false);
+  const { shortcut: saved, canSave, remember, setRemember, rememberFolder } = useRecentFolder(app, !!team, path);
+  const shortcut = !additional && !existing && !previousFolder && !suggestedFolder ? saved : void 0;
   const request = reactExports.useRef(null);
   const requestedFolder = reactExports.useRef(void 0);
   const restoreFocus = reactExports.useRef(false);
@@ -262,7 +288,6 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   const [gate, setGate] = reactExports.useState(null);
   const [step, setStep] = reactExports.useState("idle");
   const [revokedId, setRevokedId] = reactExports.useState("");
-  const [path, setPath] = reactExports.useState("");
   const [reuse, setReuse] = reactExports.useState([]);
   const [filesAllowed, setFilesAllowed] = reactExports.useState(false);
   const [showFiles, setShowFiles] = reactExports.useState(false);
@@ -276,6 +301,9 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   const [extraSlot, setExtraSlot] = reactExports.useState(false);
   const [confirm, setConfirm] = reactExports.useState(false);
   reactExports.useEffect(() => () => request.current?.abort(), []);
+  reactExports.useEffect(() => {
+    if (step === "idle") team?.onSaving?.(false);
+  }, [step, team]);
   function cancel() {
     requestedFolder.current = void 0;
     setPrior(void 0);
@@ -284,6 +312,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     setProofError(null);
     restoreFocus.current = true;
     setReuse([]);
+    setRemember(false);
     setPath("");
     setStep("idle");
   }
@@ -321,9 +350,9 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     } catch {
       if (signal.aborted) return;
       if (team && folder) {
+        if (folder !== path) setRemember(false);
         setPath(folder);
-        setStep("unknown");
-        return;
+        return setStep("unknown");
       }
       setHelp("Couldn’t check project access. Check that CIGAR is running and try again.");
     }
@@ -358,8 +387,8 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
           return;
         }
         if (signal.aborted) return;
-        const saved = await saveCigarPreference(next, proof, signal);
-        if (!sameCigarPreferences(saved, next)) throw new Error("Settings changed");
+        const saved2 = await saveCigarPreference(next, proof, signal);
+        if (!sameCigarPreferences(saved2, next)) throw new Error("Settings changed");
       }
       const live = await activateAndVerifyCigar({
         activate: () => controlContextAssistance("activate", signal),
@@ -395,7 +424,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   const receipt = reactExports.useRef(null);
   async function chooseFolder(folder) {
     receipt.current = null;
-    setRemember(false);
+    if (!team || folder !== path) setRemember(false);
     setShowFiles(false);
     setFiles([]);
     setPath(folder);
@@ -439,9 +468,10 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         team.onSaving?.(true);
         const result = await setupClusterTeam(team, path, proof, signal, reuse);
         if (signal.aborted) return;
-        if (typeof result === "string") setStep(result);
-        else ready(result[0], result);
-        return;
+        if (typeof result === "string") return setStep(result);
+        rememberFolder();
+        team.onSaving?.(false);
+        return ready(result[0], result);
       }
       if (step === "revoked") {
         const current = await listContextWorkspaces(signal);
@@ -457,9 +487,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       if (signal.aborted) return;
       const confirmed = confirmedProject(scopes, grant, path, app, sending, notes, files);
       if (confirmed) {
-        if (!sending && remember && grant && !readRecentProjects().some((item) => item.workspace === path)) {
-          rememberProject({ workspace: path, app, files: [] });
-        }
+        if (grant) rememberFolder();
         ready(confirmed);
         return;
       }
@@ -484,8 +512,6 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         setStep("proof");
         return;
       }
-    } finally {
-      team?.onSaving?.(false);
     }
     setStep("unknown");
   }
@@ -639,7 +665,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         mode
       ))
     ] }),
-    !team && !sending && !recent.some((item) => item.workspace === path) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2", children: [
+    canSave && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: remember, disabled: step !== "review", onChange: (event) => setRemember(event.target.checked) }),
       "Save this folder path in CIGAR’s recent projects in this browser. You’ll still approve access after a restart."
     ] }),
@@ -695,7 +721,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         "Review access for ",
         name
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: step !== "idle", onClick: () => setRecent(forgetProject(shortcut)), children: "Remove from recent projects" })
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: step !== "idle", onClick: () => forgetProject(shortcut), children: "Remove from recent projects" })
     ] }),
     existing && !help && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Project notes are off. You may need to approve this folder again after restarting them." }),
     help && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -735,7 +761,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
           const sameFolder = reviewedFolder.current === (previousFolder || suggestedFolder || shortcut);
           (sameFolder && reviewButton.current ? reviewButton.current : node).focus();
         },
-        children: team ? folderLabel : setupLabel
+        children: team && (!shortcut || help) ? folderLabel : setupLabel
       }
     ),
     additional && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: step !== "idle", onClick: () => setExpanded(void 0), children: "Cancel" }),

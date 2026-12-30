@@ -1415,7 +1415,12 @@ function readRecentProjects(store = browserStore()) {
     const parsed = JSON.parse(store?.getItem(RECENT_PROJECTS_KEY) ?? "[]");
     if (!Array.isArray(parsed)) return [];
     const seen = /* @__PURE__ */ new Set();
-    return parsed.filter(valid).filter((row2) => !seen.has(row2.workspace) && Boolean(seen.add(row2.workspace))).slice(0, MAX_RECENT_PROJECTS).map((row2) => ({ workspace: row2.workspace, files: [...row2.files], app: row2.app }));
+    return parsed.filter(valid).filter((row2) => !seen.has(row2.workspace) && Boolean(seen.add(row2.workspace))).slice(0, MAX_RECENT_PROJECTS).map((row2) => ({
+      workspace: row2.workspace,
+      files: [...row2.files],
+      app: row2.app,
+      ...row2.team === true && { team: true }
+    }));
   } catch {
     return [];
   }
@@ -1423,13 +1428,18 @@ function readRecentProjects(store = browserStore()) {
 function write(rows, store) {
   try {
     store?.setItem(RECENT_PROJECTS_KEY, JSON.stringify(rows));
+    if (store && store === browserStore()) window.dispatchEvent(new Event(RECENT_PROJECTS_KEY));
   } catch {
   }
   return rows;
 }
 function rememberProject(project, store = browserStore()) {
-  const row2 = { workspace: project.workspace, files: project.files.slice(0, MAX_FILES), app: project.app };
-  return write([row2, ...readRecentProjects(store).filter((item) => item.workspace !== row2.workspace)].slice(0, MAX_RECENT_PROJECTS), store);
+  const recent = readRecentProjects(store);
+  const prior = recent.find((item) => item.workspace === project.workspace);
+  const source = project.team && prior ? prior : project;
+  const row2 = { workspace: source.workspace, files: source.files.slice(0, MAX_FILES), app: source.app };
+  if (project.team || prior?.team) row2.team = true;
+  return write([row2, ...recent.filter((item) => item.workspace !== row2.workspace)].slice(0, MAX_RECENT_PROJECTS), store);
 }
 function clearRecentProjects(store = browserStore()) {
   return write([], store);
@@ -2047,6 +2057,7 @@ export {
   isCigarProofError as K,
   MAX_PROJECT_FILES as M,
   ProjectFilesPicker as P,
+  RECENT_PROJECTS_KEY as R,
   versionButton as a,
   versionPrimary as b,
   versionField as c,
