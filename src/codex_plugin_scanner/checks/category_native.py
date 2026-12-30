@@ -26,7 +26,7 @@ _RESULT_LIMIT = 2 * 1024 * 1024
 _MAX_SLOTS = 16384
 _SLOT_PREFIX = "__hol_scanner_slot_"
 _SLOT = re.compile(r"__hol_scanner_slot_(0|[1-9][0-9]{0,4})__")
-_CATEGORIES = frozenset({"claude", "gemini", "marketplace"})
+_CATEGORIES = frozenset({"claude", "gemini", "marketplace", "code-quality"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,12 +117,17 @@ def run_native_category(
     contracts: tuple[CheckContract, ...] | Callable[[], tuple[CheckContract, ...]],
     *,
     allow_captured_fallback: bool = False,
+    require_dispatch_for_bounded_request: bool = False,
 ) -> tuple[CheckResult, ...]:
     """Project one complete observed category, or reuse the original route.
 
     prepare runs only for the selected compatible runtime. The caller's legacy
     closure uses its captured observations if a pre-dispatch bound or the
-    explicit, request-bound native output limit refuses projection.
+    explicit, request-bound native output limit refuses projection. With
+    require_dispatch_for_bounded_request, a prepared and bound request that
+    never dispatches is a failure, not a bound refusal. The status and native
+    process each get five seconds; time spent observing files does not spend
+    either budget.
     """
     if category not in _CATEGORIES:
         raise ValueError("Unknown scanner category.")
@@ -157,17 +162,26 @@ def run_native_category(
         nonlocal dispatched
         dispatched = True
 
+    # A scanner walk may take longer than the runtime command. For the strict
+    # prepared-request route, bound status and child execution separately from
+    # the original observations. Existing categories keep their deadline.
     response = runtime_answer(
         f"native-scanner-{category}-category-v1",
         "scanner-category-validation",
         request,
         output_limit=_RESULT_LIMIT + 1,
-        deadline=deadline,
+        deadline=None if require_dispatch_for_bounded_request else deadline,
+        timeout_seconds=5.0 if require_dispatch_for_bounded_request else None,
+        status_timeout_seconds=5.0 if require_dispatch_for_bounded_request else 10.0,
         on_dispatch=mark_dispatched,
         bounded_input=True,
     )
     if response is None:
-        if dispatched or (captured and not allow_captured_fallback):
+        if (
+            dispatched
+            or (captured and not allow_captured_fallback)
+            or (require_dispatch_for_bounded_request and binding is not None)
+        ):
             raise NativeCategoryValidationError("The selected runtime did not return category checks.")
         return legacy()
     if binding is None or not dispatched:
