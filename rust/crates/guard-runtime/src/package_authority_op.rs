@@ -1511,8 +1511,6 @@ impl ResidentGuardSyncRunner {
                 // circuit-checked, `invalid_grant`-retried, rotation-persisted
                 // under `oauth-refresh.lock`. The reloader hands the loop the
                 // latest stored credential when a peer rotated mid-flight.
-                let store_ref = store;
-                let runtime_id = &oauth_credentials["runtime_id"];
                 let refreshed = crate::oauth_refresh::refresh_oauth_access_token(
                     store,
                     &oauth_credentials,
@@ -1520,31 +1518,6 @@ impl ResidentGuardSyncRunner {
                     client_id,
                     refresh_token,
                     &dpop_key_material,
-                    &move || {
-                        store_ref
-                            .get_sync_payload("oauth_local_credentials")
-                            .and_then(|payload| {
-                                crate::oauth_secret_authority::resolve_credentials(
-                                    &payload,
-                                    &|_| {
-                                        crate::package_authority_op::load_oauth_secret_raw(
-                                            store_ref.guard_home(),
-                                            &payload,
-                                        )
-                                    },
-                                )
-                                .ok()
-                            })
-                            .filter(|creds| &creds["runtime_id"] == runtime_id)
-                            .and_then(|creds| {
-                                let rt = creds
-                                    .get("refresh_token")
-                                    .and_then(Value::as_str)
-                                    .map(str::to_owned)?;
-                                let mat = gst::oauth_dpop_key_material(&creds).ok()?;
-                                Some((rt, mat))
-                            })
-                    },
                 );
                 match refreshed {
                     Ok(auth) => auth.access_token,
