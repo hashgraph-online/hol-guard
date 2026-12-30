@@ -112,6 +112,17 @@ def _read(
         return json.loads(response.read())
 
 
+def test_installed_scanner_categories_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.scanner_category_installed_support import assert_installed_categories
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_categories(
+        kind, tmp_path, monkeypatch, Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]), selected[0]
+    )
+    assert _selected_identity(kind) == selected
+
+
 def test_installed_plugin_release_evidence_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_native_plugin_release_evidence import _assert_installed_plugin_release_evidence
 
