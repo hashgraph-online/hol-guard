@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useThreadDraft } from "./network-thread-draft";
 import { ReopenTeam, TeamFolder } from "./network-reopen-team";
-import { ThreadRecipients, useConfirmedTeam, type Recipient } from "./network-thread-recipients";
+import { ThreadRecipients, useConfirmedTeam, localAlternative, type Recipient } from "./network-thread-recipients";
 import { ActionButton } from "./approval-center-primitives";
 import { CloudConnector } from "./network-cloud-connector";
 import { ContextAssistanceApiError } from "./context-assistance/api";
@@ -262,6 +262,8 @@ export default function OverviewConversation({
   const enough = projects.length > 0;
   const composing = nativeSetup || enough || !!message || !!order.length || !!brief || draft.recovering;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
+  const alternative = chats.length > 1 && chats.every(p => snapshots?.get(p.scope_id)?.status.state === "closed")
+    ? localAlternative(choices, chats, targets, attachment?.scope_id) : undefined;
   let sendLabel = "Send to " + choices.length + " agents";
   if (choices.length === 1) sendLabel = "Send to " + name(choices[0].app);
   if (missing.length) sendLabel = "Queue for next check-in";
@@ -416,7 +418,12 @@ export default function OverviewConversation({
                   disabled={!readyToConnect || !rosterReady || connection.approval === undefined}
                   stopDisabled={!rosterReady || connection.approval === undefined}
                   onChange={connection.refresh}
-                  skip={!connecting && order.length > 1 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : undefined}
+                  skip={!connecting && order.length > 1 ? {
+                    label: alternative?.label ?? "Continue without " + name(nextChat.app),
+                    run: () => {
+                      if (choose(alternative?.team ?? choices.filter(p => p.app !== nextChat.app))) composer.current?.focus();
+                    },
+                  } : undefined}
                   inline={snapshots?.get(nextChat.scope_id) ?? null}
                 />
               </div>

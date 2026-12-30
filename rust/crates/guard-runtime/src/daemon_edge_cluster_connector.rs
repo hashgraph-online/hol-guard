@@ -56,6 +56,7 @@ pub(super) fn setup(
             200,
             json!({"state":"open","session_id":*link.session.lock().ok()?,
                 "discovery":match link.discovery.load(Ordering::Relaxed) {
+                    4 => "conversation_missing",
                     3 => "setup_failed",
                     2 => "tools_requested",
                     1 => "initializing",
@@ -167,6 +168,10 @@ pub(super) fn setup(
                             break;
                         }
                         if app == "grok-bot" && !same_chat(&request, &mut conversation) {
+                            // A rejected call from another chat must not change a bound session.
+                            if conversation.is_none() && setup_request(&request) {
+                                worker.discovery.store(4, Ordering::Relaxed);
+                            }
                             respond(&mut socket, "403 Forbidden", None);
                             continue;
                         }

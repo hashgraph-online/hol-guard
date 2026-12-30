@@ -1,7 +1,7 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-aF0Z4kr6.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-D2YAUJS-.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-BNVW40OE.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-BgBiFPyJ.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-DSAeOG5o.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-Dnv4xOAc.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-CBsNVAUJ.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, s as ask, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, gX as reactDomExports, S as SettingsSaveProofModal, I as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, _ as __vitePreload, l as listContextWorkspaces, gZ as contextAgentAvailability, y as listContextAgentSessions } from "../guard-dashboard.js";
-import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-D2YAUJS-.js";
-import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-BNVW40OE.js";
+import { l as localName, s as setupClusterTeam, r as readProjectStatus, p as projectSessions } from "./network-workspace-Dnv4xOAc.js";
+import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-CBsNVAUJ.js";
 import "./connect-guard-cloud-button-vvdpaul5.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-DoSb_tty.js";
@@ -357,6 +357,12 @@ function SaveReply({
     )
   ] });
 }
+function localAlternative(choices, chats, targets, source) {
+  const team = choices.filter((p) => !chats.some((chat) => chat.scope_id === p.scope_id));
+  if (!team.length || !team.every((p) => targets.get(p.scope_id))) return;
+  if (source && !team.some((p) => p.scope_id === source)) return;
+  return { team, label: "Continue with " + team.map((p) => name(p.app)).join(" and ") + " only" };
+}
 const folderName = (path) => path.split(path.startsWith("/") ? "/" : /[\\/]/).filter(Boolean).pop() || path;
 function useConfirmedTeam(team, choose) {
   const applied = reactExports.useRef(void 0);
@@ -444,7 +450,7 @@ function ThreadRecipients({ projects, sessions, recipients, change, connecting }
     ] })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-aF0Z4kr6.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BgBiFPyJ.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -980,6 +986,7 @@ function OverviewConversation({
   const enough = projects.length > 0;
   const composing = nativeSetup || enough || !!message || !!order.length || !!brief || draft.recovering;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
+  const alternative = chats.length > 1 && chats.every((p) => snapshots?.get(p.scope_id)?.status.state === "closed") ? localAlternative(choices, chats, targets, attachment?.scope_id) : void 0;
   let sendLabel = "Send to " + choices.length + " agents";
   if (choices.length === 1) sendLabel = "Send to " + name(choices[0].app);
   if (missing.length) sendLabel = "Queue for next check-in";
@@ -1154,7 +1161,12 @@ function OverviewConversation({
             disabled: !readyToConnect || !rosterReady || connection.approval === void 0,
             stopDisabled: !rosterReady || connection.approval === void 0,
             onChange: connection.refresh,
-            skip: !connecting && order.length > 1 ? () => choose(choices.filter((p) => p.app !== nextChat.app)) : void 0,
+            skip: !connecting && order.length > 1 ? {
+              label: alternative?.label ?? "Continue without " + name(nextChat.app),
+              run: () => {
+                if (choose(alternative?.team ?? choices.filter((p) => p.app !== nextChat.app))) composer.current?.focus();
+              }
+            } : void 0,
             inline: snapshots?.get(nextChat.scope_id) ?? null
           },
           nextChat.scope_id
