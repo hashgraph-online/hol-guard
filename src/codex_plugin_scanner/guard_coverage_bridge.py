@@ -17,6 +17,7 @@ from functools import lru_cache
 from importlib.resources import files
 from typing import Any, NamedTuple, cast
 
+from .guard.contracts.scanner_coverage_table_pin import TABLE_SHA256
 from .models import PackageSummary, ScanResult
 
 GUARD_COVERAGE_BRIDGE_SCHEMA = "guard-coverage-bridge.v1"
@@ -80,19 +81,16 @@ _Selection = tuple[str, tuple[str, ...]]
 _Coverage = list[dict[str, object]]
 
 
-_TABLE_SHA256 = "9ed6d66e2f3a8bf4a1d762b6272da9de29ad01e17888e14547ea5b7b3bfdc638"
-
-
 @lru_cache(maxsize=1)
 def _coverage_table() -> dict[str, dict[str, dict[str, object]]]:
     """Load the native-owned static declaration projection for older/hostless scanners."""
     try:
         directory = files("codex_plugin_scanner.guard.contracts")
-        raw = directory.joinpath("scanner-guard-coverage-table.v1.json").read_bytes()
-        if hashlib.sha256(raw).hexdigest() != _TABLE_SHA256:
+        raw = directory.joinpath("scanner-guard-coverage-table.v1.json").read_bytes().replace(b"\r\n", b"\n")
+        if hashlib.sha256(raw).hexdigest() != TABLE_SHA256:
             return {}
         table = json.loads(raw)
-        contract = directory.joinpath("harness-protection-contracts.v1.json").read_bytes()
+        contract = directory.joinpath("harness-protection-contracts.v1.json").read_bytes().replace(b"\r\n", b"\n")
         if table["contract_sha256"] != hashlib.sha256(contract).hexdigest():
             return {}
     except (OSError, TypeError, UnicodeError, ValueError, KeyError):

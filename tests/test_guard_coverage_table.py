@@ -44,3 +44,20 @@ def test_static_coverage_table_withholds_claims_on_asset_mismatch(
         assert coverage._legacy_projection([("codex", ("prompt",))]) == [[]]
     finally:
         coverage._coverage_table.cache_clear()
+
+
+def test_windows_line_endings_keep_exact_declared_claims(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner import guard_coverage_bridge as coverage
+
+    selection = [("codex", ("prompt", "shell"))]
+    expected = coverage._legacy_projection(selection)
+    assert expected[0]
+    directory = coverage.files("codex_plugin_scanner.guard.contracts")
+    for name in ("scanner-guard-coverage-table.v1.json", "harness-protection-contracts.v1.json"):
+        (tmp_path / name).write_bytes(directory.joinpath(name).read_bytes().replace(b"\n", b"\r\n"))
+    monkeypatch.setattr(coverage, "files", lambda _package: tmp_path)
+    coverage._coverage_table.cache_clear()
+    try:
+        assert coverage._legacy_projection(selection) == expected
+    finally:
+        coverage._coverage_table.cache_clear()

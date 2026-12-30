@@ -348,8 +348,7 @@ mod tests {
 
     // The wheel's hostless/older-runtime compatibility data is generated from
     // this projection. If the bundled contract changes, regenerate the table
-    // from scanner-guard-coverage (one full mask per harness) and update its
-    // SHA-256 pin in guard_coverage_bridge.py.
+    // with scripts/generate_harness_claims.py.
     #[test]
     fn packaged_coverage_table_matches_native_projection() {
         use sha2::{Digest, Sha256};
@@ -369,7 +368,11 @@ mod tests {
             .collect();
         let contract_sha256 = format!(
             "{:x}",
-            Sha256::digest(crate::harness_protection_contract::CONTRACT.as_bytes())
+            Sha256::digest(
+                crate::harness_protection_contract::CONTRACT
+                    .replace("\r\n", "\n")
+                    .as_bytes()
+            )
         );
         let generated = json!({
             "schema": "guard.scanner-guard-coverage-table.v1",
