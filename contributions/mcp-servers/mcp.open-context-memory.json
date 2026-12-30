@@ -1,6 +1,6 @@
 {
   "activation": "opt-in",
-  "description": "Self-hosted shared memory for AI agents and teams over stdio, stored in a local SQLite database. Read-only search, ask, brief, digest, summary, list, link, similarity, history and stats tools inherit Guard policy. Creating engines, saving, editing, pinning, archiving, importing and unknown tools require review. Off until you turn it on.",
+  "description": "Self-hosted shared memory for AI agents and teams over stdio, stored in a local SQLite database. Read-only search, ask, brief, digest, summary, list, link, similarity, history and stats tools inherit Guard policy. Creating engines, saving, editing, pinning, importing and unknown tools require review. Off until you turn it on.",
   "homepage": "https://github.com/prajwalsinha-ai/open-context-memory",
   "icon": {
     "background": "#0B1E33",
