@@ -128,6 +128,11 @@ _CONSOLE_WRITE_RE = re.compile(
     r"(?:\([^()=]*\)\s*=>\s*(?:\{\s*\}|void\b[^|?+;\n]*;)|(?P<saved>[\w$]+)\s*;)"
 )
 _OWN_CONSOLE_RE = re.compile(r"\b(?:const|let|var|function|class|import)\s+console\b|[{,(:]\s*console\s*[,)}=]")
+# Extracted methods can be called with a different receiver, even for a local list.
+_INDIRECT_MUTATION_RE = re.compile(
+    r"(?:[{,]\s*['\"]?(?:push|unshift|splice|fill|set|add)['\"]?\s*[:,}=]"
+    r"|(?:\.\s*|\[\s*['\"])(?:apply|call|bind)(?![\w$]))"
+)
 # A list or map takes values through its methods. Only one made in this file is its own.
 _FILLED_RE = re.compile(
     r"(?:(?<![\w$.\])])(?:this\s*\.\s*(?P<field>[\w$]+)|(?P<owner>[\w$]+))\s*)?!?\s*"
@@ -814,6 +819,8 @@ def _made_here(structure: str, patterns: _Patterns, name: str) -> tuple[list[int
 
 def _fills_a_shared_list(code: str, structure: str, patterns: _Patterns) -> bool:
     """Whether the file adds a value to a list or map that another file might hold."""
+    if _INDIRECT_MUTATION_RE.search(code):
+        return True
     blocks: dict[str, tuple[list[int], list[int]]] = {}
     for match in _FILLED_RE.finditer(code):
         if match["field"] or _SETS_A_VARIABLE_RE.match(code, max(0, match.start() - len("Deno.env"))):
