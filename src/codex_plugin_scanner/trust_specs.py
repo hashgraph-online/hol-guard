@@ -128,6 +128,16 @@ def _spec_mode(value: object) -> ContributionMode:
     raise ValueError("invalid trust adapter contribution mode")
 
 
+def read_trust_asset(filename: str) -> bytes:
+    """Read a bounded packaged scoring asset, normalizing checkout line endings."""
+    resource = files("codex_plugin_scanner").joinpath(f"guard/contracts/data/trust/{filename}")
+    with resource.open("rb") as stream:
+        raw = stream.read(16_385)
+    if len(raw) > 16_384:
+        raise ValueError("packaged trust specification exceeds bound")
+    return raw.replace(b"\r\n", b"\n")
+
+
 def _read_packaged_trust_spec(filename: str, *, expected_sha256: str | None = None) -> TrustSpecDefinition:
     def unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
         values: dict[str, object] = {}
@@ -137,12 +147,8 @@ def _read_packaged_trust_spec(filename: str, *, expected_sha256: str | None = No
             values[key] = value
         return values
 
-    resource = files("codex_plugin_scanner").joinpath(f"guard/contracts/data/trust/{filename}")
-    with resource.open("rb") as stream:
-        raw = stream.read(16_385)
-    if len(raw) > 16_384:
-        raise ValueError("packaged trust specification exceeds bound")
-    if expected_sha256 is not None and hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() != expected_sha256:
+    raw = read_trust_asset(filename)
+    if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
         raise ValueError("Packaged trust specification digest mismatch.")
     spec: object = json.loads(raw, object_pairs_hook=unique_pairs)
     if not isinstance(spec, dict) or set(spec) != {

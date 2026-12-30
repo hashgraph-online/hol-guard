@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import cast
 
@@ -31,7 +32,7 @@ def _vectors():
 
 def test_every_historical_plugin_domain_matches_rubric() -> None:
     table, _, _ = rubric._rubric()
-    for row in _vectors():
+    for index, row in enumerate(_vectors()):
         scores = rubric._compat_scores(table, cast(rubric._Facts, row["facts"]))
         adapters = tuple(
             build_adapter_score(
@@ -43,7 +44,13 @@ def test_every_historical_plugin_domain_matches_rubric() -> None:
             for spec, adapter, score in zip(PLUGIN_TRUST_SPEC.adapters, table["adapters"], scores, strict=True)
         )
         domain = build_domain_score(domain="plugin", spec=PLUGIN_TRUST_SPEC, adapters=adapters)
-        assert domain.score == row["expected"]["score"]
+        # CPython < 3.12 uses ordinary float summation. The historical
+        # domain materializer gives 48.72 for this vector instead of 48.71.
+        expected = row["expected"]
+        expected_score = (
+            expected.get("score_python310_311", expected["score"]) if sys.version_info < (3, 12) else expected["score"]
+        )
+        assert domain.score == expected_score, f"historical vector {index}"
         assert [[adapter.score, adapter.applicable, adapter.emitted] for adapter in adapters] == row["expected"][
             "adapters"
         ]
@@ -69,23 +76,24 @@ def test_native_results_are_bound_to_local_facts(monkeypatch: pytest.MonkeyPatch
         kwargs["on_dispatch"]()
         if mode == "refusal":
             return None
+        scores: list[object] = list(expected)
         response = {
             "schema": rubric._RESULT_SCHEMA,
             "request_sha256": hashlib.sha256(wire.encode("ascii")).hexdigest(),
-            "scores": list(expected),
+            "scores": scores,
         }
         if mode == "wrong-sha":
             response["request_sha256"] = "0" * 64
         elif mode == "wrong-score":
-            response["scores"][0] = 100.0 if expected[0] != 100.0 else 0.0
+            scores[0] = 100.0 if expected[0] != 100.0 else 0.0
         elif mode == "wrong-length":
-            response["scores"].pop()
+            scores.pop()
         elif mode == "bool-score":
-            response["scores"][0] = True
+            scores[0] = True
         elif mode == "huge-score":
-            response["scores"][0] = 10**500
+            scores[0] = 10**500
         elif mode == "nonfinite":
-            response["scores"][0] = float("nan")
+            scores[0] = float("nan")
         return response
 
     monkeypatch.setattr(rubric, "runtime_answer", observed)
@@ -124,16 +132,78 @@ def test_plugin_facts_do_not_expose_manifest_values(tmp_path: Path, monkeypatch:
 
 @pytest.mark.parametrize("filename", ["plugin-rubric.v1.json", "plugin-baseline.v1.json"])
 def test_standalone_rejects_altered_packaged_scoring_data(monkeypatch: pytest.MonkeyPatch, filename: str) -> None:
-    original = rubric._asset
+    original = rubric.read_trust_asset
 
     def tampered(name: str) -> bytes:
         data = original(name)
         return data + b" " if name == filename else data
 
-    monkeypatch.setattr(rubric, "_asset", tampered)
+    monkeypatch.setattr(rubric, "read_trust_asset", tampered)
     rubric._rubric.cache_clear()
     try:
         with pytest.raises(ValueError, match="digest mismatch"):
             rubric._rubric()
     finally:
         rubric._rubric.cache_clear()
+
+
+def test_static_scan_can_omit_report_only_rubric(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    from codex_plugin_scanner.models import ScanOptions
+    from codex_plugin_scanner.scanner import scan_plugin
+
+    (tmp_path / ".codex-plugin").mkdir()
+    (tmp_path / ".codex-plugin/plugin.json").write_text(
+        json.dumps({"name": "synthetic-plugin", "version": "1.0.0", "description": "Synthetic plugin"}),
+        encoding="utf-8",
+    )
+    options = ScanOptions(ecosystem="codex", cisco_skill_scan="off", cisco_mcp_scan="off")
+    baseline = scan_plugin(tmp_path, options)
+    assert baseline.trust_report is not None
+
+    def refuse(*args, **kwargs):
+        kwargs["on_dispatch"]()
+        return None
+
+    monkeypatch.setattr(rubric, "runtime_answer", refuse)
+    with pytest.raises(NativeManifestValidationError):
+        scan_plugin(tmp_path, options)
+    compared = scan_plugin(tmp_path, replace(options, include_trust=False))
+    # Only the optional report and timestamps differ; checks and protection stay identical.
+    assert compared == replace(baseline, timestamp=compared.timestamp, trust_report=None)
+
+
+def test_inventory_rubric_refusal_does_not_publish_a_trust_claim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import aibom_trust_metadata
+
+    (tmp_path / ".codex-plugin").mkdir()
+    (tmp_path / ".codex-plugin/plugin.json").write_text(
+        json.dumps({"name": "synthetic-plugin", "version": "1.0.0"}), encoding="utf-8"
+    )
+    calls = 0
+
+    def refuse(*_args, **kwargs):
+        nonlocal calls
+        calls += 1
+        kwargs["on_dispatch"]()
+        return None
+
+    monkeypatch.setattr(rubric, "runtime_answer", refuse)
+    monkeypatch.setattr(
+        aibom_trust_metadata, "native_runner_authority", lambda *_a, **_kw: pytest.fail("unexpected claim")
+    )
+    metadata = aibom_trust_metadata.apply_local_trust_metadata(
+        SimpleNamespace(config_path=str(tmp_path)),
+        captured_at="2026-06-10T12:00:00Z",
+        item_kind="plugin",
+        metadata={"name": "synthetic-plugin", "trustResolution": {"trustScore": 100}},
+        workspace_dir=tmp_path,
+    )
+    assert calls == 1
+    assert metadata["name"] == "synthetic-plugin" and "trustResolution" not in metadata
+    assert "trustLayers" not in metadata

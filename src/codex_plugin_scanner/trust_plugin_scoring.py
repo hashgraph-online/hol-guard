@@ -6,7 +6,6 @@ import hashlib
 import json
 import time
 from functools import lru_cache
-from importlib.resources import files
 from pathlib import Path
 from typing import TypedDict, cast
 
@@ -19,7 +18,7 @@ from .models import CategoryResult
 from .path_support import path_entry_exists
 from .trust_helpers import build_adapter_score, build_domain_score, category_checks, check_percent, is_https_url
 from .trust_models import TrustDomainScore
-from .trust_specs import PLUGIN_SPEC_SHA256, PLUGIN_TRUST_SPEC
+from .trust_specs import PLUGIN_SPEC_SHA256, PLUGIN_TRUST_SPEC, read_trust_asset
 
 _FEATURE = "native-scanner-plugin-trust-rubric-v1"
 _COMMAND = "scanner-plugin-trust-rubric"
@@ -62,19 +61,10 @@ class _Rubric(TypedDict):
     adapters: list[_Adapter]
 
 
-def _asset(filename: str) -> bytes:
-    path = files("codex_plugin_scanner").joinpath(f"guard/contracts/data/trust/{filename}")
-    with path.open("rb") as stream:
-        data = stream.read(16_385)
-    if len(data) > 16_384:
-        raise ValueError("Plugin trust rubric exceeds bound.")
-    return data.replace(b"\r\n", b"\n")
-
-
 @lru_cache(maxsize=1)
 def _rubric() -> tuple[_Rubric, str, str]:
-    raw = _asset("plugin-rubric.v1.json")
-    spec = _asset("plugin-baseline.v1.json")
+    raw = read_trust_asset("plugin-rubric.v1.json")
+    spec = read_trust_asset("plugin-baseline.v1.json")
     if hashlib.sha256(raw).hexdigest() != _RUBRIC_SHA256 or hashlib.sha256(spec).hexdigest() != PLUGIN_SPEC_SHA256:
         raise ValueError("Packaged plugin trust rubric digest mismatch.")
     table = cast(_Rubric, json.loads(raw))
