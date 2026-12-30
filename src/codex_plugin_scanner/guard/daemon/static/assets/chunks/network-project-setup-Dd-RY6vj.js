@@ -1,6 +1,6 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, I as fetchSettings, l as listContextWorkspaces, a7 as controlContextAssistance, ch as manageContextWorkspace, cg as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, R as RECENT_PROJECTS_KEY, h as rememberProject, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError } from "./selection-settings-DSOUVhD6.js";
-import { c as canExpand, a as projectNames, b as canEnableNotes, n as needsRoom, d as activeProjects, e as notesChange, f as reusableProjects, s as setupClusterTeam, g as confirmedProject } from "./network-workspace-DRUjE4Nq.js";
+import { c as canExpand, a as projectNames, b as canEnableNotes, n as needsRoom, d as activeProjects, e as notesChange, f as reusableProjects, s as setupClusterTeam, g as confirmedProject } from "./network-workspace-D8jL6X0k.js";
 import { C as CloudConnector } from "./network-cloud-connector-CBsNVAUJ.js";
 import "./index-DoSb_tty.js";
 import "./workspace-model-BB4u2Iu2.js";
@@ -301,6 +301,9 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   const [extraSlot, setExtraSlot] = reactExports.useState(false);
   const [confirm, setConfirm] = reactExports.useState(false);
   reactExports.useEffect(() => () => request.current?.abort(), []);
+  reactExports.useEffect(() => {
+    if (step === "idle") team?.onSaving?.(false);
+  }, [step, team]);
   function cancel() {
     requestedFolder.current = void 0;
     setPrior(void 0);
@@ -349,8 +352,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       if (team && folder) {
         if (folder !== path) setRemember(false);
         setPath(folder);
-        setStep("unknown");
-        return;
+        return setStep("unknown");
       }
       setHelp("Couldn’t check project access. Check that CIGAR is running and try again.");
     }
@@ -468,8 +470,8 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         if (signal.aborted) return;
         if (typeof result === "string") return setStep(result);
         rememberFolder();
-        ready(result[0], result);
-        return;
+        team.onSaving?.(false);
+        return ready(result[0], result);
       }
       if (step === "revoked") {
         const current = await listContextWorkspaces(signal);
@@ -510,8 +512,6 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         setStep("proof");
         return;
       }
-    } finally {
-      team?.onSaving?.(false);
     }
     setStep("unknown");
   }

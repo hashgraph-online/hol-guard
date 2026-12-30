@@ -145,6 +145,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   const [extraSlot, setExtraSlot] = useState(false);
   const [confirm, setConfirm] = useState(false);
   useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => { if (step === "idle") team?.onSaving?.(false); }, [step, team]);
   function cancel() {
     requestedFolder.current = undefined;
     setPrior(undefined);
@@ -195,8 +196,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (team && folder) {
         if (folder !== path) setRemember(false);
         setPath(folder);
-        setStep("unknown");
-        return;
+        return setStep("unknown");
       }
       setHelp("Couldn’t check project access. Check that CIGAR is running and try again.");
     }
@@ -312,8 +312,8 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         if (signal.aborted) return;
         if (typeof result === "string") return setStep(result);
         rememberFolder();
-        ready(result[0], result);
-        return;
+        team.onSaving?.(false);
+        return ready(result[0], result);
       }
       if (step === "revoked") {
         const current = await listContextWorkspaces(signal);
@@ -355,7 +355,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         setStep("proof");
         return;
       }
-    } finally { team?.onSaving?.(false); }
+    }
     setStep("unknown");
   }
   const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : team?.apps.length === 4 ? "Choose one folder for all four" : "Choose one folder for all three";
