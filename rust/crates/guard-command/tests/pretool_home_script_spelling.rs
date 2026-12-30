@@ -121,6 +121,7 @@ fn a_skill_script_fed_a_file_outside_the_project_runs_contained() {
         format!("python3 H/{SCRIPT} < {draft}"),
         format!("python3 -I H/{SCRIPT} < {draft}"),
         format!("python3 H/{SCRIPT} < {draft}; echo done"),
+        format!("python3 H/{SCRIPT} < {draft} && echo done"),
     ] {
         home.same_answer(&command, &["~/", "$HOME/"]);
     }

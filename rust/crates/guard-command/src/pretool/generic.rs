@@ -1380,23 +1380,34 @@ fn evaluate_envelope(
             let mut joined = redirect_projection::join(projected, raw, &projection, planned);
             // `python3 ~/check.py < notes.md` was judged as a pipe above, which
             // no longer shows the redirect. Its full spelling still does.
+            let reviewed = joined.clone();
+            let judge = |payload: &Value, project_redirects| {
+                evaluate_envelope(
+                    harness,
+                    event,
+                    payload,
+                    controls,
+                    deadline,
+                    caller_context,
+                    execution_environment,
+                    project_redirects,
+                )
+            };
             nested_spelling::settle(
                 &mut joined,
                 signals.command.as_deref(),
                 payload,
                 context,
                 controls,
-                |payload| {
-                    evaluate_envelope(
-                        harness,
-                        event,
-                        payload,
-                        controls,
-                        deadline,
-                        caller_context,
-                        execution_environment,
-                        true,
-                    )
+                |full| {
+                    // The rules `joined` lists are the pipe's, so those of
+                    // the command as issued are compared here.
+                    let (issued, whole) = (judge(payload, false), judge(full, false));
+                    if nested_spelling::no_rule_lost(&issued, &whole) {
+                        judge(full, true)
+                    } else {
+                        reviewed
+                    }
                 },
             );
             return joined;

@@ -109,6 +109,27 @@ pub(super) fn settle(
     true
 }
 
+/// Whether the rules say no more about `issued` than about `full`, each judged
+/// as it stands. A command with a redirect is reviewed for a form without it,
+/// so [`settle`] alone would not see a rule only the issued text matched. A
+/// check that ran out of time saw too little to answer. One that could not
+/// read `issued` names no rule, and `full` read whole has every rule for it.
+pub(super) fn no_rule_lost(issued: &PreToolResultV1, full: &PreToolResultV1) -> bool {
+    let (Some(rules), Some(others)) = (&issued.command_extensions, &full.command_extensions) else {
+        return false;
+    };
+    let ran_out = |batch: &NativeCommandObservationsV1| {
+        let kind = batch.evaluation_error_kind.as_deref();
+        kind.is_some_and(|kind| kind.starts_with("deadline_expired"))
+    };
+    !ran_out(rules)
+        && !ran_out(others)
+        && (others.evaluation_error.is_none()
+            && rules.evaluation_error_kind.as_deref() == Some("unmodeled_construct")
+            || rules.evaluation_error_kind == others.evaluation_error_kind)
+        && every_match_kept(issued, full)
+}
+
 /// Whether every rule and permission that matched `issued` matched `full`.
 fn every_match_kept(issued: &PreToolResultV1, full: &PreToolResultV1) -> bool {
     let names = |batch: &NativeCommandObservationsV1| -> Vec<(String, String)> {
@@ -127,3 +148,7 @@ fn every_match_kept(issued: &PreToolResultV1, full: &PreToolResultV1) -> bool {
         names(issued).iter().all(|name| full.contains(name))
     })
 }
+
+#[cfg(test)]
+#[path = "generic_nested_spelling_tests.rs"]
+mod tests;
