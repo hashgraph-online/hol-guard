@@ -164,8 +164,25 @@ fn rejection(event: &str, failure: &str, snapshot: Option<bool>) -> Option<&'sta
         .then_some("post")
 }
 
-fn post_retry(direct: bool, refreshed: bool) -> bool {
-    !direct && !refreshed
+// Admission has its own fence and refresh loop. Only a resident post-tool
+// rejection may restart dispatch here, and only on the first attempt.
+fn dispatch_route(route: &str, direct: bool, refreshed: bool) -> Option<&str> {
+    match route {
+        "fence" | "refresh" => Some(route),
+        "post" if !direct && !refreshed => Some(route),
+        _ => None,
+    }
+}
+
+fn dispatch_attempts() -> [Value; 2] {
+    [false, true].map(|refreshed| {
+        let mut routes = json!({});
+        for route in ["fence", "refresh", "post"] {
+            let pair = [false, true].map(|direct| dispatch_route(route, direct, refreshed));
+            routes[route] = json!(pair);
+        }
+        routes
+    })
 }
 
 fn worker_rejections() -> Value {
@@ -206,7 +223,7 @@ pub(crate) fn refresh_plan() -> Value {
     json!({
         "transport": transport(),
         "rejections": worker_rejections(),
-        "post_retry": ([false, true].map(|direct| [false, true].map(|retried| post_retry(direct, retried)))),
+        "dispatch_attempts": dispatch_attempts(),
         "post_tool_error": SNAPSHOT_NOT_CURRENT_ERROR,
         "watch_continue": [SNAPSHOT_NOT_CURRENT_ERROR],
         "watch_delivery": {
@@ -236,7 +253,8 @@ fn review_retry_decision(
             .snapshot_present
             .then_some(request.snapshot_enforcing)
     };
-    let route = rejection(event, failure, snapshot);
+    let route = rejection(event, failure, snapshot)
+        .and_then(|route| dispatch_route(route, false, request.refreshed_once));
     if !legacy_refresh_only && request.action == "review_decide" && route == Some("fence") {
         let poll = plan_wait(
             request.elapsed_ms.unwrap_or(8_000),
@@ -251,7 +269,7 @@ fn review_retry_decision(
         && request.remaining_ms.unwrap_or(0) > 0
         && match (request.action.as_str(), route) {
             ("review_decide", Some("refresh")) => !request.refreshed_once,
-            ("review_post_tool_decide", Some("post")) => post_retry(false, request.refreshed_once),
+            ("review_post_tool_decide", Some("post")) => true,
             _ => false,
         };
     if let Some(replacement_mode) = replacement_mode(failure).filter(|_| can_refresh) {

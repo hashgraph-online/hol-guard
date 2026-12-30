@@ -34,7 +34,6 @@ from .hook_worker_native_review import (
     NativePolicyBindingRefreshError,
     review_native_edge,
     superseded_post_tool_snapshot,
-    worker_rejection,
 )
 from .hook_worker_unavailable import structured_outage_overlay, unavailable_event_code
 
@@ -50,6 +49,7 @@ def _edge_harness_response(edge: Mapping[str, object], deadline: float | None = 
 
 _OUTAGES = offline_availability()["pre_tool"]["outages"]
 _SETTLEMENT = offline_availability()["pre_tool"]["settlement"]
+_REFRESH = offline_availability()["review_refresh"]
 
 
 class _HookWorkerMetrics(Protocol):
@@ -176,7 +176,8 @@ class HookWorkerNativeMixin:
         post_tool_evidence = delivery.attempt if delivery is not None else None
         if post_tool_evidence is None and evidence_plan(event_name)["edge"] == "post":
             post_tool_evidence = PostToolEvidenceAttempt()
-        for retried in (False, True):
+        rejections = _REFRESH["rejections"].get(event_name, {})
+        for attempt in _REFRESH["dispatch_attempts"]:
             edge, direct_answer = dispatch_native_review(
                 self,
                 payload=payload,
@@ -205,7 +206,9 @@ class HookWorkerNativeMixin:
                     return _edge_harness_response(edge, deadline), True
                 break
             failure = native_resident_client_failure_code()
-            route = worker_rejection(event_name, failure, policy_snapshot, direct=direct_answer, retried=retried)
+            state = 0 if policy_snapshot is None else 1 + int(policy_snapshot.get("mode") == "enforce")
+            row = rejections.get(failure)
+            route = attempt[row[state]][int(direct_answer)] if row and row[state] else None
             if route == "fence":
                 raise PolicySourceFenceBusyError(failure)
             if route == "refresh" and failure is not None and policy_snapshot is not None:

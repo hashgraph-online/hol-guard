@@ -79,19 +79,6 @@ def _accepts_refreshed_binding(snapshot: Mapping[str, object] | None, mode: str)
     return snapshot is not None and row is not None and row[int(snapshot.get("mode") == "enforce")] is True
 
 
-def worker_rejection(
-    event: str, failure: str | None, snapshot: Mapping[str, object] | None, *, direct: bool, retried: bool
-) -> str | None:
-    """Decode the resident's rejection for an absent, recording or enforcing binding."""
-    row = _REFRESH["rejections"].get(event, {}).get(failure)
-    if row is None:
-        return None
-    route = row[0 if snapshot is None else 1 + int(snapshot.get("mode") == "enforce")]
-    if route == "post" and not _REFRESH["post_retry"][int(direct)][int(retried)]:
-        return None
-    return route
-
-
 def superseded_post_tool_snapshot(
     worker: _HookWorkerNativeHost,
     policy_snapshot: Mapping[str, object],

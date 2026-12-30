@@ -2393,7 +2393,10 @@
       "pending": "native_policy_update_in_progress",
       "reason": "Guard is finishing a policy update; this action was not run. Retry after 8 seconds."
     },
-    "post_retry": [[true, false], [false, false]],
+    "dispatch_attempts": [
+      {"fence": ["fence", "fence"], "refresh": ["refresh", "refresh"], "post": ["post", null]},
+      {"fence": ["fence", "fence"], "refresh": ["refresh", "refresh"], "post": [null, null]}
+    ],
     "rejections": {
       "PreToolUse": {
         "native_business_source_mutation_in_progress": ["fence", "fence", "fence"],
