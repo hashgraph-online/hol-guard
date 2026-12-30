@@ -6,6 +6,7 @@ import json
 import os
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -175,11 +176,39 @@ def test_the_lane_is_claimed_back_from_a_silent_process(
     assert daemon_publisher.rebinds == 1
 
 
-def test_a_publication_refused_as_stale_waits_for_the_one_that_displaced_it(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_refused_publication_waits_only_while_another_one_publishes(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = _Clock(monkeypatch)
     reclaim = windows_ack.WindowsAckReclaim()
-    reclaim.note(STALE, publishing=True)
-    assert reclaim.held(clock.now)
-    assert not reclaim.held(clock.now + 31.0)
+    reclaim.note(STALE)
+    assert reclaim.held(clock.now, lambda: True)
+    assert not reclaim.held(clock.now + 31.0, lambda: True)
+    assert not reclaim.held(clock.now, lambda: False)
+    # Nobody was publishing, so a later publication does not start the wait again.
+    assert not reclaim.held(clock.now, lambda: True)
     reclaim.settled()
     assert not reclaim.waiting
+
+
+def test_a_known_peer_keeps_its_time_after_its_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = _Clock(monkeypatch)
+    monkeypatch.setattr(windows_ack, "windows_process_liveness", lambda _pid: True, raising=False)
+    reclaim = windows_ack.WindowsAckReclaim()
+    reclaim.saw_peer(os.getpid() + 1)
+    reclaim.note(STALE)
+    assert reclaim.held(clock.now + 29.0, lambda: False)
+
+
+def test_a_refused_publisher_claims_the_lane_as_soon_as_nobody_publishes(
+    daemon_publisher: _Publisher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = _Clock(monkeypatch)
+    busy = True
+    monkeypatch.setattr(daemon_publisher, "_lane_turn", lambda: SimpleNamespace(busy=lambda: busy), raising=False)
+    for _ in range(5):
+        daemon_publisher._renew_direct_lane_ack()
+        clock.now += 1.0
+    assert daemon_publisher.rebinds == 0
+
+    busy = False
+    daemon_publisher._renew_direct_lane_ack()
+    assert daemon_publisher.rebinds == 1

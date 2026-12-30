@@ -7,7 +7,7 @@ import binascii
 import json
 import os
 import time
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -54,17 +54,16 @@ class WindowsAckReclaim:
         self._quiet_until = 0.0
         self._ask_peer_at = 0.0
 
-    def note(self, error: Exception, *, publishing: bool = False) -> None:
+    def note(self, error: Exception) -> None:
         """Record a refused write.
 
-        A write refused while this publisher was publishing means that another
-        one published in the meantime and its ACK is still on the way.
+        A stale refusal means that another publisher bound the lane in the
+        meantime, and its ACK may still be on the way.
         """
 
         if str(error) == _CONSUMER_STALE:
             self._displaced = True
-            if publishing or self._peer is not None:
-                self._quiet_until = time.monotonic() + _PEER_PUBLISH_SECONDS
+            self._quiet_until = time.monotonic() + _PEER_PUBLISH_SECONDS
 
     def saw_peer(self, pid: int) -> None:
         """Another live publisher serves the lane now."""
@@ -85,10 +84,18 @@ class WindowsAckReclaim:
 
         return self._displaced
 
-    def held(self, now: float) -> bool:
-        """Whether the publisher that took the lane may still open it."""
+    def held(self, now: float, publishing: Callable[[], bool]) -> bool:
+        """Whether the publisher that took the lane may still open it.
+
+        A publisher that was never seen serving the lane is known only by the
+        turn it holds while it publishes. Once `publishing` says that nobody
+        holds it, no ACK is on the way and waiting longer opens nothing.
+        """
 
         if not self._displaced or now >= self._quiet_until:
+            return False
+        if self._peer is None and not publishing():
+            self._quiet_until = 0.0
             return False
         if self._peer is not None and now >= self._ask_peer_at:
             self._ask_peer_at = now + _PEER_LIVENESS_SECONDS

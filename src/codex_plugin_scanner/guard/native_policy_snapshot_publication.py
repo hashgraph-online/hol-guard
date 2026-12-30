@@ -47,6 +47,7 @@ from .native_policy_snapshot_harness_postures import (
     sidecar_generation_to_retire,
     valid_harness_postures,
 )
+from .native_policy_snapshot_lane_turn import LANE_TURN_WAIT_SECONDS
 from .native_policy_snapshot_publisher_transport import (
     NativePolicySnapshotRetryError,
     plan_publication_renewal,
@@ -232,7 +233,24 @@ class NativePolicySnapshotPublicationMixin:
     def _publish_once(self, *, renew_after_generation: int | None = None) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)
         with publisher._direct_evidence_publish_lock:
-            self._publish_and_record_consumer(renew_after_generation=renew_after_generation)
+            try:
+                self._publish_and_record_consumer(renew_after_generation=renew_after_generation)
+            finally:
+                publisher._finish_lane_turn()
+
+    def _take_lane_turn(self, publish_epoch: int, *, lasting: bool) -> bool:
+        """Wait while another publisher opens its lane. False when this policy is out of date.
+
+        A one-shot publisher answers one waiting hook, so it does not wait.
+        """
+
+        publisher = cast("NativePolicySnapshotPublisher", self)
+
+        def outdated() -> bool:
+            return publisher._closed or publisher._evidence_quiesce_requested or publisher._epoch != publish_epoch
+
+        publisher._lane_turn().take(wait_seconds=LANE_TURN_WAIT_SECONDS if lasting else 0.0, give_up=outdated)
+        return not outdated()
 
     def _publish_and_record_consumer(self, *, renew_after_generation: int | None) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)
@@ -390,6 +408,12 @@ class NativePolicySnapshotPublicationMixin:
                 consumer_receipt = confirm_windows_consumer
             elif readiness_lease is not None and os.name != "nt":
                 consumer_receipt = readiness_lease.confirm_consumer
+            if (
+                direct_lane is not None
+                and os.name == "nt"
+                and not self._take_lane_turn(publish_epoch, lasting=evidence_owned)
+            ):
+                return
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
             resident_observation: list[object] = []
             renewal_due_at_ms: int | None = None

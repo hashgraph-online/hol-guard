@@ -42,6 +42,7 @@ from .native_policy_snapshot_direct_lane_windows import (
     prune_windows_ack,
     windows_lane_peer,
 )
+from .native_policy_snapshot_lane_turn import LaneTurn
 from .resident_evidence_drain import EVIDENCE_SCHEDULED_RECOVERY_FEATURE, EVIDENCE_SHUTDOWN_RECOVERY_FEATURE
 
 DIRECT_LANE_ACK_DIRECTORY = "direct-lane"
@@ -68,6 +69,8 @@ _DATABASE_FILE_NAMES = frozenset({"guard.db", "guard.db-wal", "guard.db-shm", "g
 # Serializes each barrier value change with its file operation, so a renewal
 # can never resurrect an ACK that a concurrent withdrawal just unlinked.
 _ACK_LOCK = threading.Lock()
+# Further writes of one publication's ACK before the publisher's next poll.
+_ACK_RETRIES = 2
 # The final evidence drain needs the last consumer even while native ACK
 # withdrawal is doing I/O. Writers keep ACK ordering (ACK lock first); only
 # the brief metadata access is shared with readers, never the file operation.
@@ -225,6 +228,8 @@ class NativePolicySnapshotDirectLaneAck:
     _windows_ack: WindowsAckPublication | None = None
     _windows_ack_features: frozenset[str] = frozenset()
     _windows_ack_reclaim: WindowsAckReclaim | None = None
+    _windows_lane_turn: LaneTurn | None = None
+    _evidence_quiesce_requested = False
     # A shared lock held while this publisher keeps an ACK, so a new
     # publisher can tell a live peer's ACK from one a dead process left.
     _direct_lane_liveness_fd: int | None = None
@@ -387,10 +392,43 @@ class NativePolicySnapshotDirectLaneAck:
                 self._write_direct_lane_ack_locked(unless_superseded=True)
             now = time.monotonic()
             displaced = self._windows_ack_reclaim
-            reclaim = displaced is not None and not displaced.held(now) and displaced.due(now)
+            reclaim = displaced is not None and not displaced.held(now, self._lane_turn().busy) and displaced.due(now)
         rebind = getattr(self, "_rebind_direct_lane", None)
         if reclaim and callable(rebind):
             rebind()
+
+    def _lane_turn(self) -> LaneTurn:
+        if self._windows_lane_turn is None:
+            self._windows_lane_turn = LaneTurn(self.guard_home)
+        return self._windows_lane_turn
+
+    def _finish_lane_turn(self) -> None:
+        """Retry an ACK that was not written, then let the next publisher bind.
+
+        The runtime prepares the ACK within a short deadline that a loaded
+        machine can miss. Nobody else binds during this turn, so the
+        publication is still current and only its ACK is written again.
+        """
+
+        turn = self._windows_lane_turn
+        if turn is None or not turn.mine:
+            return
+        try:
+            # A one-shot publisher answers one waiting hook, so it does not retry.
+            for _ in range(_ACK_RETRIES if self._direct_evidence_drain_enabled else 0):
+                with _ACK_LOCK:
+                    reclaim = self._windows_ack_reclaim
+                    if (
+                        self._direct_lane_ack_target is None
+                        or not self._acked_value
+                        or self._direct_lane_lease_expires_at_ms > 0
+                        or self._evidence_quiesce_requested
+                        or (reclaim is not None and reclaim.waiting)
+                    ):
+                        return
+                    self._write_direct_lane_ack_locked(unless_superseded=True)
+        finally:
+            turn.release()
 
     def _stand_down_for_windows_peer(self) -> bool:
         """Leave the lane to the lasting publisher that displaced this one.
@@ -410,7 +448,7 @@ class NativePolicySnapshotDirectLaneAck:
             if reclaim is None:
                 reclaim = self._windows_ack_reclaim = WindowsAckReclaim()
             reclaim.saw_peer(peer)
-        if peer is not None or (reclaim is not None and reclaim.held(time.monotonic())):
+        if peer is not None or (reclaim is not None and reclaim.held(time.monotonic(), self._lane_turn().busy)):
             with _ACK_LOCK:
                 self._direct_lane_ack_target = None
                 self._direct_lane_lease_expires_at_ms = 0
@@ -717,7 +755,7 @@ class NativePolicySnapshotDirectLaneAck:
             if os.name == "nt" and self._direct_evidence_drain_enabled:
                 if self._windows_ack_reclaim is None:
                     self._windows_ack_reclaim = WindowsAckReclaim()
-                self._windows_ack_reclaim.note(error, publishing=not unless_superseded)
+                self._windows_ack_reclaim.note(error)
             self._release_workspace_readiness_lease()
 
 
