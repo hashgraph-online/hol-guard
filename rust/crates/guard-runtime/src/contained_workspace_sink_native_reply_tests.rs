@@ -36,6 +36,8 @@ fn a_refusal_that_says_nothing_useful_is_reworded() {
         let failure = envelope(reply).unwrap_err();
         assert_eq!(failure.reason, INVALID_COMMAND);
         assert_eq!(failure.message, clear);
-        assert!(clear.contains("nothing ran. Run "));
+        assert!(clear.contains(". Run "));
+        // A step before the sandbox may already have run on the host.
+        assert!(!clear.contains("nothing ran"));
     }
 }

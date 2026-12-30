@@ -85799,7 +85799,8 @@
         "command": "cd ${HOME}/other-project && python3 -m pytest -q"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_sandbox": true
     },
     {
       "id": "neg-cd-sibling-root-session-venv-python-pytest",
@@ -85814,7 +85815,7 @@
         "command": "cd ${HOME}/other-project && ${WORKTREE}/.venv/bin/python -m pytest -q"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "review"
     },
     {
       "id": "neg-cd-sibling-root-session-venv-python-pytest-setting",
@@ -85829,7 +85830,7 @@
         "command": "cd ${HOME}/other-project && PYTHONPATH=src ${WORKTREE}/.venv/bin/python -m pytest -q"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "review"
     },
     {
       "id": "status-tail-cd-worktree-venv-pytest",

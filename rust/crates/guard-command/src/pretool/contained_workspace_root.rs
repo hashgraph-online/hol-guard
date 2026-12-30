@@ -186,12 +186,13 @@ fn launched_words(command: &str, cwd: &Path) -> Option<Vec<String>> {
     };
     // `PYTHONPATH=src python -m pytest` launches the program after the setting.
     // One that sets `PATH` looks its program up elsewhere, so it is kept.
-    let words: Vec<String> = run
-        .split_whitespace()
+    // The sink reads a quoted path as one word, so this check does too.
+    let words: Vec<String> = crate::command_launcher_floors::shlex_split(run)
+        .unwrap_or_else(|_| run.split_whitespace().map(str::to_owned).collect())
+        .into_iter()
         .skip_while(|word| {
             crate::command_tokens::env_assignment_name(word).is_some() && !word.starts_with("PATH=")
         })
-        .map(str::to_owned)
         .collect();
     if !crate::contained_package_test::is_package_test(&words) {
         return Some(words);

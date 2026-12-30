@@ -433,7 +433,8 @@ fn a_program_is_judged_from_the_project_the_run_enters() {
     let other = home.join("projects/other");
     std::fs::create_dir_all(other.join(".git")).unwrap();
     std::fs::write(other.join("pyproject.toml"), "[project]\n").unwrap();
-    for project in [&ws, &other] {
+    let spaced = ws.join("my tools");
+    for project in [&ws, &other, &spaced] {
         path_with(project, ".venv/bin", "python");
     }
     let (root, entered) = (ws.display(), other.display());
@@ -445,6 +446,11 @@ fn a_program_is_judged_from_the_project_the_run_enters() {
         (format!("cd {root} && .venv/bin/python -m pytest"), true),
         (format!("cd {entered} && {session_python}"), false),
         (format!("cd ~/projects/other; {session_python}"), false),
+        // A space in a quoted path does not hide the program.
+        (
+            format!("cd {entered} && \"{root}/my tools/.venv/bin/python\" -m pytest"),
+            false,
+        ),
         (
             format!("cd {entered} && PYTHONPATH=src {session_python}"),
             false,
