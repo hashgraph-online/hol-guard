@@ -125,6 +125,12 @@ pub(crate) fn evaluate_resident(request: &Value) -> Result<Vec<u8>, String> {
 }
 
 fn respond(request: &LoadRequest) -> Result<Vec<u8>, String> {
+    if request.schema == "guard-cluster-access.v1" {
+        // Check the same managed policy and alpha switch as the inbox itself.
+        let enabled = agent_networks_enabled(&request.guard_home);
+        return serde_json::to_vec(&json!({"enabled": enabled}))
+            .map_err(|_| "guard_config_response_encode_failed".to_owned());
+    }
     if request.schema != SCHEMA {
         return Err("guard_config_request_invalid".to_owned());
     }

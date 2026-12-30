@@ -21,6 +21,7 @@ from ...version import __version__
 from ..browser_opener import open_browser_url
 from ..dpop_key_binding import signed_dpop_proof
 from ..mdm.network import managed_urlopen
+from ..native_guard_config import cluster_access_enabled
 from ..native_guard_store import NativeGuardStoreUnavailable, unavailable_outbox_status
 from ..native_policy_bundle import PolicyBundleNativeError, PolicyBundleNativeUnavailableError
 from ..native_runner_authority import NativeRunnerAuthorityError
@@ -485,6 +486,8 @@ def build_device_authorization_request_body(
         payload["requested_machine_location_label"] = machine_location_label.strip()
     if cloud_actions_declined:
         payload["cloud_actions"] = "off"
+    if "guard:cluster.inbox" in scopes:
+        payload["network_enrollment"] = "on"
     return urllib.parse.urlencode(payload)
 
 
@@ -1151,7 +1154,26 @@ def run_guard_device_connect_command(
     machine_label: str | None = None,
     include_sync_auth_context: bool = False,
     cloud_actions_declined: bool = False,
+    recipient_profile: str | None = None,
 ) -> dict[str, object]:
+    runtime_id, runtime_label = HEADLESS_RUNTIME_ID, HEADLESS_RUNTIME_LABEL
+    scopes = _resolve_guard_device_scopes(ci_safe=ci_safe)
+    if recipient_profile is not None:
+        from uuid import UUID
+
+        try:
+            canonical = str(UUID(recipient_profile))
+        except ValueError:
+            canonical = None
+        if connect_url != DEFAULT_GUARD_CONNECT_URL or canonical != recipient_profile:
+            raise ValueError("Use the original Cluster invitation.")
+        if not cluster_access_enabled(store.guard_home):
+            raise ValueError("Turn on Clusters in Experimental settings in Guard alpha first.")
+        if store.get_oauth_local_credentials(allow_primary=True):
+            raise ValueError("Use a separate Guard profile to keep the existing sign-in.")
+        runtime_id, runtime_label = f"cluster-{recipient_profile}", "Private Cluster inbox"
+        scopes = ("guard:cluster.inbox", "guard:offline_access")
+        cloud_actions_declined = True
     prepare_guard_cloud_connect_authorization(store)
     device = store.get_device_metadata()
     _, allowed_origin = resolve_connect_url(connect_url)
@@ -1162,10 +1184,10 @@ def run_guard_device_connect_command(
         machine_id=str(device["installation_id"]),
         machine_label=resolved_machine_label or str(device["device_label"]),
         machine_location_label=resolve_machine_location_label(),
-        runtime_id=HEADLESS_RUNTIME_ID,
-        runtime_label=HEADLESS_RUNTIME_LABEL,
+        runtime_id=runtime_id,
+        runtime_label=runtime_label,
         client_id=oauth_client.client_id,
-        scopes=_resolve_guard_device_scopes(ci_safe=ci_safe),
+        scopes=scopes,
         cloud_actions_declined=cloud_actions_declined,
     )
     restarts_left = DEVICE_CODE_LOST_APPROVAL_RESTARTS
@@ -1219,6 +1241,10 @@ def run_guard_device_connect_command(
             approval_lost = True
             continue
         break
+    if recipient_profile is not None and (
+        set(token_result.scope.split()) != set(scopes) or not cluster_access_enabled(store.guard_home)
+    ):
+        raise RuntimeError("Cluster inbox approval changed. Reconnect from Guard.")
     if token_result.refresh_token is None:
         raise RuntimeError("Guard OAuth token exchange failed: missing refresh token.")
     timestamp = now or datetime.now(timezone.utc).isoformat()
@@ -1233,8 +1259,8 @@ def run_guard_device_connect_command(
         supply_chain_entitlement=token_result.supply_chain_entitlement,
         workspace_id=token_result.workspace_id,
         cloud_user_profile=token_result.cloud_user_profile,
-        runtime_id=HEADLESS_RUNTIME_ID,
-        runtime_label=HEADLESS_RUNTIME_LABEL,
+        runtime_id=runtime_id,
+        runtime_label=runtime_label,
         access_token=token_result.access_token,
         access_token_expires_at=token_result.access_token_expires_at,
         now=timestamp,

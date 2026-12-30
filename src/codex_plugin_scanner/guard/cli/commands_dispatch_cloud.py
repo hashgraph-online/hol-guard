@@ -192,6 +192,26 @@ def _run_guard_connect_command(
         print(str(error), file=sys.stderr)
         return 2
     headless = bool(getattr(args, "headless", False))
+    profile = getattr(args, "cluster_inbox", None)
+    if profile is not None:
+        from .connect_flow import run_guard_device_connect_command
+
+        if not headless or ci_safe or getattr(args, "cloud_workspace", None):
+            print("Use the headless connection from your Cluster invitation.", file=sys.stderr)
+            return 2
+        try:
+            run_guard_device_connect_command(
+                store=store,
+                connect_url=args.connect_url,
+                recipient_profile=profile,
+                announce_copy=_announce_guard_device_connect_copy,
+                wait_timeout_seconds=int(getattr(args, "wait_timeout_seconds", 180) or 180),
+            )
+        except (ValueError, RuntimeError, OSError) as error:
+            print(str(error), file=sys.stderr)
+            return 1
+        _emit("connect", {"status": "inbox_authorized"}, getattr(args, "json", False))
+        return 0
     payload, exit_code = _build_guard_device_connect_payload(
         store=store,
         connect_url=args.connect_url,
