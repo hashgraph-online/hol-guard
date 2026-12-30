@@ -303,7 +303,9 @@ def _python(content: str, root: Path | None, path: Path | None) -> ProcessEviden
     ):
         return ProcessEvidence(git_review_gaps=dict.fromkeys(review_lines, FindingReviewGap.GIT_BINDINGS))
     forwarded = {c.lineno for c in calls if isinstance(c.args[0], ast.BinOp)}
-    callers_unverified = forwarded and (root is None or path is None or not standalone_script(root, path, content))
+    callers_unverified = forwarded and (
+        root is None or path is None or not standalone_script(root, path, content, separate_tools=True)
+    )
     edits: dict[ast.expr, str] = {c.func: "subprocess.call" for c in calls}
     allowed = {"PATH", "HOME", "XDG_CONFIG_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"}
     filters: set[ast.DictComp] = set()

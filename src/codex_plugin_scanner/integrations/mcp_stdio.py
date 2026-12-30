@@ -6,7 +6,7 @@ import re
 
 def has_source_encoding(source: str) -> bool:
     """A coding declaration can make Python parse different text than the UTF-8 scanner."""
-    return any(re.match(r"^[ \t\f]*#.*?coding[:=]", line) for line in source.split("\n", 2)[:2])
+    return any(re.match(r"^[ \t\f]*#.*?coding[:=]", line) for line in re.split(r"\r\n?|\n", source, maxsplit=2)[:2])
 
 
 def _startup(source: str, *, discovery: bool) -> ast.Attribute | None:

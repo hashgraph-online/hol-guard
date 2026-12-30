@@ -6,11 +6,10 @@ import ast
 import os
 import re
 import stat
-import sys
 from pathlib import Path
 
 from ..path_support import read_bytes_file_within_root
-from .mcp_stdio import has_source_encoding
+from .separate_python import separate_python, shares_a_standard_name
 
 # Only separate plain filename arguments from a literal syntax check. Keep
 # the whole line for substitutions, nested quoting and compound commands.
@@ -39,64 +38,17 @@ def _literal_syntax_check(line: bytes) -> re.Match[bytes] | None:
     return None
 
 
-_SIBLING_IMPORTS = {
-    "argparse",
-    "collections",
-    "datetime",
-    "hashlib",
-    "json",
-    "os",
-    "pathlib",
-    "re",
-    "shutil",
-    "stat",
-    "subprocess",
-    "sys",
-    "tempfile",
-    "textwrap",
-    "time",
-    "typing",
-}
-_REFLECTION = {"compile", "eval", "exec", "getattr", "globals", "locals", "vars"}
-_STARTUP_MODULES = {"sitecustomize", "usercustomize"}
+def standalone_script(root: Path, script: Path, content: str, *, separate_tools: bool = False) -> bool:
+    """Check that no other file in the package imports this Python script.
 
-
-def _separate_python(relative: Path, data: bytes) -> bool:
-    """Accept a script that cannot load the checked file or replace one of its modules."""
-    names = {part.lower() for part in relative.with_suffix("").parts}
-    if names & (_STARTUP_MODULES | {name.lower() for name in sys.stdlib_module_names}):
-        return False
-    try:
-        source = data.decode()
-        if has_source_encoding(source):
-            return False
-        nodes = list(ast.walk(ast.parse(source)))
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return False
-    for node in nodes:
-        if isinstance(node, ast.Import) and any(a.name.split(".")[0] not in _SIBLING_IMPORTS for a in node.names):
-            return False
-        if isinstance(node, ast.ImportFrom) and (
-            node.level
-            or (node.module or "").split(".")[0] not in _SIBLING_IMPORTS
-            or any(a.name in {"*", "modules"} for a in node.names)
-        ):
-            return False
-        if isinstance(node, ast.Name) and (
-            node.id in _REFLECTION or (node.id.startswith("__") and node.id not in {"__file__", "__name__", "__doc__"})
-        ):
-            return False
-        if isinstance(node, ast.Attribute) and (node.attr.startswith("__") or node.attr == "modules"):
-            return False
-    return True
-
-
-def standalone_script(root: Path, script: Path, content: str) -> bool:
-    """Check that no other file in the package imports this Python script."""
+    Any other Python file leaves that open, unless ``separate_tools`` accepts one
+    that can neither load nor start the script.
+    """
     if script.suffix != ".py" or not script.stem.isascii() or not script.stem.isidentifier():
         return False
     if script.stem in {"__init__", "__main__", "setup", "conftest"}:
         return False
+    separate_tools = separate_tools and not shares_a_standard_name(Path(script.name))
     pending = [root]
     found = False
     siblings = 0
@@ -128,7 +80,7 @@ def standalone_script(root: Path, script: Path, content: str) -> bool:
                             return False
                         found = True
                         continue
-                    separate = path.suffix == ".py" and _separate_python(path.relative_to(root), data)
+                    separate = separate_tools and path.suffix == ".py" and separate_python(path.relative_to(root), data)
                     if not separate and path.suffix.lower() in {
                         ".py",
                         ".pyw",
