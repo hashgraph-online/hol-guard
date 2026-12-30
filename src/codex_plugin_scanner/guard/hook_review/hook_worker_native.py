@@ -177,6 +177,7 @@ class HookWorkerNativeMixin:
         if post_tool_evidence is None and evidence_plan(event_name)["edge"] == "post":
             post_tool_evidence = PostToolEvidenceAttempt()
         rejections = _REFRESH["rejections"].get(event_name, {})
+        edge: dict[str, object] | None = None
         for attempt in _REFRESH["dispatch_attempts"]:
             edge, direct_answer = dispatch_native_review(
                 self,

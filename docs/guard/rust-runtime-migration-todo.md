@@ -92,7 +92,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Combined review and merge
 
-- [ ] Repeat the installed nested TypeScript launch on a fresh request. At `3ad850a4f2`, both sinks preserved requests on directory mismatch. In-process dispatch succeeded and rejected replay. The CLI consumed a fresh request and returned 126 with `native_pre_tool_unavailable`. Confirm a valid CLI launch and replay refusal with the original time limits.
+- [x] Repeat the installed nested TypeScript launch on a fresh request. At `3ad850a4f2`, both sinks preserved requests on directory mismatch. The first CLI launch returned 126 with `native_pre_tool_unavailable`. With the original time limits, fresh in-process and CLI launches both completed and rejected replay.
 
 - [x] Check the combined branch at `3ad850a4f2`. All 1,282 Guard Python files in the installed macOS arm64 wheel matched the source byte for byte. The launch settlement and contained request checks passed 18 cases on 3.63.0 and 14 on 3.62.0, with four skips on the older runtime. The build used optimization level zero for the runtime crate.
 - [x] Check hosted results at `3ad850a4f2`. After retrying a native gate that failed during lane setup, 310 checks passed and 42 skipped. Both Windows retirement selections passed. No review threads remained open. Approval was still required.
