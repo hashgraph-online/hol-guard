@@ -673,6 +673,9 @@ impl SupplyChainStore for ResidentSupplyChainStore {
             return None;
         }
         let payload = self.oauth_local_credentials()?;
+        if inbox_only(&payload) {
+            return None;
+        }
         let nonempty = |k: &str| {
             payload
                 .get(k)
@@ -1390,11 +1393,17 @@ pub(crate) fn read_guard_oauth_credentials(store: &dyn SupplyChainStore) -> Eval
     }
 }
 
-impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
-    fn resolve_guard_sync_auth_context(
+fn inbox_only(credentials: &Value) -> bool {
+    credentials["runtime_id"]
+        .as_str()
+        .is_some_and(|id| id.starts_with("cluster-"))
+}
+
+impl ResidentGuardSyncRunner {
+    pub(crate) fn resolve_device_auth(
         &self,
         store: &dyn SupplyChainStore,
-        _allow_primary_repair: bool,
+        for_inbox: bool,
         force_refresh: bool,
     ) -> EvalResult<Map<String, Value>> {
         use guard_command::guard_sync_transport as gst;
@@ -1457,6 +1466,9 @@ impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
         // credential as `NotFound` ("not configured") and falling back to
         // local-only evaluation.
         let oauth_credentials = read_guard_oauth_credentials(store)?;
+        if !for_inbox && inbox_only(&oauth_credentials) {
+            return Err(EvalError::NotFound("Account sync is off.".to_owned()));
+        }
         let issuer = oauth_credentials
             .get("issuer")
             .and_then(Value::as_str)
@@ -1500,6 +1512,7 @@ impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
                 // under `oauth-refresh.lock`. The reloader hands the loop the
                 // latest stored credential when a peer rotated mid-flight.
                 let store_ref = store;
+                let runtime_id = &oauth_credentials["runtime_id"];
                 let refreshed = crate::oauth_refresh::refresh_oauth_access_token(
                     store,
                     &oauth_credentials,
@@ -1522,6 +1535,7 @@ impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
                                 )
                                 .ok()
                             })
+                            .filter(|creds| &creds["runtime_id"] == runtime_id)
                             .and_then(|creds| {
                                 let rt = creds
                                     .get("refresh_token")
@@ -1553,6 +1567,18 @@ impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
         ctx.insert("issuer".to_owned(), Value::String(issuer.to_owned()));
         Ok(ctx)
     }
+}
+
+impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
+    fn resolve_guard_sync_auth_context(
+        &self,
+        store: &dyn SupplyChainStore,
+        _allow_primary_repair: bool,
+        force_refresh: bool,
+    ) -> EvalResult<Map<String, Value>> {
+        self.resolve_device_auth(store, false, force_refresh)
+    }
+
     fn validate_guard_sync_url(&self, sync_url: &str, issuer: Option<&str>) -> EvalResult<String> {
         guard_command::guard_sync_transport::validate_guard_sync_endpoint(sync_url, issuer)
             .map_err(EvalError::Validation)

@@ -117,7 +117,9 @@ export function PrivateInbox({ network, device, suggestion, inactive, signIn, do
       done(address);
     } catch (reason) {
       if (id !== version.current) return;
-      if (recover && !creating && !(reason instanceof NetworkConsentRequired)) {
+      // Recipient retries must verify the saved address against the approved
+      // profile in the runtime. Device identity alone is not enough.
+      if (recover && !recipient && !creating && !(reason instanceof NetworkConsentRequired)) {
         const saved = await recover().catch(() => undefined);
         if (id !== version.current) return;
         if (saved) {

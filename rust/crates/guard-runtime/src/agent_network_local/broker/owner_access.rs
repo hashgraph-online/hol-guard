@@ -1,7 +1,7 @@
 //! Only the Cloud issuer and the broker verify signatures and authorize requests.
 //! These extra client checks prevent mixing pairings across an account switch.
 use super::*;
-use crate::cloud_bundle_fetch::resolve_auth;
+use crate::cloud_bundle_fetch::auth_error;
 use crate::package_authority_op::ResidentSupplyChainStore;
 use agent_network_transport::enrollment::{self as oauth, DeviceKey};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -133,7 +133,15 @@ impl Pairing {
             &home.join(crate::local_store_read::STORE_FILE_NAME),
             home,
         );
-        let context = brokered(|| resolve_auth(&store, false, None)).map_err(|e| match e {
+        let runner = crate::package_authority_op::ResidentGuardSyncRunner {
+            auth_context_override: None,
+        };
+        let context = brokered(|| {
+            runner
+                .resolve_device_auth(&store, true, false)
+                .map_err(auth_error)
+        })
+        .map_err(|e| match e {
             SyncError::AuthExpired(reason) if reason == "credentials_secret_unavailable" => {
                 unavailable()
             }
