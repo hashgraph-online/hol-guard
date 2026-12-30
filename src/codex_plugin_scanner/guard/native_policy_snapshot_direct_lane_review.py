@@ -5,8 +5,8 @@ blocked-request mode from Guard config, links the approval center from its
 runtime state, binds the queued request to its store's connection source, and
 rebuilds the action envelope with its own working directory. A resident that
 queues such a request without the daemon needs those same four facts, as the
-daemon had them when it published. A fact the resident cannot accept is left
-out, so such a hook defers to this daemon.
+daemon had them when it published. The resident's DirectLaneReviewFacts
+checks each observation independently when admitting the binding.
 """
 
 from __future__ import annotations
@@ -15,22 +15,16 @@ import os
 import sqlite3
 from collections.abc import Mapping
 
+from .native_policy_snapshot_codec import _utf8_size_v3
+from .native_policy_snapshot_constants import POLICY_SNAPSHOT_MAX_JSON_STRING_BYTES
 from .store_approval_queries import read_hook_approval_center_origin
 
-# Mirrors the resident limits in guard-policy-snapshot's direct_lane module.
-_MAX_REVIEW_FACT_BYTES = 256
-_MAX_PATH_BYTES = 4096
-_BLOCKED_REQUEST_MODES = frozenset({"ask", "safe-alternative"})
 
-
-def _text_fact(value: object, limit: int) -> str | None:
-    if not isinstance(value, str) or not value or "\0" in value:
+def _wire_text(value: object) -> str | None:
+    if not isinstance(value, str):
         return None
-    try:
-        length = len(value.encode("utf-8"))
-    except UnicodeEncodeError:
-        return None
-    return value if length <= limit else None
+    size = _utf8_size_v3(value)
+    return value if size is not None and size <= POLICY_SNAPSHOT_MAX_JSON_STRING_BYTES else None
 
 
 def _read_origin(store: object) -> tuple[bool, str | None]:
@@ -43,7 +37,7 @@ def _read_origin(store: object) -> tuple[bool, str | None]:
         origin = read_hook_approval_center_origin(store)
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         return False, None
-    return True, _text_fact(origin, _MAX_REVIEW_FACT_BYTES)
+    return True, _wire_text(origin)
 
 
 def approval_center_origin(store: object) -> str | None:
@@ -63,12 +57,7 @@ def review_host_cwd() -> str | None:
         cwd = os.getcwd()
     except OSError:
         return None
-    return _text_fact(cwd, _MAX_PATH_BYTES)
-
-
-def _review_oauth_source(store: object) -> str | None:
-    # ``add_approval_request`` binds a queued request to this source.
-    return _text_fact(getattr(store, "_guard_source", None), _MAX_REVIEW_FACT_BYTES)
+    return _wire_text(cwd)
 
 
 def recheckable_review_facts(store: object) -> tuple[str | None, str | None] | None:
@@ -96,9 +85,9 @@ def with_review_facts(
         return None
     bound = dict(binding)
     facts = {
-        "blocked_request_mode": blocked_request_mode if blocked_request_mode in _BLOCKED_REQUEST_MODES else None,
+        "blocked_request_mode": _wire_text(blocked_request_mode),
         "approval_center_origin": approval_center_origin(store),
-        "review_oauth_source": _review_oauth_source(store),
+        "review_oauth_source": _wire_text(getattr(store, "_guard_source", None)),
         "review_host_cwd": review_host_cwd(),
     }
     bound.update({name: value for name, value in facts.items() if value is not None})

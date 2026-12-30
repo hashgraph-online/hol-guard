@@ -17,18 +17,11 @@ from typing import TYPE_CHECKING
 
 from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
 from codex_plugin_scanner.guard import codex_hook_authority_record as authority
-from codex_plugin_scanner.guard import codex_hook_runtime_trust
+from codex_plugin_scanner.guard import codex_hook_file_integrity, codex_hook_runtime_trust
 from codex_plugin_scanner.guard.codex_hook_file_integrity import (
     CodexHookIntegrityError,
-    _native,
     active_hook_validation_deadline,
     check_hook_validation_deadline,
-)
-from codex_plugin_scanner.guard.codex_hook_integrity import (
-    HOOK_MANIFEST_MAC_ALGORITHM,
-    atomic_write_bytes,
-    hook_key_refusal,
-    manifest_refusal,
 )
 from codex_plugin_scanner.guard.codex_hook_launch_runtime import isolated_hook_environment, native_launcher_call
 from codex_plugin_scanner.guard.native_caller import frozen_contract_active, hook_python
@@ -44,6 +37,40 @@ _HOOK_MANIFEST_INTEGRITY_PURPOSE = "codex-managed-hook-manifest"
 _PRIVATE_FILE_MODE = 0o600
 
 
+_IO_REASON = "codex_hook_integrity_io_error"
+_IO_MESSAGE = "Guard could not verify the Codex hook installation; run repair and inspect file permissions."
+_TIMEOUT_SECONDS = 30.0
+
+
+def _native(op: str, **fields: object) -> dict[str, object]:
+    """Bound every integrity call and its reply by the active validation deadline."""
+
+    from codex_plugin_scanner.guard.native_runner_authority import native_runner_authority
+
+    check_hook_validation_deadline()
+    roots = codex_hook_file_integrity._python_package_roots()
+    request = {"op": op, "package_roots": [str(root) for root in roots], **fields}
+    try:
+        answer = native_runner_authority(
+            "codex_hook_file_integrity",
+            request,
+            timeout_seconds=_TIMEOUT_SECONDS,
+            deadline_monotonic=active_hook_validation_deadline(),
+        )
+    except (OSError, ValueError) as exc:
+        check_hook_validation_deadline()
+        raise CodexHookIntegrityError(_IO_REASON, _IO_MESSAGE) from exc
+    check_hook_validation_deadline()
+    error = answer.get("error")
+    if isinstance(error, dict):
+        reason, message = error.get("reason"), error.get("message")
+        if isinstance(reason, str) and isinstance(message, str):
+            raise CodexHookIntegrityError(reason, message)
+    if answer.get("ok") is not True or error is not None:
+        raise CodexHookIntegrityError(_IO_REASON, _IO_MESSAGE)
+    return answer
+
+
 def load_authenticated_hook_manifest_path(guard_home: Path, path: Path) -> dict[str, object]:
     """Read and authenticate a fixture manifest through the native operation."""
     check_hook_validation_deadline()
@@ -56,9 +83,21 @@ def load_authenticated_hook_manifest_path(guard_home: Path, path: Path) -> dict[
             raise authority.AuthorityRecordRefusedError(authority.RUNTIME_UNAVAILABLE)
     except authority.AuthorityRecordRefusedError as exc:
         check_hook_validation_deadline()
-        raise manifest_refusal(exc.reason) from exc
+        raise CodexHookIntegrityError.from_reason("manifest", exc.reason) from exc
     check_hook_validation_deadline()
     return manifest
+
+
+def atomic_write_bytes(path: Path, payload: bytes, *, mode: int, private: bool) -> None:
+    """Seed a fixture file through the native publisher."""
+    publication(
+        "write",
+        path.parent,
+        path=os.path.abspath(path.expanduser()),
+        payload=base64.b64encode(payload).decode("ascii"),
+        mode=mode,
+        private=private,
+    )
 
 
 def atomic_write_text(path: Path, text: str, *, mode: int = _PRIVATE_FILE_MODE) -> None:
@@ -114,7 +153,7 @@ def _hook_key_answer(op: str, guard_home: Path) -> dict[str, object]:
     try:
         return authority._call({"op": op, "guard_home": os.path.abspath(guard_home)})
     except authority.AuthorityRecordRefusedError as exc:
-        raise hook_key_refusal(exc.reason) from exc
+        raise CodexHookIntegrityError.from_reason("key", exc.reason) from exc
 
 
 def _hook_key(op: str, guard_home: Path) -> HookKeyIdentity:
@@ -143,7 +182,7 @@ def sign_hook_manifest(unsigned_manifest: dict[str, object], secret: HookKeyIden
         raise ValueError("Unsigned Codex hook manifests require a generation time.")
     payload = dict(unsigned_manifest)
     payload["authentication"] = {
-        "algorithm": HOOK_MANIFEST_MAC_ALGORITHM,
+        "algorithm": "hmac-sha256",
         **sign_local_authority_payload(
             payload,
             key_home=os.path.abspath(secret.guard_home),
@@ -215,7 +254,7 @@ def _checked(op: str, **fields: object) -> dict[str, object]:
             raise ValueError(exc.message) from exc
         if exc.message == exc.reason:
             # The runtime names a manifest refusal by its reason alone.
-            raise manifest_refusal(exc.reason) from exc
+            raise CodexHookIntegrityError.from_reason("manifest", exc.reason) from exc
         raise
 
 
@@ -244,7 +283,11 @@ def validate_codex_hook_launch(
 ) -> TrustedCodexHookLaunch:
     """Have the native runtime authenticate one launch, then carry its context."""
 
-    frozen = codex_hook_runtime_trust.frozen_artifact_facts(expected_artifact)
+    frozen = None
+    if expected_artifact is not None:
+        artifact = expected_artifact.request()
+        artifact["sha256"] = artifact.pop("executable_sha256")
+        frozen = {"executable": artifact["executable"], "artifact": artifact}
     if frozen_contract_active():
         if frozen is None:
             frozen = {"executable": hook_python(), "artifact": None}

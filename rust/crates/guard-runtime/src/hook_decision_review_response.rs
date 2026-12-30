@@ -28,6 +28,41 @@ use guard_contracts::{
 };
 use serde_json::{json, Value};
 
+/// Transport and downgrade order for hosts with an earlier resident.
+pub(crate) fn transport() -> Value {
+    json!({
+        "operation": {
+            "operation": "hook_decide",
+            "feature": guard_contracts::HOOK_DECISION_FEATURE,
+            "prefix": "native_hook_decision",
+            "request_schema": guard_contracts::HOOK_DECISION_REQUEST_SCHEMA,
+            "result_schema": guard_contracts::HOOK_DECISION_RESULT_SCHEMA,
+            "request_id_prefix": "hook-decision",
+            "timeout_seconds": 5
+        },
+        "feature": guard_contracts::HOOK_DECISION_REVIEW_RESPONSE_FEATURE,
+        "reply": {
+            "kind": "string",
+            "response": "object"
+        },
+        "approval": [
+            "approval_url",
+            "request_id",
+            "approval_center_url"
+        ],
+        "kind": "paused_review",
+        "attempts": [
+            "review",
+            "verdict",
+            "standalone"
+        ],
+        "queue_attempts": [
+            "resident",
+            "standalone"
+        ]
+    })
+}
+
 use crate::blocked_request_mode::{
     approval_wait_hint_for_home, falsy_or_text, safe_alternative_block,
     safe_alternative_reason_with_retry, BLOCKED_REASON,

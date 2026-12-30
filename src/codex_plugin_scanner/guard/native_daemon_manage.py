@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import BinaryIO, Literal, cast
+from typing import Any, BinaryIO, Literal, cast
 
 from ..version import __version__
 from .fork_safety import forget_in_child
@@ -514,6 +514,17 @@ def _ensure_daemon_launch(guard_home: Path, deadline: float, extra: Mapping[str,
     if extra.get("background_maintenance") is True:
         _schedule_maintenance(guard_home)
     return url
+
+
+def managed_launch(
+    guard_home: Path,
+    plan: Mapping[str, Any],
+    facts: Callable[[], Mapping[str, object]],
+) -> tuple[str | None, Callable[[], str] | None]:
+    """Send a version-bound operation and retain its launch for an explicit handoff."""
+    from .native_daemon_managed_launch import managed_launch as launch
+
+    return launch(guard_home, plan, facts)
 
 
 def ensure_guard_daemon_after_update(

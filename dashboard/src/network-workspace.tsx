@@ -372,7 +372,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
             onJoined={id => currentScope.current === enrollmentScope ? openNetwork(id) : refreshNetworkStatus()}
             onUnconfirmed={() => currentScope.current === enrollmentScope ? checkUnconfirmedSetup() : refreshNetworkStatus()}
             profiles={status.enrollment_auth === "cloud_dpop_v1"
-              ? { cloudProfile: props.cloudProfile } : undefined} />
+              ? { cloudProfile: props.cloudProfile, canConnect: status.enrollment_available } : undefined} />
         </div>
       )}
       <ClusterAccess showList={route === "/clusters" && !statusUnavailable && !status?.recovery_required}

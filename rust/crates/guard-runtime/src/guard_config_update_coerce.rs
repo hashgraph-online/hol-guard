@@ -2,6 +2,7 @@
 
 use guard_command::local_supply_chain::VALID_RISK_ACTION_KEYS;
 
+use crate::guard_config_coerce::MAX_APPROVAL_WAIT_TIMEOUT_SECONDS;
 use crate::guard_config_harness::canonical_harness_id;
 use crate::guard_config_load::{
     listed_site, BLOCKED_SITES, BROWSER_ASK_CAP_MAX, BROWSER_TEAM_FLAGS, BROWSER_TEAM_LISTS,
@@ -21,7 +22,6 @@ const GUARD_ACTIONS: [&str; 6] = [
     "sandbox-required",
     "block",
 ];
-const MAX_APPROVAL_WAIT_TIMEOUT_SECONDS: i64 = 600;
 
 pub(crate) fn invalid(message: &str) -> String {
     message.to_owned()

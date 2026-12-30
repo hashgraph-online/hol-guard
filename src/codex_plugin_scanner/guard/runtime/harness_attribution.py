@@ -13,26 +13,24 @@ import os
 from collections.abc import Mapping
 from typing import Any
 
+from ..native_hook_availability import canonical_harness, offline_availability, projected_route
+
 _KIND = "harness_attribution"
-CLI_ATTRIBUTION_FEATURE = "native-hook-cli-attribution-v1"
-CLI_STDIN_ATTRIBUTION_KEY = "HOL_GUARD_HOOK_STDIN_ATTRIBUTION"
-# Versioned transport vocabulary for the native runtime_hook attribution.
-CLI_HOOK_MARKERS = (
-    "CLAUDECODE",
-    "CLAUDE_CODE_ENTRYPOINT",
-    "CURSOR_VERSION",
-    "CURSOR_PROJECT_DIR",
-    "CURSOR_TRACE_ID",
-    "CURSOR_SESSION_ID",
-    "CURSOR_TRANSCRIPT_PATH",
-)
+_ATTRIBUTION = offline_availability()["cli_input"]["attribution"]
+CLI_ATTRIBUTION_FEATURE = _ATTRIBUTION["feature"]
+CLI_STDIN_ATTRIBUTION_KEY = _ATTRIBUTION["stdin"]
+CLI_HOOK_MARKERS = tuple(_ATTRIBUTION["markers"])
+
+
+def _marker_presence(env: Mapping[str, str]) -> dict[str, str]:
+    return {name: "1" for name in CLI_HOOK_MARKERS if isinstance(value := env.get(name), str) and value.strip()}
 
 
 def cli_hook_attribution(requested_harness: str) -> dict[str, object]:
     """Send marker presence without disclosing their values."""
     return {
         "requested_harness": requested_harness,
-        "markers": {name: "1" for name in CLI_HOOK_MARKERS if os.environ.get(name, "").strip()},
+        "markers": _marker_presence(os.environ),
     }
 
 
@@ -80,21 +78,10 @@ def resolve_runtime_hook_harness(
     *,
     env: Mapping[str, str] | None = None,
 ) -> str:
-    """The harness a hook runs as.
-
-    Claude-compatible hooks inside Cursor are Cursor's, but Claude Code's own
-    markers win, so a Claude session started from a Cursor terminal stays Claude.
-    """
-    from ..native_runner_authority import NativeRunnerAuthorityError
-
-    try:
-        harness = _ask("runtime_hook", requested=requested_harness, env=_environment(env)).get("harness")
-    except NativeRunnerAuthorityError:
-        # With no runtime to attribute the hook, the harness that was asked for
-        # stands: the hook still has to reach its fail-closed answer, and an
-        # error here would leave the harness with no answer at all.
-        return requested_harness
-    return harness if isinstance(harness, str) else requested_harness
+    """Use the packaged native route when the input reader omitted attribution."""
+    facts = _marker_presence(os.environ if env is None else env)
+    facts["requested"] = canonical_harness(requested_harness)
+    return projected_route(_ATTRIBUTION["fallback"], facts, {}) or requested_harness
 
 
 def origin_harness_env(harness: str) -> dict[str, str]:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import bisect
-import ipaddress
 import json
 import os
 import re
@@ -26,6 +25,7 @@ from .security_approval_defaults import RISKY_APPROVAL_PATTERNS, is_sandbox_mode
 from .security_archives import ArchiveCoverage, exclude_binary
 from .security_binaries import UninspectedBinary, inspect_packaged_binary, uninspected_binary_check
 from .security_failures import ScanInputUnreadableError, unreadable_scan_input_failure
+from .security_mcp_transport import check_mcp_transport_urls
 from .security_python_reads import python_credential_reads
 from .security_secret_patterns import (
     DOCUMENTATION_EXTS,
@@ -973,17 +973,6 @@ def _extract_mcp_urls(payload: object, *, registry: bool = False) -> list[str]:
     return urls
 
 
-def _is_loopback_host(hostname: str | None) -> bool:
-    if hostname is None:
-        return False
-    if hostname == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(hostname).is_loopback
-    except ValueError:
-        return False
-
-
 def check_mcp_transport_security(plugin_dir: Path, mcp_config_path: Path | None = None) -> CheckResult:
     mcp_path = mcp_config_path or plugin_dir / ".mcp.json"
     config_name = mcp_path.name
@@ -1027,63 +1016,6 @@ def check_mcp_transport_security(plugin_dir: Path, mcp_config_path: Path | None 
 
     urls = _extract_mcp_urls(payload, registry=config_name == "server.json")
     return check_mcp_transport_urls(urls, _mcp_config_display_path(plugin_dir, mcp_path))
-
-
-def check_mcp_transport_urls(urls: list[str], file_path: str) -> CheckResult:
-    if not urls:
-        return CheckResult(
-            name="MCP remote transports are hardened",
-            passed=True,
-            points=0,
-            max_points=0,
-            message="The configuration declares no remote MCP URLs.",
-            applicable=False,
-        )
-
-    issues: list[int] = []
-    for index, url in enumerate(urls, start=1):
-        try:
-            parsed = urlparse(url)
-            _ = parsed.port
-            if (
-                parsed.hostname
-                and parsed.username is None
-                and parsed.password is None
-                and (parsed.scheme == "https" or (parsed.scheme == "http" and _is_loopback_host(parsed.hostname)))
-            ):
-                continue
-        except ValueError:
-            pass
-        issues.append(index)
-
-    if not issues:
-        return CheckResult(
-            name="MCP remote transports are hardened",
-            passed=True,
-            points=4,
-            max_points=4,
-            message="Remote MCP URLs use hardened transports or stay on loopback for local development.",
-        )
-
-    return CheckResult(
-        name="MCP remote transports are hardened",
-        passed=False,
-        points=0,
-        max_points=4,
-        message=f"Insecure or invalid MCP remote URL declarations: {len(issues)}.",
-        findings=tuple(
-            Finding(
-                rule_id="MCP_REMOTE_URL_INSECURE",
-                severity=Severity.HIGH,
-                category="security",
-                title="MCP remote transport uses an insecure URL",
-                description=f"Remote endpoint declaration {index} requires a valid HTTPS or loopback HTTP URL.",
-                remediation="Use HTTPS and keep credentials out of URLs. Reserve HTTP for localhost.",
-                file_path=file_path,
-            )
-            for index in issues
-        ),
-    )
 
 
 def _is_agent_instruction_surface(relative_path: Path) -> bool:

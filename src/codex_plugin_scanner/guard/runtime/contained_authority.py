@@ -5,45 +5,16 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping
 
-from ..native_hook_direct import DIRECT_ANSWER_SECONDS
+from ..native_hook_availability import offline_availability, projected_value
 
-# A contained run re-asks native authority from its own short-lived process.
-# That process starts its own policy publisher and waits for the resident to
-# acknowledge the snapshot, so a loaded host can leave it without an answer
-# for a moment. These reason codes say the runtime never reached a decision;
-# they are not a verdict on the command. A missing resident edge answers
-# PreToolUse with native_pre_tool_unavailable.
-AUTHORITY_UNAVAILABLE_REASONS = frozenset(
-    {
-        "native_hook_worker_exception",
-        "native_hook_worker_unavailable",
-        "native_hook_render_unavailable",
-        "native_pre_tool_unavailable",
-    }
-)
-
-# How long the direct lane gets for one answer to a contained run: what the
-# resident gives a hook that names no budget. The lane's usual 0.75 s left the Git
-# proofs under 0.4 s, too short on Windows, where each question to Git starts
-# two processes. `git status` and `git diff` then went to a worker that often
-# outlasted the whole ask, and a command the hook had allowed did not run.
-CONTAINED_DIRECT_ANSWER_SECONDS = 2.5
-
-_SETTLE_ATTEMPTS = 3
-_SETTLE_PAUSE_SECONDS = 0.75
-# An ask that came back unavailable within this window found the runtime
-# between states, so asking again is cheap and usually lands. An ask that
-# already spent longer than this waited out the whole publisher readiness
-# window with no acknowledgement, and asking twice more only turns a 27 second
-# failure into a minute and a half of a backgrounded job that has nothing to
-# report. That time is not "a moment".
-# The direct lane's longer turn is no sign of that, so its extra time is added.
-_SETTLE_RETRY_WITHIN_SECONDS = 5.0 + CONTAINED_DIRECT_ANSWER_SECONDS - DIRECT_ANSWER_SECONDS
+AUTHORITY = offline_availability()["contained_authority"]
+CONTAINED_DIRECT_ANSWER_SECONDS: float = AUTHORITY["answer_ms"] / 1000
 
 
 def authority_unavailable(response: object) -> bool:
     """Whether the runtime failed to decide rather than deciding against the run."""
-    return isinstance(response, Mapping) and response.get("reason_code") in AUTHORITY_UNAVAILABLE_REASONS
+    code = response.get("reason_code") if isinstance(response, Mapping) else None
+    return isinstance(code, str) and code in AUTHORITY["unavailable"]
 
 
 def settled_authority(
@@ -62,10 +33,16 @@ def settled_authority(
     wait = time.sleep if pause is None else pause
     started = time.monotonic()
     response = authorize(payload)
-    for _ in range(_SETTLE_ATTEMPTS - 1):
-        if not authority_unavailable(response) or time.monotonic() - started > _SETTLE_RETRY_WITHIN_SECONDS:
+    schedule = AUTHORITY["schedule"]
+    for delay in schedule["delays_ms"]:
+        retry = projected_value(
+            schedule["retry"],
+            response if isinstance(response, Mapping) else {},
+            {"$within": time.monotonic() - started <= schedule["within_ms"] / 1000},
+        )
+        if retry is not True:
             break
-        wait(_SETTLE_PAUSE_SECONDS)
+        wait(delay / 1000)
         started = time.monotonic()
         response = authorize(payload)
     return response

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import random
 import time
 from dataclasses import replace
@@ -11,6 +12,7 @@ import pytest
 
 from ci.gauntlet.local_authority_fixture import sign_local_authority_payload
 from codex_plugin_scanner.guard import codex_hook_repair_request as requests
+from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.runtime_transition import TransitionError
 from tests.codex_hook_integrity_fixtures import load_hook_secret
 from tests.codex_hook_paths_support import canonical_manifest_bytes
@@ -105,17 +107,32 @@ def test_native_artifact_read_uses_the_verified_helper_for_an_earlier_runtime(mo
     assert read() == {"verified": True}
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_review_key_refusal_preserves_the_native_diagnostic(legacy):
+    reason = "codex_hook_manifest_secret_missing"
+    reply: dict[str, object] = {"key_error": reason}
+    if not legacy:
+        reply["artifact_error"] = {"integrity": reason, "message": "Native key diagnostic"}
+    with pytest.raises(CodexHookIntegrityError) as refused:
+        requests._native_artifact_call(lambda _deadline: reply, time.monotonic() + 5)
+    assert refused.value.reason == reason
+    if legacy:
+        assert "authentication key is missing" in refused.value.message
+    else:
+        assert refused.value.message == "Native key diagnostic"
+
+
 def test_native_create_does_not_fall_back_after_an_unanswered_write(monkeypatch):
     from codex_plugin_scanner.guard import codex_hook_authority_record as authority
     from codex_plugin_scanner.guard.mdm import runtime_request
 
     def answer(_feature, _command, request, **_limits):
-        assert _limits["extra_features"] == ("codex-hook-review-request-create-v1",)
+        assert _limits["extra_features"] == ("codex-hook-review-plan-capture-v1",)
         assert _limits["allow_bundled_helper"] is True
-        built = request.build(("codex-hook-review-request-create-v1",))
-        assert built["op"] == "create_review_request_file"
+        built = request.build(("codex-hook-review-plan-capture-v1",))
+        assert built["op"] == "capture_review_plan"
         assert 0 < built["budget_ms"] <= 30_000
-        assert set(built["payload"]) == {"plan", "subject"}
+        assert built["payload"] == {"operation_id": "test-operation"}
         return None
 
     monkeypatch.setattr(runtime_request, "runtime_answer", answer)
@@ -127,7 +144,7 @@ def test_native_create_does_not_fall_back_after_an_unanswered_write(monkeypatch)
             config_path="config.toml",
             operation_id="test-operation",
             plan={"operation_id": "test-operation"},
-            subject="review subject",
+            context=dict,
             deadline=time.monotonic() + 30,
         )
 
@@ -191,34 +208,85 @@ def test_exact_roundtrip_is_read_only_except_private_request(captured, tmp_path,
     assert "grant_id" not in raw and "session_nonce" not in raw and "approval_gate_input" not in raw
 
 
+@pytest.mark.skipif(
+    os.getenv("HOL_GUARD_TEST_USE_INSTALLED") != "1"
+    or not os.getenv("HOL_GUARD_MCP_CURRENT_BINARY")
+    or not os.getenv("HOL_GUARD_MCP_PREVIOUS_BINARY"),
+    reason="requires both installed runtimes",
+)
+def test_installed_review_rechecks_the_signed_plan_with_both_runtimes(captured, monkeypatch):
+    from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+    _context, config, manifest, plan, path = captured
+    expected = plan.payload()
+    original = config.read_bytes()
+    monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+    decode = requests._decode_repair
+
+    def change_operation(answer, home, config):
+        import uuid
+
+        return replace(decode(answer, home, config), operation_id=str(uuid.uuid4()))
+
+    for selection in ("CURRENT", "PREVIOUS"):
+        runtime = Path(os.environ[f"HOL_GUARD_MCP_{selection}_BINARY"])
+        monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(runtime))
+        status = native_runtime_status()
+        assert status.identity and status.identity.path.samefile(runtime)
+        assert status.capabilities
+        assert ("codex-hook-review-plan-capture-v1" in status.capabilities.features) == (selection == "CURRENT")
+        assert ("codex-hook-review-plan-create-v2" in status.capabilities.features) == (selection == "CURRENT")
+        assert ("codex-hook-review-plan-load-v1" in status.capabilities.features) == (selection == "CURRENT")
+        assert ("codex-hook-review-plan-finalize-v1" in status.capabilities.features) == (selection == "CURRENT")
+        path = path.with_name(selection.lower() + ".json")
+        digest = _write(plan, path)
+        assert _load(plan, path, digest).payload() == expected
+        with monkeypatch.context() as changed:
+            changed.setattr(requests, "_decode_repair", change_operation)
+            with pytest.raises(TransitionError, match="authority_repair_request_plan_invalid"):
+                _load(plan, path, digest)
+        config.write_bytes(original + b"\n# edited after review\n")
+        with pytest.raises(TransitionError):
+            _load(plan, path, digest)
+        assert not manifest.exists()
+        config.write_bytes(original)
+        assert _load(plan, path, digest).payload() == expected
+        assert not manifest.exists()
+
+
 def test_native_creator_compares_before_and_after_private_readback(captured, monkeypatch):
     _context, _config, _manifest, plan, path = captured
     now = time.monotonic()
     monkeypatch.setattr(requests.time, "monotonic", lambda: now)
-    comparisons = []
-    compare = requests._compare
+    writes = []
+    create = requests.create_review_request_file
 
-    def track_compare(checked_plan, deadline):
-        comparisons.append(path.exists())
-        compare(checked_plan, deadline)
+    def track_create(*args, **kwargs):
+        assert not path.exists()
+        answer = create(*args, **kwargs)
+        assert answer is not None and answer["verified"] is True
+        writes.append(answer["sha256"])
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == answer["sha256"]
+        return answer
 
-    monkeypatch.setattr(requests, "_compare", track_compare)
+    monkeypatch.setattr(requests, "create_review_request_file", track_create)
     digest = _write(plan, path)
-    assert comparisons == [False, True]
+    assert writes == [digest]
     assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
     assert path.stat().st_mode & 0o777 == 0o600
 
 
-def test_artifact_replacement_during_generation_check_is_refused(captured, monkeypatch):
+def test_artifact_replacement_after_decode_is_refused(captured, monkeypatch):
     _context, _config, _manifest, plan, path = captured
     digest = _write(plan, path)
-    compare = requests._compare
+    capture = requests._capture
 
-    def replace_artifact(checked_plan, deadline):
-        compare(checked_plan, deadline)
+    def replace_artifact(checked_plan):
+        fields = capture(checked_plan)
         path.write_bytes(path.read_bytes() + b" ")
+        return fields
 
-    monkeypatch.setattr(requests, "_compare", replace_artifact)
+    monkeypatch.setattr(requests, "_capture", replace_artifact)
     with pytest.raises(TransitionError, match="authority_repair_request_changed"):
         _load(plan, path, digest)
 

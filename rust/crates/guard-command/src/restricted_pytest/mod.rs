@@ -255,6 +255,7 @@ pub mod venv_record;
 mod workspace;
 mod workspace_fit;
 mod workspace_grant;
+pub use workspace_grant::state_dir as workspace_grant_state_dir;
 mod workspace_grant_launch;
 mod workspace_linked;
 mod workspace_linux;
@@ -300,7 +301,7 @@ pub use validation::python_args_target_pytest;
 pub use workspace::{workspace_scratch_root, workspace_script_reads};
 #[cfg(test)]
 pub(crate) use workspace_fit::test_bounds;
-pub(crate) use workspace_fit::{fit_bounds, shrunk_bounds, workspace_fits, Bounds};
+pub(crate) use workspace_fit::{fit_bounds, retry_bounds, workspace_fits, Bounds};
 pub(crate) use workspace_linux::available as linux_workspace_sandbox_available;
 
 /// Whether the contained planner takes `workspace` as a project root, so the

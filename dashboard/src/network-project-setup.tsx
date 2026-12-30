@@ -10,7 +10,8 @@ import { ContextAgentsPanel } from "./context-assistance/agents-panel";
 import { ContextNotesPanel, type ApprovedSuggestion } from "./context-assistance/notes-panel";
 import { FolderPickerDialog } from "./context-assistance/folder-picker";
 import { ProjectFilesPicker } from "./context-assistance/project-files-picker";
-import { forgetProject, readRecentProjects, rememberProject } from "./context-assistance/recent-projects";
+import { forgetProject } from "./context-assistance/recent-projects";
+import { useRecentFolder } from "./network-recent-folder";
 import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { activeProjects, canEnableNotes, canExpand, confirmedProject, needsRoom, notesChange, projectNames, reusableProjects, setupClusterTeam } from "./network-project-sessions";
 import { fetchSettings } from "./guard-api";
@@ -118,12 +119,11 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   app: string; name: string; settings: () => void; ready: (scope: ContextWorkspaceScope, team?: ContextWorkspaceScope[]) => void;
 }) {
   const sending = app === "dashboard";
-  const [recent, setRecent] = useState(() => sending ? [] : readRecentProjects());
+  const [path, setPath] = useState("");
   const [expanded, setExpanded] = useState<string>();
   const suggestedFolder = expanded ?? suggestion;
-  const shortcut = !team && !additional && !existing && !previousFolder && !suggestedFolder
-    ? recent.find(item => item.app === app && !item.files.length)?.workspace : undefined;
-  const [remember, setRemember] = useState(false);
+  const { shortcut: saved, canSave, remember, setRemember, rememberFolder } = useRecentFolder(app, !!team, path);
+  const shortcut = !additional && !existing && !previousFolder && !suggestedFolder ? saved : undefined;
   const request = useRef<AbortController | null>(null);
   const requestedFolder = useRef<string | undefined>(undefined);
   const restoreFocus = useRef(false);
@@ -132,7 +132,6 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [step, setStep] = useState<"idle" | "checking" | "pick" | "review" | "proof" | "approving" | "saving" | "unknown" | "revoked">("idle");
   const [revokedId, setRevokedId] = useState("");
-  const [path, setPath] = useState("");
   const [reuse, setReuse] = useState<ContextWorkspaceScope[]>([]);
   const [filesAllowed, setFilesAllowed] = useState(false);
   const [showFiles, setShowFiles] = useState(false);
@@ -146,6 +145,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   const [extraSlot, setExtraSlot] = useState(false);
   const [confirm, setConfirm] = useState(false);
   useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => { if (step === "idle") team?.onSaving?.(false); }, [step, team]);
   function cancel() {
     requestedFolder.current = undefined;
     setPrior(undefined);
@@ -154,6 +154,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     setProofError(null);
     restoreFocus.current = true;
     setReuse([]);
+    setRemember(false);
     setPath("");
     setStep("idle");
   }
@@ -193,9 +194,9 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     } catch {
       if (signal.aborted) return;
       if (team && folder) {
+        if (folder !== path) setRemember(false);
         setPath(folder);
-        setStep("unknown");
-        return;
+        return setStep("unknown");
       }
       setHelp("Couldn’t check project access. Check that CIGAR is running and try again.");
     }
@@ -262,11 +263,10 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       setHelp("Guard couldn’t confirm project notes are ready. Check your settings before trying again.");
     }
   }
-
   const receipt = useRef<ContextWorkspaceScope | null>(null);
   async function chooseFolder(folder: string) {
     receipt.current = null;
-    setRemember(false);
+    if (!team || folder !== path) setRemember(false);
     setShowFiles(false);
     setFiles([]);
     setPath(folder);
@@ -310,8 +310,10 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         team.onSaving?.(true);
         const result = await setupClusterTeam(team, path, proof, signal, reuse);
         if (signal.aborted) return;
-        if (typeof result==="string") setStep(result); else ready(result[0], result);
-        return;
+        if (typeof result === "string") return setStep(result);
+        rememberFolder();
+        team.onSaving?.(false);
+        return ready(result[0], result);
       }
       if (step === "revoked") {
         const current = await listContextWorkspaces(signal);
@@ -327,9 +329,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (signal.aborted) return;
       const confirmed = confirmedProject(scopes, grant, path, app, sending, notes, files);
       if (confirmed) {
-        if (!sending && remember && grant && !readRecentProjects().some(item => item.workspace === path)) {
-          rememberProject({ workspace: path, app, files: [] });
-        }
+        if (grant) rememberFolder();
         ready(confirmed);
         return;
       }
@@ -355,7 +355,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         setStep("proof");
         return;
       }
-    } finally { team?.onSaving?.(false); }
+    }
     setStep("unknown");
   }
   const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : team?.apps.length === 4 ? "Choose one folder for all four" : "Choose one folder for all three";
@@ -445,7 +445,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         <span><strong className="block">{title}</strong>{description}</span>
       </label>)}
     </fieldset>}
-    {!team && !sending && !recent.some(item => item.workspace === path) && <label className="flex min-h-11 items-center gap-2">
+    {canSave && <label className="flex min-h-11 items-center gap-2">
       <input type="checkbox" checked={remember} disabled={step !== "review"} onChange={event => setRemember(event.target.checked)} />
       Save this folder path in CIGAR’s recent projects in this browser. You’ll still approve access after a restart.
     </label>}
@@ -467,7 +467,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       <p>Reopen a recent project for {name}? Choose permissions again before connecting.</p>
       <p className="break-all font-medium"><bdi>{shortcut}</bdi></p>
       <ActionButton ref={reviewButton} disabled={refreshing || step !== "idle"} onClick={() => void start(shortcut)}>Review access for {name}</ActionButton>
-      <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setRecent(forgetProject(shortcut))}>Remove from recent projects</ActionButton>
+      <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => forgetProject(shortcut)}>Remove from recent projects</ActionButton>
     </div>}
     {existing && !help && <p>Project notes are off. You may need to approve this folder again after restarting them.</p>}
     {help && <><p role="status">{help}</p><ActionButton onClick={settings}>Open CIGAR settings in a new tab</ActionButton></>}
@@ -491,7 +491,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         const sameFolder = reviewedFolder.current === (previousFolder || suggestedFolder || shortcut);
         (sameFolder && reviewButton.current ? reviewButton.current : node).focus();
       }}>
-      {team ? folderLabel : setupLabel}
+      {team && (!shortcut || help) ? folderLabel : setupLabel}
     </ActionButton>
     {additional && <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setExpanded(undefined)}>Cancel</ActionButton>}
     <FolderPickerDialog forCluster open={step === "pick"} initialPath={null} onCancel={cancel}

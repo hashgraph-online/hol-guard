@@ -44,8 +44,12 @@ pub(super) fn answer(request: &PlanRequest, sweep: &super::Request) -> Result<Va
         return preflight::post_state(request);
     }
     let (rows, incomplete) = scan_plans(request)?;
-    let clean = !request.harnesses.is_empty() && !incomplete && rows.is_empty();
+    let clean = scan_clean(!request.harnesses.is_empty(), !rows.is_empty(), incomplete);
     Ok(json!({ "plans": rows, "clean": clean }))
+}
+
+fn scan_clean(has_scope: bool, has_rows: bool, incomplete: bool) -> bool {
+    has_scope && !has_rows && !incomplete
 }
 
 impl PlanRequest {

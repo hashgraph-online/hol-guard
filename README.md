@@ -268,7 +268,7 @@ The published `cisco` extra provides skill scanning; the separate `cisco-mcp` gr
 | DeepSeek Harness | `package.json` with `dsh.bundle`, declared patches, and Cordis `apply(ctx)` exports, or `dsh.bundle.mode` set to `"patch"` for patch-only bundles |
 | Gemini CLI | `gemini-extension.json`, `commands/**/*.toml` |
 | Kimi Code | `kimi.plugin.json`, `.kimi-plugin/plugin.json`, declared skills, agents, commands, prompts, and MCP servers |
-| OpenCode | `opencode.json`, `opencode.jsonc`, `.opencode/commands`, `.opencode/plugins` |
+| OpenCode | `opencode.json`, `opencode.jsonc`, `.opencode/commands`, `.opencode/plugins`, `package.json` declaring `@opencode/plugin` or `@opencode-ai/plugin`, or with a sibling `gui/plugin.toml` |
 
 The scanner uses HOL Guard's native Plugin Kit to check Agent Plugins 1.0 conformance. When the validator is unavailable, the report records the coverage gap and runs the other applicable static checks. Package conformance is reported separately from security findings.
 

@@ -1189,6 +1189,12 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
             Err(error) => crate::restricted_command::error_reply(error),
         });
     }
+    if operation == "contained_program" {
+        return Some(match command_words(input) {
+            Ok(words) => json!({"value": preflight::program(&words)}),
+            Err(error) => crate::restricted_command::error_reply(error),
+        });
+    }
     if operation == "command_words" {
         return Some(match command_words(input) {
             Ok(words) => json!({ "value": words }),
@@ -1216,6 +1222,7 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
             | "tsx_test_invocation"
             | "vitest_arguments"
             | "contained_kind"
+            | "contained_resolved_program"
             | "command_prefix_split"
             | "run_prefix_peel"
             | "node_tool_route"
@@ -1243,6 +1250,7 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
         "tsx_test_invocation" => tsx_test_invocation(&command).map(|value| json!(value)),
         "vitest_arguments" => vitest_arguments(&command).map(|v| json!(v)),
         "contained_kind" => contained_kind(&command),
+        "contained_resolved_program" => preflight::classify(&command, true),
         "node_tool_route" => crate::contained_node_tool::route_request(input, &command),
         "pytest_command" => Ok(json!(crate::pytest_argv::command_targets_pytest(&command))),
         "planned_route_argv" => Ok(json!(planned_route_argv(&command))),
@@ -1268,12 +1276,12 @@ pub fn evaluate(operation: &str, input: &Value) -> Option<Value> {
 /// The argv a contained sink re-authorizes for a planned command. Only Unix
 /// plans contained runs; elsewhere a plan never rewrites the caller's argv.
 #[cfg(unix)]
-fn planned_route_argv(command: &[String]) -> Vec<String> {
+pub fn planned_route_argv(command: &[String]) -> Vec<String> {
     crate::restricted_pytest::planned_route_argv(command)
 }
 
 #[cfg(not(unix))]
-fn planned_route_argv(command: &[String]) -> Vec<String> {
+pub fn planned_route_argv(command: &[String]) -> Vec<String> {
     command.to_vec()
 }
 

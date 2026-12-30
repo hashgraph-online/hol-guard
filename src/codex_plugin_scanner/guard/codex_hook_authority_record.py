@@ -17,10 +17,11 @@ from typing import TYPE_CHECKING, Literal
 
 _FEATURE = "native-codex-hook-authority-record-v1"
 _REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
-_REVIEW_REQUEST_CREATE = "codex-hook-review-request-create-v1"
-_REVIEW_INVERSE_REBUILD = "codex-hook-inverse-request-rebuild-v1"
+_INVERSE_FINALIZE = "codex-hook-inverse-capture-finalize-v1"
+_REVIEW_REQUEST_CREATE = "codex-hook-review-plan-capture-v1"
+_REVIEW_PLAN_LOAD = "codex-hook-review-plan-load-v1"
+_REVIEW_PLAN_FINALIZE = "codex-hook-review-plan-finalize-v1"
 _REPAIR_VERIFICATION_BIND = "codex-hook-repair-verification-bind-v1"
-_REPAIR_INVERSE_PLAN = "codex-hook-repair-inverse-plan-v1"
 _SCHEMA = "codex-hook-authority-record.v1"
 _TIMEOUT_SECONDS = 10.0
 # Records stay under 24 MiB of ASCII; the answer carries one as a JSON string.
@@ -102,8 +103,10 @@ def read_review_request_file(
     guard_home: str,
     config_path: str,
     deadline: float,
+    capture: Callable[[], dict[str, object]] | None = None,
+    context: Callable[[], dict[str, object]] | None = None,
 ) -> dict[str, object] | None:
-    """Open a captured request, or recheck its digest when kind is absent."""
+    """Open, finalize against a rebuilt plan, or check only the digest for legacy callers."""
 
     def fields() -> dict[str, object]:
         request: dict[str, object] = {
@@ -115,8 +118,26 @@ def read_review_request_file(
             request["verify_only"] = True
         else:
             request.update(kind=kind, guard_home=guard_home, config_path=config_path, now_monotonic=time.monotonic())
+        if capture is not None:
+            if kind == "inverse_request":
+                from .native_transition_files import transition_context
+
+                request.update(op="finalize_inverse_capture", payload=capture(), review_context=transition_context())
+            else:
+                request.update(op="finalize_repair_plan", payload=capture())
+        elif context is not None:
+            request.update(op="load_review_plan", payload=context())
         return request
 
+    if capture is not None:
+        if kind is None or context is not None:
+            raise AuthorityRecordRefusedError("invalid")
+        feature = _INVERSE_FINALIZE if kind == "inverse_request" else _REVIEW_PLAN_FINALIZE
+        return _review_request_call(feature, fields, deadline)
+    if context is not None:
+        if kind is None:
+            raise AuthorityRecordRefusedError("invalid")
+        return _review_request_call(_REVIEW_PLAN_LOAD, fields, deadline)
     return _review_request_call(_REVIEW_REQUEST_FILE, fields, deadline)
 
 
@@ -128,15 +149,16 @@ def create_review_request_file(
     config_path: str,
     operation_id: str,
     plan: Mapping[str, object],
-    subject: object,
     deadline: float,
+    context: Callable[[], dict[str, object]],
 ) -> dict[str, object] | None:
     """Sign, exclusively create, and read back a review artifact in the launcher."""
 
     def fields() -> dict[str, object]:
         now = time.monotonic()
         return {
-            "op": "create_review_request_file",
+            "op": "capture_review_plan",
+            "review_context": context(),
             "path": path,
             "kind": kind,
             "guard_home": guard_home,
@@ -144,29 +166,24 @@ def create_review_request_file(
             "signed_at": operation_id,
             "now_monotonic": now,
             "budget_ms": max(0, int((deadline - now) * 1000)),
-            "payload": {"plan": dict(plan), "subject": subject},
+            "payload": dict(plan),
         }
 
     return _review_request_call(_REVIEW_REQUEST_CREATE, fields, deadline)
-
-
-def rebuild_reviewed_inverse(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
-    """Rebuild the reviewed inverse in the launcher that advertised the operation."""
-    return _review_request_call(
-        _REVIEW_INVERSE_REBUILD,
-        lambda: {"op": "rebuild_reviewed_inverse", "inverse_request": arguments()},
-        deadline,
-    )
 
 
 def prepare_recovery(
     op: Literal["prepare_repair", "prepare_inverse"], home: Path, **fields: object
 ) -> tuple[dict[str, object], str]:
     """Prepare a read-only review with a runtime-issued operation identity."""
+    from .codex_hook_file_integrity import check_hook_validation_deadline
     from .native_transition_files import PUBLISH_TIMEOUT_SECONDS, _exception, transition_context
     from .runtime_transition import TransitionError
 
+    check_hook_validation_deadline()
+
     def request() -> dict[str, object]:
+        check_hook_validation_deadline()
         return {"op": op, "payload": {**fields, "home": os.path.abspath(home), **transition_context()}}
 
     try:
@@ -185,11 +202,10 @@ def prepare_recovery(
     return plan, operation
 
 
-def plan_repair_inverse(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
-    """Ask the launcher for the older resident's inverse without claiming or writing."""
+def compare_repair(arguments: Callable[[], dict[str, object]], deadline: float) -> dict[str, object] | None:
     return _review_request_call(
-        _REPAIR_INVERSE_PLAN,
-        lambda: {"op": "plan_repair_inverse", "payload": arguments()},
+        "codex-hook-repair-compare-v1",
+        lambda: {"op": "compare_repair", "payload": arguments()},
         deadline,
     )
 
@@ -207,9 +223,8 @@ __all__ = [
     "RUNTIME_UNAVAILABLE",
     "AuthorityRecordRefusedError",
     "bind_repair_verification",
+    "compare_repair",
     "create_review_request_file",
-    "plan_repair_inverse",
     "prepare_recovery",
     "read_review_request_file",
-    "rebuild_reviewed_inverse",
 ]

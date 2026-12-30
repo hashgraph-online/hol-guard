@@ -174,12 +174,14 @@ def test_authorized_original_input_runs_only_with_readonly_profile(
     def native(operation: str, fields: dict[str, object], _expected: object) -> object:
         if operation == "contained_expectation":
             return contained_expectation_reply(fields)
-        # The sink reads every contained command's words through native
-        # authority. A kind mapping returned in its place is a mapping whose
-        # keys are strings, which a reader looking for words takes for the
-        # command itself, so this stand-in answers the operation.
-        if operation == "command_words":
-            return str(fields["command_text"]).split()
+        if operation == "contained_execution_step":
+            return {"plan": None, "refusal": None}
+        if operation == "contained_program":
+            return {
+                "core": str(fields["command_text"]).split(),
+                "seconds": None,
+                "classification": {"runner": "pytest"},
+            }
         return {
             "inline_eval": False,
             "node_test": False,
@@ -241,8 +243,14 @@ def test_a_workspace_receipt_runs_without_asking_for_the_expected_receipt(
         asked.append(operation)
         if operation == "contained_expectation":
             raise RestrictedPytestError("native_restricted_unavailable", "no answer")
-        if operation == "command_words":
-            return str(fields["command_text"]).split()
+        if operation == "contained_execution_step":
+            return {"plan": None, "refusal": None}
+        if operation == "contained_program":
+            return {
+                "core": str(fields["command_text"]).split(),
+                "seconds": None,
+                "classification": {"runner": "pytest"},
+            }
         return dict.fromkeys(("inline_eval", "node_test", "vitest", "git", "node_tool", "package_test"), False)
 
     ran: list[object] = []
@@ -294,62 +302,6 @@ def test_node_requires_its_own_fresh_profile(
                 original, workspace=tmp_path, timeout_seconds=20, authorize=lambda value: response
             )
         assert executed == []
-
-
-def test_the_sink_runs_the_prefix_split_native_authority_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The split is the parser's; the sink only carries its answer.
-
-    Which names stand transparently in front of a program, where each one's
-    operands end and which settings a prefix may carry are read in
-    `guard-command` (`contained_prefix_tests.rs`). A second copy here is what
-    drift looks like: the copy the sink once held knew `env` only as the bare
-    spelling, so `/usr/bin/env CI=1 pytest -q` reached the planners with
-    `/usr/bin/env` as its program and was refused, though native authority had
-    already read it as the `pytest -q` it runs.
-    """
-
-    from codex_plugin_scanner.guard import native_restricted_pytest
-
-    asked: list[object] = []
-
-    def native(operation: str, fields: dict[str, object], _expected: object) -> object:
-        if operation == "contained_expectation":
-            return contained_expectation_reply(fields)
-        asked.append((operation, fields["command"], fields["drop_data"]))
-        return {"core_index": 2, "assignments": [["CI", "1"]], "dropped_data": False}
-
-    monkeypatch.setattr(native_restricted_pytest, "restricted_native", native)
-    words = ["env", "CI=1", "bun", "run", "test"]
-
-    assert sink._split_command_prefix(words) == (["bun", "run", "test"], {"CI": "1"})
-    assert asked == [("command_prefix_split", words, False)]
-
-
-@pytest.mark.parametrize(
-    "reply",
-    [
-        {"core_index": 6, "assignments": [], "dropped_data": False},
-        {"core_index": -1, "assignments": [], "dropped_data": False},
-        {"core_index": True, "assignments": [], "dropped_data": False},
-        {"core_index": 1, "assignments": [["CI"]], "dropped_data": False},
-        {"core_index": 1, "assignments": [["CI", 1]], "dropped_data": False},
-        {"core_index": 1, "assignments": {"CI": "1"}, "dropped_data": False},
-        {"core_index": 1, "assignments": []},
-    ],
-)
-def test_an_answer_the_sink_cannot_read_peels_nothing(monkeypatch: pytest.MonkeyPatch, reply) -> None:
-    """A command native authority has not read reaches the planners whole.
-
-    They refuse it, so an unreadable answer costs a refusal rather than a run
-    the sink peeled on its own.
-    """
-
-    from codex_plugin_scanner.guard import native_restricted_pytest
-
-    monkeypatch.setattr(native_restricted_pytest, "restricted_native", lambda *_: reply)
-    words = ["env", "CI=1", "bun"]
-
-    assert sink._split_command_prefix(words) == (words, {})
 
 
 def test_inert_assignments_reach_the_runner_after_both_receipts(

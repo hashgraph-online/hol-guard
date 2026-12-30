@@ -268,11 +268,11 @@ def test_grok_repair_rewrites_versioned_desktop_core_when_shim_exists(
     shim.write_text("#!/bin/sh\n", encoding="utf-8")
     shim.chmod(0o755)
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.bounded_cli_hook_bridge.sys.executable",
+        "sys.executable",
         str(versioned),
     )
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.bounded_cli_hook_bridge.sys.frozen",
+        "sys.frozen",
         True,
         raising=False,
     )

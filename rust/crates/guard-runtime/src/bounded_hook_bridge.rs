@@ -68,13 +68,42 @@ use output::{emit, fail};
 
 pub(crate) const BRIDGE_COMMAND: &str = "bounded-hook-bridge";
 pub(crate) const BRIDGE_FEATURE: &str = "bounded-hook-bridge-v1";
-pub(crate) const FEATURES: [&str; 5] = [
+const MUSE_FEATURE: &str = "bounded-hook-bridge-muse-v1";
+const FORWARD: &str = "--forward";
+const FROZEN_FORWARD: &str = "--frozen-forward";
+const FORWARD_FEATURE: &str = "bounded-hook-bridge-forward-v1";
+const FROZEN_FORWARD_FEATURE: &str = "bounded-hook-bridge-frozen-forward-v1";
+pub(crate) const FEATURES: [&str; 6] = [
     BRIDGE_FEATURE,
-    "bounded-hook-bridge-muse-v1",
-    "bounded-hook-bridge-forward-v1",
+    MUSE_FEATURE,
+    FORWARD_FEATURE,
+    FROZEN_FORWARD_FEATURE,
     opencode::FEATURE,
     gemini::FEATURE,
 ];
+
+/// A previous runtime only checks the absolute home after opening stdin.
+/// The synchronous launcher must check it first for that protocol alone.
+pub(crate) fn stored_commands() -> serde_json::Value {
+    serde_json::json!({
+        (config::FROZEN_COMMAND): {
+            "command": BRIDGE_COMMAND, "feature": FORWARD_FEATURE,
+            "timeout": "timeout_seconds", "grace_ms": 2000,
+            // Only the older source entry point may pass positional JSON.
+            // Never translate a frozen or OpenCode request to that format.
+            "retained": {
+                "feature": BRIDGE_FEATURE,
+                "source": [[BRIDGE_FEATURE, null, null]],
+                "frozen": [],
+                "tails": [[], ["#", config::MANAGED_MARKER]],
+                "requires": [["harness", "muse", MUSE_FEATURE]]
+            },
+            "source": [[null, FORWARD, null]],
+            "frozen": [[FROZEN_FORWARD_FEATURE, FROZEN_FORWARD, null], [null, FORWARD, "guard_home"]]
+        }
+    })
+}
+
 #[path = "bounded_hook_bridge_forward.rs"]
 mod forward;
 #[path = "bounded_hook_bridge_gemini.rs"]
@@ -420,53 +449,9 @@ fn direct_route(
     Ok(answered_route(rendered, prepared, deadline))
 }
 
-pub(crate) fn run(python_argv: &[String]) -> i32 {
-    let started = Instant::now();
-    if let [flag, rest @ ..] = python_argv {
-        if matches!(flag.as_str(), "--forward" | "--opencode-forward") {
-            let forwarded = if flag == "--forward" {
-                forward::budgeted(rest)
-            } else {
-                opencode::forwarded(rest)
-            };
-            let Some(args) = forwarded else {
-                eprintln!(
-                    "HOL Guard blocked an invalid or expired hook launch. Run `hol-guard repair`."
-                );
-                return 2;
-            };
-            return dispatch(&args, started);
-        }
-    }
-    dispatch(python_argv, started)
-}
-
-fn dispatch(python_argv: &[String], started: Instant) -> i32 {
-    if python_argv.len() == 4 && python_argv[1] == "-I" && python_argv[2] != "-c" {
-        return crate::bounded_hook_bridge_grok::run(python_argv, started);
-    }
-    if let Some(argument) = config_argument(python_argv)
-        .filter(|argument| crate::bounded_hook_bridge_grok::names_grok(argument))
-    {
-        return crate::bounded_hook_bridge_grok::run_config(argument, started);
-    }
-    let frozen = frozen_launch(python_argv);
-    let config =
-        config_argument(python_argv).and_then(|argument| parse_launch_config(argument, frozen));
-    let Some(config) = config else {
-        return refuse_config(config_argument(python_argv), started);
-    };
-    let Some(deadline) = started.checked_add(config.timeout) else {
-        return fail(&config.harness, DEFAULT_EVENT, false);
-    };
-    let Input::Read(raw) = edits::read(&config.harness, deadline) else {
-        return fail(&config.harness, DEFAULT_EVENT, false);
-    };
-    emit(
-        &config.harness,
-        route_hook_from(&config, &raw, deadline, Some(python_argv)),
-    )
-}
+#[path = "bounded_hook_bridge_dispatch.rs"]
+mod dispatch;
+pub(crate) use dispatch::run;
 
 #[cfg(all(test, unix))]
 #[path = "bounded_hook_bridge_tests.rs"]

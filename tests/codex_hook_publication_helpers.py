@@ -26,6 +26,7 @@ from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from tests import codex_install_flow_support as flow
 from tests.codex_hook_paths_support import canonical_manifest_bytes, hook_secret_path
 from tests.codex_hook_registration_support import ask_hook_owners, install_fields
+from tests.codex_install_flow_support import native_groups_json
 from tests.codex_toml_support import dump_toml
 from tests.codex_wire_fixture import CodexFixtureWire
 
@@ -205,7 +206,7 @@ def install_config_hooks(
         "payload": wire.text(payload),
         "tokens": wire.meanings,
         "owned": wire.text(owned),
-        "managed": adapter._hook_registration(context).groups,
+        "managed": native_groups_json(context),
         "config": str(config_path),
         **flow.legacy_fields(context),
         **install_fields(adapter._runtime_guard_home(context)),

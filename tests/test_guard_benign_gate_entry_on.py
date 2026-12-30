@@ -176,6 +176,18 @@ def test_the_entry_on_pass_covers_every_row() -> None:
     print(f"entry-on rows: {len(_ENTRY_CASES)}, of which stop rows: {stops}")
 
 
+@pytest.mark.parametrize("harness", _CANARY_HARNESSES)
+def test_a_typed_program_in_a_temporary_folder_needs_the_switch(
+    harness: str, entry_environment: tuple[BenignFixture, HookWorker]
+) -> None:
+    fixture, worker = entry_environment
+    text = "cd ${PRIVATE_TMP}/agent-script && python3 - <<'EOF'\nprint('ready')\nEOF"
+    off = _ask(_shell_case("typed-program-off", harness, text), fixture, worker, on=False)
+    assert _stopped(*off), _answer(*off)
+    on = _ask(_shell_case("typed-program-on", harness, text), fixture, worker, on=True)
+    assert _contained(on[0]), _answer(*on)
+
+
 def test_the_harm_rows_are_all_still_listed() -> None:
     assert set(_HARM["classes"]) == set(_PINNED_CLASSES)
     by_id: dict[str, list[GateCase]] = {}

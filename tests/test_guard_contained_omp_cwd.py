@@ -48,22 +48,26 @@ def session(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 def test_directory_plan_requires_a_native_absolute_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     home, workspace, worktree = session(tmp_path)
-    answer: dict[str, object] = {"root": str(worktree), "bounded": True, "command": "cd target && pytest"}
+    answer: dict[str, object] = {"root": str(worktree), "reauthorize_root": True, "command": "cd target && pytest"}
 
     def resolve(operation: str, fields: dict[str, object], expected: type) -> dict[str, object]:
-        assert operation == "contained_run_directory"
+        assert operation == "contained_scope_receipt"
+        assert fields.pop("scope") == "directory"
+        assert fields.pop("receipt") == workspace_profile()
         assert fields == {"cwd": "target", "workspace": workspace, "home": home, "command": COMMAND}
         assert expected is dict
         return answer
 
     monkeypatch.setattr(native_restricted_pytest, "restricted_native", resolve)
-    root, bounded, rooted, changed = sink.directory_plan(call("target"), workspace=workspace, home=home)
+    root, bounded, rooted, changed = sink.directory_plan(
+        call("target"), receipt=workspace_profile(), workspace=workspace, home=home
+    )
     assert root == worktree and bounded
     assert rooted["tool_input"] == {"command": COMMAND}
     assert changed["tool_input"] == {"command": answer["command"]}
     answer["root"] = "relative"
     with pytest.raises(RestrictedPytestError):
-        sink.directory_plan(call("target"), workspace=workspace, home=home)
+        sink.directory_plan(call("target"), receipt=workspace_profile(), workspace=workspace, home=home)
 
 
 def run(monkeypatch: pytest.MonkeyPatch, original: dict[str, object], workspace: Path, home: Path, response=None):

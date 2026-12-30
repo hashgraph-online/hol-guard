@@ -7,7 +7,6 @@ persisted.
 
 from __future__ import annotations
 
-import os
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -16,23 +15,21 @@ from typing import TYPE_CHECKING
 from .approval_gate import ApprovalGateGrant, validate_grant
 from .cli.commands_lifecycle_gate import LifecycleGateRequirement, lifecycle_authority_home
 from .codex_hook_file_integrity import hook_validation_deadline
-from .codex_hook_integrity import atomic_write_bytes
 from .codex_hook_manifest import CODEX_AUTHORITY_REPAIR_ACTION, PreparedCodexHookRepair
 from .codex_hook_recovery import (
-    AuthenticatedHookAuthorityReceipt,
     _commit_verified_hook_repair_publication,
-    assert_owned_hook_repair_publication,
-    decode_hook_authority_receipt,
+    _publication,
+    assert_legacy_publication,
     hook_publication_pending,
+    publication_binding,
     recover_hook_publication,
 )
 from .native_owned import CodexInstallOwner, require_codex_install_owner
 from .native_runtime import NativeRuntimeIdentity
-from .native_transition_files import artifact_generation, claim_repair, require_deadline
+from .native_transition_files import claim_repair, require_deadline
 from .native_transition_files import publication as publication_record
 from .runtime_transition import (
     _INVERSE_DEADLINE,
-    RuntimeTransition,
     TransitionError,
     assert_transition_mutation_allowed,
     inverse_recovery_budget,
@@ -57,8 +54,6 @@ def prepare_codex_hook_repair_verification(
     The configured-hook observer must subsequently prove the actual digest.
     """
     require_deadline(deadline_monotonic)
-    if plan.native_runtime is not None or plan.verification_workspace is not None:
-        raise TransitionError("authority_repair_native_binding_already_prepared")
     native: dict[str, object] = {
         "path": str(expected_runtime.path),
         "size": expected_runtime.size,
@@ -87,17 +82,7 @@ def _owner_and_pending(
     if owner.actor != CODEX_AUTHORITY_REPAIR_ACTION:
         raise TransitionError("authority_repair_owner_mismatch")
     assert_transition_mutation_allowed(plan.guard_home)
-    if publication is not None:
-        assert_owned_hook_repair_publication(
-            plan.guard_home,
-            plan.config_path,
-            repair_plan=plan.payload(),
-            config_bytes=publication.config_bytes,
-            manifest_bytes=publication.manifest_bytes,
-            receipt_bytes=publication.receipt_bytes,
-            publication_monotonic=publication.publication_monotonic,
-        )
-    elif hook_publication_pending(plan.guard_home):
+    if publication is None and hook_publication_pending(plan.guard_home):
         raise TransitionError("authority_repair_publication_pending")
     return owner
 
@@ -124,15 +109,21 @@ class CodexHookRepairAuthorization:
             self.plan.guard_home,
             requirement=LifecycleGateRequirement(CODEX_AUTHORITY_REPAIR_ACTION, self.approved_subject),
         ).resolve(strict=False)
-        # The runtime judges the owner, then the authority home, then the claim:
-        # it must be this grant's, for this subject (still the one the plan
-        # derives), owner and deadline, and for the one publication named here.
-        publication_record(
+        bound = publication is not None and len(publication.binding) == 1
+        fields: dict[str, object]
+        if publication is not None and bound:
+            fields = {**self.plan._fields(), "repair_identity": publication.binding[0]}
+        elif publication is not None:
+            checked = self.plan._checked()
+            assert_legacy_publication(publication, owner.operation_id, checked["payload"])
+            fields = {"current_subject": checked["subject"]}
+        else:
+            fields = {"current_subject": self.plan.subject()}
+        answer = _publication(
             "repair_claim_check",
             self.plan.guard_home,
             grant_id=self.grant.grant_id,
             subject=self.approved_subject,
-            current_subject=self.plan.subject(),
             owner_operation_id=self.owner_operation_id,
             owner_pid=self.owner_pid,
             current_owner_operation_id=owner.operation_id,
@@ -141,7 +132,10 @@ class CodexHookRepairAuthorization:
             current_authority_home=str(expected_home),
             deadline=self.deadline_monotonic,
             publication=None if publication is None else publication.publication_monotonic,
+            **fields,
         )
+        if bound and answer is not True:
+            raise TransitionError("native_transition_invalid")
         validate_grant(
             self.authority_home,
             self.grant,
@@ -153,11 +147,15 @@ class CodexHookRepairAuthorization:
             session_nonce=self.owner_operation_id,
         )
 
-    def compare_before(self) -> None:
-        self.check()
+    def _compare(self, stage: str, pending: PendingCodexHookRepair | None = None) -> dict[str, object]:
+        self._check(pending)
         with inverse_recovery_budget(self.deadline_monotonic), hook_validation_deadline(self.deadline_monotonic):
-            RuntimeTransition._compare(self.plan.payload(), "before")
-        self.check()
+            answer = self.plan.compare(stage, self.approved_subject, _INVERSE_DEADLINE.get() or self.deadline_monotonic)
+        self._check(pending)
+        return answer
+
+    def compare_before(self) -> None:
+        self._compare("before")
 
 
 def authorize_codex_hook_repair(
@@ -208,24 +206,13 @@ def authorize_codex_hook_repair(
 @dataclass(frozen=True, slots=True, repr=False)
 class PendingCodexHookRepair:
     authorization: CodexHookRepairAuthorization
-    config_bytes: bytes
-    manifest_bytes: bytes
-    receipt_bytes: bytes
+    binding: tuple[str, ...]
     publication_monotonic: float
 
     def compare(self, generation: str) -> None:
         if generation not in ("before", "after"):
             raise TransitionError("generation_invalid")
-        authorization = self.authorization
-        authorization._check(self)
-        with (
-            inverse_recovery_budget(authorization.deadline_monotonic),
-            hook_validation_deadline(
-                authorization.deadline_monotonic,
-            ),
-        ):
-            RuntimeTransition._compare(authorization.plan.payload(), generation)
-        authorization._check(self)
+        self.authorization._compare(generation, self)
 
 
 def verify_and_commit_codex_hook_repair(
@@ -236,13 +223,10 @@ def verify_and_commit_codex_hook_repair(
     """Run the configured hook; commit only fresh sealed native protection."""
     from .runtime_transition_codex_observer import observe_configured_codex_hook
 
-    pending.compare("after")
     authorization, plan = pending.authorization, pending.authorization.plan
-    generation = artifact_generation(
-        "repair",
-        plan.subject(),
-        bound=plan.native_runtime is not None and plan.verification_workspace is not None,
-    )
+    generation = authorization._compare("observe", pending).get("artifact_generation")
+    if not isinstance(generation, str) or not generation:
+        raise TransitionError("native_transition_invalid")
     native_runtime, workspace = plan.native_runtime, plan.verification_workspace
     if native_runtime is None or workspace is None:
         raise TransitionError("authority_repair_native_binding_missing")
@@ -284,12 +268,9 @@ def _inverse_failed_publication(authorization: CodexHookRepairAuthorization, fir
         raise CodexHookRepairError(first_error, rollback_error) from first_error
 
 
-def _publish_repair_manifest(pending: PendingCodexHookRepair, *, native_apply: bool) -> None:
+def _publish_repair_manifest(pending: PendingCodexHookRepair) -> None:
     authorization = pending.authorization
     plan = authorization.plan
-    if not native_apply:
-        atomic_write_bytes(plan.manifest_change.path, pending.manifest_bytes, mode=0o600, private=True)
-        return
     with (
         inverse_recovery_budget(authorization.deadline_monotonic),
         hook_validation_deadline(authorization.deadline_monotonic),
@@ -304,50 +285,6 @@ def _publish_repair_manifest(pending: PendingCodexHookRepair, *, native_apply: b
             deadline=authorization.deadline_monotonic,
             **plan._fields(),
         )
-
-
-def _prepare_legacy_inverse(
-    authorization: CodexHookRepairAuthorization, publication: float
-) -> AuthenticatedHookAuthorityReceipt:
-    from .codex_hook_authority_record import AuthorityRecordRefusedError, plan_repair_inverse
-    from .native_transition_files import _exception, transition_context
-
-    plan = authorization.plan
-
-    def arguments() -> dict[str, object]:
-        return {
-            **transition_context(),
-            "home": os.path.abspath(plan.guard_home),
-            **plan._fields(),
-            "subject": authorization.approved_subject,
-            "publication": publication,
-        }
-
-    try:
-        answer = plan_repair_inverse(arguments, authorization.deadline_monotonic)
-    except AuthorityRecordRefusedError as exc:
-        raise TransitionError("native_transition_invalid") from exc
-    if answer is not None and "artifact_error" in answer:
-        raise _exception(answer["artifact_error"])
-    fields = answer.get("prepare") if answer else None
-    if not isinstance(fields, dict):
-        require_deadline(authorization.deadline_monotonic)
-        raise TransitionError("native_transition_invalid")
-    receipt = decode_hook_authority_receipt(
-        {
-            "manifest": fields.get("after_manifest"),
-            "config": fields.get("after_config"),
-            "receipt": fields.get("after_receipt"),
-        }
-    )
-    if receipt.manifest_bytes != plan.manifest_change.after:
-        raise TransitionError("generation_changed")
-    authorization.compare_before()
-    owner = _owner_and_pending(plan)
-    if owner.operation_id != authorization.owner_operation_id or owner.pid != authorization.owner_pid:
-        raise TransitionError("authority_repair_owner_mismatch")
-    publication_record("prepare", plan.guard_home, operation_id=owner.operation_id, **fields)
-    return receipt
 
 
 def publish_codex_hook_repair(authorization: CodexHookRepairAuthorization) -> PendingCodexHookRepair:
@@ -365,25 +302,17 @@ def publish_codex_hook_repair(authorization: CodexHookRepairAuthorization) -> Pe
             grant_id=authorization.grant.grant_id,
             publication=publication_time,
             prepare_inverse=True,
+            bound_receipt=True,
             owner_operation_id=authorization.owner_operation_id,
             owner_pid=authorization.owner_pid,
             deadline=authorization.deadline_monotonic,
             **plan._fields(),
         )
-        if result is None:
-            # Older residents return explicit null after consuming the claim. Never publish twice.
-            receipt = _prepare_legacy_inverse(authorization, publication_time)
-        else:
-            receipt = decode_hook_authority_receipt(result)
-            if receipt.manifest_bytes != plan.manifest_change.after:
-                raise TransitionError("generation_changed")
-    pending = PendingCodexHookRepair(
-        authorization, receipt.config_bytes, receipt.manifest_bytes, receipt.receipt_bytes, publication_time
-    )
+        binding = publication_binding(result)
+    pending = PendingCodexHookRepair(authorization, binding, publication_time)
     try:
         pending.compare("before")
-        native_apply = isinstance(result, dict) and result.get("native_manifest_apply") is True
-        _publish_repair_manifest(pending, native_apply=native_apply)
+        _publish_repair_manifest(pending)
         pending.compare("after")
     except Exception as first_error:
         _inverse_failed_publication(authorization, first_error)

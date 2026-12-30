@@ -34,9 +34,7 @@ pub(super) fn run(
         .and_then(Value::as_str)
         .ok_or_else(|| Failure::invalid("Invalid workspace sandbox request."))?;
     let parts = contained_written_script(command).ok_or_else(|| Failure::invalid(UNSPLIT))?;
-    let ask = |asked: &Map<String, Value>| {
-        split::settled(|| authority.authorize(asked), std::thread::sleep)
-    };
+    let ask = |asked: &Map<String, Value>| authority.authorize_host_step(asked);
     // The chain must still carry the receipt it was routed here with.
     if !ask(payload).is_some_and(|again| same_chain(&again, first)) {
         return Err(Failure::invalid(

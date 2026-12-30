@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from . import native_transition_files
 from .codex_hook_file_integrity import hook_validation_deadline
-from .codex_hook_recovery import _load_record, _remove_record
+from .codex_hook_recovery import _load_record
 from .codex_publication_inverse_authorization import CodexPublicationInverseAuthorization
 from .codex_publication_inverse_plan import native_runtime_wire, workspace_wire
 from .runtime_transition import TransitionError, inverse_recovery_budget
@@ -282,6 +282,13 @@ def verify_and_retire_codex_publication_inverse(
             manifest_after=_encoded(plan.changes[1].after),
         )
         pending._write_record(phase="verified", observation=observation)
-        pending.compare()
-        _remove_record(plan.guard_home)
+        # _write_record finishes with the owner and generation check required
+        # by older residents. Current residents also bind the final unlink to
+        # the authenticated proof, restored files and exact journal.
+        native_transition_files.publication(
+            "remove",
+            plan.guard_home,
+            journal_identity=list(pending._journal_identity),
+            journal_sha256=pending._journal_sha256,
+        )
         return proof

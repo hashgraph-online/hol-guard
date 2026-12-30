@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, TypedDict
 
 import pytest
+from typing_extensions import Unpack
 
 from codex_plugin_scanner.guard import resident_evidence_drain
 from codex_plugin_scanner.guard.resident_evidence_drain import ResidentEvidenceDrain
@@ -31,13 +33,20 @@ def _publisher(executable: Path, *, native_consumer: bool) -> SimpleNamespace:
     return publisher
 
 
+class _Signals(TypedDict, total=False):
+    epoch: str
+    store_fatal: dict[str, str]
+    store_fatal_ack: str
+    store_fatal_repair: str
+
+
 def _observed_batch(
     pending: dict[str, str] | None,
     *,
     clear_ack: bool = False,
     recover: bool = False,
     quiesced: bool | None = None,
-    **signals: object,
+    **signals: Unpack[_Signals],
 ) -> bytes:
     return _batch(
         record_count=0,
@@ -106,7 +115,7 @@ def test_consumer_repair_requires_an_exact_native_check_and_ack(tmp_path: Path) 
             _observed_batch(None),
         ]
     )
-    requests: list[dict[str, object]] = []
+    requests: list[dict[str, Any]] = []
     recovered: list[tuple[object, bool]] = []
 
     def client(*, payload: bytes, **_kwargs: object) -> bytes:
@@ -157,6 +166,43 @@ def test_partial_repair_cannot_certify_shutdown(tmp_path: Path, monkeypatch: pyt
     assert not repairs
 
 
+def test_repair_requires_the_requested_epoch_and_repair_marker(tmp_path: Path) -> None:
+    executable = tmp_path / "runtime"
+    host = _host(tmp_path)
+    host.policy_snapshot_publisher = _publisher(executable, native_consumer=True)
+    calls: list[object] = []
+    checks: list[object] = []
+    host.activity_writer = SimpleNamespace(recover_drain_store_fatal=lambda fatal, **_kwargs: calls.append(fatal))
+    pending = {"epoch": "e1", "id": "fatal"}
+    fatal = {"id": "fatal"}
+    replies = iter(
+        [
+            _observed_batch(pending, store_fatal=fatal),
+            _observed_batch(pending, recover=True, store_fatal=fatal, store_fatal_repair="other"),
+            _observed_batch(
+                {**pending, "epoch": "e2"}, recover=True, epoch="e2", store_fatal=fatal, store_fatal_repair="fatal"
+            ),
+            _observed_batch(pending, recover=True, store_fatal=fatal, store_fatal_repair="fatal"),
+        ]
+    )
+
+    def client(*, payload: bytes, **_kwargs: object) -> bytes:
+        request = json.loads(payload)["request"]["batch"]
+        checks.append(request.get("store_fatal_check"))
+        return next(replies)
+
+    drain = ResidentEvidenceDrain(host, transport=lambda: (executable, client))
+    for _ in range(3):
+        assert not drain.drain_once()
+        assert drain._pending_store_fatal == ("e1", "fatal")
+        assert not calls
+    assert drain.failures == 2
+    assert not drain.drain_once()
+    assert checks == [None, pending, pending, pending]
+    assert calls == [fatal]
+    assert drain._store_fatal_ack is None
+
+
 def test_consumer_repair_does_not_start_after_shutdown_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -168,7 +214,7 @@ def test_consumer_repair_does_not_start_after_shutdown_deadline(
     )
     clock = [0.0]
     monkeypatch.setattr(resident_evidence_drain, "time", SimpleNamespace(monotonic=lambda: clock[0]))
-    requests: list[dict[str, object]] = []
+    requests: list[dict[str, Any]] = []
 
     def client(*, payload: bytes, **_kwargs: object) -> bytes:
         requests.append(json.loads(payload)["request"]["batch"])
@@ -212,7 +258,7 @@ def test_shutdown_recovery_waits_for_the_native_ack(
             _observed_batch(None, store_fatal_ack="fatal", quiesced=True),
         ]
     )
-    requests: list[dict[str, object]] = []
+    requests: list[dict[str, Any]] = []
 
     def client(*, payload: bytes, **_kwargs: object) -> bytes:
         requests.append(json.loads(payload)["request"]["batch"])
@@ -252,7 +298,7 @@ def test_shutdown_cannot_combine_capabilities_across_an_upgrade(tmp_path: Path) 
             return (old if self.reads == 1 else replacement)._last_runtime_status
 
     host.policy_snapshot_publisher = Publisher()
-    requests: list[dict[str, object]] = []
+    requests: list[dict[str, Any]] = []
 
     def client(*, payload: bytes, **_kwargs: object) -> bytes:
         requests.append(json.loads(payload)["request"]["batch"])
@@ -278,7 +324,7 @@ def test_live_scheduler_does_not_dispatch_python_repair(tmp_path: Path) -> None:
         stats=lambda: pytest.fail("live repair fell back to the legacy writer"),
     )
     fatal = {"id": "fatal", "code": "native_guard_store_sqlite_corrupt"}
-    requests: list[dict[str, object]] = []
+    requests: list[dict[str, Any]] = []
 
     def client(*, payload: bytes, **_kwargs: object) -> bytes:
         requests.append(json.loads(payload)["request"]["batch"])

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use guard_contracts::{HookAdapterHostV1, GUARD_STORE_MAX_REQUEST_BYTES};
 use serde_json::{json, Map, Value};
 
+use crate::daemon_edge::FRESH_REVIEW_BUDGET_MS;
 use crate::hook_adapter_op::codex_live_input::MAX_STORE_INPUT_BYTES;
 
 use super::super::super::records::now_isoformat;
@@ -24,7 +25,6 @@ use prepared::{
 pub(super) const CODEX_LIVE_DECISION: &str = "hook.codex_live_decision";
 // Leave room below the library worker's line limit for the signed fresh reply.
 const CODEX_LIVE_FORWARD_LIMIT: usize = 1_500_000;
-const FRESH_REVIEW_BUDGET_MS: u64 = 1_450;
 // Give an admission retry time to record the tool's relay binding without
 // holding the HTTP reply for the normal library timeout.
 const ADMISSION_RETRY_WAIT: Duration = Duration::from_secs(1);
@@ -247,7 +247,7 @@ fn complete_prepared(
             }
             body.remove("review_admission_handled");
             Some((
-                if completed { 200 } else { 409 },
+                crate::daemon_edge::live_completion_status(completed),
                 Value::Object(body),
                 false,
             ))
@@ -298,7 +298,9 @@ fn codex_live_with_native_preparation(
         return None;
     }
     let probe = call_codex_live_prepared(config, json!({"home_dir": home, "probe": true})).ok()?;
-    if probe["prepared_protocol"] != 1 || probe["cwd"] != original["host"]["cwd"] {
+    if probe["prepared_protocol"] != crate::daemon_edge::LIVE_PREPARED_PROTOCOL
+        || probe["cwd"] != original["host"]["cwd"]
+    {
         return None;
     }
     let now = now_isoformat()?;

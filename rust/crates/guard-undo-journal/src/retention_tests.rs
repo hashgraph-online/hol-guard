@@ -83,7 +83,13 @@ fn staging_a_dead_writer_left_is_swept() {
     std::fs::create_dir_all(staging.join("blobs")).unwrap();
     std::fs::write(staging.join("blobs/0"), vec![0u8; 64]).unwrap();
     expire_at(&journal, Retention::default(), crate::store::now_secs()).unwrap();
+    // A sweep may return before a slow removal ends. The next one drops the empty session.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while staging.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert!(!staging.exists());
+    expire_at(&journal, Retention::default(), crate::store::now_secs()).unwrap();
     assert!(!session.exists());
 }
 

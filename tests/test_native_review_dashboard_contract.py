@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.native_hook_review_input import native_review_input
+from codex_plugin_scanner.guard.native_hook_adapter import native_review_input
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_pretool_edge_fixtures import canonical_receipt_bytes
 from tests.test_native_command_observations import _edge, _observations, _receipt, _rehash
@@ -51,6 +51,30 @@ def _queued_envelope(root: Path, query: dict[str, object]) -> dict[str, object]:
 
 def _envelope(root: Path, harness: str, payload: dict[str, object]) -> dict[str, object]:
     return _queued_envelope(root, _query(harness, payload))
+
+
+@pytest.mark.parametrize("token, reason", [(None, "unstable"), (" ", None), ("exact-token", "unstable")])
+def test_once_review_excludes_package_key(tmp_path: Path, token: str | None, reason: str | None) -> None:
+    from codex_plugin_scanner.guard.hook_review.hook_native_review_approval import queue_native_pre_tool_review
+
+    store = GuardStore(tmp_path / "queue")
+    row = queue_native_pre_tool_review(
+        store,
+        harness="omp",
+        payload={"tool_name": "Bash", "tool_input": {"command": "npm install"}},
+        native_result={"decision": "review"},
+        native_receipt=None,
+        workspace=tmp_path,
+        guard_home=store.guard_home,
+        exact_token=token,
+        once_only_reason=reason,
+        review_binding=None,
+        approval_center_url="https://guard.example.test",
+        # An incomplete key would fail resident decoding if it crossed the wire.
+        package_approval={"harness": "omp"},
+    )
+    assert row is not None and row["request_id"]
+    assert "package_approval" not in row["action_envelope_json"]
 
 
 def test_native_review_produces_dashboard_wire_contract(tmp_path: Path) -> None:

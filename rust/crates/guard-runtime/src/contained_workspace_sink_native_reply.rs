@@ -52,11 +52,33 @@ pub(super) fn envelope(reply: Value) -> Outcome<Value> {
             if NATIVE_REASONS.contains(&reason.as_str())
                 && message.chars().count() <= MAX_NATIVE_MESSAGE_CHARACTERS
             {
-                return Err(Failure::new(reason, message.clone()));
+                return Err(Failure::new(reason, plain(message)));
             }
         }
     }
     Err(unavailable("invalid_reply"))
+}
+
+/// The planner's refusals that do not say what to do next, with the words the
+/// agent is shown instead. A step may already have run on the host by then, such
+/// as the one that made a worktree, so neither says that nothing ran.
+const UNCLEAR: [(&str, &str); 2] = [
+    (
+        "Invalid restricted execution request.",
+        "Guard could not prepare this command for the sandbox. Run its steps as separate, simpler commands.",
+    ),
+    (
+        "The workspace sandbox runs only from the workspace root.",
+        "Guard could not start the sandbox in this folder. Run the command from the project's top folder.",
+    ),
+];
+
+fn plain(message: &str) -> String {
+    UNCLEAR
+        .iter()
+        .find(|(unclear, _)| *unclear == message)
+        .map_or(message, |(_, clear)| *clear)
+        .to_owned()
 }
 
 #[cfg(test)]

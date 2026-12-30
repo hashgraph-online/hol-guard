@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.native_payload_facts import collect_hook_execution_environment
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.native_gate_retry import review_with_unavailable_retry
 

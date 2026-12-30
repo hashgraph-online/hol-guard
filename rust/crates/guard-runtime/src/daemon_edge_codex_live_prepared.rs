@@ -163,9 +163,31 @@ pub(super) fn codex_live_projected_review(prepared: &Value, request_id: &str) ->
 
 pub(super) fn signed_prepared_args(
     config: &ReadConfig,
-    message: Value,
+    mut message: Value,
 ) -> Result<Value, CallError> {
-    let encoded = serde_json::to_string(&message).map_err(|_| CallError::NoAnswer)?;
+    // Bind the step to this exact request. Omit it at the forwarding limit
+    // just as an earlier producer would.
+    if let Some(review) = message.get("projected_review") {
+        let route = crate::daemon_edge::live_worker_step(
+            review.is_object(),
+            message.get("fresh_review").is_some(),
+        );
+        message["worker_step"] = json!(route);
+    }
+    let mut encoded = serde_json::to_string(&message).map_err(|_| CallError::NoAnswer)?;
+    if message.get("worker_step").is_some()
+        && encoded.len() > (CODEX_LIVE_FORWARD_LIMIT - 2) / 2
+        && serde_json::to_string(&encoded)
+            .map_err(|_| CallError::NoAnswer)?
+            .len()
+            > CODEX_LIVE_FORWARD_LIMIT
+    {
+        message
+            .as_object_mut()
+            .ok_or(CallError::NoAnswer)?
+            .remove("worker_step");
+        encoded = serde_json::to_string(&message).map_err(|_| CallError::NoAnswer)?;
+    }
     let mut mac = Hmac::<Sha256>::new_from_slice(&config.token).map_err(|_| CallError::NoAnswer)?;
     mac.update(CODEX_LIVE_PREPARED_DOMAIN);
     mac.update(encoded.as_bytes());
@@ -257,7 +279,7 @@ pub(super) fn review_only_request(continuation: &Value, projected_payload: Optio
                 "projected_hook_payload": payload,
                 // The store only projects payloads that passed the Codex
                 // PreToolUse precheck. The worker need not route them again.
-                "event_name": "PreToolUse",
+                "event_name": crate::daemon_edge::FRESH_REVIEW_EVENT,
                 "worker_route": crate::hook_worker_route::DEFAULT,
                 "review_budget_ms": FRESH_REVIEW_BUDGET_MS,
                 "workspace_policy_observed": false,

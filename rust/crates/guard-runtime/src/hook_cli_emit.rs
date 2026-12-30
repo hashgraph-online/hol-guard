@@ -36,6 +36,45 @@ pub(crate) const CLI_COMMAND: &str = "hook-cli-emit";
 pub(crate) const CLI_FEATURE: &str = "native-hook-cli-emit-standalone-v1";
 pub(crate) const DELIVERY_FAILED_FEATURE: &str = "native-hook-cli-emit-delivery-failed-v1";
 
+fn accepts_loss_marker(bridge: bool, document: bool, delivery: bool) -> bool {
+    !bridge && document && delivery
+}
+
+/// Package the same delivery modes for the transport. Older residents can
+/// render the settled answer without the stderr channel. Only the read-only
+/// standalone renderer may upgrade that answer, never another review.
+pub(crate) fn transport() -> Value {
+    let modes = [false, true].map(|bridge| {
+        [false, true].map(|document| {
+            [false, true].map(|delivery| {
+                let mut flags = Object::new();
+                for (name, enabled) in [
+                    ("bridge", bridge),
+                    ("document", document),
+                    ("deliver_failure", document && delivery),
+                ] {
+                    if enabled {
+                        flags.insert(name.to_owned(), Value::Bool(true));
+                    }
+                }
+                json!({
+                    "params": flags,
+                    "marker": accepts_loss_marker(bridge, document, delivery),
+                    "upgrade": document && delivery,
+                })
+            })
+        })
+    });
+    json!({
+        "modes": modes,
+        "feature": CLI_FEATURE,
+        "command": CLI_COMMAND,
+        "marker_features": [DELIVERY_FAILED_FEATURE],
+        "output_limit": MAX_NATIVE_RESPONSE_BYTES,
+        "timeout_ms": 250,
+    })
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StandaloneRequest {
@@ -82,8 +121,11 @@ pub(crate) fn render_request(harness: &str, params: &Object) -> Result<Object, &
         .then(|| PrintedDocument {
             home_dir: params.get("home_dir").and_then(Value::as_str),
         });
-    let deliver =
-        !bridge && printed.is_some() && params.get("deliver_failure") == Some(&Value::Bool(true));
+    let deliver = accepts_loss_marker(
+        bridge,
+        printed.is_some(),
+        params.get("deliver_failure") == Some(&Value::Bool(true)),
+    );
     // The transport cannot carry a cyclic or over-budget answer. Never
     // interpret that loss as an empty (potentially silent) document.
     if params.get("delivery_failed") == Some(&Value::Bool(true)) {

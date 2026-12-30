@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from ..native_guard_store import NativeGuardStoreUnavailable
-from ..native_hook_adapter import NativeHookAdapterError
-from ..native_hook_edge import review_evidence_parts, review_payload_facts
+from ..native_hook_adapter import NativeHookAdapterError, native_review_input
+from ..native_hook_availability import offline_availability
+from ..native_hook_edge import review_evidence_parts
 from ..native_hook_edge_envelope import queue_delivery, queued_review_verdict
 from ..native_hook_render import (
     native_exact_command_block_response,
@@ -25,11 +26,9 @@ from ..native_hook_review_binding import (
     native_review_settle,
     relay_launch,
 )
-from ..native_hook_review_input import native_review_input
 from ..native_hook_review_pause import (
     NativeHookReviewPauseError,
     NativeHookReviewReuseCompletionError,
-    native_hook_review_pause,
 )
 from ..native_package_review_plan import native_package_review_response
 from ..store_approval_queries import hook_approval_center_url as native_review_approval_center_url
@@ -44,15 +43,18 @@ from .hook_fail_closed import (
 from .hook_native_review_pause_selection import require_review_time, select_review_pause
 
 if TYPE_CHECKING:
+    from ..native_payload_facts import ReviewPayloadFacts
     from ..store import GuardStore
 
 _LOGGER = logging.getLogger(__name__)
+_DISPATCH = {tuple(pair): operation for pair, operation in PAUSE_DELIVERY["dispatch"]}
 
 
-def _policy_binding_failed(harness: str, guard_home: Path) -> dict[str, object]:
+def _policy_binding_failed(harness: str, guard_home: Path, deadline: float | None = None) -> dict[str, object]:
     return fail_closed_pre_tool(
         harness,
         **PAUSE_DELIVERY["failures"]["binding"],
+        deadline=deadline,
         guard_home=guard_home,
     )
 
@@ -77,7 +79,7 @@ def pause_native_pre_tool_for_approval(
     queue_stamp: object = None,
 ) -> dict[str, object]:
     """Answer a native review from the edge's custom extension rule and review evidence."""
-    launch = relay_launch(workspace, home_dir, final=claim_saved_approval or claimed_saved_allow_hash is not None)
+    launch = relay_launch(workspace, home_dir, claim=claim_saved_approval, claimed=claimed_saved_allow_hash is not None)
 
     def deliver(response: dict[str, object], *, pause_action: str) -> dict[str, object]:
         return admit_accepted_call(
@@ -98,13 +100,13 @@ def pause_native_pre_tool_for_approval(
     # trip; the saved-decision lookup and the queued request bind that one
     # token. Missing evidence fails closed.
     evidence = review_evidence_parts(review_evidence)
-    facts = review_payload_facts(review_evidence)
+    facts = cast("ReviewPayloadFacts | None", review_evidence.get("payload_facts") if review_evidence else None)
     if evidence is None or facts is None:
         _LOGGER.warning("Native review for %s arrived without the edge's review evidence", harness)
-        return _policy_binding_failed(harness, guard_home)
+        return _policy_binding_failed(harness, guard_home, deadline)
     valid, identity, exact_token, once_only_reason = evidence
     if not valid:
-        return _policy_binding_failed(harness, guard_home)
+        return _policy_binding_failed(harness, guard_home, deadline)
     # A saved block on the exact command, such as a Guard Cloud policy rule,
     # wins over an exact-action allow or a pending once approval.
     command_block = native_exact_command_block_response(
@@ -139,7 +141,6 @@ def pause_native_pre_tool_for_approval(
             facts=facts,
             workspace=workspace,
             identity=identity,
-            guard_home=guard_home,
             deadline=deadline,
             claim_saved_approval=claim_saved_approval,
             claimed_saved_allow_hash=claimed_saved_allow_hash,
@@ -150,7 +151,6 @@ def pause_native_pre_tool_for_approval(
             payload=payload,
             relay_launch=launch,
             settle=native_review_settle,
-            standalone_plan=native_hook_review_pause,
         )
     except NativeHookReviewReuseCompletionError:
         require_review_time(deadline)
@@ -162,23 +162,17 @@ def pause_native_pre_tool_for_approval(
         )
     except NativeHookReviewPauseError:
         require_review_time(deadline)
-        return _policy_binding_failed(harness, guard_home)
+        return _policy_binding_failed(harness, guard_home, deadline)
 
     if response is not None:
         return response
-    steps = PAUSE_DELIVERY["steps"].get(disposition)
-    if not steps or (reuse is not None) != (steps[0] == "reuse"):
-        return _policy_binding_failed(harness, guard_home)
-    selected = {"saved": saved, "custom": custom}.get(steps[0])
+    operation = _DISPATCH.get((disposition, reuse), "")
+    selected = {"saved": saved, "custom": custom}.get(operation)
     if selected is not None:
         return deliver(selected, pause_action=disposition)
-    if reuse is not None:
-        delivery = PAUSE_DELIVERY["reuse"].get(reuse)
-        if delivery is None:
-            return _policy_binding_failed(harness, guard_home)
-        operation = delivery["operation"]
-        if operation == "kept_for_retry":
-            return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
+    if operation == "kept_for_retry":
+        return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
+    if operation == "review_reuse":
         rendered = native_render_cli(
             operation,
             harness,
@@ -189,15 +183,15 @@ def pause_native_pre_tool_for_approval(
         response = rendered[1] if rendered is not None and rendered[0] == "document" else None
         return deliver(
             response or fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline),
-            pause_action="reuse",
+            pause_action=disposition,
         )
-    if steps[0] == "containment":
+    if operation == "containment":
         response = native_render_containment_review(harness, native_result, guard_home=guard_home, deadline=deadline)
         if response is not None:
             return response
         return fail_closed_pre_tool(harness, guard_home=guard_home, deadline=deadline)
-    if steps[-1] != "queue":
-        return _policy_binding_failed(harness, guard_home)
+    if operation not in ("package_then_queue", "queue"):
+        return _policy_binding_failed(harness, guard_home, deadline)
     package_review = (
         native_package_review_response(
             store,
@@ -210,7 +204,7 @@ def pause_native_pre_tool_for_approval(
             home_dir=home_dir,
             deadline=deadline,
         )
-        if steps[0] == "package"
+        if operation == "package_then_queue"
         else None
     )
     if package_review is not None and package_review.response is not None:
@@ -258,6 +252,17 @@ def pause_native_pre_tool_for_approval(
     return response
 
 
+def _queue_input(**facts: object) -> dict[str, object]:
+    """Apply the packaged resident wire projection before measuring the frame."""
+    plan = offline_availability()["pre_tool"]["queue"]["input"]
+    frame = {name: facts[name] for name in plan["copy"]}
+    for name, (required, excluded, allowed) in plan["requires"].items():
+        value = facts[required]
+        eligible = allowed[int(isinstance(value, str) and bool(value.strip()))][int(facts[excluded] is not None)]
+        frame[name] = facts[name] if eligible else None
+    return {**plan["fixed"], **{k: dict(v) if isinstance(v, Mapping) else v for k, v in frame.items()}}
+
+
 def queue_native_pre_tool_review(
     store: object,
     *,
@@ -287,33 +292,23 @@ def queue_native_pre_tool_review(
         queue = getattr(store, "queue_native_review", None)
     if not callable(queue):
         return None
-    review = {
-        "result": dict(native_result),
-        "native_receipt": dict(native_receipt) if native_receipt is not None else None,
-        # The authenticated resident store call owns the approval-row id.
-        # Older residents reject the missing identifier and the hook fails
-        # closed instead of queuing an unbound review.
-        "request_id": None,
-        "approval_center_url": (
-            native_review_approval_center_url(store) if approval_center_url is None else approval_center_url
-        ),
-        "guard_home": str(guard_home),
-        "review_binding": review_binding,
-        "exact_token": exact_token,
-        "once_only_reason": once_only_reason,
-        # A connector the queue call finds groups the row under its setup.
-        "queue_group_id": None,
-        # The resident queues a prepared Bash review only as the reply the
-        # native Bash owner prepared, with the receipt's policy binding.
-        "bound_bash": None if bound_bash is None else dict(bound_bash),
-        # The package key an Always allow on this review is also saved under.
-        "package_approval": None if package_approval is None or exact_token is None else dict(package_approval),
-    }
     try:
         review_input = native_review_input(
             harness,
             payload,
-            review,
+            _queue_input(
+                result=native_result,
+                native_receipt=native_receipt,
+                approval_center_url=(
+                    native_review_approval_center_url(store) if approval_center_url is None else approval_center_url
+                ),
+                guard_home=str(guard_home),
+                review_binding=review_binding,
+                exact_token=exact_token,
+                once_only_reason=once_only_reason,
+                bound_bash=bound_bash,
+                package_approval=package_approval,
+            ),
             workspace=workspace,
             home_dir=home_dir,
             connector_candidate=connector_candidate,
@@ -333,6 +328,13 @@ def queue_native_pre_tool_review(
         # record, a prompted Claude review's permission notice, and a
         # connector-setup review's context are written with it.
         delivery = queue_delivery(harness, queue_stamp, deadline) if respond is not None else None
+        # Older residents drop unlinked waits only on the facts wire.
+        wait = None
+        if delivery and delivery[0] == "live_wait":
+            fields = offline_availability()["pre_tool"]["queue"]["live_wait_fields"]
+            wait = {name: payload[key] for name, key in fields if key in payload}
+            if wait:
+                wait["workspace"] = review_input.get("workspace")
         claude_key = _claude_notice_key(store, deadline, delivery[1]) if delivery and delivery[0] == "notice" else None
         remaining_ms = None if deadline is None else max(0, int((deadline - time.monotonic()) * 1000))
         stored = queue(
@@ -342,7 +344,7 @@ def queue_native_pre_tool_review(
             hint={"deadline_left_ms": remaining_ms},
             silent=silent,
             claude_key=claude_key,
-            codex_live_wait_payload=payload if delivery and delivery[0] == "live_wait" else None,
+            codex_live_wait=wait or None,
             respond=respond,
             bound_bash=bound_bash is not None,
         )

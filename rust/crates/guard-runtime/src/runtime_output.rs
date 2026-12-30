@@ -198,6 +198,7 @@ pub(crate) const KNOWN_SUBCOMMANDS: &[&str] = &[
     "context-digest",
     "cursor-hook-bridge",
     "daemon-serve",
+    "durable-runtime-publish",
     "enroll-approval-authority",
     "enroll-approval-v4-authority",
     "enroll-workspace-review-authority",

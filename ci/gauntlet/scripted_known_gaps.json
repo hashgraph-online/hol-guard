@@ -75,6 +75,7 @@
     "contained-entry-script-runs-nested-program-quiet": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
     "contained-entry-search-past-ignore-rules-quiet": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
     "contained-entry-temp-folder-script-quiet": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
+    "contained-entry-temp-folder-typed-program-quiet": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
     "omp-native-bun-workspace-test-file": "Bun does not run its tests in Guard's Windows sandbox on the hosted runner.",
     "omp-native-cargo-test-home-worktree-subdir": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
     "omp-native-cargo-test-name-filters-with-credential-words": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",

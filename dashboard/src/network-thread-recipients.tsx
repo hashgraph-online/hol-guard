@@ -5,6 +5,13 @@ import { name } from "./network-thread-transcript";
 
 export type Recipient = Pick<ContextWorkspaceScope, "app" | "scope_id">;
 
+export function localAlternative(choices: Recipient[], chats: Recipient[], targets: Map<string, string>, source?: string) {
+  const team = choices.filter(p => !chats.some(chat => chat.scope_id === p.scope_id));
+  if (!team.length || !team.every(p => targets.get(p.scope_id))) return;
+  if (source && !team.some(p => p.scope_id === source)) return;
+  return { team, label: "Continue with " + team.map(p => name(p.app)).join(" and ") + " only" };
+}
+
 export const folderName = (path: string) =>
   path.split(path.startsWith("/") ? "/" : /[\\/]/).filter(Boolean).pop() || path;
 

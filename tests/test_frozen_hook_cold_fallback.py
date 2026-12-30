@@ -33,7 +33,7 @@ def test_stale_frozen_codex_bridge_starts_nothing_and_asks_for_repair(
     monkeypatch.setattr(subprocess, "Popen", record)
     monkeypatch.setattr("sys.stdin", io.StringIO(_PRE_TOOL_USE))
 
-    argv = ("hol-guard", frozen_codex_runtime._FROZEN_BRIDGE_ARG, "{}")
+    argv = ("hol-guard", "--_hol-guard-codex-bridge", "{}")
     assert frozen_codex_runtime.run_frozen_internal_command(argv) == 2
 
     assert children == []

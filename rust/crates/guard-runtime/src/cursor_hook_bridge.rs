@@ -68,7 +68,7 @@ use crate::pyjson::in_surrogate_plane;
 #[cfg(all(test, unix))]
 use launch::client;
 use launch::RuntimeInputs;
-pub(crate) use launch::{run, run_frozen, run_frozen_managed};
+pub(crate) use launch::{run, run_frozen};
 
 pub(crate) const BRIDGE_COMMAND: &str = "cursor-hook-bridge";
 pub(crate) const BRIDGE_FEATURE: &str = "cursor-hook-bridge-v1";
@@ -474,6 +474,7 @@ fn successor_reply(_client: &Client, _python_argv: &[String], _raw: &[u8]) -> Op
 
 #[path = "cursor_hook_bridge_launch.rs"]
 mod launch;
+pub(crate) use launch::transport;
 
 #[path = "cursor_hook_bridge_daemon.rs"]
 mod daemon;

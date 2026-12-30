@@ -10,7 +10,6 @@ from typing import BinaryIO, cast
 
 from .stable_guard_cli import resolve_frozen_guard_cli
 
-FROZEN_CODEX_BRIDGE_ARG = "--_hol-guard-codex-bridge"
 FROZEN_DAEMON_RECOVER_ARG = "--_hol-guard-codex-daemon-recover"
 FROZEN_DAEMON_SERVE_ARG = "--_hol-guard-daemon-serve"
 
@@ -132,7 +131,6 @@ def consume_frozen_daemon_serve_gate(
 
 
 __all__ = [
-    "FROZEN_CODEX_BRIDGE_ARG",
     "FROZEN_DAEMON_RECOVER_ARG",
     "FROZEN_DAEMON_SERVE_ARG",
     "consume_frozen_daemon_serve_gate",

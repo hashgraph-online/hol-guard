@@ -235,8 +235,13 @@ fn only_a_bound_writer_reply_can_request_store_recovery() {
     assert!(
         matches!(reply_outcome(&reply, "sent", "digest"), Ok(Outcome::Recover(fatal)) if fatal.id == "fatal")
     );
-    result["payload"]["store_fatal"]["store_key"] = json!("store");
     result["payload"]["store_fatal"]["recovery_owner"] = json!("resident");
+    let unkeyed = serde_json::to_vec(&result).unwrap();
+    assert!(matches!(
+        reply_outcome(&unkeyed, "sent", "digest"),
+        Ok(Outcome::Recover(_))
+    ));
+    result["payload"]["store_fatal"]["store_key"] = json!("store");
     let reply = serde_json::to_vec(&result).unwrap();
     assert!(matches!(
         reply_outcome(&reply, "sent", "digest"),

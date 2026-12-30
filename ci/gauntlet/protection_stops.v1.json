@@ -898,6 +898,12 @@
    "fires_on": "text",
    "label": "unchanged"
   },
+  "contained-entry-temp-folder-typed-program-removes-the-project-denied": {
+   "stop": "destructive-delete",
+   "object": "a folder of the project, from a program typed into a command that enters a temporary folder",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
   "contained-entry-temp-folder-linked-credential-denied": {
    "stop": "secret-read-screen",
    "object": "a credential reached through a link in a temporary folder",

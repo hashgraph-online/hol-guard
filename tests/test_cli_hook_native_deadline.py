@@ -10,15 +10,15 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import hook_execution_environment, native_payload_facts
+from codex_plugin_scanner.guard import native_payload_facts
 from codex_plugin_scanner.guard.cli import commands_hook, commands_hook_native_authority
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.mdm.runtime_request import RequestWithFeatures
 from codex_plugin_scanner.guard.native_payload_facts import (
     CliAdmission,
+    collect_hook_execution_environment,
     current_hook_execution_environment,
     native_cli_hook_admission,
     native_cli_hook_input,
@@ -103,9 +103,31 @@ def test_cold_cli_lookup_deadline_stays_within_the_harness_budget(monkeypatch, h
     assert result == CliAdmission(None, started, None)
 
 
+def test_environment_commitment_matches_handoff_and_keeps_private_values_local(monkeypatch):
+    monkeypatch.delenv("HOL_GUARD_HOOK_HANDED_OFF", raising=False)
+    monkeypatch.setenv("GIT_CONFIG_VALUE_7", "private")
+    monkeypatch.setenv("GIT_CONFIG_KEY_8", "outside")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_8", "outside")
+    monkeypatch.setenv("PAGER", "")
+    monkeypatch.setenv("HOME", "")
+    monkeypatch.setenv("XDG_CONFIG_HOME", "")
+    inputs, identity = native_payload_facts.cli_hook_environment_inputs()
+    assert inputs["GIT_CONFIG_VALUE_7"] == ""
+    assert "GIT_CONFIG_KEY_8" not in inputs and "GIT_CONFIG_VALUE_8" not in inputs
+    assert "PAGER" in identity["environment_names"]
+    monkeypatch.setenv("HOL_GUARD_HOOK_HANDED_OFF", "1")
+    assert native_payload_facts.cli_hook_environment_inputs() == (inputs, identity)
+    fallback = native_payload_facts.unverified_environment()
+    assert fallback["environment_digest"] == identity["environment_digest"]
+    assert fallback["home"] == "" and fallback["xdg_config_home"] is None
+    monkeypatch.setenv("GIT_CONFIG_VALUE_7", "changed")
+    updated, binding = native_payload_facts.cli_hook_environment_inputs()
+    assert updated == inputs and binding["environment_digest"] != identity["environment_digest"]
+
+
 @pytest.mark.parametrize("local_projection", [False, True])
 def test_cli_projects_lookup_fields_without_forwarding_the_full_environment(monkeypatch, local_projection):
-    for name in hook_execution_environment.LIBRARY_SEARCH_PATH_NAMES:
+    for name in native_payload_facts.LIBRARY_SEARCH_PATH_NAMES:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HOOK_FIXTURE_PRIVATE", "fixture-value")
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
@@ -168,9 +190,7 @@ def test_cli_keeps_legacy_admission_when_combined_environment_request_is_too_lar
     payload["eventName"] = "x" * (64 * 1024 - len(json.dumps(payload)))
     inputs = {"NODE_OPTIONS": ""}
     inputs["NODE_OPTIONS"] = "x" * (448 * 1024 - len(json.dumps(inputs)))
-    monkeypatch.setattr(
-        hook_execution_environment, "cli_hook_environment_inputs", lambda: (inputs, {"test": "identity"})
-    )
+    monkeypatch.setattr(native_payload_facts, "cli_hook_environment_inputs", lambda: (inputs, {"test": "identity"}))
 
     def answer(_feature, _command, request, **_kwargs):
         assert isinstance(request, RequestWithFeatures)

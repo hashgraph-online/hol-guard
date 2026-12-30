@@ -7,8 +7,10 @@ import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from scripts.ci import select_pytest_coverage as provenance
@@ -17,6 +19,12 @@ from scripts.ci import wait_for_pytest_shards as api
 PARTITIONS = ("core", "command", "runtime-1", "runtime-2")
 SCHEMA = "hol-guard.rust-coverage.v1"
 REPORT = "rust-lcov.info"
+# Attempt-qualified job inventory pages can time out for the full 100 rows.
+# Smaller pages preserve the complete, bounded inventory and its provenance.
+JOBS_PAGE_SIZE = 20
+JOBS_TIMEOUT_SECONDS = 20.0
+# The Sonar job has 15 minutes total; leave ten for setup, download, merge and analysis.
+SELECTION_TIMEOUT_SECONDS = 300.0
 # The merged report passed 64 MiB in December 2026; most of it is function names, so it grows with the source.
 MAX_REPORT_BYTES = 256 * 1024 * 1024
 
@@ -71,7 +79,16 @@ def select(repository: str, run_id: int, attempt: int, *, fetch=api.github_json)
     ):
         raise ValueError("Rust coverage workflow identity mismatch")
     names = frozenset(f"Rust coverage ({p})" for p in PARTITIONS)
-    origins = provenance._original_executions(base, run_id, attempt, run["head_sha"], fetch, required=names)
+    origins = provenance._original_executions(
+        base,
+        run_id,
+        attempt,
+        run["head_sha"],
+        fetch,
+        required=names,
+        jobs_page_size=JOBS_PAGE_SIZE,
+        jobs_timeout_seconds=JOBS_TIMEOUT_SECONDS,
+    )
     artifacts = provenance._pages(f"{base}/artifacts", "artifacts", fetch)
     selected = []
     for partition in PARTITIONS:
@@ -115,14 +132,30 @@ def select(repository: str, run_id: int, attempt: int, *, fetch=api.github_json)
     return {"schema": SCHEMA, "source_sha": run["head_sha"], "run_id": run_id, "partitions": selected}
 
 
-def select_with_retries(repository: str, run_id: int, attempt: int, *, fetch=api.github_json, sleep=time.sleep) -> dict:
+def select_with_retries(
+    repository: str, run_id: int, attempt: int, *, fetch=api.github_json, sleep=time.sleep, clock=time.monotonic
+) -> dict:
+    """Bound selection reads and retries; the hosted CLI also arms a process timer."""
+    deadline = clock() + SELECTION_TIMEOUT_SECONDS
+
+    def remaining() -> float:
+        budget = deadline - clock()
+        if budget <= 0:
+            raise api.ShardWaitError("Timed out selecting complete Rust coverage")
+        return budget
+
+    def bounded_fetch(path: str, timeout: float) -> object:
+        result = fetch(path, min(timeout, remaining()))
+        remaining()
+        return result
+
     for retry in range(4):
         try:
-            return select(repository, run_id, attempt, fetch=fetch)
+            return select(repository, run_id, attempt, fetch=bounded_fetch)
         except (api.TransientApiError, provenance._InventoryPendingError):
             if retry == 3:
                 raise
-            sleep(2**retry)
+            sleep(min(2**retry, remaining()))
     raise AssertionError("unreachable")
 
 
@@ -169,6 +202,40 @@ def merge(selection: dict, directory: Path, output: Path) -> None:
     validate_report(output)
 
 
+@contextmanager
+def _cli_selection_wall_clock():
+    """Interrupt even a trickling body in the Linux Sonar CLI process.
+
+    urllib's socket timeout is only an inactivity bound. The CLI also uses a
+    process timer so a response that keeps arriving cannot spend the rest of
+    the Sonar job. Platforms without POSIX timers retain the selection's
+    monotonic checks and socket limits; the hosted Sonar job runs on Linux.
+    """
+    if not hasattr(signal, "setitimer") or not hasattr(signal, "SIGALRM"):
+        yield
+        return
+    if hasattr(signal, "pthread_sigmask") and signal.SIGALRM in signal.pthread_sigmask(signal.SIG_BLOCK, []):
+        raise api.ShardWaitError("Rust coverage selection alarm is blocked")
+    if signal.getitimer(signal.ITIMER_REAL) != (0.0, 0.0):
+        raise api.ShardWaitError("Rust coverage selection cannot replace an active process timer")
+
+    def expired(_signum, _frame):
+        raise api.ShardWaitError("Timed out selecting complete Rust coverage")
+
+    previous = signal.getsignal(signal.SIGALRM)
+    if previous is None:
+        raise api.ShardWaitError("Rust coverage selection cannot replace an unknown signal handler")
+    signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, SELECTION_TIMEOUT_SECONDS)
+        yield
+    finally:
+        try:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+        finally:
+            signal.signal(signal.SIGALRM, previous)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("bind", "select", "merge"))
@@ -180,9 +247,10 @@ def main() -> None:
             parser.error("bind requires a partition")
         bind(args.partition, Path("coverage-reports") / args.partition)
     elif args.operation == "select":
-        result = select_with_retries(
-            os.environ["GITHUB_REPOSITORY"], int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])
-        )
+        with _cli_selection_wall_clock():
+            result = select_with_retries(
+                os.environ["GITHUB_REPOSITORY"], int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])
+            )
         selection.write_text(json.dumps(result, sort_keys=True) + "\n")
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as stream:
             stream.write("artifact-ids=" + ",".join(str(p["artifact_id"]) for p in result["partitions"]) + "\n")

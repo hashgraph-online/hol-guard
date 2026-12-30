@@ -167,6 +167,7 @@ fn post_tool_edge_activity_is_recorded_even_when_its_receipt_is_refused() {
             }),
         );
         assert_eq!(answer["payload"]["queued"], true);
+        assert_eq!(answer["payload"]["receipt_queued"], accepted);
         let stats = call(&home, json!({"action": "stats"}));
         assert_eq!(stats["payload"]["receipt_accepted"], u64::from(accepted));
         assert_eq!(stats["payload"]["receipt_dropped"], u64::from(!accepted));

@@ -19,11 +19,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from .codex_hook_integrity import hook_manifest_file
+from .codex_hook_file_integrity import CodexHookIntegrityError, check_hook_validation_deadline
 from .codex_hook_manifest import CodexHookManifestSpec
 from .config import MAX_APPROVAL_WAIT_TIMEOUT_SECONDS, load_guard_config, resolve_guard_home
 from .harness_context import HarnessContext
-from .native_harness_client import ask
+from .native_harness_client import _description, ask
 from .native_runtime import _installed_package_root
 
 if TYPE_CHECKING:
@@ -149,12 +149,36 @@ def _launch_facts(context: HarnessContext, *, home_is_current: bool | None = Non
     }
 
 
-def _launch_fields(context: HarnessContext, *, home_is_current: bool | None = None) -> dict[str, object]:
-    """What the runtime cannot see of this launch, with the manifest path the hook reads."""
+def _legacy_paths(guard_home: Path, config: Path) -> dict[str, str]:
+    """An earlier adapter needs the native helper's explicit path before it can build argv."""
+    from .mdm.runtime_request import runtime_answer
 
+    check_hook_validation_deadline()
+    answer = runtime_answer(
+        "native-codex-hook-paths-v1",
+        "codex-hook-paths",
+        {"guard_home": str(guard_home), "config_path": str(config.expanduser().absolute())},
+        output_limit=64 * 1024,
+        timeout_seconds=10.0,
+    )
+    check_hook_validation_deadline()
+    paths: dict[str, str] = {}
+    for key in ("manifest_path", "receipt_path", "key_path"):
+        value = answer.get(key) if answer is not None else None
+        if not isinstance(value, str) or not value:
+            raise CodexHookIntegrityError.from_reason("key", "runtime_unavailable")
+        paths[key] = value
+    return paths
+
+
+def _launch_fields(context: HarnessContext, *, home_is_current: bool | None = None) -> dict[str, object]:
     fields = _launch_facts(context, home_is_current=home_is_current)
-    guard_home = Path(str(fields["runtime_guard_home"]))
-    return {**fields, "manifest_path": str(hook_manifest_file(guard_home, codex_paths(context).config))}
+    check_hook_validation_deadline()
+    if _description("codex").get("derives_manifest_path") is not True:
+        paths = _legacy_paths(Path(str(fields["runtime_guard_home"])), codex_paths(context).config)
+        fields["manifest_path"] = paths["manifest_path"]
+    check_hook_validation_deadline()
+    return fields
 
 
 def codex_native_request(context: HarnessContext) -> dict[str, object]:
@@ -169,8 +193,6 @@ def codex_native_request(context: HarnessContext) -> dict[str, object]:
 
 def raise_untrusted(untrusted: object) -> None:
     """Raise the integrity error for a baseline the runtime refused to trust."""
-    from .codex_hook_file_integrity import CodexHookIntegrityError
-
     if not isinstance(untrusted, Mapping):
         raise CodexHookIntegrityError("native_transition_invalid", "Guard could not read the managed-hook baseline.")
     error = CodexHookIntegrityError(str(untrusted["reason"]), str(untrusted["message"]))
@@ -186,41 +208,6 @@ def codex_install_facts(context: HarnessContext) -> dict[str, object]:
         "launch": _launch_facts(context),
         "package_root": str(_installed_package_root()),
     }
-
-
-def _launch(context: HarnessContext, *, home_is_current: bool) -> dict[str, Any]:
-    """The bridge argv with the fallback and daemon start commands it launches through."""
-
-    return _codex("argv", context, **_launch_fields(context, home_is_current=home_is_current))
-
-
-def _hook_command_parts_for_home_mode(context: HarnessContext, *, home_is_current: bool) -> tuple[str, ...]:
-    answer = _launch(context, home_is_current=home_is_current)
-    return tuple(str(part) for part in answer["argv"])
-
-
-def _hook_command_parts(context: HarnessContext) -> tuple[str, ...]:
-    return _hook_command_parts_for_home_mode(context, home_is_current=_home_is_current(context))
-
-
-@dataclass(frozen=True, slots=True)
-class _HookRegistration:
-    """The argv, groups and manifest bindings of the hooks Guard registers."""
-
-    argv: tuple[str, ...]
-    groups: str
-    bindings: str
-
-
-def _hook_registration(context: HarnessContext) -> _HookRegistration:
-    argv = _hook_command_parts(context)
-    fields: dict[str, object] = {"argv": list(argv), "long_timeout": _post_tool_hook_timeout_seconds(context)}
-    answer = _codex("groups", context, **fields)
-    return _HookRegistration(argv, _reply_text(answer, "groups"), _reply_text(answer, "bindings"))
-
-
-def _managed_hook_groups(context: HarnessContext) -> dict[str, dict[str, object]]:
-    return json.loads(_hook_registration(context).groups)
 
 
 def _hook_manifest_spec(context: HarnessContext) -> CodexHookManifestSpec:

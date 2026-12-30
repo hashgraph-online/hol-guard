@@ -291,3 +291,29 @@ fn a_page_of_a_full_catalog_stays_inside_the_response_cap() {
         "the dropped actions come back on the next offset"
     );
 }
+
+#[test]
+fn a_direct_discovery_after_clock_rollback_keeps_its_original_store_contract() {
+    let fixture = Fixture::new("composio-direct-clock-rollback");
+    assert_eq!(
+        fixture.run(&fixture.step("first_discovery", 0))["status"],
+        "ok"
+    );
+    let mut next = fixture.step("first_discovery", 0);
+    next["wire_args"]["seen_at"] = json!("2026-09-27T11:59:00Z");
+    next["wire_args"]["actions"][0]["toolkit"] = json!("new-toolkit");
+    assert_eq!(
+        fixture.run(&next)["payload"],
+        json!({"authority_changed":true})
+    );
+    assert_eq!(fixture.action_revision(), 2);
+    let connection = Connection::open(fixture.home.join("guard.db")).unwrap();
+    let stamp: String = connection
+        .query_row(
+            "select updated_at from local_mcp_provider_action",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stamp, "2026-09-27T11:59:00Z");
+}

@@ -48,7 +48,17 @@ enum ProjectionRequest {
 #[path = "hook_render_offline_availability.rs"]
 mod offline;
 
-/// Project the table packaged for a worker which cannot reach either renderer.
+fn overlay_action(nonempty: bool, empty: bool, absent: bool, expired: bool) -> &'static str {
+    if nonempty {
+        "withhold"
+    } else if empty && !absent && !expired {
+        "unchanged"
+    } else {
+        "offline"
+    }
+}
+
+/// Preserve the positional table for callers of the original CLI operation.
 fn structured_delivery_plan() -> Value {
     // An older worker can return a separate overlay. A positive restriction
     // survives expiry, but only a timely, checked empty document can lift
@@ -58,11 +68,12 @@ fn structured_delivery_plan() -> Value {
         let mut actions = Vec::new();
         for legacy_absent in [false, true] {
             for expired in [false, true] {
-                actions.push(match observation {
-                    "nonempty" => "withhold",
-                    "empty" if !legacy_absent && !expired => "unchanged",
-                    _ => "offline",
-                });
+                actions.push(overlay_action(
+                    observation == "nonempty",
+                    observation == "empty",
+                    legacy_absent,
+                    expired,
+                ));
             }
         }
         delivery.insert(observation.to_owned(), json!(actions));
@@ -196,6 +207,20 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
     Ok(Value::Object(document))
 }
 
+const PROJECTION: &str = "structured_outage";
+const DELIVERY: &str = "structured_outage_response";
+
+// The renderer and its packaged fallback admit exactly the same overlays.
+fn outage_documents() -> [(&'static str, Map<String, Value>); 2] {
+    [
+        ("unchanged", Map::new()),
+        (
+            "withhold",
+            crate::hook_direct::pi::outage_overlay("pi", "PostToolUse", None),
+        ),
+    ]
+}
+
 pub(super) fn attach_structured_outage(
     document: &mut Map<String, Value>,
     outage: Map<String, Value>,
@@ -205,12 +230,16 @@ pub(super) fn attach_structured_outage(
         .and_then(Value::as_object)
         .ok_or(INVALID)?
         .clone();
+    if !outage.is_empty()
+        && !outage_documents()
+            .iter()
+            .any(|(_, allowed)| allowed == &outage)
+    {
+        return Err(INVALID);
+    }
     delivery.extend(outage.clone());
-    document.insert(
-        "structured_outage_response".to_owned(),
-        Value::Object(delivery),
-    );
-    document.insert("structured_outage".to_owned(), Value::Object(outage));
+    document.insert(DELIVERY.to_owned(), Value::Object(delivery));
+    document.insert(PROJECTION.to_owned(), Value::Object(outage));
     Ok(())
 }
 

@@ -17,7 +17,6 @@ from codex_plugin_scanner.guard.codex_harness_client import (
     _b64,
     _codex,
     _home_is_current,
-    _launch,
     _launch_fields,
     _reply_text,
     codex_paths,
@@ -83,9 +82,9 @@ def ask_install_plan(
     ordinary writer, as the generation always has. The runtime names the
     failure the answer ends in; this only raises it."""
     from codex_plugin_scanner.guard.codex_hook_file_integrity import check_hook_validation_deadline
-    from codex_plugin_scanner.guard.codex_hook_integrity import hook_secret_file
     from codex_plugin_scanner.guard.native_transition_files import _budget, _package_roots, _replay
     from tests.codex_hook_integrity_fixtures import ordinary_hook_writer
+    from tests.codex_hook_paths_support import hook_secret_path
 
     request["package_roots"] = _package_roots()
     request["budget"] = _budget()
@@ -93,7 +92,7 @@ def ask_install_plan(
     if enroll_home is None:
         answer = ask(op, context, harness="codex", timeout_seconds=_PUBLISH_TIMEOUT_SECONDS, **request)
     else:
-        with ordinary_hook_writer(enroll_home, hook_secret_file(enroll_home), actor="codex.authority-key"):
+        with ordinary_hook_writer(enroll_home, hook_secret_path(enroll_home), actor="codex.authority-key"):
             answer = ask(op, context, harness="codex", timeout_seconds=_PUBLISH_TIMEOUT_SECONDS, **request)
     if isinstance(answer.get("reply"), Mapping):
         raise RuntimeError(f"{op} did not settle its replies")
@@ -145,4 +144,19 @@ def install_manifest(
 
 
 def current_launch(context: HarnessContext) -> dict[str, Any]:
-    return _launch(context, home_is_current=_home_is_current(context))
+    return _codex("argv", context, **_launch_fields(context, home_is_current=_home_is_current(context)))
+
+
+def native_hook_argv(context: HarnessContext, *, home_is_current: bool | None = None) -> tuple[str, ...]:
+    fields = _launch_fields(context, home_is_current=home_is_current)
+    return tuple(_codex("argv", context, **fields)["argv"])
+
+
+def native_groups_json(context: HarnessContext) -> str:
+    fields = _launch_fields(context)
+    argv = _codex("argv", context, **fields)["argv"]
+    return _reply_text(_codex("groups", context, argv=argv, long_timeout=fields["long_timeout"]), "groups")
+
+
+def native_groups(context: HarnessContext) -> dict[str, Any]:
+    return json.loads(native_groups_json(context))

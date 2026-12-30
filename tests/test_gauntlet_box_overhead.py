@@ -34,6 +34,10 @@ def test_the_shipped_baseline_loads_and_keeps_the_target() -> None:
     baseline = bo.load_baseline()
     assert baseline["target_p95_ms"] == 30
     assert set(baseline["platforms"]) == {"linux", "darwin"}
+    # Both platforms are held to a recorded number, not only told about the target.
+    for recorded in baseline["platforms"].values():
+        assert type(recorded["p50_ms"]) is int
+        assert type(recorded["p95_ms"]) is int
 
 
 def test_a_shipped_baseline_that_moves_the_target_is_refused(tmp_path: Path) -> None:

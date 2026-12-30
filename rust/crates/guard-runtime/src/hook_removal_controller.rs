@@ -14,12 +14,42 @@ use super::{absolute, invalid};
 
 #[path = "hook_removal_controller_report.rs"]
 mod report;
+pub(super) use report::validate_delivery;
 use report::{display_report, display_unconfirmed_report};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-controller-v1";
 pub(crate) const RECOVERY_REPORT_FEATURE: &str = "native-hook-removal-recovery-report-v1";
 pub(crate) const LOCAL_TARGETS_FEATURE: &str = "native-hook-removal-local-targets-v1";
 const TARGET_TIMEOUT: Duration = Duration::from_secs(60);
+/// Bind each controller feature to exactly one launch operation. Only receipt
+/// reads may fall back to an older runtime after a missing reply.
+pub(super) fn transport() -> Value {
+    json!({
+        "command": super::COMMAND, "schema": super::SCHEMA,
+        "input_limit": super::MAX_REQUEST_BYTES, "output_limit": 4 * 1024 * 1024,
+        "target_seconds": TARGET_TIMEOUT.as_secs(), "read_seconds": 5,
+        "receipt_key": "hook_removal_workflow_receipts",
+        "launch": [
+            {"feature": LOCAL_TARGETS_FEATURE, "op": "run-workflow-local"},
+            {"feature": RECOVERY_REPORT_FEATURE, "op": "run-workflow"}
+        ],
+        "after_failure": ["launch", "recover"],
+        "recovery": [
+            {"feature": RECOVERY_REPORT_FEATURE, "bundled": true},
+            {"feature": FEATURE, "bundled": false}
+        ],
+        "ack": receipt::ACK_FEATURE,
+        "plan": super::PLAN_FEATURE, "post_state": super::POST_STATE_FEATURE,
+        "preflight": [super::PREFLIGHT_FEATURE, super::START_FEATURE],
+        "control": super::control::FEATURE,
+        "check_start": super::control::CHECK_START_FEATURE,
+        "check_report": super::control::CHECK_REPORT_FEATURE,
+        "summary": [super::summary::FEATURE, super::summary::LOCATION_FEATURE],
+        "summary_fields": ["status","dry_run","backup_dir","possible_backup_dir",
+            "removed_hook_count","reinstall_command","affected_harness_count","outcome_unconfirmed","reason"]
+    })
+}
+
 const TARGET_LOST: &str = "native hook removal result unavailable";
 
 #[derive(Deserialize)]
@@ -43,18 +73,35 @@ struct Transport {
     facts: BTreeMap<String, Map<String, Value>>,
 }
 
+pub(super) fn valid_receipt_id(id: &str) -> bool {
+    id.len() == 32
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 impl Controller {
+    pub(super) fn answer(&self, operation: &str) -> Result<Value, String> {
+        let answer = match operation {
+            "run-workflow" => self.run(false)?,
+            "run-workflow-local" => self.run(true)?,
+            "recover-workflow" => self.recover()?,
+            _ => return Err(invalid()),
+        };
+        report::validate_delivery(
+            &answer,
+            self.workflow.initial_harnesses()?,
+            operation == "recover-workflow",
+        )?;
+        Ok(answer)
+    }
+
     fn validate(&self) -> Result<(), String> {
         absolute(&self.home)?;
         self.workspace.as_deref().map(absolute).transpose()?;
         absolute(&self.guard_home)?;
         let mut harnesses = self.workflow.initial_harnesses()?;
-        if self.receipt_id.len() != 32
-            || !self
-                .receipt_id
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
+        if !valid_receipt_id(&self.receipt_id) {
             return Err(invalid());
         }
         if let Some(transport) = &self.transport {
@@ -71,7 +118,7 @@ impl Controller {
         Ok(())
     }
 
-    pub(super) fn run(&self, local_targets: bool) -> Result<Value, String> {
+    fn run(&self, local_targets: bool) -> Result<Value, String> {
         self.validate()?;
         let transport = self.transport.as_ref().ok_or_else(invalid)?;
         // An earlier resident may lack removal receipts. The local launcher
@@ -177,7 +224,7 @@ impl Controller {
 
     /// An unanswered controller may have finished more than one target.
     /// Observe all contiguous committed receipts without opening any new claims.
-    pub(super) fn recover(&self) -> Result<Value, String> {
+    fn recover(&self) -> Result<Value, String> {
         self.validate()?;
         if self.transport.is_some() {
             return Err(invalid());

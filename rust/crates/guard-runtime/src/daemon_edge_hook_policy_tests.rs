@@ -19,7 +19,7 @@ fn a_policy_refusal_renders_recovery_from_the_publisher_facts() {
         (
             "native_policy_snapshot_ack_mismatch",
             6,
-            format!("{PREFIX} native_policy_snapshot_ack_mismatch. This is usually temporary. Retry this action."),
+            format!("{PREFIX} native_policy_snapshot_ack_mismatch. Retry once. If this comes back, ask the user to run `hol-guard doctor`."),
         ),
         (
             "native_command_program_binding_mismatch",

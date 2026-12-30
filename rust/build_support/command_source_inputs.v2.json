@@ -165,6 +165,7 @@
       "src/contained_prompt_reads.rs",
       "src/contained_session_tmp.rs",
       "src/contained_prefix.rs",
+      "src/contained_program_kind.rs",
       "src/contained_run_prefix.rs",
       "src/contained_runner/common.rs",
       "src/contained_runner/contract.rs",
@@ -581,6 +582,7 @@
       "src/pretool/clone_siblings.rs",
       "src/pretool/closed_input.rs",
       "src/pretool/command_sequences.rs",
+      "src/pretool/command_sequences_cd_reach.rs",
       "src/pretool/command_sequences_cd_walk.rs",
       "src/pretool/compound_reason.rs",
       "src/pretool/config_memo.rs",
@@ -630,6 +632,7 @@
       "src/pretool/post_merge_hook_unnameable_tests.rs",
       "src/pretool/directory_targets_git_bash.rs",
       "src/pretool/directory_targets_home_variable.rs",
+      "src/pretool/directory_targets_logical_climb.rs",
       "src/pretool/directory_targets_notes.rs",
       "src/pretool/directory_targets_notes_operands.rs",
       "src/pretool/directory_targets_notes_search.rs",
@@ -647,6 +650,7 @@
       "src/pretool/dotted_env_member.rs",
       "src/pretool/dump_filter_options.rs",
       "src/pretool/entered_directory.rs",
+      "src/pretool/entered_scratch.rs",
       "src/pretool/env_prefix_git_isolation.rs",
       "src/pretool/env_prefix_heredoc.rs",
       "src/pretool/env_prefix_leading.rs",
@@ -1765,6 +1769,7 @@
       "src/windows_path_spelling.rs",
       "src/windows_script_ops.rs",
       "src/workspace_inventory.rs",
+      "src/workspace_launch.rs",
       "src/workspace_roots.rs"
     ]
   }

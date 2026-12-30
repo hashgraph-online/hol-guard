@@ -25,27 +25,31 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from ..contracts.evidence import EVIDENCE_DELIVERY
 from ..library_call_deadline import AFTER_LIBRARY_REPLY, LIBRARY_CALL_DEADLINE
 
 # The native daemon sends at most this much: a request body plus its routing.
 _REQUEST_LIMIT_BYTES = 2_200_000
 # A receipt and its activity can each reach the writer's own request limit.
-_EVIDENCE_REQUEST_LIMIT_BYTES = 8 * 1024 * 1024 + 12288
+_WIRE = EVIDENCE_DELIVERY["writer"]["library"]
+_EVIDENCE_REQUEST_LIMIT_BYTES: int = _WIRE["frame_limit"]
+_DISPATCH: str = _WIRE["dispatch"]
+_DISPATCH_BYTES = _DISPATCH.encode("ascii")
 _EVIDENCE_SUBMISSION = re.compile(
     rb'^\{"id":\d{1,20},(?:"expires_in_ms":\d{1,9},"accept_hook_evidence":true,)?'
-    rb'"call":"hook\.dispatch_evidence","args":'
+    rb'"call":"' + re.escape(_DISPATCH_BYTES) + rb'","args":'
 )
 # How many resident calls may run at once; the rest wait in order for a worker.
 _RESIDENT_CALL_LIMIT = 32
 # Count admitted, queued and currently delivering callback batches together.
-_DELIVERY_LIMIT = 1024
+_DELIVERY_LIMIT: int = _WIRE["pending"]
 # Call bytes read but not yet started. Past this the read loop waits for the
 # workers, so a pool that stops making progress cannot grow the queue without
 # bound; the daemon bounds its own side and replaces a process that stalls.
 _QUEUED_LIMIT_BYTES = 64 * 1024 * 1024
 _EXPIRES_IN = re.compile(rb'"expires_in_ms":(\d{1,9})[,}]')
 # These handlers share the same hook worker and its writer in `routes.hook_calls`.
-_EVIDENCE_CALLS = ("hook.review", "hook.codex_live_decision", "hook.codex_live_prepared")
+_EVIDENCE_CALLS = tuple(_WIRE["calls"])
 
 
 def _deliver_pending(pending: list[Callable[[], None]]) -> None:
@@ -99,14 +103,14 @@ def _decode_envelope(request: bytes) -> dict[str, object]:
 
 
 def _is_direct_evidence(envelope: dict[str, object]) -> bool:
-    return envelope.get("call") == "hook.dispatch_evidence" and isinstance(envelope.get("args"), dict)
+    return envelope.get("call") == _DISPATCH and isinstance(envelope.get("args"), dict)
 
 
 def _direct_evidence_request(request: bytes) -> bool:
     # A JSON string naming this ASCII route must contain the literal name or
     # a Unicode escape. Avoid re-decoding ordinary requests; the actual shared
     # JSON parser, not a byte match, decides whether the exemption applies.
-    if b"hook.dispatch_evidence" not in request and b"\\u" not in request:
+    if _DISPATCH_BYTES not in request and b"\\u" not in request:
         return False
     return _is_direct_evidence(_decode_envelope(request))
 
@@ -132,11 +136,11 @@ def answer_line(guard_home: Path, request: bytes) -> bytes:
     elif envelope.get("accept_hook_evidence") is True and call in _EVIDENCE_CALLS:
         from ..resident_evidence_dispatch import HOOK_EVIDENCE_EFFECTS
 
-        token = HOOK_EVIDENCE_EFFECTS.set((effects, envelope.get("accept_edge_facts") == "fields-v1"))
+        scope = HOOK_EVIDENCE_EFFECTS.set((effects, envelope.get("accept_edge_facts") == _WIRE["facts"]))
         try:
             result = run(guard_home, request)
         finally:
-            HOOK_EVIDENCE_EFFECTS.reset(token)
+            HOOK_EVIDENCE_EFFECTS.reset(scope)
     else:
         result = run(guard_home, request)
     if isinstance(call_id, int) and not isinstance(call_id, bool):
@@ -164,7 +168,7 @@ def answer_line(guard_home: Path, request: bytes) -> bytes:
             refused_evidence = True
     # Keep encodable effects in order, but never release a settled verdict
     # whose owed evidence could not cross the frame boundary.
-    frames.append(_worker_failure_line(request, "evidence_not_admitted") if refused_evidence else line.encode("utf-8"))
+    frames.append(_worker_failure_line(request, _WIRE["refusal"]) if refused_evidence else line.encode("utf-8"))
     return b"".join(frames)
 
 

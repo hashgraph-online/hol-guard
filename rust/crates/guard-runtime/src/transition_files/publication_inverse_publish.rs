@@ -88,6 +88,51 @@ pub(super) fn generations_op(call: &Call<'_>) -> Step<Value> {
     Ok(json!({"guard": guard, "next": RESTORE_ORDER.get(restored.len())}))
 }
 
+/// Retirement uses the authenticated plan, never a caller-supplied list of
+/// targets. A verified marker may still have been superseded since observation.
+pub(super) fn check_retirement(
+    call: &Call<'_>,
+    home: &Path,
+    record: &Map<String, Value>,
+) -> Step<()> {
+    let marker = record.get("publication_inverse").ok_or(JOURNAL_CHANGED)?;
+    if marker.get("phase").and_then(Value::as_str) != Some("verified")
+        || super::publication_inverse_plan::prior(home, record)?.is_none()
+    {
+        return Err(Fault::Transition("publication_inverse_not_restored"));
+    }
+    super::publication_proof::verified_marker(call, marker)?;
+    let plan = &marker["plan"];
+    let args = json!({
+        "files": plan["files"],
+        "dependencies": plan["dependencies"],
+        "restored": marker["restored"],
+        "file_identities": marker["file_identities"],
+        "package_roots": call.args.get("package_roots").cloned().unwrap_or_else(|| json!([])),
+    });
+    let checks = generations_op(&Call {
+        args: args.as_object().ok_or(GENERATION_CHANGED)?,
+        budget: call.budget,
+        events: Vec::new(),
+    })?;
+    let dependencies = plan["dependencies"].as_array().ok_or(GENERATION_CHANGED)?;
+    let guard = checks["guard"].as_array().ok_or(GENERATION_CHANGED)?;
+    check_entries(
+        call,
+        guard.get(..dependencies.len()).ok_or(GENERATION_CHANGED)?,
+    )?;
+    if call.args.contains_key("journal_identity") || call.args.contains_key("journal_sha256") {
+        check_journal(
+            call,
+            home,
+            record,
+            call.text("journal_sha256")?,
+            identity_arg(call, "journal_identity")?,
+        )?;
+    }
+    Ok(())
+}
+
 /// `before_publish=self.compare`: every file of `guard` still holds its
 /// generation at the identity the caller last saw (`null` when unchecked).
 fn check_guard(call: &Call<'_>) -> Step<()> {

@@ -17,9 +17,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from uuid import uuid4
 
+from .models import GUARD_ACTION_VALUES
 from .native_context import _canonical_request_sha256, _resolve_digest_home, ensure_resident_prerequisite
 from .native_execution import _resident_request
-from .native_hook_artifact_compose import _field_valid
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
@@ -118,6 +118,25 @@ _ANSWERS["runtime_authoritative"] = {**_ANSWERS["runtime_decision"], "authoritat
 # ``score_required`` asks for the registry lookup Python holds; the floor is
 # composed in a second query once the score is read.
 _ANSWERS["low_trust_floor"] = {"score_required": "b", "floor": "D"}
+
+
+def _field_valid(spec: str, value: object) -> bool:
+    if spec.isupper() and value is None:
+        return True
+    match spec.lower():
+        case "a":
+            return isinstance(value, str) and value in GUARD_ACTION_VALUES
+        case "b":
+            return isinstance(value, bool)
+        case "i":
+            return isinstance(value, int) and not isinstance(value, bool)
+        case "s":
+            return isinstance(value, str)
+        case "d":
+            return isinstance(value, dict)
+        case "l":
+            return isinstance(value, list)
+    return False
 
 
 def _answer_valid(kind: str, payload: dict[str, object]) -> bool:

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_execution_environment import (
+from codex_plugin_scanner.guard.native_payload_facts import (
     cli_hook_environment_inputs,
     collect_hook_execution_environment,
 )

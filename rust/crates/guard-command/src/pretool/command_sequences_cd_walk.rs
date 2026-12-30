@@ -8,21 +8,42 @@
 //! that stays inside the session's folder. This walk proves reads only, so a
 //! `cd` into another checkout is as safe as one inside the session's folder.
 //!
-//! The walk keeps every directory the shell can be in. A `cd` may fail, a
-//! `&&` may skip it, so a directory never leaves the set once it is in it. Each later `cd` resolves
-//! from every directory in the set, and each read is proved in all of them.
-//! Over-counting the directories only adds places a read must be safe in.
+//! The walk keeps the directories the shell can be in, apart for a list that
+//! succeeded so far and one that did not (see `reach`). In
+//! `cd <a> && cat x; cd <b> && cat y` the second read runs in `<b>` or not at
+//! all, so `y` need not exist beside `x`.
+//!
+//! The Git floor and the helper probe follow fewer lists than that, so a Git
+//! read is still proved in every directory any `cd` could have left behind.
 
-use super::{changes_directory, exact_model, forks, leading_cd_target, plain_segment, separators};
+use super::{
+    changes_directory, exact_model, exact_model_within, forks, leading_cd_target, plain_segment,
+    separators, unfollowed_directory_change, MAX_SEGMENTS,
+};
+use crate::pretool::directory_targets::logical_climb::climbs_through_a_link;
 use crate::pretool::segment_proof::{
     cwd_read_executable, exact_safe_segment_with_context, makes_absolute_folders,
 };
 use crate::pretool::{executable_basename, PathContext};
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
+#[path = "command_sequences_cd_reach.rs"]
+mod reach;
+use reach::Reach;
+
 /// Bound the directory-state set independently of the segment count: a
 /// relative `cd` can add a target for each previously possible directory.
 const MAX_POSSIBLE_DIRECTORIES: usize = 12;
+
+/// Bound the proofs of one walk, each a step in one directory.
+const MAX_PROOFS: usize = 256;
+
+/// Whether every later directory change goes where its text says.
+pub(super) fn cds_can_be_followed(model: &CanonicalCommandV1, context: PathContext<'_>) -> bool {
+    exact_model(model)
+        && !model.segments[1..].iter().any(unfollowed_directory_change)
+        && !climbs_through_a_link(model, context)
+}
 
 pub(in crate::pretool) fn read_only_cd_walk(
     model: &CanonicalCommandV1,
@@ -32,37 +53,67 @@ pub(in crate::pretool) fn read_only_cd_walk(
     let Some(start) = context.cwd else {
         return false;
     };
+    let runs_git = (0..model.segments.len()).any(|index| git_step(model, index));
+    // The Git floor splits only a short list at its later `cd`s.
+    if !(exact_model(model) || (!runs_git && exact_model_within(model, MAX_SEGMENTS))) {
+        return false;
+    }
     let Some(separators) = separators(model) else {
         return false;
     };
-    // The sibling-checkout cases need only sequential, success-chained and
-    // piped reads. A pipeline stage runs in the directory the shell is in, so
-    // it is proved like any other read. Leave failure branches to the existing
-    // proofs; in particular, do not widen the existing failed-cd fallback
-    // decision.
+    // A pipeline stage runs in the directory the shell is in, so it is proved
+    // like any other read. A failure branch may only print, as in
+    // `|| echo none`; in particular, do not widen the existing failed-cd
+    // fallback decision.
     if !separators
         .iter()
-        .all(|separator| matches!(separator.as_str(), "&&" | ";" | "|"))
+        .enumerate()
+        .all(|(index, separator)| match separator.as_str() {
+            "&&" | ";" | "|" => true,
+            "||" => !runs_git && prints_only(&model.segments[index + 1]),
+            _ => false,
+        })
     {
         return false;
     }
-    if crate::pretool::git_helper_context::leaves_a_helper_unprobed(model, context) {
+    if climbs_through_a_link(model, context)
+        || crate::pretool::git_helper_context::leaves_a_helper_unprobed(model, context)
+    {
         return false;
     }
+    let mut reach = Reach::from(start);
+    // Every directory a `cd` could have left behind, for the Git reads.
     let mut possible = vec![start.to_owned()];
+    // `cd <a> || echo none` never prints when nothing stops the `cd`. The
+    // step is still read, in the folder the list started in.
+    let unreached = possible.clone();
     let mut changes = 0usize;
+    let mut proofs = 0usize;
     for (index, segment) in model.segments.iter().enumerate() {
+        if let Some(separator) = index.checked_sub(1).map(|at| separators[at].as_str()) {
+            reach.join(separator);
+        }
         if !changes_directory(segment) {
-            let proved = possible.iter().all(|cwd| {
-                let there = PathContext {
-                    cwd: Some(cwd),
-                    ..context
-                };
-                read_step(model, segment, allow_git_helper_context, there)
-            });
+            let directories = if git_step(model, index) {
+                &possible
+            } else if reach.here().is_empty() {
+                &unreached
+            } else {
+                reach.here()
+            };
+            proofs += directories.len();
+            let proved = proofs <= MAX_PROOFS
+                && directories.iter().all(|cwd| {
+                    let there = PathContext {
+                        cwd: Some(cwd),
+                        ..context
+                    };
+                    read_step(model, segment, allow_git_helper_context, there)
+                });
             if !proved {
                 return false;
             }
+            reach.read();
             continue;
         }
         // A `cd` that is a stage of a pipeline moves only that stage.
@@ -72,8 +123,10 @@ pub(in crate::pretool) fn read_only_cd_walk(
         }
         // `pushd`, `popd` and a step with no known program move in ways the
         // walk does not model. `cd -` goes back to `$OLDPWD`, not to a folder
-        // named `-`.
+        // named `-`. `! cd <dir>` succeeds when the `cd` failed.
         if segment.executable.as_deref() != Some("cd")
+            || !spells_cd_first(segment)
+            || (index == 0 && !leads_the_text(model))
             || segment
                 .arguments
                 .iter()
@@ -83,29 +136,69 @@ pub(in crate::pretool) fn read_only_cd_walk(
         }
         let mut step = model.clone();
         step.segments = vec![segment.clone()];
-        let mut entered = Vec::with_capacity(possible.len());
-        for cwd in &possible {
+        let target = |cwd: &String| {
             let from = PathContext {
                 cwd: Some(cwd),
                 ..context
             };
-            let Some(target) = leading_cd_target(&step, from) else {
+            leading_cd_target(&step, from)
+        };
+        if runs_git {
+            let Some(entered) = possible.iter().map(target).collect::<Option<Vec<_>>>() else {
                 return false;
             };
-            entered.push(target);
+            reach::add(&mut possible, entered);
         }
-        for target in entered {
-            if !possible.contains(&target) {
-                if possible.len() >= MAX_POSSIBLE_DIRECTORIES {
-                    return false;
-                }
-                possible.push(target);
-            }
+        let Some(entered) = reach.here().iter().map(target).collect::<Option<Vec<_>>>() else {
+            return false;
+        };
+        reach.enter(entered);
+        if possible.len().max(reach.len()) > MAX_POSSIBLE_DIRECTORIES {
+            return false;
         }
         changes += 1;
     }
     // A chain with one `cd` is the leading-`cd` proofs' own shape.
     changes >= 2
+}
+
+/// Whether the step starts with `cd` itself, however it is quoted, and not
+/// with a word such as `!` before it.
+fn spells_cd_first(segment: &CommandSegmentV1) -> bool {
+    segment
+        .text
+        .split_whitespace()
+        .next()
+        .is_some_and(|word| word.replace(['\'', '"', '\\'], "") == "cd")
+}
+
+/// Whether nothing stands before the first step, such as the `!` that turns
+/// its result around.
+fn leads_the_text(model: &CanonicalCommandV1) -> bool {
+    model.segments.first().is_some_and(|first| {
+        model
+            .normalized_text
+            .chars()
+            .take(first.span.start)
+            .all(char::is_whitespace)
+    })
+}
+
+/// A step that runs Git, itself or through `xargs`.
+fn git_step(model: &CanonicalCommandV1, index: usize) -> bool {
+    let segment = &model.segments[index];
+    segment
+        .executable
+        .as_deref()
+        .is_some_and(|name| executable_basename(name) == "git")
+        || crate::pretool::fanout_reads::git_xargs_child(model, index).is_some()
+}
+
+fn prints_only(segment: &CommandSegmentV1) -> bool {
+    matches!(
+        segment.executable.as_deref(),
+        Some("echo" | "printf" | "true" | ":")
+    )
 }
 
 /// A GitHub CLI read names its repository, so the directory it runs in
@@ -210,7 +303,7 @@ pub(in crate::pretool) fn and_chained_cds(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<Vec<(CanonicalCommandV1, Option<String>)>> {
-    if !exact_model(model) {
+    if !exact_model(model) || climbs_through_a_link(model, context) {
         return None;
     }
     let separators = separators(model)?;

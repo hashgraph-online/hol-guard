@@ -36,12 +36,6 @@ use super::{config_path, dispatch, paths, HOOK_UNAVAILABLE};
 /// How long the configuration directory's lock may stay busy.
 const SCOPE_WAIT: Duration = Duration::from_secs(5);
 
-const KEY_UNAVAILABLE: &str =
-    "Guard's native runtime did not answer for the Codex hook key; run `hol-guard repair`.";
-const KEY_MISSING: &str =
-    "The private Codex hook authentication key is missing; run `hol-guard install codex` to repair it.";
-const KEY_UNUSABLE: &str =
-    "The private Codex hook authentication key is not usable; repair the Codex installation.";
 const SHELL_HOOK_UNAVAILABLE: &str = "Guard refused to launch Codex because the managed PreToolUse and \
 PermissionRequest hooks are missing or disabled. Run `hol-guard install codex` or `hol-guard update` \
 to repair the native-hook enforcement boundary.";
@@ -269,16 +263,8 @@ pub(super) fn raised(answer: &Value) -> Option<OwnedFailure> {
 }
 
 fn key_refusal(reason: &str) -> OwnedFailure {
-    match reason {
-        "runtime_unavailable" | "invalid" => OwnedFailure::Integrity(
-            "codex_hook_manifest_verification_unavailable".to_owned(),
-            KEY_UNAVAILABLE.to_owned(),
-        ),
-        "codex_hook_manifest_secret_missing" => {
-            OwnedFailure::Integrity(reason.to_owned(), KEY_MISSING.to_owned())
-        }
-        _ => OwnedFailure::Integrity(reason.to_owned(), KEY_UNUSABLE.to_owned()),
-    }
+    let (code, message) = crate::codex_hook_manifest_refusal::key_refusal(reason);
+    OwnedFailure::Integrity(code, message)
 }
 
 pub(super) fn text(value: &Value, key: &str) -> Owned<Value> {

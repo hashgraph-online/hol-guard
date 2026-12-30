@@ -125,6 +125,7 @@ mod script;
 #[path = "workspace_contained_script_data.rs"]
 mod script_data;
 pub(crate) use script::with_session_home;
+pub(super) use script::SessionHome;
 pub(crate) use script_data::script_inputs;
 #[path = "workspace_contained_search_widening.rs"]
 mod search_widening;

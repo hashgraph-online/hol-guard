@@ -652,6 +652,7 @@ pub mod redacted_command_tokens;
 pub mod supply_chain_package_eval;
 pub mod target_identities;
 pub mod workspace_inventory;
+pub mod workspace_launch;
 #[cfg(test)]
 mod workspace_path_guard_tests;
 #[cfg(unix)]
@@ -675,6 +676,7 @@ pub mod contained_execution;
 pub mod contained_expectation;
 mod contained_git;
 mod contained_inline_target;
+pub mod contained_program_kind;
 pub mod contained_stage_clock;
 
 /// Whether `argv` is a protected Git read the contained planner admits, for

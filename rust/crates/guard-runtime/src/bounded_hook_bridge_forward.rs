@@ -1,11 +1,22 @@
 //! Single-use fallback for a stored bounded hook. Only the config and the
 //! optional marker are valid here, never a nested launcher or script.
 use std::fmt::Write;
+use std::path::Path;
 use std::time::Duration;
 
 use super::{config::MANAGED_MARKER, positive_seconds};
 use crate::hook_env_stamp::dumps;
 use crate::pyjson::{escaped_code_points, parse_escaping_lone_surrogates, PyVal};
+
+/// A frozen parent waits for this process. No installed executable needs
+/// to be published under a directory supplied by the stored launcher.
+/// Reject invalid homes before dispatch can read stdin or try recovery.
+pub(super) fn frozen(args: &[String]) -> Option<Vec<String>> {
+    let argv = budgeted(args)?;
+    let parsed = crate::pyjson::parse_mapping_lone_surrogates(argv.first()?).ok()?;
+    let home = parsed.value.get("guard_home")?.as_str()?;
+    (!parsed.mapped && !home.contains('\0') && Path::new(home).is_absolute()).then_some(argv)
+}
 
 pub(super) fn budgeted(args: &[String]) -> Option<Vec<String>> {
     let [elapsed, raw, trailing @ ..] = args else {
@@ -56,6 +67,31 @@ mod tests {
 
     fn project(args: &[&str]) -> Option<Vec<String>> {
         budgeted(&args.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn frozen_validates_the_surviving_home_before_dispatch() {
+        let home = if cfg!(windows) { r"C:\guard" } else { "/guard" };
+        let raw = serde_json::json!({"guard_home": home, "timeout_seconds": 1}).to_string();
+        let args = [
+            "100000000".into(),
+            raw.clone(),
+            "#".into(),
+            MANAGED_MARKER.into(),
+        ];
+        assert_eq!(frozen(&args), budgeted(&args));
+        assert!(frozen(&args).is_some());
+        assert!(frozen(&["0".into(), raw.clone(), "#".into(), "invalid".into()]).is_none());
+        assert!(frozen(&["1000000000".into(), raw.clone()]).is_none());
+        for invalid in [
+            r#"null"#,
+            r#""relative""#,
+            r#""/bad\u0000home""#,
+            r#""/bad\udcff""#,
+        ] {
+            let duplicate = format!(r#"{}, "guard_home":{invalid}}}"#, raw.trim_end_matches('}'));
+            assert!(frozen(&["0".into(), duplicate]).is_none());
+        }
     }
 
     #[test]

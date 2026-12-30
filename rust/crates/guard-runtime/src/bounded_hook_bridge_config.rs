@@ -15,7 +15,7 @@ use crate::pyjson::{self, PyVal};
 
 pub(super) const MANAGED_MARKER: &str = "HOL_GUARD_MANAGED_ZCODE";
 /// The frozen Guard subcommand an install names in place of `-I -c <bootstrap>`.
-const FROZEN_COMMAND: &str = "__guard-bounded-hook";
+pub(super) const FROZEN_COMMAND: &str = "__guard-bounded-hook";
 
 /// The fields of the install-time config the native bridge reads, after
 /// every check `run_bounded_cli_hook` applies.

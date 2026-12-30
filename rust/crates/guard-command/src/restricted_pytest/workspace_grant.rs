@@ -101,7 +101,7 @@ fn has(capabilities: &[String], name: &str) -> bool {
 /// `~/.<name>` for a plain lowercase CLI name that is not a shared or
 /// credential directory: inside the canonical home, never the home itself,
 /// and never a link. It need not exist yet.
-pub(super) fn state_dir(name: &str, home: &Path) -> Option<PathBuf> {
+pub fn state_dir(name: &str, home: &Path) -> Option<PathBuf> {
     let plain = (2..=40).contains(&name.len())
         && name.as_bytes()[0].is_ascii_lowercase()
         && name

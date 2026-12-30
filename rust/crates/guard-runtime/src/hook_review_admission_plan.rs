@@ -102,6 +102,134 @@ impl Request {
     }
 }
 
+/// Compile the native planner for a worker that cannot afford a separate
+/// resident call between final settlement and recording the witness.
+pub(super) fn delivery_plan() -> Value {
+    use crate::resident_hook_handoff::project_routes;
+
+    fn select(edge: &Value) -> &'static str {
+        let claim_saved_approval = edge["claim"] == true;
+        let stage = match edge["stage"].as_str() {
+            Some("live") => Stage::Live {
+                completed: edge["completed"].clone(),
+                action: edge["action"].clone(),
+                handled: edge["handled"].clone(),
+            },
+            Some("worker") => Stage::Worker {
+                claim_saved_approval,
+            },
+            _ => Stage::Pause {
+                action: edge["action"].as_str().unwrap_or_default().to_owned(),
+                claim_saved_approval,
+                claimed: edge["claimed"] != false,
+            },
+        };
+        Request {
+            harness: edge["harness"].as_str().unwrap_or_default().to_owned(),
+            approval_reuse_status: edge["status"].clone(),
+            bridge: true,
+            direct: true,
+            legacy: true,
+            stage,
+        }
+        .routes()
+        .first()
+        .copied()
+        .unwrap_or("skip")
+    }
+
+    let accepted = ("status", json!(["accepted"]));
+    let claim = ("claim", json!([true]));
+    let host = ("harness", json!(["codex"]));
+    let mut pause = json!({});
+    for &action in crate::hook_review_pause_effect_op::ACTIONS {
+        let tree = project_routes(
+            &[
+                accepted.clone(),
+                host.clone(),
+                claim.clone(),
+                ("claimed", json!([false])),
+            ],
+            &mut json!({"stage":"pause", "action":action}),
+            select,
+        );
+        if tree != "skip" {
+            pause[action] = tree;
+        }
+    }
+    let worker = project_routes(
+        &[accepted.clone(), claim],
+        &mut json!({"stage":"worker"}),
+        select,
+    );
+    let live = project_routes(
+        &[
+            accepted,
+            host,
+            ("completed", json!([true])),
+            ("action", json!(["allow"])),
+            ("handled", json!([false])),
+        ],
+        &mut json!({"stage":"live"}),
+        select,
+    );
+    let mut routes = json!({});
+    for (name, stage) in [
+        (
+            "pause",
+            Stage::Pause {
+                action: "reuse".into(),
+                claim_saved_approval: true,
+                claimed: false,
+            },
+        ),
+        (
+            "direct",
+            Stage::Worker {
+                claim_saved_approval: true,
+            },
+        ),
+    ] {
+        let mut request = Request {
+            harness: "codex".into(),
+            approval_reuse_status: json!("accepted"),
+            bridge: false,
+            direct: false,
+            legacy: false,
+            stage,
+        };
+        routes[name] = json!((0..8)
+            .map(|mask| {
+                request.bridge = mask & 4 != 0;
+                request.direct = mask & 2 != 0;
+                request.legacy = mask & 1 != 0;
+                request.routes()
+            })
+            .collect::<Vec<_>>());
+    }
+    // A borrowed pause can still be rejected by the worker. A previously
+    // claimed retry reaches the final binding check before its spend.
+    let relay = project_routes(
+        &[
+            ("home", json!([true])),
+            ("claim", json!([true])),
+            ("claimed", json!([true])),
+        ],
+        &mut json!({}),
+        |edge| {
+            if edge["home"] == true && (edge["claim"] == true || edge["claimed"] == true) {
+                "launch"
+            } else {
+                "skip"
+            }
+        },
+    );
+    json!({
+        "live": live, "worker": worker, "pause": pause, "routes": routes,
+        "relay": relay, "witness": crate::native_admitted_call::witness_fields()
+    })
+}
+
 pub(crate) fn plan(bytes: &[u8]) -> Result<Value, String> {
     let request: Request = serde_json::from_slice(bytes)
         .map_err(|_| "native_hook_review_admission_invalid".to_owned())?;

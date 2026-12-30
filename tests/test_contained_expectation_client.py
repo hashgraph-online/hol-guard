@@ -26,14 +26,15 @@ def _answer(monkeypatch: pytest.MonkeyPatch, reply: object) -> list[tuple[str, d
 
 
 def test_the_resident_sees_only_receipt_fields(monkeypatch: pytest.MonkeyPatch) -> None:
-    asked = _answer(monkeypatch, {"outcome": "retry_wrapped"})
+    asked = _answer(monkeypatch, {"action": "original"})
     response = {"policy_action": "block", "approval_resume": {"request_id": "private"}, "reason": "private"}
-    assert check_receipt("pytest", None, ["pytest"], response) == "retry_wrapped"
+    assert check_receipt("pytest", None, ["pytest"], response, mode="initial") == "original"
     assert asked == [
         (
             "contained_expectation",
             {
                 "kind": "pytest",
+                "step": {"mode": "initial", "issued": False},
                 "plan_profile": None,
                 "command": ["pytest"],
                 "check": {"role": "planned", "receipt": {"policy_action": "block", "approval_resume": {}}},
@@ -43,7 +44,7 @@ def test_the_resident_sees_only_receipt_fields(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_only_a_helper_question_forwards_the_verdict_inside_the_hook_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    asked = _answer(monkeypatch, {"outcome": "accept"})
+    asked = _answer(monkeypatch, {"action": "finish"})
     response = {
         "policy_action": "warn",
         "reason_code": "native_policy_warning",
@@ -61,6 +62,10 @@ def test_only_a_helper_question_forwards_the_verdict_inside_the_hook_output(monk
         None,
         ["accept"],
         {"reason": "native_pytest_readonly_containment_required", "profile": "pytest-readonly-v2"},
+        {"action": True},
+        {"action": "allow"},
+        {"action": "finish", "extra": True},
+        {"outcome": "accept"},
         {"outcome": True},
         {"outcome": "allow"},
         {"outcome": "accept", "extra": True},
@@ -102,7 +107,9 @@ def test_planner_fixture_matches_receipt_vectors() -> None:
         }
         assert contained_expectation_reply(fields) == {"outcome": expected}
         if os.environ.get("HOL_GUARD_NATIVE_BINARY"):
-            assert check_receipt(kind, profile, [kind], receipt, role=role) == expected
+            mode = "live" if role == "capability" else "initial"
+            action = {"retry_wrapped": "original", "accept": "finish", "reject": "reject"}[expected]
+            assert check_receipt(kind, profile, [kind], receipt, role=role, mode=mode) == action
 
 
 def test_route_projection_and_incompatible_answers(monkeypatch: pytest.MonkeyPatch) -> None:

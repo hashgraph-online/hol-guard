@@ -196,6 +196,8 @@ mod compound_reason;
 mod config_memo;
 mod control_flow_chain;
 mod control_flow_flatten;
+#[cfg(unix)]
+mod entered_scratch;
 mod environment_names;
 mod fanout_metadata;
 mod fanout_reads;
