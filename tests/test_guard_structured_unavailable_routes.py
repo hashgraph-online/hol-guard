@@ -14,6 +14,7 @@ from codex_plugin_scanner.guard.hook_review import (
     hook_worker_unavailable,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.structured_output_mediation_support import OUTAGE_WITHHOLD
 
 
 def _mediation(response: dict[str, object]) -> dict[str, object]:
@@ -39,7 +40,7 @@ def test_daemon_unavailable_routes_withhold_only_required_structured_content(
         assert kind == "structured_outage"
         assert adapter == harness
         assert params == {"event_name": "PostToolUse", "workspace": str(workspace)}
-        overlay = hook_worker_unavailable.withhold_structured_destination({}) if required else {}
+        overlay = OUTAGE_WITHHOLD if required else {}
         return "document", overlay, "active" if required else "absent_config_checked"
 
     # Exercise the separate projection with an older resident's reply shape.
@@ -266,7 +267,7 @@ def test_offline_worker_uses_native_aliases(monkeypatch, tmp_path):
         )
 
     assert offline("PermissionRequestV2", "claude-code")["guard_permission_passthrough"] is True
-    assert offline("post_toolcall", "oh-my-pi") == hook_worker_unavailable.withhold_structured_destination({})
+    assert offline("post_toolcall", "oh-my-pi") == OUTAGE_WITHHOLD
     expired = offline("post_toolcall", "oh-my-pi", deadline=0)
     assert expired["hookSpecificOutput"] == {"hookEventName": "PostToolUse"}
     assert _mediation(expired)["action"] == "withhold"
@@ -358,7 +359,7 @@ def test_structured_outage_keeps_the_deadline_on_a_late_checked_reply(
 def test_unavailable_event_reuses_resident_structured_outage(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, required: bool, route: str
 ) -> None:
-    withhold = hook_worker_unavailable.withhold_structured_destination({})
+    withhold = OUTAGE_WITHHOLD
     worker = hook_worker.HookWorker(store=GuardStore(tmp_path))
     overlay = withhold if required else {}
     legacy_projection = route in {"different_event", "older_peer"}

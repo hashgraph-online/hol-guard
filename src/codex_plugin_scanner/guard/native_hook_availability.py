@@ -47,14 +47,19 @@ def _same_field(left: object, right: object) -> bool:
         return False
 
 
-def projected_route(tree: object, stamps: Mapping[str, object], context: Mapping[str, bool]) -> str | None:
+def projected_value(tree: object, stamps: Mapping[str, object], context: Mapping[str, bool]) -> object:
     """Walk a packaged Rust decision tree, keeping caller facts separate from wire stamps."""
     while isinstance(tree, list):
         field, accepted, yes, no = tree
         value = context.get(field) if field.startswith("$") else stamps.get(field)
         # JSON booleans are distinct from 0 and 1 in the Rust projector.
         tree = yes if any(type(value) is type(item) and value == item for item in accepted) else no
-    return tree if isinstance(tree, str) else None
+    return tree
+
+
+def projected_route(tree: object, stamps: Mapping[str, object], context: Mapping[str, bool]) -> str | None:
+    route = projected_value(tree, stamps, context)
+    return route if isinstance(route, str) else None
 
 
 def worker_delivery(route: object, *, initial: bool = False) -> dict[str, Any] | None:

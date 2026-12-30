@@ -7,6 +7,7 @@ import pytest
 
 from codex_plugin_scanner.guard import native_hook_availability
 from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable as outage
+from tests.structured_output_mediation_support import OUTAGE_WITHHOLD
 
 
 def test_bound_outage_retries_missing_response_but_stops_on_foreign_evidence():
@@ -158,7 +159,7 @@ def test_conflicting_outage_delivery_keeps_the_base_and_withholds_without_replay
     answer = outage.unavailable_event_response(
         worker, payload={"event": "PostToolUse"}, harness="pi", guard_home=tmp_path, workspace=None, deadline=None
     )
-    assert answer == outage.withhold_structured_destination(original)
+    assert answer == {**original, **OUTAGE_WITHHOLD}
     assert answer["verified"] is True
     worker._apply_structured_unavailable_overlay.assert_not_called()
     worker._record_post_tool_activity.assert_called_once()

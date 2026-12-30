@@ -38,6 +38,8 @@ pub(super) fn cli_plan() -> Result<Value, &'static str> {
     }
     Ok(json!({
         "failure_render": "cli_worker_failure",
+        // A late or incomplete observation cannot clear a destination.
+        "legacy_route": ["$current", [true], ["$restricted", [false], 0, 1], 1],
         "legacy": {"PostToolUse": legacy},
         "reason": FAILURE_REASON,
         "exception": EXCEPTION,

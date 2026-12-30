@@ -17,16 +17,17 @@ from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 from codex_plugin_scanner.guard.native_payload_facts import CliAdmission
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.structured_output_mediation_support import OUTAGE_WITHHOLD
 
 
 @pytest.mark.usefixtures("native_hook_force")
 def test_native_cli_missing_worker_applies_the_resident_outage_projection(
     monkeypatch: pytest.MonkeyPatch, _native_context_home: Path
 ) -> None:
-    def unexpected_fallback(**_kwargs: object) -> bool:
+    def unexpected_fallback(*_args: object, **_kwargs: object) -> None:
         pytest.fail("the resident already resolved the destination")
 
-    monkeypatch.setattr(hook_worker_unavailable, "withholds_structured_destination", unexpected_fallback)
+    monkeypatch.setattr(hook_worker_unavailable, "native_render_cli", unexpected_fallback)
     response = authority._unavailable_cli_response(
         "pi-agent",
         "PostToolUse",
@@ -159,7 +160,7 @@ def _emit_unavailable(
         assert requested_harness == harness
         assert params["event_name"] == event_name
         if destination_required:
-            return "document", hook_worker_unavailable.withhold_structured_destination({}), "active"
+            return "document", OUTAGE_WITHHOLD, "active"
         return "document", {}, "absent_config_checked"
 
     monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **_kwargs: None)

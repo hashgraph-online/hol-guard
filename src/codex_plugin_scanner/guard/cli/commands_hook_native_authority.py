@@ -28,6 +28,7 @@ from ..native_hook_availability import (
     canonical_harness,
     canonical_hook_event_name,
     projected_route,
+    projected_value,
 )
 from ..native_hook_direct import DIRECT_ANSWER_SECONDS, direct_response, native_hook_direct
 from ..native_hook_edge_envelope import completed_harness_response
@@ -313,8 +314,12 @@ def try_native_hook_authority(
                     workspace=workspace,
                     deadline=deadline,
                 )
-                expired = deadline is not None and time.monotonic() >= deadline
-                return deepcopy(legacy[int(bool(overlay) or expired)])
+                index = projected_value(
+                    _CLI_WORKER["legacy_route"],
+                    {},
+                    {"$restricted": bool(overlay), "$current": deadline is None or time.monotonic() < deadline},
+                )
+                return deepcopy(legacy[index])
         return _unavailable_cli_response(
             harness,
             event_name,

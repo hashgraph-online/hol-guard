@@ -1144,6 +1144,7 @@
       "stop"
     ],
     "failure_render": "cli_worker_failure",
+    "legacy_route": ["$current", [true], ["$restricted", [false], 0, 1], 1],
     "legacy": {
       "PostToolUse": {
         "pi": [

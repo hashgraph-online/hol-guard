@@ -28,20 +28,6 @@ if TYPE_CHECKING:
     from .hook_worker import HookWorker
     from .hook_worker_native import _HookWorkerNativeHost
 
-MEDIATION_FIELD = "structured_content_mediation"
-
-
-def withholds_structured_destination(*, harness: str, event_name: str) -> bool:
-    """Identify which adapters need the fixed response during a full outage."""
-
-    return bool(_offline_overlay(harness, event_name))
-
-
-def withhold_structured_destination(response: dict[str, object]) -> dict[str, object]:
-    """Fixed adapter response for an unreachable native authority."""
-
-    return {**response, **deepcopy(offline_availability()["overlay"])}
-
 
 def structured_outage_overlay(
     *,
