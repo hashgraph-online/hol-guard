@@ -127,8 +127,12 @@ fn in_a_name(character: char) -> bool {
 /// does. A leading `*` is refused with `-` and `+`, since a file can be called
 /// `+n`. Some commands set a name they do not spell (`printf -v "$name"`), so
 /// only [`STEPS`] may stand between the loop's head and the check, and nothing
-/// in the text may give those another meaning or run other text.
+/// in the text may give those another meaning or run other text. The shell
+/// sets some names itself, such as `_`, so only an ordinary one will do.
 pub(crate) fn loops_over_scripts(text: &str, at: usize, name: &str) -> bool {
+    if !crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable(name) {
+        return false;
+    }
     let mut spelled = text.match_indices(name).filter(|(start, _)| {
         let before = text[..*start].chars().next_back();
         let after = text[start + name.len()..].chars().next();
@@ -145,9 +149,10 @@ pub(crate) fn loops_over_scripts(text: &str, at: usize, name: &str) -> bool {
     };
     let header = text[..start].trim_end_matches([' ', '\t']);
     let opens_a_loop = header.len() < start
-        && header
-            .strip_suffix("for")
-            .is_some_and(|before| starts_a_command(before) && as_the_shell_reads(before).is_some());
+        && header.strip_suffix("for").is_some_and(|before| {
+            starts_a_command(before)
+                && as_the_shell_reads(before).is_some_and(|read| starts_a_command(&read))
+        });
     let Some(body) = text.get(start + name.len()..at) else {
         return false;
     };
@@ -209,14 +214,20 @@ fn keeps_every_command(text: &str) -> bool {
 }
 
 /// Whether the word after `before` is one the shell reads as a command.
+///
+/// `do` or `{` opens a body only where a command could stand, and is an
+/// argument in `echo do`. The `&` of `>&` and the `|` of `>|` name a file.
 fn starts_a_command(before: &str) -> bool {
     let before = before.trim_end_matches([' ', '\t']);
-    before.is_empty()
-        || before.ends_with(['\n', ';', '&', '|', '(', '{'])
-        || before
-            .rsplit(|character: char| character.is_whitespace() || character == ';')
-            .next()
-            .is_some_and(|word| ["do", "then", "else"].contains(&word))
+    if before.is_empty() || before.ends_with(['\n', ';', '&', '|', '(']) {
+        return ![">&", "<&", ">|"].iter().any(|end| before.ends_with(end));
+    }
+    ["do", "then", "else", "{"].iter().any(|word| {
+        before.strip_suffix(word).is_some_and(|rest| {
+            (rest.is_empty() || rest.ends_with([' ', '\t', '\n', ';', '&', '|', '(']))
+                && starts_a_command(rest)
+        })
+    })
 }
 
 /// `text` with its quotes, comments and joined lines resolved, or `None` where

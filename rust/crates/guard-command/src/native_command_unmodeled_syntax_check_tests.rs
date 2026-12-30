@@ -109,6 +109,11 @@ fn a_name_the_text_does_not_show_to_hold_a_script_keeps_the_block() {
         "# note\\\neval \"$x\"; for f in a.sh; do echo; bash -n \"$f\"; done",
         "\"echo\"() { printf -v \"$n\" +n; }; for f in a.sh; do echo; bash -n \"$f\"; done",
         "echo say() { printf -v \"$n\" +n; }; for f in a.sh; do echo; bash -n \"$f\"; done",
+        // The shell sets or reads these names itself.
+        "for _ in a.sh; do echo +n; bash -n \"$_\" < steps.txt; done",
+        "for BASH_REMATCH in a.sh; do [[ +n =~ .* ]]; bash -n \"$BASH_REMATCH\" < steps.txt; done",
+        "for match in a.sh; do [[ +n =~ .* ]]; bash -n \"$match\" < steps.txt; done",
+        "for PATH in scripts; do bash -n \"$PATH\"; done",
     ] {
         let command = format!("cat > notes.txt <<'E'\nhello\nE\n{command}");
         let (action, code) = decision(&controls, &command);
@@ -132,7 +137,7 @@ fn a_node_check_and_a_shell_check_in_one_loop_are_allowed() {
 }
 
 /// The words of a loop bind nothing where the shell does not read a loop, so
-/// the name still holds what a line before it put there.
+/// the name still holds what it held before them.
 #[test]
 fn words_that_only_look_like_a_loop_keep_the_block() {
     let controls = controls(github("enabled", None), false);
@@ -148,10 +153,24 @@ fn words_that_only_look_like_a_loop_keep_the_block() {
         "echo for f in a.sh; do ",
         "echo for f in a.sh; ",
         "for f in a.sh; ",
+        "echo do for f in a.sh\"; do echo hi\"; ",
+        "while echo do for f in a.sh; do ",
+        "while echo { for f in a.sh; do ",
+        "while echo \\; for f in a.sh; do ",
+        "while echo \\\nfor f in a.sh; do ",
+        "while echo >& for f in a.sh; do ",
+        "while echo >| for f in a.sh; do ",
+        "until \"do\" for f in a.sh; do ",
     ] {
         for launch in ["bash -n \"$f\" < steps.txt", "bash -n \"$f\""] {
-            let command =
-                format!("cat > notes.txt <<'E'\nhello\nE\nread f < name.txt\n{loop_text}{launch}");
+            let end = if loop_text.starts_with("while") || loop_text.starts_with("until") {
+                "; done"
+            } else {
+                ""
+            };
+            // Nothing here spells `f` before the words of the loop: a line
+            // such as `printf -v "$n" +n` can set it unseen.
+            let command = format!("cat > notes.txt <<'E'\nhello\nE\n{loop_text}{launch}{end}");
             let (action, code) = decision(&controls, &command);
             assert_eq!(
                 (action.as_str(), code.as_str()),
@@ -173,11 +192,15 @@ fn a_loop_after_other_text_still_keeps_the_review() {
         "if true; then ",
         "for n in 1 2; do ",
         "(",
+        "{ ",
+        "echo a & ",
+        "echo a 2>&1; ",
     ] {
         let after = match before {
             "if true; then " => "; fi",
             "for n in 1 2; do " => "; done",
             "(" => ")",
+            "{ " => "; }",
             _ => "",
         };
         let command = format!(
