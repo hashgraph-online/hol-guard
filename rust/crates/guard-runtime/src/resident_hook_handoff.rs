@@ -286,6 +286,38 @@ fn settlement() -> Value {
     })
 }
 
+/// Compile the final delivery before packaging. The callback never chooses
+/// its own precedence, activity credit, or the response to expose.
+fn compile_delivery(plan: &mut Value) {
+    let terminals = settlement();
+    let mut outcomes = json!({});
+    for (name, terminal) in terminals.as_object().expect("settlement table") {
+        if let Some(failure) = terminal["failure"].as_str() {
+            outcomes[name] = json!({"outage": plan["outages"][failure]});
+            continue;
+        }
+        let source = terminal["source"].as_str().expect("response source");
+        outcomes[name] = json!({
+            "path": plan["response_paths"][source],
+            "reviewed": terminal["reviewed"] == true,
+            "recorded": [false, terminal["recorded"] == true]
+        });
+    }
+    for handoff in plan["handoffs"]
+        .as_object_mut()
+        .expect("worker routes")
+        .values_mut()
+    {
+        let finish = &handoff["finish"];
+        let resolve = |failed: usize, returned: usize| {
+            let key = finish[failed][returned].as_str().unwrap_or("invalid");
+            outcomes[key].clone()
+        };
+        let row = |failed| [resolve(failed, 0), resolve(failed, 1)];
+        handoff["delivery"] = json!([row(0), row(1)]);
+    }
+}
+
 /// A worker can receive a route from either generation of the launcher.
 /// Expand compound routes here so exact denials precede containment outages
 /// in both cases. No helper can be started for an expired legacy answer.
@@ -316,7 +348,7 @@ pub(crate) fn delivery_plan() -> Value {
             }
         },
     );
-    json!({
+    let mut plan = json!({
         "legacy": legacy_routes(),
         "outages": {
             "invalid": {"reason_code": INVALID},
@@ -347,7 +379,9 @@ pub(crate) fn delivery_plan() -> Value {
         },
         "handoffs": handoffs(&routes),
         "routes": routes
-    })
+    });
+    compile_delivery(&mut plan);
+    plan
 }
 
 fn route(edge: &Value, recording: bool, workspace: bool) -> &'static str {

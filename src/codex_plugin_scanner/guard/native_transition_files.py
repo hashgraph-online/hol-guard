@@ -303,24 +303,19 @@ def pin_executable(
     return value
 
 
-def inspect_runtime(*, deadline_monotonic: float) -> NativeRuntimeIdentity:
-    """Send interpreter layout facts to the read-only native runtime inspector."""
+def inspection_facts() -> dict[str, object]:
+    """Interpreter layout supplied to native read-only inspection."""
     import os
     import sys
 
     from . import group_write_trust, native_runtime
-    from .native_runtime_values import NativeRuntimeIdentity, _is_lower_hex
-    from .runtime_transition import TransitionError
 
     mode = native_runtime.native_mode()
     override = os.environ.get(native_runtime._NATIVE_BINARY_ENV)
     if override:
         # Only the launching interpreter can expand named user homes.
         override = os.path.expanduser(override)
-    request: dict[str, object] = {
-        "op": "publication_inspect_runtime",
-        "deadline": _finite(deadline_monotonic),
-        "now": time.monotonic(),
+    return {
         "mode": mode,
         "binary_override": override,
         "bundled": str(native_runtime._bundled_runtime_candidate()),
@@ -331,11 +326,12 @@ def inspect_runtime(*, deadline_monotonic: float) -> NativeRuntimeIdentity:
         "checker": getattr(group_write_trust, "__file__", None),
         "base_prefix": getattr(sys, "base_prefix", None),
     }
-    remaining = deadline_monotonic - time.monotonic()
-    if remaining <= 0:
-        raise TransitionError("authority_repair_native_inspection_failed")
-    value = _ask(request, timeout_seconds=min(remaining, _TIMEOUT_SECONDS)).get("value")
-    identity = value.get("identity") if isinstance(value, Mapping) else None
+
+
+def decode_runtime_identity(identity: object) -> NativeRuntimeIdentity:
+    from .native_runtime_values import NativeRuntimeIdentity, _is_lower_hex
+    from .runtime_transition import TransitionError
+
     if not isinstance(identity, Mapping):
         raise TransitionError(_INVALID)
     path, size, mtime_ns, digest = (identity.get(key) for key in ("path", "size", "mtime_ns", "sha256"))
@@ -493,7 +489,7 @@ __all__ = [
     "artifact_generation",
     "authorize_plan",
     "compare_files",
-    "inspect_runtime",
+    "decode_runtime_identity",
     "pin_executable",
     "prepare_request",
     "publish_files",

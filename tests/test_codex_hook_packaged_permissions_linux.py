@@ -9,10 +9,10 @@ import pytest
 
 from codex_plugin_scanner.guard import codex_hook_file_integrity as integrity
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
-from codex_plugin_scanner.guard.codex_hook_manifest import CodexHookManifestSpec
 from tests import codex_hook_publication_helpers as publication_helpers
 from tests.codex_hook_integrity_fixtures import validate_regular_file
 from tests.codex_hook_private_group_support import group_is_private_to_owner
+from tests.codex_manifest_support import CodexHookManifestSpec
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX ownership and permission semantics are required")
 

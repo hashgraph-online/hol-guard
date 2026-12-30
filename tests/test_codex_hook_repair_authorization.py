@@ -9,7 +9,6 @@ from dataclasses import replace
 
 import pytest
 
-from codex_plugin_scanner.guard import codex_harness_client as adapter
 from codex_plugin_scanner.guard import codex_hook_manifest as manifests
 from codex_plugin_scanner.guard import codex_hook_repair as repair
 from codex_plugin_scanner.guard.approval_gate import (
@@ -22,6 +21,7 @@ from codex_plugin_scanner.guard.cli import commands_lifecycle_gate as lifecycle
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from codex_plugin_scanner.guard.runtime_transition import TransitionError
+from tests.codex_manifest_support import unbound_repair
 
 from .test_codex_hook_recovery import installed  # noqa: F401 -- shared isolated fixture
 from .test_codex_publication_preparation import _tree
@@ -33,7 +33,7 @@ PASSWORD = "isolated-repair-fixture-password"
 def prepared_repair(installed, monkeypatch):  # noqa: F811 -- shared pytest fixture
     context, config, manifest = installed
     manifest.unlink()
-    prepared = manifests.prepare_authenticated_hook_manifest_repair(adapter._hook_manifest_spec(context))
+    prepared = unbound_repair(context)
     monkeypatch.setattr(lifecycle, "canonical_lifecycle_home", lambda: context.guard_home)
     update_settings(context.guard_home, {"enabled": True, "new_password": PASSWORD, "confirm_password": PASSWORD})
     return context, config, manifest, prepared

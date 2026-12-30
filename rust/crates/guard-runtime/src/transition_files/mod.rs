@@ -116,7 +116,7 @@ pub(crate) use output::{managed_write, remove_no_follow, write_no_follow};
 pub(crate) use owned::{recover as recover_publication, with_owned, Owner, Spec as OwnedSpec};
 pub(crate) use owned_locks::Failure as OwnedFailure;
 pub(crate) use owned_ops::with_registered;
-pub(crate) use publication_recovery_prepare::prepare_recovery;
+pub(crate) use publication_recovery_prepare::{prepare_recovery, prepare_review};
 pub(crate) use publication_repair_binding::{bind_repair_verification, compare_repair};
 pub(crate) use publication_repair_plan::{checked_capture, verify_captured_repair};
 pub(crate) use publication_repair_publish::plan_legacy_repair;
@@ -311,6 +311,9 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         }
         "publication_repair_plan" if flag("verify_before") => {
             Ok(publication_repair_plan::verify_before(args, &ask))
+        }
+        "publication_repair_claim_check" if flag("compare_bound") => {
+            Ok(publication_repair_publish::compare_bound(args, &ask))
         }
         "publication_repair_publish" if flag("prepare_inverse") => {
             Ok(publication_repair_publish::dispatch(args, &ask, false))

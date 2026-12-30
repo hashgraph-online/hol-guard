@@ -204,6 +204,22 @@ fn answer(request: &mut Request) -> Result<Value, String> {
     if request.schema != SCHEMA {
         return Err(invalid());
     }
+    if matches!(request.op.as_str(), "review_repair" | "review_inverse") {
+        let fields = request.payload.as_mut().ok_or_else(invalid)?;
+        if !fields.contains_key("launch") {
+            return Err(invalid());
+        }
+        crate::harness_adapter::bind_recovery_launch(fields).map_err(|_| invalid())?;
+        return crate::transition_files::prepare_review(&request.op, fields);
+    }
+    // A captured repair reopens its signed plan without deriving a new
+    // launch. An inverse must reconstruct its installation before replay.
+    if matches!(request.op.as_str(), "prepare_repair" | "prepare_inverse")
+        || (request.op == "load_review_plan" && request.kind.as_deref() == Some("inverse_request"))
+    {
+        crate::harness_adapter::bind_recovery_launch(request.payload.as_mut().ok_or_else(invalid)?)
+            .map_err(|_| invalid())?;
+    }
     Ok(match request.op.as_str() {
         "seal" | "seal_review_request" => seal(request)?,
         "open" => open(request)?,

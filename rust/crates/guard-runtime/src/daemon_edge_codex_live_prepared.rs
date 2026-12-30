@@ -18,7 +18,7 @@ use super::{
 };
 
 pub(super) const CODEX_LIVE_PREPARED: &str = "hook.codex_live_prepared";
-const CODEX_LIVE_PREPARED_DOMAIN: &[u8] = b"hol-guard:codex-live-prepared:v1\0";
+use crate::daemon_edge::live_verify::DOMAIN as CODEX_LIVE_PREPARED_DOMAIN;
 const OUTBOX_WAKE_WAIT: Duration = Duration::from_secs(5);
 
 pub(super) fn call_codex_live_store(

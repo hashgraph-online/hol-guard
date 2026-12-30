@@ -903,19 +903,6 @@
         "evidence": "TrustBackend, select_trust_backend, run_trust_backend_check, degraded_reason_for_backend_error and the backend errors are used only by local_trust_controller.py, which only cli/commands_dispatch_trust.py imports. TrustStatus and the POLICY_INTEGRITY_* constants that the store modules import stay in scope. The report validates this reference closure on every run."
       },
       {
-        "id": "codex-hook-manifest-repair",
-        "category": "install_config",
-        "path": "src/codex_plugin_scanner/guard/codex_hook_manifest.py",
-        "symbols": [
-          "CODEX_AUTHORITY_REPAIR_ACTION",
-          "PreparedCodexHookRepair",
-          "prepare_authenticated_hook_manifest_repair"
-        ],
-        "entry_points": [],
-        "reason": "Preparing an authenticated Codex hook manifest repair. It runs only from the Codex authority repair flow.",
-        "evidence": "PreparedCodexHookRepair and prepare_authenticated_hook_manifest_repair are used only by codex_hook_repair_request.py, codex_hook_repair.py and cli/codex_authority_repair.py (install-uninstall-doctor). The manifest build, publication, baseline and live verification functions that adapters/codex.py imports stay in scope. The report validates this reference closure on every run."
-      },
-      {
         "id": "store-evidence-count-test-adapter",
         "category": "control_plane",
         "path": "src/codex_plugin_scanner/guard/store_evidence.py",

@@ -73,6 +73,31 @@ fn prepare(args: &Map<String, Value>, ask: &Ask, events: &mut Vec<Value>) -> Ste
     })
 }
 
+/// Compare under the same claim and journal identity on both sides of the
+/// file reads. This operation has no write effects. An older resident returns
+/// only the claim acknowledgement and needs a separate comparison.
+pub(super) fn compare_bound(args: &Map<String, Value>, ask: &Ask) -> Value {
+    let result = (|| -> Step<Value> {
+        let mut call = Call {
+            args,
+            budget: &ask.budget,
+            events: Vec::new(),
+        };
+        let until = super::publication_pin_executable::deadline_of(&call)?;
+        check_bound(&mut call)?;
+        let answer = super::publication_repair_binding::compare_approved(args, ask)?;
+        check_bound(&mut call)?;
+        ask.budget.forward()?;
+        ask.budget.hook()?;
+        super::publication_pin_executable::alive(until)?;
+        Ok(answer)
+    })();
+    match result {
+        Ok(value) => json!({"ok": true, "events": [], "value": value}),
+        Err(fault) => json!({"error": fault.to_json(), "events": []}),
+    }
+}
+
 /// Derive the journal payload and approval subject from the same plan.
 pub(super) fn check_bound(call: &mut Call<'_>) -> Step<Value> {
     let checked = publication_repair_plan::plan(call)?;

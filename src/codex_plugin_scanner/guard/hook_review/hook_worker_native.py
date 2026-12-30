@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from ..native_hook_availability import offline_availability
 from ..native_hook_direct import dispatch_native_review
@@ -48,8 +48,6 @@ def _edge_harness_response(edge: Mapping[str, object], deadline: float | None = 
 
 
 _OUTAGES = offline_availability()["pre_tool"]["outages"]
-_SETTLEMENT = offline_availability()["pre_tool"]["settlement"]
-_RESPONSE_PATHS = offline_availability()["pre_tool"]["response_paths"]
 _REFRESH = offline_availability()["review_refresh"]
 
 
@@ -281,11 +279,6 @@ class HookWorkerNativeMixin:
             submit_edge_receipt(self, accepted_receipt, recorded=receipt_recorded)
             receipt_recorded = True
 
-        def flush_final_receipt() -> None:
-            # Only a combined writer still needs a frame on a failed review.
-            if "flush_on_failure" in evidence:
-                submit_edge_receipt(self, accepted_receipt, recorded=receipt_recorded)
-
         if operation == "invalid":
             return (
                 _record_unavailable_native(
@@ -299,29 +292,10 @@ class HookWorkerNativeMixin:
                 False,
             )
         if operation == "review":
-            # The edge queues the activity only for an answer returned as it
-            # rendered it: recorded only, a custom block, or the final one.
-            recorded = edge.get("activity_recorded") is True
-
-            def finish(
-                response: dict[str, object], *, activity_recorded: bool = False
-            ) -> tuple[dict[str, object], bool]:
-                if "stage_activity" in evidence and delivery is not None:
-                    delivery.activity_recorded = activity_recorded
-                if "activity" in evidence:
-                    _record_native_pre_activity(
-                        self,
-                        native_harness,
-                        payload,
-                        response,
-                        accepted_receipt,
-                        recorded=activity_recorded,
-                        receipt_recorded=receipt_recorded,
-                    )
-                return response, True
 
             def unavailable(reason_code: str, *, reason: str | None = None) -> tuple[dict[str, object], bool]:
-                flush_final_receipt()
+                if "flush_on_failure" in evidence:
+                    submit_edge_receipt(self, accepted_receipt, recorded=receipt_recorded)
                 return (
                     _record_unavailable_native(
                         self,
@@ -374,23 +348,35 @@ class HookWorkerNativeMixin:
                 )
                 callback, failure = command_check.response, command_check.failure_code
 
-            outcomes = cast("list[list[str]]", handoff["finish"])
-            terminal = _SETTLEMENT[outcomes[int(failure is not None)][int(callback is not None)]]
-            if "failure" in terminal:
-                outage = _OUTAGES[terminal["failure"]]
-                code = failure if failure is not None else outage["reason_code"]
-                return unavailable(code, reason=outage.get("reason"))
-            if terminal.get("reviewed") and delivery is not None:
-                delivery.reviewed_harness = native_harness
+            outcomes = cast("list[list[dict[str, Any]]]", handoff["delivery"])
+            terminal = outcomes[int(failure is not None)][int(callback is not None)]
+            if (outage := terminal.get("outage")) is not None:
+                return unavailable(
+                    failure if failure is not None else outage["reason_code"], reason=outage.get("reason")
+                )
             answer: object = {"edge": edge, "callback": callback}
-            for field in _RESPONSE_PATHS[terminal["source"]]:
+            for field in terminal["path"]:
                 answer = answer.get(field) if isinstance(answer, Mapping) else None
             if not isinstance(answer, dict):
                 return unavailable(_OUTAGES["invalid"]["reason_code"])
-            return finish(
-                completed_harness_response(answer, edge, deadline),
-                activity_recorded=recorded and terminal.get("recorded") is True,
-            )
+            response = completed_harness_response(answer, edge, deadline)
+            recorded = terminal["recorded"][int(edge.get("activity_recorded") is True)]
+            if delivery is not None:
+                if terminal["reviewed"]:
+                    delivery.reviewed_harness = native_harness
+                if "stage_activity" in evidence:
+                    delivery.activity_recorded = recorded
+            if "activity" in evidence:
+                _record_native_pre_activity(
+                    self,
+                    native_harness,
+                    payload,
+                    response,
+                    accepted_receipt,
+                    recorded=recorded,
+                    receipt_recorded=receipt_recorded,
+                )
+            return response, True
         return (_edge_harness_response(edge, deadline), True)
 
     def _record_native_decision_receipt(self: _HookWorkerNativeHost, receipt: object) -> Mapping[str, object] | None:

@@ -18,10 +18,10 @@ from typing import TypedDict
 from .codex_hook_file_integrity import (
     active_hook_validation_deadline,
     check_hook_validation_deadline,
-    hook_validation_deadline,
 )
-from .codex_hook_manifest import CodexHookManifestSpec, transition_file
+from .codex_hook_manifest import transition_file
 from .codex_hook_recovery import _encode
+from .harness_context import HarnessContext
 from .native_owned import require_codex_install_owner
 from .native_runtime import NativeRuntimeIdentity
 from .native_transition_files import publication
@@ -50,8 +50,7 @@ class _InversePlanFields(TypedDict):
 
 
 class _InversePrepareArguments(TypedDict):
-    config: str
-    spec: dict[str, object]
+    launch: dict[str, object]
     context: dict[str, object]
 
 
@@ -69,14 +68,6 @@ def native_runtime_wire(native: NativeRuntimeIdentity | None) -> dict[str, objec
     if native is None:
         return None
     return {"path": str(native.path), "size": native.size, "mtime_ns": native.mtime_ns, "sha256": native.sha256}
-
-
-def _reviewable_prior_inverse(home: Path, record: dict[str, object]) -> str | None:
-    """Validate prior intent as review data, never as replay authority."""
-    operation = publication("inverse_prior", home, record=record)
-    if operation is not None and not isinstance(operation, str):
-        raise TransitionError("publication_inverse_prior_record_invalid")
-    return operation
 
 
 def _change_shape(change: TransitionFile) -> dict[str, object]:
@@ -184,35 +175,6 @@ class PreparedCodexPublicationInverse:
         check_hook_validation_deadline()
 
 
-def bind_codex_publication_inverse_verification(
-    plan: PreparedCodexPublicationInverse,
-    *,
-    expected_runtime: NativeRuntimeIdentity,
-    workspace: Path,
-    deadline_monotonic: float,
-) -> PreparedCodexPublicationInverse:
-    """Pin comparison inputs before approval; never produce native admission."""
-    if plan.native_runtime is not None or plan.verification_workspace is not None:
-        raise TransitionError("publication_inverse_native_binding_already_prepared")
-    with inverse_recovery_budget(deadline_monotonic), hook_validation_deadline(deadline_monotonic):
-        plan.compare_before()
-        answer = publication(
-            "inverse_bind",
-            plan.guard_home,
-            dependencies=[item.payload() for item in plan.dependencies],
-            native_runtime=native_runtime_wire(expected_runtime),
-            verification_workspace=str(workspace),
-        )
-        bound = replace(
-            plan,
-            dependencies=_transition_files(answer.get("files") if isinstance(answer, dict) else None),
-            native_runtime=expected_runtime,
-            verification_workspace=workspace,
-        )
-        bound.compare_before()
-    return bound
-
-
 def _transition_files(value: object) -> tuple[TransitionFile, ...]:
     if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
         raise TransitionError("native_transition_invalid")
@@ -227,41 +189,20 @@ def _identity(value: object) -> tuple[int, int, int, int, int] | None:
     return (value[0], value[1], value[2], value[3], value[4])
 
 
-def prepare_authenticated_hook_publication_inverse(spec: CodexHookManifestSpec) -> PreparedCodexPublicationInverse:
-    """Capture authenticated predecessor bindings without retiring the journal.
-
-    A foreign config can be reviewed, but a competing authority generation is
-    never adopted into this inverse. Completed and unprotected publications
-    require their own reviewed recovery policy, not this protected inverse.
-    The runtime reads the journal, authenticates it under its own key,
-    captures and checks every participant, verifies the predecessor manifest,
-    pins its dependencies and checks the plan. This sends the facts of this
-    process and keeps the answer.
-    """
-    from .codex_hook_authority_record import prepare_recovery
-
-    home, arguments = inverse_prepare_context(spec)
-    answer, operation_id = prepare_recovery("prepare_inverse", home, **arguments)
-    return _prepared_inverse_plan(answer, operation_id)
-
-
 def check_inverse_prepare_scope(home: Path) -> None:
     require_codex_install_owner(home)
     assert_transition_mutation_allowed(home)
     check_hook_validation_deadline()
 
 
-def inverse_prepare_context(spec: CodexHookManifestSpec) -> tuple[Path, _InversePrepareArguments]:
-    from .harness_context import HarnessContext
-    from .native_harness_client import wire_context
+def inverse_prepare_context(context: HarnessContext) -> tuple[Path, _InversePrepareArguments]:
+    from .codex_harness_client import _launch_facts, recovery_context
 
-    home = spec.guard_home.resolve(strict=False)
+    home = context.guard_home.resolve(strict=False)
     check_inverse_prepare_scope(home)
-    context = HarnessContext(home_dir=spec.home_dir, workspace_dir=spec.workspace_dir, guard_home=spec.guard_home)
     return home, {
-        "config": os.path.abspath(spec.config_path),
-        "spec": spec.payload(),
-        "context": wire_context(context),
+        "launch": _launch_facts(context),
+        "context": recovery_context(context),
     }
 
 
@@ -275,9 +216,8 @@ def inverse_plan_from_rebuilt_payload(payload: object) -> PreparedCodexPublicati
     )
     if not isinstance(operation_id, str) or not isinstance(native, dict) or not isinstance(workspace, str):
         raise TransitionError("native_transition_invalid")
-    path, size, mtime, digest = native.get("path"), native.get("size"), native.get("mtime_ns"), native.get("sha256")
-    if not isinstance(path, str) or type(size) is not int or type(mtime) is not int or not isinstance(digest, str):
-        raise TransitionError("native_transition_invalid")
+    from .native_transition_files import decode_runtime_identity
+
     plan = _prepared_inverse_plan(
         {
             **payload,
@@ -289,7 +229,7 @@ def inverse_plan_from_rebuilt_payload(payload: object) -> PreparedCodexPublicati
     )
     return replace(
         plan,
-        native_runtime=NativeRuntimeIdentity(Path(path), size, mtime, digest),
+        native_runtime=decode_runtime_identity(native),
         verification_workspace=Path(workspace),
     )
 

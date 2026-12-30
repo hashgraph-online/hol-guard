@@ -9,7 +9,7 @@ import pytest
 
 from codex_plugin_scanner.guard.approval_gate import ApprovalGateInput
 from codex_plugin_scanner.guard.cli import codex_authority_repair as command
-from codex_plugin_scanner.guard.codex_harness_client import _hook_manifest_spec, codex_native_hook_state
+from codex_plugin_scanner.guard.codex_harness_client import codex_native_hook_state
 from codex_plugin_scanner.guard.codex_hook_recovery import hook_publication_pending
 from codex_plugin_scanner.guard.codex_hook_repair_request import (
     load_codex_hook_repair_request,
@@ -91,7 +91,7 @@ def test_private_request_roundtrip_preserves_exact_review_and_changes_nothing(in
             config_path=config,
             expected_sha256=digest,
             deadline_monotonic=time.monotonic() + 30,
-            inverse_spec=_hook_manifest_spec(context),
+            inverse_context=context,
         )
 
     with pytest.raises(CodexHookIntegrityError) as refused:
@@ -205,7 +205,7 @@ def test_mac_valid_request_cannot_change_live_inverse_or_replay_expired_review(i
             config_path=config,
             expected_sha256=hashlib.sha256(raw).hexdigest(),
             deadline_monotonic=time.monotonic() + 30,
-            inverse_spec=_hook_manifest_spec(context),
+            inverse_context=context,
         )
     assert participant_digests(context, config, manifest) == before
 
