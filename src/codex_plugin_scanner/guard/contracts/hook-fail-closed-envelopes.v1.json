@@ -127,6 +127,10 @@
         ["terminal_reuse", [null, "allowed", "blocked", "pending"], [true, false]],
         ["selected_without_spend", [null, "blocked"], [false, true]]
       ],
+      "inspection": {
+        "empty": ["containment", "custom_response", "package_response", "queue", "saved_decision"],
+        "reuse": ["blocked"]
+      },
       "expired": {"empty": ["custom_response", "expired", "saved_decision"], "reuse": ["pending"]},
       "terminal": {
         "empty": ["containment", "custom_response", "expired", "package_response", "queue", "saved_decision"],
@@ -134,10 +138,12 @@
       },
       "early": ["custom_block", "policy_binding", "exact_command_block"],
       "receipt": {
-        "required": {"policy_action": ["review", "sandbox-required", "block"]},
+        "fields": {"policy_action": ["review", "sandbox-required", "block"]},
         "optional": {"continue": [], "approval_reuse_status": []},
-        "decision": "deny",
-        "specific": {"permissionDecision": "deny", "hookEventName": "PreToolUse"}
+        "alternatives": {
+          "decision": ["deny"],
+          "hookSpecificOutput": {"permissionDecision": ["deny"], "hookEventName": ["PreToolUse"]}
+        }
       }
     },
     "handoff": {
@@ -209,17 +215,25 @@
       "pending": {"operation": "kept_for_retry"},
       "allowed": {
         "operation": "review_reuse",
-        "required": {"approval_reuse_status": ["accepted"]},
-        "optional": {"policy_action": ["allow"], "continue": [true]},
-        "decision": "allow",
-        "specific": {"permissionDecision": "allow", "hookEventName": "PreToolUse"}
+        "response": {
+          "fields": {"approval_reuse_status": ["accepted"]},
+          "optional": {"policy_action": ["allow"], "continue": true},
+          "alternatives": {
+            "decision": ["allow"],
+            "hookSpecificOutput": {"permissionDecision": ["allow"], "hookEventName": ["PreToolUse"]}
+          }
+        }
       },
       "blocked": {
         "operation": "review_reuse",
-        "required": {"approval_reuse_status": ["blocked"]},
-        "optional": {"policy_action": ["block"], "continue": []},
-        "decision": "deny",
-        "specific": {"permissionDecision": "deny", "hookEventName": "PreToolUse"}
+        "response": {
+          "fields": {"approval_reuse_status": ["blocked"]},
+          "optional": {"policy_action": ["block"], "continue": []},
+          "alternatives": {
+            "decision": ["deny"],
+            "hookSpecificOutput": {"permissionDecision": ["deny"], "hookEventName": ["PreToolUse"]}
+          }
+        }
       }
     },
     "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],

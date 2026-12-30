@@ -209,6 +209,21 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
         assert status.identity.sha256 == manifest["runtime_sha256"]
         assert status.capabilities.build_sha == manifest["source_sha"]
         assert transitions.OBSERVATIONS["feature"] in features
+        from codex_plugin_scanner.guard.native_hook_availability import offline_availability
+
+        for kind, packaged in (
+            ("review_pause_delivery", PAUSE_DELIVERY),
+            ("offline_availability", offline_availability()),
+        ):
+            projected = subprocess.run(
+                [str(pinned), "hook-unavailable-event", "--stdin"],
+                input=json.dumps({"kind": kind}).encode(),
+                capture_output=True,
+                check=True,
+                timeout=15,
+            )
+            # Compare JSON types exactly, including boolean delivery flags.
+            assert json.dumps(json.loads(projected.stdout), sort_keys=True) == json.dumps(packaged, sort_keys=True)
     else:
         assert os.environ["HOL_GUARD_MCP_RUNTIME_KIND"] == "previous"
         assert status.capabilities.build_sha == _PREVIOUS_SOURCE

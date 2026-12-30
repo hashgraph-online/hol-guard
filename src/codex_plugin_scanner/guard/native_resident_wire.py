@@ -36,8 +36,11 @@ def _matches_variant(
     optional: Mapping[str, object] | None = None,
     nullable: Sequence[str] = (),
     extensible: bool = False,
+    alternatives: Mapping[str, object] | None = None,
 ) -> bool:
-    """Match a Rust wire variant. Only extensible diagnostics allow unknown keys."""
+    """Require at least one declared alternative and validate all supplied forms."""
+    if alternatives is not None and not reply.keys() & alternatives.keys():
+        return False
     if not fields.keys() <= reply.keys():
         return False
     for name, value in reply.items():
@@ -47,6 +50,12 @@ def _matches_variant(
             if value is None and name in nullable:
                 continue
             spec = optional[name]
+        elif alternatives is not None and name in alternatives:
+            spec = alternatives[name]
+            if isinstance(spec, dict):
+                if not isinstance(value, dict) or not _matches_variant(value, spec, extensible=extensible):
+                    return False
+                continue
         elif extensible:
             continue
         else:

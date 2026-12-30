@@ -11,6 +11,7 @@ from typing import Any, NamedTuple
 from .native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES
 from .native_hook_adapter import NativeHookAdapterError, _request_bytes
 from .native_hook_review_binding import _review_settle_identity, admitted_call_payload
+from .native_resident_wire import _matches_variant
 from .sqlite_tuning import sqlite_operation_deadline
 
 
@@ -152,11 +153,9 @@ def native_hook_review_pause_preview(
         "reuse",
         "response",
     }:
-        mode = "expired" if select_expired_retry else "terminal"
+        mode = "inspection" if inspecting else "expired" if select_expired_retry else "terminal"
         replies = contract[mode]
         action, reuse, response = result["action"], result["reuse"], result["response"]
-        if inspecting and (reuse not in (None, "blocked") or action == "expired"):
-            raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
         if action == "reuse" and reuse in replies["reuse"]:
             completion = _reuse_completion(harness, reuse, response)
             if completion is not None:
@@ -168,32 +167,13 @@ def native_hook_review_pause_preview(
                 action == "containment"
                 and inputs.get("containment_receipt_only") is True
                 and isinstance(response, dict)
-                and _matches_review_response(response, contract["receipt"])
+                and _matches_variant(response, **contract["receipt"], extensible=True)
             ):
                 return PauseSelection(action, response=response)
         if inspecting or select_expired_retry:
             raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
         raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
     return _pause_preview(result, inputs, select_without_spend=select_without_spend)
-
-
-def _matches_review_response(response: dict[str, object], contract: Mapping[str, Any]) -> bool:
-    if not response.keys() >= contract["required"].keys():
-        return False
-    for field, values in (contract["required"] | contract["optional"]).items():
-        if field in response:
-            value = response[field]
-            if not any(type(value) is type(expected) and value == expected for expected in values):
-                return False
-    decision = contract["decision"]
-    if "hookSpecificOutput" not in response:
-        return response.get("decision") == decision
-    specific = response["hookSpecificOutput"]
-    return (
-        response.get("decision", decision) == decision
-        and isinstance(specific, dict)
-        and all(specific.get(key) == value for key, value in contract["specific"].items())
-    )
 
 
 def native_hook_review_claimed_selection(
@@ -346,7 +326,7 @@ def _reuse_completion(harness: str, reuse: object, response: object) -> ReuseCom
     if delivery["operation"] == "kept_for_retry":
         if response is None or (isinstance(response, dict) and response == kept_for_retry(harness)):
             return ReuseCompletion(reuse, response)
-    elif isinstance(response, dict) and _matches_review_response(response, delivery):
+    elif isinstance(response, dict) and _matches_variant(response, **delivery["response"], extensible=True):
         return ReuseCompletion(reuse, response)
     return None
 

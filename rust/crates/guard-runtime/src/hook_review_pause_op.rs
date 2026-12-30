@@ -99,17 +99,27 @@ fn reuse_delivery() -> Value {
             // agree with the completed spend, including nested decisions.
             routes[outcome] = json!({
                 "operation": "review_reuse",
-                "required": {"approval_reuse_status": [status]},
-                "optional": {
-                    "policy_action": [action],
-                    "continue": if decision == "allow" { json!([true]) } else { json!([]) },
-                },
-                "decision": decision,
-                "specific": {"permissionDecision": decision, "hookEventName": "PreToolUse"}
+                "response": {
+                    "fields": {"approval_reuse_status": [status]},
+                    "optional": {
+                        "policy_action": [action],
+                        "continue": if decision == "allow" { json!(true) } else { json!([]) },
+                    },
+                    "alternatives": verdict_fields(decision)
+                }
             });
         }
     }
     routes
+}
+
+/// At least one verdict must be present. A harness may supply both forms,
+/// in which case neither may contradict the completed disposition.
+fn verdict_fields(decision: &str) -> Value {
+    json!({
+        "decision": [decision],
+        "hookSpecificOutput": {"permissionDecision": [decision], "hookEventName": ["PreToolUse"]}
+    })
 }
 
 /// Pack the same continuations for checking a legacy peer before a spend.
@@ -161,8 +171,10 @@ pub(crate) fn delivery_plan() -> Value {
     }
     let mut expired = preferred.clone();
     expired.insert("expired");
-    let mut terminal = expired.clone();
-    terminal.extend(&fallback);
+    let mut inspection = preferred.clone();
+    inspection.extend(&fallback);
+    let mut terminal = inspection.clone();
+    terminal.insert("expired");
     let reuse = reuse_delivery();
     json!({
         "replies": {
@@ -185,14 +197,14 @@ pub(crate) fn delivery_plan() -> Value {
                 ["terminal_reuse", [null, "allowed", "blocked", "pending"], [true, false]],
                 ["selected_without_spend", [null, "blocked"], [false, true]]
             ],
+            "inspection": {"empty": inspection, "reuse": ["blocked"]},
             "expired": {"empty": expired, "reuse": ["pending"]},
             "terminal": {"empty": terminal, "reuse": ["allowed", "blocked", "pending"]},
             "early": ["custom_block", "policy_binding", "exact_command_block"],
             "receipt": {
-                "required": {"policy_action": ["review", "sandbox-required", "block"]},
+                "fields": {"policy_action": ["review", "sandbox-required", "block"]},
                 "optional": {"continue": [], "approval_reuse_status": []},
-                "decision": "deny",
-                "specific": {"permissionDecision": "deny", "hookEventName": "PreToolUse"}
+                "alternatives": verdict_fields("deny")
             }
         },
         "handoff": handoff::project(),
