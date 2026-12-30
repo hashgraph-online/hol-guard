@@ -212,6 +212,7 @@ exclude = [
     "contracts/extensions/trust-class-map.v1.json",
     "src/codex_plugin_scanner/_native/guard-command-source",
     "src/codex_plugin_scanner/_native/source-compiler-manifest.json",
+    "src/codex_plugin_scanner/guard/contracts/data/scanner/rule-guidance.v1.json",
     "src/codex_plugin_scanner/guard/contracts/data/extensions/native-command-program.v1.json",
     "src/codex_plugin_scanner/guard/contracts/data/extensions/command-catalog.v1.json",
     "src/codex_plugin_scanner/guard/contracts/data/extensions/trust-class-map.v1.json",
