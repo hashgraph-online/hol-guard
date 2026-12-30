@@ -143,12 +143,23 @@ pub(super) fn private_inbox(home: &Path, body: &Value, owner: &Owner, payload: &
     gate(home)?;
     let invalid = || (502, json!({"error":"broker_pairing_invalid"}));
     let changed = || (409, json!({"error":"network_selection_changed"}));
-    let network = body["network_id"].as_str().ok_or_else(changed)?;
-    let reference = body["agent_ref"]
-        .as_str()
-        .filter(|id| id.starts_with("device:"))
-        .ok_or_else(changed)?;
-    Intent::select(home, body, owner)?;
+    let joining = body["action"] == "join_inbox";
+    let target = if joining {
+        let device = body["device_key_id"].as_str().ok_or_else(changed)?;
+        let _lock = NETWORK_STATE_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        check_join_device(home, device)?;
+        PairTarget::Join(device)
+    } else {
+        let network = body["network_id"].as_str().ok_or_else(changed)?;
+        let reference = body["agent_ref"]
+            .as_str()
+            .filter(|id| id.starts_with("device:"))
+            .ok_or_else(changed)?;
+        Intent::select(home, body, owner)?;
+        PairTarget::Device { network, reference }
+    };
     let raw = owner.request(home, Action::Pair, payload)?;
     owner.verify(home)?;
     #[derive(Deserialize)]
@@ -162,16 +173,14 @@ pub(super) fn private_inbox(home: &Path, body: &Value, owner: &Owner, payload: &
     if !is_uuid(&runtime_id) || !is_uuid(&pair.grant_id) || !not_expired(&pair.expires_at) {
         return Err(invalid());
     }
-    complete_pairing(
+    let paired = complete_pairing(
         home,
         &pair.pairing_code,
-        Some((
-            &runtime_id,
-            &pair.grant_id,
-            owner,
-            PairTarget::Device { network, reference },
-        )),
+        Some((&runtime_id, &pair.grant_id, owner, target)),
     )?;
+    if joining {
+        return Ok(json!({"state":"paired","relay_uaid":paired["relay_uaid"]}));
+    }
     Ok(json!({"state":"paired"}))
 }
 

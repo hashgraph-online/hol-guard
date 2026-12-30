@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
+import { PrivateInbox } from "./network-private-inbox";
 import { InviteCheck, OwnerCheck, OwnerCode, RequestCheck } from "./network-request-check";
 import { joinAgentNetwork, maxInviteLength, NetworkInviteProfileMismatch, NetworkInviteRejected, readInvite } from "./network-enrollment-api";
 import type { GuardCloudUserProfile } from "./guard-types";
@@ -109,10 +110,11 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }
   inactive?: boolean;
   onJoined: (networkId: string) => void;
   onUnconfirmed: () => void;
-  profiles?: { cloudProfile?: GuardCloudUserProfile | null };
+  profiles?: { cloudProfile?: GuardCloudUserProfile | null; canConnect?: boolean };
 }) {
   const [request, setRequest] = useState<AgentNetworkJoinRequest | null>(null);
   const [connectedAddress, setConnectedAddress] = useState<string>();
+  const [setup, setSetup] = useState<"new" | "update" | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [inviteText, setInviteText] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -156,7 +158,8 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }
     setError("");
     try {
       const reply = await createAgentNetworkJoinRequest();
-      setRequest({ key_package: reply.key_package, relay_uaid: reply.relay_uaid ?? connectedAddress });
+      setRequest({ ...reply, relay_uaid: reply.relay_uaid ?? connectedAddress });
+      setSetup(profiles?.canConnect && reply.device_key_id && !reply.relay_uaid && !connectedAddress ? "new" : null);
     } catch {
       setError("Guard could not create a join request. Try again.");
     } finally {
@@ -186,6 +189,22 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }
     }
   }
 
+  if (setup && request?.device_key_id) return (
+    <div className="mt-6 space-y-4">
+      <PrivateInbox device={request.device_key_id} signIn={profiles?.cloudProfile === null}
+        suggestion={profiles?.cloudProfile?.display_name ?? undefined} inactive={inactive}
+        skip={() => setSetup(null)} profilePending={profilePending}
+        done={address => {
+          if (!address) return;
+          if (setup === "update") setConnectedAddress(address);
+          else setRequest({ ...request, relay_uaid: address });
+          setSetup(null);
+        }}>
+        <NetworkProfiles cloudProfile={profiles?.cloudProfile} onInviteSetup={onInviteSetup} />
+      </PrivateInbox>
+    </div>
+  );
+
   return (
     <div className="mt-6 space-y-5">
       {!hasInvite && !received && <section aria-labelledby="network-request-title">
@@ -205,7 +224,9 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }
             }}>I already have an invite</ActionButton>
           </div>}
         {request && !invite && <RequestCheck request={{ key_package: request.key_package, relay_uaid: relayAddress }} />}
-        {!pending && !profilePending && !invite && !relayAddress &&
+        {request?.device_key_id && profiles?.canConnect && !relayAddress && !invite &&
+          <ActionButton variant="quiet" disabled={busy} onClick={() => setSetup("update")}>Connect for messaging</ActionButton>}
+        {!profiles?.canConnect && !pending && !profilePending && !invite && !relayAddress &&
           <NetworkRelayConnect onConnected={setConnectedAddress} onPending={setConnecting} />}
         {request && relayAddress ? (
           <details className="mt-4 text-sm text-brand-dark">

@@ -130,14 +130,20 @@ export async function profileDevices(scope: string, profile_id: string, input: D
   return result;
 }
 
-export async function connectPrivateInbox(page: DeviceProfilePage, profileId: string, network_id: string, agent_ref: string) {
+export async function connectPrivateInbox(page: DeviceProfilePage, profileId: string, network_id: string | undefined, device: string) {
   const profile = page.profiles.find(p => p.id === profileId && p.thisDevice);
   if (!profile) throw new NetworkSelectionChanged();
-  const result = await enrollmentRequest<{ state: string }>("pair", {
-    profile_version: 1, action: "private_inbox", scope: page.scope, profile_id: profile.id,
-    expected_name: profile.name, network_id, agent_ref,
+  const result = await enrollmentRequest<{ state: string; relay_uaid?: string }>("pair", {
+    profile_version: 1, scope: page.scope, profile_id: profile.id, expected_name: profile.name,
+    ...(network_id === undefined
+      ? { action: "join_inbox", device_key_id: device }
+      : { action: "private_inbox", network_id, agent_ref: device }),
   });
   if (result.state !== "paired") throw new NetworkSelectionChanged();
+  if (network_id === undefined) {
+    if (!result.relay_uaid?.startsWith("uaid:cluster:")) throw new NetworkSelectionChanged();
+    return result.relay_uaid;
+  }
 }
 
 export async function deviceProfiles(input: ProfileAction) {

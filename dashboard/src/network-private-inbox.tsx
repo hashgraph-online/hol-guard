@@ -23,8 +23,9 @@ export function MessagingSetup(props: MessagingProps & {
     signIn={props.signInFirst === "required"} done={props.continueMessaging} />;
 }
 
-function PrivateInbox({ network, device, suggestion, inactive, signIn, done, refreshCluster, continueLabel, children }: MessagingProps & {
-  network: string; device: string; signIn: boolean; done: () => void;
+export function PrivateInbox({ network, device, suggestion, inactive, signIn, done, refreshCluster, continueLabel, children, skip, profilePending }: MessagingProps & {
+  network?: string; device: string; signIn: boolean; done: (address?: string) => void;
+  skip?: () => void; profilePending?: boolean;
 }) {
   const [listed, showListed] = useState(false);
   const [paired, setPaired] = useState(false);
@@ -47,9 +48,10 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
   const needsApproval = page && !first && !approved.length;
   useNetworkDraft(!listed && !paired && (busy || ((!page || first) && !!draft?.trim())));
 
+  const focusOnOpen = Boolean(continueLabel || skip);
   useEffect(() => {
-    if (continueLabel) heading.current?.focus();
-  }, [continueLabel]);
+    if (focusOnOpen) heading.current?.focus();
+  }, [focusOnOpen]);
 
   useEffect(() => {
     if (inactive || consent || paired || listed) return;
@@ -87,10 +89,10 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
         setError("Your profile changed. Check the name and connect again.");
         return;
       }
-      await connectPrivateInbox(current, first ? current.profiles[0].id : selected, network, device);
+      const address = await connectPrivateInbox(current, first ? current.profiles[0].id : selected, network, device);
       if (id !== version.current) return;
       setPaired(true);
-      done();
+      done(address);
     } catch (reason) {
       if (id !== version.current) return;
       if (reason instanceof NetworkConsentRequired) setConsent(true);
@@ -123,15 +125,16 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
 
   if (listed) return children;
   if (paired) return <div className="flex flex-wrap gap-3">
-    <ActionButton disabled={inactive} onClick={done}>{continueLabel ?? "Continue to messaging"}</ActionButton>
+    <ActionButton disabled={inactive} onClick={() => done()}>{continueLabel ?? "Continue to messaging"}</ActionButton>
     <ActionButton disabled={inactive} variant="quiet" onClick={() => setPaired(false)}>Reconnect this device</ActionButton>
   </div>;
   return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm">
-    <h3 ref={heading} tabIndex={-1} className="font-semibold text-brand-dark">Private messaging</h3>
-    <p>Send and receive encrypted messages on this device. Your profile stays out of the public directory.</p>
+    <h3 ref={heading} tabIndex={-1} className="font-semibold text-brand-dark">{skip ? "Receive your invite here" : "Private messaging"}</h3>
+    <p>{skip ? "Connect this device to get the owner’s invite and exchange encrypted notes after you join."
+      : "Send and receive encrypted messages on this device. Your profile stays out of the public directory."}</p>
     {consent && <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => setConsent(false)} />}
     {!consent && !page && !error && <p role="status">Checking your profile…</p>}
-    {!consent && needsApproval && <p>Open Profiles in the Agents tab and request approval from a device you’ve already connected.</p>}
+    {!consent && needsApproval && (network ? <p>Open Profiles in the Agents tab and request approval from a device you’ve already connected.</p> : children)}
     {!consent && page && !needsApproval &&
       <form className="space-y-3" onSubmit={event => { event.preventDefault(); void connect(); }}>
         {first && <label className="block">Your name in Clusters
@@ -149,8 +152,9 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
       </form>}
     {error && <p role="alert">{error}</p>}
     {!consent && ((!page && error) || needsApproval) &&
-      <ActionButton variant="quiet" disabled={inactive || busy} onClick={refresh}>Refresh profile</ActionButton>}
-    {!consent && <ActionButton variant="quiet" disabled={inactive || busy} onClick={() => showListed(true)}>
+      <ActionButton variant="quiet" disabled={inactive || busy || profilePending} onClick={refresh}>Refresh profile</ActionButton>}
+    {skip && <ActionButton variant="quiet" disabled={inactive || busy || profilePending} onClick={skip}>Join without messaging</ActionButton>}
+    {!consent && network && <ActionButton variant="quiet" disabled={inactive || busy} onClick={() => showListed(true)}>
       Reconnect a listed agent
     </ActionButton>}
   </section>;
