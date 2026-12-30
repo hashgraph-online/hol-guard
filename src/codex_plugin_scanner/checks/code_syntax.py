@@ -125,12 +125,10 @@ _OBJECT_ARGUMENT_RE = re.compile(r",\s*\{")
 
 
 def _calls_with_object(code: str) -> bool:
-    # Each semicolon-delimited span is visited once. Do not backtrack across
-    # many call prefixes in a long file.
-    return any(
-        _OBJECT_HELPER_HEAD_RE.search(span) and _OBJECT_ARGUMENT_RE.search(span)
-        for span in code.split(";")
-    )
+    # A semicolon may belong to a comment or a string inside the call. Keep
+    # the check conservative and scan each pattern once across the file.
+    head = _OBJECT_HELPER_HEAD_RE.search(code)
+    return head is not None and _OBJECT_ARGUMENT_RE.search(code, head.end()) is not None
 # ``const item: Shapes.Item = `` names a type, and ``const [a, b] = `` makes new names.
 _DECLARED_RE = re.compile(
     r"\b(?:const|let|var)\s+[\w$]+\s*:\s*[\w$.\s<>\[\],|\"']*\Z|(?<![\w$.])(?<!\.\s)(?:const|let|var)\Z"
