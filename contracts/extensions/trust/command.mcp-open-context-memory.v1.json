@@ -1,0 +1,5 @@
+{
+  "extension": "command.mcp-open-context-memory",
+  "schemaVersion": "guard.extension-trust-binding.v1",
+  "trustClass": "external"
+}
