@@ -336,8 +336,21 @@ impl Authority<'_> {
         payload: &Map<String, Value>,
     ) -> Option<Map<String, Value>> {
         let _timer = clock::start(stage);
+        let deadline = Instant::now() + AUTHORIZE_BUDGET;
+        split::settle_receipt(
+            || self.ask_and_record(payload, deadline),
+            std::thread::sleep,
+            split::RetryScope::Receipt(deadline),
+        )
+    }
+
+    fn ask_and_record(
+        &self,
+        payload: &Map<String, Value>,
+        deadline: Instant,
+    ) -> Option<Map<String, Value>> {
         let asked = Instant::now();
-        let answer = self.ask(payload);
+        let answer = self.ask(payload, deadline);
         *self.diagnosis.borrow_mut() = failure_record::Diagnosis {
             cause: answer
                 .is_none()
@@ -349,7 +362,7 @@ impl Authority<'_> {
         answer
     }
 
-    fn ask(&self, payload: &Map<String, Value>) -> Option<Map<String, Value>> {
+    fn ask(&self, payload: &Map<String, Value>, deadline: Instant) -> Option<Map<String, Value>> {
         let mut asked = payload.clone();
         asked.insert(RECEIPT_ONLY_FIELD.to_owned(), Value::Bool(true));
         let text = serde_json::to_string(&asked).ok()?;
@@ -359,7 +372,7 @@ impl Authority<'_> {
         else {
             return None;
         };
-        let deadline = Instant::now() + AUTHORIZE_BUDGET;
+        let remaining = deadline.checked_duration_since(Instant::now())?;
         let arguments = self.arguments;
         // The resident gets half the budget, so a deferral leaves the daemon
         // the rest, as the hook bridges split it.
@@ -369,7 +382,7 @@ impl Authority<'_> {
             &arguments.home,
             &self.workspace,
             &stamped,
-            Instant::now() + AUTHORIZE_BUDGET / 2,
+            deadline - remaining / 2,
         )
         .or_else(|| daemon::daemon_answer(arguments, &self.workspace, &stamped, deadline))?;
         match serde_json::from_str(&answer).ok()? {

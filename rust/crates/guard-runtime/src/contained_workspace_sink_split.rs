@@ -53,7 +53,7 @@ pub(super) fn run_publish_steps(
     tool_input.insert("command".to_owned(), Value::String(suffix.to_owned()));
     let mut asked = payload.clone();
     asked.insert("tool_input".to_owned(), Value::Object(tool_input));
-    let answer = settled(|| authority.authorize(&asked), std::thread::sleep);
+    let answer = authority.authorize_host_step(&asked);
     if !answer.as_ref().is_some_and(proven) {
         return Err(Failure::invalid(STEPS_UNPROVEN));
     }
@@ -118,25 +118,50 @@ pub(super) fn run_on_host(
     )
 }
 
-/// The resident's answer from `authorize`, asked again while it cannot
-/// answer. The checks already ran, so a resident that is restarting for a
-/// moment would otherwise cancel the steps they were run for. A decision is
-/// deterministic and arrives on the first ask; only a missing answer is
-/// asked again, and only while asking stays quick.
-pub(super) fn settled(
+pub(super) enum RetryScope {
+    // No answer can mean a refused daemon challenge. Only retry an
+    // explicit outage, and share the original budget across attempts.
+    Receipt(Instant),
+    // Host steps already retry a missing response after contained checks.
+    HostStep,
+}
+
+impl Authority<'_> {
+    pub(super) fn authorize_host_step(
+        &self,
+        payload: &Map<String, Value>,
+    ) -> Option<Map<String, Value>> {
+        let _timer = clock::start(Stage::Decision);
+        settle_receipt(
+            || self.ask_and_record(payload, Instant::now() + AUTHORIZE_BUDGET),
+            std::thread::sleep,
+            RetryScope::HostStep,
+        )
+    }
+}
+
+pub(super) fn settle_receipt(
     mut authorize: impl FnMut() -> Option<Map<String, Value>>,
     pause: impl Fn(Duration),
+    scope: RetryScope,
 ) -> Option<Map<String, Value>> {
     let mut started = Instant::now();
     let mut response = authorize();
     for delay in RETRIES {
-        let unavailable = response.as_ref().is_none_or(|response| {
+        let unavailable =
             response
-                .get("reason_code")
-                .and_then(Value::as_str)
-                .is_some_and(|code| UNAVAILABLE.contains(&code))
-        });
+                .as_ref()
+                .map_or(matches!(scope, RetryScope::HostStep), |response| {
+                    response
+                        .get("reason_code")
+                        .and_then(Value::as_str)
+                        .is_some_and(|code| UNAVAILABLE.contains(&code))
+                });
         if !unavailable || started.elapsed() > RETRY_WITHIN {
+            break;
+        }
+        if matches!(scope, RetryScope::Receipt(end) if end.saturating_duration_since(Instant::now()) <= delay)
+        {
             break;
         }
         pause(delay);

@@ -8,7 +8,7 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `9f09a92208`, the 43 remaining Guard Python paths containing `hook` total 11,441 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `a363bb3948`, the 43 remaining Guard Python paths containing `hook` total 11,444 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
@@ -16,9 +16,9 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
   | Native adapters and projections | 10 | 3,238 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,870 |
   | CLI | 4 | 947 |
-  | Other entry points, containment and removal | 8 | 1,895 |
+  | Other entry points, containment and removal | 8 | 1,898 |
 
-  Count each path once. At `9f09a92208`, 92 other Guard modules imported at least one of these 43 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
+  Count each path once. At `a363bb3948`, 92 other Guard modules imported at least one of these 43 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
 
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [x] Compare the packaged worker exception replies with a live 3.63.0 resident for Pi, OMP and the three aliases on macOS arm64. Each returned an unrestricted destination with readable, empty configuration, withheld on invalid configuration and recovered after removal. The 3.62.0 probe returned `absent` in all three states. Its fallback withheld for all five names.
@@ -33,6 +33,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] Reproduce a launch from a sibling directory on macOS arm64. The CLI at `b939354cf7` ran the TypeScript check. At `5d7ba175af` both the installed CLI and native sink returned 126 and preserved the request. The CLI ran the check from the correct workspace, consumed the request and refused replay.
 - [x] Compare the installed macOS arm64 wheel at `5d7ba175af` with its source. All 1,276 Guard Python files matched byte for byte, including the same 43 hook paths and 92 direct importers. Repeat the comparison after removal.
 - [ ] Authenticate the issuing hook and bind its workspace, harness, home and command to the request. Reject substitutions even when the caller supplies a matching file digest and working directory.
+- [x] Check grant verification on macOS arm64 with native build `a45412df7d` and the Python adapter at `a363bb3948`. Both 3.63.0 and 3.62.0 refused mismatched replies and preserved independent review. A fresh grant worked. The loopback suggestion left access off. All 1,282 installed Guard Python files matched the source and 31 retired paths were absent.
+- [ ] Exercise native receipt retry with a temporary outage, an explicit block and recovery on the combined installed candidate. Verify host steps keep a single retry schedule.
 - [ ] Retire the Python grant transport with the contained launcher. Keep the grant recheck immediately before launch.
 - [x] At `d31039898e`, verify the shared Rust workspace command check with both runtime selections on macOS arm64. Both accepted the original plans and refused altered digests, wrong shells, added scratch roots, changed publish chains and grants with extra capabilities. No publish command ran.
 - [ ] Confirm every saved launcher has a replacement before deleting the compatibility imports and repeat the owner-loss check after retirement.

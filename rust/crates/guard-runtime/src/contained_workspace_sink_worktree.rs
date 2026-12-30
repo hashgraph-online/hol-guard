@@ -47,9 +47,7 @@ pub(super) fn run(
     let checkout = parts
         .checkout
         .ok_or_else(|| Failure::invalid(NO_CHECKOUT))?;
-    let ask = |asked: &Map<String, Value>| {
-        split::settled(|| authority.authorize(asked), std::thread::sleep)
-    };
+    let ask = |asked: &Map<String, Value>| authority.authorize_host_step(asked);
     // The chain must still carry the receipt it was routed here with.
     if !ask(payload).is_some_and(|again| same_chain(&again, first)) {
         return Err(Failure::invalid(
