@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import sys
@@ -92,3 +93,47 @@ def test_the_claim_lands_on_the_one_row_the_receipt_names() -> None:
     assert changed == [("codex", "PreToolUse", "native_hook")]
     with pytest.raises(ValueError, match="no row"):
         promote.apply_claim(contract, {**RECEIPT, "surface": "background"}, CLAIM)
+
+
+def test_successful_synthetic_promotion_regenerates_scanner_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "generate_harness_claims", ROOT / "scripts/generate_harness_claims.py"
+    )
+    assert spec is not None and spec.loader is not None
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    monkeypatch.setitem(sys.modules, "generate_harness_claims", generator)
+    monkeypatch.setattr(generator, "ROOT", tmp_path)
+    contract = tmp_path / "contract.json"
+    original = promote.CONTRACT.read_bytes()
+    contract.write_bytes(original)
+    monkeypatch.setattr(promote, "CONTRACT", contract)
+    monkeypatch.setattr(generator, "CONTRACT", contract)
+    for attribute, filename in (
+        ("JSON_OUTPUT", "claims.json"),
+        ("MARKDOWN_OUTPUT", "claims.md"),
+        ("COVERAGE_OUTPUT", "coverage.json"),
+        ("COVERAGE_PIN", "coverage_pin.py"),
+    ):
+        monkeypatch.setattr(generator, attribute, tmp_path / filename)
+    original_table = json.loads(generator.render_scanner_coverage(json.loads(original), original.decode()))
+    assert (
+        promote.main(
+            [str(_receipt(tmp_path)), "--write", "--now", "2026-11-14T18:00:00Z"],
+            _decide({"promotable": True, "claim": CLAIM}, []),
+        )
+        == 0
+    )
+    raw_table = generator.COVERAGE_OUTPUT.read_bytes()
+    promoted = json.loads(raw_table)
+    assert promoted["contract_sha256"] == hashlib.sha256(contract.read_bytes()).hexdigest()
+    assert hashlib.sha256(raw_table).hexdigest() in generator.COVERAGE_PIN.read_text()
+    assert promoted["coverage"]["claude-code"] == original_table["coverage"]["claude-code"]
+    assert any(
+        claim["state"] == "live_block_proven" for row in promoted["coverage"]["codex"] for claim in row["claims"]
+    )
+    assert generator.main(["--check"]) == 0
+    generator.COVERAGE_OUTPUT.write_bytes(raw_table + b" ")
+    assert generator.main(["--check"]) == 1

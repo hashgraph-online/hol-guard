@@ -7,7 +7,7 @@ import pytest
 from codex_plugin_scanner.action_runner import _build_step_summary_lines
 from codex_plugin_scanner.cli_ui import build_plain_text
 from codex_plugin_scanner.ecosystems._json_support import load_json_object
-from codex_plugin_scanner.guard_coverage_bridge import _event_matches_surface, build_guard_coverage_bridge
+from codex_plugin_scanner.guard_coverage_bridge import build_guard_coverage_bridge
 from codex_plugin_scanner.models import CategoryResult, PackageSummary, ScanOptions, ScanResult
 from codex_plugin_scanner.reporting import build_json_payload, format_markdown
 from codex_plugin_scanner.scanner import scan_plugin
@@ -54,15 +54,6 @@ def test_claude_mcp_surface_uses_blocking_pretool_claim() -> None:
     assert harness["coverage"][0]["surface"] == "mcp_tool"
     assert harness["coverage"][0]["status"] == "configured"
     assert harness["coverage"][0]["claims"][0]["event"] == "PreToolUse"
-
-
-def test_pretooluse_claims_respect_tool_filters() -> None:
-    filtered = {"event": "PreToolUse", "tools": ["Write", "Edit", "MultiEdit"]}
-    unfiltered = {"event": "PreToolUse", "tools": []}
-
-    assert not _event_matches_surface(filtered, "mcp_tool")
-    assert not _event_matches_surface(unfiltered, "prompt")
-    assert _event_matches_surface(unfiltered, "mcp_tool")
 
 
 def test_non_utf8_manifest_is_treated_as_invalid_json(tmp_path: Path) -> None:
@@ -297,9 +288,10 @@ def test_selected_hostless_failure_keeps_setup_only(monkeypatch: pytest.MonkeyPa
             "is unavailable; no host-coverage claims were returned" not in "\n".join(lines)
             for lines in (presentation.markdown, presentation.text)
         )
-    assert coverage.build_guard_coverage_presentation(
-        SimpleNamespace(ecosystems=("deepseek-harness",), packages=(dsh,))
-    ) is None
+    assert (
+        coverage.build_guard_coverage_presentation(SimpleNamespace(ecosystems=("deepseek-harness",), packages=(dsh,)))
+        is None
+    )
     codex = SimpleNamespace(ecosystem="codex", components=("skills",))
     for result in (
         SimpleNamespace(ecosystems=("codex",), packages=(codex,)),

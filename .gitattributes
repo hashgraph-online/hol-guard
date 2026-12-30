@@ -15,6 +15,8 @@
 /rust/crates/guard-runtime/data/sqlite-recovery-schema/include.rs text eol=lf
 
 /src/codex_plugin_scanner/guard/daemon/static/index.html text eol=lf
+/src/codex_plugin_scanner/guard/contracts/harness-protection-contracts.v1.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/scanner-guard-coverage-table.v1.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/trust/mcp-surface-rubric.v1.json text eol=lf
 /contracts/guard-cloud-review/v2/*.json text eol=lf
 /docs/guard/contracts/guard-cloud-review-v2.md text eol=lf
