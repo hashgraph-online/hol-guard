@@ -135,12 +135,16 @@ def test_generated_omp_tool_result_preserves_daemon_allow_without_hash(tmp_path:
     assert result["valid"] is True
     assert result["missing_directive"] is True
     assert result["image_preserved"] is True
-    assert result["contradictory_directive"]["content"][0]["text"] == "reviewed-safe"
+    contradictory_text = result["contradictory_directive"]["content"][0]["text"]
+    assert contradictory_text.startswith("HOL Guard shortened this result.")
+    assert "reviewed-safe" in contradictory_text
     assert result["contradictory_directive"].get("isError") is not True
     assert result["missing_excerpt"]["isError"] is True
     assert result["missing_digest"]["isError"] is True
     assert result["mismatched_digest"]["isError"] is True
-    assert result["reviewed_excerpt"]["content"][0]["text"] == "reviewed-long"
+    reviewed_text = result["reviewed_excerpt"]["content"][0]["text"]
+    assert reviewed_text.startswith("HOL Guard shortened this result.")
+    assert "reviewed-long" in reviewed_text
     assert result["reviewed_excerpt"].get("isError") is not True
     assert result["observe_mode"] is True
 
@@ -299,10 +303,16 @@ def test_generated_omp_selector_review_uses_host_resolved_source_path(tmp_path: 
 def test_generated_tool_result_keeps_checked_excerpt_after_local_content_cap(tmp_path: Path) -> None:
     source = _generated_source(tmp_path)
     content = [{"type": "text", "text": f"block-{index}"} for index in range(25)]
+    excerpt = "\n".join(f"block-{index}" for index in range(24))
     result = _run_generated_callback_payload(
         source,
         content,
-        {"decision": "allow", "notice": "excerpt"},
+        {
+            "decision": "allow",
+            "notice": "excerpt",
+            "model_output_action": "replace_with_reviewed_excerpt",
+            "reviewed_excerpt": excerpt,
+        },
     )
 
     returned = result["result"]

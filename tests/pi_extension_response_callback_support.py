@@ -127,6 +127,7 @@ const GUARD_STRUCTURED_MAX_FIELDS = 64;
 const GUARD_SOURCE_REF_ALLOWED_TOOL_NAMES = new Set([
   "read", "read_file", "open_file", "view", "view_file", "cat_file", "Read", "View"
 ]);
+const GUARD_SHORTENED_OUTPUT_NOTICE = 'HOL Guard shortened this result. Part of it is missing. Read it again in smaller parts.';
 {_generated_output_text_keys(source)}
 const blockedToolResults = new Map();
 const handlers = {{}};
