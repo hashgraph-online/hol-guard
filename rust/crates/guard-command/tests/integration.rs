@@ -333,6 +333,7 @@ pub mod pretool_jq_sibling_filters;
 pub mod pretool_kept_folder;
 pub mod pretool_kubectl_output_templates;
 pub mod pretool_later_command_input_redirect;
+pub mod pretool_later_folder_reads;
 pub mod pretool_leaf_glob_directories;
 pub mod pretool_leaf_glob_exact_matches;
 pub mod pretool_link_chains;
