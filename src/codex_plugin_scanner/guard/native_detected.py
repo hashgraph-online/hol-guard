@@ -40,28 +40,11 @@ def detect_all(context: HarnessContext) -> list[HarnessDetection]:
     Each harness is its own resident call with its own deadline and reply, so a slow host or a large
     skill inventory cannot push the whole batch past the resident call's time and size caps.
     """
-    from .aibom_detection import NativeAibomError
     from .native_harness_client import describe
     from .native_harness_ops import detect
 
-    detections: list[HarnessDetection] = []
-    for adapter in describe()["adapters"]:
-        if not isinstance(adapter, dict) or not isinstance(adapter.get("harness"), str):
-            continue
-        harness = str(adapter["harness"])
-        try:
-            detections.append(detect(harness, context))
-        except NativeAibomError as error:
-            if "response_too_large" not in str(error):
-                raise
-            detections.append(
-                HarnessDetection(
-                    harness=harness,
-                    installed=False,
-                    command_available=False,
-                    warnings=(
-                        f"Detection for {harness} exceeded the native response size cap ({error}); other harnesses are unaffected.",
-                    ),
-                )
-            )
-    return detections
+    return [
+        detect(str(adapter["harness"]), context)
+        for adapter in describe()["adapters"]
+        if isinstance(adapter, dict) and isinstance(adapter.get("harness"), str)
+    ]
