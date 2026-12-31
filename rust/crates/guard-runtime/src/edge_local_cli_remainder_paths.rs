@@ -210,7 +210,17 @@ pub(super) fn follows_directory(
             .split_whitespace()
             .skip(1)
             .find(|word| !word.starts_with('-'));
-        let fixed = ["/", "~/", "$HOME/", "${HOME}/"];
+        // A quoted tilde is a file name, and single quotes keep a `$`.
+        let fixed = [
+            "/",
+            "~/",
+            "$HOME/",
+            "${HOME}/",
+            "\"/",
+            "\"$HOME/",
+            "\"${HOME}/",
+            "'/",
+        ];
         if !script.is_some_and(|script| fixed.iter().any(|start| script.starts_with(start))) {
             return true;
         }
