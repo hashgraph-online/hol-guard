@@ -19,6 +19,8 @@ mod aibom_report_summaries;
 pub use aibom_report_summaries::*;
 mod approval_contracts;
 pub use approval_contracts::*;
+mod host_refusal_catalog;
+pub use host_refusal_catalog::host_refusal_catalog;
 mod approval_extension_recommendation;
 pub use approval_extension_recommendation::*;
 mod approval_gate;
