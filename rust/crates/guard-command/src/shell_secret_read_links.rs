@@ -32,6 +32,8 @@ const MAX_ENTRIES: usize = 20_000;
 const MAX_WALK: Duration = Duration::from_millis(150);
 /// How deep under the workspace the search goes.
 const MAX_DEPTH: usize = 8;
+/// The most entries of a project one search reads for credentials beside it.
+const MAX_PROJECT_ENTRIES: usize = 5_000;
 /// How many folders above a search are looked at for its repository.
 const MAX_ANCESTORS: usize = 64;
 /// Directories the workspace search does not enter.
@@ -65,6 +67,7 @@ const HOME_STORES: &[&str] = &[
 const HOME_FILES: &[&str] = &[
     ".netrc",
     ".git-credentials",
+    ".vault-token",
     ".npmrc",
     ".pypirc",
     ".env",
@@ -182,8 +185,8 @@ fn gnupg_lock(path: &Path) -> bool {
 }
 
 /// The credentials a recursive search below one folder could print under
-/// another name: those with more than one name in the home folder's stores,
-/// in the folder searched, and in the folders above it in its repository.
+/// another name: those with more than one name in the home folder's stores
+/// and in the project the folder belongs to.
 ///
 /// A credential nearly always has one name, so the set is empty and the
 /// search costs nothing more. Only a match found here stops a search. A
@@ -200,27 +203,34 @@ impl LinkedCredentials {
             found.add(&home.join(name), Some(home));
         }
         let stores = HOME_STORES.iter().map(|store| (home.join(store), 2));
-        found.read(stores.collect(), Some(home));
+        found.read(stores.collect(), MAX_ENTRIES, Some(home), |_| false);
         found
     }
 
-    /// Those `folder` itself lists, without the folders inside it.
-    pub(crate) fn in_folder(folder: &Path, home_dir: Option<&Path>) -> Self {
+    /// Those the project `base` holds, nearest its top first. Package trees
+    /// and `.git` are left out, as in the search a direct read makes.
+    /// `ordinary` answers for a name that no rule can match.
+    pub(crate) fn in_project(
+        base: &Path,
+        home_dir: Option<&Path>,
+        ordinary: fn(&str) -> bool,
+    ) -> Self {
         let mut found = Self::default();
-        found.read(vec![(folder.to_path_buf(), 0)], home_dir);
+        let folders = vec![(base.to_path_buf(), MAX_DEPTH)];
+        found.read(folders, MAX_PROJECT_ENTRIES, home_dir, ordinary);
         found
     }
 
-    /// `root` and the folders above it, up to its repository; none outside
-    /// a repository.
-    pub(crate) fn folders_above(root: &Path) -> Vec<&Path> {
-        let repository = root
-            .ancestors()
-            .take(MAX_ANCESTORS)
-            .position(|folder| std::fs::symlink_metadata(folder.join(".git")).is_ok());
+    /// The project a search of `root` belongs to: its repository, or without
+    /// one the folder above it. A folder that holds the home folder is not a
+    /// project, so there only `root` itself is.
+    pub(crate) fn project<'a>(root: &'a Path, home_dir: Option<&Path>) -> &'a Path {
         root.ancestors()
-            .take(repository.map_or(0, |depth| depth + 1))
-            .collect()
+            .take(MAX_ANCESTORS)
+            .find(|folder| std::fs::symlink_metadata(folder.join(".git")).is_ok())
+            .or_else(|| root.parent())
+            .filter(|base| home_dir.is_none_or(|home| !home.starts_with(base)))
+            .unwrap_or(root)
     }
 
     pub(crate) fn merge(&mut self, other: Self) {
@@ -228,22 +238,39 @@ impl LinkedCredentials {
     }
 
     /// Adds what each folder lists, down to the depth given beside it.
-    fn read(&mut self, mut pending: Vec<(PathBuf, usize)>, home_dir: Option<&Path>) {
+    fn read(
+        &mut self,
+        folders: Vec<(PathBuf, usize)>,
+        limit: usize,
+        home_dir: Option<&Path>,
+        ordinary: fn(&str) -> bool,
+    ) {
+        let mut pending = std::collections::VecDeque::from(folders);
         let started = Instant::now();
         let mut entries = 0;
-        while let Some((folder, deeper)) = pending.pop() {
+        while let Some((folder, deeper)) = pending.pop_front() {
             let Ok(listing) = std::fs::read_dir(&folder) else {
                 continue;
             };
+            // Below a credential folder every name counts. Elsewhere a name no
+            // rule can match is passed over without a `stat`.
+            let probe = folder.join("x");
+            let kept = classify_secret_path(&probe.to_string_lossy(), None, home_dir).is_some();
             for entry in listing.flatten() {
                 entries += 1;
-                if entries > MAX_ENTRIES || started.elapsed() > MAX_WALK {
+                if entries > limit || started.elapsed() > MAX_WALK {
                     return;
                 }
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
                 match entry.file_type() {
-                    Ok(kind) if kind.is_file() => self.add(&entry.path(), home_dir),
-                    Ok(kind) if kind.is_dir() && deeper > 0 => {
-                        pending.push((entry.path(), deeper - 1));
+                    Ok(kind) if kind.is_file() && (kept || !ordinary(&name)) => {
+                        self.add(&entry.path(), home_dir);
+                    }
+                    Ok(kind)
+                        if kind.is_dir() && deeper > 0 && !SKIPPED.contains(&name.as_ref()) =>
+                    {
+                        pending.push_back((entry.path(), deeper - 1));
                     }
                     _ => {}
                 }
@@ -267,9 +294,13 @@ impl LinkedCredentials {
         self.0.is_empty()
     }
 
-    /// Whether the file at `path` is one of these credentials.
+    /// Whether the file at `path` is one of these credentials under a name
+    /// that does not say so. One that does is for the checks that read names:
+    /// they know a search leaves out an ignored `.env`.
     pub(crate) fn hold(&self, path: &Path) -> bool {
-        !self.is_empty() && identity(path, false).is_some_and(|(key, _)| self.0.contains(&key))
+        !self.is_empty()
+            && identity(path, false).is_some_and(|(key, _)| self.0.contains(&key))
+            && classify_secret_path(&path.to_string_lossy(), None, None).is_none()
     }
 }
 

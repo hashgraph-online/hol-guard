@@ -89,8 +89,8 @@ fn a_search_that_cannot_print_the_linked_key_is_allowed() {
         "rg -n hello src",
         "rg -l key src",
         "rg --files src",
-        "grep -n . src/*.py",
         "grep -n hello src/*",
+        "grep -d skip -n . src",
     ] {
         assert_eq!(
             action(command, &home, &home.join("work/kept")),
@@ -134,4 +134,54 @@ fn a_gnupg_lock_file_is_not_a_second_name_of_a_key() {
     std::fs::write(store.join("secring.gpg"), "placeholder\n").expect("key");
     std::fs::hard_link(store.join("secring.gpg"), store.join("copy.lock")).expect("second name");
     assert!(!found(&home).is_empty());
+}
+
+#[test]
+fn a_credential_elsewhere_in_the_project_is_found() {
+    let (_root, home) = homes();
+    let work = home.join("work");
+    for (project, secret, git) in [
+        ("sibling", "config/deploy/.env", true),
+        ("beside", ".env", false),
+    ] {
+        let base = work.join(project);
+        std::fs::create_dir_all(base.join("src")).expect("source");
+        std::fs::create_dir_all(base.join(secret).parent().expect("folder")).expect("folder");
+        if git {
+            std::fs::create_dir_all(base.join(".git")).expect("repository");
+        }
+        std::fs::write(base.join(secret), "KEY=placeholder\n").expect("secret");
+        std::fs::write(base.join("src/notes.txt"), "a note\n").expect("note");
+        assert_eq!(action("grep -rn . src", &home, &base), "allow", "{project}");
+        std::fs::hard_link(base.join(secret), base.join("src/linked.txt")).expect("second name");
+        for command in ["grep -rn . src", "rg -n . src"] {
+            assert_ne!(
+                action(command, &home, &base),
+                "allow",
+                "{project}: {command}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_linked_vault_token_is_found() {
+    let (_root, home) = homes();
+    let plain = home.join("work/plain");
+    std::fs::write(home.join(".vault-token"), "placeholder\n").expect("token");
+    assert_eq!(action("grep -rn . src", &home, &plain), "allow");
+    std::fs::hard_link(home.join(".vault-token"), plain.join("src/linked.txt")).expect("link");
+    assert_ne!(action("grep -rn . src", &home, &plain), "allow");
+}
+
+#[test]
+fn a_credential_linked_under_its_own_name_is_left_to_the_name_checks() {
+    let (_root, home) = homes();
+    let env = home.join("work/plain/.env");
+    std::fs::write(&env, "KEY=placeholder\n").expect("secret");
+    let copy = home.join("work/plain/src/.env");
+    std::fs::hard_link(&env, &copy).expect("second checkout");
+    let linked = super::credentials(&home.join("work/plain"), Some(&home));
+    assert!(!linked.is_empty());
+    assert!(!linked.hold(&copy));
 }

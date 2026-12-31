@@ -103,7 +103,7 @@ impl<'a> Reading<'a> {
         match name {
             "--regexp" => self.short_value('e', value, rg),
             "--file" => self.short_value('f', value, rg),
-            "--directories" => self.recursive = true,
+            "--directories" => self.short_value('d', value, rg),
             "--recursive" | "--dereference-recursive" => self.recursive = true,
             "--invert-match" | "--passthru" | "--passthrough" => self.prints_others = true,
             "--files" if rg => {
@@ -140,7 +140,7 @@ impl<'a> Reading<'a> {
                 self.pattern_option = true;
                 self.prints_others = true;
             }
-            'd' if !rg => self.recursive = true,
+            'd' if !rg => self.recursive |= !matches!(value, Some("read" | "skip")),
             _ => {}
         }
     }
@@ -186,26 +186,21 @@ fn reads_linked_credential(segment: &crate::CommandSegmentV1, context: ReadConte
         .then(|| PatternClearance::any(&read.patterns))
         .flatten();
     let home = context.home_dir.map(Path::new);
+    // A shell may drop a wildcard that matches nothing, and a recursive search
+    // left without a folder reads the current one.
+    if read.recursive && operands.iter().any(|operand| operand.contains(WILD)) {
+        operands.push(".");
+    }
+    // A wildcard is read as everything below its folder: shells differ in what
+    // it matches, and only a search near a linked credential pays for that.
+    // Filters such as `--include` and ignore files are not consulted either,
+    // since one read wrongly here would let the credential through.
     operands
         .into_iter()
-        .filter_map(|operand| Some((operand, root(operand, context)?)))
-        .any(|(operand, root)| {
+        .filter_map(|operand| root(operand, context))
+        .any(|root| {
             let linked = credentials(&root, home);
-            if linked.is_empty() {
-                return false;
-            }
-            // Matches that cannot be listed leave the whole folder in reach.
-            match operand
-                .contains(WILD)
-                .then(|| tree::expand_listing_glob(operand, context))
-                .flatten()
-            {
-                Some(matches) => matches
-                    .iter()
-                    .filter(|path| read.recursive || !path.is_dir())
-                    .any(|path| reaches(path, &linked, clearance.as_ref())),
-                None => reaches(&root, &linked, clearance.as_ref()),
-            }
+            !linked.is_empty() && reaches(&root, &linked, clearance.as_ref())
         })
 }
 
@@ -218,12 +213,11 @@ pub(in crate::pretool) fn credentials(root: &Path, home: Option<&Path>) -> Linke
             LinkedCredentials::in_home(home)
         })
     });
-    for folder in LinkedCredentials::folders_above(root) {
-        let key = format!("linked-folder\0{home:?}\0{folder:?}");
-        found.merge(unless_none(key, || {
-            LinkedCredentials::in_folder(folder, home)
-        }));
-    }
+    let project = LinkedCredentials::project(root, home);
+    let key = format!("linked-project\0{home:?}\0{project:?}");
+    found.merge(unless_none(key, || {
+        LinkedCredentials::in_project(project, home, crate::secret_path_walk::is_ordinary)
+    }));
     found
 }
 
