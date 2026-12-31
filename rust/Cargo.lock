@@ -1690,9 +1690,9 @@ dependencies = [
 
 [[package]]
 name = "hol-cigar"
-version = "0.15.0"
+version = "0.15.1-alpha.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f385636db00289aa8dd594b3f9de06d1a9b0d428cb5fac5b4b2fca1f1fa8422"
+checksum = "abbe6d0da1c240b9d4aee9001a3e0734ce7cbaa34134189d861592c97db1f3d0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
@@ -1711,9 +1711,9 @@ dependencies = [
 
 [[package]]
 name = "hol-cigar-windows-ipc"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ffd70891543a403534e9fef87915eac807e1a3488e6290cf53dcbf54994e37c"
+checksum = "95a3a74be7ac3ed5bc91e6f630134b6c87932d03dd0a80e3080e1b0313200ad8"
 dependencies = [
  "windows-sys 0.61.2",
 ]
