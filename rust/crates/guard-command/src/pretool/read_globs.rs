@@ -231,11 +231,17 @@ fn note_folder(directory: &str, context: super::super::PathContext<'_>) -> bool 
 /// The shell expands it from its own HOME, and does not expand a quoted one,
 /// which names an entry called `~` in the working directory instead.
 fn tilde_names_home(word: &str, context: super::super::PathContext<'_>) -> bool {
+    no_entry_named_tilde(word, context) && (!word.starts_with('~') || context.shell_home_matches)
+}
+
+/// Whether a leading `~` in `word`, were it quoted, would name nothing. The
+/// quotes are gone by now, so while the working directory holds an entry
+/// called `~`, a project could stand its own links in for the home folder.
+fn no_entry_named_tilde(word: &str, context: super::super::PathContext<'_>) -> bool {
     !word.starts_with('~')
-        || (context.shell_home_matches
-            && context
-                .cwd
-                .is_some_and(|cwd| std::fs::symlink_metadata(Path::new(cwd).join("~")).is_err()))
+        || context
+            .cwd
+            .is_some_and(|cwd| std::fs::symlink_metadata(Path::new(cwd).join("~")).is_err())
 }
 
 /// The literal read of a missing name is admitted on the listing rule, so a

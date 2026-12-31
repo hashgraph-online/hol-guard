@@ -42,6 +42,7 @@ pub(super) fn harness_directory_glob_matches(
             .iter()
             .all(|component| super::plain_component(component))
         || !super::super::verified_path_context(context.home_dir, context.cwd)
+        || !super::no_entry_named_tilde(root, context)
     {
         return None;
     }

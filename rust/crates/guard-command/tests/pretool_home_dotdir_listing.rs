@@ -2,7 +2,7 @@
 //! Name-only listings of home dot-directories that store no credentials
 //! proceed; credential stores, recursive walks, content reads and writes keep
 //! review.
-use crate::pretool_cd_into_tool_folders::action as shell_action;
+use crate::pretool_cd_into_tool_folders::{action as shell_action, asks};
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -348,11 +348,7 @@ fn note_folder_patterns_over_anything_else_keep_review() {
         std::fs::create_dir_all(home.join(".claude/skills")).unwrap();
         std::fs::create_dir_all(home.join(".agents/skills/key")).unwrap();
         std::os::unix::fs::symlink(home.join(target), home.join(link)).unwrap();
-        assert_ne!(
-            shell_action(&home, "claude-code", command),
-            "allow",
-            "{command}"
-        );
+        assert!(asks(&home, "claude-code", command), "{command}");
     };
     // One match that opens something else holds back the whole pattern.
     review(
@@ -382,8 +378,16 @@ fn note_folder_patterns_over_anything_else_keep_review() {
     // A quoted `~` is a folder of that name in the project, not the home.
     let home = memory_home("note-glob-quoted");
     std::fs::create_dir_all(home.join("work/project/~/.codex/plans")).unwrap();
-    let quoted = "cat '~/.codex/plans'/*.md";
-    assert_ne!(shell_action(&home, "claude-code", quoted), "allow");
+    let planted = home.join("work/project/~/.claude/projects/app/memory");
+    std::fs::create_dir_all(&planted).unwrap();
+    std::os::unix::fs::symlink(home.join(".ssh/config"), planted.join("MEMORY.md")).unwrap();
+    for command in [
+        "cat '~/.codex/plans'/*.md",
+        "cat '~/.claude/projects'/*/memory/MEMORY.md",
+        "grep -n Host '~/.claude/projects'/*/memory/MEMORY.md",
+    ] {
+        assert!(asks(&home, "claude-code", command), "{command}");
+    }
     let home = memory_home("note-glob-other");
     std::fs::write(home.join(".codex/plans/credentials.json"), "{}\n").unwrap();
     std::fs::write(home.join(".codex/plans/.private.md"), "# Private\n").unwrap();
@@ -397,11 +401,7 @@ fn note_folder_patterns_over_anything_else_keep_review() {
         "ln -s ~/.ssh/config ~/.codex/plans/k.md; cat ~/.codex/plans/*.md",
         "sed -i s/a/b/ ~/.codex/plans/t*.md",
     ] {
-        assert_ne!(
-            shell_action(&home, "claude-code", command),
-            "allow",
-            "{command}"
-        );
+        assert!(asks(&home, "claude-code", command), "{command}");
     }
 }
 
