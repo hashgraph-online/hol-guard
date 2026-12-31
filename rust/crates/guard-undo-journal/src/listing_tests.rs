@@ -103,7 +103,7 @@ fn a_listing_stops_when_the_time_is_over() {
         ..crate::Budget::default()
     };
     let capture = Capture::new(&mut writer, root.path(), budget).unwrap();
-    let dir = crate::at::open_root(root.path()).unwrap();
+    let dir = crate::at::open_root(&fs::canonicalize(root.path()).unwrap()).unwrap();
     assert!(entries(&dir, None).is_ok());
     assert!(matches!(
         entries(&dir, Some(capture.deadline())),

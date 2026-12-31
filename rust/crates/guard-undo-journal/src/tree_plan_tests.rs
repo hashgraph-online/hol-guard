@@ -319,7 +319,7 @@ fn a_staging_clone_must_match_every_planned_entry() {
     let root = workspace();
     fs::create_dir(root.path().join("sub")).unwrap();
     fs::write(root.path().join("sub/file"), "abc").unwrap();
-    let at_root = crate::at::open_root(root.path()).unwrap();
+    let at_root = crate::at::open_root(&fs::canonicalize(root.path()).unwrap()).unwrap();
     let journal = Journal::open(home.path()).unwrap();
     let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
     let clone = writer.blobs_dir().join("t0");
@@ -380,7 +380,7 @@ fn a_file_gone_before_its_copy_is_left_out_of_the_record() {
     use crate::capture::Capture;
     let home = tempfile::tempdir().unwrap();
     let root = workspace();
-    let at_root = crate::at::open_root(root.path()).unwrap();
+    let at_root = crate::at::open_root(&fs::canonicalize(root.path()).unwrap()).unwrap();
     let journal = Journal::open(home.path()).unwrap();
     let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
     let mut capture = Capture::new(&mut writer, root.path(), Budget::default()).unwrap();
