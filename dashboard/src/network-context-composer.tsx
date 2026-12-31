@@ -461,7 +461,12 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
         <ActionButton variant="quiet" onClick={() => {
           setError(null);
           document.getElementById(id + "-note")?.focus();
-          setText("Connection check " + String(crypto.getRandomValues(new Uint32Array(1))[0] % 100000000).padStart(8, "0"));
+          // Draw 27 bits and reject values outside the eight-digit range.
+          let number: number;
+          do {
+            number = crypto.getRandomValues(new Uint32Array(1))[0] >>> 5;
+          } while (number >= 100_000_000);
+          setText("Connection check " + String(number).padStart(8, "0"));
           setQuestion(true);
         }}>Draft a connection check</ActionButton>
         <p className="mt-1 text-sm text-slate-600">Send a random number and check that the same number comes back.</p>
