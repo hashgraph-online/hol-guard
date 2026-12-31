@@ -8,46 +8,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .native_hook_availability import offline_availability, projected_route
 from .native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY
 from .native_stdio import NestedExchange, Responder, driver_exchange
 
 _MAX_REQUEST_BYTES = 6 * 1024 * 1024
-
-
-def queue_delivery(harness: str, stamp: object, deadline: float | None) -> tuple[str, float] | None:
-    """Bind a queue stamp to the Rust channel for its harness, including older clients."""
-    from .native_hook_adapter import _CLIENT
-
-    now = time.monotonic()
-    limit = now + 1 if deadline is None else deadline
-    if limit <= now:
-        return None
-    facts: dict[str, object] = {"delivery": {"harness": harness, "stamp": stamp, "expired": False}}
-    result = driver_exchange(_CLIENT, limit, facts, lambda _: None)
-    channel = result.get("channel") if isinstance(result, dict) else None
-    return (channel["channel"], channel["notice_reserve_ms"] / 1000) if isinstance(channel, dict) else None
-
-
-def handoff_plan(route: object) -> dict[str, object]:
-    if not isinstance(route, str):
-        return {}
-    plan = offline_availability()["pre_tool"]["handoffs"].get(route)
-    return plan if isinstance(plan, dict) else {}
-
-
-def pre_tool_handoff(
-    edge: Mapping[str, object], *, recording: bool, workspace: Path | None, deadline: float | None = None
-) -> str | None:
-    """Read the client stamp or walk the packaged Rust projection for an older client."""
-    route = edge.get("worker_handoff")
-    if route is None:
-        plan = offline_availability()["pre_tool"]
-        context = {"$recording": recording, "$workspace": workspace is not None}
-        route = projected_route(plan["legacy"], edge, context)
-        if deadline is not None and time.monotonic() >= deadline:
-            route = projected_route(plan["expired"], edge, context)
-    return route if isinstance(route, str) and handoff_plan(route) else None
 
 
 def edge_projection(
