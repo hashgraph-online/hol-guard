@@ -13,13 +13,13 @@ import pytest
 from codex_plugin_scanner.guard import hook_removal
 from codex_plugin_scanner.guard.cli import commands_remove_hooks
 from codex_plugin_scanner.guard.hook_removal_sweep import SweepUnavailableError
+from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_hook_removal import _context
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from codex_plugin_scanner.guard.harness_context import HarnessContext
-    from codex_plugin_scanner.guard.store import GuardStore
 
 
 ROW = {"harness": "codex", "reasons": ["managed_install"], "files_with_hooks": [], "hook_count": 0}
@@ -190,7 +190,8 @@ def test_removal_takes_the_native_plan_after_confirmation(tmp_path: Path, monkey
         steps.append("adapter")
         return original_facts(ctx, name)
 
-    context.guard_home.mkdir(exist_ok=True)
+    store = GuardStore(context.guard_home)
+    monkeypatch.setattr(store, "list_managed_installs", managed_installs)
     monkeypatch.setattr(native_stdio, "decode_frame", observe)
     monkeypatch.setattr(hook_removal, "_native_target_facts", adapter)
     output = StringIO()
@@ -200,7 +201,7 @@ def test_removal_takes_the_native_plan_after_confirmation(tmp_path: Path, monkey
                 argparse.Namespace(json=True),
                 guard_home=context.guard_home,
                 context=context,
-                store=cast("GuardStore", Mock(guard_source="default", list_managed_installs=managed_installs)),
+                store=store,
                 output_stream=output,
             )
             == 0

@@ -151,7 +151,10 @@ def test_unavailable_event_uses_standalone_rust_without_sending_tool_contents(
         guard_home=tmp_path,
         workspace=None,
         deadline=monotonic() + 5.0,
-    ) == {"guard_permission_passthrough": True}
+    ) == {
+        "guard_permission_passthrough": True,
+        "hookSpecificOutput": {"hookEventName": "PermissionRequest"},
+    }
     assert requests == [
         {
             "harness": "claude-code",
