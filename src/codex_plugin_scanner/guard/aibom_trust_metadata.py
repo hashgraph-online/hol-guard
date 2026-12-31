@@ -475,7 +475,10 @@ def _local_trust_domain_for_artifact(
                     return instruction_trust_input(file_path, role="skill_file", item_kind="skill")
         return None
     if item_kind == "mcp_server":
-        return build_mcp_domain(trust_root, ()) or mcp_surface_facts(
+        # Inventory already delegates claim authority to the native AIBOM operation.
+        # Keep its manifest materialization local until that operation accepts the
+        # rubric facts directly; never introduce a second subprocess per server.
+        return build_mcp_domain(trust_root, (), native=False) or mcp_surface_facts(
             name=getattr(artifact, "name", None),
             command=getattr(artifact, "command", None),
             url=getattr(artifact, "url", None),

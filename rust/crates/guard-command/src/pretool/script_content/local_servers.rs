@@ -242,9 +242,20 @@ pub(super) fn stay_on_this_machine(
             .enumerate()
             .filter(|(other, _)| *other != launch)
             .all(|(other, _)| runs_no_other_server(segments, other, context))
-        && segments
-            .get(launch)
-            .is_some_and(|segment| sources_stay(program(segment), sources))
+        && segments.get(launch).is_some_and(|segment| {
+            let folder = unmoved(segments, launch, context);
+            sources_stay(program(segment), sources, folder)
+        })
+}
+
+/// The folder the segment at `at` starts in, `None` when an earlier one may
+/// have changed it.
+fn unmoved<'a>(
+    segments: &[crate::CommandSegmentV1],
+    at: usize,
+    context: PathContext<'a>,
+) -> Option<PathContext<'a>> {
+    (!segments[..at].iter().any(changes_directory)).then_some(context)
 }
 
 fn program(segment: &crate::CommandSegmentV1) -> &str {
@@ -359,9 +370,10 @@ fn runs_no_other_server(
             modules::inline_stays(segments, at, context)
         }
         Some((Language::Node, Program::Script(script), false)) => {
-            let moved = segments[..at].iter().any(changes_directory);
-            (!moved || std::path::Path::new(script).is_absolute())
-                && script_stays(program(segment), script, context)
+            let folder = unmoved(segments, at, context);
+            (folder.is_some() || std::path::Path::new(script).is_absolute())
+                && script_sources(script, context)
+                    .is_some_and(|sources| sources_stay(program(segment), &sources, folder))
         }
         // Without a file, Node runs a program fed to it unless one of these is
         // given.
@@ -376,7 +388,7 @@ fn runs_no_other_server(
     }
 }
 
-fn runs_nothing_else(segment: &crate::CommandSegmentV1) -> bool {
+pub(super) fn runs_nothing_else(segment: &crate::CommandSegmentV1) -> bool {
     let words = &segment.arguments;
     match program(segment) {
         "awk" => crate::pretool::awk_reads::prints_only(words),
@@ -391,7 +403,9 @@ fn runs_nothing_else(segment: &crate::CommandSegmentV1) -> bool {
     }
 }
 
-fn sources_stay(program: &str, sources: &[String]) -> bool {
+/// Whether the program made of `sources` starts no server that leaves this
+/// machine. `folder` is where it runs, when that is known.
+fn sources_stay(program: &str, sources: &[String], folder: Option<PathContext<'_>>) -> bool {
     // A program that loads no other file has none to replace.
     let loads = sources.len() > 1 || sources.iter().any(|source| NODE_RELATIVE.is_match(source));
     if loads && writes::may_write_code(sources) {
@@ -401,18 +415,18 @@ fn sources_stay(program: &str, sources: &[String]) -> bool {
     sources.iter().all(|source| {
         let code = code_lines(Language::Node, source);
         if runs_start_up {
-            node_source_stays(&code)
+            node_source_stays(&code, folder)
         } else {
             names_its_loopback_host(&code)
         }
     })
 }
 
-fn node_source_stays(code: &str) -> bool {
+fn node_source_stays(code: &str, folder: Option<PathContext<'_>>) -> bool {
     if LOSES_START_UP.is_match(code) || JOINED_NAME.is_match(code) || !modules::named(code) {
         return false;
     }
-    child_process::starts_only_git_read(code)
+    child_process::starts_only_read(code, folder)
 }
 
 /// Bun and Deno do not read `NODE_OPTIONS`, so each server names its host and
@@ -432,12 +446,6 @@ fn names_its_loopback_host(code: &str) -> bool {
             .all(|call| LISTENS_NEAR.is_match(&code[call.start()..]))
 }
 
-/// Whether the script at `script` and the local modules it imports are all
-/// read, and start no server that leaves this machine.
-fn script_stays(program: &str, script: &str, context: PathContext<'_>) -> bool {
-    script_sources(script, context).is_some_and(|sources| sources_stay(program, &sources))
-}
-
 /// The text of the script and of the local modules it imports, `None` unless
 /// all of it was read.
 fn script_sources(script: &str, context: PathContext<'_>) -> Option<Vec<String>> {
@@ -448,12 +456,17 @@ fn script_sources(script: &str, context: PathContext<'_>) -> Option<Vec<String>>
 
 #[path = "local_servers_child_process.rs"]
 mod child_process;
+pub(super) use child_process::started_ports;
+#[cfg(test)]
+#[path = "local_servers_child_process_tests.rs"]
+mod child_process_tests;
 #[path = "local_servers_modules.rs"]
 mod modules;
 #[path = "local_servers_test_files.rs"]
 mod test_files;
 #[path = "local_servers_writes.rs"]
 mod writes;
+pub(super) use writes::may_write_code;
 
 #[cfg(test)]
 #[path = "local_servers_loader_tests.rs"]

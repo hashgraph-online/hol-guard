@@ -313,7 +313,10 @@ fn render_transport() -> Value {
         "result": HOOK_RENDER_RESULT_SCHEMA,
         "containment_feature": CONTAINMENT_CLI_FEATURE,
         "containment_command": CONTAINMENT_CLI_COMMAND,
-        "site_review": crate::hook_direct::saved_decision::site_grant::BROWSER_REVIEW_CODE,
+        "site_review": [
+            crate::hook_direct::saved_decision::site_grant::BROWSER_REVIEW_CODE,
+            crate::policy_enforcement::BROWSER_REAPPROVAL_REASON,
+        ],
         "limits": limits,
         "timeout_ms": 5000,
         "probe": {"kind": "cursor_shell_route", "op": "answer", "key": "probe_budget_ms", "timeout_ms": 9000},

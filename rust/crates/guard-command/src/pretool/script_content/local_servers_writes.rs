@@ -19,13 +19,25 @@ static LOADED: LazyLock<Regex> = LazyLock::new(|| {
 const HANDLE: &str = "(?:fs|fsp|fsSync|fsPromises|promises)";
 static HANDLES: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\b{HANDLE}\b")).unwrap());
 /// The module taken in under such a name, or as a list of its calls. A
-/// `require` of it is written as `fs` by then.
+/// `require` of it is written as `fs` by then. It may stand further along one
+/// declaration, as in `const http = require("http"), fs = require("fs")`.
 static TAKES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-        r#"\b(?:const|let|var)\s+(?:{HANDLE}|\{{([\w\s,:]*)\}})\s*=\s*fs(?:\s*\.\s*promises)?\s*(?:[;,\n]|$)|\bimport\s*(?:\*\s*as\s+)?(?:{HANDLE}\s|\{{([\w\s,]*)\}})\s*from\s*["'](?:node:)?fs(?:/promises)?["']"#
+        r#"(?:\b(?:const|let|var)\s+|,\s*)(?:{HANDLE}|\{{([\w\s,:]*)\}})\s*=\s*fs(?:\s*\.\s*promises)?\s*(?:(,)|[;\n]|$)|\bimport\s*(?:\*\s*as\s+)?(?:{HANDLE}\s|\{{([\w\s,]*)\}})\s*from\s*["'](?:node:)?fs(?:/promises)?["']"#
     ))
     .unwrap()
 });
+/// The start of a declaration up to the comma before its next name. Only plain
+/// values may stand before that comma: in `copy(0, fs = require("fs"))` the
+/// module goes on to the call as well.
+static DECLARES: LazyLock<Regex> = LazyLock::new(|| {
+    let name = r"(?:[\w$]+|\{[\w\s,:]*\})";
+    let value = r#"(?:require\s*\(\s*["'][\w:@./-]+["']\s*\)|[\w$]+)(?:\s*\.\s*\w+)*"#;
+    let one = format!(r"{name}(?:\s*=\s*{value})?\s*");
+    Regex::new(&format!(r"\b(?:const|let|var)\s+{one}(?:,\s*{one})*$")).unwrap()
+});
+/// More than any program needs. Each is looked for from the start of the text.
+const MAX_TAKEN: usize = 32;
 /// One entry of the list. Only the inner module may be given another name.
 static ENTRY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"^(?:promises(?:\s*:\s*|\s+as\s+){HANDLE}|\w+)$")).unwrap()
@@ -80,7 +92,7 @@ pub(super) fn runs_data(file: &str) -> bool {
 }
 
 /// Whether a program made of `sources` may write a file that Node runs.
-pub(super) fn may_write_code(sources: &[String]) -> bool {
+pub(in crate::pretool::script_content) fn may_write_code(sources: &[String]) -> bool {
     sources.iter().any(|source| {
         let code = code_lines(Language::Node, source);
         FILES.is_match(&code) && !writes_only_data(&LOADED.replace_all(&code, "fs"))
@@ -88,19 +100,38 @@ pub(super) fn may_write_code(sources: &[String]) -> bool {
 }
 
 fn writes_only_data(code: &str) -> bool {
+    let mut code = code.to_owned();
     let mut listed = Vec::new();
-    for found in TAKES.captures_iter(code) {
-        let Some(list) = found.get(1).or(found.get(2)) else {
-            continue;
+    for taken in 0.. {
+        let Some(found) = TAKES.captures(&code) else {
+            break;
         };
-        for entry in list.as_str().split(',').map(str::trim) {
+        if taken == MAX_TAKEN {
+            return false;
+        }
+        let range = found.get(0).map(|found| found.range()).unwrap_or_default();
+        if code[range.start..].starts_with(',') && !DECLARES.is_match(&code[..range.start]) {
+            return false;
+        }
+        let list = found
+            .get(1)
+            .or(found.get(3))
+            .map_or("", |list| list.as_str());
+        for entry in list.split(',').map(str::trim) {
             if !entry.is_empty() && !ENTRY.is_match(entry) {
                 return false;
             }
-            listed.push(entry);
+            listed.push(entry.to_owned());
         }
+        // Two in a row share the comma between them, so it stays for the next,
+        // behind the start of the declaration.
+        let kept = match (found.get(2), code[range.start..].starts_with(',')) {
+            (Some(_), true) => "\n,",
+            (Some(_), false) => "\nlet _,",
+            _ => "\n",
+        };
+        code.replace_range(range, kept);
     }
-    let code = TAKES.replace_all(code, "\n");
     HANDLES.find_iter(&code).all(|used| {
         MEMBER
             .captures(&code[used.end()..])
@@ -108,7 +139,7 @@ fn writes_only_data(code: &str) -> bool {
     }) && WRITES.find_iter(&code).all(|name| {
         let before = code[..name.start()].trim_end();
         let own = OF_HANDLE.is_match(before)
-            || (listed.contains(&name.as_str()) && !before.ends_with('.'));
+            || (listed.iter().any(|entry| entry == name.as_str()) && !before.ends_with('.'));
         if !own {
             return true;
         }

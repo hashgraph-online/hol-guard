@@ -10,12 +10,12 @@ from dataclasses import asdict
 from pathlib import Path
 
 import pytest
-from codex_plugin_scanner.checks.manifest_native import _check
 
 from codex_plugin_scanner.checks import category_native
 from codex_plugin_scanner.checks.category_observed_binding import require_observed_checks
 from codex_plugin_scanner.checks.claude_category_binding import claude_bindings
 from codex_plugin_scanner.checks.gemini_category_binding import gemini_bindings
+from codex_plugin_scanner.checks.manifest_native import _check
 
 _RUNTIME = Path(__file__).parents[1] / "rust/crates/guard-runtime"
 
@@ -148,9 +148,8 @@ def _answer(category, wire, checks):
 
 
 def test_claude_actual_bound_category_and_prior_reject_forged_field_score(tmp_path, monkeypatch) -> None:
-    from tests.scanner_claude_category_fixtures import cases, legacy
-
     from codex_plugin_scanner.checks import claude
+    from tests.scanner_claude_category_fixtures import cases, legacy
 
     fixtures = cases(tmp_path)
     vectors = _claude_vectors(os.name == "nt")
@@ -203,9 +202,8 @@ def test_claude_actual_bound_category_and_prior_reject_forged_field_score(tmp_pa
 
 @pytest.mark.parametrize("mode", ["valid", "prior", "predispatch", "limit", "lost", "forged"])
 def test_gemini_actual_bound_invalid_toml_and_insecure_mcp(tmp_path, monkeypatch, mode: str) -> None:
-    from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
-
     from codex_plugin_scanner.checks import gemini
+    from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 
     command = "PRIVATE_command.toml"
     (tmp_path / command).write_text("prompt = [unclosed", encoding="utf-8")
@@ -278,3 +276,30 @@ def test_gemini_actual_bound_invalid_toml_and_insecure_mcp(tmp_path, monkeypatch
     else:
         assert gemini.run_gemini_checks(package) == expected
     assert calls == [1]
+
+
+@pytest.mark.parametrize(("kind", "label"), [("kimi", "Kimi"), ("opencode", "OpenCode")])
+def test_shared_category_rubric_preserves_crlf_and_refuses_changed_bytes(
+    kind: str, label: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.checks import category_observed_binding, kimi_rubric, opencode_rubric
+
+    module = kimi_rubric if kind == "kimi" else opencode_rubric
+    resource = category_observed_binding.files("codex_plugin_scanner").joinpath(
+        f"guard/contracts/data/scanner/{kind}-category.v1.json"
+    )
+    raw = resource.read_bytes()
+    expected = module.rubric()
+    target = tmp_path / "guard/contracts/data/scanner" / f"{kind}-category.v1.json"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(raw.replace(b"\n", b"\r\n"))
+    monkeypatch.setattr(category_observed_binding, "files", lambda _name: tmp_path)
+    module.rubric.cache_clear()
+    try:
+        assert module.rubric() == expected
+        target.write_bytes(raw + b" ")
+        module.rubric.cache_clear()
+        with pytest.raises(ValueError, match=f"Packaged {label} rubric digest mismatch"):
+            module.rubric()
+    finally:
+        module.rubric.cache_clear()

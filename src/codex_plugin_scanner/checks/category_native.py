@@ -26,7 +26,7 @@ _RESULT_LIMIT = 2 * 1024 * 1024
 _MAX_SLOTS = 16384
 _SLOT_PREFIX = "__hol_scanner_slot_"
 _SLOT = re.compile(r"__hol_scanner_slot_(0|[1-9][0-9]{0,4})__")
-_CATEGORIES = frozenset({"claude", "gemini", "marketplace", "code-quality", "kimi"})
+_CATEGORIES = frozenset({"claude", "gemini", "marketplace", "code-quality", "kimi", "opencode"})
 
 
 @dataclass(frozen=True, slots=True)

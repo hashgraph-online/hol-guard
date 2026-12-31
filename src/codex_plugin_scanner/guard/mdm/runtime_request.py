@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from ..strict_json_pairs import unique_json_object
+
 _STATUS_TIMEOUT_SECONDS = 10.0
 # Same line cap as guard-runtime's hook_launch_cli.rs, not the child op's
 # own stdin cap. No caller may opt into widening this launcher limit.
@@ -55,6 +57,7 @@ def runtime_answer(
     bounded_input: bool = False,
     allow_bundled_helper: bool = False,
     launcher_escaped_input_upper_bound: int | None = None,
+    reject_duplicate_reply_keys: bool = False,
 ) -> dict[str, object] | None:
     """The runtime's JSON object answer to one request.
 
@@ -153,9 +156,16 @@ def runtime_answer(
         output_limit=output_limit(status.capabilities.features) if callable(output_limit) else output_limit,
         **options,
     )
+    if output is None:
+        return None
     try:
-        answer = cast(object, json.loads(output)) if output is not None else None
+        hook = unique_json_object if reject_duplicate_reply_keys else None
+        answer = cast(object, json.loads(output, object_pairs_hook=hook))
     except ValueError:
+        return None
+    except RecursionError:
+        if not reject_duplicate_reply_keys:
+            raise
         return None
     return cast(dict[str, object], answer) if isinstance(answer, dict) else None
 

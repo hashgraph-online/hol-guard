@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from functools import lru_cache
-from importlib.resources import files
 from typing import TypedDict, cast
 
-from ..models import CheckResult, Finding, Severity
+from ..models import CheckResult
 from .category_native import CheckContract
-from .category_observed_binding import CheckBinding, FindingBinding
+from .category_observed_binding import CheckBinding, FindingBinding, materialize_observed_check, read_category_rubric
 from .kimi_observations import Observation
 
 RUBRIC_SHA = "5fb9d4ae9c12ee7ef0e0ee4504d5e310ea2301443f02c51c47cb4374c1f50ea6"
@@ -25,12 +22,7 @@ class Rubric(TypedDict):
 
 @lru_cache(maxsize=1)
 def rubric() -> Rubric:
-    resource = files("codex_plugin_scanner").joinpath("guard/contracts/data/scanner/kimi-category.v1.json")
-    with resource.open("rb") as stream:
-        raw = stream.read(16_385).replace(b"\r\n", b"\n")
-    if hashlib.sha256(raw).hexdigest() != RUBRIC_SHA:
-        raise ValueError("Packaged Kimi rubric digest mismatch.")
-    return cast(Rubric, json.loads(raw))
+    return cast(Rubric, read_category_rubric("kimi-category.v1.json", RUBRIC_SHA, "Kimi"))
 
 
 def _render(text: str, args: tuple[str, ...]) -> str:
@@ -72,29 +64,7 @@ def binding(observation: Observation) -> tuple[CheckContract, CheckBinding]:
 
 def materialize(observation: Observation) -> CheckResult:
     contract, expected = binding(observation)
-    findings = tuple(
-        Finding(
-            row.rule,
-            Severity(contract.rules[row.rule]),
-            "kimi",
-            row.title,
-            row.description,
-            row.remediation,
-            row.path,
-        )
-        for row in expected.findings
-    )
-    maximum = contract.max_points if expected.applicable else 0
-    return CheckResult(
-        contract.name,
-        not findings,
-        maximum if not findings else 0,
-        maximum,
-        expected.message,
-        findings,
-        applicable=expected.applicable,
-        completed=expected.completed,
-    )
+    return materialize_observed_check(contract, expected, "kimi")
 
 
 def wire(

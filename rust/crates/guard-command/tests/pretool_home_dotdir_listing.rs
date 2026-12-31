@@ -2,6 +2,7 @@
 //! Name-only listings of home dot-directories that store no credentials
 //! proceed; credential stores, recursive walks, content reads and writes keep
 //! review.
+use crate::pretool_cd_into_tool_folders::{action as shell_action, asks};
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -235,7 +236,7 @@ fn claude_memory_indexes_read_across_projects() {
             absolute.as_str(),
         ] {
             assert_eq!(
-                action(&home, harness, command),
+                shell_action(&home, harness, command),
                 "allow",
                 "{harness}: {command}"
             );
@@ -268,7 +269,11 @@ fn wildcard_directories_outside_harness_notes_keep_review() {
         "cat ~/.claude/projects/[p-]*/memory/MEMORY.md",
         "cat ~/.claude/projects/*/missing/MEMORY.md",
     ] {
-        assert_ne!(action(&home, "claude-code", command), "allow", "{command}");
+        assert_ne!(
+            shell_action(&home, "claude-code", command),
+            "allow",
+            "{command}"
+        );
     }
 }
 
@@ -281,7 +286,7 @@ fn memory_index_globs_over_links_and_hidden_projects_keep_review() {
     std::fs::create_dir_all(elsewhere.join("memory")).unwrap();
     std::fs::write(elsewhere.join("memory/MEMORY.md"), "# Elsewhere\n").unwrap();
     std::os::unix::fs::symlink(&elsewhere, outside.join(".claude/projects/linked")).unwrap();
-    assert_ne!(action(&outside, "claude-code", command), "allow");
+    assert_ne!(shell_action(&outside, "claude-code", command), "allow");
 
     let transcript = memory_home("memory-glob-transcript");
     let memory = transcript.join(".claude/projects/q/memory");
@@ -291,13 +296,127 @@ fn memory_index_globs_over_links_and_hidden_projects_keep_review() {
         memory.join("MEMORY.md"),
     )
     .unwrap();
-    assert_ne!(action(&transcript, "claude-code", command), "allow");
+    assert_ne!(shell_action(&transcript, "claude-code", command), "allow");
 
     let hidden = memory_home("memory-glob-hidden");
     let memory = hidden.join(".claude/projects/.archive/memory");
     std::fs::create_dir_all(&memory).unwrap();
     std::fs::write(memory.join("MEMORY.md"), "# Hidden\n").unwrap();
-    assert_ne!(action(&hidden, "claude-code", command), "allow");
+    assert_ne!(shell_action(&hidden, "claude-code", command), "allow");
+}
+
+#[test]
+fn patterns_over_agent_notes_read_as_their_files_do() {
+    let home = memory_home("note-folder-glob");
+    for (path, contents) in [
+        (".codex/plans/acme-prd.md", "# Plan\n"),
+        (".codex/skills/.system/creator/SKILL.md", "# Creator\n"),
+        (".codex/skills/review/SKILL.md", "# Review\n"),
+        (".claude/projects/.DS_Store", "x"),
+    ] {
+        std::fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
+        std::fs::write(home.join(path), contents).unwrap();
+    }
+    for harness in [".claude", ".codex"] {
+        let skills = home.join(harness).join("skills");
+        std::fs::create_dir_all(&skills).unwrap();
+        std::os::unix::fs::symlink(
+            "../../.agents/skills/example-skill",
+            skills.join("example-skill"),
+        )
+        .unwrap();
+    }
+    for harness in ["claude-code", "codex", "omp"] {
+        for command in [
+            "wc -l ~/.codex/plans/*.md",
+            "cat ~/.codex/plans/acme*.md",
+            "grep -l Plan ~/.codex/plans/*.md",
+            "head -3 ~/.claude/projects/p/memory/*.md",
+            "cat ~/.claude/projects/*/memory/MEMORY.md",
+            "head -3 ~/.claude/skills/*/SKILL.md",
+            "head -3 ~/.codex/skills/*/SKILL.md",
+        ] {
+            assert_eq!(
+                shell_action(&home, harness, command),
+                "allow",
+                "{harness}: {command}"
+            );
+        }
+    }
+}
+
+#[test]
+fn note_folder_patterns_over_anything_else_keep_review() {
+    let review = |name: &str, link: &str, target: &str, command: &str| {
+        let home = memory_home(name);
+        std::fs::create_dir_all(home.join(".claude/skills")).unwrap();
+        std::fs::create_dir_all(home.join(".agents/skills/key")).unwrap();
+        std::os::unix::fs::symlink(home.join(target), home.join(link)).unwrap();
+        assert!(asks(&home, "claude-code", command), "{command}");
+    };
+    // One match that opens something else holds back the whole pattern.
+    review(
+        "note-glob-login",
+        ".codex/plans/extra.md",
+        ".codex/auth.json",
+        "cat ~/.codex/plans/*.md",
+    );
+    review(
+        "note-glob-key",
+        ".codex/plans/extra.md",
+        ".ssh/config",
+        "wc -l ~/.codex/plans/*.md",
+    );
+    review(
+        "note-glob-transcript",
+        ".claude/projects/p/memory/extra.md",
+        ".claude/projects/p/session.jsonl",
+        "cat ~/.claude/projects/p/memory/*.md",
+    );
+    review(
+        "skill-glob-key",
+        ".agents/skills/key/SKILL.md",
+        ".ssh/config",
+        "cat ~/.agents/skills/*/SKILL.md",
+    );
+    // No environment is stamped here, so the shell's HOME is the runner's own
+    // and `~` names another folder than the home these files are in.
+    let home = memory_home("note-glob-other-shell-home");
+    for command in [
+        "cat ~/.codex/plans/*.md",
+        "cat ~/.claude/projects/*/memory/MEMORY.md",
+    ] {
+        let answer = action(&home, "claude-code", command);
+        assert!(answer != "allow" && answer != "warn", "{command}");
+    }
+    // A quoted `~` is a folder of that name in the project, not the home.
+    let home = memory_home("note-glob-quoted");
+    std::fs::create_dir_all(home.join("work/project/~/.codex/plans")).unwrap();
+    let planted = home.join("work/project/~/.claude/projects/app/memory");
+    std::fs::create_dir_all(&planted).unwrap();
+    std::os::unix::fs::symlink(home.join(".ssh/config"), planted.join("MEMORY.md")).unwrap();
+    for command in [
+        "cat '~/.codex/plans'/*.md",
+        "cat '~/.claude/projects'/*/memory/MEMORY.md",
+        "grep -n Host '~/.claude/projects'/*/memory/MEMORY.md",
+    ] {
+        assert!(asks(&home, "claude-code", command), "{command}");
+    }
+    let home = memory_home("note-glob-other");
+    std::fs::write(home.join(".codex/plans/credentials.json"), "{}\n").unwrap();
+    std::fs::write(home.join(".codex/plans/.private.md"), "# Private\n").unwrap();
+    for command in [
+        "cat ~/.codex/*.json",
+        "cat ~/.codex/*",
+        "cat ~/.codex/plans/*.json",
+        "cat ~/.codex/plans/*",
+        "cat ~/.codex/plans/*.md",
+        "cat ~/.claude/projects/p/*",
+        "ln -s ~/.ssh/config ~/.codex/plans/k.md; cat ~/.codex/plans/*.md",
+        "sed -i s/a/b/ ~/.codex/plans/t*.md",
+    ] {
+        assert!(asks(&home, "claude-code", command), "{command}");
+    }
 }
 
 #[test]

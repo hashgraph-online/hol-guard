@@ -251,3 +251,26 @@ fn normalizing_a_windows_workspace_uses_the_lane_spelling() {
     assert_eq!(normalized.to_str(), Some(expected.as_str()));
     assert!(expected.starts_with(r"\\?\"), "{expected}");
 }
+
+#[test]
+fn the_user_profile_stands_in_only_for_a_missing_home() {
+    let absolute = if cfg!(windows) {
+        r"C:\Users\example"
+    } else {
+        "/home/example"
+    };
+    let profile = || Some(PathBuf::from(absolute));
+    let home = |value: &str| Some(OsString::from(value));
+    assert_eq!(home_or_profile(None, profile()), home(absolute));
+    assert_eq!(home_or_profile(home(""), profile()), home(absolute));
+    assert_eq!(home_or_profile(home("/set"), profile()), home("/set"));
+    // Nothing usable stays nothing, so the relay still refuses to guess.
+    assert_eq!(home_or_profile(None, None), None);
+    assert_eq!(home_or_profile(None, Some(PathBuf::from("example"))), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_names_a_home_without_the_home_variable() {
+    assert!(user_home().is_some_and(|home| Path::new(&home).is_absolute()));
+}

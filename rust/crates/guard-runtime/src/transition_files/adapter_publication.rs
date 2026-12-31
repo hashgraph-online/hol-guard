@@ -27,7 +27,10 @@ pub(crate) fn publish_request(
     let answer = publish(
         files,
         flag("removals"),
-        flag("rollback").then(|| flag("ordered")),
+        flag("rollback").then(|| Undo {
+            ordered: flag("ordered"),
+            refusal_keeps: flag("refusal_keeps"),
+        }),
         &ask,
         &mut mutation_attempted,
     );
@@ -35,6 +38,17 @@ pub(crate) fn publish_request(
         pre_write_refusal: answer.get("error").is_some() && !mutation_attempted,
         answer,
     })
+}
+
+/// How to undo a publish that failed.
+#[derive(Clone, Copy)]
+struct Undo {
+    /// Stop at the first file that cannot be put back, because the earlier
+    /// ones depend on it.
+    ordered: bool,
+    /// The earlier files must not come back either when another writer changed
+    /// the next one before Guard wrote it.
+    refusal_keeps: bool,
 }
 
 fn plan_invalid(files: &[Value], removals: bool) -> bool {
@@ -55,6 +69,13 @@ fn write_one(
     ask: &Ask,
     mutation_attempted: &mut bool,
 ) -> Step<Vec<Value>> {
+    #[cfg(test)]
+    {
+        let object = change
+            .as_object()
+            .ok_or(Fault::Transition("files_invalid"))?;
+        super::faults::before_compare(&super::change_path(object)?)?;
+    }
     compare(std::slice::from_ref(change), from, false, ask)?;
     let object = change
         .as_object()
@@ -67,9 +88,7 @@ fn write_one(
 fn publish(
     files: &[Value],
     removals: bool,
-    // Whether to undo a failed publish and, if so, to stop at the first file
-    // that cannot be put back because the earlier ones depend on it.
-    rollback: Option<bool>,
+    rollback: Option<Undo>,
     ask: &Ask,
     mutation_attempted: &mut bool,
 ) -> Value {
@@ -100,7 +119,11 @@ fn publish(
         return json!({ "ok": true, "events": events });
     };
     let mut answer = json!({ "error": fault.to_json() });
-    if let Some(ordered) = rollback {
+    if let Some(Undo {
+        ordered,
+        refusal_keeps,
+    }) = rollback
+    {
         // The write that failed may already have replaced its file.
         let mut restore_fault = None;
         if let Some(file) = files.get(written.len()).filter(|_| started) {
@@ -113,6 +136,28 @@ fn publish(
                     written.clear();
                 }
                 Err(_) => {}
+            }
+        } else if let Some(file) = files.get(written.len()).filter(|refused| {
+            // A file Guard itself changed earlier in the plan was not changed
+            // by another writer, and unchanged files need no undo.
+            let changed: Vec<&Value> = written
+                .iter()
+                .map(|index| &files[*index])
+                .filter(|file| file.as_object().is_some_and(changes_file))
+                .collect();
+            refusal_keeps
+                && !changed.is_empty()
+                && changed.iter().all(|file| file["path"] != refused["path"])
+        }) {
+            // Guard never wrote this file, so it is left alone. What it holds
+            // now does not cover the earlier files unless it is unchanged.
+            match compare(std::slice::from_ref(file), "before", false, ask) {
+                // `compare` checks the contents first, so only the mode differs.
+                Ok(()) | Err(Fault::Transition("file_mode_changed")) => {}
+                Err(unknown) => {
+                    restore_fault = Some(unknown);
+                    written.clear();
+                }
             }
         }
         for index in written.into_iter().rev() {

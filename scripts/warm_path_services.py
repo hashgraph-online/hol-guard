@@ -12,6 +12,7 @@ macOS and Windows too. Nothing here changes product behavior.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -32,6 +33,11 @@ _RESIDENT_ROLES = {
     "resident-client-stream": "resident-client-stream",
     "resident-client": "resident-client",
 }
+# The codes Guard logs when it could not publish its policy or answer a hook, never the text around them.
+_POLICY_CAUSE = re.compile(
+    r"native_policy_(?:posture_commit|publication)_failed.{0,80}?\b((?:cause|code)=[a-z0-9_]+)"
+    r"|native_hook_unanswered.{0,80}?\b(code=[a-z0-9_]+(?: failure=[a-z0-9_:-]+)?(?: late=(?:yes|no))?)"
+)
 _HOOK_TOKENS = frozenset({"hook", "hook-client", "pre-tool"})
 
 
@@ -211,15 +217,40 @@ def ensure_daemon(cli: Path, env: dict[str, str], home: Path, guard_home: Path, 
     return {"status": status, "elapsed_ms": elapsed_ms}
 
 
+def policy_causes(guard_home: Path) -> Counter[str]:
+    """How often this home's daemon log names each reason it had no policy or no answer."""
+
+    causes: Counter[str] = Counter()
+    for log in sorted((guard_home / "logs").glob("daemon.log*")):
+        try:
+            text = log.read_text(encoding="utf-8", errors="replace")
+            causes.update(policy or f"unanswered {hook}" for policy, hook in _POLICY_CAUSE.findall(text))
+        except OSError:
+            causes["log=unreadable"] += 1
+    return causes
+
+
+# Guard's own stop command may take 30 seconds before it gives up, so this has to be longer.
+STOP_SECONDS = 60
+
+
 def stop_services(cli: Path, env: dict[str, str], home: Path, guard_home: Path, baseline: set[int], root: Path) -> None:
-    subprocess.run(
-        [str(cli), "guard", "daemon", "stop", "--home", str(home), "--guard-home", str(guard_home), "--json"],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
+    began = time.monotonic()
+    try:
+        subprocess.run(
+            [str(cli), "guard", "daemon", "stop", "--home", str(home), "--guard-home", str(guard_home), "--json"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=STOP_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        # What is left is ended below, so a slow stop does not cost the caller its results.
+        print(f"Guard did not stop within {STOP_SECONDS} seconds", file=sys.stderr)
+    else:
+        if (took := time.monotonic() - began) > STOP_SECONDS / 4:
+            print(f"Guard took {took:.0f} seconds to stop", file=sys.stderr)
     leftovers = sorted(guard_pids(baseline, root))
     for pid in leftovers:
         lane_processes.end(pid)
@@ -228,3 +259,6 @@ def stop_services(cli: Path, env: dict[str, str], home: Path, guard_home: Path, 
         time.sleep(0.1)
     for pid in alive_pids() & set(leftovers):
         lane_processes.end(pid, force=True)
+    if causes := policy_causes(guard_home):
+        named = ", ".join(f"{cause} x{count}" for cause, count in sorted(causes.items()))
+        print(f"Guard could not publish its policy or answer: {named}", file=sys.stderr)

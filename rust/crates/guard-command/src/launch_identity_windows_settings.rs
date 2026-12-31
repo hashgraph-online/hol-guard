@@ -129,9 +129,9 @@ fn selects_folder(text: &str) -> bool {
         None => false,
         Some(toml::Value::Table(chosen)) => {
             chosen.contains_key("path")
-                || chosen.get("channel").is_some_and(|channel| {
-                    !channel.as_str().is_some_and(|name| !names_folder(name))
-                })
+                || chosen
+                    .get("channel")
+                    .is_some_and(|channel| channel.as_str().is_none_or(names_folder))
         }
         Some(_) => true,
     }

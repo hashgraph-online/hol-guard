@@ -14,7 +14,7 @@ time.
 | claude-code | macOS, Linux, Windows | hook rewrite | yes | config key `sandbox.enabled` = `false` |
 | codex | macOS, Linux, Windows | hook rewrite | yes | config key `sandbox_mode` = `danger-full-access` |
 | cursor | macOS, Linux, Windows | hook rewrite | yes | launch flag `--sandbox` = `disabled` |
-| devin | macOS, Linux | hook rewrite | not declared | none |
+| devin | macOS, Linux | hook rewrite | yes | none |
 | grok | macOS, Linux | hook rewrite | not declared | none |
 | omp | macOS, Linux | hook rewrite | no | none |
 | opencode | macOS, Linux | hook rewrite | not declared | none |
@@ -23,9 +23,10 @@ time.
 
 The hook-only harnesses (devin, grok, opencode, qoder and zcode) name the
 shell tool their hook rewrites into the box: `exec` for Devin, `bash` for
-OpenCode and `Bash` for the rest. Their profiles declare no sandbox of their
-own, so Guard never switches one off for them; a sandbox such a harness runs
-stays on inside Guard's box. Their Windows routes keep the single review, so
+OpenCode and `Bash` for the rest. Devin has a sandbox of its own that its
+profile names no switch for, and the other profiles declare none, so Guard never
+switches one off for them; a sandbox such a harness runs stays on inside Guard's
+box. Their Windows routes keep the single review, so
 Windows is not listed.
 
 ## Hook failure and the rung cap
@@ -111,8 +112,11 @@ exists.
 sandbox off was checked: `switch-live-checked` (Claude Code, through the
 `sandbox.excludedCommands` rules Guard adds for its box launchers),
 `switch-documented` (Codex and Cursor, named in their documentation and not
-yet run), `unchecked` (Devin, whose `--sandbox` preview is open) and
-`not-applicable`. Codex keeps its deferral as the harness-contained fallback.
+yet run), `unchecked` (Devin) and `not-applicable`. Devin's command
+sandbox is a preview, off unless the session starts with `--sandbox` or the
+team requires it. Its exclusion list does not cover commands in persistent
+terminals, so the profile names no switch and Devin is never labelled
+enforced. Codex keeps its deferral as the harness-contained fallback.
 A harness with neither a hook rewrite nor a shim names `session-envelope` in
 its `delivery` list; every built-in profile has the hook rewrite.
 

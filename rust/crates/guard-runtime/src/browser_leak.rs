@@ -39,6 +39,8 @@ pub(crate) mod inside;
 pub(crate) mod relay;
 #[path = "browser_leak_route.rs"]
 mod route;
+#[path = "browser_leak_untold.rs"]
+mod untold;
 
 /// The reason code of every step that would leak. An approval is bound to the code, so a hold and
 /// the card it can become have the same one.
