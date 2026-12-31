@@ -358,21 +358,51 @@ fn a_blocked_script_stops_the_line_it_would_pass_in_under_the_warn_default() {
 #[test]
 fn a_failed_change_cannot_reach_another_script_of_the_same_name() {
     let fixture = fixture("allowed", &ALL);
-    let lines = [
-        "cd ~/tools; ./tool.sh 12",
-        "cd ~/tools; \"./tool.sh\" 12",
-        "cd ~/tools\n./tool.sh 12",
-        "T=./tool.sh; cd ~/tools; $T 12",
-    ];
-    for line in lines {
-        assert!(settles(&fixture, line).1, "{line}");
-    }
     let cwd = fixture.envelope.source.cwd.as_deref().unwrap();
-    fs::write(Path::new(cwd).join("tool.sh"), "#!/bin/bash\n").unwrap();
-    for line in lines {
-        assert!(!settles(&fixture, line).1, "{line}");
+    // The other script can appear after the check, so it need not be there.
+    for present in [false, true] {
+        if present {
+            fs::write(Path::new(cwd).join("tool.sh"), "#!/bin/bash\n").unwrap();
+        }
+        for line in [
+            "cd ~/tools; ./tool.sh 12",
+            "cd ~/tools; \"./tool.sh\" 12",
+            "cd ~/tools\n./tool.sh 12",
+            "T=./tool.sh; cd ~/tools; $T 12",
+            "cd ~/tools; bash ./tool.sh 12",
+            "cd ~/tools; bash tool.sh 12",
+            "cd ~/tools && echo ready; ./tool.sh 12",
+            "X=$(false) && cd ~/tools && echo ready; ./tool.sh 12",
+        ] {
+            assert!(!settles(&fixture, line).1, "{present}: {line}");
+        }
+        assert!(settles(&fixture, "cd ~/tools && ./tool.sh 12 | tail -3").1);
+        assert!(settles(&fixture, "cd ~/tools && ./tool.sh 12; echo done").1);
     }
-    assert!(settles(&fixture, "cd ~/tools && ./tool.sh 12 | tail -3").1);
+}
+
+#[test]
+fn a_blocked_script_is_found_in_the_directory_its_substitution_runs_in() {
+    let fixture = fixture("allowed", &ALL);
+    let source = &fixture.envelope.source;
+    let rules = fixture.envelope.local_cli_rules.as_ref().unwrap();
+    let cwd = source.cwd.as_deref().unwrap();
+    let other = identity("./other.sh", cwd, &source.home_dir, &rules.env);
+    let below = Path::new(cwd).join("sub/other.sh");
+    fs::write(&below, "#!/bin/bash\necho other\n").unwrap();
+    fs::set_permissions(&below, fs::Permissions::from_mode(0o755)).unwrap();
+    let after = "cd sub; @TOOL@ 12 --body \"$(./other.sh)\"";
+    assert!(lifts_beside_warnings(&fixture, after));
+    rusqlite::Connection::open(&rules.store_path)
+        .unwrap()
+        .execute(
+            "insert into local_cli_grant values (?1, ?2, 'blocked')",
+            [&other.cli_id, &other.identity_hash],
+        )
+        .unwrap();
+    for command in ["X=\"$(./other.sh)\"; cd sub && @TOOL@ 12", after] {
+        assert!(!lifts_beside_warnings(&fixture, command), "{command}");
+    }
 }
 
 #[test]

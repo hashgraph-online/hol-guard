@@ -26,8 +26,8 @@ pub(super) struct Change {
     pub(super) assignments: String,
     /// The directory it leaves the later commands in.
     pub(super) directory: String,
-    /// The later commands run even when the change fails.
-    pub(super) unconditional: bool,
+    /// Where the commands start that run even when the change fails.
+    pub(super) runs_anyway: Option<usize>,
     /// Where its segment starts.
     pub(super) start: usize,
     /// Where the first command after it starts.
@@ -121,6 +121,8 @@ pub(super) fn leading(
         .filter(|segment| segment.execution_context.starts_with("top:"))
         .collect();
     let mut substituted = false;
+    // A failed substitution fails its assignment, and `&&` then skips the next.
+    let mut skippable = false;
     for (index, segment) in top.iter().enumerate() {
         let next = top.get(index + 1);
         let changes = segment.executable.as_deref() == Some("cd");
@@ -132,11 +134,14 @@ pub(super) fn leading(
             if !runs_after(text, segment.end, next.start) {
                 return None;
             }
-            let unconditional = !text.get(segment.end..next.start)?.contains(&'&');
-            // A substitution before the change could remove the directory.
-            if unconditional && substituted {
+            // A substitution before the change could remove the directory or
+            // skip the change, and it runs where the line starts.
+            if substituted {
                 return None;
             }
+            let runs_anyway = top[index..].windows(2).find_map(|pair| {
+                (!needs_success(text, pair[0].end, pair[1].start)).then_some(pair[1].start)
+            });
             let [command, operand] = found.as_slice() else {
                 return None;
             };
@@ -150,21 +155,14 @@ pub(super) fn leading(
                 Some(home),
                 &rules.env,
             )?;
-            // After `;` the later commands run even when the change fails, so
-            // it must be one the shell can make. `&&` then says the same.
+            // Commands can run even when the change fails, so it must be one
+            // the shell can make. `&&` then says the same.
             std::fs::metadata(Path::new(&directory).join(".")).ok()?;
-            let assignments: String = text.get(..segment.start)?.iter().collect();
-            // A substitution runs in the directory it is written in.
-            let (enter, assignments) = if substituted {
-                (text.get(..next.start)?.iter().collect(), String::new())
-            } else {
-                (format!("cd {operand} && "), assignments)
-            };
             let change = Change {
-                enter,
-                assignments,
+                enter: format!("cd {operand} && "),
+                assignments: text.get(..segment.start)?.iter().collect(),
                 directory,
-                unconditional,
+                runs_anyway,
                 start: segment.start,
                 next: next.start,
             };
@@ -174,12 +172,16 @@ pub(super) fn leading(
         if !assigns || !next.is_some_and(|next| runs_after(text, segment.end, next.start)) {
             break;
         }
+        let certain = !skippable;
+        skippable = next.is_some_and(|next| needs_success(text, segment.end, next.start))
+            && (skippable || found.iter().any(|word| !word.substitutions.is_empty()));
         for word in &found {
             substituted |= !word.substitutions.is_empty();
             let Some((name, value)) = word.raw.split_once('=') else {
                 continue;
             };
-            if word.substitutions.is_empty()
+            if certain
+                && word.substitutions.is_empty()
                 && !environment::kept_by_shell(name)
                 && set_once(text, name)
             {
@@ -192,9 +194,37 @@ pub(super) fn leading(
     Some((known, None))
 }
 
+/// Whether what `program` runs depends on the directory the shell is in.
+/// `alone` is its whole launch.
+pub(super) fn follows_directory(
+    program: &str,
+    alone: &str,
+    envelope: &GuardHookEnvelopeV2,
+) -> bool {
+    let name = program.rsplit('/').next().unwrap_or(program);
+    if crate::native_exact_action_op::runner_bin::runner_name(name).is_some() {
+        return true;
+    }
+    if crate::local_cli_identify::is_interpreter_name(name) {
+        let script = alone
+            .split_whitespace()
+            .skip(1)
+            .find(|word| !word.starts_with('-'));
+        let fixed = ["/", "~/", "$HOME/", "${HOME}/"];
+        if !script.is_some_and(|script| fixed.iter().any(|start| script.starts_with(start))) {
+            return true;
+        }
+    }
+    if program.contains('/') {
+        !program.starts_with('/')
+    } else {
+        path_follows_directory(envelope)
+    }
+}
+
 /// Whether the shell looks a bare program name up in the directory it is in:
 /// `PATH` is unknown, or one of its entries is empty or relative.
-pub(super) fn path_follows_directory(envelope: &GuardHookEnvelopeV2) -> bool {
+fn path_follows_directory(envelope: &GuardHookEnvelopeV2) -> bool {
     let stamp = envelope.source.execution_environment.as_ref();
     let rules = envelope.local_cli_rules.as_ref();
     let mut paths = [
@@ -257,6 +287,15 @@ fn runs_after(text: &[char], end: usize, start: usize) -> bool {
         "" => between.contains('\n'),
         _ => false,
     }
+}
+
+/// Whether a failure before `start` also keeps what stands there from
+/// running. A pipe belongs to the command before it.
+fn needs_success(text: &[char], end: usize, start: usize) -> bool {
+    text.get(end..start).is_some_and(|between| {
+        let between: String = between.iter().collect();
+        matches!(between.trim(), "&&" | "|")
+    })
 }
 
 /// Whether the name that ends at `end` is part of a path (`./name.sh`,

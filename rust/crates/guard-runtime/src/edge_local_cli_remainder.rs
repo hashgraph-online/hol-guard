@@ -164,12 +164,25 @@ pub(super) fn lifts(
         });
     }
     // The rest of the line judges these; here they only meet a saved Block.
-    for text in &line.nested {
+    // One that runs after a failed change does so where the line starts.
+    let starts_there = line
+        .change
+        .as_ref()
+        .is_some_and(|change| change.runs_anyway.is_some());
+    let mut directories = vec![directory];
+    if starts_there {
+        directories.push(None);
+    }
+    for (text, directory) in line
+        .nested
+        .iter()
+        .flat_map(|text| directories.iter().map(move |directory| (text, directory)))
+    {
         let Some(mut payload) = compound::with_command(payload, text) else {
             return false;
         };
         if let Some(directory) = directory {
-            payload.insert("cwd".to_owned(), Value::String(directory.to_owned()));
+            payload.insert("cwd".to_owned(), Value::String((*directory).to_owned()));
         }
         steps.push(Judged {
             payload,
@@ -297,20 +310,14 @@ fn read(command: &str, envelope: &GuardHookEnvelopeV2) -> Option<Line> {
         let bases = [directory, cwd, Some(envelope.source.home_dir.as_str())];
         let names_file = |value: &str| names_file(value, &bases);
         let launch = read_segment(&model, &text, segment, &known, &names_file)?;
-        // If the change fails, a relative program is looked up where the line
-        // started, so that directory must not hold another one. A bare name is
-        // looked up there too when `PATH` names the directory the shell is in.
-        if change.as_ref().is_some_and(|change| change.unconditional)
+        // If the change fails, a program found through the directory is looked
+        // up where the line started, which can hold another one by then.
+        if change
+            .as_ref()
+            .and_then(|change| change.runs_anyway)
+            .is_some_and(|from| segment.start >= from)
             && launch.as_ref().is_some_and(|launch| {
-                let program = launch.program.as_str();
-                if program.contains('/') {
-                    !program.starts_with('/')
-                        && cwd.is_none_or(|cwd| {
-                            Path::new(cwd).join(program).symlink_metadata().is_ok()
-                        })
-                } else {
-                    paths::path_follows_directory(envelope)
-                }
+                paths::follows_directory(&launch.program, &launch.alone, envelope)
             })
         {
             return None;
