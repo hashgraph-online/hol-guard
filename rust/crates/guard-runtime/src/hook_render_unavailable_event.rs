@@ -263,7 +263,7 @@ pub(super) fn attach_structured_outage(
     Ok(())
 }
 
-pub(super) fn verdict_response(
+pub(crate) fn verdict_response(
     harness: &str,
     verdict: &Map<String, Value>,
     approval_url: Option<&str>,

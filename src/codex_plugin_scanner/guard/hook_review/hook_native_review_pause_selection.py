@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, TypedDict
 
 from ..native_hook_review_pause import (
     PauseSelection,
@@ -55,6 +55,7 @@ def select_review_pause(
     settle: Callable[..., str | None] | None = None,
     nested: NestedExchange | None = None,
     package: Callable[[], bool] | None = None,
+    delivery: Callable[[dict[str, Any]], dict[str, object]] | None = None,
 ) -> PauseSelection:
     reuse_identity: _ReuseIdentity = {
         "harness": harness,
@@ -91,6 +92,7 @@ def select_review_pause(
         inspection_verdict=verdict,
         nested=nested,
         finish=package is not None,
+        delivery=delivery,
         package=package,
         check_deadline=lambda: require_review_time(deadline),
         preview=native_hook_review_pause_preview,
@@ -98,6 +100,6 @@ def select_review_pause(
     )
     if result.get("expired"):
         raise TimeoutError("Native approval review deadline expired")
-    if not result["late"]:
+    if delivery is None and not result["late"]:
         require_review_time(deadline)
     return PauseSelection(result["disposition"], result["reuse"], result["response"], result.get("operation"))

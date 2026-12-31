@@ -8,6 +8,7 @@ what the hook sends and how it reads the answer.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +48,7 @@ def _pause(
     monkeypatch: pytest.MonkeyPatch,
     *,
     ask: bool,
-    setup: dict[str, object] | None,
+    setup: Mapping[str, object] | None,
     binding: str | None = "binding",
     token: str | None = None,
     queue_fails: bool = False,
@@ -105,10 +106,6 @@ def _pause(
         "native_package_review_response": lambda *_a, **_k: package_review.PackageReviewOutcome(None),
         "native_review_approval_center_url": lambda _store: _CENTER,
         "queue_native_pre_tool_review": queue,
-        # Rendering is native; the harness shape is tested with the renderers.
-        "render_pre_tool_review": lambda _harness, verdict, *, approval, **_k: {
-            "reason": f"{verdict['reason']} {approval['approval_url']}"
-        },
     }.items():
         monkeypatch.setattr(review, name, value)
 

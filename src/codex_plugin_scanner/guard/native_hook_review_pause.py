@@ -86,6 +86,7 @@ def _exchange_pause(
     spend_before_ms: int | None = None,
     only: str | None = None,
     finish: bool = False,
+    delivery: Callable[[dict[str, Any]], dict[str, object]] | None = None,
     package: Callable[[], bool] | None = None,
     expired: bool = False,
     nested: NestedExchange | None = None,
@@ -115,6 +116,7 @@ def _exchange_pause(
             "inputs": inputs,
             "only": only,
             "finish": finish,
+            "deliver": delivery is not None,
             "bound": identity is not None and bool(launch_target),
             "effect": callable(effect) and identity is not None and bool(launch_target),
             "peek": peek,
@@ -143,6 +145,8 @@ def _exchange_pause(
     def forward(step: dict[str, Any]) -> dict[str, object]:
         nonlocal measured
         op = step["op"]
+        if op in ("enqueue", "admit") and finish and delivery is not None:
+            return delivery(step)
         if op == "package" and finish and package is not None:
             return {"ok": True, "answered": package()}
         if op == "verdict" and finish:

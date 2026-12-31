@@ -8,12 +8,11 @@ import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from ..native_guard_store import NativeGuardStoreUnavailable
 from ..native_hook_adapter import NativeHookAdapterError, native_review_input
 from ..native_hook_edge import review_evidence_parts
-from ..native_hook_edge_envelope import queued_review_verdict
 from ..native_hook_render import (
     native_exact_command_block_response,
     native_saved_decision_response,
@@ -32,8 +31,6 @@ from ..store_policy_integrity_handoff import policy_integrity_material
 from .hook_fail_closed import (
     PAUSE_DELIVERY,
     fail_closed_pre_tool,
-    render_pre_tool_review,
-    render_review_queue_failure,
 )
 from .hook_native_review_pause_selection import require_review_time, select_review_pause
 
@@ -76,18 +73,6 @@ def pause_native_pre_tool_for_approval(
 ) -> dict[str, object]:
     """Answer a native review from the edge's custom extension rule and review evidence."""
     launch = relay_launch(workspace, home_dir, claim=claim_saved_approval, claimed=claimed_saved_allow_hash is not None)
-
-    def deliver(response: dict[str, object], *, pause_action: str) -> dict[str, object]:
-        return admit_accepted_call(
-            store,
-            harness=harness,
-            payload=payload,
-            response=response,
-            pause_action=pause_action,
-            relay_launch=launch,
-            claim_saved_approval=claim_saved_approval,
-            claimed=claimed_saved_allow_hash is not None,
-        )
 
     custom_value = None if local_cli_rule is None else local_cli_rule.get("harness_response")
     custom = custom_value if isinstance(custom_value, dict) else None
@@ -150,6 +135,63 @@ def pause_native_pre_tool_for_approval(
         responses["package"] = outcome.response
         return outcome.response is not None
 
+    def delivery(step: dict[str, Any]) -> dict[str, object]:
+        if step["op"] == "admit":
+            response = step["response"] if step["source"] == "admit" else responses.get(step["source"])
+            if not isinstance(response, dict):
+                return {"ok": False}
+            return {
+                "ok": True,
+                "response": admit_accepted_call(
+                    store,
+                    harness=harness,
+                    payload=payload,
+                    response=response,
+                    pause_action=step["action"],
+                    relay_launch=launch,
+                    claim_saved_approval=claim_saved_approval,
+                    claimed=claimed_saved_allow_hash is not None,
+                ),
+            }
+        queued = queue_native_pre_tool_review(
+            store,
+            harness=harness,
+            payload=payload,
+            native_result=native_result,
+            native_receipt=native_receipt,
+            workspace=workspace,
+            guard_home=guard_home,
+            home_dir=home_dir,
+            deadline=deadline,
+            exact_token=exact_token,
+            once_only_reason=once_only_reason,
+            approval_center_url=native_review_approval_center_url(store),
+            review_binding=identity,
+            connector_candidate=facts["connector_candidate"],
+            package_approval=package_approval,
+            queue_stamp=queue_stamp,
+            silent=None,
+            respond={"native_review": {}},
+        )
+        if queued is None:
+            return {"ok": True, "queued": False}
+        setup = queued.get("connector_setup")
+        return {
+            "ok": True,
+            "queued": True,
+            "response": queued.get("hook_response"),
+            "home": str(guard_home),
+            "expired": deadline is not None and time.monotonic() >= deadline,
+            "approval": {
+                key: value
+                for key in ("approval_url", "request_id", "approval_center_url")
+                if isinstance(value := queued.get(key), str)
+            },
+            "setup": {key: setup[key] for key in ("setup_reason", "verdict_fields") if key in setup}
+            if isinstance(setup, dict)
+            else None,
+        }
+
     try:
         selection = select_review_pause(
             store,
@@ -167,6 +209,7 @@ def pause_native_pre_tool_for_approval(
             payload=payload,
             relay_launch=launch,
             package=package,
+            delivery=delivery,
             nested=nested,
         )
     except NativeHookReviewReuseCompletionError:
@@ -181,54 +224,9 @@ def pause_native_pre_tool_for_approval(
         require_review_time(deadline)
         return _policy_binding_failed(harness, guard_home, deadline)
 
-    operation = selection.operation
-    if selection.response is not None:
-        if operation == "admit":
-            return deliver(selection.response, pause_action=selection.disposition)
-        return selection.response
-    selected = responses.get(operation or "")
-    if selected is not None:
-        return deliver(selected, pause_action=selection.disposition)
-    if operation != "queue":
+    if selection.response is None:
         return _policy_binding_failed(harness, guard_home, deadline)
-    approval_center_url = native_review_approval_center_url(store)
-    # The queue call looks up the connector a non-recognition review waits on
-    # and answers the agent with its setup text; the row keeps the native
-    # reason as evidence.
-    queued = queue_native_pre_tool_review(
-        store,
-        harness=harness,
-        payload=payload,
-        native_result=native_result,
-        native_receipt=native_receipt,
-        workspace=workspace,
-        guard_home=guard_home,
-        home_dir=home_dir,
-        deadline=deadline,
-        exact_token=exact_token,
-        once_only_reason=once_only_reason,
-        approval_center_url=approval_center_url,
-        review_binding=identity,
-        connector_candidate=facts["connector_candidate"],
-        package_approval=package_approval,
-        queue_stamp=queue_stamp,
-        silent=None,
-        respond={"native_review": {}},
-    )
-    if queued is None:
-        return render_review_queue_failure(harness, guard_home=guard_home, deadline=deadline)
-    # The queue call renders the paused review with the row it stored; a row
-    # read back separately carries none.
-    response = queued.pop("hook_response", None)
-    if not isinstance(response, dict):
-        response = render_pre_tool_review(
-            harness,
-            queued_review_verdict(native_result, queued, deadline),
-            approval=queued,
-            guard_home=guard_home,
-            deadline=deadline,
-        )
-    return response
+    return selection.response
 
 
 def queue_native_pre_tool_review(
