@@ -83,7 +83,11 @@ def test_only_an_ordinary_count_may_trail_the_catalog() -> None:
     assert outdated(with_count("D1", 1)) == ["D1"]
     assert outdated(with_count("C1", -1)) == ["C1"]
     assert outdated(with_count("C1", 1)) == ["C1"]
-    assert outdated(table.replace("(GSB-T203)", "(GSB-T999)", 1)) == ["C1"]
+    c1_row = next(line for line in table.splitlines() if line.startswith("| C1 |"))
+    windows = report["counts"]["windows"]["C1"]
+    assert c1_row.endswith(f"| {windows} |")
+    fewer_on_windows = f"{c1_row.removesuffix(f'{windows} |')}{windows - 1} |"
+    assert outdated(table.replace(c1_row, fewer_on_windows)) == ["C1"]
     assert outdated(table.replace("| D6 |", "| D7 |")) == ["D6", "D7"]
     stale_row = with_count("C1", -1).splitlines()[2]
     assert outdated(table.replace("| C1 |", f"{stale_row}\n| C1 |", 1)) == ["C1"]

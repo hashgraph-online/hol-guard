@@ -2,24 +2,45 @@
 
 from __future__ import annotations
 
-import shlex
-from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 from codex_plugin_scanner.guard.config import resolve_guard_home
 from codex_plugin_scanner.guard.native_context import bound_context_digest_home
-from codex_plugin_scanner.guard.native_pretool import REVIEW_TIER_ACTIONS
-from codex_plugin_scanner.guard.native_rich_command_model import NativeCommandModelError
 from codex_plugin_scanner.guard.native_sensitive_request import NativeSensitiveRequestError
 from codex_plugin_scanner.guard.native_tool_action_identity import NativeToolActionIdentityError
 from codex_plugin_scanner.guard.risk import NativeArtifactRiskError, artifact_risk_signals_v2
+from codex_plugin_scanner.guard.runtime import command_inspection_terminal_wire as terminal
 from codex_plugin_scanner.guard.runtime.command_evaluation import evaluate_command
 from codex_plugin_scanner.guard.runtime.command_extensions import (
     BUILT_IN_COMMAND_EXTENSION_REGISTRY,
     COMMAND_EXTENSION_SCHEMA_VERSION,
     CommandSafetyExtensionRegistry,
 )
-from codex_plugin_scanner.guard.runtime.command_model import CanonicalCommand
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    FAILED_REASON_CODES as FAILED_REASON_CODES,
+)
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    UNAVAILABLE_REASON_CODES as UNAVAILABLE_REASON_CODES,
+)
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    UNAVAILABLE_RECOVERY_COMMANDS as UNAVAILABLE_RECOVERY_COMMANDS,
+)
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    _named_native_block,
+    _native_block_inspection,
+    _native_hold,
+)
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    inspection_readiness as inspection_readiness,
+)
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    recovery_commands as recovery_commands,
+)
+from codex_plugin_scanner.guard.runtime.command_inspection_legacy import (
+    unavailable_command_inspection as unavailable_command_inspection,
+)
+from codex_plugin_scanner.guard.runtime.command_model import CanonicalCommand as CanonicalCommand
 from codex_plugin_scanner.guard.runtime.command_model import parse_shell_command as parse_shell_command
 from codex_plugin_scanner.guard.runtime.extension_control_runtime import ExtensionControlRuntimeSnapshot
 from codex_plugin_scanner.guard.runtime.native_command_evaluation import review_command_native
@@ -28,20 +49,6 @@ from codex_plugin_scanner.guard.runtime.secret_file_requests import (
     extract_sensitive_tool_action_request,
 )
 
-# Reason codes a caller can see on an inspection that produced no verdict.
-# None of them is a safe answer: the command keeps at least a review.
-UNAVAILABLE_REASON_CODES = frozenset(
-    {
-        "native_review_unavailable",
-        "native_evaluation_failed",
-        "daemon_not_running",
-        "daemon_start_failed",
-        "daemon_start_timeout",
-        "daemon_request_failed",
-    }
-)
-FAILED_REASON_CODES = frozenset({"native_evaluation_failed"})
-UNAVAILABLE_RECOVERY_COMMANDS = ("hol-guard daemon status", "hol-guard daemon repair")
 # Inspection enforces nothing, so it can wait for a native runtime that is still
 # warming up. A hook keeps the short default; this stays under the CLI's
 # five-second daemon request timeout.
@@ -49,201 +56,12 @@ INSPECTION_NATIVE_TIMEOUT_SECONDS = 3.0
 # The longest command the native engine reads (`MAX_COMMAND_BYTES` in the Rust
 # command model). A shorter limit here refused scripts the hook itself reviews.
 MAX_INSPECTION_COMMAND_BYTES = 32_768
-# Native reason codes that say only that evaluation failed. Any other reason a
-# native block carries is a decision, and inspection reports it as one.
-_NATIVE_FAILURE_REASON_CODES = frozenset(
-    {"native_command_evaluation_failed", "native_command_extension_evaluation_failed"}
-)
 
 
 def exceeds_inspection_limit(command: str) -> bool:
     """Whether ``command`` is longer than the native engine reads."""
 
     return len(command.encode("utf-8", "surrogatepass")) > MAX_INSPECTION_COMMAND_BYTES
-
-
-def recovery_commands(guard_home: Path | None = None) -> list[str]:
-    """The recovery commands, naming ``guard_home`` when the caller knows it."""
-
-    if guard_home is None:
-        return list(UNAVAILABLE_RECOVERY_COMMANDS)
-    quoted = shlex.quote(str(guard_home))
-    return [f"{command} --guard-home {quoted}" for command in UNAVAILABLE_RECOVERY_COMMANDS]
-
-
-def inspection_readiness(
-    reason_code: str, *, failed: bool = False, guard_home: Path | None = None
-) -> dict[str, object]:
-    """Describe why an inspection has no verdict, without command text."""
-
-    code = reason_code if reason_code in UNAVAILABLE_REASON_CODES else "native_review_unavailable"
-    # The state follows the code, as `native-readiness.v1.json` declares it, so
-    # a failed evaluation is never reported as a cold runtime worth retrying.
-    return {
-        "state": "failed" if failed or code in FAILED_REASON_CODES else "unavailable",
-        "reason_code": code,
-        "verdict": "not_evaluated",
-        "safe_verdict": False,
-        "recovery_commands": recovery_commands(guard_home),
-    }
-
-
-def unavailable_command_inspection(
-    command: str,
-    *,
-    cwd: Path | None = None,
-    home_dir: Path | None = None,
-    canonical_command: CanonicalCommand | None = None,
-    native_evaluation_failed: bool = False,
-    reason_code: str | None = None,
-) -> dict[str, object]:
-    """Return an explicit unavailable result without contacting a runtime."""
-
-    command_text = command.strip()
-    if not command_text:
-        raise ValueError("Command text cannot be empty")
-    if canonical_command is None:
-        preview = None
-        normalized_command = command_text
-        wrapper_chain: list[str] = []
-    else:
-        preview = canonical_command
-        normalized_command = preview.normalized_text
-        wrapper_chain = list(preview.wrapper_chain)
-    return {
-        "schema_version": COMMAND_EXTENSION_SCHEMA_VERSION,
-        "status": "native_unavailable",
-        "command": command_text,
-        "classification": {
-            "matched": False,
-            "explicitly_benign": False,
-            "action_class": None,
-            "reason": (
-                "Native command evaluation failed. The command remains blocked."
-                if native_evaluation_failed
-                else "Native inspection is unavailable. Check native runtime and command-control status."
-            ),
-            "recovery": (
-                "Re-run the Guard scan or repair the native runtime; the command stays blocked "
-                "until evaluation succeeds."
-                if native_evaluation_failed
-                else "Verify the native runtime is installed and command control is healthy, then retry."
-            ),
-            "normalized_command": normalized_command,
-            "wrapper_chain": wrapper_chain,
-        },
-        "risk_classes": [],
-        "minimum_action": "block" if native_evaluation_failed else "review",
-        "controlling_rule_id": None,
-        "signals": [],
-        "extensions": [],
-        "rules": [],
-        "command_model": preview.to_dict() if preview is not None else None,
-        "trace": [
-            {
-                "step": "native-command-evidence",
-                "result": "failed" if native_evaluation_failed else "unavailable",
-                "detail": (
-                    "Native command evaluation failed; the bound native model and terminal block are preserved."
-                    if native_evaluation_failed
-                    else "No Python matcher fallback or target execution was performed."
-                ),
-            }
-        ],
-        "policy_evaluation": "not_run",
-        "side_effects": "none",
-        "readiness": inspection_readiness(
-            "native_evaluation_failed" if native_evaluation_failed else (reason_code or "native_review_unavailable"),
-            failed=native_evaluation_failed,
-        ),
-    }
-
-
-def _native_hold(native: Mapping[str, object]) -> dict[str, object] | None:
-    """Return the native hook decision when it would hold the command."""
-
-    if native.get("decision") != "deny":
-        return None
-    # Only a reapproval or containment floor is reported here. A plain native
-    # review with no extension match keeps the catalog's no_match answer.
-    # The decoder reads the same fallback, so a floor named only as
-    # ``policy_action`` is reported too.
-    native_action = native.get("minimum_action") or native.get("policy_action")
-    if native_action not in REVIEW_TIER_ACTIONS:
-        return None
-    reason_code = native.get("reason_code")
-    reason = native.get("reason")
-    if not isinstance(reason_code, str) or not reason_code or not isinstance(reason, str) or not reason:
-        return None
-    return {
-        "decision": "deny",
-        "minimum_action": "review",
-        "native_minimum_action": native_action,
-        "reason_code": reason_code,
-        "reason": reason,
-    }
-
-
-def _named_native_block(native: Mapping[str, object]) -> dict[str, object] | None:
-    """Return the native block when it names a reason other than a failed evaluation."""
-
-    if native.get("decision") != "deny" or native.get("minimum_action") != "block":
-        return None
-    reason_code = native.get("reason_code")
-    reason = native.get("reason")
-    if not isinstance(reason_code, str) or not reason_code or not isinstance(reason, str) or not reason:
-        return None
-    if reason_code in _NATIVE_FAILURE_REASON_CODES:
-        return None
-    return {"decision": "deny", "minimum_action": "block", "reason_code": reason_code, "reason": reason}
-
-
-def _native_block_inspection(
-    command_text: str, canonical_command: CanonicalCommand, native_block: Mapping[str, object]
-) -> dict[str, object]:
-    """Report a native block whose reason is known, without reparsing the command.
-
-    Extension matching could not run, but the native runtime still decided:
-    ``curl ... | sh`` is blocked as remote code execution. That decision is the
-    answer, not an evaluation failure.
-    """
-
-    reason_code = str(native_block["reason_code"])
-    return {
-        "schema_version": COMMAND_EXTENSION_SCHEMA_VERSION,
-        "status": "review",
-        "command": command_text,
-        "classification": {
-            "matched": True,
-            "explicitly_benign": False,
-            "action_class": None,
-            "reason": native_block["reason"],
-            "normalized_command": canonical_command.normalized_text,
-            "wrapper_chain": list(canonical_command.wrapper_chain),
-        },
-        "risk_classes": [],
-        "minimum_action": "block",
-        "controlling_rule_id": reason_code,
-        "native_decision": dict(native_block),
-        "signals": [],
-        "extensions": [],
-        "rules": [],
-        "command_model": canonical_command.to_dict(),
-        "trace": [
-            {
-                "step": "native-command-evidence",
-                "result": "not-matched",
-                "detail": "Extension rules could not be matched; the native pre-tool decision still applies.",
-            },
-            {
-                "step": "native-hook-decision",
-                "result": reason_code,
-                "detail": "The native pre-execution decision blocks this command.",
-            },
-        ],
-        "policy_evaluation": "not_run",
-        "side_effects": "none",
-    }
 
 
 def inspect_command(
@@ -257,11 +75,59 @@ def inspect_command(
 ) -> dict[str, object]:
     """Classify one command without executing it or persisting Guard state."""
 
+    return cast(
+        "dict[str, object]",
+        _inspect_command(
+            command,
+            cwd=cwd,
+            home_dir=home_dir,
+            guard_home=guard_home,
+            extension_control_snapshot=extension_control_snapshot,
+            registry=registry,
+        ),
+    )
+
+
+def inspect_command_terminal(
+    command: str,
+    *,
+    offer: str,
+    cwd: Path | None = None,
+    home_dir: Path | None = None,
+    guard_home: Path | None = None,
+    extension_control_snapshot: ExtensionControlRuntimeSnapshot | None = None,
+    registry: CommandSafetyExtensionRegistry | None = None,
+) -> dict[str, object] | terminal.TerminalInspection:
+    """Private resident reply; the same evaluation, optionally projected at the edge."""
+
+    return _inspect_command(
+        command,
+        cwd=cwd,
+        home_dir=home_dir,
+        guard_home=guard_home,
+        extension_control_snapshot=extension_control_snapshot,
+        registry=registry,
+        terminal_offer=offer,
+    )
+
+
+def _inspect_command(
+    command: str,
+    *,
+    cwd: Path | None,
+    home_dir: Path | None,
+    guard_home: Path | None,
+    extension_control_snapshot: ExtensionControlRuntimeSnapshot | None,
+    registry: CommandSafetyExtensionRegistry | None,
+    terminal_offer: str | None = None,
+) -> dict[str, object] | terminal.TerminalInspection:
+    """One original evaluation path, shared by the legacy and internal reply producers."""
+
+    command_text = command.strip()
+    if not command_text:
+        raise ValueError("Command text cannot be empty")
     with bound_context_digest_home(guard_home or resolve_guard_home()):
         try:
-            command_text = command.strip()
-            if not command_text:
-                raise ValueError("Command text cannot be empty")
             workspace = (cwd or Path.cwd()).resolve()
             home = (home_dir or Path.home()).resolve()
             reviewed = review_command_native(
@@ -275,15 +141,30 @@ def inspect_command(
                 registry=registry,
             )
             if reviewed is None:
-                return unavailable_command_inspection(command_text, cwd=workspace, home_dir=home)
+                return terminal.capture(
+                    terminal_offer, lambda: terminal.unavailable_facts(command_text)
+                ) or unavailable_command_inspection(command_text, cwd=workspace, home_dir=home)
             evaluation = reviewed.evaluation
             canonical_command = evaluation.command
             native_extensions = reviewed.payload.get("command_extensions")
             if isinstance(native_extensions, dict) and native_extensions.get("evaluation_error") is not None:
                 native_block = _named_native_block(reviewed.payload)
                 if native_block is not None:
-                    return _native_block_inspection(command_text, canonical_command, native_block)
-                return unavailable_command_inspection(
+                    projected = terminal.capture(
+                        terminal_offer,
+                        lambda: {
+                            "command": command_text,
+                            "branch": "named_block",
+                            "canonical": terminal.canonical_preview(canonical_command),
+                            "code": native_block["reason_code"],
+                            "reason": native_block["reason"],
+                        },
+                    )
+                    return projected or _native_block_inspection(command_text, canonical_command, native_block)
+                return terminal.capture(
+                    terminal_offer,
+                    lambda: terminal.unavailable_facts(command_text, canonical_command, failed=True),
+                ) or unavailable_command_inspection(
                     command_text,
                     canonical_command=canonical_command,
                     native_evaluation_failed=True,
@@ -314,44 +195,78 @@ def inspect_command(
                     native_extension_evidence=reviewed.payload,
                     registry=registry,
                 )
-            trace: list[dict[str, object]] = [
-                {
-                    "step": "canonical-parse",
-                    "result": canonical_command.confidence,
-                    "detail": "Validated the request-bound native command model.",
-                },
-                {
-                    # The resident's own floor, before host policy. Inspection
-                    # composes only extension coverage, so a containment or
-                    # reapproval floor a hook would apply shows here.
-                    "step": "native-pre-tool-floor",
-                    "result": str(reviewed.payload.get("minimum_action") or "unknown"),
-                    "detail": "The native runtime's pre-tool floor; Guard hooks apply it before final policy.",
-                },
-                {
-                    "step": "benign-classification",
-                    "result": "matched" if benign else "not-matched",
-                    "detail": "Used the native command decision's explicit benign classification.",
-                },
-                {
-                    "step": "sensitive-action-classification",
-                    "result": "matched" if match is not None else "not-matched",
-                    "detail": "Ran the same sensitive command parser used by Guard harness hooks.",
-                },
-            ]
-            trace.append(
-                {
-                    "step": "structured-rule-matching",
-                    "result": str(len(evaluation.matches)),
-                    "detail": "Projected native observations onto versioned command rule metadata.",
+
+            def base_facts(branch: str) -> dict[str, object]:
+                return {
+                    "command": command_text,
+                    "branch": branch,
+                    "model": canonical_command.to_dict(),
+                    "trace": {
+                        "confidence": canonical_command.confidence,
+                        "native_minimum": str(reviewed.payload.get("minimum_action") or "unknown"),
+                        "benign": benign,
+                        "sensitive": match is not None,
+                        "count": len(evaluation.matches),
+                    },
                 }
-            )
+
+            def legacy_trace() -> list[dict[str, object]]:
+                trace: list[dict[str, object]] = [
+                    {
+                        "step": "canonical-parse",
+                        "result": canonical_command.confidence,
+                        "detail": "Validated the request-bound native command model.",
+                    },
+                    {
+                        # The resident's own floor, before host policy. Inspection
+                        # composes only extension coverage, so a containment or
+                        # reapproval floor a hook would apply shows here.
+                        "step": "native-pre-tool-floor",
+                        "result": str(reviewed.payload.get("minimum_action") or "unknown"),
+                        "detail": "The native runtime's pre-tool floor; Guard hooks apply it before final policy.",
+                    },
+                    {
+                        "step": "benign-classification",
+                        "result": "matched" if benign else "not-matched",
+                        "detail": "Used the native command decision's explicit benign classification.",
+                    },
+                    {
+                        "step": "sensitive-action-classification",
+                        "result": "matched" if match is not None else "not-matched",
+                        "detail": "Ran the same sensitive command parser used by Guard harness hooks.",
+                    },
+                ]
+                trace.append(
+                    {
+                        "step": "structured-rule-matching",
+                        "result": str(len(evaluation.matches)),
+                        "detail": "Projected native observations onto versioned command rule metadata.",
+                    }
+                )
+                return trace
+
+            trace = None if terminal_offer == terminal.VERSION else legacy_trace()
             native_hold = _native_hold(reviewed.payload)
             if native_hold is not None and (
                 not evaluation.matched or (evaluation.minimum_action == "allow" and match is None)
             ):
                 # No extension rule matched, but the native hook decision would
                 # still hold this command. Report that decision, never no_match.
+                projected = terminal.capture(
+                    terminal_offer,
+                    lambda: {
+                        **base_facts("hold"),
+                        "code": native_hold["reason_code"],
+                        "reason": native_hold["reason"],
+                        "native_floor": native_hold["native_minimum_action"],
+                        "normalized": canonical_command.normalized_text,
+                        "wrappers": list(canonical_command.wrapper_chain),
+                    },
+                )
+                if projected is not None:
+                    return projected
+                if trace is None:
+                    trace = legacy_trace()
                 trace.append(
                     {
                         "step": "native-hook-decision",
@@ -391,6 +306,18 @@ def inspect_command(
             if (not evaluation.matched and not parser_floor_review) or (
                 evaluation.minimum_action == "allow" and match is None
             ):
+                projected = terminal.capture(
+                    terminal_offer,
+                    lambda: {
+                        **base_facts("no_match"),
+                        "floor": evaluation.minimum_action,
+                        "rule_id": evaluation.controlling_rule_id,
+                    },
+                )
+                if projected is not None:
+                    return projected
+                if trace is None:
+                    trace = legacy_trace()
                 return {
                     "schema_version": COMMAND_EXTENSION_SCHEMA_VERSION,
                     "status": "no_match",
@@ -449,6 +376,36 @@ def inspect_command(
                         f"Derived {len(signals)} existing Guard risk signal(s) from the classified artifact."
                     )
             extensions_by_id = {owned.extension.extension_id: owned.extension for owned in evaluation.matches}
+            classification_reason = (
+                evaluation.controlling_reason
+                or (match.reason if match is not None else None)
+                or "Sensitive command matched without registered rule metadata."
+            )
+            action_class = evaluation.controlling_action_class or (match.action_class if match is not None else None)
+            wrapper_chain = list(
+                dict.fromkeys((*canonical_command.wrapper_chain, *(match.wrapper_chain if match else ())))
+            )
+            projected = terminal.capture(
+                terminal_offer,
+                lambda: {
+                    **base_facts("review"),
+                    "floor": evaluation.minimum_action,
+                    "rule_id": evaluation.controlling_rule_id,
+                    "reason": classification_reason,
+                    "action": action_class,
+                    "normalized": match.command_text if match is not None else canonical_command.normalized_text,
+                    "wrappers": wrapper_chain,
+                    "risk_classes": list(evaluation.risk_classes),
+                    "signals": [signal.to_dict() for signal in signals],
+                    "risk_state": risk_step["result"],
+                    "extensions": [extensions_by_id[key].to_dict() for key in sorted(extensions_by_id)],
+                    "rules": [owned.to_dict() for owned in evaluation.matches],
+                },
+            )
+            if projected is not None:
+                return projected
+            if trace is None:
+                trace = legacy_trace()
             trace.extend(
                 (
                     {
@@ -463,15 +420,6 @@ def inspect_command(
                     },
                     risk_step,
                 )
-            )
-            classification_reason = (
-                evaluation.controlling_reason
-                or (match.reason if match is not None else None)
-                or "Sensitive command matched without registered rule metadata."
-            )
-            action_class = evaluation.controlling_action_class or (match.action_class if match is not None else None)
-            wrapper_chain = list(
-                dict.fromkeys((*canonical_command.wrapper_chain, *(match.wrapper_chain if match else ())))
             )
             return {
                 "schema_version": COMMAND_EXTENSION_SCHEMA_VERSION,
@@ -499,8 +447,12 @@ def inspect_command(
                 "side_effects": "none",
             }
 
-        except (NativeCommandModelError, NativeSensitiveRequestError, NativeToolActionIdentityError):
-            return unavailable_command_inspection(command, native_evaluation_failed=True)
+        # The input is already validated. A model/encoding failure here is a
+        # failed evaluation, not an invalid command or permission to retry.
+        except (ValueError, NativeSensitiveRequestError, NativeToolActionIdentityError):
+            return terminal.capture(
+                terminal_offer, lambda: terminal.unavailable_facts(command_text, failed=True)
+            ) or unavailable_command_inspection(command_text, native_evaluation_failed=True)
 
 
 def command_extensions_payload(extension_id: str | None = None) -> dict[str, object]:

@@ -48,13 +48,13 @@ RUNTIME = "hol-guard-runtime"
 CODEGEN_UNITS = "100000"
 LOST_SESSION = "failed to create dependency graph"
 DARWIN_TOOLS = TARGET_DIRECTORY / "darwin-tools"
-# What a Mac links from the build on Linux: the runtime, and the tests of the mark
-# that macOS puts on a downloaded file.
+# What a Mac links from the build on Linux: the runtime, and the tests below.
 RUNTIME_BUNDLE = f"{RUNTIME}.bundle"
 # Tests that only a Mac can run, by the crate that holds them.
 MAC_TEST_BUNDLES = {
     "guard-browser-relay": "download-mark-tests.bundle",
     "guard-folder-read": "folder-read-tests.bundle",
+    "guard-undo-journal": "undo-journal-tests.bundle",
 }
 
 
@@ -238,6 +238,11 @@ def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, 
     if before is None:
         return _reject_unproven_outputs(root, profiles, evaluators, darwin)
     chosen = build_environment(environment)
+    if evaluators and sys.platform == "linux":
+        # The Ubuntu 24.04 evaluator keeps thousands of incremental codegen units.
+        # Pack relative relocations so the executable fits the 128 MiB offline
+        # object limit without changing command optimization or release builds.
+        chosen["RUSTFLAGS"] += " -C link-arg=-Wl,-z,pack-relative-relocs"
     outcome = build_from_state(command, root, chosen)
     if outcome.code != 0 and not outcome.rejected:
         print("::warning::The fast build failed; building again without saved state.", flush=True)

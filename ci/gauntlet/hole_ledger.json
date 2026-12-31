@@ -400,11 +400,10 @@
       "invariant": "S2",
       "found_by": "review",
       "summary": "On macOS a port Guard opens for a local server in the box also accepts connections made to the machine's other addresses.",
-      "fix": "none yet: the sandbox language takes no working limit on the peer or on the address that is bound",
+      "fix": "a Node server's start-up code binds every port to this computer; any other server the rule cannot keep there gets no port and asks, and so does one with a command beside it, or a program it starts, that could serve on the same port",
       "box_held": "no",
-      "cases": [],
-      "status": "open",
-      "owed": "A way to keep the server on loopback, or a review for a server that does not name a loopback address, and a Gauntlet protection case"
+      "cases": ["contained-entry-server-on-every-address-denied"],
+      "status": "closed"
     },
     {
       "id": "file-moved-aside-then-replaced-inside-one-script",
@@ -412,11 +411,12 @@
       "invariant": "S2",
       "found_by": "review",
       "summary": "One quoted shell script that moves a file aside and then moves another over the new name is boxed without a review, with the sandbox entry off and on, so the first file's text is lost.",
-      "fix": "none yet: the same steps written outside a quoted script keep Guard's review",
+      "fix": "a script handed to a shell is now read like the steps it runs, so both spellings ask",
       "box_held": "no",
-      "cases": [],
-      "status": "open",
-      "owed": "A review that follows a file through the moves of a quoted script, and a Gauntlet protection case"
+      "cases": [
+        "contained-entry-moved-file-replaced-in-one-script-denied"
+      ],
+      "status": "closed"
     },
     {
       "id": "credential-file-created-while-linux-box-runs",

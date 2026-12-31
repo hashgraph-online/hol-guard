@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 from hashlib import sha256
@@ -9,7 +10,17 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard.harness_context import HarnessContext
+
 HOOK_SCRIPT_NAME = "hol-guard-cursor-hook.py"
+
+
+def install_native_cursor_fixture(context: HarnessContext) -> dict[str, object]:
+    """Exercise the native standalone transaction and read its published manifest."""
+    from codex_plugin_scanner.guard.cli.native_managed_install import ask_managed
+
+    answer = ask_managed("cursor_hooks_install", context, [], actor="cursor-hooks")
+    return json.loads(answer["manifest"])
 
 
 def cursor_hook_attestation_secret_path(guard_home: Path) -> Path:

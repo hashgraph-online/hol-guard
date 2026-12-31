@@ -85,6 +85,8 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await page.getByRole("button", { name: "View in Guard" }).press("Enter");
   await expect(page.getByText("Shared draft")).toHaveCount(0);
   await expect(page.getByText("Locally staged · Sender unverified")).toBeVisible();
+  await expect(page.getByText(note.package_id, { exact: true })).toBeHidden();
+  await page.locator("details").filter({ hasText: note.package_id }).getByText("Message details").press("Enter");
   await expect(page.getByText(note.package_id, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await expect(page.getByText("From " + sender, { exact: true })).toHaveCount(1);

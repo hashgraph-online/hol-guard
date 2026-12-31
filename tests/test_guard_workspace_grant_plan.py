@@ -11,7 +11,6 @@ from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytes
 from codex_plugin_scanner.guard.runtime.restricted_workspace_grants import (
     PLAN_FIELDS,
     ExpectedGrant,
-    grant_script_roots,
 )
 from tests.test_guard_restricted_workspace import plan
 
@@ -58,13 +57,27 @@ def test_a_plan_missing_a_grant_field_is_rejected(tmp_path: Path) -> None:
         workspace_sink._validated_plan(missing, "make", tmp_path)
 
 
-def test_the_state_directory_is_split_from_the_script_roots() -> None:
-    expected = ExpectedGrant("a" * 64, ("state-dir-read", "state-dir-write"), "/home/dev/.lanectl")
-    granted = {
-        "profile_version": "workspace-contained-grant-v1",
-        "grant_identity_hash": "a" * 64,
-        "capabilities": ["state-dir-write"],
-        "read_only_roots": ["/opt/tool/run.js", "/home/dev/.lanectl"],
-    }
-    assert grant_script_roots(granted, expected) == ["/opt/tool/run.js"]
-    assert grant_script_roots(granted | {"capabilities": ["state-dir-write", "unknown"]}, expected) is None
+def test_the_state_directory_is_split_from_the_script_roots(tmp_path: Path) -> None:
+    workspace = tmp_path.resolve() / "workspace"
+    workspace.mkdir()
+    script = tmp_path.resolve() / "run.js"
+    script.write_text("console.log('ok')\n", encoding="utf-8")
+    command = f"node {script}"
+    state = str(tmp_path.resolve() / ".lanectl")
+    expected = ExpectedGrant("a" * 64, ("state-dir-read", "state-dir-write"), state)
+    granted = plan(
+        workspace,
+        command,
+        profile_version="workspace-contained-grant-v1",
+        grant_identity_hash=expected.identity_hash,
+        capabilities=["state-dir-write"],
+        read_only_roots=[str(script), state],
+    )
+    assert workspace_sink._validated_plan(granted, command, workspace, grant=expected) is granted
+    for changes in (
+        {"capabilities": ["state-dir-write", "unknown"]},
+        {"read_only_roots": [state, str(script)]},
+        {"read_only_roots": [str(script)]},
+    ):
+        with pytest.raises(RestrictedPytestError):
+            workspace_sink._validated_plan(granted | changes, command, workspace, grant=expected)

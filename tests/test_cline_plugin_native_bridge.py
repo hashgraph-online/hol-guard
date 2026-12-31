@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.bounded_cli_hook_bridge import NATIVE_BOUNDED_HOOK_COMMAND, NATIVE_BOUNDED_HOOK_FEATURE
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from tests.bounded_cli_hook_test_support import NATIVE_BOUNDED_HOOK_COMMAND, NATIVE_BOUNDED_HOOK_FEATURE
 from tests.cline_test_support import install_plugin
 from tests.cline_test_support import plugin_source as _plugin_source
 from tests.native_runtime_stamp import stamp_native_runtime

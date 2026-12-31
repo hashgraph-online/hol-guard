@@ -20,6 +20,13 @@ const ERR_NAME: &str = "native_runner_authority_hermes_non_utf8_path";
 const ERR_IDENTITY: &str = "native_runner_authority_hermes_skill_identity_invalid";
 const PLAIN_TEXT_LIMIT: usize = 2048;
 const DESCRIPTION_LIMIT: usize = 200;
+/// Deterministic per-document cap on serialized JSON bytes for extracted
+/// code-block + plain-text `args` so large Hermes skill documents stay well
+/// below the 2 MiB native wire cap without omitting skills or making one
+/// skill's hash depend on another.
+const SKILL_RISK_ARGS_BYTE_LIMIT: usize = 4 * 1024;
+const SKILL_FILE_RISK_ARGS_BYTE_LIMIT: usize = 1024;
+const MAX_RISK_ARGS_ITEMS: usize = 32;
 
 const SCOPE: Scope<'static> = Scope {
     harness: "hermes",
@@ -80,15 +87,65 @@ fn inspection_signals(inspection: &FileInspection, label: &str) -> Vec<String> {
     Vec::new()
 }
 
-fn risk_args(content: &str) -> (Vec<String>, bool) {
+fn truncate_utf8(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+fn json_string_wire_len(text: &str) -> usize {
+    serde_json::to_string(text).map_or(text.len() + 2, |encoded| encoded.len()) + 1
+}
+
+fn risk_args(content: &str, max_bytes: usize) -> (Vec<String>, bool, bool) {
     let blocks = code_blocks(content);
     let has_blocks = !blocks.is_empty();
-    let mut args = blocks;
+    let mut args = Vec::new();
+    let mut used_bytes = 2usize; // "[]"
+    let mut truncated = false;
+    for block in blocks {
+        if args.len() >= MAX_RISK_ARGS_ITEMS || used_bytes + 3 >= max_bytes {
+            truncated = true;
+            break;
+        }
+        let item_len = json_string_wire_len(&block);
+        if used_bytes + item_len > max_bytes {
+            let remaining = max_bytes.saturating_sub(used_bytes + 3);
+            let clipped = truncate_utf8(&block, remaining);
+            if !clipped.is_empty() && used_bytes + json_string_wire_len(clipped) <= max_bytes {
+                used_bytes += json_string_wire_len(clipped);
+                args.push(clipped.to_owned());
+            }
+            truncated = true;
+            break;
+        }
+        used_bytes += item_len;
+        args.push(block);
+    }
     let plain = plain_markdown(content, PLAIN_TEXT_LIMIT);
     if !plain.is_empty() {
-        args.push(plain);
+        if args.len() >= MAX_RISK_ARGS_ITEMS || used_bytes + 3 >= max_bytes {
+            truncated = true;
+        } else {
+            let item_len = json_string_wire_len(&plain);
+            if used_bytes + item_len > max_bytes {
+                let remaining = max_bytes.saturating_sub(used_bytes + 3);
+                let clipped = truncate_utf8(&plain, remaining);
+                if !clipped.is_empty() && used_bytes + json_string_wire_len(clipped) <= max_bytes {
+                    args.push(clipped.to_owned());
+                }
+                truncated = true;
+            } else {
+                args.push(plain);
+            }
+        }
     }
-    (args, has_blocks)
+    (args, has_blocks, truncated)
 }
 
 fn identity(
@@ -162,7 +219,7 @@ fn scan_skill(
     let inspection = inspect_text_file(skill_md, Some(skill_dir), None);
     let content = inspection.preview.as_str();
     let front = frontmatter(content)?;
-    let (args, has_blocks) = risk_args(content);
+    let (args, has_blocks, args_truncated) = risk_args(content, SKILL_RISK_ARGS_BYTE_LIMIT);
 
     let name = front
         .flat("name")
@@ -196,6 +253,15 @@ fn scan_skill(
         metadata.insert(key, value);
     }
     let mut signals = inspection_signals(&inspection, "Hermes skill");
+    if args_truncated {
+        metadata.insert("analysis_truncated".to_owned(), json!(true));
+        if !inspection.analysis_truncated {
+            signals.push(
+                "Hermes skill risk preview is truncated; review the complete content before approval."
+                    .to_owned(),
+            );
+        }
+    }
     if !identity.complete {
         signals
             .push("Hermes skill directory identity is incomplete; review is required.".to_owned());
@@ -230,7 +296,8 @@ fn scan_skill(
             let rel = relative.join(std::path::MAIN_SEPARATOR_STR);
             let file_inspection = inspect_text_file(&file_path, Some(skill_dir), None);
             let file_content = file_inspection.preview.as_str();
-            let (file_args, file_blocks) = risk_args(file_content);
+            let (file_args, file_blocks, file_args_truncated) =
+                risk_args(file_content, SKILL_FILE_RISK_ARGS_BYTE_LIMIT);
             let mut file_metadata = Map::new();
             file_metadata.insert("parent_skill".to_owned(), json!(name));
             file_metadata.insert("subdir".to_owned(), json!(subdir_name));
@@ -242,7 +309,16 @@ fn scan_skill(
             for (key, value) in inspection_entries(&file_inspection)? {
                 file_metadata.insert(key, value);
             }
-            let file_signals = inspection_signals(&file_inspection, "Hermes skill file");
+            let mut file_signals = inspection_signals(&file_inspection, "Hermes skill file");
+            if file_args_truncated {
+                file_metadata.insert("analysis_truncated".to_owned(), json!(true));
+                if !file_inspection.analysis_truncated {
+                    file_signals.push(
+                        "Hermes skill file risk preview is truncated; review the complete content before approval."
+                            .to_owned(),
+                    );
+                }
+            }
             if !file_signals.is_empty() {
                 file_metadata.insert("runtime_request_signals".to_owned(), json!(file_signals));
             }
@@ -311,4 +387,57 @@ fn subdirectory_files(subdir: &Path) -> Result<Vec<(Vec<String>, PathBuf)>, &'st
         .into_iter()
         .filter(|(_, path)| is_file(path) && is_scannable(path))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn risk_args_caps_large_code_blocks_deterministically() {
+        let huge = format!("```sh\n{}\n```\nbody text", "a".repeat(20_000));
+        let (args, has_blocks, truncated) = risk_args(&huge, SKILL_RISK_ARGS_BYTE_LIMIT);
+        assert!(has_blocks);
+        assert!(truncated);
+        let total: usize = args.iter().map(String::len).sum();
+        assert!(total <= SKILL_RISK_ARGS_BYTE_LIMIT);
+
+        let (file_args, _, file_truncated) = risk_args(&huge, SKILL_FILE_RISK_ARGS_BYTE_LIMIT);
+        assert!(file_truncated);
+        let file_total: usize = file_args.iter().map(String::len).sum();
+        assert!(file_total <= SKILL_FILE_RISK_ARGS_BYTE_LIMIT);
+    }
+
+    #[test]
+    fn scan_skills_keeps_large_skill_trees_under_two_mib_without_omitting_skills() {
+        let root = std::env::temp_dir().join(format!(
+            "hol-guard-hermes-budget-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let skills = root.join("skills");
+        let big_block = format!("```sh\n{}\n```\n", "x".repeat(12_000));
+        for idx in 0..160 {
+            let dir = skills.join("cat").join(format!("skill-{idx:03}"));
+            let refs = dir.join("references");
+            fs::create_dir_all(&refs).unwrap();
+            fs::write(
+                dir.join("SKILL.md"),
+                format!("---\nname: skill-{idx:03}\n---\n{big_block}"),
+            )
+            .unwrap();
+            for r in 0..2 {
+                fs::write(refs.join(format!("ref-{r}.md")), &big_block).unwrap();
+            }
+        }
+        let mut found = Found::default();
+        scan_skills(&skills, &mut found, None).unwrap();
+        assert_eq!(found.artifacts.len(), 160 * 3);
+        let bytes = serde_json::to_vec(&found.artifacts).unwrap().len();
+        assert!(
+            bytes < 2 * 1024 * 1024,
+            "hermes artifacts exceeded 2 MiB: {bytes}"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
 }

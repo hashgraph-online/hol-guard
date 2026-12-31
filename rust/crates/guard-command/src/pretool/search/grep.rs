@@ -51,6 +51,7 @@ pub(crate) fn safe_grep_segment(
         ..context
     };
     arguments_pass(&segment.arguments, context, false, absent, false)
+        && !super::linked::prints_linked_credential(segment, context)
 }
 
 /// `literal_words` are the segment's quoted words, as
@@ -67,6 +68,8 @@ pub(super) fn safe_stdin_arguments(arguments: &[String], literal_words: &[String
     arguments_pass(arguments, context, true, absent, false)
 }
 
+mod named_files;
+pub(super) use named_files::safe_named_files;
 pub(in crate::pretool) use writes_nothing::{creates_nothing, redirects_to_no_file};
 
 mod exclusion;
@@ -469,8 +472,9 @@ pub(super) fn absent_target(value: &str, context: ReadContext<'_>) -> bool {
 fn recursive_file_operand(value: &str, context: ReadContext<'_>) -> bool {
     !value.contains(['*', '?', '['])
         && (!value.starts_with('~') || context.shell_home_matches)
-        && tree::expanded_operand(value, context)
+        && (tree::expanded_operand(value, context)
             .is_some_and(|path| std::fs::metadata(path).is_ok_and(|meta| meta.is_file()))
+            || crate::pretool::chain_temporary::saved_in_missing_folder(value, context))
         && !unsafe_search_value(SearchValueRole::Path, value, context)
 }
 

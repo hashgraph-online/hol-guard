@@ -23,6 +23,7 @@ use crate::hook_adapter_pytext::{
     dedupe_preserving_order, py_collapse_whitespace, py_lower, py_prefix_chars, py_strip,
 };
 use crate::hook_adapter_redact::{command_detail, redacted_payload};
+pub use crate::hook_adapter_redact::{OUTPUT_BLOBS, REDACTION};
 use crate::hook_adapter_value::{string_list, OMap, OValue};
 use crate::redacted_command_tokens::redact_text;
 use crate::shell_command_wrappers::normalize_transparent_shell_command;
@@ -89,6 +90,7 @@ fn opt(value: Option<&str>) -> OValue {
 }
 
 /// The envelope fields the identity hash covers.
+#[derive(Default)]
 struct Envelope {
     harness: String,
     event_name: String,
@@ -109,6 +111,15 @@ struct Envelope {
     package_targets: Vec<String>,
     raw_payload_redacted: OMap,
     action_id: String,
+}
+
+/// Use the real serializer so transport validation follows envelope changes.
+pub fn envelope_fields() -> Vec<String> {
+    Envelope::default()
+        .into_map()
+        .iter()
+        .map(|(key, _)| key.to_owned())
+        .collect()
 }
 
 impl Envelope {

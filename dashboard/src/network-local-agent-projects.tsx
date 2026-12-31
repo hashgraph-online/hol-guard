@@ -6,15 +6,16 @@ import { isConnectableAppHarness } from "./apps/harness-setup-target";
 import { SUPPORTED_APP_SLUGS } from "./apps/app-catalog";
 import { CONNECTABLE_APPS } from "./context-assistance/connectable-apps";
 import { ActionButton, Badge } from "./approval-center-primitives";
-import { ContextAssistanceApiError, waitForStatusRetry } from "./context-assistance/api";
+import { ContextAssistanceApiError } from "./context-assistance/api";
 import { listContextAgentSessions, listContextWorkspaces, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { projectSessions } from "./network-project-sessions";
+import { projectSessions, readProjectStatus } from "./network-project-sessions";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 
 const ProjectSetup = lazy(() => import("./network-project-setup"));
 const ProjectConnection = lazy(() => import("./network-project-setup").then(m => ({ default: m.ProjectConnection })));
 
 export type LocalSelection = {
+  startable?: string[];
   manageApp?: string;
   onManageOpened?: () => void;
   openConversation?: (team?: Pick<ContextWorkspaceScope, "app" | "scope_id">[]) => void;
@@ -30,10 +31,12 @@ function confirmsLocalApp(roster: AgentNetworkAgent[] | undefined, network: stri
     && a.provider === receipt.app && a.agent_id === receipt.id);
 }
 
-export function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, localPair, openConversation, manageApp, onManageOpened }: LocalSelection & {
+export function LocalAgentProjects({ startable, choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, localPair, openConversation, manageApp, onManageOpened }: LocalSelection & {
   network: string; device: string; detected?: string[]; nativeSetup?: boolean; localPair?: boolean;
 }) {
   const [preferLocal, setPreferLocal] = useState<boolean>();
+  // A focus refresh can see the new grants before setup finishes confirming them.
+  const [savingTeam, setSavingTeam] = useState<string[]>();
   const [connecting, setConnecting] = useState<string>();
   const [connectionPending, setConnectionPending] = useState(false);
   // Keep only review references while the person connects a second app.
@@ -53,7 +56,8 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
   useEffect(() => { if (roster) lastReady.current = roster; }, [roster]);
   const attached = new Set((roster ?? lastReady.current)
     .filter(a => a.network_id === network && a.state === "local").map(a => a.provider));
-  const localOnly = localPair && (preferLocal ?? (attached.has("omp") && !attached.has("grok-bot") && !attached.has("muse-cloud")));
+  const localOnly = savingTeam ? savingTeam === localTeam :
+    localPair && (preferLocal ?? (attached.has("omp") && !attached.has("grok-bot") && !attached.has("muse-cloud")));
   const starterApps = localOnly ? localTeam : cloudTeam;
   const starterNames = localOnly ? "Oh My Pi and Codex" : "Grok Bot, Muse and Codex";
   const missing = starterApps.filter(app => !attached.has(app));
@@ -107,20 +111,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
     projectRead.current = controller;
     setChecking(true);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
-    async function readProjects() {
-      try {
-        return await listContextWorkspaces(signal);
-      } catch (error) {
-        if (!(error instanceof ContextAssistanceApiError) ||
-            !["native_context_assistance_busy", "native_context_assistance_unavailable",
-              "native_context_assistance_context_busy", "native_context_assistance_runtime_not_verified"].includes(error.code)) throw error;
-        // Let the local service finish starting. Only retry the list, never a grant.
-        await waitForStatusRetry(signal);
-        signal.throwIfAborted();
-        return listContextWorkspaces(signal);
-      }
-    }
-    void readProjects().then(scopes => {
+    void readProjectStatus(listContextWorkspaces, signal).then(scopes => {
       if (controller.signal.aborted) return;
       const eligible = scopes.filter(scope =>
         scope.app !== "dashboard" && !scope.revoked && scope.network_context_admission === true);
@@ -183,6 +174,10 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       setAuthorized(new Map());
     };
   }, [hasProjects, connecting, projects]);
+  const canAsk = (p: ContextWorkspaceScope) =>
+    attached.has(p.app) && !p.revoked && p.network_context_admission && p.sharing?.notes.propose &&
+    (Boolean(authorized.get(p.scope_id)) || startable?.includes(p.app) ||
+      (nativeSetup && (p.app === "grok-bot" || p.app === "muse-cloud")));
   const ready = (team: string[]) => projects?.some(project => team.every(app =>
     attached.has(app) && projects.some(scope => scope.workspace === project.workspace &&
       scope.app === app && !scope.revoked && scope.network_context_admission && scope.sharing?.notes.propose)));
@@ -192,17 +187,17 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       {others.length > 0 && <button type="button" aria-expanded={expanded} className="min-h-11 font-medium text-blue-700 underline"
         onClick={() => setExpanded(value => !value)}>{expanded ? "Show fewer apps" : "Show all apps"}</button>}
     </div>
-    {openConversation && projects && projects.filter(p => attached.has(p.app) && p.sharing?.notes.propose).length >= 2 &&
+    {openConversation && projects?.some(canAsk) &&
       <ActionButton onClick={() => openConversation()}>Back to conversation</ActionButton>}
-    {nativeSetup && projects && !ready(starterApps) && <div className="rounded-xl bg-white p-4 space-y-2">
+    {nativeSetup && (savingTeam || (projects && !ready(starterApps))) && <div className="rounded-xl bg-white p-4 space-y-2">
       <h4 className="font-semibold">{starterNames}</h4>
       <p>Choose a project once. Each agent gets its own memory on this Mac. {localOnly
         ? "Guard will start both apps when you send."
         : "Cloud agents need a connector before they can receive a request."}</p>
-      {starterApps.every(app=>attached.has(app)) ?
+      {savingTeam || starterApps.every(app=>attached.has(app)) ?
         <Suspense fallback={<p>Opening setup…</p>}>
-          <ProjectSetup app={starterApps[0]} name={starterNames} settings={setup}
-            team={{network,device,apps:starterApps}} refreshing={projectBusy}
+          <ProjectSetup key={JSON.stringify([network, device, starterApps])} app={starterApps[0]} name={starterNames} settings={setup}
+            team={{network, device, apps:starterApps, onSaving: active => setSavingTeam(active ? starterApps : undefined)}} refreshing={projectBusy}
             ready={(_, team) => {
               setReceipt(undefined);
               if (openConversation) openConversation(team?.map(({ app, scope_id }) => ({ app, scope_id })));
@@ -214,7 +209,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
           {pending ? "Adding…" : nextLabel}
         </ActionButton>}
     </div>}
-    {nativeSetup && projects && localPair && !localOnly && !ready(localTeam) && (
+    {nativeSetup && !savingTeam && projects && localPair && !localOnly && !ready(localTeam) && (
       <ActionButton variant="outline" disabled={!roster || checking || !!pending || !!waiting.length}
         onClick={() => {
           setPreferLocal(true);
@@ -224,7 +219,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
         {attached.size ? "Use Oh My Pi and Codex" : "Add Oh My Pi and Codex instead"}
       </ActionButton>
     )}
-    {nativeSetup && projects && localOnly && !ready(cloudTeam) && <ActionButton variant="quiet" disabled={!!pending || !!waiting.length}
+    {nativeSetup && !savingTeam && projects && localOnly && !ready(cloudTeam) && <ActionButton variant="quiet" disabled={!!pending || !!waiting.length}
       onClick={() => setPreferLocal(false)}>Use Grok Bot, Muse and Codex</ActionButton>}
     <p>Add an app even if it’s closed. You choose what to share next.</p>
     {failed ? <div role="status">
@@ -266,6 +261,11 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
             const open = connecting === scope.scope_id;
             return <div key={scope.scope_id} className="mt-3 space-y-2">
               {!open && <p className="break-all">{scope.workspace}</p>}
+              {openConversation && canAsk(scope) &&
+                <ActionButton disabled={projectBusy}
+                  onClick={() => openConversation([{ app: scope.app, scope_id: scope.scope_id }])}>
+                  Ask {name}{folders.length > 1 && <span className="sr-only"> in {scope.workspace}</span>}
+                </ActionButton>}
               <ActionButton type="button" variant="outline" disabled={projectBusy} aria-expanded={open}
                 onClick={() => setConnecting(open ? undefined : scope.scope_id)}>
                 {open ? "Hide connection" : authorized.has(scope.scope_id)

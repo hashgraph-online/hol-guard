@@ -176,6 +176,10 @@ pub(crate) fn persist_rotated_oauth_refresh_token(
     let guard_home = store.guard_home().to_path_buf();
     let _credential_lock =
         acquire_lock(&guard_home.join(CREDENTIAL_LOCK_NAME), OAUTH_LOCK_TIMEOUT)?;
+    // A new sign-in can finish while the refresh request is in flight.
+    if credentials.get("refresh_token").is_some() {
+        reload_refresh_token(store, credentials)?;
+    }
 
     // Build the secret payload the same way `set_oauth_local_credentials` does:
     // canonical sorted-compact JSON of the secret material.
@@ -325,6 +329,33 @@ fn rate_limit_seconds(header: Option<&str>, wait_seconds: f64) -> i64 {
         .unwrap_or(wait_seconds.ceil() as i64)
 }
 
+fn reload_refresh_token(
+    store: &dyn SupplyChainStore,
+    original: &Value,
+) -> Result<String, EvalError> {
+    let current = crate::package_authority_op::read_guard_oauth_credentials(store)?;
+    for key in [
+        "issuer",
+        "client_id",
+        "runtime_id",
+        "dpop_public_jwk_thumbprint",
+        "workspace_id",
+        "user_id",
+    ] {
+        if current.get(key) != original.get(key) {
+            return Err(EvalError::Validation(
+                "Guard sign-in changed. Try again.".to_owned(),
+            ));
+        }
+    }
+    current
+        .get("refresh_token")
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| EvalError::Validation(RECONNECT_AFTER_REVOKED.to_owned()))
+}
+
 /// `runner.py:_refresh_guard_oauth_access_token` (:4350) — the circuit-checked,
 /// invalid-grant-retried, rotation-persisted refresh. Returns the fresh access
 /// token on success; `Err(Validation)` on dead grant or reauthorizable failure.
@@ -335,7 +366,6 @@ pub(crate) fn refresh_oauth_access_token(
     client_id: &str,
     refresh_token: &str,
     dpop_key_material: &Map<String, Value>,
-    credential_reloader: &dyn Fn() -> Option<(String, Map<String, Value>)>,
 ) -> Result<RefreshedAuth, EvalError> {
     use EvalError;
 
@@ -380,23 +410,7 @@ pub(crate) fn refresh_oauth_access_token(
         OAUTH_LOCK_TIMEOUT,
     )?;
 
-    let mut attempt_refresh_token = refresh_token.to_owned();
-    let mut attempt_private_key_pem = private_key_pem.to_owned();
-    let mut attempt_public_jwk = public_jwk.clone();
-    if let Some((rt, mat)) = credential_reloader() {
-        let pk = mat
-            .get("private_key_pem")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let pj = mat.get("public_jwk").and_then(Value::as_object).cloned();
-        if let (Some(pk), Some(pj)) = (pk, pj) {
-            attempt_refresh_token = rt;
-            attempt_private_key_pem = pk;
-            attempt_public_jwk = pj;
-        } else {
-            attempt_refresh_token = rt;
-        }
-    }
+    let mut attempt_refresh_token = reload_refresh_token(store, credentials)?;
     let mut nonce: Option<String> = None;
     let mut nonce_retry_count: u32 = 0;
 
@@ -406,8 +420,8 @@ pub(crate) fn refresh_oauth_access_token(
             token_endpoint,
             client_id,
             refresh_token: &attempt_refresh_token,
-            dpop_private_key_pem: &attempt_private_key_pem,
-            dpop_public_jwk: &attempt_public_jwk,
+            dpop_private_key_pem: private_key_pem,
+            dpop_public_jwk: public_jwk,
             algorithm,
             nonce: nonce.as_deref(),
             timeout_seconds: timeout,
@@ -469,20 +483,7 @@ pub(crate) fn refresh_oauth_access_token(
                 }
                 // The caller waits before it performs the retry exchange.
                 guard_command::egress_broker::pause(INVALID_GRANT_RETRY_DELAY_SECONDS);
-                if let Some((rt, mat)) = credential_reloader() {
-                    let pk = mat
-                        .get("private_key_pem")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned);
-                    let pj = mat.get("public_jwk").and_then(Value::as_object).cloned();
-                    if let (Some(pk), Some(pj)) = (pk, pj) {
-                        attempt_refresh_token = rt;
-                        attempt_private_key_pem = pk;
-                        attempt_public_jwk = pj;
-                    } else {
-                        attempt_refresh_token = rt;
-                    }
-                }
+                attempt_refresh_token = reload_refresh_token(store, credentials)?;
                 continue;
             }
             OAuthRefreshOutcome::Unreachable(reason) => {

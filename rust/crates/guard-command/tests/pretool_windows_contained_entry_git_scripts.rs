@@ -5,7 +5,6 @@
 //! runs as those same parts.
 
 use crate::windows_chains::*;
-use guard_command::contained_entry;
 use guard_command::pretool::windows_container::answering;
 use guard_command::pretool::windows_workspace::{read_only_script, split_with_hosts};
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
@@ -38,9 +37,7 @@ impl Bench {
     }
 
     fn weigh(&self, harness: &str, on: bool, command: &str) -> (String, String) {
-        let names = on.then(|| "claude-code".to_owned()).into_iter().collect();
-        let gate = contained_entry::Gate::new(names).unwrap();
-        contained_entry::write(self.guard_home.path(), &gate).unwrap();
+        set_switch(self.guard_home.path(), on);
         let environment = guard_contracts::GuardExecutionEnvironmentV1 {
             path: std::env::var("PATH").unwrap_or_default(),
             environment_digest: "0".repeat(64),

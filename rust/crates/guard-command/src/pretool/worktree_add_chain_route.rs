@@ -321,7 +321,7 @@ pub(super) fn inert_step(later: &CommandSegmentV1) -> bool {
     }) && later.environment_names.is_empty()
         && later.wrapper_chain.is_empty()
         && !later.path_overridden
-        && !super::super::control_flow_flatten::command_word_changes_shell_state(&later.text)
+        && !super::super::printf_words::step_may_assign(later)
         && super::super::search::grep::creates_nothing(later)
 }
 
@@ -462,7 +462,7 @@ pub(super) fn permitted_step_shape(later: &CommandSegmentV1) -> bool {
         && later.environment_names.is_empty()
         && later.wrapper_chain.is_empty()
         && !later.path_overridden
-        && !super::super::control_flow_flatten::command_word_changes_shell_state(&later.text)
+        && !super::super::printf_words::step_may_assign(later)
         && !quiet.contains(['>', '<'])
         && later
             .arguments

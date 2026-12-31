@@ -445,3 +445,37 @@ fn a_quiet_spelling_keeps_the_whole_package_approval_key() {
 
 #[path = "package_approval_hash_op_manifest_tests.rs"]
 mod manifest;
+
+#[test]
+fn unresolved_blood_review_marker_changes_the_actual_approval_token() {
+    let vectors: Vec<Value> = serde_json::from_str(VECTORS).unwrap();
+    let workspace = Workspace::new("blood-review");
+    let vector = if vectors[0]["config_facts"].is_null() {
+        vectors[0].clone()
+    } else {
+        with_config_facts(&vectors[0])
+    };
+    let mut request = request(&vector, &workspace, "artifact_hash");
+    request.evaluation["policy_action"] = json!("require-reapproval");
+    request.evaluation["decision"] = json!("ask");
+    let old = run(&request).unwrap();
+    request.evaluation["reasons"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "code": "blood_update_resolution",
+            "message": "Review the new resolution.",
+            "severity": "high",
+            "source": "guard-local"
+        }));
+    let marked = run(&request).unwrap();
+    assert_ne!(old["artifact_hash"], marked["artifact_hash"]);
+    assert_eq!(
+        crate::context_digest::validate_context_tokens(
+            &old["artifact_hash"],
+            &marked["artifact_hash"]
+        )
+        .as_deref(),
+        Some("approval_reuse_policy_changed")
+    );
+}

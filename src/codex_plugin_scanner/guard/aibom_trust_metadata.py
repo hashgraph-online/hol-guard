@@ -12,6 +12,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
+from ..checks.manifest_native import NativeManifestValidationError
 from ..checks.skill_security import resolve_skill_security_context
 from ..models import ScanOptions, Severity
 from ..trust_instruction_scoring import InstructionTrustInput, instruction_trust_input, legacy_instruction_domain
@@ -119,12 +120,12 @@ def apply_local_trust_metadata(
     enriched = separate_untrusted_adapter_trust_metadata(metadata)
     domain = None
     if item_kind in _LOCAL_BASELINE_ITEM_KINDS:
-        domain = _local_trust_domain_for_artifact(
-            artifact,
-            item_kind=item_kind,
-            metadata=enriched,
-            workspace_dir=workspace_dir,
-        )
+        try:
+            domain = _local_trust_domain_for_artifact(
+                artifact, item_kind=item_kind, metadata=enriched, workspace_dir=workspace_dir
+            )
+        except NativeManifestValidationError:
+            domain = None
     instruction: InstructionTrustInput | None = None
     mcp_surface: McpSurfaceFacts | None = None
     mcp_surface_home: Path | None = None
@@ -474,7 +475,10 @@ def _local_trust_domain_for_artifact(
                     return instruction_trust_input(file_path, role="skill_file", item_kind="skill")
         return None
     if item_kind == "mcp_server":
-        return build_mcp_domain(trust_root, ()) or mcp_surface_facts(
+        # Inventory already delegates claim authority to the native AIBOM operation.
+        # Keep its manifest materialization local until that operation accepts the
+        # rubric facts directly; never introduce a second subprocess per server.
+        return build_mcp_domain(trust_root, (), native=False) or mcp_surface_facts(
             name=getattr(artifact, "name", None),
             command=getattr(artifact, "command", None),
             url=getattr(artifact, "url", None),

@@ -473,6 +473,8 @@ fn a_malformed_request_is_refused() {
     for fields in [
         json!({"mode": 5}),
         json!({"distribution": "text"}),
+        json!({"distribution": ["relative/runtime"], "bundled": "/absent"}),
+        json!({"bundled": "relative/runtime"}),
         json!({"bundled": 5}),
         json!({"package_version": 5}),
     ] {

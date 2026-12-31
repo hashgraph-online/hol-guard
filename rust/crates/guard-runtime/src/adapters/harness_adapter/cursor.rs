@@ -453,7 +453,12 @@ pub(crate) fn dispatch(
             );
             let (_, code) = crate::cursor_hook_bridge_response::unavailable_output(event);
             let unavailable = if code == 0 { "observer" } else { "deny" };
-            Ok(json!({ "accepted": true, "unavailable": unavailable }))
+            Ok(json!({
+                "accepted": true,
+                "unavailable": unavailable,
+                "transport": crate::cursor_hook_bridge::transport(),
+                "replies": crate::cursor_hook_bridge_response::frozen_replies(),
+            }))
         }
         _ => common(spec, op, ctx),
     }

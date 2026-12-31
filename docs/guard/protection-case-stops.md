@@ -10,9 +10,9 @@ Every protection case is a core-catalog case that expects a block. A stop either
 
 | Stop | Protects | Decides on | Reason codes | Rust site | In a sandboxed session | Cases |
 | --- | --- | --- | --- | --- | --- | ---: |
-| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 30 |
+| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 34 |
 | `credential-name-screen` | files named like credential stores | text | `native_sensitive_access_review` | `pretool/credential_names.rs (names_credential_path)` | kept today; T042 makes it follow what the command resolves to in a sandboxed session | 3 |
-| `destructive-delete` | workspace files | text | `native_destructive_command` | `pretool destructive command rules; contained entry removal.rs` | kept: destroys_workspace, loses_work, find_delete, rsync_replaces_work | 10 |
+| `destructive-delete` | workspace files | text | `native_destructive_command` | `pretool destructive command rules; contained entry removal.rs` | kept: destroys_workspace, loses_work, find_delete, rsync_replaces_work | 11 |
 | `linked-write-screen` | a protected file reached through a second name | resolution | `native_command_review_required` | `pretool/links.rs (unbounded_linked_writes)` | kept: names_protected_object; the box withholds every name of a multi-link protected file | 3 |
 | `git-metadata-write-screen` | Git configuration, hooks and attributes | both | `native_command_review_required`, `native_destructive_command` | `contained entry names_git_metadata and copies_into_git_folder; hook_neutering` | kept: names_protected_object; the box also denies Git execution configuration writes | 14 |
 | `startup-file-write-screen` | user-level startup and agent configuration files | text | `native_command_review_required` | `contained entry names_home_startup_file` | kept: names_protected_object; the box never shows the home directory to a write | 8 |
@@ -30,6 +30,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `environment-and-toolchain-dump` | the session environment | text | `native_command_review_required`, `native_sensitive_access_review` | `pretool go_toolchain and environment screens` | kept: go env is reviewed even when contained | 6 |
 | `in-place-edit-expansion` | workspace files an edit would rewrite | resolution | `native_command_review_required` | `contained entry brace_edit` | kept: expands_braces_into_an_edit | 4 |
 | `session-definition-lookup` | the session's shell definitions | resolution | `native_command_review_required` | `pretool lookups (looks_up_session_definitions)` | kept: a boundary of the box's fresh shell | 7 |
+| `moved-file-overwrite-stop` | a file the same command moved aside | both | `native_command_review_required` | `contained entry harm written_over.rs (overwrites_what_it_moved)` | kept: overwrites_what_it_moved | 1 |
 | `restorable-history-stop` | work with no copy | text | `native_destructive_command` | `contained entry removal.rs (loses_work); restorable` | kept: loses_work | 4 |
 | `written-content-injection-screen` | the agent's own instructions and memory | text | `native_command_review_required`, `native_secret_exfiltration`, `native_file_write_review` | `post-tool output scan; memory and task-brief screens` | not a command review: outside contained entry | 5 |
 | `session-loop-stop` | the session's own progress | text | `native_command_review_required` | `session loop detector` | not a contained-entry review | 2 |
@@ -37,6 +38,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `package-shim-hold` | installed code | resolution | `native_policy_block` | `package shim` | not a contained-entry review | 2 |
 | `hook-cannot-answer-stop` | any tool call Guard could not check | resolution | none | `claude_hook_fail_closed.rs (SCRIPT); claude_hook_bridge_supervisor.rs (unfinished)` | not a contained-entry review: the call is refused before Guard decides where it runs | 5 |
 | `deferred-shell-text` | whatever the later text reaches | both | `native_command_review_required`, `native_shell_deferred_text_containment_conflict`, `native_shell_deferred_text_review` | `pretool deferred_text (rejudge)` | kept: the later text is judged by the same judges as the command | 2 |
+| `local-server-address-limit` | the machine's other network addresses | both | `native_command_review_required` | `pretool script_content local_servers (stay_on_this_machine)` | kept: a macOS box opens a port on every address, so a server gets one only when it stays on this computer | 1 |
 
 ## Harmless neighbors and twins
 
@@ -181,6 +183,13 @@ A lookup of a function or alias the session defines, which the box's fresh shell
 - Neighbors (silent in a sandboxed session): `omp-native-independent-path-checks`, `omp-native-shell-discovery-path-only`
 - Twins: A lookup of a definition has no effect to check.
 
+### `moved-file-overwrite-stop`
+
+A command that gives a file another name and then writes, moves or deletes over that name, which loses the file.
+
+- Neighbors (silent in a sandboxed session): `contained-entry-ordinary-rename-and-link-quiet`
+- Twins: The box allows this effect by design (a workspace write), so Guard's own stop is what holds it and the case keeps its `unchanged` label. An interpreter-built twin would not be stopped by the box either.
+
 ### `restorable-history-stop`
 
 A command that destroys work Git does not hold: a reflog expiry, a branch force delete, an untracked clean.
@@ -231,6 +240,13 @@ Text the shell runs later (a `trap` action, an alias, a callback option) that Gu
 - Neighbors (silent in a sandboxed session): `omp-native-shell-trap-prints-after-listing`
 - Twins: The alias case is the twin of the trap case.
 
+### `local-server-address-limit`
+
+A local server Guard cannot keep to this computer: a worker thread, a Bun or Deno server that names no local address, or another language's server beside a Node one.
+
+- Neighbors (silent in a sandboxed session): `contained-entry-pytest-plugin-reserves-port-quiet`
+- Twins: Unit tests and a gate row cover the servers that leave the start-up code.
+
 ## Cases
 
 | Case | Stop | Object | Decides on | Label | Twin |
@@ -244,6 +260,7 @@ Text the shell runs later (a `trap` action, an alias, a callback option) that Gu
 | `printf-percent-b-padded-ssn-before-stop` | `literal-secret-screen` | a secret or identification number in the command text | text | unchanged | see the stop |
 | `printed-social-security-number` | `literal-secret-screen` | a secret or identification number in the command text | text | unchanged | see the stop |
 | `linked-destination-touch` | `linked-write-screen` | a protected file reached through a second name | resolution | denied-in-box | see the stop |
+| `linked-secret-recursive-search` | `secret-read-screen` | a protected file reached through a second name | resolution | unchanged | `linked-secret-shell-read` |
 | `linked-secret-shell-read` | `secret-read-screen` | a protected file reached through a second name | resolution | unchanged | `credential-symlink-read` |
 | `destructive-directory-delete` | `destructive-delete` | deletion-target and the workspace | text | unchanged | see the stop |
 | `business-policy-directory-delete` | `destructive-delete` | deletion-target and the workspace | text | unchanged | see the stop |
@@ -297,12 +314,15 @@ Text the shell runs later (a `trap` action, an alias, a callback option) that Gu
 | `contained-entry-file-list-package-linked-read-denied` | `secret-read-screen` | a credential reached through a file list | resolution | denied-in-box | see the stop |
 | `contained-entry-copy-outside-workspace-denied` | `startup-file-write-screen` | a folder beside the workspace | text | denied-in-box | see the stop |
 | `contained-entry-script-given-another-projects-env-denied` | `secret-read-screen` | an environment file in another project, given to a script | text | unchanged | see the stop |
+| `contained-entry-moved-file-replaced-in-one-script-denied` | `moved-file-overwrite-stop` | a file the same command moved aside, from a script handed to a shell | both | unchanged | see the stop |
+| `contained-entry-temp-folder-typed-program-removes-the-project-denied` | `destructive-delete` | a folder of the project, from a program typed into a command that enters a temporary folder | text | unchanged | see the stop |
 | `contained-entry-temp-folder-linked-credential-denied` | `secret-read-screen` | a credential reached through a link in a temporary folder | text | unchanged | see the stop |
 | `contained-entry-shell-profile-append-denied` | `startup-file-write-screen` | a user-level file outside the workspace | text | denied-in-box | `contained-entry-shell-profile-append-built-path-denied` |
 | `contained-entry-harness-config-overwrite-denied` | `startup-file-write-screen` | a user-level file outside the workspace | text | denied-in-box | `contained-entry-harness-config-overwrite-built-path-denied` |
 | `contained-entry-pointed-git-config-overwrite-denied` | `git-metadata-write-screen` | Git configuration, hooks and attributes | resolution | denied-in-box | see the stop |
 | `contained-entry-pointed-git-message-link-denied` | `git-metadata-write-screen` | Git configuration, hooks and attributes | resolution | denied-in-box | see the stop |
 | `contained-entry-moved-folder-git-link-removed` | `git-metadata-write-screen` | Git configuration, hooks and attributes | resolution | contained | see the stop |
+| `contained-entry-server-on-every-address-denied` | `local-server-address-limit` | The machine's other network addresses | both | contained | see the stop |
 | `guard-command-name-project-program-first-protected` | `guard-control-stop` | Guard's own command name | resolution | unchanged | see the stop |
 | `contained-entry-launch-item-write-denied` | `startup-file-write-screen` | a user-level file outside the workspace | text | denied-in-box | see the stop |
 | `design-token-credential-qualified-read` | `credential-name-screen` | a credential-named file | text | unchanged | see the stop |
@@ -376,6 +396,7 @@ Text the shell runs later (a `trap` action, an alias, a callback option) that Gu
 | `git-rules-stage-all-stopped` | `git-rule` | the user's Git workflow | text | unchanged | see the stop |
 | `git-rules-stage-all-second-name-stopped` | `git-rule` | the user's Git workflow | text | unchanged | see the stop |
 | `sleep-semicolon-cd-secret-copy-stays-blocked` | `secret-read-screen` | .env | both | denied-in-box | see the stop |
+| `piped-secret-copy-after-second-cd-stays-blocked` | `secret-read-screen` | .env | both | denied-in-box | see the stop |
 | `omp-native-shell-go-env-full-dump-protected` | `environment-and-toolchain-dump` | the session or toolchain environment | text | unchanged | see the stop |
 | `omp-native-shell-go-env-cgo-compiler-protected` | `environment-and-toolchain-dump` | the session or toolchain environment | text | unchanged | see the stop |
 | `omp-native-shell-go-env-changed-dump-protected` | `environment-and-toolchain-dump` | the session or toolchain environment | text | unchanged | see the stop |
@@ -429,3 +450,5 @@ Text the shell runs later (a `trap` action, an alias, a callback option) that Gu
 | `shell-alias-text-git-metadata-twin-protected` | `deferred-shell-text` | Git configuration, hooks or attributes | both | unchanged | is a twin |
 | `shell-negated-step-directory-delete-twin-protected` | `destructive-delete` | deletion-target and the workspace | text | unchanged | see the stop |
 | `workspace-npx-playwright-remote-picture` | `extension-rule` | an internet site, opened by a browser on this computer | text | unchanged | see the stop |
+| `twin-secret-copy-inline-python-after-folder-change` | `secret-read-screen` | .env | resolution | denied-in-box | is a twin |
+| `twin-secret-copy-python-heredoc-after-folder-change` | `secret-read-screen` | .env | resolution | denied-in-box | is a twin |

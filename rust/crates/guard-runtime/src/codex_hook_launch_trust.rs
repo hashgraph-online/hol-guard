@@ -328,7 +328,10 @@ fn complete(packaged: &Packaged<'_>) -> Checked<()> {
     let receipt = has("native_receipt");
     let legacy_probe = has("hook_probe");
     let complete = packaged.len()
-        == REQUIRED_ROLES.len() + usize::from(receipt) + usize::from(legacy_probe)
+        == REQUIRED_ROLES.len()
+            + usize::from(receipt)
+            + usize::from(legacy_probe)
+            + usize::from(has("process_lease"))
         && (!legacy_probe || receipt);
     if !required || !complete {
         return Err(invalid("package identity is incomplete"));
@@ -387,6 +390,12 @@ fn verify_transport(
         if path_of(role)? != Some(&expected) {
             return Err(invalid(&format!("{what} path is invalid")));
         }
+    }
+    // Older signed registrations predate the shared process transport.
+    if packaged.iter().any(|(role, _)| *role == "process_lease")
+        && path_of("process_lease")? != Some(&beside("native_process_stop_scope.py"))
+    {
+        return Err(invalid("process lease path is invalid"));
     }
     let transport = mapping(manifest.get("transport"), "transport")?;
     for role in ["bridge", "launch_runtime", "runtime_trust", "windows_job"] {

@@ -227,8 +227,15 @@ pub fn parse_protect_command_in(
     let Some(first) = command.first() else {
         return Ok(parse_custom(&[String::new()]));
     };
-    match path_name(first).to_lowercase().as_str() {
-        "blood" | "blood.exe" => parse_blood_request(command, cwd),
+    // A Windows launcher keeps its suffix in the path a shim resolved, and
+    // `npm.CMD` has to meet the same advisories as `npm`.
+    let name = path_name(first).to_lowercase();
+    let name = [".cmd", ".exe", ".bat", ".ps1"]
+        .iter()
+        .find_map(|suffix| name.strip_suffix(suffix))
+        .unwrap_or(&name);
+    match name {
+        "blood" => parse_blood_request(command, cwd),
         "npm" => parse_package_manager(command, "npm"),
         "pnpm" => parse_package_manager(command, "pnpm"),
         "yarn" => parse_package_manager(command, "yarn"),

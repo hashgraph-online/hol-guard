@@ -20,7 +20,7 @@ from ..harness_context import HarnessContext
 from ..headless_receipts import record_headless_receipt
 from ..local_supply_chain import managed_install_audit_workspace_dirs, resolve_package_firewall_entitlement_with_refresh
 from ..native_daemon_handler import NativeDaemonHandlerError, native_supply_chain_error
-from ..native_hook_artifact_compose import NativeHookComposeError
+from ..native_resident_query import ResidentQueryError
 from ..native_runner_authority import NativeRunnerAuthorityError
 from ..package_firewall_entitlement import package_firewall_access, package_firewall_entitlement_or_denied
 from ..package_firewall_receipts import package_firewall_receipt_metadata
@@ -115,7 +115,7 @@ def _access(
             has_installed_managers=has_installed_managers,
             guard_home=store.guard_home,
         )
-    except NativeHookComposeError:
+    except ResidentQueryError:
         return None
     return {
         "operation_allowed": access.operation_allowed,

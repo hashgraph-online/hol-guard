@@ -269,10 +269,13 @@ the agent and an outage to the user, never host execution (ADR 0023, rule 2).
   even when the same command runs in the sandbox on macOS or Linux.
 - GSB-T201 builds sections 1, 2, 3 (staged copy first, then the projected layer), 5 and 6 on the
   existing `guard-contained-process` Windows code. GSB-T202 builds section 4 and the block-clone
-  path. The layer runs behind the per-harness sandbox switch, which is off by default on Windows.
+  path. The layer runs behind the per-harness sandbox switch.
 - `enforcement_mode::platform_has_box` keeps returning false for Windows until GSB-T203 passes on a
-  Windows host. Only then does a Windows pair enter `DEFAULT_ON_PAIRS` or `ENFORCED_PAIRS`, one harness at a
-  time.
+  Windows host. Only then does a Windows pair enter `ENFORCED_PAIRS`, one harness at a time.
+- `DEFAULT_ON_PAIRS` holds Claude Code on Windows. That needs the rung 3 evidence of
+  [ADR 0034](0034-rollout-ladder-and-floor.md), not GSB-T203: the switch only gives a command that would have been a
+  review a sandboxed run instead, and Guard's own stops stay where they were. The pair
+  stays advisory. Codex on Windows joins once it has the same evidence.
 - On NTFS without the projection feature, large workspaces will hit the journal budget and be held
   more often than on macOS or Linux. Desktop setup recommends a Dev Drive or the projection feature
   and says why. Guard does not raise the budget to hide the cost.

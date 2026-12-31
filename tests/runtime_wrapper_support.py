@@ -12,10 +12,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from codex_plugin_scanner.guard import local_cli_hook
 from codex_plugin_scanner.guard.models import GuardAction
 from codex_plugin_scanner.guard.native_cli_runtime_support import cli_runtime_support as _native_cli_support
-from codex_plugin_scanner.guard.native_hook_decision import NativeHookDecisionError
+from codex_plugin_scanner.guard.native_resident_decision import ResidentDecisionError
+from codex_plugin_scanner.guard.runtime import restricted_workspace_grant_lookup as lookup
 from codex_plugin_scanner.guard.runtime.mcp_protection import McpServerIdentity
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -37,7 +37,7 @@ def native_local_cli_hook(
     run the command contained ask ``local_cli_contained_grant`` instead.
     """
 
-    reply = local_cli_hook._native_local_cli_hook_reply(
+    reply = lookup.local_cli_contained_grant(
         store,
         command=command,
         cwd=cwd,
@@ -49,9 +49,9 @@ def native_local_cli_hook(
     )
     if reply is None:
         return None
-    if reply.action == local_cli_hook.ALLOW_CONTAINED_WITH_GRANT:
+    if reply[0] == lookup.ALLOW_CONTAINED_WITH_GRANT:
         return current_action
-    return cast(GuardAction, reply.action)
+    return cast(GuardAction, reply[0])
 
 
 def local_cli_grant_action(
@@ -68,7 +68,7 @@ def local_cli_grant_action(
     """Record the CLI the command launches and refine the action with its grant.
 
     The resident decides the refined action. No bound answer is a resident
-    outage: this raises ``NativeHookDecisionError`` and the hook answers with
+    outage: this raises ``ResidentDecisionError`` and the hook answers with
     the host outage response, as the direct hook path does, instead of an
     action picked here.
     """
@@ -86,7 +86,7 @@ def local_cli_grant_action(
         path=path,
     )
     if action is None:
-        raise NativeHookDecisionError("native_local_cli_hook_unavailable")
+        raise ResidentDecisionError("native_local_cli_hook_unavailable")
     return action
 
 

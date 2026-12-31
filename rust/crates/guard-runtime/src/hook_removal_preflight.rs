@@ -9,6 +9,7 @@ use super::{invalid, scan_plans, PlanRequest, PlanRow, MAX_HARNESSES};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-preflight-v1";
 
+const RECEIPT_BYTES: usize = 16;
 pub(crate) const START_FEATURE: &str = "native-hook-removal-start-v1";
 
 #[derive(serde::Deserialize)]
@@ -36,7 +37,7 @@ impl Start {
                 })
             })
             .collect();
-        let mut id = [0; 16];
+        let mut id = [0; RECEIPT_BYTES];
         getrandom::fill(&mut id).map_err(|_| invalid())?;
         Ok(json!({
             "receipt_id": hex::encode(id),
@@ -62,9 +63,25 @@ fn scan(request: &PlanRequest) -> Result<(Vec<PlanRow<'_>>, bool), String> {
 pub(super) fn post_state(request: &PlanRequest) -> Result<Value, String> {
     let (rows, unavailable) = scan(request)?;
     Ok(json!({
-        "clean": !request.harnesses.is_empty() && !unavailable && rows.is_empty(),
+        "clean": super::scan_clean(!request.harnesses.is_empty(), !rows.is_empty(), unavailable),
         "remaining_harnesses": rows,
     }))
+}
+
+// The terminal success response can authorize daemon shutdown. Use the
+// identical envelope for the scanner and the disconnected client check.
+fn empty_scan(dry_run: bool) -> Value {
+    let mut report = json!({
+        "dry_run": dry_run,
+        "status": "nothing_to_remove",
+        "harnesses": [],
+        "removed_hook_count": 0,
+        "reinstall_command": REINSTALL_COMMAND,
+    });
+    if !dry_run {
+        report["backup_dir"] = Value::Null;
+    }
+    json!({"report": report})
 }
 
 pub(crate) fn answer(
@@ -72,27 +89,22 @@ pub(crate) fn answer(
     dry_run: bool,
     start: Option<&Start>,
 ) -> Result<Value, String> {
+    // No roster is not a completed scan. Reporting nothing_to_remove
+    // here would also authorize shutdown after a missing inventory.
+    if request.harnesses.is_empty() {
+        return Err(invalid());
+    }
     let (rows, unavailable) = scan(request)?;
     if unavailable && !dry_run {
         return Ok(json!({ "report": incomplete_report(&rows) }));
     }
-    if dry_run || rows.is_empty() {
-        let status = if rows.is_empty() {
-            "nothing_to_remove"
-        } else {
-            "planned"
-        };
-        let mut report = json!({
-            "dry_run": dry_run,
-            "status": status,
-            "harnesses": rows,
-            "removed_hook_count": 0,
-            "reinstall_command": REINSTALL_COMMAND,
-        });
-        if !dry_run {
-            report["backup_dir"] = Value::Null;
-        }
-        return Ok(json!({ "report": report }));
+    if rows.is_empty() {
+        return Ok(empty_scan(dry_run));
+    }
+    if dry_run {
+        let mut preview = preview_report();
+        preview["harnesses"] = json!(rows);
+        return Ok(json!({"report": preview}));
     }
     match start {
         Some(start) => start.prepare(&rows),
@@ -105,24 +117,28 @@ fn unknown_scope(request: &PlanRequest) -> Vec<PlanRow<'_>> {
     request
         .harnesses
         .iter()
-        .map(|harness| {
-            let reasons = unknown_reasons(active.contains(harness.as_str()));
-            PlanRow {
-                harness,
-                reasons,
-                files_with_hooks: Vec::new(),
-                hook_count: 0,
-            }
-        })
+        .map(|harness| unknown_row(harness, active.contains(harness.as_str())))
         .collect()
 }
 
-fn unknown_reasons(managed: bool) -> Vec<&'static str> {
-    if managed {
-        vec!["managed_install", "hook_scan_unavailable"]
-    } else {
-        vec!["hook_scan_unavailable"]
+fn unknown_row(harness: &str, managed: bool) -> PlanRow<'_> {
+    PlanRow {
+        harness,
+        reasons: if managed {
+            vec!["managed_install", "hook_scan_unavailable"]
+        } else {
+            vec!["hook_scan_unavailable"]
+        },
+        files_with_hooks: Vec::new(),
+        hook_count: 0,
     }
+}
+
+fn preview_report() -> Value {
+    json!({
+        "dry_run": true, "status": "planned", "removed_hook_count": 0,
+        "reinstall_command": REINSTALL_COMMAND,
+    })
 }
 
 fn partial_report() -> Value {
@@ -137,23 +153,34 @@ fn partial_report() -> Value {
     })
 }
 
+fn scan_failure() -> Value {
+    json!({"adapter_uninstall": "skipped", "backup_error": SCAN_ERROR})
+}
+
+fn remaining_file() -> Value {
+    json!({"path": ""})
+}
+
 fn incomplete_report(rows: &[PlanRow<'_>]) -> Value {
     let mut report = partial_report();
     report["harnesses"] = Value::Array(
         rows.iter()
             .map(|row| {
-                json!({
-                    "harness": row.harness,
-                    "reasons": row.reasons,
-                    "adapter_uninstall": "skipped",
-                    "backup_error": SCAN_ERROR,
-                })
+                let mut result = scan_failure();
+                result["harness"] = json!(row.harness);
+                result["reasons"] = json!(row.reasons);
+                result
             })
             .collect(),
     );
     report["remaining"] = Value::Array(
         rows.iter()
-            .map(|row| json!({ "harness": row.harness, "path": "", "hook_count": 0 }))
+            .map(|row| {
+                let mut result = remaining_file();
+                result["harness"] = json!(row.harness);
+                result["hook_count"] = json!(0);
+                result
+            })
             .collect(),
     );
     report
@@ -177,26 +204,45 @@ pub(crate) fn offline_reports() -> Value {
     let refused = |suffix: &str, detail: &str| {
         json!({
             "report": {"reason": format!("native_hook_removal_{suffix}")},
-            "row": {"adapter_uninstall": "skipped", "backup_error": detail},
+            "harnesses": {"adapter_uninstall": "skipped", "backup_error": detail},
         })
     };
+    // A failed scan always contributes an unknown row. A legacy preview
+    // may omit the clean bit entirely, but a post-state reply must carry it.
+    let mut plan = json!({"harness": "nonempty", "reasons": "strings", "hook_count": "u64"});
+    plan["files_with_hooks"] = json!("strings");
     json!({
         "schema": "hook-removal-offline.v1",
-        "unknown_reasons": [unknown_reasons(false), unknown_reasons(true)],
-        "preview": {
-            "dry_run": true, "status": "planned", "removed_hook_count": 0,
-            "reinstall_command": REINSTALL_COMMAND,
+        "scan": {
+            "plan": plan,
+            "clean": ([false, true].map(|scope| {
+                [false, true].map(|rows| super::scan_clean(scope, rows, false))
+            })),
         },
+        "cli": super::super::control::cli_contract(),
+        "transport": super::super::controller::transport(),
+        "presence": crate::hook_removal_presence::terminal_contract(),
+        "preflight": [
+            {"empty": empty_scan(false), "status": partial_report()["status"]},
+            {"empty": empty_scan(true), "status": preview_report()["status"]},
+        ],
+        "unknown_rows": ([false, true].map(|managed| unknown_row("", managed))),
+        "failure_fields": {
+            "harnesses": ["harness", "reasons"],
+            "remaining": ["harness", "hook_count"]
+        },
+        "remaining": remaining_file(),
+        "preview": preview_report(),
         "partial": partial_report(),
         "failures": {
-            "scan": {"report": {}, "row": {"adapter_uninstall": "skipped", "backup_error": SCAN_ERROR}},
+            "scan": {"report": {}, "harnesses": scan_failure()},
             "controller": refused("controller_unavailable", "native hook removal controller unavailable; update Guard and retry"),
             "prepare": refused("preparation_failed", "native hook removal request could not be prepared"),
             "size": refused("request_too_large", "native hook removal request exceeds the size limit"),
             "launch": refused("not_dispatched", "native hook removal controller refused the request before launch"),
             "unconfirmed": {
                 "report": unconfirmed,
-                "row": {"adapter_uninstall": "error", "backup_error": "native hook removal result could not be confirmed"},
+                "harnesses": {"adapter_uninstall": "error", "backup_error": "native hook removal result could not be confirmed"},
             },
         },
     })

@@ -51,6 +51,7 @@ export type Thread = {
   folders?: string[];
   follow_up_scopes?: string[];
   message: string;
+  received_attachment?: boolean;
   note?: { from: string; text: string };
   participants: string[];
   replies: { app: string; text: string }[];
@@ -70,13 +71,16 @@ export function Transcript({
   busy,
   stop,
   followUp,
+  shareAnswer,
 }: {
   thread: Thread;
   network: string;
   busy: boolean;
   stop: () => Promise<void>;
   followUp?: FollowUp;
+  shareAnswer?: (text: string) => void;
 }) {
+  const summary = thread.participants.length === 1 ? "See request" : "See how they answered";
   const complete = !thread.next && thread.replies.length > 0;
   const replies = thread.replies.map((reply, index) => {
     const folder = thread.folders?.[index];
@@ -88,6 +92,9 @@ export function Transcript({
         {folder && (
           <SaveReply network={network} thread={thread.thread_id} folder={folder} followUp={followUp} last={last} {...reply} />
         )}
+        {last && shareAnswer && (
+          <ActionButton variant="outline" onClick={() => shareAnswer(reply.text)}>Share answer…</ActionButton>
+        )}
       </div>
     );
   });
@@ -95,7 +102,7 @@ export function Transcript({
     <div className="space-y-3 [overflow-wrap:anywhere]">
       {complete && replies.at(-1)}
       <p role="status" className="text-sm">
-        {!thread.next && "Everyone replied"}
+        {!thread.next && (thread.participants.length === 1 ? name(thread.participants[0]) + " replied" : "Everyone replied")}
         {thread.next && thread.ended && "Conversation ended before " + name(thread.next) + " replied."}
         {thread.next && !thread.ended && !thread.requested && "Waiting for " + name(thread.next)}
         {thread.next && !thread.ended && thread.requested && name(thread.next) + " received the task."}
@@ -113,10 +120,11 @@ export function Transcript({
       )}
       <details key={thread.thread_id} open={!complete} className="border-t border-brand-dark/10">
         <summary className="cursor-pointer py-3 font-medium text-blue-700">
-          {complete ? "See how they answered" : "See request and replies"}
+          {complete ? summary : "See request and replies"}
         </summary>
         <div className="space-y-4 border-l-2 border-brand-dark/10 pl-3">
           <p className="whitespace-pre-wrap"><strong>You</strong> {thread.message}</p>
+          {thread.received_attachment && <p>A received note was shared for this request only. It stays in the original project.</p>}
           {thread.note && (
             <blockquote className="whitespace-pre-wrap">
               <strong>Note from {name(thread.note.from)}</strong> {thread.note.text}

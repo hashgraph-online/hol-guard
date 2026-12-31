@@ -16,30 +16,166 @@ use serde_json::{json, Value};
 #[path = "hook_evidence_writer_routes.rs"]
 mod routes;
 
-/// The first receipt route is for a split writer, the second for a writer
-/// that can link the receipt to the final activity. A deferred caller uses
-/// the same ordering after its policy fence. Only a pre-tool answer can
-/// create a new command activity at settlement.
-fn worker() -> Value {
-    fn route(edge: &str, receipt: [&str; 2]) -> Value {
-        // After the policy fence, an uncertain direct submission must never
-        // be repeated, even if settlement fails. Otherwise a final writer
-        // links the receipt on success or flushes it separately on failure.
-        let claimed = receipt.map(|writer| match writer {
-            "final" => vec!["flush_on_failure", "activity"],
-            _ if edge == "review" => vec!["receipt", "activity"],
-            _ => vec!["receipt"],
+/// Select the lease family before filtering unsupported fields. A Unix
+/// publication must never become a Windows nonce on resident downgrade.
+fn publication() -> Value {
+    use super::{
+        HOOK_DIRECT_EVIDENCE_CONSUMER_FEATURE as CONSUMER,
+        WINDOWS_EVIDENCE_CONSUMER_FEATURE as WINDOWS,
+    };
+    use crate::hook_direct_evidence::{UNIX_LEASE, WINDOWS_LEASE};
+    let batch = crate::hook_direct_evidence::HOOK_DIRECT_EVIDENCE_BATCH_FEATURE;
+    json!({
+        "batch": batch,
+        "consumer": CONSUMER,
+        "health": HEALTH,
+        "windows": WINDOWS,
+        "windows_pipe": crate::windows_hook_readiness_lease::transport(),
+        "retirement": crate::windows_private_state::resident::retirement_transport(),
+        "leases": {"workspace_readiness_lease": UNIX_LEASE, "windows_workspace_readiness_lease": WINDOWS_LEASE},
+        "recovery": [SCHEDULED, SHUTDOWN],
+        "issue": [
+            {"requires": [batch, CONSUMER, HEALTH, UNIX_LEASE], "source": "lease"},
+            {"requires": [batch, CONSUMER, HEALTH, WINDOWS], "source": "nonce"}
+        ],
+        "relay": [
+            {"requires": [CONSUMER, WINDOWS], "receipt": "nonce"},
+            {"requires": [CONSUMER, UNIX_LEASE], "receipt": "lease"}
+        ],
+        "ack": ACK, "select": SELECT,
+        "scheduled": super::HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE,
+        "wait": super::HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE,
+        "candidate_wait": super::HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE
+    })
+}
+
+/// Project the three phases of a worker call. Each request is indexed by
+/// uncertainty, deferral and receipt capability. Immediate delivery uses the
+/// same first two stamps and the final writer capability. After the fence
+/// only uncertainty and the final writer matter.
+pub(crate) fn worker() -> Value {
+    fn route(edge: &str) -> Value {
+        let review = edge == "review";
+        // A prompt notice is safe to expose only with its decision receipt.
+        // Deferring the write does not change this requirement.
+        let completion = [false, true].map(|receipt| match (edge, receipt) {
+            ("prompt", false) => "invalid",
+            ("prompt", true) => "return",
+            _ => edge,
+        });
+        let request = [false, true].map(|uncertain| {
+            [false, true].map(|deferred| {
+                [false, true].map(|writer| {
+                    let record = !uncertain && !deferred;
+                    json!({
+                        "record_receipt": record && writer,
+                        "record_activity": record,
+                        "record_pre_tool_activity": record && review,
+                    })
+                })
+            })
+        });
+        let claimed = [false, true].map(|uncertain| {
+            [false, true].map(|combined| match (uncertain, review, combined) {
+                (true, _, _) => vec![],
+                (_, true, true) => vec!["flush_on_failure", "activity"],
+                (_, true, false) => vec!["receipt", "activity"],
+                _ => vec!["receipt"],
+            })
+        });
+        let immediate = [false, true].map(|uncertain| {
+            [false, true].map(|deferred| {
+                [false, true].map(|combined| match (edge, uncertain, deferred) {
+                    // Discovery and activity belong to the post-tool answer.
+                    // Only its receipt may be held for the fence.
+                    ("post", false, true) => vec!["post", "hold_receipt"],
+                    ("post", false, false) => vec!["post"],
+                    (_, true, _) => vec![],
+                    ("review", _, true) => vec!["stage_activity"],
+                    (_, _, true) => vec![],
+                    _ => claimed[0][usize::from(combined)].clone(),
+                })
+            })
         });
         json!({
-            "edge": edge, "receipt": receipt, "settled_activity": edge == "review",
-            "claimed": [claimed, [[], []]]
+            "dispatch": ([false, true].map(|uncertain| [false, true].map(|claim| {
+                if claim && !uncertain {
+                    vec!["direct", "edge"]
+                } else {
+                    vec!["edge"]
+                }
+            }))),
+            "edge": edge, "completion": completion,
+            "request": request, "immediate": immediate, "claimed": claimed,
         })
     }
     json!({
-        "PreToolUse": route("review", ["split", "final"]),
-        "PostToolUse": route("post", ["post", "post"]),
-        "UserPromptSubmit": route("prompt", ["split", "split"]),
-        "*": route("return", ["split", "split"])
+        "PreToolUse": route("review"),
+        "PostToolUse": route("post"),
+        "UserPromptSubmit": route("prompt"),
+        "*": route("return")
+    })
+}
+
+/// A candidate may resolve to the previous consumer or to a legacy page.
+/// A confirmed consumer cannot be replaced with a page-level shutdown stamp.
+fn retirement() -> Value {
+    let source = [false, true].map(|attempted| {
+        [false, true].map(|published| {
+            [false, true].map(|reported| match (attempted, published, reported) {
+                (true, _, true) | (false, true, _) => "consumer",
+                (true, _, false) => "candidate",
+                _ => "page",
+            })
+        })
+    });
+    let finish = [false, true].map(|more| {
+        [false, true].map(|clear| {
+            [false, true].map(|waiting| match (more, clear, waiting) {
+                (true, _, _) => "drain",
+                (false, true, false) => "done",
+                _ => "wait",
+            })
+        })
+    });
+    let omitted = [false, true].map(|same_epoch| {
+        [false, true].map(|nonzero| super::observation::omitted_totals_counted(same_epoch, nonzero))
+    });
+    json!({
+        "source": source,
+        "finish": finish,
+        "retry_seconds": 0.01,
+        "observed_source": ["page", "publication"],
+        "proof": {
+            "publication": ["confirmed", "complete", "healthy"],
+            "page": ["unopposed", "counted", "complete", "healthy"],
+            "consumer": ["quiet", "counted", "complete", "healthy"],
+            "candidate": ["legacy_quiet", "counted", "complete", "healthy"]
+        },
+        "omitted_totals": omitted,
+    })
+}
+
+/// Neither background observation nor a blocking shutdown wait may strand
+/// a health exchange. A pending publication needs an explicit generation
+/// before the resident can wait on it, even with a previous consumer.
+fn scheduling() -> Value {
+    let health = [false, true].map(|pending| [false, true].map(|ack| !pending && !ack));
+    let background =
+        [false, true].map(|attempted| [false, true].map(|published| !attempted && published));
+    let shutdown = [false, true].map(|attempted| {
+        [false, true].map(|generation| match (attempted, generation) {
+            (false, _) => Some(super::HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE),
+            (true, true) => Some(super::HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE),
+            (true, false) => None,
+        })
+    });
+    json!({
+        "retirement": retirement(),
+        "health_clear": health,
+        "background": background,
+        "shutdown": shutdown,
+        "poll": super::observation::poll_actions(),
     })
 }
 
@@ -52,6 +188,16 @@ pub(crate) fn delivery_plan() -> Value {
     let unbound = json!([writer, legacy]);
     json!({
         "schema": "hol-guard.hook-evidence-delivery.v1",
+        "publication": publication(),
+        "budget": {"timeout_ms": super::MAX_BATCH_MS, "reserve_ms": 250, "divisor": 4},
+        "wire": super::batch_outcome::wire_contract(),
+        "attempt": {
+            "feature": crate::edge_receipt::POST_TOOL_EVIDENCE_ACK_FEATURE,
+            "before_send": ["native_client_request_invalid", "native_client_pool_exhausted", "native_client_start_failed"],
+            "before_write": ["native_policy_snapshot_not_current", "native_business_source_mutation_in_progress", "native_request_schema_unsupported"],
+            "defer_uncertain": ([false, true].map(|continuation| [false, true].map(|route| !(continuation && route)))),
+            "ack": ([false, true].map(|envelope| [false, true].map(|activity| [false, true].map(|receipt| envelope && (activity || receipt))))),
+        },
         "worker": worker(),
         "writer": routes::project(),
         "poll": {
@@ -75,6 +221,7 @@ pub(crate) fn delivery_plan() -> Value {
         },
         "observation": [OBSERVE],
         "transition": [OBSERVE, TRANSITION],
+        "writer_repair": super::observation::writer_repair_plan(),
         // Older peers return identities instead of a transition. The writer
         // may have replaced either cursor during recovery. A stale reply
         // cannot clear its replacement, even if the old ACK was confirmed.
@@ -91,12 +238,42 @@ pub(crate) fn delivery_plan() -> Value {
         },
         "poll_cursor": [OBSERVE, POLL],
         "scheduled": [super::HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE, SCHEDULED, SELECT],
-        "wait": {
-            "published": super::HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE,
-            "candidate": super::HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE,
-        },
+        "scheduling": scheduling(),
         "interval_seconds": super::consumer::POLL.as_secs_f64(),
         "max_idle_seconds": super::MAX_IDLE_POLL.as_secs_f64(),
         "idle_multiplier": super::IDLE_MULTIPLIER
     })
+}
+
+#[test]
+fn worker_evidence_preserves_single_delivery_across_the_fence() {
+    let routes = worker();
+    assert_eq!(
+        routes["UserPromptSubmit"]["completion"],
+        json!(["invalid", "return"])
+    );
+    for (event, plan) in routes.as_object().unwrap() {
+        assert_eq!(plan["dispatch"][0][1], json!(["direct", "edge"]));
+        assert_eq!(plan["dispatch"][0][0], json!(["edge"]));
+        assert_eq!(plan["dispatch"][1], json!([["edge"], ["edge"]]));
+        for writer in 0..2 {
+            for deferred in 0..2 {
+                let uncertain = &plan["request"][1][deferred][writer];
+                assert!(uncertain.as_object().unwrap().values().all(|v| v == false));
+                assert_eq!(plan["immediate"][1][deferred][writer], json!([]));
+            }
+            assert_eq!(plan["claimed"][1][writer], json!([]));
+            let held = &plan["request"][0][1][writer];
+            assert!(held.as_object().unwrap().values().all(|v| v == false));
+            let before = &plan["immediate"][0][1][writer];
+            let after = &plan["claimed"][0][writer];
+            if event == "PostToolUse" {
+                assert_eq!(before, &json!(["post", "hold_receipt"]));
+                assert_eq!(after, &json!(["receipt"]));
+            } else {
+                assert_eq!(&plan["immediate"][0][0][writer], after);
+                assert!(!before.as_array().unwrap().contains(&json!("receipt")));
+            }
+        }
+    }
 }

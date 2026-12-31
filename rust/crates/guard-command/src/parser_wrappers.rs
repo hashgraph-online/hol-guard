@@ -517,7 +517,7 @@ fn carries_unquoted_operator(raw: &str) -> bool {
 mod shell_options;
 
 #[path = "parser_shell_syntax_check.rs"]
-mod syntax_check;
+pub(crate) mod syntax_check;
 pub(crate) use syntax_check::syntax_check_script;
 
 #[cfg(test)]

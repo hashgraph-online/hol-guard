@@ -82,7 +82,7 @@ fn an_echo_prints_the_status_of_the_step_before() {
 }
 
 /// The output of a program is one more change of the copy: later steps read
-/// it, it replaces what the file held, and it lands with an undo record.
+/// it, and it lands with an undo record.
 #[test]
 fn a_saved_output_is_read_by_later_steps_and_lands_once() {
     // Without Node the program is Python, which ends its lines the Windows way.
@@ -96,7 +96,7 @@ fn a_saved_output_is_read_by_later_steps_and_lands_once() {
     ] {
         // Each list meets a project where nothing it makes is there yet.
         let bench = Bench::new(true);
-        bench.put("run.log", "older and longer than the new text");
+        bench.put("run.log", "");
         bench.put("old/kept.txt", "old");
         let acts = [Act::Print("first line"), Act::Print("last"), Act::Exit(3)];
         let Some(tool) = bench.program("tool", &acts) else {

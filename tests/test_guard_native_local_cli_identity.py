@@ -44,7 +44,7 @@ def test_no_resident_answer_for_the_local_cli_step_is_the_host_outage(
     # for review itself (``an_unreadable_grant_is_unverified`` in Rust); no
     # answer at all is an outage the hook answers with the host outage
     # response, as the direct hook path does, whatever the store holds.
-    from codex_plugin_scanner.guard.native_hook_decision import NativeHookDecisionError
+    from codex_plugin_scanner.guard.native_resident_decision import ResidentDecisionError
     from tests import runtime_wrapper_support
 
     monkeypatch.setattr(runtime_wrapper_support, "native_local_cli_hook", lambda *_args, **_kwargs: None)
@@ -59,7 +59,7 @@ def test_no_resident_answer_for_the_local_cli_step_is_the_host_outage(
 
     for action in ("allow", "warn", "review", "block"):
         for grant_allowed in (True, False):
-            with pytest.raises(NativeHookDecisionError) as raised:
+            with pytest.raises(ResidentDecisionError) as raised:
                 runtime_wrapper_support.local_cli_grant_action(
                     store=Store(),  # type: ignore[arg-type]
                     command="tool",

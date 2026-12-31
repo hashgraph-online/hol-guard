@@ -94,9 +94,6 @@ def test_a_workspace_receipt_runs_what_the_read_only_parsers_reject(
     def reject(*args: object, **kwargs: object) -> None:
         raise RestrictedPytestError("pytest_restricted_invalid_command", "read-only parser")
 
-    kinds = dict.fromkeys(("inline_eval", "node_test", "vitest", "git", "node_tool", "package_test"), False)
-    if kind is not None:
-        kinds[kind] = True
     ran: list[object] = []
 
     def answer(operation: str, fields: dict[str, object], expected: object) -> object:
@@ -105,24 +102,19 @@ def test_a_workspace_receipt_runs_what_the_read_only_parsers_reject(
         # Each reading this run makes is answered as itself. A catch-all that
         # handed the kinds back to every question would quietly pass a screen
         # the test never thought about, so an unexpected one fails here instead.
-        if operation == "contained_target":
-            return None
-        if operation == "command_words":
-            return str(fields["command_text"]).split()
-        if operation == "command_prefix_split":
-            # The command carries no prefix, so its own program stands first
-            # and nothing is peeled off it.
-            return {"core_index": 0, "assignments": [], "dropped_data": False}
-        if operation == "run_prefix_peel":
-            # No launcher stands ahead of the program either, so the whole
-            # command is its own core and it carries no timeout.
-            return {"core": list(fields["command"]), "seconds": None}
+        if operation == "contained_execution_step":
+            return {"plan": None, "refusal": None}
+        if operation == "contained_program":
+            return {
+                "core": str(fields["command_text"]).split(),
+                "seconds": None,
+                "classification": {"runner": kind or "pytest"},
+            }
         if operation == "pytest_command":
             # The command names a script of its own, so no pytest run stands
             # behind it.
             return False
-        assert operation == "contained_kind", operation
-        return kinds
+        pytest.fail(operation)
 
     monkeypatch.setattr(native, "restricted_native", answer)
     for parser in ("prepare_restricted_pytest", "prepare_restricted_inline_eval"):
@@ -414,8 +406,6 @@ def test_a_linux_plan_with_another_shell_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: list[str]
 ) -> None:
     monkeypatch.setattr(workspace_sink, "_host_backend", lambda: "linux-bubblewrap")
-    monkeypatch.setattr(workspace_sink, "grant_script_roots", lambda *args: [])
-    monkeypatch.setattr(workspace_sink, "read_grants_valid", lambda *args, **kwargs: True)
     root = tmp_path.resolve()
     for shell in ("/bin/bash", "/usr/bin/bash"):
         good = plan(root, **{**LINUX, "command": [shell, "--posix", "-c", COMMAND]})
@@ -613,23 +603,15 @@ def test_a_plan_reads_exactly_the_outside_files_native_authority_names(tmp_path:
     assert not accepted(f"bash {listing}", [str(skill)])
 
 
-@pytest.mark.parametrize("answer", [None, [], ["/scratch/other.py"], "/scratch/good.py", ["/scratch/good.py", 7]])
-def test_a_read_grant_native_authority_did_not_name_is_refused(
+@pytest.mark.parametrize(
+    "answer",
+    [None, [], {"command": COMMAND}, {"binding": True}, {"binding": "accepted", "extra": True}, {"binding": "unknown"}],
+)
+def test_a_missing_or_unscoped_workspace_answer_is_refused(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: object
 ) -> None:
-    from codex_plugin_scanner.guard.runtime.restricted_workspace_grants import read_grants_valid
+    from codex_plugin_scanner.guard.mdm import runtime_request
 
-    asked: list[tuple[str, dict[str, object]]] = []
-
-    def reply(operation: str, fields: dict[str, object], expected: object) -> object:
-        # The transport compares exact types, so both real replies are named.
-        assert expected == (list, type(None))
-        asked.append((operation, fields))
-        return answer
-
-    monkeypatch.setattr(native, "restricted_native", reply)
-    text = "python3 /scratch/good.py"
-    assert not read_grants_valid(["/scratch/good.py"], text, workspace=tmp_path, home=tmp_path / "home")
-    assert asked == [
-        ("workspace_script_reads", {"command_text": text, "workspace": tmp_path, "home": tmp_path / "home"})
-    ]
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *args, **kwargs: answer)
+    with pytest.raises(RestrictedPytestError, match="Invalid workspace sandbox plan"):
+        workspace_sink._validated_plan(plan(tmp_path), COMMAND, tmp_path)

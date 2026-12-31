@@ -6,16 +6,12 @@ import hashlib
 import json
 import time
 from collections.abc import Mapping
+from functools import cache
+from importlib.resources import files
 from typing import cast
 
 from .guard.mdm.runtime_request import runtime_answer
-from .quality_artifact_legacy import (
-    VerificationSummaryContractError,
-    legacy_shareable_verification,
-    shareable_check_name,
-    shareable_transport,
-)
-from .verification_case import VerificationResult
+from .verification_case import RuntimeTrace, VerificationCase, VerificationResult
 
 _FEATURE = "native-submit-quality-verification-v1"
 _SCHEMA = "guard.submit-quality-verification.v1"
@@ -29,6 +25,86 @@ class QualityArtifactProjectionError(RuntimeError):
 
     def __init__(self) -> None:
         super().__init__("Submission artifact not written: native verification summary unavailable.")
+
+
+class VerificationSummaryContractError(RuntimeError):
+    """The installed verification labels contract could not be read."""
+
+
+@cache
+def public_labels() -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    resource = (
+        files("codex_plugin_scanner")
+        .joinpath("guard")
+        .joinpath("contracts")
+        .joinpath("submit-quality-public-labels.v1.json")
+    )
+    try:
+        value = cast(object, json.loads(resource.read_text(encoding="utf-8")))
+    except (OSError, ValueError, RecursionError) as error:
+        raise VerificationSummaryContractError() from error
+    if not isinstance(value, dict):
+        raise VerificationSummaryContractError()
+    contract = cast(dict[str, object], value)
+    if (
+        contract.keys() != {"schema", "check_names", "stdio_checks", "transports"}
+        or contract["schema"] != "guard.submit-quality-public-labels.v1"
+    ):
+        raise VerificationSummaryContractError()
+
+    def labels(key: str) -> frozenset[str]:
+        items = contract[key]
+        if not isinstance(items, list):
+            raise VerificationSummaryContractError()
+        entries = cast(list[object], items)
+        if not all(isinstance(item, str) and item for item in entries):
+            raise VerificationSummaryContractError()
+        result = frozenset(cast(list[str], entries))
+        if not result or len(result) != len(entries):
+            raise VerificationSummaryContractError()
+        return result
+
+    return labels("check_names"), labels("stdio_checks"), labels("transports")
+
+
+def shareable_check_name(name: str, fallback: str) -> str:
+    check_names, stdio_checks, _ = public_labels()
+    if name in check_names:
+        return name
+    category, separator, _ = name.partition(":")
+    return category if separator and category in stdio_checks else fallback
+
+
+def shareable_transport(transport: str | None) -> str | None:
+    return transport if transport in public_labels()[2] else None
+
+
+def _case_row(case: VerificationCase) -> dict[str, object]:
+    return {
+        "component": case.component,
+        "name": shareable_check_name(case.name, f"{case.component} {case.classification}"),
+        "passed": case.passed,
+        "message": "",
+        "classification": case.classification,
+    }
+
+
+def _trace_row(trace: RuntimeTrace) -> dict[str, object]:
+    return {
+        "component": trace.component,
+        "transport": shareable_transport(trace.transport),
+        "returncode": trace.returncode,
+        "timed_out": trace.timed_out,
+    }
+
+
+def _standalone_summary(verification: VerificationResult) -> dict[str, object]:
+    return {
+        "verify_pass": verification.verify_pass,
+        "workspace": ".",
+        "cases": [_case_row(case) for case in verification.cases],
+        "traces": [_trace_row(trace) for trace in verification.traces],
+    }
 
 
 def _label_digest(label: str) -> str:
@@ -99,30 +175,19 @@ def _read_projection(reply: Mapping[str, object], verification: VerificationResu
     if len(case_rows) != len(verification.cases) or len(trace_rows) != len(verification.traces):
         raise QualityArtifactProjectionError()
     for value, case in zip(case_rows, verification.cases, strict=True):
-        if not isinstance(value, dict):
-            raise QualityArtifactProjectionError()
-        row = cast(dict[str, object], value)
         if (
-            set(row) != {"component", "name", "passed", "message", "classification"}
-            or row["component"] != case.component
-            or row["classification"] != case.classification
-            or row["passed"] is not case.passed
-            or row["message"] != ""
-            or not isinstance(row["name"], str)
-            or row["name"] != shareable_check_name(case.name, f"{case.component} {case.classification}")
+            not isinstance(value, dict)
+            or value != _case_row(case)
+            or value["passed"] is not case.passed
+            or not isinstance(value["name"], str)
         ):
             raise QualityArtifactProjectionError()
     for value, trace in zip(trace_rows, verification.traces, strict=True):
-        if not isinstance(value, dict):
-            raise QualityArtifactProjectionError()
-        row = cast(dict[str, object], value)
         if (
-            set(row) != {"component", "transport", "returncode", "timed_out"}
-            or row["component"] != trace.component
-            or type(row["returncode"]) is not type(trace.returncode)
-            or row["returncode"] != trace.returncode
-            or row["timed_out"] is not trace.timed_out
-            or row["transport"] != shareable_transport(trace.transport)
+            not isinstance(value, dict)
+            or value != _trace_row(trace)
+            or type(value["returncode"]) is not type(trace.returncode)
+            or value["timed_out"] is not trace.timed_out
         ):
             raise QualityArtifactProjectionError()
     return result
@@ -156,7 +221,7 @@ def shareable_verification(verification: VerificationResult) -> dict[str, object
         # Pure installations still need submit until a verified projector can
         # be provisioned for their CLI and Marketplace entry points.
         try:
-            return legacy_shareable_verification(verification)
+            return _standalone_summary(verification)
         except VerificationSummaryContractError:
             raise QualityArtifactProjectionError() from None
     try:

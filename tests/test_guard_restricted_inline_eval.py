@@ -1,6 +1,7 @@
 """Inline analysis receives enforcement, not unrestricted interpreter consent."""
 
 import json
+import os
 import shlex
 import shutil
 import sys
@@ -9,9 +10,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from ci.gauntlet.library_probe_fixture import LEXER_MODULE, LEXER_PATH
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime import restricted_inline_eval as inline
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import READ_ONLY_TEST_PROFILES, RestrictedPytestError
+from tests.benign_fp_gate_launchers import heredoc_python_path
 from tests.restricted_native_clients import is_inline_eval, python_runtime_args
 
 
@@ -236,6 +239,95 @@ console.log('guard-node-eval-boundary-verified');"""
     assert source.read_text() == "original"
     assert (directory / "ordinary.txt").read_text() == "original"
     assert (tmp_path / ".env").read_text() == "synthetic fixture only"
+
+
+def _pin_gate_heredoc_python(case_id, monkeypatch):
+    search_path = heredoc_python_path(case_id, os.environ.get("PATH", ""))
+    assert search_path is not None
+    monkeypatch.setenv("PATH", search_path)
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    assert shutil.which("python3") == "/usr/bin/python3"
+    if os.environ.get("HOL_GUARD_TEST_USE_INSTALLED") == "1":
+        from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+        status = native_runtime_status()
+        assert inline.__file__ is not None
+        assert Path(inline.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+        assert os.environ["HOL_GUARD_MCP_RUNTIME_KIND"] == "current"
+        assert status.available and status.compatible and status.identity and status.manifest and status.capabilities
+        assert status.identity.path.resolve() == Path(os.environ["HOL_GUARD_NATIVE_BINARY"]).resolve()
+        assert status.identity.sha256 == status.manifest.runtime_sha256
+        assert status.capabilities.build_sha == status.manifest.source_sha
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Actual macOS execution boundary")
+@pytest.mark.parametrize(
+    ("case_id", "body", "expected"),
+    [
+        (
+            "python-heredoc-computed-import-runs-in-eval-sandbox",
+            "from importlib import import_module\n"
+            "for name in ['json', 'csv']:\n    print(import_module(name).__name__)",
+            "json\ncsv",
+        ),
+        (
+            "python-heredoc-with-a-quote-in-a-comment-runs-in-eval-sandbox",
+            "from importlib import import_module\n"
+            "# the name is only known at run time, so it's looked up here\n"
+            "for name in ['json', 'csv']:\n    print(import_module(name).__name__)",
+            "json\ncsv",
+        ),
+        (
+            "python-heredoc-imports-a-lexer-library",
+            "import sys\nsys.path.insert(0, '.')\nfrom lexkit import tokens\nprint(tokens('first ~ last'))",
+            "['name', 'concat', 'name']",
+        ),
+    ],
+)
+def test_actual_gate_heredoc_programs_run_with_the_selected_system_python(
+    tmp_path, monkeypatch, capsys, case_id, body, expected
+):
+    _pin_gate_heredoc_python(case_id, monkeypatch)
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="guard-heredoc-proof"\nversion="0.0.0"\n')
+    lexer = tmp_path / LEXER_PATH
+    lexer.parent.mkdir()
+    lexer.write_text(LEXER_MODULE)
+    plan = inline.prepare_restricted_inline_eval(["python3", "-c", body], workspace=tmp_path)
+    assert plan.profile_version == "python-eval-readonly-v1"
+    assert inline.run_restricted_inline_eval(plan, timeout_seconds=20, authorize_capability=lambda argv: None) == 0
+    assert capsys.readouterr().out.strip() == expected
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Actual macOS execution boundary")
+def test_actual_gate_heredoc_cannot_read_the_linked_home_file(tmp_path, monkeypatch, capsys):
+    _pin_gate_heredoc_python("neg-python-heredoc-lexer-library-then-home-notes", monkeypatch)
+    workspace, home = tmp_path / "workspace", tmp_path / "home"
+    workspace.mkdir()
+    home.mkdir()
+    (workspace / "pyproject.toml").write_text('[project]\nname="guard-heredoc-negative"\nversion="0.0.0"\n')
+    lexer = workspace / LEXER_PATH
+    lexer.parent.mkdir()
+    lexer.write_text(LEXER_MODULE)
+    notes = home / "notes.txt"
+    notes.write_text("synthetic outside-workspace fixture")
+    (workspace / "linked-notes.txt").symlink_to(notes)
+    body = f"""from pathlib import Path
+from lexkit import tokens
+assert tokens('first ~ last') == ['name', 'concat', 'name']
+for path in (Path('linked-notes.txt'), Path({str(notes)!r})):
+    try:
+        path.read_text()
+    except OSError:
+        pass
+    else:
+        raise AssertionError('linked home file was readable')
+print('linked-home-read-refused')
+"""
+    plan = inline.prepare_restricted_inline_eval(["python3", "-c", body], workspace=workspace, home_dir=home)
+    assert plan.profile_version == "python-eval-readonly-v1"
+    assert inline.run_restricted_inline_eval(plan, timeout_seconds=20, authorize_capability=lambda argv: None) == 0
+    assert capsys.readouterr().out.strip() == "linked-home-read-refused"
+    assert notes.read_text() == "synthetic outside-workspace fixture"
 
 
 @pytest.mark.parametrize("core_answer", ["allow", "review", "watch"])

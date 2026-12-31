@@ -45,7 +45,6 @@ class TestEvalLiterals:
         [
             "const count = '1' - eval() - '2';",
             "const next = 'prefix:' in new Function() in 'other';",
-            "const label = 'new Function(value)';",
             "const label = `Example ${new Function()}`;",
             "const result = 'key' in eval() && 'other';",
             "const result = 'prefix:' in eval() in 'other';",
@@ -53,13 +52,27 @@ class TestEvalLiterals:
             "const title = 'Avoid eval()'; const value = 'prefix:' - eval() - 'other';",
             "const label = 'Unsafe ' + eval() + ' usage';",
             "const label = `Example ${eval(value)}`;",
-            "const label = 'Unsafe eval(value) usage';",
-            "const label = 'eval(), eval(value)';",
         ],
     )
     def test_keeps_ambiguous_or_interpolated_examples(self, tmp_path: Path, source: str):
         (tmp_path / "example.ts").write_text(source, encoding="utf-8")
         assert not check_no_eval(tmp_path).passed
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "const label = 'new Function(value)';",
+            "const label = 'Unsafe eval(value) usage';",
+            "const label = 'eval(), eval(value)';",
+        ],
+    )
+    def test_label_with_a_full_call_counts_only_where_text_can_run(self, tmp_path: Path, source: str):
+        path = tmp_path / "example.ts"
+        path.write_text(source, encoding="utf-8")
+        assert check_no_eval(tmp_path).passed
+        for sink in ("setTimeout(label);", "window[name](label);", "fs.writeFileSync(path, label);"):
+            path.write_text(f"{source}\n{sink}", encoding="utf-8")
+            assert not check_no_eval(tmp_path).passed
 
     @pytest.mark.parametrize(
         "note",

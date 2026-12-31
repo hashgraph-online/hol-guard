@@ -8,7 +8,28 @@ use crate::resident_protocol::encode_response;
 
 pub(crate) const HOOK_REVIEW_BINDING_FEATURE: &str = "hook-review-binding-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-review-binding-request.v1";
-const RESULT_SCHEMA: &str = "guard-hook-review-binding-result.v1";
+pub(crate) const RESULT_SCHEMA: &str = "guard-hook-review-binding-result.v1";
+
+const COMMITTED_FIELDS: [&str; 6] = [
+    "epoch",
+    "mutation_revision",
+    "phase",
+    "effective_digest",
+    "authority_key_id",
+    "pack_program_digest",
+];
+
+/// The caller checks the complete ordered projection before comparing two
+/// unleased observations. Keep the field order identical on older residents.
+pub(crate) fn transport() -> Value {
+    json!({
+        "schema": REQUEST_SCHEMA,
+        "feature": HOOK_REVIEW_BINDING_FEATURE,
+        "timeout_ms": 250,
+        "marker": COMMITTED_FIELDS,
+        "suffix": ["business_identity_hex", "cli_revision"],
+    })
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -74,7 +95,7 @@ pub(crate) fn evaluate(request: &HookReviewBindingRequestV1) -> Result<Vec<u8>, 
     if let Some(policy_binding) = request.policy_binding.as_ref() {
         return evaluate_policy_binding(&request.request_id, policy_binding);
     }
-    let identity = hex::decode(&request.business_identity_hex)
+    hex::decode(&request.business_identity_hex)
         .map_err(|_| "hook_review_binding_identity_invalid".to_owned())?;
     let marker = request
         .marker
@@ -83,29 +104,12 @@ pub(crate) fn evaluate(request: &HookReviewBindingRequestV1) -> Result<Vec<u8>, 
     if !marker.is_empty() && marker.get("phase").and_then(Value::as_str) != Some("committed") {
         return Err("hook_review_binding_marker_not_committed".to_owned());
     }
-    let token = json!([
-        marker.get("epoch").cloned().unwrap_or(Value::Null),
-        marker
-            .get("mutation_revision")
-            .cloned()
-            .unwrap_or(Value::Null),
-        marker.get("phase").cloned().unwrap_or(Value::Null),
-        marker
-            .get("effective_digest")
-            .cloned()
-            .unwrap_or(Value::Null),
-        marker
-            .get("authority_key_id")
-            .cloned()
-            .unwrap_or(Value::Null),
-        marker
-            .get("pack_program_digest")
-            .cloned()
-            .unwrap_or(Value::Null),
-        request.business_identity_hex,
-        request.cli_revision.map_or(Value::Null, Value::from),
-    ]);
-    let _ = identity;
+    let mut token: Vec<Value> = COMMITTED_FIELDS
+        .iter()
+        .map(|key| marker.get(*key).cloned().unwrap_or(Value::Null))
+        .collect();
+    token.push(Value::String(request.business_identity_hex.clone()));
+    token.push(request.cli_revision.map_or(Value::Null, Value::from));
     encode_response(&json!({
         "schema": RESULT_SCHEMA,
         "result": {"request_id": request.request_id, "token": token},

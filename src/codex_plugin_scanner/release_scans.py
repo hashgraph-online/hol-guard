@@ -75,7 +75,8 @@ def _changes(inputs: list[dict[str, object]]) -> dict[str, object]:
 def _scan(
     tree: Path, commit: Path, revision: str, checkout_name: str, inputs: list[dict[str, object]] | None = None
 ) -> tuple[ScanResult, dict[str, object], int]:
-    options = ScanOptions()
+    # The comparison uses static findings and coverage, not trust report scores.
+    options = ScanOptions(include_trust=False)
     result, measurement, root = measured_scan(tree, revision, commit, options, checkout_name=checkout_name)
     coverage = _coverage(result, "static")
 

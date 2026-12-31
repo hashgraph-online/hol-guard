@@ -293,6 +293,8 @@ pub(in crate::pretool) fn shim_registry_fetch(
     cwd: &Path,
     home: Option<&str>,
 ) -> Option<ShimFetch> {
+    let named = by_launcher_name(command);
+    let command = named.as_deref().unwrap_or(command);
     let quoted: Vec<String> = command
         .iter()
         .map(|word| format!("'{}'", word.replace('\'', r"'\''")))
@@ -339,19 +341,29 @@ pub(in crate::pretool) fn shim_registry_fetch(
     })
 }
 
+/// `command` with a Windows launcher path such as `C:\nodejs\npx.CMD` written
+/// as the name a person types, so both spellings get one answer.
+fn by_launcher_name(command: &[String]) -> Option<Vec<String>> {
+    let program = command.first()?;
+    let name = crate::package_intent_common::command_name(program);
+    if !matches!(name.as_str(), "npx" | "bunx" | "bun") || *program == name {
+        return None;
+    }
+    let mut named = command.to_vec();
+    named[0] = name;
+    Some(named)
+}
+
 /// Whether the words themselves name a fetching runner, for a command the
 /// parser did not read as one.
 fn names_fetching_runner(command: &[String]) -> bool {
     let Some((program, rest)) = command.split_first() else {
         return false;
     };
-    match Path::new(program)
-        .file_name()
-        .and_then(|name| name.to_str())
-    {
-        Some("npx" | "bunx") => true,
+    match program.as_str() {
+        "npx" | "bunx" => true,
         // Bun reads options before its verb, some with a value of their own.
-        Some("bun") => match rest.first() {
+        "bun" => match rest.first() {
             Some(first) if first.starts_with('-') => rest.iter().any(|word| word == "x"),
             first => first.is_some_and(|verb| verb == "x"),
         },

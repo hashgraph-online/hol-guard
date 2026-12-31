@@ -5,7 +5,6 @@
 //! sandbox runs the script as it runs one without it.
 
 use crate::windows_chains::*;
-use guard_command::contained_entry;
 use guard_command::pretool::windows_container::answering;
 use guard_command::pretool::windows_workspace::{
     read_only_script, split, split_boxed, split_with_hosts,
@@ -55,9 +54,7 @@ impl Bench {
     }
 
     fn weigh(&self, on: bool, command: &str) -> (String, String) {
-        let names = on.then(|| "claude-code".to_owned()).into_iter().collect();
-        let gate = contained_entry::Gate::new(names).unwrap();
-        contained_entry::write(self.guard_home.path(), &gate).unwrap();
+        set_switch(self.guard_home.path(), on);
         let environment = guard_contracts::GuardExecutionEnvironmentV1 {
             path: std::env::var("PATH").unwrap_or_default(),
             environment_digest: "0".repeat(64),
@@ -129,8 +126,8 @@ fn the_setting_is_read_for_the_project_sandbox_alone() {
     }
     // Beside a Git step it is not the script that was judged to only read.
     let listed = "git status --short; PYTHONPATH=lib python3 reads.py";
-    assert!(!split_with_hosts(listed, &bench.work, bench.home.to_str())
-        .is_some_and(|chain| read_only_script(&chain).is_some()));
+    let chain = split_with_hosts(listed, &bench.work, bench.home.to_str());
+    assert!(chain.is_none_or(|chain| read_only_script(&chain).is_none()));
 }
 
 #[test]

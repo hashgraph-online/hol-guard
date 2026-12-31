@@ -76,7 +76,13 @@ the same waiting, the same stop and the same Watch check. Three things differ:
 - A computer that does not allow `cmd.exe` commands gets no guard either.
 
 An existing install gets the guarded hook when Guard next writes Claude Code's
-settings. The Codex hooks on Windows have no such guard yet.
+settings.
+
+Codex may start a hook from `cmd.exe` or from PowerShell, so on Windows its two
+stopping hooks run through a small batch file in Guard's home, with the same
+waiting, stop and Watch check. The first two differences above apply to it. If
+that file is removed or changed, the hook is no longer guarded until Guard next
+writes Codex's settings; `hol-guard install codex` writes both again.
 
 A pair whose harness fails open in any mode, with neither the shell shim
 (`SHIM_CHECKS_PASSED`) nor the session envelope in force, cannot pass the
@@ -220,7 +226,9 @@ a test fails when this section is stale.
 
 Each row is computed from the harness's built-in profile. "Can be routed to the box"
 describes capability, not what runs there today: the harness has a direct delivery
-route, and the platform has a workspace box (macOS and Linux; Windows has none yet).
+route, and the platform has a box that takes a whole shell command (macOS and Linux).
+The Windows box has no shell in it and takes the calls of Claude Code and Codex only;
+it is not counted in these tables.
 A shell call is routed into the box only when the box is turned on for the harness
 and Guard's verdict for that call is sandbox-required. A call Guard allows runs as
 the agent issued it. The box is on by default only for the pairs in

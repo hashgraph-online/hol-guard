@@ -1,3 +1,9 @@
+export function workNameProblem(name: string) {
+  if (name.trim().length > 80) return "Shorten your work name to 80 characters or fewer.";
+  if (/[\p{Cc}\p{Bidi_Control}]/u.test(name.trim())) return "Retype your name without hidden formatting or control characters.";
+  return "";
+}
+
 export function isDeviceRef(ref?: string | null): ref is string {
   return typeof ref === "string" && /^device:[a-f0-9]{64}$/.test(ref);
 }
@@ -46,6 +52,16 @@ export function profileLabels(profiles: Profile[] = []) {
 }
 
 type Destination = { network_id: string; display_name: string };
+
+// Local invitation names are for display only. Use the full address if two choices look alike.
+export function recipientLabels(recipients: { key_id: string; uaid: string; local_label?: string }[]) {
+  const ambiguous = ambiguousLabels(recipients.map(r => r.local_label || r.uaid));
+  return (key: unknown, address?: string) => {
+    const peer = recipients.find(r => r.key_id === key && (!address || r.uaid === address));
+    if (!peer?.local_label) return address ?? String(key ?? "");
+    return ambiguous(peer.local_label) ? peer.local_label + " · " + peer.uaid : peer.local_label;
+  };
+}
 
 export function networkLabels(networks: Destination[]) {
   const ambiguous = ambiguousLabels(networks.map(n => n.display_name));

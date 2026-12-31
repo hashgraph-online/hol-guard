@@ -1,0 +1,224 @@
+{
+  "schema": "guard.scanner-guard-coverage-table.v1",
+  "contract_sha256": "5bf4663b0108426273dc23a6d9a740b022f3e0849f0f95408ff1c6f51b800535",
+  "coverage": {
+    "claude-code": [
+      {
+        "surface": "mcp_tool",
+        "status": "configured",
+        "claims": [
+          {
+            "event": "PreToolUse",
+            "mode": "blocking",
+            "state": "configured",
+            "actions": [
+              "approval",
+              "block",
+              "observe"
+            ]
+          }
+        ]
+      },
+      {
+        "surface": "prompt",
+        "status": "configured",
+        "claims": [
+          {
+            "event": "UserPromptSubmit",
+            "mode": "screening",
+            "state": "configured",
+            "actions": [
+              "approval",
+              "block",
+              "observe"
+            ]
+          }
+        ]
+      },
+      {
+        "surface": "shell",
+        "status": "configured",
+        "claims": [
+          {
+            "event": "PreToolUse",
+            "mode": "blocking",
+            "state": "configured",
+            "actions": [
+              "approval",
+              "block",
+              "observe"
+            ]
+          }
+        ]
+      },
+      {
+        "surface": "tool_result",
+        "status": "observe_only",
+        "claims": [
+          {
+            "event": "PostToolUse",
+            "mode": "observe",
+            "state": "observe_only",
+            "actions": [
+              "observe"
+            ]
+          }
+        ]
+      }
+    ],
+    "codex": [
+      {
+        "surface": "mcp_tool",
+        "status": "configured",
+        "claims": [
+          {
+            "event": "PreToolUse",
+            "mode": "blocking",
+            "state": "configured",
+            "actions": [
+              "approval",
+              "block",
+              "observe"
+            ]
+          }
+        ]
+      },
+      {
+        "surface": "prompt",
+        "status": "configured",
+        "claims": [
+          {
+            "event": "UserPromptSubmit",
+            "mode": "screening",
+            "state": "configured",
+            "actions": [
+              "approval",
+              "block",
+              "observe"
+            ]
+          }
+        ]
+      },
+      {
+        "surface": "shell",
+        "status": "configured",
+        "claims": [
+          {
+            "event": "PreToolUse",
+            "mode": "blocking",
+            "state": "configured",
+            "actions": [
+              "approval",
+              "block",
+              "observe"
+            ]
+          }
+        ]
+      },
+      {
+        "surface": "tool_result",
+        "status": "observe_only",
+        "claims": [
+          {
+            "event": "PostToolUse",
+            "mode": "observe",
+            "state": "observe_only",
+            "actions": [
+              "observe"
+            ]
+          }
+        ]
+      }
+    ],
+    "gemini": [
+      {
+        "surface": "mcp_tool",
+        "status": "unsupported",
+        "claims": [
+          {
+            "event": "mcp_tool",
+            "mode": "declared",
+            "state": "unsupported",
+            "actions": [
+              "observe"
+            ]
+          }
+        ]
+      },
+      {
+        "surface": "shell",
+        "status": "unsupported",
+        "claims": [
+          {
+            "event": "shell",
+            "mode": "declared",
+            "state": "unsupported",
+            "actions": [
+              "observe"
+            ]
+          }
+        ]
+      }
+    ],
+    "kimi": [
+      {
+        "surface": "prompt",
+        "status": "unsupported",
+        "claims": [
+          {
+            "event": "prompt",
+            "mode": "declared",
+            "state": "unsupported",
+            "actions": [
+              "observe"
+            ]
+          }
+        ]
+      },
+      {
+        "surface": "shell",
+        "status": "unsupported",
+        "claims": [
+          {
+            "event": "shell",
+            "mode": "declared",
+            "state": "unsupported",
+            "actions": [
+              "observe"
+            ]
+          }
+        ]
+      }
+    ],
+    "opencode": [
+      {
+        "surface": "mcp_tool",
+        "status": "unsupported",
+        "claims": [
+          {
+            "event": "mcp_tool",
+            "mode": "declared",
+            "state": "unsupported",
+            "actions": [
+              "observe"
+            ]
+          }
+        ]
+      },
+      {
+        "surface": "shell",
+        "status": "unsupported",
+        "claims": [
+          {
+            "event": "shell",
+            "mode": "declared",
+            "state": "unsupported",
+            "actions": [
+              "observe"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

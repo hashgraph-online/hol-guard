@@ -13,17 +13,15 @@ from codex_plugin_scanner.guard.approval_gate import (
     update_settings,
 )
 from codex_plugin_scanner.guard.cli import commands_lifecycle_gate as lifecycle
-from codex_plugin_scanner.guard.codex_harness_client import _hook_manifest_spec
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.codex_publication_inverse_authorization import authorize_codex_publication_inverse
 from codex_plugin_scanner.guard.codex_publication_inverse_plan import (
     PUBLICATION_INVERSE_ACTION,
-    bind_codex_publication_inverse_verification,
-    prepare_authenticated_hook_publication_inverse,
 )
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeIdentity
 from codex_plugin_scanner.guard.runtime_transition import TransitionError
+from tests.codex_manifest_support import bind_inverse, unbound_inverse
 
 from .test_codex_hook_recovery import crash, installed  # noqa: F401 -- shared isolated fixture
 from .test_codex_publication_inverse_plan import participant_digests
@@ -43,8 +41,8 @@ def inverse(installed, tmp_path, monkeypatch):  # noqa: F811
         native, metadata.st_size, metadata.st_mtime_ns, hashlib.sha256(native.read_bytes()).hexdigest()
     )
     with codex_install_transaction(context.guard_home, config, actor="prepare-inverse-review"):
-        plan = prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context))
-        bound = bind_codex_publication_inverse_verification(
+        plan = unbound_inverse(context)
+        bound = bind_inverse(
             plan,
             expected_runtime=identity,
             workspace=tmp_path,

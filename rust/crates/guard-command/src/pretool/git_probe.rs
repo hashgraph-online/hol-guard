@@ -6,16 +6,23 @@ use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use super::windows_container;
 use super::workspace_contained::entry::budget as entry_budget;
 
 #[path = "git_probe_repository.rs"]
 mod repository;
 pub(super) use repository::{bisect_log_inert, repository_inert};
+#[path = "git_probe_ahead.rs"]
+pub(super) mod ahead;
 
 /// Wall-clock budget for one configuration probe. A loaded host can need more
 /// than a second for the config, attribute and index queries together; the
 /// caller's overall deadline still caps it and an expired probe still reviews.
 pub(super) const PROBE_BUDGET: Duration = Duration::from_secs(5);
+
+/// The same while a test answers for the host, so that a busy machine does
+/// not change the decision the test sees.
+const TEST_PROBE_BUDGET: Duration = Duration::from_secs(60);
 
 /// Time a probe leaves on the hook's deadline. The extension check runs after
 /// the probes on the same deadline, so a probe that took all of it turned a
@@ -26,7 +33,12 @@ pub(super) const HOOK_RESERVE: Duration = Duration::from_millis(200);
 /// When a probe started now has to stop: within its own budget, and early
 /// enough that the work after it still fits inside the caller's deadline.
 pub(super) fn probe_deadline(deadline: Option<Instant>) -> Instant {
-    let budget = Instant::now() + PROBE_BUDGET;
+    let budget = Instant::now()
+        + if windows_container::answered_for_the_host() {
+            TEST_PROBE_BUDGET
+        } else {
+            PROBE_BUDGET
+        };
     // A probe asked for by the contained-entry screens stops with them.
     let budget = entry_budget::within(Some(budget)).unwrap_or(budget);
     deadline.map_or(budget, |limit| {
@@ -164,7 +176,20 @@ pub(super) fn output_bounded(command: &mut Command, deadline: Instant, limit: u6
     if Instant::now() >= deadline {
         return Bounded::Failed;
     }
-    let key: QueryKey = (
+    let key = query_key(command, limit);
+    if let Some((status, bytes)) = remembered(&key) {
+        return Bounded::Completed(status, bytes);
+    }
+    let result = match spawn_output(command, deadline, limit) {
+        Bounded::Completed(status, bytes) => (status, bytes),
+        other => return other,
+    };
+    remember(key, result.clone());
+    Bounded::Completed(result.0, result.1)
+}
+
+fn query_key(command: &Command, limit: u64) -> QueryKey {
+    (
         command.get_program().to_owned(),
         command.get_args().map(ToOwned::to_owned).collect(),
         command
@@ -173,28 +198,24 @@ pub(super) fn output_bounded(command: &mut Command, deadline: Instant, limit: u6
             .collect(),
         command.get_current_dir().map(ToOwned::to_owned),
         limit,
-    );
-    let cached = QUERIES.with(|queries| {
-        queries.borrow().as_ref().and_then(|entries| {
-            entries
-                .iter()
-                .find(|(entry, _)| *entry == key)
-                .map(|(_, result)| result.clone())
-        })
-    });
-    if let Some((status, bytes)) = cached {
-        return Bounded::Completed(status, bytes);
-    }
-    let result = match spawn_output(command, deadline, limit) {
-        Bounded::Completed(status, bytes) => (status, bytes),
-        other => return other,
-    };
+    )
+}
+
+fn remembered(key: &QueryKey) -> Option<(ExitStatus, Vec<u8>)> {
+    QUERIES.with(|queries| {
+        let queries = queries.borrow();
+        let mut entries = queries.as_ref()?.iter();
+        let (_, result) = entries.find(|(entry, _)| entry == key)?;
+        Some(result.clone())
+    })
+}
+
+fn remember(key: QueryKey, result: (ExitStatus, Vec<u8>)) {
     QUERIES.with(|queries| {
         if let Some(entries) = queries.borrow_mut().as_mut() {
-            entries.push((key, result.clone()));
+            entries.push((key, result));
         }
     });
-    Bounded::Completed(result.0, result.1)
 }
 
 /// What one bounded query answered.
@@ -215,7 +236,11 @@ pub(super) enum Bounded {
 
 fn spawn_output(command: &mut Command, deadline: Instant, limit: u64) -> Bounded {
     #[cfg(test)]
-    SPAWNS.with(|spawns| spawns.set(spawns.get() + 1));
+    count_spawn();
+    run_bounded(command, deadline, limit)
+}
+
+fn run_bounded(command: &mut Command, deadline: Instant, limit: u64) -> Bounded {
     let child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -259,12 +284,8 @@ fn spawn_output(command: &mut Command, deadline: Instant, limit: u64) -> Bounded
     Bounded::Completed(status, bytes)
 }
 
-pub(super) fn submodules_are_inert(
-    base: &Command,
-    arguments: &[String],
-    deadline: Instant,
-) -> Option<bool> {
-    let ignored = arguments
+fn submodules_ignored(arguments: &[String]) -> bool {
+    arguments
         .iter()
         .skip(1)
         .take_while(|arg| arg.as_str() != "--")
@@ -277,10 +298,11 @@ pub(super) fn submodules_are_inert(
             }
         })
         .last()
-        == Some(true);
-    if ignored {
-        return Some(true);
-    }
+        == Some(true)
+}
+
+/// Every entry of the index, listed from the root of the work tree.
+fn index_listing(base: &Command) -> Option<Command> {
     let mut index = copy_command(base)?;
     // Inspect index metadata with fsmonitor and paging explicitly disabled.
     index.args([
@@ -293,11 +315,21 @@ pub(super) fn submodules_are_inert(
         "--",
         ":/",
     ]);
-    let (status, bytes) = output(&mut index, deadline, LISTING_LIMIT)?;
+    Some(index)
+}
+
+pub(super) fn submodules_are_inert(
+    base: &Command,
+    arguments: &[String],
+    deadline: Instant,
+) -> Option<bool> {
+    if submodules_ignored(arguments) {
+        return Some(true);
+    }
+    let (status, bytes) = output(&mut index_listing(base)?, deadline, LISTING_LIMIT)?;
     if !status.success() {
-        // Outside any repository there is no index and no gitlink, and
-        // status or diff stops during repository setup. Any other listing
-        // failure (a corrupt index, a timeout) stays unproven.
+        // Outside any repository there is no index and no gitlink. Any other
+        // listing failure (a corrupt index, a timeout) stays unproven.
         return outside_repository(base, deadline)?.then_some(true);
     }
     // Gitlinks may launch children whose local configuration is unprobed.

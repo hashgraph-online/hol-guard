@@ -101,6 +101,34 @@ def test_webcrawl_launch_package_is_version_pinned() -> None:
     }
 
 
+def test_cursormesh_tab_group_release_requires_review_after_local_opt_in() -> None:
+    path = _FILESYSTEM.with_name("mcp.cursormesh.json")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="npx",
+        args=("-y", payload["launch"]["package"]),
+        transport="stdio",
+    )
+    artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="cursormesh",
+        tool_name="release_cursor",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="stdio",
+        server_identity=identity,
+    )
+    catalog_id = "command.mcp-cursormesh"
+    assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(cloud_only, artifact, "allow") is None
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
+
+
 def test_webcrawl_unlisted_tools_require_review_once_locally_enabled() -> None:
     payload = _webcrawl_payload()
     assert mcp_tool_state(payload, "web_monitor") == "review"
@@ -852,10 +880,10 @@ def test_tisty_contribution_is_external_opt_in_and_gates_tools() -> None:
     assert len(declared) == len(payload["tools"])
     assert "allow" not in declared.values()
     assert declared == {
-        "workspace_catch_up": "inherit",
+        "workspace_resume": "inherit",
         "workspace_search": "inherit",
         "workspace_read": "inherit",
-        "workspace_guide": "inherit",
+        "workspace_help": "inherit",
         "task_create": "review",
         "task_update": "review",
         "task_edit_steps": "review",

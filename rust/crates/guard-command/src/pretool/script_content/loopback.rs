@@ -85,7 +85,7 @@ static LISTEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.\s*listen\s*\("
 ///
 /// The host is not what keeps the server local. On macOS a Seatbelt
 /// `localhost` inbound rule matches every local address, so the grant bounds
-/// the port, not the interface; outbound stays limited to this host. On
+/// the port, and [`super::local_servers`] keeps the server on this machine. On
 /// Linux the sandbox has a private loopback.
 static LISTEN_REST: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -334,7 +334,9 @@ pub(crate) fn launch_loopback_ports(
                     Language::Python if python_network(&code) => None,
                     Language::Python => continue,
                     Language::Node if NODE_NETWORK.is_match(&code) => {
-                        node_loopback_ports(&code, home_dir)
+                        kept_on_this_machine(&model.segments, index, &[source.to_owned()], context)
+                            .then(|| node_loopback_ports(&code, home_dir))
+                            .flatten()
                     }
                     Language::Node => continue,
                 }
@@ -356,7 +358,7 @@ pub(crate) fn launch_loopback_ports(
                 if may_rewrite(&model.segments, index) {
                     return Vec::new();
                 }
-                match script_ports(script, context) {
+                match script_ports(&model.segments, index, script, context) {
                     Some(found) => found,
                     None => continue,
                 }
@@ -411,7 +413,12 @@ pub(super) fn may_rewrite(segments: &[crate::CommandSegmentV1], launch: usize) -
 /// the command was judged: `None` when it cannot be read or uses no network,
 /// and otherwise the loopback ports it earns, if any.
 #[cfg_attr(not(unix), allow(dead_code))]
-fn script_ports(script: &str, context: PathContext<'_>) -> Option<Option<BTreeSet<u16>>> {
+fn script_ports(
+    segments: &[crate::CommandSegmentV1],
+    launch: usize,
+    script: &str,
+    context: PathContext<'_>,
+) -> Option<Option<BTreeSet<u16>>> {
     if !super::read_paths::verified_path_context(context.home_dir, context.cwd) {
         return None;
     }
@@ -421,10 +428,25 @@ fn script_ports(script: &str, context: PathContext<'_>) -> Option<Option<BTreeSe
         .iter()
         .any(|source| NODE_NETWORK.is_match(&code_lines(Language::Node, source)));
     network.then(|| {
-        (complete && in_working_directory(&path, context))
-            .then(|| program_ports(&sources, context.home_dir))
-            .flatten()
+        (complete
+            && in_working_directory(&path, context)
+            && kept_on_this_machine(segments, launch, &sources, context))
+        .then(|| program_ports(&sources, context.home_dir))
+        .flatten()
     })
+}
+
+/// Whether nothing the command runs could answer other machines on a port the
+/// program at `launch` earns. Only macOS needs the check: the Linux box has a
+/// loopback of its own.
+pub(super) fn kept_on_this_machine(
+    segments: &[crate::CommandSegmentV1],
+    launch: usize,
+    sources: &[String],
+    context: PathContext<'_>,
+) -> bool {
+    !cfg!(target_os = "macos")
+        || super::local_servers::stay_on_this_machine(segments, launch, sources, context)
 }
 
 /// Whether the canonical script `path` lies under the working directory,

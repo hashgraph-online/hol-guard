@@ -26,25 +26,58 @@ pub(crate) fn prepared_precheck(
     request_id: &str,
     authority_resolved: bool,
 ) -> Value {
-    let field = |row: &Value, key| json!(row.get(key).and_then(Value::as_str));
-    let facts = CodexLiveAllowPrecheckQueryV1 {
-        resolution_action: field(request, "resolution_action"),
-        artifact_hash: field(request, "artifact_hash"),
-        row_request_id: field(request, "request_id"),
-        stored_envelope: json!(request
-            .get("action_envelope_json")
-            .and_then(Value::as_object)),
-        previous_resolution_action: field(previous, "resolution_action"),
-        previous_status: field(previous, "status"),
-        request_id: json!(request_id),
+    let rows = [request, previous];
+    let facts = row_facts(
+        |row, key, kind| {
+            let value = &rows[row][key];
+            match kind {
+                Column::Text => json!(value.as_str()),
+                Column::Object => json!(value.as_object()),
+            }
+        },
+        json!(request_id),
+        authority_resolved,
+    );
+    let workspace = request[WORKSPACE].as_str().filter(|path| !path.is_empty());
+    json!({"facts": facts, "workspace": workspace})
+}
+
+const WORKSPACE: &str = "workspace";
+const REQUEST: usize = 0;
+const PREVIOUS: usize = 1;
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Column {
+    Text,
+    Object,
+}
+
+// Current stores read the columns locally. For older stores, publish the
+// same selectors so the transport forwards only these columns, never the
+// complete approval or resume row.
+fn row_facts(
+    field: impl Fn(usize, &str, Column) -> Value,
+    request_id: Value,
+    authority_resolved: bool,
+) -> CodexLiveAllowPrecheckQueryV1 {
+    CodexLiveAllowPrecheckQueryV1 {
+        resolution_action: field(REQUEST, "resolution_action", Column::Text),
+        artifact_hash: field(REQUEST, "artifact_hash", Column::Text),
+        row_request_id: field(REQUEST, "request_id", Column::Text),
+        stored_envelope: field(REQUEST, "action_envelope_json", Column::Object),
+        previous_resolution_action: field(PREVIOUS, "resolution_action", Column::Text),
+        previous_status: field(PREVIOUS, "status", Column::Text),
+        request_id,
         authority_resolved,
         hook_event_name: Value::Null,
         fresh_envelope: Value::Null,
-    };
-    let workspace = request["workspace"]
-        .as_str()
-        .filter(|path| !path.is_empty());
-    json!({"facts": facts, "workspace": workspace})
+    }
+}
+
+pub(crate) fn legacy_row_layout() -> Value {
+    let facts = row_facts(|row, key, kind| json!([row, key, kind]), Value::Null, false);
+    json!({"facts": facts, "workspace": [REQUEST, WORKSPACE, Column::Text]})
 }
 
 pub(crate) fn codex_live_allow_precheck(query: &CodexLiveAllowPrecheckQueryV1) -> Value {

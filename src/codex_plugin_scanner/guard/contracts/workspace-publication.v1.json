@@ -33,5 +33,51 @@
     [[true, false], "queue"],
     [[false, true], "unchanged"],
     [[true, true], "unchanged"]
+  ],
+  "read": [
+    [[false, false, false, false], "wait"],
+    [[true, false, false, false], "snapshot"],
+    [[false, true, false, false], "wait"],
+    [[true, true, false, false], "wait"],
+    [[false, false, true, false], "wait"],
+    [[true, false, true, false], "snapshot"],
+    [[false, true, true, false], "wait"],
+    [[true, true, true, false], "verify"],
+    [[false, false, false, true], "wait"],
+    [[true, false, false, true], "snapshot"],
+    [[false, true, false, true], "wait"],
+    [[true, true, false, true], "wait"],
+    [[false, false, true, true], "wait"],
+    [[true, false, true, true], "snapshot"],
+    [[false, true, true, true], "wait"],
+    [[true, true, true, true], "wait"]
+  ],
+  "coverage": [
+    [[false, false, false], "cache"],
+    [[true, false, false], "wait"],
+    [[false, true, false], "cache"],
+    [[true, true, false], "cache"],
+    [[false, false, true], "probe_on_miss"],
+    [[true, false, true], "wait"],
+    [[false, true, true], "probe_on_miss"],
+    [[true, true, true], "cache"]
+  ],
+  "finish": [
+    [[false, false, false, false], "wait"],
+    [[true, false, false, false], "snapshot"],
+    [[false, true, false, false], "probe"],
+    [[true, true, false, false], "snapshot"],
+    [[false, false, true, false], "wait"],
+    [[true, false, true, false], "snapshot"],
+    [[false, true, true, false], "wait"],
+    [[true, true, true, false], "snapshot"],
+    [[false, false, false, true], "wait"],
+    [[true, false, false, true], "snapshot"],
+    [[false, true, false, true], "probe"],
+    [[true, true, false, true], "snapshot"],
+    [[false, false, true, true], "promote"],
+    [[true, false, true, true], "snapshot"],
+    [[false, true, true, true], "promote"],
+    [[true, true, true, true], "snapshot"]
   ]
 }

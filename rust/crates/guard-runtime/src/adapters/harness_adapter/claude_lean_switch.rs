@@ -36,12 +36,15 @@ const PRIVATE_MODE: u32 = 0o600;
 
 enum Action {
     Status,
-    On { limit: u64, subagents: bool },
+    On {
+        limit: u64,
+        denied: &'static [&'static str],
+    },
     Off,
 }
 
 /// `{switch: "claude", action, home_dir, claude_home?, limit?, subagents?,
-/// text?}`; the answer has the shape of the Codex switch's.
+/// workflows?, text?}`; the answer has the shape of the Codex switch's.
 pub(crate) fn dispatch(args: &Map<String, Value>, guard_home: &str) -> KindResult {
     let home = args
         .get("home_dir")
@@ -59,7 +62,12 @@ pub(crate) fn dispatch(args: &Map<String, Value>, guard_home: &str) -> KindResul
         Some(Value::Bool(flag)) => Ok(*flag),
         Some(_) => Err(ERR_INVALID),
     };
-    let subagents = flag("subagents", true)?;
+    let denied: &'static [&'static str] = match (flag("subagents", true)?, flag("workflows", true)?)
+    {
+        (false, _) => &super::SUBAGENT_TOOLS,
+        (true, false) => &[super::WORKFLOW_TOOL],
+        (true, true) => &[],
+    };
     let wants_text = flag("text", false)?;
     let action = args
         .get("action")
@@ -89,7 +97,7 @@ pub(crate) fn dispatch(args: &Map<String, Value>, guard_home: &str) -> KindResul
                         TOO_LARGE
                     })?,
                 },
-                subagents,
+                denied,
             },
         };
         run(&ctx, &action)
@@ -236,7 +244,7 @@ fn plan(ctx: &Ctx, path: &Path, action: &Action) -> Result<Plan, &'static str> {
     }
     let found = state(&settings, record.as_ref());
     let next = match action {
-        Action::On { limit, subagents } => {
+        Action::On { limit, denied } => {
             let contract = contract().map_err(|_| UNAVAILABLE)?;
             let wire = claude_settings::wire_object(&settings.entries);
             if !missing_events(&contract, &wire).is_ok_and(|missing| missing.is_empty()) {
@@ -258,7 +266,7 @@ fn plan(ctx: &Ctx, path: &Path, action: &Action) -> Result<Plan, &'static str> {
             Some(turn_on(
                 &mut settings,
                 Record::for_limit(path, *limit),
-                *subagents,
+                denied,
             ))
         }
         _ => {

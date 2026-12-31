@@ -109,7 +109,7 @@ def _server_identity_hash(identity: Mapping[str, object]) -> str | None:
 
 
 def _connection_hash(artifact: GuardArtifact, server_hash: str) -> str:
-    from codex_plugin_scanner.guard.runtime.mcp_connection_identity import build_mcp_connection_identity
+    from tests.native_connector_oracles import build_mcp_connection_identity
 
     server_name = artifact.metadata.get("server_name")
     return build_mcp_connection_identity(

@@ -53,6 +53,8 @@ def _run(
         "--rootdir",
         str(directory),
     ]
+    if workers:
+        options.extend(["-p", "tests.native_gate_outcomes"])
     return subprocess.run(
         [sys.executable, "-m", "pytest", *options, "-p", "tests.native_gate_shard", ENTRY_ON],
         cwd=directory,
@@ -78,6 +80,7 @@ def test_workers_run_exactly_the_listed_shard(tmp_path: Path) -> None:
     assert listed == sorted(f"{ENTRY_ON}::test_row[{row}]" for row in kept)
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"{len(listed)} passed" in result.stdout
+    assert f"native-gate selected={len(listed)} passed={len(listed)} " in result.stdout
 
 
 # With one test of 1001 cases, a shard of 2000 that this test's cases do not reach.

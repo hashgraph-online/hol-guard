@@ -26,7 +26,7 @@ from codex_plugin_scanner.guard.catalog_delivery import (
     preparation,
     transport,
 )
-from codex_plugin_scanner.guard.catalog_delivery.installed_bundle import MANIFEST, descriptor
+from codex_plugin_scanner.guard.catalog_delivery.installed_bundle import MANIFEST, MAX_BYTES, descriptor
 from codex_plugin_scanner.guard.catalog_delivery.metadata_objects import encoded
 from codex_plugin_scanner.guard.extension_builder import native_source_compiler as bridge
 from tests.extension_builder_support import use_installed_native_source_compiler
@@ -94,7 +94,7 @@ def packaged(tmp_path_factory):
         native = package / "_native"
         native.mkdir(parents=True)
         raw = BINARY.read_bytes()
-        assert len(raw) <= 128 * 1024 * 1024
+        assert len(raw) <= MAX_BYTES
         executable = native / "hol-guard-runtime"
         executable.write_bytes(raw)
         executable.chmod(0o700)

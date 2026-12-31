@@ -16,13 +16,13 @@ a service that lived for less than that, and left no record in Guard's home, wou
 
 from __future__ import annotations
 
-import re
-import subprocess
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from . import processes
 
 SECOND_HOOK = "second_hook"
 WITHOUT_SERVICE = "without-live-service"
@@ -45,35 +45,13 @@ _WATCH_SECONDS = 30
 
 def running_services(guard_home: Path) -> set[int] | None:
     """The live service processes of this Guard home, or None when they could not be listed."""
-    pattern = f"serve-managed --state-dir {re.escape(str(guard_home))}[/ ]"
-    try:
-        found = subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True, check=False, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    # 1 means that nothing matched; anything higher is a failed look.
-    return {int(line) for line in found.stdout.split()} if found.returncode in {0, 1} else None
+    return processes.naming("serve-managed --state-dir ", str(guard_home), "/ ", timeout=5)
 
 
 def answering_services(guard_home: Path) -> set[int] | None:
     """The live services that are not stopped by a signal, or None when that could not be seen."""
     running = running_services(guard_home)
-    if not running:
-        return running
-    try:
-        listed = subprocess.run(
-            ["ps", "-o", "pid=,stat=", "-p", ",".join(map(str, sorted(running)))],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    rows = [line.split() for line in listed.stdout.splitlines()]
-    # 1 means that they have all ended since; anything higher, or a row nobody can read, is a failed look.
-    if listed.returncode not in {0, 1} or any(len(row) != 2 for row in rows):
-        return None
-    return {int(pid) for pid, state in rows if not state.startswith("T")}
+    return processes.going(running, timeout=5) if running else running
 
 
 class ServiceAbsence:

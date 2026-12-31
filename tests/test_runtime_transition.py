@@ -999,9 +999,7 @@ def test_copilot_plan_restores_native_bindings_and_preserves_authority(
     if previous_exists:
         harness_support.install("copilot", ctx)
     if frozen:
-        from codex_plugin_scanner.guard import bounded_cli_hook_bridge as bridge
-
-        monkeypatch.setattr(bridge.sys, "frozen", True, raising=False)
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
         use_bounded_runtime(monkeypatch, runtime.home.parent / "hol-guard-runtime")
     prepared = harness_install_ops.prepare_install("copilot", ctx)
     # A frozen Guard hands the hook to its runtime and plans no helper script.

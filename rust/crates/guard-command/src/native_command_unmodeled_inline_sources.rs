@@ -59,8 +59,14 @@ pub(crate) fn listed_inline_sources(
     let mut startup_unproven = directory.is_none();
     let mut unproved_peer = false;
     for &launch in &commands {
-        if !prefix::interpreter_launch_reads_a_file(launch, false) {
-            unproved_peer |= !syntax_check_peer(launch);
+        // `bash -n setup.sh` runs nothing, so it supplies no program.
+        let parses = prefix::only_checks_syntax(launch, shell);
+        // The same words after `hash -p ./tool bash` start `./tool`.
+        if !parses && prefix::only_checks_syntax(launch, launch) {
+            return None;
+        }
+        if parses || !prefix::interpreter_launch_reads_a_file(launch, false) {
+            unproved_peer |= !parses && !syntax_check_peer(launch);
             continue;
         }
         // `timeout 60 bash run.sh "$n"` runs what `bash run.sh "$n"` runs.

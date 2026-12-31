@@ -11,6 +11,8 @@
 
 #[path = "lockfile_install_scan.rs"]
 mod scan;
+#[path = "lockfile_install_yaml_lines.rs"]
+mod yaml_lines;
 
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use guard_contracts::{GuardExecutionEnvironmentV1, PreToolActionTypeV1, PreToolResultV1};

@@ -48,6 +48,11 @@ Run it locally without an account. Use the CLI and local dashboard to manage pro
 </p>
 <!-- hol-sponsors:end -->
 
+<p align="center">
+<a href="https://hol.org/ans/kickoff?from=hol-guard&amp;at=readme"><img src="https://raw.githubusercontent.com/hashgraph-online/awesome-blood/6bf8645f3695defb32cc01a788546cf28c1b4d0a/assets/ans-community-kickoff.png" alt="ANS Community Kickoff, a free online event on January 13, 2027, 12–2 PM ET. RSVP on Luma." width="720"></a><br>
+<sub>Hosted by the Agent Name Service (ANS) Technical Steering Committee and HOL.</sub>
+</p>
+
 ## Install HOL Guard
 
 Requires Python 3.10 or newer, [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html), and a matching native runtime. Check the [platform support and Windows ARM64 setup notes](docs/guard/get-started.md#platform-support) before installing.
@@ -224,7 +229,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           persist-credentials: false
-      - uses: hashgraph-online/ai-plugin-scanner-action@03e3ce845dda231f2da28b0ce7e46ef660956d22 # v1.2.831
+      - uses: hashgraph-online/ai-plugin-scanner-action@b67168dd3a3bba00275ce5a45c5da190c282cee5 # v1.2.832
         with:
           plugin_dir: "."
           fail_on_severity: high
@@ -263,7 +268,7 @@ The published `cisco` extra provides skill scanning; the separate `cisco-mcp` gr
 | DeepSeek Harness | `package.json` with `dsh.bundle`, declared patches, and Cordis `apply(ctx)` exports, or `dsh.bundle.mode` set to `"patch"` for patch-only bundles |
 | Gemini CLI | `gemini-extension.json`, `commands/**/*.toml` |
 | Kimi Code | `kimi.plugin.json`, `.kimi-plugin/plugin.json`, declared skills, agents, commands, prompts, and MCP servers |
-| OpenCode | `opencode.json`, `opencode.jsonc`, `.opencode/commands`, `.opencode/plugins` |
+| OpenCode | `opencode.json`, `opencode.jsonc`, `.opencode/commands`, `.opencode/plugins`, `package.json` declaring `@opencode/plugin` or `@opencode-ai/plugin`, or with a sibling `gui/plugin.toml` |
 
 The scanner uses HOL Guard's native Plugin Kit to check Agent Plugins 1.0 conformance. When the validator is unavailable, the report records the coverage gap and runs the other applicable static checks. Package conformance is reported separately from security findings.
 

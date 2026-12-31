@@ -1,0 +1,386 @@
+{
+  "schema": "guard.plugin-trust-rubric.v1",
+  "checks": [
+    [
+      "Manifest Validation",
+      "plugin.json exists"
+    ],
+    [
+      "Manifest Validation",
+      "Valid JSON"
+    ],
+    [
+      "Manifest Validation",
+      "Required fields present"
+    ],
+    [
+      "Manifest Validation",
+      "Version follows semver"
+    ],
+    [
+      "Manifest Validation",
+      "Interface metadata complete if declared"
+    ],
+    [
+      "Manifest Validation",
+      "Interface links and assets valid if declared"
+    ],
+    [
+      "Manifest Validation",
+      "Declared paths are safe"
+    ],
+    [
+      "Marketplace",
+      "marketplace.json valid"
+    ],
+    [
+      "Marketplace",
+      "Policy fields present"
+    ],
+    [
+      "Marketplace",
+      "Marketplace sources are safe"
+    ],
+    [
+      "Security",
+      "SECURITY.md found"
+    ],
+    [
+      "Security",
+      "LICENSE found"
+    ],
+    [
+      "Security",
+      "No hardcoded secrets"
+    ],
+    [
+      "Security",
+      "No dangerous MCP commands"
+    ],
+    [
+      "Security",
+      "MCP remote transports are hardened"
+    ],
+    [
+      "Security",
+      "No approval bypass defaults"
+    ],
+    [
+      "Best Practices",
+      "README.md found"
+    ],
+    [
+      "Manifest Validation",
+      "Recommended metadata present"
+    ],
+    [
+      "Operational Security",
+      "Third-party GitHub Actions pinned to SHAs"
+    ],
+    [
+      "Operational Security",
+      "No write-all GitHub Actions permissions"
+    ],
+    [
+      "Operational Security",
+      "No privileged untrusted checkout patterns"
+    ],
+    [
+      "Operational Security",
+      "Dependabot configured for automation surfaces"
+    ],
+    [
+      "Operational Security",
+      "Dependency manifests have lockfiles"
+    ]
+  ],
+  "adapters": [
+    {
+      "id": "verification.manifest-integrity",
+      "applicable": null,
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            0,
+            20
+          ],
+          [
+            1,
+            20
+          ],
+          [
+            2,
+            35
+          ],
+          [
+            3,
+            25
+          ]
+        ]
+      },
+      "rationale": "Manifest integrity blends existence, JSON validity, required fields, and semver checks."
+    },
+    {
+      "id": "verification.interface-integrity",
+      "applicable": "interface",
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            4,
+            60
+          ],
+          [
+            5,
+            40
+          ]
+        ]
+      },
+      "rationale": "Interface integrity applies when the plugin declares an install surface."
+    },
+    {
+      "id": "verification.path-safety",
+      "applicable": null,
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            6,
+            100
+          ]
+        ]
+      },
+      "rationale": "Path safety uses the scanner's declared-path safety check."
+    },
+    {
+      "id": "verification.marketplace-alignment",
+      "applicable": "marketplace",
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            7,
+            35
+          ],
+          [
+            8,
+            35
+          ],
+          [
+            9,
+            30
+          ]
+        ]
+      },
+      "rationale": "Marketplace alignment applies when repository-scoped marketplace metadata is present."
+    },
+    {
+      "id": "security.disclosure",
+      "applicable": null,
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            10,
+            100
+          ]
+        ]
+      },
+      "rationale": "Disclosure is one explicit signal, not a proxy for the entire security posture."
+    },
+    {
+      "id": "security.license",
+      "applicable": null,
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            11,
+            100
+          ]
+        ]
+      },
+      "rationale": "License clarity remains a separate scored signal."
+    },
+    {
+      "id": "security.secret-hygiene",
+      "applicable": null,
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            12,
+            100
+          ]
+        ]
+      },
+      "rationale": "Secret hygiene uses the scanner's hardcoded-secret detection."
+    },
+    {
+      "id": "security.mcp-safety",
+      "applicable": "mcp",
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            13,
+            50
+          ],
+          [
+            14,
+            50
+          ]
+        ]
+      },
+      "rationale": "MCP safety applies only when the plugin declares an MCP surface."
+    },
+    {
+      "id": "security.approval-hygiene",
+      "applicable": null,
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            15,
+            100
+          ]
+        ]
+      },
+      "rationale": "Approval hygiene checks for bypass-style defaults."
+    },
+    {
+      "id": "metadata.documentation",
+      "applicable": null,
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            16,
+            100
+          ]
+        ]
+      },
+      "rationale": "Documentation reflects README coverage for operators and maintainers."
+    },
+    {
+      "id": "metadata.manifest-metadata",
+      "applicable": null,
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            17,
+            100
+          ]
+        ]
+      },
+      "rationale": "Manifest metadata tracks the scanner's recommended-metadata check."
+    },
+    {
+      "id": "metadata.discoverability",
+      "applicable": null,
+      "formula": {
+        "kind": "lookup",
+        "axes": [
+          "category",
+          "keywords"
+        ],
+        "values": [
+          0,
+          75,
+          75,
+          75,
+          75,
+          75,
+          75,
+          100
+        ]
+      },
+      "rationale": "Discoverability uses category plus keyword coverage."
+    },
+    {
+      "id": "metadata.provenance",
+      "applicable": null,
+      "formula": {
+        "kind": "lookup",
+        "axes": [
+          "author",
+          "homepage",
+          "repository"
+        ],
+        "values": [
+          0,
+          40,
+          40,
+          40,
+          40,
+          70,
+          70,
+          100
+        ]
+      },
+      "rationale": "Provenance reflects author, homepage, and repository metadata coverage."
+    },
+    {
+      "id": "operations.action-pinning",
+      "applicable": null,
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            18,
+            100
+          ]
+        ]
+      },
+      "rationale": "Action pinning uses the scanner's immutable-action check."
+    },
+    {
+      "id": "operations.permission-scope",
+      "applicable": null,
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            19,
+            100
+          ]
+        ]
+      },
+      "rationale": "Permission scope uses the least-privilege workflow check."
+    },
+    {
+      "id": "operations.untrusted-checkout",
+      "applicable": null,
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            20,
+            100
+          ]
+        ]
+      },
+      "rationale": "Untrusted-checkout protection uses the scanner's privileged-workflow check."
+    },
+    {
+      "id": "operations.update-automation",
+      "applicable": null,
+      "formula": {
+        "kind": "checks",
+        "terms": [
+          [
+            21,
+            50
+          ],
+          [
+            22,
+            50
+          ]
+        ]
+      },
+      "rationale": "Update automation combines Dependabot coverage and lockfile hygiene."
+    }
+  ]
+}

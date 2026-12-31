@@ -1,0 +1,99 @@
+{
+  "schema": "guard.opencode-category-rubric.v1",
+  "checks": {
+    "config": [
+      "OpenCode config discovered",
+      2,
+      "OpenCode workspace detected via .opencode directory.",
+      "{label} parsed successfully.",
+      "{count} OpenCode config files failed."
+    ],
+    "plugins": [
+      "OpenCode plugin references resolve",
+      4,
+      "No plugin references declared in OpenCode config.",
+      "OpenCode plugin references resolve locally.",
+      "OpenCode plugin path issues: {count}"
+    ],
+    "commands": [
+      "OpenCode command markdown structure",
+      4,
+      "No OpenCode command markdown files detected.",
+      "OpenCode command markdown files include frontmatter.",
+      "OpenCode command markdown issues: {count}"
+    ],
+    "mcp": [
+      "OpenCode MCP shape",
+      3,
+      "No OpenCode mcp configuration declared.",
+      "OpenCode mcp configuration is object-shaped.",
+      "OpenCode mcp configuration must be an object."
+    ]
+  },
+  "issues": {
+    "config": [
+      "OPENCODE_CONFIG_INVALID",
+      "medium",
+      "OpenCode config is invalid",
+      "{path} {reason}",
+      "Fix opencode.json/opencode.jsonc syntax."
+    ],
+    "package": [
+      "OPENCODE_PACKAGE_MANIFEST_INVALID",
+      "medium",
+      "OpenCode package manifest is invalid",
+      "{path} {reason}",
+      "Fix package.json syntax."
+    ],
+    "private": [
+      "OPENCODE_PLUGIN_PATH_UNSAFE",
+      "medium",
+      "OpenCode plugin path is not a relative repository path",
+      "The plugin reference uses an absolute path, file URL, or invalid path characters.",
+      "Use only relative in-repository plugin paths."
+    ],
+    "escape": [
+      "OPENCODE_PLUGIN_PATH_UNSAFE",
+      "medium",
+      "OpenCode plugin path escapes the repository",
+      "The plugin reference \"{value}\" resolves outside the repository root.",
+      "Use only relative in-repository plugin paths."
+    ],
+    "missing": [
+      "OPENCODE_PLUGIN_PATH_MISSING",
+      "medium",
+      "OpenCode plugin path is missing",
+      "The plugin reference \"{value}\" does not exist.",
+      "Fix plugin path references in opencode config."
+    ],
+    "not-directory": [
+      "OPENCODE_PLUGIN_PATH_NOT_DIRECTORY",
+      "medium",
+      "OpenCode plugin reference must point to a directory",
+      "The OpenCode V2 plugin reference \"{value}\" does not point to a directory.",
+      "Point to the plugin directory containing its server or index file."
+    ],
+    "command": [
+      "OPENCODE_COMMAND_FRONTMATTER_INVALID",
+      "low",
+      "OpenCode command markdown is missing frontmatter",
+      "{path} should include frontmatter with name/description.",
+      "Add frontmatter at the top of the command markdown file."
+    ],
+    "mcp": [
+      "OPENCODE_MCP_INVALID",
+      "medium",
+      "OpenCode mcp configuration is invalid",
+      "The mcp field in opencode config must be an object.",
+      "Update mcp to an object in opencode.json/opencode.jsonc."
+    ]
+  },
+  "reasons": {
+    "file-not-found": "was not found while scanning.",
+    "permission-denied": "could not be read due to permissions.",
+    "read-error": "could not be read.",
+    "not-object": "must contain a top-level JSON object.",
+    "invalid-json": "is not valid JSON/JSONC.",
+    "other": "could not be parsed."
+  }
+}

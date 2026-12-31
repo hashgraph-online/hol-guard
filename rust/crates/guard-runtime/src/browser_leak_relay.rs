@@ -7,7 +7,6 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::PoisonError;
 
 use guard_command::browser_leak_address::site_of;
 use guard_command::browser_leak_check::LeakFinding;
@@ -18,7 +17,7 @@ use serde_json::{json, Value};
 
 use super::feed::{page_answer, Read};
 use super::hook::Call;
-use super::{Session, Sessions, SESSIONS};
+use super::{with_sessions, Session, Sessions};
 use crate::browser_grant_scope::{arguments_map, session_ref_digest};
 use crate::mcp_relay_decide::McpRelayDecideRequestV1;
 
@@ -206,24 +205,25 @@ fn with_names<T>(
         return work(&mut Sessions::default(), &[String::new()]);
     }
     let paired = paired(guard_home, key);
-    let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut names = vec![key.to_owned()];
-    names.extend(
-        paired
-            .into_iter()
-            .filter(|name| name != key && sessions.has(name)),
-    );
-    if names.len() > 1 {
-        // The person's request reaches only the hook, and stands for the relay's calls too.
-        let mut requests = Vec::new();
-        for name in &names {
-            requests.extend(sessions.with(name, |session| session.leaks.requests().to_vec()));
+    with_sessions(|sessions| {
+        let mut names = vec![key.to_owned()];
+        names.extend(
+            paired
+                .into_iter()
+                .filter(|name| name != key && sessions.has(name)),
+        );
+        if names.len() > 1 {
+            // The person's request reaches only the hook, and stands for the relay's calls too.
+            let mut requests = Vec::new();
+            for name in &names {
+                requests.extend(sessions.with(name, |session| session.leaks.requests().to_vec()));
+            }
+            for name in &names {
+                sessions.with(name, |session| session.leaks.share_requests(&requests));
+            }
         }
-        for name in &names {
-            sessions.with(name, |session| session.leaks.share_requests(&requests));
-        }
-    }
-    work(&mut sessions, &names)
+        work(sessions, &names)
+    })
 }
 
 fn paired(guard_home: &str, key: &str) -> Vec<String> {

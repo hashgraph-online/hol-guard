@@ -16,9 +16,10 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard import native_hook_decision as decision_module
+from codex_plugin_scanner.guard import native_execution as decision_module
 from codex_plugin_scanner.guard import native_resident_decision as shared
-from codex_plugin_scanner.guard.native_hook_decision import NativeHookDecisionError, native_review_response
+from codex_plugin_scanner.guard.hook_review.hook_fail_closed import _review_document
+from codex_plugin_scanner.guard.native_resident_decision import ResidentDecisionError
 
 _URL = "http://127.0.0.1:4781/requests/abc"
 _RESULT = {
@@ -36,9 +37,7 @@ def _resident_answering(monkeypatch: pytest.MonkeyPatch, payload: dict[str, Any]
         available=True,
         compatible=True,
         identity=object(),
-        capabilities=SimpleNamespace(
-            features={"resident-protocol-v2", decision_module.HOOK_DECISION_REVIEW_RESPONSE_FEATURE}
-        ),
+        capabilities=SimpleNamespace(features={"resident-protocol-v2", "hook-decision-review-response-v1"}),
     )
     monkeypatch.setattr(shared, "native_runtime_status", lambda: status)
     monkeypatch.setattr(shared, "record_resident", lambda *_args, **_kwargs: None)
@@ -78,7 +77,7 @@ def _inputs(**changes: object) -> dict[str, Any]:
 
 
 def _ask(deadline: float | None = None, **changes: object) -> dict[str, Any]:
-    return native_review_response(
+    return _review_document(
         "silent_review_block", _inputs(**changes), guard_home=Path("/home/dev/.hol-guard"), deadline=deadline
     )
 
@@ -90,7 +89,7 @@ def test_the_facts_are_sent_behind_their_capability(monkeypatch: pytest.MonkeyPa
     assert _ask(setup_reason="Set up lanectl.", connector_is_local=True) == _RESPONSE
     assert asked == [
         (
-            decision_module.HOOK_DECISION_REVIEW_RESPONSE_FEATURE,
+            "hook-decision-review-response-v1",
             {
                 "kind": "silent_review_block",
                 "inputs": {
@@ -124,7 +123,7 @@ def test_the_facts_are_sent_behind_their_capability(monkeypatch: pytest.MonkeyPa
 def test_a_malformed_block_is_an_outage_not_a_block(monkeypatch: pytest.MonkeyPatch, payload: dict[str, Any]) -> None:
     _resident_answering(monkeypatch, payload, [])
 
-    with pytest.raises(NativeHookDecisionError):
+    with pytest.raises(ResidentDecisionError):
         _ask()
 
 
@@ -132,6 +131,6 @@ def test_a_spent_deadline_never_asks(monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[Any] = []
     _resident_answering(monkeypatch, {"kind": "silent_review_block", "response": _RESPONSE}, asked)
 
-    with pytest.raises(NativeHookDecisionError, match="native_hook_decision_unavailable"):
+    with pytest.raises(ResidentDecisionError, match="native_hook_decision_unavailable"):
         _ask(deadline=time.monotonic() - 1)
     assert asked == []

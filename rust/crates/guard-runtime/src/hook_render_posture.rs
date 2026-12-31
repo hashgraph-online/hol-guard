@@ -11,6 +11,24 @@ use serde_json::Value;
 
 const POSTURES: [&str; 3] = ["protected", "extra_careful", "watch"];
 
+pub(crate) const TERMINAL: &str = "terminal_policy_action";
+pub(crate) const RECORDING: &str = "binding_recording_only";
+
+/// A negative terminal-action answer permits asking for approval. Only
+/// a positive posture answer permits skipping the enforcement fence.
+pub(crate) fn transport() -> Value {
+    serde_json::json!({
+        "approval": {
+            "kind": TERMINAL, "argument": "evaluation", "fields": ["artifacts"],
+            "grant": false
+        },
+        "recording": {
+            "kind": RECORDING, "argument": "binding", "envelope": "codex",
+            "grant": true
+        }
+    })
+}
+
 /// `runtime_harness_key`: a registry id for a known name or alias, the
 /// normalized name for an unknown one, nothing for a blank or non-text value.
 fn harness_key(harness: &Value) -> Option<String> {

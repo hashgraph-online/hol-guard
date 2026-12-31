@@ -6,12 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import codex_harness_client as codex
-from codex_plugin_scanner.guard.codex_hook_file_integrity import _native
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests import harness_ops_support as harness_support
-from tests.codex_hook_integrity_fixtures import load_authenticated_hook_manifest_path
+from tests.codex_hook_integrity_fixtures import _native, load_authenticated_hook_manifest_path
 from tests.codex_hook_paths_support import hook_manifest_path
+from tests.codex_manifest_support import manifest_spec
 from tests.native_runtime_stamp import stamp_native_runtime
 
 
@@ -24,7 +23,7 @@ def test_codex_manifest_files_name_the_native_runtime_the_hook_runs(
         home_dir=tmp_path / "home", guard_home=tmp_path / "guard", workspace_dir=None, home_override_explicit=True
     )
     stamp_native_runtime(monkeypatch, runtime)
-    files = dict(codex._hook_manifest_spec(context).packaged_file_paths)
+    files = dict(manifest_spec(context).packaged_file_paths)
     assert files["bridge"] == runtime.resolve()
     assert "bridge_resume" not in files
     assert all(path.is_file() for path in files.values())

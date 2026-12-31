@@ -13,7 +13,7 @@ import pytest
 from codex_plugin_scanner import quality_artifact_verification as projection
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
-from codex_plugin_scanner.quality_artifact_legacy import legacy_shareable_verification, public_labels
+from codex_plugin_scanner.quality_artifact_verification import _standalone_summary, public_labels
 from codex_plugin_scanner.verification_case import RuntimeTrace, VerificationCase, VerificationResult
 
 
@@ -63,7 +63,7 @@ def test_submit_skips_artifact_after_selected_projection_refusal(
         pytest.fail("A dispatched refusal must not use compatibility projection")
 
     monkeypatch.setattr(projection, "runtime_answer", refuse)
-    monkeypatch.setattr(projection, "legacy_shareable_verification", no_fallback)
+    monkeypatch.setattr(projection, "_standalone_summary", no_fallback)
     assert main(_submit_args(plugin, artifact)) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -116,14 +116,14 @@ def test_verification_native_matches_all_legacy_names_and_transports(
         for transport, returncode in (*transport_cases, (marker, None), (None, None))
     )
     verification = VerificationResult(False, cases, marker, traces)
-    expected = legacy_shareable_verification(verification)
+    expected = _standalone_summary(verification)
     wire = projection._request(verification)
     assert wire is not None and marker not in wire
 
     def no_fallback(_result: VerificationResult) -> dict[str, object]:
         pytest.fail("Matching installed native runtime did not serve projection")
 
-    monkeypatch.setattr(projection, "legacy_shareable_verification", no_fallback)
+    monkeypatch.setattr(projection, "_standalone_summary", no_fallback)
     actual = projection.shareable_verification(verification)
     assert json.dumps(actual) == json.dumps(expected)
 
@@ -145,7 +145,7 @@ def test_installed_submit_artifact_matches_compatibility_projection(
     def no_fallback(_result: VerificationResult) -> dict[str, object]:
         pytest.fail("Matching installed runtime did not serve CLI artifact projection")
 
-    monkeypatch.setattr(projection, "legacy_shareable_verification", no_fallback)
+    monkeypatch.setattr(projection, "_standalone_summary", no_fallback)
     assert main(_submit_args(plugin, native_path)) == 0
     actual = json.loads(native_path.read_text(encoding="utf-8"))
     expected = json.loads(legacy_path.read_text(encoding="utf-8"))
@@ -205,7 +205,7 @@ def test_action_submit_preserves_existing_artifact_on_selected_refusal(
         def no_fallback(_result: VerificationResult) -> dict[str, object]:
             pytest.fail("A dispatched refusal must not use compatibility projection")
 
-        monkeypatch.setattr(projection, "legacy_shareable_verification", no_fallback)
+        monkeypatch.setattr(projection, "_standalone_summary", no_fallback)
     result = run_action()
     if failure == "pure":
         assert result == 0
@@ -242,7 +242,7 @@ def test_projection_binds_public_labels_and_transports_to_the_input(
         ".",
         (RuntimeTrace("fixture", "trace", (), 0, "", "", transport="stdio"),),
     )
-    summary = legacy_shareable_verification(verification)
+    summary = _standalone_summary(verification)
     section = "cases" if field == "name" else "traces"
     rows = summary[section]
     assert isinstance(rows, list)
@@ -266,16 +266,53 @@ def test_pure_install_submit_retains_compatibility(tmp_path: Path, monkeypatch: 
 def test_pure_submit_fails_closed_when_packaged_label_contract_is_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from codex_plugin_scanner import quality_artifact_legacy
-
     plugin = _plugin(tmp_path)
     artifact = tmp_path / "attestation.json"
     monkeypatch.setattr(sys, "argv", ["plugin-scanner"])
     monkeypatch.setattr(projection, "runtime_answer", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(quality_artifact_legacy, "files", lambda _package: tmp_path / "missing-package")
+    monkeypatch.setattr(projection, "files", lambda _package: tmp_path / "missing-package")
     public_labels.cache_clear()
     try:
         assert main(_submit_args(plugin, artifact)) == 2
         assert not artifact.exists()
     finally:
         public_labels.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "bad"),
+    [
+        ("root", "verify_pass", 1),
+        ("root", "workspace", "unexpected"),
+        ("cases", "passed", 1),
+        ("cases", "message", "unexpected transcript"),
+        ("cases", "extra", "unexpected"),
+        ("traces", "returncode", False),
+        ("traces", "timed_out", 0),
+        ("traces", "transport", "streamable-http"),
+    ],
+)
+def test_selected_summary_requires_exact_values_and_types(
+    section: str, field: str, bad: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    verification = VerificationResult(
+        True,
+        (VerificationCase("fixture", "plugin.json exists", True, ""),),
+        ".",
+        (RuntimeTrace("fixture", "trace", (), 0, "", "", transport="stdio"),),
+    )
+    summary = _standalone_summary(verification)
+    if section == "root":
+        summary[field] = bad
+    else:
+        rows = summary[section]
+        assert isinstance(rows, list)
+        rows[0][field] = bad
+
+    def native(_feature: str, _command: str, request: Callable[[], str | None], **_kwargs: object) -> dict[str, object]:
+        assert request() is not None
+        return {"schema": projection._SCHEMA, "verification": summary}
+
+    monkeypatch.setattr(projection, "runtime_answer", native)
+    with pytest.raises(projection.QualityArtifactProjectionError):
+        projection.shareable_verification(verification)

@@ -111,8 +111,7 @@ fn calls_without_a_session_share_nothing() {
         .expect("a browser call")
     };
     feed("https://docs.example-lib.org/guide").ran();
-    let sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
-    assert!(!sessions.has(""));
+    assert!(!with_sessions(|sessions| sessions.has("")));
 }
 
 #[test]

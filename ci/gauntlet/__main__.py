@@ -232,6 +232,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Leave the sandbox as this host ships it in the first pass, instead of turning it off",
     )
+    scripted.add_argument(
+        "--protection-only",
+        action="store_true",
+        help="Select only the protection cases the floor gate compares, with the sandbox off and on",
+    )
     scripted.add_argument("--shard", help="Run only slice INDEX/COUNT of the selection, by case id")
     threats = sub.add_parser(
         "coverage", help="Report catalog coverage by catastrophe class, invariant and platform from the threat tags"
@@ -359,8 +364,13 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(rows, indent=2))
             return 0
         if args.command == "scripted":
-            from .scripted import run_scripted_suite
+            from .scripted import run_scripted_suite, scripted_catalog
+            from .scripted_floor import floor_cases
 
+            if args.protection_only:
+                if args.cases or args.shipped_default or args.no_sandbox_floor:
+                    parser.error("--protection-only picks the cases and runs them with the sandbox off and on")
+                args.cases = [scenario.id for scenario in floor_cases(scripted_catalog())]
             shard_of = None
             if args.shard:
                 index, _, count = args.shard.partition("/")

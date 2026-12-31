@@ -57,14 +57,56 @@ pub(super) fn inverse(call: &mut Call<'_>) -> Step<Value> {
     else {
         return Err(INVERSE_INVALID);
     };
+    if !ordered(call, observation) {
+        return Err(INVERSE_INVALID);
+    }
+    check_binding(call, observation)
+}
+
+/// The journal persists the observation and publication time. Recheck their
+/// ordering and derive the expected proof from the authenticated plan.
+pub(super) fn verified_marker(call: &Call<'_>, marker: &Value) -> Step<()> {
+    let observation = &marker["native_verification"];
+    let published = number(marker.get("publication_monotonic")).ok_or(INVERSE_INVALID)?;
+    let observed = number(observation.get("observed_monotonic")).ok_or(INVERSE_INVALID)?;
+    let plan = &marker["plan"];
+    if observed < published
+        || !plan["native_runtime"].is_object()
+        || !plan["verification_workspace"].is_string()
+    {
+        return Err(INVERSE_INVALID);
+    }
+    let facts = serde_json::json!({
+        "kind": "inverse", "bound": true, "restored": marker["restored"], "subject": marker["subject"],
+    });
+    let generation = super::publication_artifact_generation::generation_op(&mut Call {
+        args: facts.as_object().ok_or(INVERSE_INVALID)?,
+        budget: call.budget,
+        events: Vec::new(),
+    })?;
+    let args = serde_json::json!({
+        "operation_id": plan["operation_id"], "generation": generation,
+        "guard_home": plan["guard_home"], "runtime_identity": plan["native_runtime"],
+        "config_after": plan["files"][0]["after"], "manifest_after": plan["files"][1]["after"],
+    });
+    check_binding(
+        &Call {
+            args: args.as_object().ok_or(INVERSE_INVALID)?,
+            budget: call.budget,
+            events: Vec::new(),
+        },
+        observation,
+    )
+    .map(|_| ())
+}
+
+fn check_binding(call: &Call<'_>, observation: &Value) -> Step<Value> {
     let evidence = observation.get("installed_hook_evidence");
     let seen = |key: &str| evidence.and_then(|evidence| evidence.get(key));
-    let valid = ordered(call, observation)
-        && same(
-            observation.get("operation_id"),
-            call.args.get("operation_id"),
-        )
-        && same(observation.get("generation"), call.args.get("generation"))
+    let valid = same(
+        observation.get("operation_id"),
+        call.args.get("operation_id"),
+    ) && same(observation.get("generation"), call.args.get("generation"))
         && same(observation.get("guard_home"), call.args.get("guard_home"))
         && same(
             observation.get("runtime_identity"),

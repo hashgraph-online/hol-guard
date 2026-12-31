@@ -11,37 +11,15 @@ from typing import cast
 
 from .mdm.runtime_request import _STATUS_TIMEOUT_SECONDS
 from .native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES
-from .native_hook_adapter import (
-    _INVALID,
-    _MAX_PLAIN_BYTES,
-    _MAX_PLAIN_CHARS,
-    _REQUEST_TOO_LARGE,
-    NativeHookAdapterError,
-    _call,
-    _envelope_builder,
-    _host_facts,
-)
-from .native_hook_adapter_wire import _CHUNK_CHARS, _Tagger, _UnrepresentableError
-from .native_hook_artifact_compose import NativeHookComposeError, _answer_valid, native_hook_compose
-from .native_runtime import native_runtime_status
+from .native_hook_adapter import _INVALID, _MAX_PLAIN_BYTES, _TRANSPORT, _WIRE, NativeHookAdapterError, _host_facts
+from .native_resident_decision import OrderedJson
+from .native_stdio import session
 
 FreshHookReviewer = Callable[
     [dict[str, object], Path | None, str | None, str | None],
     Mapping[str, object] | None,
 ]
-_PROJECTION_FEATURE = "hook-adapter-codex-live-projection-v1"
-_INPUT_FEATURE = "hook-adapter-codex-live-input-v1"
-_INPUT_COMPATIBILITY_CODES = frozenset(
-    {_REQUEST_TOO_LARGE, "native_hook_adapter_raw_input_unrepresentable", "native_hook_adapter_response_too_large"}
-)
-
-
-def _text(value: object) -> str | None:
-    return value if isinstance(value, str) else None
-
-
-def _mapping(value: object) -> dict[str, object] | None:
-    return dict(cast(Mapping[str, object], value)) if isinstance(value, Mapping) else None
+_LIVE = _TRANSPORT["live"]
 
 
 def codex_live_store_input(
@@ -79,51 +57,7 @@ def codex_live_store_input(
         json.dumps(request, ensure_ascii=False).encode()
     except ValueError:
         return None
-    return request if len(json.dumps(request)) < GUARD_STORE_MAX_REQUEST_BYTES - 64 * 1024 else None
-
-
-def _native_input(
-    facts: dict[str, object],
-    hook_input: str,
-    *,
-    workspace: Path | None,
-    home_dir: Path,
-    guard_home: Path | None,
-) -> tuple[dict[str, object] | None, dict[str, object] | None] | None:
-    if len(hook_input) > _MAX_PLAIN_CHARS and len(hook_input.encode("utf-8", "replace")) > _MAX_PLAIN_BYTES:
-        return None
-    status = native_runtime_status(deadline_monotonic=time.monotonic() + _STATUS_TIMEOUT_SECONDS)
-    if (
-        not status.available
-        or not status.compatible
-        or status.identity is None
-        or status.capabilities is None
-        or _INPUT_FEATURE not in status.capabilities.features
-    ):
-        return None
-    build = _envelope_builder(
-        "codex",
-        "PreToolUse",
-        {},
-        lambda adapter: {"kind": "codex_live_precheck", "adapter": adapter, "facts": facts, "hook_input": hook_input},
-        workspace=workspace,
-        home_dir=home_dir,
-    )
-    try:
-        answer = _call(
-            build,
-            guard_home=guard_home,
-            deadline=None,
-            shape="json",
-            runtime_status=status,
-            required_feature=_INPUT_FEATURE,
-            operation="codex_live_input",
-        )
-    except NativeHookAdapterError as error:
-        if error.code in _INPUT_COMPATIBILITY_CODES:
-            return None
-        raise
-    return _unpack_native_input(answer)
+    return request if len(json.dumps(request)) < GUARD_STORE_MAX_REQUEST_BYTES - _LIVE["reserve"] else None
 
 
 def _unpack_native_input(answer: object) -> tuple[dict[str, object] | None, dict[str, object] | None]:
@@ -136,63 +70,12 @@ def _unpack_native_input(answer: object) -> tuple[dict[str, object] | None, dict
     if not isinstance(precheck, dict) or (wire is not None and not isinstance(wire, list)):
         raise NativeHookAdapterError(_INVALID)
     try:
-        payload = _Tagger().untag(wire)
-    except _UnrepresentableError:
+        payload = OrderedJson(_WIRE).untag(wire)
+    except ValueError:
         raise NativeHookAdapterError(_INVALID) from None
     if payload is not None and not isinstance(payload, dict):
         raise NativeHookAdapterError(_INVALID)
     return cast("dict[str, object] | None", payload), cast("dict[str, object]", precheck)
-
-
-def _project_input(
-    hook_input: str,
-    *,
-    guard_home: Path | None,
-    workspace: Path | None = None,
-    home_dir: Path | None = None,
-    facts: dict[str, object] | None = None,
-) -> tuple[dict[str, object] | None, dict[str, object] | None]:
-    """Request a payload for a signed review or split a large native precheck."""
-    build = _envelope_builder(
-        "codex",
-        "PreToolUse",
-        {},
-        lambda adapter: {
-            "kind": "codex_live_projection",
-            "adapter": adapter if facts is not None else None,
-            "hook_input": [hook_input[i : i + _CHUNK_CHARS] for i in range(0, len(hook_input), _CHUNK_CHARS)],
-        },
-        workspace=workspace,
-        home_dir=home_dir,
-    )
-    answer = _call(
-        build,
-        guard_home=guard_home,
-        deadline=None,
-        shape="json",
-        required_feature=_PROJECTION_FEATURE,
-        operation="codex_live_input",
-    )
-    if answer == {"hook_payload": None}:
-        return None, None
-    keys = {"hook_payload"} if facts is None else {"hook_event_name", "fresh_envelope"}
-    if not isinstance(answer, dict) or set(answer) != keys:
-        raise NativeHookAdapterError(_INVALID)
-    if facts is None:
-        payload, _ = _unpack_native_input({"precheck": {}, "hook_payload": answer["hook_payload"]})
-        return payload, None
-    if not isinstance(answer["fresh_envelope"], dict):
-        raise NativeHookAdapterError(_INVALID)
-    precheck = native_hook_compose(
-        "codex_live_allow_precheck",
-        {**facts, "hook_event_name": answer["hook_event_name"], "fresh_envelope": answer["fresh_envelope"]},
-        guard_home=guard_home,
-    )
-    if precheck.get("review_required") is not True:
-        return None, precheck
-    # Fetch the original payload separately so large commands fit the response cap.
-    payload, _ = _project_input(hook_input, guard_home=guard_home)
-    return payload, precheck
 
 
 def review_codex_live_allow(
@@ -207,70 +90,45 @@ def review_codex_live_allow(
     authority_resolved: bool = False,
     prepared: Mapping[str, object] | None = None,
 ) -> dict[str, object] | None:
-    """Run a fresh review after the resident binds the original action.
+    """Pass the native projection to a local reviewer without settling the request."""
 
-    The resident supplies any claim for the exact approved action. The
-    returned worker response goes to the resident for settlement.
-    """
+    def fields(row: object, *keys: str) -> dict[str, object]:
+        return {key: row[key] for key in keys if key in row} if isinstance(row, Mapping) else {}
 
-    hook_input = payload.get("hook_input")
-    if not isinstance(hook_input, str):
-        return None
-    facts: dict[str, object] | None
-    if prepared is not None and "precheck" in prepared:
-        projection = _mapping(prepared["precheck"])
-        if projection is None:
+    try:
+        original = codex_live_store_input(payload, home_dir=home_dir)
+        if original is None:
             return None
-        facts = _mapping(projection.get("facts"))
-        if (
-            facts is None
-            or facts.get("request_id") != request_id
-            or facts.get("authority_resolved") is not authority_resolved
-        ):
-            return None
-        workspace_value = projection.get("workspace")
-        if workspace_value is not None and not isinstance(workspace_value, str):
-            return None
-    else:
-        request_mapping = _mapping(request) or {}
-        previous_mapping = _mapping(previous) or {}
-        workspace_value = request_mapping.get("workspace")
-        facts = {
-            "resolution_action": _text(request_mapping.get("resolution_action")),
-            "artifact_hash": _text(request_mapping.get("artifact_hash")),
-            "row_request_id": _text(request_mapping.get("request_id")),
-            "stored_envelope": _mapping(request_mapping.get("action_envelope_json")),
-            "previous_resolution_action": _text(previous_mapping.get("resolution_action")),
-            "previous_status": _text(previous_mapping.get("status")),
+        frame = {
+            "input": original,
             "request_id": request_id,
             "authority_resolved": authority_resolved,
-            "hook_event_name": None,
-            "fresh_envelope": None,
+            "prepared": fields(prepared, "precheck", "original_input"),
+            "request": fields(
+                request, "workspace", "resolution_action", "artifact_hash", "request_id", "action_envelope_json"
+            ),
+            "previous": fields(previous, "resolution_action", "status"),
         }
-    workspace = Path(workspace_value) if isinstance(workspace_value, str) and workspace_value else None
-    try:
-        if prepared is not None and "original_input" in prepared:
-            native_input = _unpack_native_input(prepared["original_input"])
-        else:
-            native_input = _native_input(
-                facts, hook_input, workspace=workspace, home_dir=home_dir, guard_home=guard_home
-            )
-        if native_input is None:
-            native_input = _project_input(
-                hook_input, facts=facts, workspace=workspace, home_dir=home_dir, guard_home=guard_home
-            )
-        hook_payload, precheck = native_input
-    except (NativeHookAdapterError, NativeHookComposeError, ValueError):
-        return None
-    if hook_payload is None or precheck is None or precheck.get("review_required") is not True:
-        return None
-    if not _answer_valid("codex_live_allow_precheck", precheck):
-        return None
-
-    claimed_saved_allow_hash = _text(precheck.get("claimed_saved_allow_hash"))
-    claimed_approval_request_id = _text(precheck.get("claimed_approval_request_id"))
-    try:
-        return _mapping(reviewer(hook_payload, workspace, claimed_saved_allow_hash, claimed_approval_request_id))
+        result = session(
+            "codex-live-session",
+            time.monotonic() + _STATUS_TIMEOUT_SECONDS,
+            {"review_input": frame},
+            lambda _: None,
+            limit=8 * 1024 * 1024,
+        )
+        if result is None:
+            return None
+        data, claims = _unpack_native_input(result["original"])
+        if data is None or claims is None or claims.get("review_required") is not True:
+            return None
+        workspace = Path(result["workspace"]) if result["workspace"] else None
+        answer = reviewer(
+            data,
+            workspace,
+            cast("str | None", claims["claimed_saved_allow_hash"]),
+            cast("str | None", claims["claimed_approval_request_id"]),
+        )
+        return dict(answer) if isinstance(answer, Mapping) else None
     except Exception:
         return None
 

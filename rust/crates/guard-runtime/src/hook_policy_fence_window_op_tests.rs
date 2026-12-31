@@ -45,6 +45,18 @@ fn wait_plan_preserves_the_rebuild_cap_and_both_deadline_margins() {
 }
 
 #[test]
+fn zero_lifetime_does_not_attest_a_held_lease() {
+    let home = tempfile::tempdir().unwrap();
+    let mut call = request(home.path().to_str().unwrap(), "review_enter");
+    call.bound = true;
+    call.event_name = Some("PreToolUse".to_owned());
+    call.remaining_ms = Some(0);
+    let response: Value = serde_json::from_slice(&evaluate(&call).unwrap()).unwrap();
+    assert_eq!(response["result"].get("fenced"), Some(&Value::Null));
+    assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0);
+}
+
+#[test]
 fn review_fence_requires_a_bound_enforcing_hook() {
     let mut call = request("/synthetic/review-fence", "review_enter");
     call.bound = true;

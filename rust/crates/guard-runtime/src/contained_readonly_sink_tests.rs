@@ -165,8 +165,8 @@ fn a_plain_node_test_run_or_git_inspection_is_its_own_kind() {
         plain_program("git status --short"),
         Some((words(&["git", "status", "--short"]), None, Kind::Git))
     );
-    assert_eq!(Kind::of(ROUTES[4]), Kind::NodeTest);
-    assert_eq!(Kind::of(ROUTES[5]), Kind::Git);
+    assert_eq!(route_kind(ROUTES[4]), Kind::NodeTest);
+    assert_eq!(route_kind(ROUTES[5]), Kind::Git);
     let git = Value::Object(response(ROUTES[5].0, ROUTES[5].1));
     assert!(plain_call(&git, &call("git log -1"), "/w", "/h"));
     assert!(!plain_call(&git, &call("node --test"), "/w", "/h"));
@@ -182,7 +182,7 @@ fn any_other_plain_program_is_planned_as_pytest() {
         plain_program("timeout 30 pytest tests"),
         Some((words(&["pytest", "tests"]), Some(30), Kind::Pytest))
     );
-    assert_eq!(Kind::of(ROUTES[6]), Kind::Pytest);
+    assert_eq!(route_kind(ROUTES[6]), Kind::Pytest);
     let pytest = Value::Object(response(ROUTES[6].0, ROUTES[6].1));
     assert!(plain_call(&pytest, &call("pytest -q"), "/w", "/h"));
     assert!(!plain_call(&pytest, &call("python3 -c 0"), "/w", "/h"));
@@ -213,7 +213,7 @@ fn a_plain_lint_typecheck_or_build_run_is_a_node_tool() {
         plain_program("npx eslint ."),
         Some((words(&["npx", "eslint", "."]), None, Kind::NodeTool))
     );
-    assert_eq!(Kind::of(ROUTES[7]), Kind::NodeTool);
+    assert_eq!(route_kind(ROUTES[7]), Kind::NodeTool);
     let tool = Value::Object(response(ROUTES[7].0, ROUTES[7].1));
     assert!(plain_call(&tool, &call("npx eslint ."), "/w", "/h"));
     assert!(!plain_call(&tool, &call("vitest run"), "/w", "/h"));
@@ -225,7 +225,7 @@ fn a_plain_lint_typecheck_or_build_run_is_a_node_tool() {
             NODE_BUILD_PROFILE
         )
     );
-    assert_eq!(Kind::of(ROUTES[8]), Kind::NodeTool);
+    assert_eq!(route_kind(ROUTES[8]), Kind::NodeTool);
     let build = Value::Object(response(ROUTES[8].0, ROUTES[8].1));
     assert!(plain_call(&build, &call("npx vite build"), "/w", "/h"));
     assert!(plain_call(&build, &call("CI=1 npx vite build"), "/w", "/h"));
@@ -240,7 +240,7 @@ fn a_package_test_is_routed_by_the_package_route() {
             PACKAGE_PROFILE
         )
     );
-    assert_eq!(Kind::of(ROUTES[9]), Kind::Package);
+    assert_eq!(route_kind(ROUTES[9]), Kind::Package);
     let package = Value::Object(response(ROUTES[9].0, ROUTES[9].1));
     assert!(plain_call(&package, &call("npm test"), "/w", "/h"));
     assert!(plain_call(&package, &call("CI=1 npm test"), "/w", "/h"));
@@ -256,8 +256,8 @@ fn the_edge_routes_a_call_only_to_the_sink_of_its_own_kind() {
     let node = Value::Object(response(reason, profile));
     assert!(plain_call(&node, &call("node -e 0"), "/w", "/h"));
     assert!(!plain_call(&node, &call("vitest run"), "/w", "/h"));
-    assert_eq!(Kind::of(VITEST_ROUTE), Kind::Vitest);
-    assert_eq!(Kind::of(ROUTES[0]), Kind::Eval);
+    assert_eq!(route_kind(VITEST_ROUTE), Kind::Vitest);
+    assert_eq!(route_kind(ROUTES[0]), Kind::Eval);
 }
 
 #[test]

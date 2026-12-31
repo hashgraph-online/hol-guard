@@ -94,10 +94,10 @@ fn build_with_limits(
     let composio: Arc<dyn ComposioApi + Send + Sync> = Arc::new(NativeComposio);
     let deps = EvidenceWriterDeps {
         correlation: Box::new(NativeCorrelation::new(guard_home.to_path_buf())),
-        journal: Box::new(NativeEvidenceJournal::new(
-            Arc::clone(&receipts),
-            Arc::clone(&composio),
-        )),
+        journal: Box::new(
+            NativeEvidenceJournal::new(Arc::clone(&receipts), Arc::clone(&composio))
+                .with_max_bytes(max_bytes),
+        ),
         receipts,
         composio,
         sqlite_timeout,

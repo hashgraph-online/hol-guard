@@ -137,6 +137,13 @@ def _run_guard_connect_command(
 ) -> int:
     store = _require_guard_store(store)
     connect_subcommand = getattr(args, "connect_command", None)
+    if getattr(args, "inbox_setup", False):
+        from .inbox_setup import run_inbox_setup
+
+        if connect_subcommand or not args.headless or args.ci_safe or store.guard_source != "default":
+            print("Use the headless connection from your Cluster invitation.", file=sys.stderr)
+            return 2
+        return run_inbox_setup(store.guard_home)
     if connect_subcommand == "repair":
         payload = run_guard_connect_repair_command(
             store=store,
@@ -192,6 +199,33 @@ def _run_guard_connect_command(
         print(str(error), file=sys.stderr)
         return 2
     headless = bool(getattr(args, "headless", False))
+    profile = getattr(args, "cluster_inbox", None)
+    if profile is not None:
+        import http.client
+
+        from ..browser_opener import open_browser_url
+        from .connect_flow import run_guard_device_connect_command
+
+        if not headless or ci_safe or getattr(args, "cloud_workspace", None):
+            print("Use the headless connection from your Cluster invitation.", file=sys.stderr)
+            return 2
+        try:
+            run_guard_device_connect_command(
+                store=store,
+                connect_url=args.connect_url,
+                recipient_profile=profile,
+                open_browser=open_browser_url if getattr(args, "open_browser", False) else None,
+                announce_copy=_announce_guard_device_connect_copy,
+                wait_timeout_seconds=int(getattr(args, "wait_timeout_seconds", 180) or 180),
+            )
+        except (ValueError, RuntimeError, OSError, http.client.HTTPException) as error:
+            message = str(error)
+            if not message.startswith(("Turn on Clusters", "Use a separate Guard profile")):
+                message = "Could not connect this inbox. Try again from your Cluster invitation."
+            print(message, file=sys.stderr)
+            return 1
+        _emit("connect", {"status": "inbox_authorized"}, getattr(args, "json", False))
+        return 0
     payload, exit_code = _build_guard_device_connect_payload(
         store=store,
         connect_url=args.connect_url,

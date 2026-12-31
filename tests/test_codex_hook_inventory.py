@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.guard import codex_harness_client as codex_adapter
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests import harness_ops_support as harness_support
+from tests.codex_install_flow_support import native_groups
 from tests.codex_toml_support import dump_toml, read_toml_payload
 from tests.python_oracles.codex_hook_inventory import (
     CODEX_HOOK_INVENTORY_MALFORMED_GROUP,
@@ -218,7 +218,7 @@ def test_mixed_exact_legacy_and_unmanaged_handlers_block_only_the_unmanaged_hand
     home_dir = tmp_path / "home"
     workspace_dir = tmp_path / "workspace"
     context = HarnessContext(home_dir=home_dir, workspace_dir=workspace_dir, guard_home=home_dir)
-    managed_group = codex_adapter._managed_hook_groups(context)["PreToolUse"]
+    managed_group = native_groups(context)["PreToolUse"]
     handlers = managed_group["hooks"]
     assert isinstance(handlers, list)
     mixed_group = {**managed_group, "hooks": [*handlers, {"type": "command", "command": "python3 custom.py"}]}

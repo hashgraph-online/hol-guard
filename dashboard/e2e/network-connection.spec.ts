@@ -267,10 +267,12 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
   await recipient.selectOption("peer");
   await page.getByRole("combobox", { name: "CIGAR project" }).selectOption("scope");
   await page.getByRole("button", { name: "Draft a connection check" }).click();
-  const note = page.getByRole("textbox", { name: /^Context/ });
+  const note = page.getByRole("textbox", { name: /^(Question|Context)/ });
   await expect(note).toBeFocused();
-  await expect(note).toHaveValue(/Hello from Guard/);
+  await expect(note).toHaveValue(/^Connection check [0-9]{8}$/);
   await note.fill("Edited check");
+  await expect(page.getByText(/This question needs a person/)).toBeVisible();
+  await page.getByRole("checkbox", { name: /Ask for a reply/ }).uncheck();
   expect(calls).toEqual([]);
   const send = page.getByRole("button", { name: "Approve and send" });
   return { calls, note, send, envelope, binding };

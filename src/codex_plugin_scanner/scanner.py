@@ -36,7 +36,7 @@ from .checks.skill_resources import check_skill_resources
 from .checks.skill_security import resolve_skill_security_context, run_skill_security_checks
 from .dependency_declarations import dependency_evidence
 from .ecosystems.base import EcosystemAdapter
-from .ecosystems.detect import detect_packages
+from .ecosystems.detect import codex_wrapper_kind, detect_packages
 from .ecosystems.registry import get_default_adapters, resolve_ecosystem
 from .ecosystems.types import Ecosystem, NormalizedPackage, PackageCandidate
 from .host_formats import host_format
@@ -277,7 +277,11 @@ def _scan_single_plugin(
 
     score = _score_categories(tuple(categories))
     findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)
-    trust_report = build_plugin_trust_report(plugin_dir, tuple(categories), skill_security_context)
+    trust_report = (
+        build_plugin_trust_report(plugin_dir, tuple(categories), skill_security_context)
+        if options.include_trust
+        else None
+    )
     return ScanResult(
         score=score,
         grade=get_grade(score),
@@ -350,8 +354,12 @@ def _scan_repository(
     if categories[:2]:
         repo_scores.append(repo_category_score)
     score = min(repo_scores) if repo_scores else 0
-    trust_report = build_repository_trust_report(
-        tuple(plugin.trust_report for plugin in plugin_results if plugin.trust_report is not None)
+    trust_report = (
+        build_repository_trust_report(
+            tuple(plugin.trust_report for plugin in plugin_results if plugin.trust_report is not None)
+        )
+        if options.include_trust
+        else None
     )
     ecosystems = tuple(sorted({ecosystem for plugin in plugin_results for ecosystem in plugin.ecosystems})) or (
         "codex",
@@ -393,6 +401,13 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
         for package in packages
         if package.ecosystem == Ecosystem.CODEX and package.package_kind == "marketplace"
     )
+    opencode_package_roots = {
+        package.root_path.resolve()
+        for package in packages
+        if package.ecosystem == Ecosystem.OPENCODE
+        and package.manifest_path is not None
+        and package.manifest_path.name == "package.json"
+    }
     claude_plugins_by_root: dict[Path, list[NormalizedPackage]] = {}
     standalone_mcp_configs = frozenset(
         package.manifest_path.absolute()
@@ -476,6 +491,28 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                     for plugin in codex_repo_result.plugin_results
                 )
                 skipped_targets.extend(codex_repo_result.skipped_targets)
+                processed_packages.append(package)
+                continue
+
+            if (
+                package.package_kind == "single-plugin"
+                and package_root in opencode_package_roots
+                and codex_wrapper_kind(package_root, package.raw_manifest) == "invalid"
+            ):
+                # Keep the invalid wrapper's unique Codex checks and package
+                # metadata. The OpenCode pass owns common checks and providers.
+                # This partial view cannot stand in for a full Codex trust report.
+                categories.extend(
+                    CategoryResult(
+                        name=f"{prefix}{name}",
+                        checks=_maybe_rebase_checks(checks, package_root, scan_root_resolved, needs_rebase),
+                    )
+                    for name, checks in (
+                        ("Manifest Validation", manifest_report_checks(run_manifest_checks(package_root))),
+                        ("Best Practices", run_best_practice_checks(package_root)),
+                        ("Marketplace", run_marketplace_checks(package_root)),
+                    )
+                )
                 processed_packages.append(package)
                 continue
 
@@ -673,6 +710,12 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             continue
 
         if package.ecosystem == Ecosystem.OPENCODE:
+            package_label = (
+                package_root.relative_to(scan_root_resolved).as_posix()
+                if package_root.is_relative_to(scan_root_resolved)
+                else str(package_index)
+            )
+            integration_label = f"opencode:{package_label}"
             opencode_checks = _maybe_rebase_checks(
                 run_opencode_checks(package),
                 package_root,
@@ -700,6 +743,47 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                     scan_root_resolved,
                     enabled=True,
                 )
+            root_mcp_config = package_root / "mcp.json"
+            if path_entry_exists(root_mcp_config) and not root_mcp_config.is_symlink():
+                security_checks += _maybe_rebase_checks(
+                    run_mcp_static_checks(package_root, root_mcp_config),
+                    package_root,
+                    scan_root_resolved,
+                    needs_rebase,
+                )
+            mcp_config_candidates = [package_root / ".mcp.json", package_root / "mcp.json"]
+            if not nested_config_dir.is_symlink():
+                mcp_config_candidates.extend((nested_config_dir / ".mcp.json", nested_config_dir / "mcp.json"))
+            mcp_config_path = next(
+                (path for path in mcp_config_candidates if path_entry_exists(path) and not path.is_symlink()),
+                None,
+            )
+            if mcp_config_path is not None:
+                mcp_security_context = resolve_mcp_security_context(package_root, options, config_path=mcp_config_path)
+                security_checks += _maybe_rebase_checks(
+                    run_mcp_security_checks(package_root, options, mcp_security_context),
+                    package_root,
+                    scan_root_resolved,
+                    needs_rebase,
+                )
+                integrations.extend(_build_mcp_integration_results(mcp_security_context, integration_label))
+            skill_security_context = resolve_skill_security_context(package_root, options)
+            skills_dir = package_root / "skills"
+            if (
+                skill_security_context.summary is None
+                and path_entry_exists(skills_dir)
+                and not skills_dir.is_symlink()
+                and skills_dir.is_dir()
+            ):
+                skill_security_context = resolve_skill_security_context(package_root, options, skills_path="skills")
+            skill_security_checks = _maybe_rebase_checks(
+                run_skill_security_checks(package_root, options, skill_security_context),
+                package_root,
+                scan_root_resolved,
+                needs_rebase,
+            )
+            if skill_security_context.summary is not None:
+                integrations.extend(_build_skill_integration_results(skill_security_context, integration_label))
             operational_checks = _maybe_rebase_checks(
                 run_operational_security_checks(package_root),
                 package_root,
@@ -716,6 +800,7 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 (
                     CategoryResult(name=f"{prefix}OpenCode Plugin", checks=opencode_checks),
                     CategoryResult(name=f"{prefix}Security", checks=security_checks),
+                    CategoryResult(name=f"{prefix}Skill Security", checks=skill_security_checks),
                     CategoryResult(name=f"{prefix}Operational Security", checks=operational_checks),
                     CategoryResult(name=f"{prefix}Code Quality", checks=quality_checks),
                 )

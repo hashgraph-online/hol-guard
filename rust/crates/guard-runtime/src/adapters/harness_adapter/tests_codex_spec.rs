@@ -59,6 +59,7 @@ fn a_source_caller_names_its_package_files_under_its_root() {
             "launch_runtime",
             "runtime_trust",
             "windows_job",
+            "process_lease",
         ]
     );
     assert_eq!(
@@ -84,6 +85,10 @@ fn a_source_caller_names_its_package_files_under_its_root() {
     assert_eq!(
         path("windows_job"),
         packaged("guard/codex_hook_windows_job.py")
+    );
+    assert_eq!(
+        path("process_lease"),
+        packaged("guard/native_process_stop_scope.py")
     );
 }
 

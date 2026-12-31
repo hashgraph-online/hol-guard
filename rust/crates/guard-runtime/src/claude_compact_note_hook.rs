@@ -93,12 +93,14 @@ fn with_notes(output: &str, session: &Session) -> Option<String> {
     let answer: Value = serde_json::from_str(output).ok()?;
     let answer = answer.get("hookSpecificOutput")?;
     let mut context = answer.get("additionalContext")?.as_str()?.to_owned();
-    if let Some(job) = session.job_note() {
+    let room = |context: &str| LONGEST_CONTEXT.saturating_sub(units(context) + 2);
+    // The edits are in the files; what the user said is nowhere else.
+    let said = session.messages_size().min(MESSAGES_BUDGET) + 2;
+    if let Some(job) = session.job_note(room(&context).saturating_sub(said)) {
         context = format!("{context}\n\n{job}");
     }
-    // The messages take what is left, so a tight fit costs the oldest ones.
-    let room = LONGEST_CONTEXT.saturating_sub(units(&context) + 2);
-    if let Some(messages) = session.messages_note(room.min(MESSAGES_BUDGET)) {
+    // The messages take all that is left, so a tight fit costs the oldest.
+    if let Some(messages) = session.messages_note(room(&context)) {
         context = format!("{context}\n\n{messages}");
     }
     Some(context_output(

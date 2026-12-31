@@ -1,0 +1,51 @@
+{
+  "schema": "guard.mcp-manifest-rubric.v1",
+  "adapters": [
+    {
+      "id": "verification.config-integrity",
+      "fact": "parse_valid",
+      "rationales": [
+        "The .mcp.json file did not parse, so config-integrity remains 0.",
+        "The .mcp.json file parsed successfully."
+      ]
+    },
+    {
+      "id": "verification.execution-safety",
+      "fact": "execution_score",
+      "rationales": [
+        "Execution safety follows the scanner's dangerous-command check."
+      ]
+    },
+    {
+      "id": "verification.transport-security",
+      "fact": "transport_score",
+      "rationales": [
+        "Transport security follows the scanner's hardened-remote check."
+      ]
+    },
+    {
+      "id": "metadata.server-naming",
+      "fact": "named",
+      "rationales": [
+        "No local or remote MCP surfaces are declared.",
+        "At least one MCP surface is explicitly named."
+      ]
+    },
+    {
+      "id": "metadata.command-or-endpoint",
+      "fact": "endpoint",
+      "rationales": [
+        "At least one MCP surface is missing a valid command or secure endpoint.",
+        "Every MCP surface declares a concrete command or HTTPS endpoint."
+      ]
+    },
+    {
+      "id": "metadata.config-shape",
+      "fact": "shape",
+      "rationales": [
+        "The MCP config containers do not match the expected shape.",
+        "The top-level MCP config containers match the expected shape."
+      ]
+    }
+  ]
+}

@@ -41,11 +41,22 @@ mod windows;
 /// An unavailable query is not evidence of a default disposition.
 #[cfg(unix)]
 pub fn termination_signal_is_default() -> bool {
+    signal_is_default(libc::SIGTERM)
+}
+
+/// An inherited ignored interrupt must stay ignored when a daemon starts.
+#[cfg(unix)]
+pub fn interrupt_signal_is_default() -> bool {
+    signal_is_default(libc::SIGINT)
+}
+
+#[cfg(unix)]
+fn signal_is_default(signal: libc::c_int) -> bool {
     let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
     // SAFETY: a null new action queries the disposition without mutation.
     // The zeroed old-action storage remains valid even if the query fails.
     unsafe {
-        libc::sigaction(libc::SIGTERM, std::ptr::null(), &mut action) == 0
+        libc::sigaction(signal, std::ptr::null(), &mut action) == 0
             && action.sa_sigaction == libc::SIG_DFL
     }
 }

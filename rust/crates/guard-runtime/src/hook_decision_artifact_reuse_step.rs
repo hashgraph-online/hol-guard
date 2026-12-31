@@ -20,12 +20,17 @@
 //! `trusted_override` and `claimed_reuse` queries of `HookArtifactCompose`;
 //! this module sequences them and shapes the evidence Python records.
 
+use guard_command::action_lattice::most_restrictive_guard_action;
+use guard_command::approval_reuse::evaluate_approval_reuse;
+use guard_command::effect_decision::GuardAction;
+use guard_command::supply_chain_package_eval::blood_update_reasons_require_fresh_approval;
 use guard_contracts::{
     ArtifactReusePlanV1, ArtifactReuseStepInputsV1, ClaimedReuseQueryV1, PackageReuseSettleQueryV1,
     PriorReuseV1, ReuseLookupV1, ReuseSavedFactsV1, SavedReuseQueryV1, TrustedOverrideQueryV1,
 };
 use serde_json::{json, Value};
 
+use crate::approval_proof_op::{blood_reuse_fact, raise_blood_floor, BloodReuseFact};
 use crate::hook_artifact_compose_reuse::{
     claimed_reuse, input_evidence, package_reuse_settle, saved_reuse, trusted_override,
 };
@@ -155,6 +160,9 @@ impl Walk<'_> {
             stored_artifact_hash: stored.map_or(Value::Null, |row| row.artifact_hash.clone()),
             approval_reuse_source: Value::Null,
         });
+        if blood_update_reasons_require_fresh_approval(reasons) {
+            return self.blood_package(&settle, reasons, evaluation_policy_action);
+        }
         self.reuse = settle["approval_reuse"]
             .is_object()
             .then(|| settle["approval_reuse"].clone());
@@ -180,6 +188,139 @@ impl Walk<'_> {
         }
         self.package_risk_refresh = self.action() != inputs.current_action;
         self.override_stage()
+    }
+
+    /// An unresolved Blood update needs an actual consumed package approval.
+    /// Neither retained policy nor a generic browser/workflow claim answers it.
+    fn blood_package(
+        mut self,
+        settle: &Value,
+        reasons: &[Value],
+        evaluation_policy_action: &Value,
+    ) -> Result<ArtifactReusePlanV1, String> {
+        let inputs = self.inputs;
+        // The legacy settlement projects the first reuse fact. Inspect every
+        // actual nested fact, including null/malformed values, before a
+        // consumed exception. Projected nulls mean no fact, not malformed.
+        let facts: Vec<&Value> = reasons
+            .iter()
+            .filter_map(|reason| reason.get("approval_reuse"))
+            .chain(
+                [&settle["reuse_evidence"], &settle["approval_reuse"]]
+                    .into_iter()
+                    .filter(|value| !value.is_null()),
+            )
+            .collect();
+        let has_saved_authority = inputs.stored.is_some()
+            || inputs.claimed.is_some()
+            || inputs.remembered_rule_rejected
+            || inputs.trusted_override.is_some()
+            || settle["saved_allow_applied"] == json!(true)
+            || (settle["reuse_applied"] == json!(true) && facts.is_empty())
+            || reasons.iter().any(|reason| {
+                matches!(
+                    reason["code"].as_str(),
+                    Some("saved_package_approval" | "saved_package_block")
+                )
+            })
+            || facts
+                .iter()
+                .any(|fact| blood_reuse_fact(fact) != BloodReuseFact::NoSavedDecision)
+            || settle["revalidate_required"] == json!(true);
+        let blood_floor = if has_saved_authority {
+            "require-reapproval"
+        } else {
+            "review"
+        };
+        let mut floor = most_restrictive_guard_action(
+            &[
+                inputs.current_action.clone(),
+                evaluation_policy_action.clone(),
+                settle["policy_action"].clone(),
+                json!(blood_floor),
+            ],
+            GuardAction::Block,
+        );
+        if reasons
+            .iter()
+            .any(|reason| reason["code"] == "saved_package_block")
+        {
+            floor = GuardAction::Block;
+        }
+        for fact in &facts {
+            // A later actual restrictive action must not be lost by the
+            // legacy first-fact projection, even on malformed evidence.
+            raise_blood_floor(&mut floor, fact);
+        }
+        self.policy_action = floor.as_str().to_owned();
+        self.package_risk_refresh = self.action() != inputs.current_action;
+        if let Some((reuse, kind)) = facts
+            .iter()
+            .map(|fact| (*fact, blood_reuse_fact(fact)))
+            .find(|(_, kind)| matches!(kind, BloodReuseFact::Refused | BloodReuseFact::Malformed))
+        {
+            let reuse = if kind == BloodReuseFact::Refused {
+                reuse.clone()
+            } else {
+                serde_json::to_value(evaluate_approval_reuse(
+                    &json!(floor.as_str()),
+                    Some(&json!("allow")),
+                    Some(true),
+                    Some("approval_reuse_integrity_failure"),
+                    false,
+                    false,
+                ))
+                .map_err(|_| invalid())?
+            };
+            self.reuse = Some(reuse.clone());
+            self.source = Some("saved_package_policy".to_owned());
+            self.evidence
+                .push(input_evidence("saved_package_policy", &shaped(&reuse)));
+            return self.settled();
+        }
+        if !matches!(floor, GuardAction::Block | GuardAction::SandboxRequired) {
+            if settle["revalidate_required"] == json!(true)
+                && settle["claim_disposition"] == json!("consumed")
+            {
+                return Ok(ArtifactReusePlanV1::Revalidate {
+                    trusted_request_override: false,
+                    package_approval_consumed: true,
+                    request_id: None,
+                });
+            }
+            if inputs.claimed.as_ref().is_some_and(|claimed| {
+                claimed.claimed_package_approval_consumed
+                    && !claimed.claimed_trusted_request_override
+                    && !claimed.workflow_authorization_claimed
+            }) {
+                return self.claimed_stage();
+            }
+        }
+        if floor == GuardAction::Block && settle["approval_reuse"]["saved_action"] == json!("block")
+        {
+            self.reuse = Some(settle["approval_reuse"].clone());
+            self.source = text(settle, "approval_reuse_source");
+            if let Some(appends) = settle["settled_evidence_appends"].as_array() {
+                self.evidence.extend(appends.iter().cloned());
+            }
+        } else if settle["saved_allow_applied"] == json!(true)
+            || settle["reuse_evidence"]["saved_action"] == json!("allow")
+        {
+            let reuse = serde_json::to_value(evaluate_approval_reuse(
+                &json!(floor.as_str()),
+                Some(&json!("allow")),
+                Some(true),
+                None,
+                false,
+                false,
+            ))
+            .map_err(|_| invalid())?;
+            self.source = Some("saved_package_policy".to_owned());
+            self.evidence
+                .push(input_evidence("saved_package_policy", &shaped(&reuse)));
+            self.reuse = Some(reuse);
+        }
+        self.settled()
     }
 
     /// A tool request: the saved approval is looked up, and claimed when the

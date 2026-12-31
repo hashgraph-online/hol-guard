@@ -16,6 +16,7 @@ use serde_json::{json, Map, Value};
 use super::{caller, path_text, proxy_launch, Ctx, Failure, Spec, Step};
 use crate::desktop_hook_proxy::signed_argv;
 use crate::hook_env_stamp::json_string;
+use crate::hook_failure_op::RUNTIME_MISSING;
 
 /// The subcommand of the native runtime that answers a bounded hook.
 const BOUNDED_COMMAND: &str = "bounded-hook-bridge";
@@ -31,9 +32,6 @@ const BOUNDED_HARNESSES: [&str; 12] = [
 ];
 const DESKTOP: &str = "HOL_GUARD_DESKTOP";
 const DESKTOP_PROXY: &str = "HOL_GUARD_DESKTOP_HOOK_PROXY";
-/// The refusal an install without a native runtime answers.
-const RUNTIME_MISSING: &str =
-    "HOL Guard's native runtime is missing, so Guard blocked this hook. Run `hol-guard repair`.";
 
 /// `json.dumps(..., ensure_ascii=True)` for one string.
 fn ascii(text: &str) -> String {

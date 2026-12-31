@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_hook_decision as decision
 from codex_plugin_scanner.guard.native_execution import _resident_request
 from codex_plugin_scanner.guard.native_resident_decision import resident_decide
+from tests import containment_rewrite_client as decision
 
 _VECTORS = json.loads(
     (
@@ -50,7 +50,7 @@ def test_resident_matches_language_neutral_vectors() -> None:
                 None,
                 lambda _payload: None,
             )
-        except decision.NativeHookDecisionError as error:
+        except decision.ResidentDecisionError as error:
             # A resident-side rejection never yields a decision; the transport
             # reports it as a failure (the exact code is asserted in Rust).
             if "error" not in vector:

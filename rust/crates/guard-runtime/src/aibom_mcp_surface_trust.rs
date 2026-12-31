@@ -3,12 +3,47 @@ use crate::mcp_trust_spec::{self, Mode, Spec};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
 pub(crate) const FEATURE: &str = "aibom-mcp-surface-trust-claims-v1";
 const WEIGHT_UNITS: u64 = 800;
 const LABEL_BOUND: usize = 512; // prototype admission bound; production negotiates legacy coverage
 const INVALID_FACTS: &str = "invalid_mcp_surface_facts";
 const INVALID_SPEC: &str = "invalid_mcp_surface_spec";
+
+const RUBRIC_RAW: &str = include_str!(
+    "../../../../src/codex_plugin_scanner/guard/contracts/data/trust/mcp-surface-rubric.v1.json"
+);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SurfaceRubric {
+    schema: String,
+    adapters: Vec<SurfaceRow>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SurfaceRow {
+    id: String,
+    scores: Vec<u64>,
+    rationales: Vec<String>,
+}
+
+fn rubric() -> Result<&'static SurfaceRubric, &'static str> {
+    static TABLE: OnceLock<Result<SurfaceRubric, &'static str>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let table: SurfaceRubric =
+                serde_json::from_str(RUBRIC_RAW).map_err(|_| INVALID_SPEC)?;
+            if table.schema != "guard.mcp-surface-rubric.v1" || table.adapters.len() != 6 {
+                return Err(INVALID_SPEC);
+            }
+            Ok(table)
+        })
+        .as_ref()
+        .map_err(|error| *error)
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -50,24 +85,20 @@ fn score_with_spec(facts: &Facts, spec: &Spec) -> Result<Value, &'static str> {
         return Ok(Value::Null);
     }
     let declared = !matches!(facts.transport, Transport::Undeclared);
-    let traffic: u64 = if matches!(facts.transport, Transport::Stdio) {
-        100
-    } else if facts.secure_endpoint {
-        85
-    } else if facts.has_endpoint {
-        25
-    } else if declared {
-        40
-    } else {
-        0
+    let transport = match facts.transport {
+        Transport::Undeclared => 0,
+        Transport::Other => 1,
+        Transport::Stdio => 2,
     };
-    let shape: u64 = if !endpoint {
-        0
-    } else if declared {
-        100
-    } else {
-        60
-    };
+    let indices = [
+        0,
+        0,
+        transport * 4 + usize::from(facts.has_endpoint) * 2 + usize::from(facts.secure_endpoint),
+        usize::from(named),
+        usize::from(endpoint),
+        usize::from(declared) * 2 + usize::from(endpoint),
+    ];
+    let table = rubric()?;
 
     if spec.adapters.len() != 6 {
         return Err(INVALID_SPEC);
@@ -76,9 +107,10 @@ fn score_with_spec(facts: &Facts, spec: &Spec) -> Result<Value, &'static str> {
     let mut numerator = 0_u64;
     let mut denominator = 0_u64;
     let mut adapters = Vec::with_capacity(spec.adapters.len());
-    for adapter in &spec.adapters {
+    for ((adapter, row), index) in spec.adapters.iter().zip(&table.adapters).zip(indices) {
         let id = adapter.adapter_id.as_str();
-        if !seen.insert(id)
+        if row.id != id
+            || !seen.insert(id)
             || !matches!(&adapter.contribution_mode, Mode::Universal)
             || adapter.component_keys.len() != 1
             || adapter.component_keys[0] != "score"
@@ -86,17 +118,14 @@ fn score_with_spec(facts: &Facts, spec: &Spec) -> Result<Value, &'static str> {
         {
             return Err(INVALID_SPEC);
         }
-        // The IDs identify branch semantics, not the rubric metadata. The
-        // shared spec alone supplies weights, labels, kinds and array order.
-        let (component, rationale) = match id {
-            "verification.config-integrity" => (0, "Config-defined MCP fallback does not claim config-integrity without a parseable .mcp.json payload."),
-            "verification.execution-safety" => (0, "Config-defined MCP fallback does not infer execution-safety without scanner or payload-backed evidence."),
-            "verification.transport-security" => (traffic, "Transport security was inferred from the MCP transport and endpoint protocol."),
-            "metadata.server-naming" => if named { (100, "The MCP server definition provides an explicit server name.") } else { (0, "No MCP server name was available from the agent configuration.") },
-            "metadata.command-or-endpoint" => if endpoint { (100, "The MCP server definition includes a concrete command or endpoint.") } else { (0, "The MCP server definition is missing both command and endpoint details.") },
-            "metadata.config-shape" => (shape, "The MCP server definition has enough structure to infer command, endpoint, and transport shape."),
-            _ => return Err(INVALID_SPEC),
-        };
+        let component = *row.scores.get(index).ok_or(INVALID_SPEC)?;
+        if component > 100 {
+            return Err(INVALID_SPEC);
+        }
+        let rationale = row
+            .rationales
+            .get(if row.rationales.len() == 1 { 0 } else { index })
+            .ok_or(INVALID_SPEC)?;
         let evidence = if id == "metadata.server-naming" && named {
             vec![facts.label.as_str()]
         } else {
@@ -137,6 +166,19 @@ fn score_with_spec(facts: &Facts, spec: &Spec) -> Result<Value, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn complete_surface_rubric_matches_historical_domains() {
+        let vectors: Vec<Value> = serde_json::from_str(include_str!(
+            "../testdata/aibom_trust_claims/mcp_surface_rubric_vectors.json"
+        ))
+        .unwrap();
+        assert_eq!(vectors.len(), 36);
+        for (index, vector) in vectors.iter().enumerate() {
+            let facts: Facts = serde_json::from_value(vector["facts"].clone()).unwrap();
+            assert_eq!(score(&facts).unwrap(), vector["expected"], "vector {index}");
+        }
+    }
 
     #[test]
     fn rejects_nonrepresentable_weights_and_preserves_valid_scale() {

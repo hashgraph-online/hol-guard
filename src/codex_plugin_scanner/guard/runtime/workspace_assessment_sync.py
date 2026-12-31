@@ -87,6 +87,27 @@ def build_workspace_assessment_sync(store: GuardStore, *, now: str) -> Workspace
     if not worktrees:
         return None
     hash_key = load_hash_key(store, now)
+    selected_worktrees = [_fields(item, _WORKTREE_FIELDS) for item in worktrees]
+    answer = store._native_store_call(
+        "workspace_assessment_summary",
+        {
+            "worktrees": selected_worktrees,
+            "hash_key": hash_key.decode("utf-8"),
+            "now": now,
+            "max_bytes": MAX_SUMMARY_BYTES,
+        },
+    )
+    if answer != {"kind": "legacy_projection_required"}:
+        if (
+            not isinstance(answer, dict)
+            or set(answer) != {"kind", "answer"}
+            or answer["kind"] != "summary"
+            or not isinstance(answer["answer"], dict)
+        ):
+            raise RuntimeError("native workspace assessment summary returned no answer")
+        return _build(answer["answer"])
+    # Only an explicitly unsupported selected runtime or stored input takes
+    # the original route. A missing/malformed answer never replays the reads.
     selected = [WorktreeKeys(str(item["codebase_key"]), str(item["worktree_key"])) for item in worktrees]
     # Only the worktrees in this summary have their findings read and decoded.
     assessed = {
@@ -102,7 +123,7 @@ def build_workspace_assessment_sync(store: GuardStore, *, now: str) -> Workspace
     answer = native_runner_authority(
         "workspace_assessment_build",
         {
-            "worktrees": [_fields(item, _WORKTREE_FIELDS) for item in worktrees],
+            "worktrees": selected_worktrees,
             "latest_runs": latest_runs,
             "assessed_runs": assessed_runs,
             "hash_key": hash_key.decode("utf-8"),

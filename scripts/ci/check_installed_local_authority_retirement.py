@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 from zipfile import ZipFile
 
-from codex_plugin_scanner.guard.codex_hook_integrity import HOOK_MANIFEST_MAC_ALGORITHM
 from codex_plugin_scanner.guard.mdm.runtime_request import runtime_answer
+from codex_plugin_scanner.guard.native_harness_client import _description
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 
 _FEATURE = "native-local-authority-integrity-v1"
@@ -21,7 +21,8 @@ def main(wheel: Path) -> None:
     assert sys.flags.isolated and sys.prefix != sys.base_prefix and "HOL_GUARD_NATIVE_BINARY" not in os.environ
     assert os.environ.get("HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY") == "1"
     assert importlib.util.find_spec("codex_plugin_scanner.guard.local_authority_integrity") is None
-    assert HOOK_MANIFEST_MAC_ALGORITHM == "hmac-sha256"
+    assert importlib.util.find_spec("codex_plugin_scanner.guard.codex_hook_integrity") is None
+    assert _description("codex")["manifest_algorithm"] == "hmac-sha256"
 
     status = native_runtime_status()
     assert status.mode == "auto" and status.available and status.compatible
@@ -32,6 +33,7 @@ def main(wheel: Path) -> None:
     with ZipFile(wheel) as archive:
         names = archive.namelist()
         assert "codex_plugin_scanner/guard/local_authority_integrity.py" not in names
+        assert "codex_plugin_scanner/guard/codex_hook_integrity.py" not in names
         assert not any(name.endswith("/local_authority_fixture.py") for name in names)
         assert program.read_bytes() == archive.read(f"codex_plugin_scanner/_native/{program.name}")
 

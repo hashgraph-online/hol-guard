@@ -1,11 +1,9 @@
 //! What contained entry asks on Windows, where the sandbox starts no shell.
 //!
 //! The sandbox runs only a list the step reader reads in full
-//! ([`windows_workspace::split_boxed`]), and it runs such a list only when one
-//! private copy of the folder can hold every step ([`boxable`]). Any other
-//! text keeps its review. The screens that decide whether a command may enter
-//! are the ones the other hosts use; this file adds what the step reader
-//! leaves out of a command's text.
+//! ([`windows_workspace::split_boxed`]) and one private copy of the folder can
+//! hold ([`boxable`]). Any other text keeps its review. The screens are the ones
+//! the other hosts use; this file adds what the step reader leaves out.
 
 #![cfg_attr(unix, allow(dead_code))]
 
@@ -17,6 +15,10 @@ use guard_contracts::{GuardExecutionEnvironmentV1, PreToolResultV1};
 use serde_json::Value;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
+
+#[path = "workspace_contained_entry_followed.rs"]
+mod followed;
+pub(super) use followed::follow_fed_program;
 
 /// A process's command line holds 32,767 units; the rest is for the options.
 pub(crate) const MAX_TEXT_UNITS: usize = 24_000;
@@ -41,8 +43,7 @@ pub fn fits_command_line(text: &str) -> bool {
 
 /// Whether a read names something the private copy does not hold: a path from
 /// the drive's root, a folder that is left out of the copy, or a short 8.3 name.
-/// A folder's name counts only in a word that names a file, and only as a whole
-/// part of it: `grep target notes.txt` reads `notes.txt`.
+/// Only a whole part of a file's path counts, not the word in `grep target`.
 pub fn reads_past_the_copy(stages: &[Vec<String>]) -> bool {
     let live = |word: &String| {
         word.starts_with(['/', '\\']) || word.contains(":/") || word.contains(":\\")
@@ -69,14 +70,16 @@ fn boxable(chain: &Chain, guard_home: &Path) -> bool {
     });
     let mut changed = false;
     let fits = chain.steps.iter().all(|step| match &step.action {
-        // The copy has no place for a file saved in a folder it leaves out.
+        // The copy has no place for a file saved in a folder it leaves out,
+        // and a build folder the list makes for itself gives a save none.
         Action::Run(Run {
             redirect: Some(file),
             scratch_log: false,
             ..
-        }) if !windows_workspace::existing_save_target(&chain.root, file)
+        }) if !windows_workspace::planned_save_target(chain, file)
             || !copied(&chain.root, file)
-            || (cargo && in_build_folder(&chain.root, file)) =>
+            || ((cargo || !file.parent().is_some_and(Path::is_dir))
+                && in_build_folder(&chain.root, file)) =>
         {
             false
         }

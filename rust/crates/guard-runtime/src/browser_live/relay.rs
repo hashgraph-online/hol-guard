@@ -68,7 +68,7 @@ impl SessionHold {
         let store = self.guard_home.join(STORE_FILE_NAME);
         let file = file_name(&store);
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(held) = kept.take().filter(|held| Some(held.file) == file) {
+        if let Some(held) = kept.take().filter(|held| file.as_ref() == Some(&held.file)) {
             if let Ok(refusal) = control::refusal(&held.connection, key, now) {
                 *kept = Some(held);
                 return refusal.map(|(_, line)| line);

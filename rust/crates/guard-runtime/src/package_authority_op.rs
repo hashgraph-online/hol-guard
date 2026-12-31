@@ -673,6 +673,9 @@ impl SupplyChainStore for ResidentSupplyChainStore {
             return None;
         }
         let payload = self.oauth_local_credentials()?;
+        if inbox_only(&payload) {
+            return None;
+        }
         let nonempty = |k: &str| {
             payload
                 .get(k)
@@ -1390,15 +1393,29 @@ pub(crate) fn read_guard_oauth_credentials(store: &dyn SupplyChainStore) -> Eval
     }
 }
 
-impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
-    fn resolve_guard_sync_auth_context(
+fn inbox_only(credentials: &Value) -> bool {
+    credentials["runtime_id"]
+        .as_str()
+        .is_some_and(|id| id.starts_with("cluster-"))
+}
+
+impl ResidentGuardSyncRunner {
+    pub(crate) fn resolve_device_auth(
         &self,
         store: &dyn SupplyChainStore,
-        _allow_primary_repair: bool,
+        for_inbox: bool,
         force_refresh: bool,
     ) -> EvalResult<Map<String, Value>> {
         use guard_command::guard_sync_transport as gst;
         if let Some(override_ctx) = &self.auth_context_override {
+            #[cfg(test)]
+            if force_refresh && override_ctx.get("test_refresh_outage") == Some(&Value::Bool(true))
+            {
+                return Err(EvalError::Internal(format!(
+                    "{} Synthetic refresh connection closed.",
+                    gst::OAUTH_REFRESH_UNREACHABLE
+                )));
+            }
             if override_ctx.get("error").and_then(Value::as_str) == Some("authorization_expired") {
                 return Err(EvalError::Validation(
                     "guard sync authorization expired (test override)".into(),
@@ -1449,6 +1466,9 @@ impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
         // credential as `NotFound` ("not configured") and falling back to
         // local-only evaluation.
         let oauth_credentials = read_guard_oauth_credentials(store)?;
+        if !for_inbox && inbox_only(&oauth_credentials) {
+            return Err(EvalError::NotFound("Account sync is off.".to_owned()));
+        }
         let issuer = oauth_credentials
             .get("issuer")
             .and_then(Value::as_str)
@@ -1491,7 +1511,6 @@ impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
                 // circuit-checked, `invalid_grant`-retried, rotation-persisted
                 // under `oauth-refresh.lock`. The reloader hands the loop the
                 // latest stored credential when a peer rotated mid-flight.
-                let store_ref = store;
                 let refreshed = crate::oauth_refresh::refresh_oauth_access_token(
                     store,
                     &oauth_credentials,
@@ -1499,30 +1518,6 @@ impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
                     client_id,
                     refresh_token,
                     &dpop_key_material,
-                    &move || {
-                        store_ref
-                            .get_sync_payload("oauth_local_credentials")
-                            .and_then(|payload| {
-                                crate::oauth_secret_authority::resolve_credentials(
-                                    &payload,
-                                    &|_| {
-                                        crate::package_authority_op::load_oauth_secret_raw(
-                                            store_ref.guard_home(),
-                                            &payload,
-                                        )
-                                    },
-                                )
-                                .ok()
-                            })
-                            .and_then(|creds| {
-                                let rt = creds
-                                    .get("refresh_token")
-                                    .and_then(Value::as_str)
-                                    .map(str::to_owned)?;
-                                let mat = gst::oauth_dpop_key_material(&creds).ok()?;
-                                Some((rt, mat))
-                            })
-                    },
                 );
                 match refreshed {
                     Ok(auth) => auth.access_token,
@@ -1545,6 +1540,18 @@ impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
         ctx.insert("issuer".to_owned(), Value::String(issuer.to_owned()));
         Ok(ctx)
     }
+}
+
+impl GuardSyncRunnerApi for ResidentGuardSyncRunner {
+    fn resolve_guard_sync_auth_context(
+        &self,
+        store: &dyn SupplyChainStore,
+        _allow_primary_repair: bool,
+        force_refresh: bool,
+    ) -> EvalResult<Map<String, Value>> {
+        self.resolve_device_auth(store, false, force_refresh)
+    }
+
     fn validate_guard_sync_url(&self, sync_url: &str, issuer: Option<&str>) -> EvalResult<String> {
         guard_command::guard_sync_transport::validate_guard_sync_endpoint(sync_url, issuer)
             .map_err(EvalError::Validation)

@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import hook_failure_bridge
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
 from codex_plugin_scanner.guard.cli import commands_hook_native_authority as cli
 from codex_plugin_scanner.guard.harness_context import HarnessContext
@@ -16,6 +15,7 @@ from codex_plugin_scanner.guard.inventory_contract import _agent_type
 from codex_plugin_scanner.guard.native_harness_client import ask
 from codex_plugin_scanner.guard.native_runner_authority import native_runner_authority
 from tests import harness_ops_support as harness_support
+from tests.bounded_cli_hook_test_support import RUNTIME_MISSING
 
 FIXTURES = Path(__file__).parent / "fixtures" / "muse"
 MUSE_GUARD_EVENT_COUNT = 6
@@ -382,9 +382,9 @@ class TestMuseHookRender:
     @pytest.mark.parametrize(
         ("event_name", "expected"),
         [
-            ("PreToolUse", ("", hook_failure_bridge.RUNTIME_MISSING, 2)),
-            ("PermissionRequest", ("", hook_failure_bridge.RUNTIME_MISSING, 2)),
-            ("UserPromptSubmit", ("", hook_failure_bridge.RUNTIME_MISSING, 2)),
+            ("PreToolUse", ("", RUNTIME_MISSING, 2)),
+            ("PermissionRequest", ("", RUNTIME_MISSING, 2)),
+            ("UserPromptSubmit", ("", RUNTIME_MISSING, 2)),
             ("PostToolUse", ("", "", 0)),
             ("SessionStart", ("", "", 0)),
             ("Stop", ("", "", 0)),

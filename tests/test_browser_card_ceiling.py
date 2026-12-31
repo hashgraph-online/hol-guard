@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -83,3 +84,17 @@ def test_a_job_with_no_number_on_file_fails() -> None:
 
 def test_the_reports_the_numbers_come_from_are_in_the_repository() -> None:
     assert all((ROOT / report).is_file() for report in FILE["measured"])
+
+
+def test_a_page_without_the_element_is_a_failed_step_with_the_steps_before_it_kept() -> None:
+    class Bench:
+        def attempt(self, *_: object, **__: object) -> object:
+            return SimpleNamespace(answer=SimpleNamespace(text="an empty page"), went=True, asks=[])
+
+    sites = SimpleNamespace(url=lambda host, path: f"http://{host}{path}")
+    rows = routine.steps(Bench(), routine.DRIVERS["playwright"], sites, "shop.test", "picture")
+    assert [(row["step"], row["went"]) for row in rows] == [("open /", True), ("read", True), ("click Blue mug", False)]
+    task = {"settings": "shipped", "driver": "playwright", "tool": "codex", "visit": "a", "target": 0, "steps": rows}
+    assert routine.problems({"tasks": [task]}) == [
+        f"codex with playwright, shipped, a: 2 of {len(routine.TASK)} steps went through"
+    ]

@@ -8,10 +8,49 @@ import sys
 import tempfile
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..native_restricted_pytest import restricted_native
 from .restricted_pytest_model import PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE, RestrictedPytestError
+
+if TYPE_CHECKING:
+    from ..native_runtime import NativeRuntimeStatus
+
+_WATCH_FEATURE = "contained-git-watch-v1"
+_WATCH: ContextVar[tuple[Path | None, NativeRuntimeStatus] | None] = ContextVar("git_watch", default=None)
+
+
+@contextmanager
+def _watch_transport() -> Iterator[Path]:
+    """Keep the profile and both journal calls on one runtime without changing the policy resident."""
+    from time import monotonic
+
+    from ..native_resident_client import close_native_residents
+    from ..native_runtime import _verified_selection, native_bundled_helper_status, native_runtime_status
+
+    deadline = monotonic() + 5
+    status = native_runtime_status(deadline_monotonic=deadline)
+    separate = bool(_verified_selection(status)) and not _verified_selection(status, _WATCH_FEATURE)
+    if separate:
+        status = native_bundled_helper_status(deadline_monotonic=deadline)
+    spare = Path(tempfile.mkdtemp(prefix="hol-guard-git-check-")).resolve()
+    state = spare if separate else None
+    previous = _WATCH.set((state, status))
+    try:
+        yield spare
+    finally:
+        _WATCH.reset(previous)
+        stopped = state is None
+        if state is not None:
+            try:
+                stopped = close_native_residents(state)
+            except (OSError, RuntimeError):
+                stopped = False
+        if stopped and not (spare / "quarantined-git-links").exists():
+            shutil.rmtree(spare, ignore_errors=True)
+
 
 _UNFINISHED = (
     "HOL Guard could not finish checking Git's data for links this command may have left there. "
@@ -42,17 +81,6 @@ class GitDataWatch:
 
 
 @contextmanager
-def _spare_home() -> Iterator[Path]:
-    """Yield a temporary Guard home; it stays when the check moved something into it."""
-    spare = Path(tempfile.mkdtemp(prefix="hol-guard-git-check-")).resolve()
-    try:
-        yield spare
-    finally:
-        if not (spare / "quarantined-git-links").exists():
-            shutil.rmtree(spare, ignore_errors=True)
-
-
-@contextmanager
 def watched_git_data(
     watch: GitDataWatch,
     plan: Mapping[str, object],
@@ -69,7 +97,7 @@ def watched_git_data(
     ``new_repositories`` the check also moves out a repository that was not
     there before and holds a hook or a setting that may start a program.
     """
-    with _spare_home() as spare:
+    with _watch_transport() as spare:
         # A caller with no Guard home still gets the check for this run.
         home = guard_home if guard_home is not None else spare
         begun = restricted_native(

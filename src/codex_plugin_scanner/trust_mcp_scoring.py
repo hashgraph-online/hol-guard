@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypedDict, cast
 
+from .guard.mdm.runtime_request import runtime_answer
 from .models import CategoryResult
 from .trust_helpers import (
     build_adapter_score,
@@ -14,13 +18,68 @@ from .trust_helpers import (
     check_percent,
     is_https_url,
     load_mcp_payload,
-    round_trust_score,
 )
 from .trust_models import TrustDomainScore
-from .trust_specs import MCP_TRUST_SPEC
+from .trust_rubric_transport import RubricProtocol, project_scores
+from .trust_specs import MCP_TRUST_SPEC, read_trust_asset
+
+_MANIFEST_RUBRIC_SHA256 = "da34c4cef5ce42c522aa02b8e40c97b00c6918d98f280e05261f8eeb2a050a3c"
+_MCP_SPEC_SHA256 = "65647547fc1a7b6073470e1415ef742df36f45a5fd58348505ad45bd9d884ca5"
+_MANIFEST_PROTOCOL = RubricProtocol(
+    "MCP manifest",
+    "native-scanner-mcp-manifest-trust-v1",
+    "scanner-mcp-manifest-trust",
+    "guard.scanner-mcp-manifest-trust-request.v1",
+    "guard.scanner-mcp-manifest-trust-result.v1",
+    _MANIFEST_RUBRIC_SHA256,
+    _MCP_SPEC_SHA256,
+    10000,
+)
 
 
-def build_mcp_domain(plugin_dir: Path, categories: tuple[CategoryResult, ...]) -> TrustDomainScore | None:
+class _ManifestRow(TypedDict):
+    id: str
+    fact: str
+    rationales: list[str]
+
+
+class _ManifestRubric(TypedDict):
+    schema: str
+    adapters: list[_ManifestRow]
+
+
+def _read_mcp_rubric(filename: str, schema: str, digest: str) -> _ManifestRubric | _SurfaceRubric:
+    description = "MCP manifest rubric" if schema == "guard.mcp-manifest-rubric.v1" else "MCP surface rubric"
+    raw = read_trust_asset(filename)
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError(f"Packaged {description} digest mismatch.")
+    table = cast("_ManifestRubric | _SurfaceRubric", json.loads(raw))
+    if table["schema"] != schema or [row["id"] for row in table["adapters"]] != [
+        adapter.adapter_id for adapter in MCP_TRUST_SPEC.adapters
+    ]:
+        raise ValueError(f"Invalid {description}.")
+    return table
+
+
+@lru_cache(maxsize=1)
+def _manifest_rubric() -> _ManifestRubric:
+    if hashlib.sha256(read_trust_asset("mcp-baseline.v1.json")).hexdigest() != _MCP_SPEC_SHA256:
+        raise ValueError("Packaged MCP baseline digest mismatch.")
+    return cast(
+        _ManifestRubric,
+        _read_mcp_rubric("mcp-manifest-rubric.v1.json", "guard.mcp-manifest-rubric.v1", _MANIFEST_RUBRIC_SHA256),
+    )
+
+
+def _score_fact(value: bool | int) -> int | None:
+    if type(value) is bool:
+        return 10000 if value else None
+    return value
+
+
+def build_mcp_domain(
+    plugin_dir: Path, categories: tuple[CategoryResult, ...], *, native: bool = True
+) -> TrustDomainScore | None:
     payload_state = load_mcp_payload(plugin_dir)
     if payload_state is None:
         return None
@@ -54,64 +113,24 @@ def build_mcp_domain(plugin_dir: Path, categories: tuple[CategoryResult, ...]) -
         (remotes is None or isinstance(remotes, list)) and (servers is None or isinstance(servers, dict))
     )
 
-    spec_by_id = {adapter.adapter_id: adapter for adapter in MCP_TRUST_SPEC.adapters}
-    adapters = (
+    facts: dict[str, bool | int] = {
+        "parse_valid": payload_state.parse_valid,
+        "execution_score": round(check_percent(security_checks, "No dangerous MCP commands") * 100),
+        "transport_score": round(check_percent(security_checks, "MCP remote transports are hardened") * 100),
+        "named": has_named_surfaces,
+        "endpoint": has_named_surfaces and secure_remote_urls and local_commands_valid,
+        "shape": config_shape,
+    }
+    rows = _manifest_rubric()["adapters"]
+    expected = [_score_fact(facts[row["fact"]]) for row in rows]
+    scores = project_scores(_MANIFEST_PROTOCOL, facts, expected, runtime_answer) if native else expected
+    adapters = tuple(
         build_adapter_score(
-            spec_by_id["verification.config-integrity"],
-            component_scores={"score": 100.0} if payload_state.parse_valid else None,
-            rationales={
-                "score": (
-                    "The .mcp.json file parsed successfully."
-                    if payload_state.parse_valid
-                    else "The .mcp.json file did not parse, so config-integrity remains 0."
-                )
-            },
-        ),
-        build_adapter_score(
-            spec_by_id["verification.execution-safety"],
-            component_scores={"score": check_percent(security_checks, "No dangerous MCP commands")},
-            rationales={"score": "Execution safety follows the scanner's dangerous-command check."},
-        ),
-        build_adapter_score(
-            spec_by_id["verification.transport-security"],
-            component_scores={"score": check_percent(security_checks, "MCP remote transports are hardened")},
-            rationales={"score": "Transport security follows the scanner's hardened-remote check."},
-        ),
-        build_adapter_score(
-            spec_by_id["metadata.server-naming"],
-            component_scores={"score": 100.0} if has_named_surfaces else None,
-            rationales={
-                "score": (
-                    "At least one MCP surface is explicitly named."
-                    if has_named_surfaces
-                    else "No local or remote MCP surfaces are declared."
-                )
-            },
-        ),
-        build_adapter_score(
-            spec_by_id["metadata.command-or-endpoint"],
-            component_scores=(
-                {"score": 100.0} if has_named_surfaces and secure_remote_urls and local_commands_valid else None
-            ),
-            rationales={
-                "score": (
-                    "Every MCP surface declares a concrete command or HTTPS endpoint."
-                    if has_named_surfaces and secure_remote_urls and local_commands_valid
-                    else "At least one MCP surface is missing a valid command or secure endpoint."
-                )
-            },
-        ),
-        build_adapter_score(
-            spec_by_id["metadata.config-shape"],
-            component_scores={"score": 100.0} if config_shape else None,
-            rationales={
-                "score": (
-                    "The top-level MCP config containers match the expected shape."
-                    if config_shape
-                    else "The MCP config containers do not match the expected shape."
-                )
-            },
-        ),
+            spec,
+            component_scores={"score": score / 100} if score is not None else None,
+            rationales={"score": row["rationales"][int(facts[row["fact"]]) if len(row["rationales"]) > 1 else 0]},
+        )
+        for spec, row, score in zip(MCP_TRUST_SPEC.adapters, rows, scores, strict=True)
     )
     return build_domain_score(domain="mcp", spec=MCP_TRUST_SPEC, adapters=adapters)
 
@@ -177,87 +196,53 @@ def build_mcp_surface_domain(
     return build_mcp_surface_domain_from_facts(facts)
 
 
-def build_mcp_surface_domain_from_facts(facts: McpSurfaceFacts) -> TrustDomainScore:
-    normalized_name = facts.name
-    has_command = facts.has_command
-    has_endpoint = facts.has_endpoint
-    secure_endpoint = facts.secure_endpoint
-    stdio_like = facts.transport == "stdio"
-    transport_declared = bool(facts.transport)
+class _SurfaceRow(TypedDict):
+    id: str
+    scores: list[int]
+    rationales: list[str]
 
-    if stdio_like:
-        transport_score = 100.0
-    elif secure_endpoint:
-        transport_score = 85.0
-    elif has_endpoint:
-        transport_score = 25.0
-    else:
-        transport_score = 40.0 if transport_declared else 0.0
 
-    if transport_declared and (has_command or has_endpoint):
-        config_shape_score = 100.0
-    elif has_command or has_endpoint:
-        config_shape_score = 60.0
-    else:
-        config_shape_score = 0.0
+class _SurfaceRubric(TypedDict):
+    schema: str
+    adapters: list[_SurfaceRow]
 
-    spec_by_id = {adapter.adapter_id: adapter for adapter in MCP_TRUST_SPEC.adapters}
-    adapters = (
-        build_adapter_score(
-            spec_by_id["verification.config-integrity"],
-            component_scores=None,
-            rationales={
-                "score": (
-                    "Config-defined MCP fallback does not claim config-integrity without a parseable .mcp.json payload."
-                )
-            },
-        ),
-        build_adapter_score(
-            spec_by_id["verification.execution-safety"],
-            component_scores=None,
-            rationales={
-                "score": (
-                    "Config-defined MCP fallback does not infer execution-safety "
-                    "without scanner or payload-backed evidence."
-                )
-            },
-        ),
-        build_adapter_score(
-            spec_by_id["verification.transport-security"],
-            component_scores={"score": round_trust_score(transport_score)} if transport_score > 0 else None,
-            rationales={"score": "Transport security was inferred from the MCP transport and endpoint protocol."},
-        ),
-        build_adapter_score(
-            spec_by_id["metadata.server-naming"],
-            component_scores={"score": 100.0} if normalized_name else None,
-            rationales={
-                "score": (
-                    "The MCP server definition provides an explicit server name."
-                    if normalized_name
-                    else "No MCP server name was available from the agent configuration."
-                )
-            },
-            evidence={"score": (normalized_name,)} if normalized_name else None,
-        ),
-        build_adapter_score(
-            spec_by_id["metadata.command-or-endpoint"],
-            component_scores={"score": 100.0} if has_command or has_endpoint else None,
-            rationales={
-                "score": (
-                    "The MCP server definition includes a concrete command or endpoint."
-                    if has_command or has_endpoint
-                    else "The MCP server definition is missing both command and endpoint details."
-                )
-            },
-        ),
-        build_adapter_score(
-            spec_by_id["metadata.config-shape"],
-            component_scores={"score": round_trust_score(config_shape_score)} if config_shape_score > 0 else None,
-            rationales={
-                "score": (
-                    "The MCP server definition has enough structure to infer command, endpoint, and transport shape."
-                )
-            },
-        ),
+
+_SURFACE_SHA256 = "b6fde2d54f330c7d10bd38356b51dbad10cf28206332a5645f21355925130222"
+
+
+@lru_cache(maxsize=1)
+def _surface_rubric() -> _SurfaceRubric:
+    return cast(
+        _SurfaceRubric, _read_mcp_rubric("mcp-surface-rubric.v1.json", "guard.mcp-surface-rubric.v1", _SURFACE_SHA256)
     )
-    return build_domain_score(domain="mcp", spec=MCP_TRUST_SPEC, adapters=adapters)
+
+
+def build_mcp_surface_domain_from_facts(facts: McpSurfaceFacts) -> TrustDomainScore:
+    """Materialize the shared native rubric for a prior runtime or standalone scan."""
+    named = bool(facts.name)
+    endpoint = facts.has_command or facts.has_endpoint
+    declared = bool(facts.transport)
+    transport = 2 if facts.transport == "stdio" else int(declared)
+    indices = (
+        0,
+        0,
+        transport * 4 + int(facts.has_endpoint) * 2 + int(facts.secure_endpoint),
+        int(named),
+        int(endpoint),
+        int(declared) * 2 + int(endpoint),
+    )
+    rows = _surface_rubric()["adapters"]
+    adapters = []
+    for spec, row, index in zip(MCP_TRUST_SPEC.adapters, rows, indices, strict=True):
+        score = row["scores"][index]
+        rationale = row["rationales"][index if len(row["rationales"]) > 1 else 0]
+        evidence = {"score": (facts.name,)} if row["id"] == "metadata.server-naming" and named else None
+        adapters.append(
+            build_adapter_score(
+                spec,
+                component_scores={"score": float(score)} if score else None,
+                rationales={"score": rationale},
+                evidence=evidence,
+            )
+        )
+    return build_domain_score(domain="mcp", spec=MCP_TRUST_SPEC, adapters=tuple(adapters))

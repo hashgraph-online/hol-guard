@@ -15,6 +15,8 @@ use serde_json::{json, Map, Value};
 mod hooks;
 mod mcp;
 mod paths;
+mod scanner_projection;
+pub(crate) use scanner_projection::conformance_request;
 mod skills;
 mod url;
 

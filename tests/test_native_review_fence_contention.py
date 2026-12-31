@@ -22,7 +22,6 @@ from codex_plugin_scanner.guard.native_command_control_authority_io import (
     NativeCommandControlAuthorityUnavailableError,
     hold_command_control_authority_lock,
 )
-from codex_plugin_scanner.guard.native_hook_review_lease import LEASE_WAIT_SECONDS
 from codex_plugin_scanner.guard.native_policy_fence_window import native_review_fence
 
 _SNAPSHOT = {"command_extensions_bound": True, "generation": 1}
@@ -101,7 +100,7 @@ def test_a_review_behind_a_held_mutation_is_not_refused(tmp_path):
 def test_the_lease_wait_leaves_the_review_its_budget(tmp_path):
     """The wait is capped, so a held lock cannot spend the whole deadline."""
 
-    budget = LEASE_WAIT_SECONDS * 8
+    budget = fence_window._TRANSPORT["lease"]["wait_ms"] * 8 / 1000
     fenced, waited = _behind_a_held_mutation(tmp_path, budget=budget)
     assert fenced is None
     assert waited < budget / 2

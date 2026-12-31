@@ -7,7 +7,6 @@ import pytest
 from codex_plugin_scanner.guard import native_hook_review_pause as pause_transport
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval, hook_native_review_pause_selection
 from codex_plugin_scanner.guard.native_hook_review_binding import admit_accepted_call, native_review_settle
-from codex_plugin_scanner.guard.native_hook_review_pause import PausePlan
 
 
 class _PauseStore:
@@ -60,7 +59,6 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     clock = SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0)
     monkeypatch.setattr(hook_native_review_pause_selection, "time", clock)
     lookups: list[dict[str, object]] = []
-    standalone: list[tuple[object, object]] = []
     expired = case.startswith("expired_")
     saved = case == "saved_deny" or case.startswith("expired_saved")
     custom = case.startswith("expired_custom")
@@ -72,6 +70,8 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
             lookups.append(args)
             if args["spend"] is True:
                 return None if case == "disappeared" else "allowed"
+            if not projected and case.endswith("_unavailable"):
+                raise RuntimeError("unavailable")
             if projected and "pause_plan" in args:
                 if saved:
                     return {"reuse": "pending", "action": "saved_decision", "without_reuse": None}
@@ -81,21 +81,6 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
                 return {"reuse": "pending", "action": "reuse", "without_reuse": fallback}
             return "pending"
 
-    def plan(inputs: dict[str, object], **kwargs: object) -> PausePlan:
-        assert kwargs.get("confirmed_pending", False) == expired
-        standalone.append((inputs["reuse"], kwargs["deadline"]))
-        if case.endswith("_unavailable"):
-            raise pause_transport.NativeHookReviewPauseError("native_hook_review_pause_unavailable")
-        if inputs["saved_decision"]:
-            return PausePlan("saved_decision")
-        if inputs["custom_response"]:
-            return PausePlan("custom_response")
-        if expired:
-            assert inputs["pending_harness"] == "codex"
-            return PausePlan("reuse", pending_response={"decision": "deny", "status": "pending", "rendered": True})
-        return PausePlan("reuse") if inputs["reuse"] else PausePlan("containment")
-
-    monkeypatch.setattr(review, "native_hook_review_pause", plan)
     monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
     monkeypatch.setattr(
         review,
@@ -103,9 +88,6 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
         lambda *_a, **_k: {"decision": "deny", "status": "saved"} if saved else None,
     )
     monkeypatch.setattr(review, "admit_accepted_call", lambda *_a, **kwargs: kwargs["response"])
-    monkeypatch.setattr(review, "kept_for_retry", lambda *_a, **_k: {"decision": "deny", "status": "pending"})
-    monkeypatch.setattr(review, "native_render_cli", lambda *_a, **_k: ("document", {"decision": "allow"}))
-    monkeypatch.setattr(review, "native_render_containment_review", lambda *_a, **_k: {"decision": "deny"})
 
     pause = partial(
         review.pause_native_pre_tool_for_approval,
@@ -123,17 +105,22 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     if not projected and case.endswith("_unavailable"):
         with pytest.raises(TimeoutError, match="Native approval review deadline expired"):
             pause()
-        assert standalone == [("pending", 10.2)]
         assert len(lookups) == 1 and lookups[0]["peek"] is True and lookups[0]["spend"] is False
         return
     verdict = pause()
-    assert verdict["decision"] == ("allow" if case == "reuse" else "deny")
+    if expired and not saved and not custom:
+        from codex_plugin_scanner.guard.hook_review.hook_fail_closed import kept_for_retry
+
+        assert verdict == kept_for_retry("codex")
+    else:
+        if saved or custom:
+            assert verdict["decision"] == "deny"
+        else:
+            assert verdict["hookSpecificOutput"]["permissionDecision"] == ("allow" if case == "reuse" else "deny")
     if saved:
         assert verdict["status"] == "saved"
-    elif expired:
-        assert verdict["status"] == ("custom" if custom else "pending")
-        if not projected and not custom:
-            assert verdict["rendered"] is True
+    elif custom:
+        assert verdict["status"] == "custom"
     assert lookups[0]["peek"] is True and lookups[0]["spend"] is False
     assert "pause_plan" in lookups[0]
     if expired:
@@ -144,12 +131,6 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
         assert "pause_plan" not in lookups[1]
     else:
         assert len(lookups) == 1
-    if projected:
-        assert standalone == []
-    elif expired:
-        assert standalone == [("pending", 10.2)]
-    else:
-        assert standalone == [("pending", 11.0)]
 
 
 def test_pending_pause_rejects_a_projection_that_queues_a_review(tmp_path: Path) -> None:
@@ -226,21 +207,13 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
     def unexpected(*_args, **_kwargs):
         pytest.fail("terminal settlement must not return to the legacy render, admission, or planner")
 
-    monkeypatch.setattr(review, "native_hook_review_pause", unexpected)
     monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
     monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: None)
-    monkeypatch.setattr(
-        review,
-        "native_render_cli",
-        (lambda *_a, **_k: ("document", {"decision": "allow"})) if outcome == "oversize" else unexpected,
-    )
     monkeypatch.setattr(
         review,
         "admit_accepted_call",
         (lambda *_a, **kwargs: kwargs["response"]) if outcome == "oversize" else unexpected,
     )
-    monkeypatch.setattr(review, "native_render_containment_review", lambda *_a, **_k: {"decision": "deny"})
-    monkeypatch.setattr(review, "kept_for_retry", lambda *_a, **_k: {"decision": "deny", "reason_code": "kept"})
     monkeypatch.setattr(
         review, "fail_closed_pre_tool", lambda *_a, **kwargs: {"decision": "deny", "reason_code": kwargs["reason_code"]}
     )
@@ -258,14 +231,53 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
         review_evidence=_review_evidence(receipt_only=outcome == "gone"),
     )
 
-    assert response["decision"] == ("allow" if allowed else "deny")
+    if outcome in {"gone", "oversize", "pending"}:
+        assert response["hookSpecificOutput"]["permissionDecision"] == ("allow" if allowed else "deny")
+    else:
+        assert response["decision"] == ("allow" if allowed else "deny")
     assert len(calls) == 2
     if outcome == "blocked":
         assert response["approval_reuse_status"] == "blocked"
     if outcome in {"lost", "scalar_lost", "scalar_malformed"}:
         assert response["reason_code"] == "native_review_reuse_completion_unavailable"
     if outcome == "pending":
-        assert response["reason_code"] == "kept"
+        from codex_plugin_scanner.guard.hook_review.hook_fail_closed import kept_for_retry
+
+        assert response == kept_for_retry("codex")
+
+
+def test_oversized_completion_cannot_start_a_scalar_spend_after_expiry(tmp_path: Path, monkeypatch) -> None:
+    store = _PauseStore({"reuse": "pending", "action": "reuse", "without_reuse": "queue", "terminal_reuse": True})
+    now = 10.0
+
+    def size(request):
+        nonlocal now
+        if request["method"] == "complete_native_review_reuse":
+            now = 12.0
+            return pause_transport.GUARD_STORE_MAX_REQUEST_BYTES + 1
+        return 1
+
+    clock = SimpleNamespace(monotonic=lambda: now, time=lambda: 100.0)
+    monkeypatch.setattr(hook_native_review_pause_selection, "time", clock)
+    monkeypatch.setattr(pause_transport, "_request_bytes", size)
+    review = hook_native_review_approval
+    monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
+    monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: None)
+    with pytest.raises(TimeoutError, match="Native approval review deadline expired"):
+        review.pause_native_pre_tool_for_approval(
+            store,
+            harness="codex",
+            payload={"tool_name": "Bash", "tool_input": {"command": "make build"}},
+            native_result={"decision": "deny", "policy_action": "review"},
+            native_receipt=None,
+            workspace=tmp_path,
+            guard_home=tmp_path,
+            deadline=11.0,
+            review_evidence=_review_evidence(),
+        )
+    (preview,) = store.calls
+    args = preview["args"]
+    assert isinstance(args, dict) and args["spend"] is False and args["peek"] is True
 
 
 def test_reuse_settle_prefers_the_pause_effect_bridge() -> None:

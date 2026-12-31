@@ -262,3 +262,106 @@ fn an_install_for_a_lockfile_the_project_lacks_names_the_one_it_has() {
         );
     }
 }
+
+#[test]
+fn packages_named_after_a_file_or_a_link_still_proceed() {
+    let lab = Lab::new();
+    let named = PNPM_LOCK.replace(
+        "  left-pad@1.3.0: {}",
+        "  left-pad@1.3.0:
+    deprecated: |-
+      This package isn't maintained: use another.
+      > see the notes
+    engines: {node: '>=18', npm: '>=9'}
+    cpu: [x64, arm64]
+    dependencies:
+      '@types/node': 22.0.0
+      get-caller-file: 2.0.5
+      terminal-link: 3.0.0
+      vfile: 6.0.3
+      file: 0.2.2
+      link: 2.1.1
+    transitivePeerDependencies:
+      - jsonfile",
+    );
+    assert_ne!(named, PNPM_LOCK);
+    let importer = "      left-pad:\n        specifier: ^1.3.0\n        version: 1.3.0\n";
+    assert!(named.contains(importer));
+    let exact = ["file", "link"]
+        .map(|name| importer.replace("left-pad", name))
+        .concat();
+    let named = named.replace(importer, &format!("{importer}{exact}"));
+    let project = lab.project(
+        "pnpm-names",
+        &[("package.json", PACKAGE_JSON), ("pnpm-lock.yaml", &named)],
+    );
+    for command in [
+        PNPM.to_owned(),
+        format!("{PNPM} --reporter=append-only"),
+        format!("{PNPM} --offline 2>&1 | tail -5"),
+    ] {
+        let result = lab.classify(&project, &command, &[]);
+        assert_eq!(result.reason_code, ALLOWED, "{command}");
+    }
+}
+
+#[test]
+fn a_local_source_folded_over_lines_stays_reviewed() {
+    let lab = Lab::new();
+    for (name, value) in [
+        ("folded", ">-\n          link: ../left-pad"),
+        ("literal", "|-\n          link: ../left-pad"),
+        ("quoted", "'\n          link: ../left-pad'"),
+        ("split", ">-\n          link:\n          ../left-pad"),
+        (
+            "later",
+            ">-\n          a\n          link:\n          ../left-pad",
+        ),
+        ("plain", "a\n          link:\n          ../left-pad"),
+        (
+            "next-line",
+            "\n          >-\n          link:\n          ../left-pad",
+        ),
+        (
+            "next-quote",
+            "\n          'a: b\n          link: 1/../../left-pad'",
+        ),
+        (
+            "less-indented-header",
+            "\n              >-\n           link: 1pkg",
+        ),
+        (
+            "less-indented-literal",
+            "\n              |\n           link: 1pkg",
+        ),
+        (
+            "less-indented-quote",
+            "\n              '\n           link: 1pkg'",
+        ),
+        ("quote-at-key-indent", "'\n        link: 1pkg'"),
+        ("double-quote-at-key-indent", "\"\n        link: 1pkg\""),
+        ("quote-in-flow", "{a: \"'\", b: '}\n        link: 1pkg'}"),
+        ("marked-quote", "!!str '\n        link: 1pkg'"),
+        (
+            "comment-then-quote",
+            "# a\n          '\n        link: 1pkg'",
+        ),
+        (
+            "list-then-quote",
+            "\n          -\n            '\n        link: 1pkg'",
+        ),
+        ("carriage-return", "a\r        b: '\n        link: 1pkg'"),
+        ("unspaced", "\n          link:../left-pad"),
+    ] {
+        let lock = PNPM_LOCK
+            .replace("specifier: ^1.3.0", &format!("specifier: {value}"))
+            .replace("version: 1.3.0", &format!("version: {value}"));
+        assert_ne!(lock, PNPM_LOCK);
+        let project = lab.project(
+            name,
+            &[("package.json", PACKAGE_JSON), ("pnpm-lock.yaml", &lock)],
+        );
+        let result = lab.classify(&project, PNPM, &[]);
+        assert_ne!(result.minimum_action, "allow", "{name}");
+    }
+}

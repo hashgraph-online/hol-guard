@@ -56,10 +56,11 @@ def _gate(
     monkeypatch.setattr(repair_api, "public_config", lambda _home: _Gate(enabled=enabled, totp_enabled=totp))
     monkeypatch.setattr(repair_api, "_authority_home", lambda guard_home, _action: guard_home)
 
-    def fake_require(_home: Path, **kwargs: object) -> None:
+    def fake_require(_home: Path, **kwargs: object) -> object:
         calls.append(kwargs)
         if not accept:
             raise ApprovalGateError("approval_gate_password_invalid", "Wrong password.", status=403)
+        return object()
 
     monkeypatch.setattr(repair_api, "require_high_risk", fake_require)
     return calls
@@ -119,6 +120,16 @@ def test_removal_refused_without_gate_even_with_confirmation(
     assert GUARD_COMMAND in _settings_text(home)
 
 
+def test_removal_missing_grant_preserves_settings(tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _gate(monkeypatch, enabled=True)
+    monkeypatch.setattr(repair_api, "require_high_risk", lambda *_args, **_kwargs: None)
+    before = _settings_text(home)
+    with pytest.raises(ApprovalGateError) as error:
+        repair_api.removal_request(_store(tmp_path), {"confirm": repair_api.REMOVE_CONFIRMATION})
+    assert error.value.status == 423
+    assert _settings_text(home) == before
+
+
 def test_removal_rejected_proof_changes_nothing(tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _gate(monkeypatch, enabled=True, accept=False)
     with pytest.raises(ApprovalGateError):
@@ -146,6 +157,7 @@ def test_removal_with_proof_removes_guard_hooks_only_and_reports_post_state(
     # A cooldown from an earlier proof must never authorize removal.
     proof = calls[0]["approval_gate_input"]
     assert isinstance(proof, ApprovalGateInput) and proof.use_cooldown is False
+    assert proof.require_fresh_totp
 
 
 def test_removal_does_not_certify_an_unreadable_config(

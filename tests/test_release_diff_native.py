@@ -149,12 +149,12 @@ def test_selected_native_release_diff_does_not_fall_back(
     def selected(
         _feature: str,
         _command: str,
-        prepare: Callable[[], str | None],
+        prepare: release_diff.RequestWithFeatures,
         *,
         on_dispatch: Callable[[], None],
         **_kwargs: object,
     ) -> None:
-        wire = prepare()
+        wire = prepare.build(())
         if condition == "response_recursion":
             assert wire is not None
             on_dispatch()
@@ -289,7 +289,7 @@ def test_capability_graph_receives_shared_absolute_deadline(monkeypatch: pytest.
     def compare(
         _feature: str,
         _command: str,
-        build: Callable[[], str | None],
+        build: release_diff.RequestWithFeatures,
         *,
         deadline: float,
         on_dispatch: Callable[[], None],
@@ -297,7 +297,7 @@ def test_capability_graph_receives_shared_absolute_deadline(monkeypatch: pytest.
     ) -> dict[str, object]:
         assert deadline == 108.0
         clock[0] = 104.0
-        wire = build()
+        wire = build.build(())
         assert wire is not None and json.loads(wire)["projection_unavailable"] is True
         assert deadline - clock[0] == 3.0
         on_dispatch()
@@ -404,7 +404,7 @@ def test_failed_later_native_frame_does_not_publish_partial_comparison() -> None
 def test_installed_task_coverage_comparison_matches_prior_python(version, reverse, monkeypatch):
     import os
 
-    from codex_plugin_scanner import release_diff_legacy
+    from codex_plugin_scanner import release_diff, release_diff_legacy
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
     from tests.test_task_coverage_comparison import task_side
 
@@ -422,6 +422,10 @@ def test_installed_task_coverage_comparison_matches_prior_python(version, revers
         pytest.fail("Matching runtime must own release comparison")
 
     monkeypatch.setattr(release_diff_legacy, "build_release_diff", no_legacy)
+    if runtime_offers(release_diff._TASK_FEATURE):
+        monkeypatch.setattr(release_diff, "project_task_comparison", no_legacy)
+    elif os.environ.get("HOL_GUARD_NATIVE_REGRESSION") == "1":
+        pytest.fail("Current runtime must own task coverage projection")
     actual = build_release_diff(current, baseline)
     assert json.dumps(actual, indent=2) == json.dumps(expected, indent=2)
     assert actual["capabilities"]["status"] == ("compared" if version == "2025-11-25" else "unknown")
@@ -467,6 +471,10 @@ def test_installed_task_declaration_partial_coverage_matches_legacy(version, rev
 
     with monkeypatch.context() as native_only:
         native_only.setattr(release_diff_legacy, "build_release_diff", no_legacy)
+        if runtime_offers(release_diff._TASK_FEATURE):
+            native_only.setattr(release_diff, "project_task_comparison", no_legacy)
+        elif os.environ.get("HOL_GUARD_NATIVE_REGRESSION") == "1":
+            pytest.fail("Current runtime must own task coverage projection")
         actual = build_release_diff(current, baseline)
     assert json.dumps(actual, indent=2) == json.dumps(expected, indent=2)
     assert actual["capabilities"]["status"] == ("compared" if version == "2025-11-25" else "unknown")

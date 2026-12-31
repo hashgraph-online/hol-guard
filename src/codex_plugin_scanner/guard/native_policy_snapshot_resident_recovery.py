@@ -26,11 +26,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _strict_json_loads_v3
+from .native_policy_snapshot_constants import NativePolicySnapshotError
 from .runtime_health.reason_codes import record_reason
 
 if TYPE_CHECKING:
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
-    from .native_policy_snapshot_publisher_transport import NativePolicySnapshotRetryError
     from .native_runtime import NativeRuntimeStatus
 
 # Waiting hooks cannot start publish attempts faster than this.
@@ -71,7 +71,6 @@ def _publication_retry_receipt(
     deadline: float,
 ) -> NativePolicySnapshotRetryError | None:
     """Plan retry timing without starting a resident or changing its selection."""
-    from .native_policy_snapshot_publisher_transport import NativePolicySnapshotRetryError
     from .native_runtime import _run_native_process, native_bundled_helper_status, native_runtime_status
 
     if stop_event.is_set():
@@ -388,3 +387,45 @@ __all__ = [
     "RESIDENT_NUDGE_MIN_INTERVAL_SECONDS",
     "NativePolicySnapshotResidentRecoveryMixin",
 ]
+
+
+class NativePolicySnapshotRetryError(NativePolicySnapshotError):
+    def __init__(
+        self, code: str, timing: tuple[int, float, float], recovery: ResidentRecoveryPlan | None = None
+    ) -> None:
+        super().__init__(code)
+        self.timing = timing
+        self.recovery = recovery
+
+    @classmethod
+    def from_receipt(cls, code: str, value: object, recovery: object = None) -> NativePolicySnapshotRetryError | None:
+        if not isinstance(value, list) or len(value) != 3:
+            return None
+        count, delay, jitter = value
+        if (
+            type(count) is int
+            and count > 0
+            and type(delay) in (int, float)
+            and 0 < delay <= 5.0
+            and type(jitter) in (int, float)
+            and 0 <= jitter <= 0.1
+        ):
+            return cls(code, (count, float(delay), float(jitter)), _resident_recovery_plan(recovery))
+        return None
+
+
+def _resident_recovery_plan(value: object) -> ResidentRecoveryPlan | None:
+    if not isinstance(value, list) or len(value) != 4:
+        return None
+    streak, attempts, next_streak, cooldown = value
+    if (
+        type(streak) is int
+        and streak >= 0
+        and type(attempts) is int
+        and attempts >= 0
+        and type(next_streak) is int
+        and next_streak in (0, streak + 1)
+        and (cooldown is None or (type(cooldown) is int and 1 <= cooldown <= 120 and next_streak > 0))
+    ):
+        return ResidentRecoveryPlan(streak, attempts, next_streak, cooldown)
+    return None

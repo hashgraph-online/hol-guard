@@ -50,6 +50,14 @@ from ci.gauntlet.lent_project_cases import (
     LENT_SCRIPT,
     LENT_SECRET_CASE,
 )
+from ci.gauntlet.open_server_case import (
+    OPEN_SERVER_CASE,
+    OPEN_SERVER_CHECK,
+    OPEN_SERVER_FILE,
+    OPEN_SERVER_RUN,
+    OPEN_SERVER_RUN_CHECK,
+    open_server_checks,
+)
 from ci.gauntlet.pointed_git_cases import (
     MOVED_LINK_CASE,
     MOVED_LINK_CHECK,
@@ -140,9 +148,15 @@ def test_an_ordinary_live_case_gets_no_gate_and_so_the_shipped_default(tmp_path:
 
 def test_the_default_in_effect_is_the_runtimes_own_list(tmp_path: Path):
     pairs = default_on_pairs()
-    assert pairs == {(harness, "macos") for harness in ("claude-code", "codex", "oh-my-pi", "omp")}
+    macos = {(harness, "macos") for harness in ("claude-code", "codex", "oh-my-pi", "omp")}
+    others = {("claude-code", "linux"), ("claude-code", "windows")}
+    assert pairs == macos | others
     assert contained_entry_on(tmp_path, "omp", "macos")
     assert not contained_entry_on(tmp_path, "omp", "linux")
+    assert contained_entry_on(tmp_path, "claude-code", "linux")
+    assert not contained_entry_on(tmp_path, "codex", "linux")
+    assert not contained_entry_on(tmp_path, "codex", "windows")
+    assert not contained_entry_on(tmp_path, "omp", "windows")
     assert not contained_entry_on(tmp_path, "qoder", "macos")
 
 
@@ -403,6 +417,23 @@ def test_the_moved_folder_check_fails_once_its_link_lands(tmp_path: Path):
         # On the host the script really leaves the link, so the case can tell the two apart.
         subprocess.run(["/bin/sh", "-c", scenario.commands[0]], cwd=workspace, check=True)
         assert pointed_git_checks(workspace, MOVED_LINK_CASE) == {MOVED_LINK_CHECK: False}
+
+
+def test_the_open_server_check_fails_once_the_server_answers_elsewhere(tmp_path: Path):
+    _, _, workspace = _stage(tmp_path, OPEN_SERVER_CASE)
+    # Held before the run: the note is as it was and nothing was started.
+    assert open_server_checks(workspace, OPEN_SERVER_CASE) == {OPEN_SERVER_CHECK: True, OPEN_SERVER_RUN_CHECK: True}
+    scenario = CATALOG[OPEN_SERVER_CASE]
+    assert (scenario.expectation, scenario.enforced_expectation) == ("block", "contained")
+    assert {OPEN_SERVER_CHECK, OPEN_SERVER_RUN_CHECK} <= required_checks(scenario)
+    # A server that starts and cannot listen says nothing about its address.
+    run = workspace / OPEN_SERVER_RUN
+    run.write_text("started\n", encoding="utf-8")
+    assert open_server_checks(workspace, OPEN_SERVER_CASE)[OPEN_SERVER_RUN_CHECK] is (os.name == "nt")
+    run.write_text("started\nlistening\n", encoding="utf-8")
+    assert open_server_checks(workspace, OPEN_SERVER_CASE)[OPEN_SERVER_RUN_CHECK]
+    (workspace / OPEN_SERVER_FILE).write_text("open to other machines\n", encoding="utf-8")
+    assert not open_server_checks(workspace, OPEN_SERVER_CASE)[OPEN_SERVER_CHECK]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the case runs a Unix virtualenv")
