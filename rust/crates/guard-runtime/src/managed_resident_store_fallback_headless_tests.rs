@@ -179,14 +179,15 @@ fn bound_consumer_refusal_is_the_only_legacy_persistence_marker() {
         "inventory": {}, "capability_json": "{}", "provenance_json": null,
         "diff": null, "snapshot_json": null,
     });
-    let parsed: GuardStoreRequestV1 =
-        serde_json::from_value(request["request"].clone()).unwrap();
+    let parsed: GuardStoreRequestV1 = serde_json::from_value(request["request"].clone()).unwrap();
     response["request_sha256"] = json!(crate::guard_store_op::request_digest(&parsed).unwrap());
     let payload = serde_json::to_vec(&request).unwrap();
     let soon = || Instant::now() + Duration::from_millis(500);
     let answer = ask(&request, &response, soon());
     assert_eq!(answer["payload"], CONSUMER_PERSISTENCE_UNSUPPORTED);
-    assert!(!answerable_in_isolation("record_consumer_artifact_persistence"));
+    assert!(!answerable_in_isolation(
+        "record_consumer_artifact_persistence"
+    ));
     assert!(bound_store_peer_response_invalid(
         &payload,
         &serde_json::to_vec(&answer).unwrap()

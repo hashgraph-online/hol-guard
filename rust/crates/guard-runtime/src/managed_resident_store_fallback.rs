@@ -113,9 +113,8 @@ pub(super) fn bound_store_peer_response_invalid(payload: &[u8], response: &[u8])
         Some("record_consumer_artifact_persistence") => CONSUMER_PERSISTENCE_UNSUPPORTED,
         _ => return false,
     };
-    !crate::strict_json_value(response).is_ok_and(|reply| {
-        reply.is_object() && reply["payload"].as_str() != Some(marker)
-    })
+    !crate::strict_json_value(response)
+        .is_ok_and(|reply| reply.is_object() && reply["payload"].as_str() != Some(marker))
 }
 
 /// The caller may use the existing receipt write only after this authenticated
