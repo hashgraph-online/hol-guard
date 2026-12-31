@@ -7,10 +7,11 @@ from pathlib import Path
 from ..native_recovery_store import recovery_runtime_path
 
 
-def run_inbox_setup(home: Path) -> int:
+def run_inbox_setup(home: Path, *, hosted: bool = False) -> int:
+    mode = "--hosted-stdin" if hosted else "--stdin"
     try:
         result = subprocess.run(
-            [recovery_runtime_path(), "cluster-inbox", "--guard-home", str(home), "--stdin"],
+            [recovery_runtime_path(), "cluster-inbox", "--guard-home", str(home), mode],
             stderr=subprocess.DEVNULL,
             timeout=90,
             check=False,
