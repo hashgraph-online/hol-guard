@@ -371,6 +371,9 @@ fn a_typed_client_that_loads_a_file_is_read_as_it_runs() {
     };
     let alone = "node -e \"fetch('http://127.0.0.1:3000/')\"";
     let loads = "node -e \"require('./helper.js'); fetch('http://127.0.0.1:3000/')\"";
+    let writes = "node -e \"require('fs').copyFileSync('next.txt', 'helper.js'); ";
+    let saves = "node -e \"require('fs').writeFileSync('seen.txt', 'one'); ";
+    let send = "require('./helper.js'); fetch('http://127.0.0.1:3000/')\"";
     for (command, granted) in [
         (format!("npm test && {alone}"), true),
         (format!("{alone} | npm test"), true),
@@ -378,6 +381,9 @@ fn a_typed_client_that_loads_a_file_is_read_as_it_runs() {
         (format!("{loads} && npm test"), true),
         (format!("npm test && {loads}"), false),
         (format!("{loads} | npm test"), false),
+        (format!("{loads} & npm test"), false),
+        (format!("{writes}{send}"), false),
+        (format!("{saves}{send}"), true),
     ] {
         let model = crate::parse_command(&crate::CommandModelRequestV1 {
             command: command.clone(),

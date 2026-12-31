@@ -50,7 +50,7 @@ pub(super) fn ranges(source: &str) -> Vec<Range<usize>> {
                 at = end;
                 continue;
             }
-            b'/' => match slash(source, before, at) {
+            b'/' => match slash(source, &found, before, at) {
                 Some(end) => end,
                 None => return found,
             },
@@ -137,12 +137,17 @@ fn template_end(bytes: &[u8], mut at: usize) -> Option<(usize, bool)> {
 /// The end of what the `/` at `at` begins: itself for a division, or the
 /// regular expression. `None` when it could be either and the line goes on to
 /// close one.
-fn slash(source: &str, before: Option<usize>, at: usize) -> Option<usize> {
+fn slash(
+    source: &str,
+    comments: &[Range<usize>],
+    before: Option<usize>,
+    at: usize,
+) -> Option<usize> {
     // A line may end a statement, as in `break` or `var found`, so a `/` that
     // begins the next one need not divide what stands before it.
     let ended = before
         .is_some_and(|last| source[last + 1..at].contains(['\n', '\r', '\u{2028}', '\u{2029}']));
-    match place(source, before) {
+    match place(source, comments, before) {
         Place::Value if ended => either(source, at),
         Place::Value => Some(at + 1),
         Place::Start => expression_end(source.as_bytes(), at + 1),
@@ -186,15 +191,24 @@ const KEYWORDS: [&str; 15] = [
 /// Words that are a value in one program and not in another.
 const UNCLEAR: [&str; 4] = ["of", "yield", "await", "new"];
 
-fn place(source: &str, last: Option<usize>) -> Place {
+/// The last byte of `source` before `end` that is no space and no comment.
+fn earlier(source: &str, comments: &[Range<usize>], mut end: usize) -> Option<usize> {
+    loop {
+        let last = source.as_bytes()[..end]
+            .iter()
+            .rposition(|byte| !byte.is_ascii_whitespace())?;
+        let next = comments.partition_point(|comment| comment.end <= last);
+        match comments.get(next) {
+            Some(comment) if comment.start <= last => end = comment.start,
+            _ => return Some(last),
+        }
+    }
+}
+
+fn place(source: &str, comments: &[Range<usize>], last: Option<usize>) -> Place {
     let bytes = source.as_bytes();
     let Some(last) = last else {
         return Place::Start;
-    };
-    let earlier = |end: usize| {
-        bytes[..end]
-            .iter()
-            .rposition(|byte| !byte.is_ascii_whitespace())
     };
     let word = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$');
     match bytes[last] {
@@ -204,23 +218,24 @@ fn place(source: &str, last: Option<usize>) -> Place {
         b')' | b'}' | b'+' | b'-' | b'/' | b'.' | 128.. => Place::Either,
         b'>' if last == 0 || bytes[last - 1] != b'=' => Place::Either,
         // TypeScript writes `value!` for one that is there.
-        b'!' => match place(
-            source,
-            bytes[..last]
-                .iter()
-                .rposition(|byte| !byte.is_ascii_whitespace() && *byte != b'!'),
-        ) {
-            Place::Start => Place::Start,
-            _ => Place::Either,
-        },
+        b'!' => {
+            let mut marked = earlier(source, comments, last);
+            while let Some(mark) = marked.filter(|&mark| bytes[mark] == b'!') {
+                marked = earlier(source, comments, mark);
+            }
+            match place(source, comments, marked) {
+                Place::Start => Place::Start,
+                _ => Place::Either,
+            }
+        }
         byte if word(byte) => {
             let start = bytes[..last]
                 .iter()
                 .rposition(|&byte| !word(byte))
                 .map_or(0, |place| place + 1);
             let name = &source[start..=last];
-            let part =
-                earlier(start).is_some_and(|place| matches!(bytes[place], b'.' | b'#' | 128..));
+            let part = earlier(source, comments, start)
+                .is_some_and(|place| matches!(bytes[place], b'.' | b'#' | 128..));
             if !KEYWORDS.contains(&name) && !UNCLEAR.contains(&name) {
                 Place::Value
             } else if part || UNCLEAR.contains(&name) {

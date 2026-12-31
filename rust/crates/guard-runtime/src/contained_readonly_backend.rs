@@ -40,7 +40,12 @@ pub(super) fn argv(plan: &ReadonlyPlan, private: &PrivateRoot) -> Outcome<Vec<St
     if plan.backend == BUBBLEWRAP {
         fields["backend"] = json!(BUBBLEWRAP);
         fields["platform"] = json!(HOST_PLATFORM);
-        let words = twice_when_slow(|| native("linux_readonly_argv", fields.clone()))?;
+        let prepare = || native("linux_readonly_argv", fields.clone());
+        let words = if tried_again(plan) {
+            twice_when_slow(prepare)?
+        } else {
+            prepare()?
+        };
         return serde_json::from_value(words).map_err(|_| unavailable("invalid_reply"));
     }
     fields["user_site_root"] = json!(plan.user_site_root);
@@ -55,6 +60,12 @@ pub(super) fn argv(plan: &ReadonlyPlan, private: &PrivateRoot) -> Outcome<Vec<St
     ];
     backend.extend(plan.command.iter().cloned());
     Ok(backend)
+}
+
+/// Whether a slow preparation of `plan` may be tried again. One that names folders to write
+/// makes them on its way, and by the second attempt something else could stand there.
+fn tried_again(plan: &ReadonlyPlan) -> bool {
+    plan.output_roots.is_empty()
 }
 
 /// `prepare`, and once more when it ran out of time reading the host's folders.

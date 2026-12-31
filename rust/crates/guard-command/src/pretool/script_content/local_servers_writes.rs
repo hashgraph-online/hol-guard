@@ -92,7 +92,7 @@ pub(super) fn runs_data(file: &str) -> bool {
 }
 
 /// Whether a program made of `sources` may write a file that Node runs.
-pub(super) fn may_write_code(sources: &[String]) -> bool {
+pub(in crate::pretool::script_content) fn may_write_code(sources: &[String]) -> bool {
     sources.iter().any(|source| {
         let code = code_lines(Language::Node, source);
         FILES.is_match(&code) && !writes_only_data(&LOADED.replace_all(&code, "fs"))

@@ -102,6 +102,14 @@ fn only_a_node_run_under_bubblewrap_takes_nodes_memory_bounds() {
     }
 }
 
+#[test]
+fn a_plan_that_makes_a_folder_to_write_is_prepared_only_once() {
+    assert!(tried_again(&plan(BUBBLEWRAP, NODE_TEST_PROFILE)));
+    let mut build = plan(BUBBLEWRAP, NODE_BUILD_PROFILE);
+    build.output_roots = vec!["/work/dist".to_owned()];
+    assert!(!tried_again(&build));
+}
+
 /// How often the launch was prepared when each attempt failed with `code`.
 #[cfg(target_os = "linux")]
 fn attempts_failing_with(code: &str) -> usize {

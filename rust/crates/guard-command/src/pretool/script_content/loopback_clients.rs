@@ -51,10 +51,12 @@ pub(super) fn port_use(
         return Some(Use::Serves);
     }
     // The steps beside a client are not read, so one that loads a file of the
-    // project could be given another in its place.
+    // project could be given another in its place. It could also write one.
     let loads = sources.len() > 1 || sources.iter().any(|source| NODE_RELATIVE.is_match(source));
     (only_connects(segments, launch, sources)
-        && (!loads || runs_as_read(text, segments, launch, sources)))
+        && (!loads
+            || (!super::local_servers::may_write_code(sources)
+                && runs_as_read(text, segments, launch, sources))))
     .then_some(Use::Connects)
 }
 

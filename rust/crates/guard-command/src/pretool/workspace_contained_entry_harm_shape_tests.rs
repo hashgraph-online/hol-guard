@@ -424,23 +424,23 @@ fn a_file_of_a_checkout_in_an_ignored_folder_is_not_replaced() {
     git(&ws.join("build/inner"), &["add", "old.log"]);
     let on = super::guard_home("harm-on-inner-tracked", &["omp"]);
     let run = |file: &str| {
-        let command = format!("rg --no-ignore kept src > {file}");
-        super::decide_with_git(&command, &ws, &on).reason_code
+        super::decide_with_git(&format!("rg --no-ignore kept src > {file}"), &ws, &on).reason_code
     };
-    // Not every Mac has `rg`. The tracked file keeps its stop either way.
+    let own = |file: &str| super::super::losses::in_the_same_checkout(&ws.join(file), &ws);
+    assert!(own("build/old.log") && own("build/new.log") && !own("build/inner/old.log"));
+    // Not every Mac has `rg`, and without it the command stops for that alone.
     let installed = std::env::var_os("PATH")
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("rg").is_file()));
     if installed || !cfg!(target_os = "macos") {
         assert_eq!(run("build/new.log"), super::CONTAINED, "no file yet");
         assert_eq!(run("build/old.log"), super::CONTAINED, "ignored file");
         assert_eq!(run("build/inner/new.log"), super::CONTAINED);
+        assert_ne!(run("build/inner/old.log"), super::CONTAINED);
     }
-    assert_ne!(run("build/inner/old.log"), super::CONTAINED);
     // Behind a wrapper the folder is weighed the same way.
     std::fs::create_dir_all(ws.join("build/plain")).unwrap();
     let remove = |folder: &str| {
-        let command = format!("caffeinate rm -rf {folder}");
-        super::decide_with_git(&command, &ws, &on).minimum_action
+        super::decide_with_git(&format!("caffeinate rm -rf {folder}"), &ws, &on).minimum_action
     };
     assert_ne!(remove("build/plain"), "review");
     assert_eq!(remove("build"), "review");

@@ -466,6 +466,7 @@ mod modules;
 mod test_files;
 #[path = "local_servers_writes.rs"]
 mod writes;
+pub(super) use writes::may_write_code;
 
 #[cfg(test)]
 #[path = "local_servers_loader_tests.rs"]

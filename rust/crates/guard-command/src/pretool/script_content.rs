@@ -825,6 +825,8 @@ fn assess_programs(
         return findings;
     };
     let segments = segments.as_slice();
+    // `text` may read a background job as a step that ends first.
+    let asked = model.normalized_text.as_str();
     let stdin = Stdin::new(&text);
     for (index, segment) in segments.iter().enumerate() {
         let Some((language, program, remote)) = launch::launched_program(segment) else {
@@ -938,9 +940,9 @@ fn assess_programs(
         let complete = complete && !paths.unread;
         let bound = inline
             || (workspace_script
-                && loopback_clients::runs_as_read(&text, segments, index, &sources));
+                && loopback_clients::runs_as_read(asked, segments, index, &sources));
         if bound && complete && language == Language::Node {
-            found.loopback = loopback_clients::port_use(&text, segments, index, &sources, context)
+            found.loopback = loopback_clients::port_use(asked, segments, index, &sources, context)
                 .and_then(|_| loopback::program_ports(&sources, context.home_dir));
         }
         found.sources = sources;
