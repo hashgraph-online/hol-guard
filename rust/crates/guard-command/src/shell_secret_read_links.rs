@@ -24,7 +24,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::shell_secret_read_support::classify_secret_path;
+use crate::shell_secret_read_support::{classify_secret_path, sensitive_basename_labels};
 
 /// The most directory entries one check reads.
 const MAX_ENTRIES: usize = 20_000;
@@ -87,6 +87,15 @@ const HOME_FILES: &[&str] = &[
     ".config/containers/auth.json",
     ".nuget/NuGet/NuGet.Config",
 ];
+
+/// Every credential of the home folder that has a fixed place, including
+/// each file name that is a credential wherever it lies.
+fn home_files(home: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    HOME_FILES
+        .iter()
+        .chain(sensitive_basename_labels().keys())
+        .map(|name| home.join(name))
+}
 
 /// The search ran out of budget, or finished without reaching every name of
 /// the file, so it proves nothing either way.
@@ -206,14 +215,16 @@ impl LinkedCredentials {
     /// Those the home folder's own files and stores name.
     pub(crate) fn in_home(home: &Path) -> Self {
         let mut found = Self::default();
-        for name in HOME_FILES {
-            found.add(&home.join(name), Some(home));
+        for file in home_files(home) {
+            found.add(&file, Some(home));
         }
         // The home folder's own files are listed, not only looked up: some,
-        // such as `identity.p12`, are known by their extension.
+        // such as `identity.p12`, are known by their extension. That listing
+        // has its own budget, so a crowded store cannot use it up.
+        let top = vec![(home.to_path_buf(), 0)];
+        found.read(top, MAX_ENTRIES, Some(home), |_| false);
         let stores = HOME_STORES.iter().map(|store| (home.join(store), 2));
-        let folders = stores.chain([(home.to_path_buf(), 0)]).collect();
-        found.read(folders, MAX_ENTRIES, Some(home), |_| false);
+        found.read(stores.collect(), MAX_ENTRIES, Some(home), |_| false);
         found.home.clone_from(&found.found);
         found
     }
@@ -400,8 +411,8 @@ impl<'a> Search<'a> {
     fn run(&mut self) -> Result<Option<String>, Spent> {
         let mut roots = Vec::new();
         if let Some(home) = self.home_dir {
-            for name in HOME_FILES {
-                if let Some(found) = self.same_file(&home.join(name)) {
+            for file in home_files(home) {
+                if let Some(found) = self.same_file(&file) {
                     return Ok(Some(found));
                 }
             }

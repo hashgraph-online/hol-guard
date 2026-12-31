@@ -187,6 +187,22 @@ fn every_credential_file_of_the_home_folder_is_known() {
 }
 
 #[test]
+fn a_crowded_store_does_not_hide_the_home_folders_files() {
+    let (_root, home) = homes();
+    let plain = home.join("work/plain");
+    let alias = plain.join("src/linked.txt");
+    for number in 0..20_001 {
+        std::fs::write(home.join(format!(".ssh/{number}")), "").expect("entry");
+    }
+    for name in [".my.cnf", "identity.p12"] {
+        std::fs::write(home.join(name), "placeholder\n").expect("credential");
+        std::fs::hard_link(home.join(name), &alias).expect("link");
+        assert_ne!(action("grep -rn . src", &home, &plain), "allow", "{name}");
+        std::fs::remove_file(&alias).expect("unlink");
+    }
+}
+
+#[test]
 fn a_listing_turned_into_a_search_is_read_as_one() {
     let (_root, home) = homes();
     let kept = home.join("work/kept");
