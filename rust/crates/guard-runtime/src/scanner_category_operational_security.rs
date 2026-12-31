@@ -7,6 +7,8 @@ use std::{
     sync::OnceLock,
 };
 
+use super::slot;
+
 const INVALID: &str = "invalid operational security category facts";
 const TABLE: &str = include_str!(
     "../../../../src/codex_plugin_scanner/guard/contracts/data/scanner/operational-security.v1.json"
@@ -74,10 +76,6 @@ fn rubric() -> Result<&'static Rubric, &'static str> {
         })
         .as_ref()
         .map_err(|e| *e)
-}
-
-fn slot(index: usize) -> String {
-    format!("__hol_scanner_slot_{index}__")
 }
 
 fn issue_shape(row: &Observation, issue: &Issue, table: &Rubric) -> bool {

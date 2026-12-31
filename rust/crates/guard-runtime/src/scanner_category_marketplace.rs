@@ -2,6 +2,8 @@
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
+use super::slot;
+
 const INVALID: &str = "invalid marketplace category facts";
 const MAX_ROWS: usize = 4096;
 
@@ -362,10 +364,6 @@ fn sources_check(observation: SourcesObservation) -> Check {
             "Marketplace source escapes the plugin directory",
             format!("The marketplace source \"{entry}\" is absolute or resolves outside the plugin directory."),
             "Use relative in-repo paths that stay within the plugin directory.")).collect())
-}
-
-fn slot(index: usize) -> String {
-    format!("__hol_scanner_slot_{index}__")
 }
 
 pub(super) fn evaluate(facts: Value, slot_count: usize) -> Result<Value, &'static str> {

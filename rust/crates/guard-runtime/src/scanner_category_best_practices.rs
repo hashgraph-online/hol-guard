@@ -7,6 +7,8 @@ use std::{
     sync::OnceLock,
 };
 
+use super::slot;
+
 const INVALID: &str = "invalid best-practices category facts";
 const TABLE: &str = include_str!(
     "../../../../src/codex_plugin_scanner/guard/contracts/data/scanner/best-practices.v1.json"
@@ -64,10 +66,6 @@ fn rubric() -> Result<&'static Rubric, &'static str> {
         })
         .as_ref()
         .map_err(|e| *e)
-}
-
-fn slot(index: usize) -> String {
-    format!("__hol_scanner_slot_{index}__")
 }
 
 fn check(row: Observation, table: &Rubric, offset: usize) -> Result<Value, &'static str> {

@@ -143,10 +143,9 @@ def test_combined_codex_hygiene(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     else:
         assert run_codex_hygiene_checks(tmp_path) == expected
     assert observations == {"operational": 1, "best": 1}
-    assert calls == (
-        [_BATCH, _OPERATIONAL, _BEST]
-        if mode in ("prior", "output_limit")
-        else [_BATCH, _OPERATIONAL]
-        if mode in ("later_observation_error", "earlier_native_error")
-        else [_BATCH]
-    )
+    expected_calls = [_BATCH]
+    if mode in ("prior", "output_limit"):
+        expected_calls.extend((_OPERATIONAL, _BEST))
+    elif mode in ("later_observation_error", "earlier_native_error"):
+        expected_calls.append(_OPERATIONAL)
+    assert calls == expected_calls

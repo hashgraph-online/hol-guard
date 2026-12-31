@@ -75,6 +75,10 @@ fn hygiene_batch(facts: Value, slots: usize) -> Result<Value, &'static str> {
     Ok(Value::Array(operational))
 }
 
+fn slot(index: usize) -> String {
+    format!("__hol_scanner_slot_{index}__")
+}
+
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }

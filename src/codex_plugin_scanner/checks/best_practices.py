@@ -15,8 +15,7 @@ from .best_practice_observations import (
 )
 from .best_practice_observations import observe as observe
 from .best_practice_rubric import binding, materialize, wire
-from .category_native import NativeCategoryValidationError, run_native_category
-from .category_observed_binding import require_observed_checks
+from .category_observed_binding import project_observed_category
 
 
 def check_readme(plugin_dir: Path) -> CheckResult:
@@ -40,32 +39,7 @@ def check_codexignore(plugin_dir: Path) -> CheckResult:
 
 
 def project_best_observations(read: Callable[[], tuple[Observation, ...]]) -> tuple[CheckResult, ...]:
-    captured: list[tuple[Observation, ...]] = []
-
-    def prepare() -> tuple[dict[str, object], tuple[str, ...]]:
-        if captured:
-            raise NativeCategoryValidationError("Repeated best-practices category observation.")
-        observations = read()
-        captured.append(observations)
-        return wire(observations)
-
-    def compatibility() -> tuple[CheckResult, ...]:
-        return tuple(materialize(row) for row in (captured[0] if captured else read()))
-
-    def contracts():
-        return tuple(binding(row)[0] for row in captured[0])
-
-    result = run_native_category(
-        "best-practices",
-        prepare,
-        compatibility,
-        contracts,
-        allow_captured_fallback=True,
-        require_dispatch_for_bounded_request=True,
-    )
-    if captured:
-        require_observed_checks(result, tuple(binding(row)[1] for row in captured[0]))
-    return result
+    return project_observed_category("best-practices", read, wire=wire, materialize=materialize, binding=binding)
 
 
 def run_best_practice_checks(plugin_dir: Path) -> tuple[CheckResult, ...]:

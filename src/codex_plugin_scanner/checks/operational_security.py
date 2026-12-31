@@ -4,8 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..models import CheckResult
-from .category_native import NativeCategoryValidationError, run_native_category
-from .category_observed_binding import require_observed_checks
+from .category_observed_binding import project_observed_category
 from .npm_dependency_scripts import check_npm_dependency_scripts
 from .operational_security_observations import (
     DEPENDENCY_LOCKFILE_CHECK as DEPENDENCY_LOCKFILE_CHECK,
@@ -52,32 +51,7 @@ def check_npm_install_scripts(plugin_dir: Path) -> CheckResult:
 
 
 def project_operational_observations(read: Callable[[], tuple[Observation, ...]]) -> tuple[CheckResult, ...]:
-    captured: list[tuple[Observation, ...]] = []
-
-    def prepare() -> tuple[dict[str, object], tuple[str, ...]]:
-        if captured:
-            raise NativeCategoryValidationError("Repeated operational-security category observation.")
-        observations = read()
-        captured.append(observations)
-        return wire(observations)
-
-    def compatibility() -> tuple[CheckResult, ...]:
-        return tuple(materialize(row) for row in (captured[0] if captured else read()))
-
-    def contracts():
-        return tuple(binding(row)[0] for row in captured[0])
-
-    result = run_native_category(
-        "operational-security",
-        prepare,
-        compatibility,
-        contracts,
-        allow_captured_fallback=True,
-        require_dispatch_for_bounded_request=True,
-    )
-    if captured:
-        require_observed_checks(result, tuple(binding(row)[1] for row in captured[0]))
-    return result
+    return project_observed_category("operational-security", read, wire=wire, materialize=materialize, binding=binding)
 
 
 def supplemental_operational_checks(plugin_dir: Path) -> tuple[CheckResult, ...]:
