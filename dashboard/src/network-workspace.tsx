@@ -120,7 +120,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   }, [onlyDestination, openAgentPicker]);
   // A failed refresh keeps the draft mounted. Only live status supplies recipients and the epoch.
   const keepContext = activeTab === "access" && !!section?.keepContext;
-  const openNote = section?.route === route && (activeTab === "context" || keepContext) ? section : undefined;
+  const openNote = section?.route === route && section.owner === enrollmentScope && (activeTab === "context" || keepContext) ? section : undefined;
   const contextNetwork = activeTab === "context" || keepContext ? savedNetwork : undefined;
   const contextUnavailable = !!contextNetwork && statusUnavailable;
   const [destination, setDestination] = useState('');

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { openNetwork, openSection } from "./network-enrollment-fixtures";
+import { freeStateSnapshot } from "./fixture-states";
+import { openNetwork, openSection, refreshRuntime } from "./network-enrollment-fixtures";
 
 const device = "device:" + "a".repeat(64);
 
@@ -339,8 +340,14 @@ test("reviewing a request keeps the unsent note in Context", async ({ page }) =>
   await expect(note).toHaveValue("Keep the retry limit at three");
 });
 
-test("an app note keeps its source after reviewing access", async ({ page }) => {
+for (const switched of [false, true]) test(`an app note keeps its source after reviewing access (switch workspace: ${switched})`, async ({ page }) => {
+  await page.clock.install();
   await openNetwork(page);
+  let workspace = "first";
+  await page.route("**/v1/runtime**", route => route.fulfill({ json: {
+    ...freeStateSnapshot, cloud_state: "paired_active", cloud_workspace_id: workspace,
+    cloud_user_profile: { display_name: "River", email: "same", avatar_url: "" },
+  } }));
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs",
       mls_epoch: 1, can_invite: true, device_enrollment_ref: device,
@@ -388,6 +395,16 @@ test("an app note keeps its source after reviewing access", async ({ page }) => 
   await expect(retry).toBeVisible();
   await openSection(page, "Access");
   await expect(retry).toBeHidden();
+  if (switched) {
+    workspace = "second";
+    verified = true;
+    await refreshRuntime(page);
+    await expect(retry).toHaveCount(0);
+    await openSection(page, "Context");
+    await expect(page.getByRole("textbox", { name: /^Context/ })).toHaveValue("");
+    await expect(page.getByText(/Opened from|Project access changed|Retry thrice/)).toHaveCount(0);
+    return;
+  }
   await openSection(page, "Context");
   await expect(page.getByText(/^Opened from Codex/)).toBeVisible();
   verified = true;

@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { mockConsent, openNetwork, profileRetries, switchTabs, selection, confirmation, intent_id, runtimeId, uaid, openProfiles } from "./network-enrollment-fixtures";
+import { expect, test } from "@playwright/test";
+import { mockConsent, openNetwork, profileRetries, switchTabs, selection, confirmation, intent_id, runtimeId, uaid, openProfiles, refreshRuntime } from "./network-enrollment-fixtures";
 import { freeStateSnapshot } from "./fixture-states";
 
 const scope = "a".repeat(64);
@@ -176,12 +176,6 @@ test("work names stay private until a matching registration preview is confirmed
   await panel.getByRole("button", { name: "Register another agent" }).click();
   await expect(name).toHaveValue("");
 });
-
-async function refreshRuntime(page: Page) {
-  const response = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime");
-  await page.clock.fastForward(12_100);
-  await response;
-}
 
 for (const change of [false, true]) test(`a private invite survives first sign-in and device setup (switch workspace=${change})`, async ({ page }) => {
   await page.clock.install();

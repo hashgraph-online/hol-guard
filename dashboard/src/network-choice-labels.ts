@@ -1,5 +1,5 @@
 const providerLabels = new Map([
-  ["api", "API"], ["claude-code", "Claude Code"], ["codex", "Codex"], ["muse", "Muse"], ["grok", "Grok"],
+  ["api", "API"], ["claude-code", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["muse", "Muse"], ["grok", "Grok"],
   ["openclaw", "OpenClaw"], ["dot", "Dot"],
 ]);
 

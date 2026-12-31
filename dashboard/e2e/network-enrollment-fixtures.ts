@@ -173,3 +173,9 @@ export async function enrollFixture(page: Page, mode: EnrollmentMode = "recover"
   await accept.click();
   return { calls, openTab, panel, readSaved, releaseFirst };
 }
+
+export async function refreshRuntime(page: Page) {
+  const response = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime");
+  await page.clock.fastForward(12_100);
+  await response;
+}
