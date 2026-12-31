@@ -203,6 +203,8 @@ holds it.
 - `destructive-delete` and `restorable-history-stop`: removing the workspace (`destroys_workspace`,
   `find_delete`, `leaves_workspace`, `rsync_replaces_work`) and losing work Git does not hold
   (`loses_work`), plus a destructive Git verb (`keeps_destructive_git_review`).
+- `moved-file-overwrite-stop`: writing over a file under the name the same command just gave it
+  (`overwrites_what_it_moved`), also when a script handed to a shell takes both steps.
 - `literal-secret-screen`: a literal secret or identification number in the command text, which is
   already in the transcript (`holds_literal_secret`, `echoes_ssn`).
 - `git-metadata-write-screen`: a write into a repository's `.git` folder (`names_git_metadata`,

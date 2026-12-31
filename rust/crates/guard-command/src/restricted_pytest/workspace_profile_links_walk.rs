@@ -8,7 +8,10 @@ use std::time::Instant;
 
 use listing::{Kind, Lister};
 
-use super::{Bounds, FileId, LINKED_PROTECTED_REASON_CODE, LINK_CHECK_BUDGET_REASON_CODE};
+use super::{
+    Bounds, FileId, LINKED_PROTECTED_REASON_CODE, LINK_CHECK_BUDGET_REASON_CODE,
+    LINK_CHECK_SLOW_REASON_CODE,
+};
 use crate::restricted_command::RestrictedPytestError;
 use crate::restricted_pytest::git_folders::Counts;
 
@@ -34,8 +37,9 @@ pub(super) struct Entry<'a> {
     pub(super) package: bool,
     /// The identity of a regular file whose folder listing said that it has
     /// no other name. Such a file need not be read to learn that. `None` says
-    /// nothing, and only macOS listings ever say more.
-    pub(super) single: Option<FileId>,
+    /// nothing, and only macOS listings ever say more. Asked only when needed,
+    /// since each answer looks at the folder once more.
+    pub(super) single: &'a dyn Fn() -> Option<FileId>,
     /// The entry's own metadata, read only when asked for.
     pub(super) metadata: &'a dyn Fn() -> Stat,
 }
@@ -96,8 +100,11 @@ pub(super) fn counting(
         while let Some(entry) = lister.next_entry() {
             counts.all += 1;
             counts.in_git += usize::from(in_git);
-            if counts.all > bounds.entries || started.elapsed() > bounds.time {
+            if counts.all > bounds.entries {
                 return Err(budget());
+            }
+            if started.elapsed() > bounds.time {
+                return Err(slow());
             }
             let entry = match entry {
                 Ok(entry) => entry,
@@ -139,9 +146,12 @@ pub(super) fn counting(
             }
             if kind == Kind::File || kind == Kind::Link {
                 let full = entry.path();
-                let single = lister.single(&entry);
-                #[cfg(test)]
-                let single = single.filter(|_| !super::race::each_read());
+                let single = || {
+                    let single = lister.single(&entry);
+                    #[cfg(test)]
+                    let single = single.filter(|_| !super::race::each_read());
+                    single
+                };
                 let metadata = || match entry.metadata() {
                     Ok(metadata) if metadata.is_file() => Stat::File(metadata),
                     Err(error) if gone(&error) => Stat::Gone,
@@ -153,7 +163,7 @@ pub(super) fn counting(
                     Entry {
                         link: kind == Kind::Link,
                         package,
-                        single,
+                        single: &single,
                         metadata: &metadata,
                     },
                 );
@@ -181,6 +191,16 @@ pub(super) fn budget() -> RestrictedPytestError {
         LINK_CHECK_BUDGET_REASON_CODE,
         "HOL Guard did not run this command in its workspace sandbox: the workspace is too large \
          to check its protected files for hard links.",
+    )
+}
+
+/// The search ran out of time, which says how busy the machine is and not
+/// that the workspace is too large.
+fn slow() -> RestrictedPytestError {
+    RestrictedPytestError::new(
+        LINK_CHECK_SLOW_REASON_CODE,
+        "HOL Guard did not run this command in its workspace sandbox: checking the workspace's \
+         protected files for hard links took too long.",
     )
 }
 
@@ -220,7 +240,7 @@ pub(super) fn every_name(
         for root in roots {
             stable &= walk(root, bounds, &|_, _| false, |path, _, entry| {
                 // A file with one name that no one looks for needs no reading.
-                if entry.link || entry.single.is_some_and(|id| !wanted(&id)) {
+                if entry.link || (entry.single)().is_some_and(|id| !wanted(&id)) {
                     return;
                 }
                 match (entry.metadata)() {
