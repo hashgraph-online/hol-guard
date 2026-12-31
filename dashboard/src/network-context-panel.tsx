@@ -370,7 +370,7 @@ export function NetworkContextPanel({ answer, request, initialProject, suggestio
       if (proposal.state === "quarantined") tone = "warning";
       const replyId = digest && kind === "Reply" ? "cluster-reply-" + digest : undefined;
       return <div key={digest ?? id} id={replyId} tabIndex={replyId ? -1 : undefined}
-        className="rounded-xl border border-slate-200 p-4 focus-visible:outline focus-visible:outline-2">
+        className="rounded-lg border border-brand-dark/10 p-4 focus-visible:outline focus-visible:outline-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="font-medium text-brand-dark">{isWork ? "Work request" : kind}</p>

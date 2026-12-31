@@ -362,7 +362,7 @@ test("returning to Work clears a failed read after a successful reload", async (
   await openTab("Work");
   const failure = page.getByText(/Guard could not load work/);
   await expect(failure).toBeVisible();
-  await openTab("Activity");
+  await openTab("Your Clusters");
   await openTab("Work");
   await expect(page.getByText("No delegated work has been requested.")).toBeVisible();
   await expect(failure).toHaveCount(0);
@@ -503,7 +503,7 @@ test("work cancellation reloads after a conflict and blocks duplicate changes", 
   await expect(page.getByText(/Guard could not confirm the change/)).toBeVisible();
   await cancel.click();
   await expect(cancel).toBeDisabled();
-  await openTab("Activity");
+  await openTab("Your Clusters");
   await openTab("Work");
   await expect(cancel).toBeDisabled();
   releaseRetry();

@@ -34,11 +34,11 @@ pub(crate) fn is_review_finding(reason_code: &str) -> bool {
 }
 
 /// One broken rule and the action the user set for it.
-struct Rule {
-    action: String,
-    code: &'static str,
-    observed: &'static str,
-    reason: &'static str,
+pub(crate) struct Rule<'a> {
+    pub(crate) action: String,
+    pub(crate) code: &'static str,
+    pub(crate) observed: &'static str,
+    pub(crate) reason: &'a str,
 }
 
 /// Exact-command review, then the user's git rules on its result.
@@ -115,7 +115,7 @@ pub(crate) fn apply(
 /// Whether a call of this type runs a shell command. A command that also
 /// runs a package script, starts a service or reaches the network is typed
 /// by that step, and its git steps still run.
-fn shell_action(action_type: &PreToolActionTypeV1) -> bool {
+pub(crate) fn shell_action(action_type: &PreToolActionTypeV1) -> bool {
     matches!(
         action_type,
         PreToolActionTypeV1::Command
@@ -125,7 +125,11 @@ fn shell_action(action_type: &PreToolActionTypeV1) -> bool {
     )
 }
 
-fn raise(mut result: PreToolResultV1, rule: &Rule, observe: bool) -> PreToolResultV1 {
+pub(crate) fn raise(
+    mut result: PreToolResultV1,
+    rule: &Rule<'_>,
+    observe: bool,
+) -> PreToolResultV1 {
     let (Some(minimum), Some(policy), Some(configured)) = (
         ActionFloor::parse(&result.minimum_action),
         ActionFloor::parse(&result.policy_action),

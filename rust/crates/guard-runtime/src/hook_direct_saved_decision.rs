@@ -212,10 +212,8 @@ fn answer_once(
     // so it never weakens a block, a floor or a risk signal on the operands.
     let reason = result.get("reason_code").and_then(Value::as_str);
     if custom == Some(ReviewVerdict::Allowed) && overridable(&result) && grant_lifts(reason) {
-        let mut allowed = result.clone();
-        for key in ["decision", "minimum_action", "policy_action"] {
-            allowed.insert(key.to_owned(), json!("allow"));
-        }
+        let allowed =
+            crate::runtime_known_vulnerable::granted(Path::new(context.guard_home), &result);
         let response =
             render(context.harness, &allowed, "accepted").ok_or(HookDirectDefer::SavedDecision)?;
         admit_if_accepted(context, &response, true);

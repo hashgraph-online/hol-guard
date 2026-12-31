@@ -247,7 +247,7 @@ const MAX_VERDICT_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// `path` as UTF-8 text, or `None` when it cannot be read or is larger than
 /// `limit` bytes.
-pub(super) fn read_bounded(path: &Path, limit: u64) -> Option<String> {
+pub(crate) fn read_bounded(path: &Path, limit: u64) -> Option<String> {
     let mut text = String::new();
     crate::pretool::regular_file::open_regular(path)
         .ok()?

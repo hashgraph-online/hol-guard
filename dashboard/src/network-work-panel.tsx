@@ -178,14 +178,14 @@ export function NetworkWorkPanel({ active, networkId, onNavigate }: { active: bo
   const review = items?.find(item => item.work_id === selected && item.state === "awaiting_approval"
     && (item.mode === "run" || item.mode === "plan") && item.origin && !item.pending_control && Date.parse(item.deadline_at) > now);
   if (!active) return null;
-  return <div className="mt-4" aria-busy={pending}>
-    <ActionButton disabled={pending} variant="quiet" onClick={() => {
+  return <div className="space-y-3" aria-busy={pending}>
+    <ActionButton disabled={pending} variant="outline" onClick={() => {
       setUnknown(false);
       setPending(true);
       setRevision(value => value + 1);
     }}>{pending ? "Checking work…" : "Refresh work"}</ActionButton>
-    {loadFailed && <p role="alert" className="mt-2 text-sm text-red-800">Guard could not load work. Refresh to check the latest state.</p>}
-    {unconfirmedChange && <p role="alert" className="mt-2 text-sm text-red-800">Guard could not confirm the change. Check the latest state before trying again.</p>}
+    {loadFailed && <p role="alert" className="text-sm text-red-800">Guard could not load work. Refresh to check the latest state.</p>}
+    {unconfirmedChange && <p role="alert" className="text-sm text-red-800">Guard could not confirm the change. Check the latest state before trying again.</p>}
     <div role="status" className="text-sm text-slate-600">
       {items?.length === 0 && "No delegated work has been requested."}
     </div>

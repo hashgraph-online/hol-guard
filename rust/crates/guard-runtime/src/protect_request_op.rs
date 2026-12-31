@@ -163,6 +163,7 @@ fn evaluate(
             read,
             bundle,
             parsed.install_kind == "package_update",
+            cwd,
             parsed.targets.iter().map(ProtectTarget::to_value),
         ) {
             let warning = format!("Blood index: {warning}");

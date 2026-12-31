@@ -118,6 +118,8 @@ pub static MANIFEST_CANDIDATES: &[&str] = &[
     "build.gradle.kts",
     "composer.json",
     "Gemfile",
+    "package.blood",
+    "workspace.blood",
 ];
 
 pub static LOCKFILE_CANDIDATES: &[&str] = &[
@@ -134,6 +136,7 @@ pub static LOCKFILE_CANDIDATES: &[&str] = &[
     "gradle.lockfile",
     "composer.lock",
     "Gemfile.lock",
+    "package.lock",
 ];
 
 pub static WORKSPACE_AUDIT_DISCOVERY_SKIP_DIRS: &[&str] = &[
@@ -3478,8 +3481,12 @@ fn workspace_files(workspace_dir: &Path) -> (Vec<String>, Vec<String>) {
             }
         }
     }
+    lockfiles.retain(|path| !crate::blood_project::is_unrelated(workspace_dir, path));
     if manifests.is_empty() && lockfiles.is_empty() {
-        return discover_workspace_audit_paths(workspace_dir);
+        (manifests, lockfiles) = discover_workspace_audit_paths(workspace_dir);
+        for paths in [&mut manifests, &mut lockfiles] {
+            paths.retain(|path| !crate::blood_project::is_unrelated(workspace_dir, path));
+        }
     }
     (manifests, lockfiles)
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import QRCode from "react-qr-code";
 import { clusterJoinLink, NetworkMembershipUpdateHistory } from "./network-pairing";
 import { ActionButton } from "./approval-center-primitives";
+import { RowSummary } from "./network-page";
 import { clusterDevices, removeClusterDevice, type AgentNetworkLocalStatus, type ClusterDevice } from "./guard-api";
 
 type Input = {
@@ -18,8 +19,9 @@ export function ClusterSecurity({ network, onRekey }: {
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   return <details open={(network.can_invite && network.mls_epoch_update_required) || undefined}
-    onToggle={event => setOpen(event.currentTarget.open)} className="mt-4 text-sm text-brand-dark">
-    <summary className="cursor-pointer font-medium">{network.can_invite ? "Security and devices" : "My device code"}</summary>
+    onToggle={event => setOpen(event.currentTarget.open)} className="group/row border-b border-brand-dark/10 text-sm text-brand-dark [&[open]]:pb-5">
+    <RowSummary title={network.can_invite ? "Security and devices" : "My device code"}
+      detail={network.can_invite ? "Compare device codes, remove a device or refresh keys." : "Compare this code with the owner to confirm your device."} />
     {message && <p role="status" className="mt-3">{message}</p>}
     {open && <DeviceList key={network.mls_epoch} network={network} onResult={text => {
       setMessage(text);
@@ -129,12 +131,12 @@ export function NetworkDiagnostics(props: Input) {
       setCopy({ report, message: "Select the report above and copy it manually." });
     }
   }
-  return <details className="mt-5 text-sm text-slate-700" onToggle={event => {
+  return <details className="group/row border-b border-brand-dark/10 text-sm text-brand-dark [&[open]]:pb-5" onToggle={event => {
     if (!event.currentTarget.open) setCopy(undefined);
   }}>
-    <summary className="cursor-pointer font-medium">Technical details</summary>
-    <p className="mt-2">Only the local status below is copied. Nothing is sent to support.</p>
-    <pre className="my-3 select-all whitespace-pre-wrap break-all rounded-lg bg-slate-50 p-3 text-xs">{report}</pre>
+    <RowSummary title="Technical details" detail="A short local status you can copy when you ask for help." />
+    <p className="text-slate-600">Only the local status below is copied. Nothing is sent to support.</p>
+    <pre className="my-3 select-all whitespace-pre-wrap break-all rounded-lg bg-surface-1 p-3 text-xs">{report}</pre>
     <ActionButton variant="outline" onClick={() => void copyReport()}>Copy diagnostics</ActionButton>
     <span className="ml-2" role="status">{copy?.report === report ? copy.message : ""}</span>
   </details>;

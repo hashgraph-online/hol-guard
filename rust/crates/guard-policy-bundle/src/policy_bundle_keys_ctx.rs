@@ -2,6 +2,7 @@
 //! verification context (trusted vs. pinned anchors), and the keyring that is
 //! persisted after a bundle is accepted.
 
+use guard_contracts::{BUILTIN_KEY_FINGERPRINT, BUILTIN_KEY_ID, BUILTIN_PUBLIC_KEY_PEM};
 use serde_json::Value;
 
 use crate::policy_bundle_keys::{
@@ -11,15 +12,6 @@ use crate::policy_bundle_py::py_strip;
 use crate::policy_bundle_time::replaced_timestamp;
 
 pub(crate) const V2_CONTRACT: &str = "guard-policy-bundle.v2";
-
-/// Guard Cloud's production policy-bundle signing key, pinned in the release.
-/// Without it an unmanaged device has no anchor at all, because sync-advertised
-/// keys are never authority on their own, and every Cloud policy bundle is
-/// rejected with `untrusted_signing_key`. Rotating this key requires a release.
-const BUILTIN_KEY_ID: &str = "guard-bundle-key-prod-2026-06";
-const BUILTIN_KEY_FINGERPRINT: &str =
-    "4c8f2d81f564e4a5b108896b87599001bdaf30be8ae961769fe958590b3ebb52";
-const BUILTIN_PUBLIC_KEY_PEM: &str = "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAre602aUcqrQTE/V0TKnO\nm4WW9dZ6cJUoUKPyBvrb90y8YKPmlzQJb4Ua8cZpUfNUstnpRNyLV/qaBxcHMcbM\n0xU7hwOi7nMjOgVDb9qKfFeZF/1HH21fzfnkLbDYynkoGPoiOL/toc7RGNeLGMLz\naP+X+CsTRG5kaFLAkNFzVCOGvui1JwsYl5gkdSJIuF1GANOKBh9J/2sEo4pw5JiV\n6OKSfXNE8uXsejMJZT2/WhiqCaf1NbBb4lKETcMD2ul6uobflTpLRafg7L8TMHRp\nTkJCkPeFpNeWG4FzDkGUU+chwgXmZxrB4hAWaSLkeevgJiPglTj0PyEyVkvMShcX\nXQIDAQAB\n-----END PUBLIC KEY-----";
 
 #[cfg(test)]
 thread_local! {

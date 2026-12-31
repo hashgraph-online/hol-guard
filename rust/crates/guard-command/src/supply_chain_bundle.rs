@@ -829,7 +829,7 @@ pub struct OfflineSupplyChainDecision {
     pub emergency_deny: bool,
 }
 
-pub(crate) fn now_seconds() -> f64 {
+pub fn now_seconds() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f64())

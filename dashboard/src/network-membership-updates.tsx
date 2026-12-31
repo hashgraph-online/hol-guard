@@ -1,3 +1,4 @@
+import { RowSummary } from "./network-page";
 import { useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { CopyValue, TransferInput } from "./network-transfer";
@@ -42,9 +43,9 @@ export function NetworkMembershipUpdatePanel({ networkId, epoch, onApplied }: { 
   }
 
   return (
-    <details className="mt-5 border-t border-brand-dark/15 pt-5 text-sm text-brand-dark">
-      <summary className="cursor-pointer font-medium">Apply a membership update</summary>
-      <p className="my-3 text-slate-700">
+    <details className="group/row border-b border-brand-dark/10 text-sm text-brand-dark [&[open]]:pb-5">
+      <RowSummary title="Apply a membership update" detail="Use the update file the owner sent you." />
+      <p className="mb-3 text-slate-600">
         {epoch != null && `Ask the owner for update ${epoch + 1}. `}If you missed several updates, apply them in order.
       </p>
       <TransferInput id="network-update-input" label="Signed update from the owner" limit={176 * 1024}

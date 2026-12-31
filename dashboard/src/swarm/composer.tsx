@@ -78,14 +78,14 @@ export function AgentComposer({ snapshot, stale, initialProject, onClose, onLaun
     } finally { setBusy(false); }
   }
   return <GuardModalLayer ariaLabel="Start a new agent" onClose={() => { if (!busy) onClose(); }} panelClassName="swarm-composer">
-    <div className="swarm-composer-heading"><div><span className="swarm-eyebrow">GIVE WORK A PLACE TO START</span><h2>New agent</h2></div><button type="button" className="swarm-icon-button" aria-label="Close new agent" disabled={busy} onClick={onClose}><HiMiniXMark /></button></div>
-    {available.length === 0 ? <div className="swarm-composer-empty"><HiMiniCommandLine aria-hidden="true" /><h3>Connect a CLI to get started</h3><p>Swarm can launch Codex and Claude Code. Install and sign in to one of them, then restart Guard so it can find the CLI.</p><button className="swarm-button swarm-button--primary" onClick={() => onNavigate("/protect")} type="button">Open app setup <HiMiniArrowRight /></button></div> : <form onSubmit={(e) => { e.preventDefault(); void launch(); }}>
+    <div className="swarm-composer-heading"><div><h2>New agent</h2></div><button type="button" className="swarm-icon-button" aria-label="Close new agent" disabled={busy} onClick={onClose}><HiMiniXMark /></button></div>
+    {available.length === 0 ? <div className="swarm-composer-empty"><h3>Connect a CLI to get started</h3><p>Guard can start Codex and Claude Code. Install and sign in to one of them, then restart Guard so it can find the CLI.</p><button className="swarm-button swarm-button--primary" onClick={() => onNavigate("/protect")} type="button">Open app setup <HiMiniArrowRight /></button></div> : <form onSubmit={(e) => { e.preventDefault(); void launch(); }}>
       <fieldset disabled={busy || uncertain}>
         <legend className="sr-only">Agent configuration</legend>
         <label htmlFor="swarm-command">Command</label>
         <div className="swarm-input-icon swarm-command"><HiMiniCommandLine aria-hidden="true" /><input id="swarm-command" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="codex" maxLength={256} required autoComplete="off" spellCheck={false} aria-describedby="swarm-command-help" /></div>
         <div className="swarm-command-picks" role="group" aria-label="Installed CLIs">{available.map((a) => <button key={a.id} type="button" aria-pressed={harness === a.id} className={harness === a.id ? "is-selected" : ""} onClick={() => setCommand(COMMANDS[a.id] ?? a.id)}>{COMMANDS[a.id] ?? a.id}</button>)}</div>
-        <p id="swarm-command-help" className={"error" in parsed && command.trim() ? "swarm-error" : "swarm-field-help"}>{"error" in parsed && command.trim() ? parsed.error : "Runs in the background in the project folder, then shows up on the map. Add --model to pick a model."}</p>
+        <p id="swarm-command-help" className={"error" in parsed && command.trim() ? "swarm-error" : "swarm-field-help"}>{"error" in parsed && command.trim() ? parsed.error : "Runs in the background in the project folder, then shows up in your list. Add --model to pick a model."}</p>
         <label htmlFor="swarm-project">Project directory</label><div className="swarm-input-icon"><HiMiniFolder aria-hidden="true" /><input id="swarm-project" value={workspace} readOnly={!!onReview} onChange={(e) => setWorkspace(e.target.value)} placeholder="/path/to/your/project" maxLength={4096} list="swarm-known-projects" required autoComplete="off" /></div>
         <datalist id="swarm-known-projects">{projectsFor(snapshot.agents).filter((p) => p.path).map((p) => <option key={p.id} value={p.path!} />)}</datalist>
         {peers.length ? <p className="swarm-project-note">{peers.length} {peers.length === 1 ? "agent is" : "agents are"} already working here. Use a separate worktree if tasks may edit the same files.</p> : <p className="swarm-field-help">Use an existing project or worktree you trust. Its CLI settings and hooks will load.</p>}
@@ -109,7 +109,7 @@ export function AgentComposer({ snapshot, stale, initialProject, onClose, onLaun
         </>}
         {!plan && harness !== "claude-code" && <p className="swarm-field-help"><HiMiniLockClosed aria-hidden="true" /> Codex can’t be kept out of folders yet. It can open what your Codex settings allow, and Guard’s usual checks still apply. Use claude to set limits, or a worktree without those files.</p>}
       </fieldset>
-      <div className="swarm-launch-summary"><HiMiniCommandLine aria-hidden="true" /><p>Runs locally with your existing CLI account, hooks, and permissions. Provider usage may apply. CIGAR still requires its own context access and connection pairing.</p></div>
+      <p className="swarm-launch-summary">Runs on this computer with your existing CLI account, hooks and permissions. Provider usage may apply. CIGAR context needs its own access and pairing.</p>
       {error ? <p className="swarm-error" role="alert">{error}</p> : null}
       {uncertain ? <p className="swarm-muted">The launch may have succeeded. Check its status with the same request before creating another agent.</p> : null}
       {stale ? <p className="swarm-error">Reconnect to Guard before launching.</p> : null}

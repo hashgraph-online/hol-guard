@@ -6,7 +6,7 @@ test("project map, inspector, list and CIGAR present actual capabilities", async
   const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
   const state = await swarmFixture(page);
   await page.goto(swarmUrl);
-  await expect(page.getByRole("heading", { name: "Swarm." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Swarm", exact: true })).toBeVisible();
   await expect(page.locator(".swarm-node")).toHaveCount(4);
   await page.getByRole("button", { name: /^Codex: Build the Swarm/ }).click();
   await expect(page.getByRole("complementary", { name: "Agent details" })).toBeVisible();
@@ -86,7 +86,7 @@ test("empty state, dialog keyboard behavior and narrow layout", async ({ page },
   const state = await swarmFixture(page, []);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(swarmUrl);
-  await expect(page.getByRole("heading", { name: "Your next project starts here" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No agents running yet" })).toBeVisible();
   const newAgent = page.getByRole("button", { name: "New agent", exact: true });
   await newAgent.click();
   await expect(page.getByRole("button", { name: "Close new agent" })).toBeFocused();
