@@ -426,7 +426,10 @@ pub(crate) fn project_batch(bytes: &[u8]) -> Result<serde_json::Value, String> {
         || request.artifacts.len().saturating_mul(request.runs.len()) > 32768
         || !Path::new(&request.cwd).is_absolute()
         || request.cwd.contains('\0')
-        || request.workspace.as_deref().is_some_and(|path| path.contains('\0'))
+        || request
+            .workspace
+            .as_deref()
+            .is_some_and(|path| path.contains('\0'))
     {
         return Err("native_aibom_attribution_invalid_request".to_owned());
     }
