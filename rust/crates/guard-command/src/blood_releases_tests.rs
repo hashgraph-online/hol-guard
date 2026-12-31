@@ -397,9 +397,29 @@ fn a_rule_for_every_version_covers_an_install_without_a_pin() {
     assert_eq!(code(&rule), Some("blood_rule_stop"));
     let one = Rule {
         version_range_selector: Some("=V2".into()),
-        ..rule
+        ..rule.clone()
     };
     assert_eq!(code(&one), None);
+    // Two folders of one repository can differ only by letter case.
+    for (package, folder, expected) in [
+        ("example/repo/Lib", "Lib", Some("blood_rule_stop")),
+        ("example/repo/Lib", "lib", None),
+        ("example/repo", "Lib", None),
+        ("example/rep", "", None),
+    ] {
+        let raw = format!("github:Example/Repo --path '{folder}'");
+        let target = json!({"ecosystem":"blood","source_url":"github:Example/Repo","raw_spec":raw});
+        let rule = Rule {
+            package_selector: Some(package.into()),
+            ..rule.clone()
+        };
+        let policy = preferences(&[rule], 1, &[]);
+        assert_eq!(
+            release_warning(None, target.as_object().unwrap(), 1, &policy).map(|w| w.0),
+            expected,
+            "{package} {folder}"
+        );
+    }
 }
 
 #[test]

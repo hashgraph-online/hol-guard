@@ -297,10 +297,14 @@ mod tests {
             "blood pkg remove old && blood pkg add github:example-org/bad@v1",
             "npm test; blood pkg add github:example-org/bad --tag v1",
             "cd app && blood pkg add github:example-org/bad@v1",
+            "sh -c 'blood pkg add github:example-org/bad@v1'",
+            "npm test && bash -lc \"cd app && blood pkg add github:example-org/bad@v1\"",
+            "sudo /bin/bash -e -c 'sh -c \"blood pkg add github:example-org/bad@v1\"'",
         ] {
             assert_eq!(names(command), bad, "{command}");
         }
         assert!(names("blood pkg remove old && blood test").is_empty());
+        assert!(names("sh -c 'blood pkg remove old' && bash run.sh").is_empty());
     }
 
     #[test]

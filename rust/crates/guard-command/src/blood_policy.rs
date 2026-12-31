@@ -48,10 +48,18 @@ impl Policy {
         let (repo, folder) = package_address(target)?;
         let pin = source_address(target).map(|(_, _, _, pin)| pin);
         let name = package_name(&repo, &folder);
+        // GitHub reads owner and repository in any case, but a folder only as
+        // it is written.
+        let same = |package: &str| {
+            let cut = package.len().min(repo.len());
+            package.is_char_boundary(cut)
+                && package[..cut].eq_ignore_ascii_case(&repo)
+                && package[cut..] == name[repo.len()..]
+        };
         self.rules
             .iter()
             .filter(|(package, version, _)| {
-                package.eq_ignore_ascii_case(&name)
+                same(package)
                     && version
                         .as_deref()
                         .is_none_or(|version| Some(version) == pin)

@@ -421,8 +421,19 @@ fn sync_blood_index(store: &BundleStore) -> Result<(), SyncError> {
     let hash = previous
         .as_ref()
         .and_then(|_| old.as_ref()?["payloadHash"].as_str());
+    let set_index_digest = |raw: &Value| {
+        if !crate::runtime_known_vulnerable::uses_blood(&store.guard_home) {
+            return Ok(());
+        }
+        set_digest(
+            store,
+            DIGEST_KEY,
+            &findings_digest(&raw["payload"]["index"]),
+        )
+    };
     let Some(raw) = crate::cloud_bundle_fetch::fetch_blood_file(INDEX_URL, hash)? else {
-        return Ok(());
+        // An earlier run may have saved the index without its digest.
+        return old.as_ref().map_or(Ok(()), set_index_digest);
     };
     let Some(index) = verify(&raw, &keyring, &workspace, now, false) else {
         return Err(bundle_failed("Invalid Blood index"));
@@ -431,14 +442,7 @@ fn sync_blood_index(store: &BundleStore) -> Result<(), SyncError> {
         return Err(bundle_failed("Older Blood index"));
     }
     store.set_payload(CACHE_KEY, &raw, &utc_now_iso())?;
-    if !crate::runtime_known_vulnerable::uses_blood(&store.guard_home) {
-        return Ok(());
-    }
-    set_digest(
-        store,
-        DIGEST_KEY,
-        &findings_digest(&raw["payload"]["index"]),
-    )
+    set_index_digest(&raw)
 }
 
 /// Added projects are checked again when a digest changes.
@@ -466,8 +470,17 @@ fn sync_blood_list(store: &BundleStore) -> Result<(), SyncError> {
         .as_ref()
         .filter(|list| now < list.expires_at)
         .and_then(|_| old.as_ref()?["payloadHash"].as_str());
+    let digest = |raw: &Value| {
+        hex::encode(Sha256::digest(
+            raw["payload"]["index"].to_string().as_bytes(),
+        ))
+    };
     let Some(raw) = crate::cloud_bundle_fetch::fetch_blood_file(LIST_URL, hash)? else {
-        return Ok(());
+        // An earlier run may have saved the list without its digest.
+        return match &old {
+            Some(saved) => set_digest(store, DIGEST_KEY, &digest(saved)),
+            None => Ok(()),
+        };
     };
     let Some(list) = verify(&raw, now, false) else {
         return Err(bundle_failed("Invalid Blood problem list"));
@@ -475,11 +488,8 @@ fn sync_blood_list(store: &BundleStore) -> Result<(), SyncError> {
     if previous.is_some_and(|saved| saved.issued_at > list.issued_at) {
         return Err(bundle_failed("Older Blood problem list"));
     }
-    let digest = hex::encode(Sha256::digest(
-        raw["payload"]["index"].to_string().as_bytes(),
-    ));
     store.set_payload(CACHE_KEY, &raw, &utc_now_iso())?;
-    set_digest(store, DIGEST_KEY, &digest)
+    set_digest(store, DIGEST_KEY, &digest(&raw))
 }
 
 /// Download the list where Blood is used and record its state for

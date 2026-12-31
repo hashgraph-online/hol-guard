@@ -325,26 +325,64 @@ pub(crate) fn blood_installs(
     workspace: Option<&Path>,
     home_dir: Option<&Path>,
 ) -> Vec<(PackageIntent, Option<PathBuf>)> {
+    blood_installs_below(command_text, workspace, home_dir, 0)
+}
+
+fn blood_installs_below(
+    command_text: &str,
+    workspace: Option<&Path>,
+    home_dir: Option<&Path>,
+    depth: usize,
+) -> Vec<(PackageIntent, Option<PathBuf>)> {
     normalized_command_segments(command_text, workspace, home_dir, None)
         .iter()
-        .filter(|segment| {
-            segment
-                .tokens
-                .first()
-                .is_some_and(|word| command_name(word) == "blood")
+        .flat_map(|segment| {
+            let name = segment.tokens.first().map(|word| command_name(word));
+            let name = name.as_deref().unwrap_or_default();
+            if matches!(name, "sh" | "bash" | "dash" | "ash" | "zsh") && depth < 4 {
+                let folder = segment
+                    .effective_cwd
+                    .as_deref()
+                    .filter(|_| segment.context_complete);
+                return shell_script(&segment.tokens)
+                    .map(|script| blood_installs_below(script, folder, home_dir, depth + 1))
+                    .unwrap_or_default();
+            }
+            if name != "blood" {
+                return Vec::new();
+            }
+            blood_install(segment, workspace).into_iter().collect()
         })
-        .filter_map(|segment| {
-            let folder = segment
-                .effective_cwd
-                .as_deref()
-                .filter(|_| segment.context_complete);
-            // A step in a folder below the project uses the project's files.
-            let root = folder.and_then(|dir| blood::enclosing_projects(dir).pop());
-            let intent = blood::parse(&segment.tokens, folder, root.as_deref().or(workspace))?;
-            Some((intent, folder.map(Path::to_owned)))
-        })
-        .filter(|(intent, _)| intent.notes.iter().all(|note| note != "blood pkg remove"))
         .collect()
+}
+
+/// The text a shell runs for `-c`, also as part of a group such as `-lc`.
+fn shell_script(tokens: &[String]) -> Option<&str> {
+    let flag = tokens.iter().skip(1).position(|word| {
+        word.starts_with('-') && !word.starts_with("--") && word[1..].contains('c')
+    })?;
+    tokens[flag + 2..]
+        .iter()
+        .find(|word| !word.starts_with('-'))
+        .map(String::as_str)
+}
+
+fn blood_install(
+    segment: &CommandSegment,
+    workspace: Option<&Path>,
+) -> Option<(PackageIntent, Option<PathBuf>)> {
+    let folder = segment
+        .effective_cwd
+        .as_deref()
+        .filter(|_| segment.context_complete);
+    // A step in a folder below the project uses the project's files.
+    let root = folder.and_then(|dir| blood::enclosing_projects(dir).pop());
+    let intent = blood::parse(&segment.tokens, folder, root.as_deref().or(workspace))?;
+    intent
+        .notes
+        .iter()
+        .all(|note| note != "blood pkg remove")
+        .then(|| (intent, folder.map(Path::to_owned)))
 }
 
 /// `parse_package_intent`  (package_intent_parser.py :147-…).

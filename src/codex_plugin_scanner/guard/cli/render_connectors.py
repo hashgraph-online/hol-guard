@@ -71,6 +71,8 @@ def blood_list_line(payload: dict[str, object], now: float) -> str | None:
     if not isinstance(status, dict):
         return None
     expires = status.get("expires_at")
+    if not isinstance(expires, int) and status.get("error"):
+        return "Blood: the list of known problems could not be loaded or checked. Guard tries again on its own."
     if not isinstance(expires, int):
         return "Blood: no list of known problems yet. Guard tries again on its own."
     if expires <= now:

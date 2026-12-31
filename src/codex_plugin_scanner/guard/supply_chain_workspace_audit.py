@@ -6,7 +6,7 @@ import os
 import shlex
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import local_supply_chain as _lsc
 from . import supply_chain_cloud_audit as _cloud_audit
@@ -283,9 +283,18 @@ def build_workspace_audit_payload(
         "evaluation": evaluation,
         "supply_chain": posture,
     }
+    # A listed file of another tool that names no package was not audited.
+    unread = not inventory and any(Path(path).name not in _BLOOD_FILES for path in (*manifest_paths, *lockfile_paths))
+    if unread:
+        outcome, message = native_empty_audit_outcome(
+            manifest_paths=manifest_paths, lockfile_paths=lockfile_paths, posture=posture, store=store
+        )
+        payload.update(audit_outcome=outcome, audit_status="incomplete", message=message)
     lockfile_warnings = [*workspace_inventory.lockfile_warnings]
     if blood is not None:
         payload["blood"] = blood["summary"]
+        counts = cast("dict[str, int]", payload["inventory"])
+        counts["total_packages"] += int(blood["summary"]["outside_packages"])
         lockfile_warnings.extend(blood["warnings"])
     if lockfile_warnings:
         payload["lockfile_warnings"] = list(lockfile_warnings)
@@ -293,13 +302,16 @@ def build_workspace_audit_payload(
         payload["diff"] = diff_summary
     if fallback_reason is not None:
         payload["fallback_reason"] = fallback_reason
-    exit_code = _evaluation_exit_code(str(evaluation.get("decision") or "monitor"))
+    exit_code = _evaluation_exit_code(str(evaluation.get("decision") or "monitor")) or int(unread)
     if ci:
         ci_result = native_ci_gate_result(evaluation, threshold=fail_on, store=store)
         payload["ci"] = ci_result
         if ci_result["matched"]:
             exit_code = 3
     return (payload, exit_code)
+
+
+_BLOOD_FILES = frozenset({"package.blood", "workspace.blood", "package.lock"})
 
 
 def _rows(value: object) -> list[object]:
