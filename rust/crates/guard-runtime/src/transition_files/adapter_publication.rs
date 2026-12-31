@@ -151,9 +151,13 @@ fn publish(
         }) {
             // Guard never wrote this file, so it is left alone. What it holds
             // now does not cover the earlier files unless it is unchanged.
-            if let Err(unknown) = compare(std::slice::from_ref(file), "before", false, ask) {
-                restore_fault = Some(unknown);
-                written.clear();
+            match compare(std::slice::from_ref(file), "before", false, ask) {
+                // `compare` checks the contents first, so only the mode differs.
+                Ok(()) | Err(Fault::Transition("file_mode_changed")) => {}
+                Err(unknown) => {
+                    restore_fault = Some(unknown);
+                    written.clear();
+                }
             }
         }
         for index in written.into_iter().rev() {

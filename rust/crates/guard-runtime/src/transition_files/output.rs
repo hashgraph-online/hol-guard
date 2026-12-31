@@ -203,6 +203,8 @@ pub(crate) mod faults {
         Changed,
         BeforeCompareChanged,
         BeforeCompareAfter,
+        #[cfg(unix)]
+        BeforeCompareMode,
     }
 
     thread_local! {
@@ -226,6 +228,13 @@ pub(crate) mod faults {
         PLANNED.with(|list| {
             let mut list = list.borrow_mut();
             let bytes: &[u8] = match list.first() {
+                #[cfg(unix)]
+                Some((file, When::BeforeCompareMode)) if path.ends_with(file) => {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o400))?;
+                    list.remove(0);
+                    return Ok(());
+                }
                 Some((file, When::BeforeCompareChanged)) if path.ends_with(file) => b"changed",
                 Some((file, When::BeforeCompareAfter)) if path.ends_with(file) => b"b",
                 _ => return Ok(()),

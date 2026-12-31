@@ -405,6 +405,29 @@ fn a_change_by_another_writer_leaves_no_settings_or_record_behind() {
     assert!(!record.exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_record_with_only_a_new_mode_still_covers_the_settings() {
+    use crate::transition_files::faults::{left, plan, When};
+
+    let home = guarded(json!({}));
+    let record = home.guard().join(RECORD);
+    switch(&home, "enable", json!({}));
+    let (on, claim) = (
+        fs::read(settings(&home)).unwrap(),
+        fs::read(&record).unwrap(),
+    );
+    plan(RECORD, &[When::BeforeCompareMode]);
+    let answer = switch(&home, "disable", json!({}));
+    assert_eq!(
+        (left(), answer["ok"].as_bool()),
+        (0, Some(false)),
+        "{answer}"
+    );
+    assert_eq!(fs::read(settings(&home)).unwrap(), on);
+    assert_eq!(fs::read(&record).unwrap(), claim);
+}
+
 #[test]
 fn a_new_limit_replaces_the_old_one() {
     let home = guarded(json!({"env": {}}));
