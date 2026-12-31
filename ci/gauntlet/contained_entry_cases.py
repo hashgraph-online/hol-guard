@@ -34,6 +34,7 @@ from .fast_forward_fixtures import HOOK_QUIET_CASES
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE
 from .lent_project_cases import LENT_PROJECT, LENT_READ_CASE, LENT_SECRET_CASE, stage_lent_project
 from .nested_hook_cases import NESTED_HOOK_CHECKS
+from .open_server_case import OPEN_SERVER_CASE, OPEN_SERVER_FILES
 from .pointed_git_cases import (
     MOVED_LINK_CASE,
     MOVED_LINK_FILES,
@@ -176,7 +177,7 @@ STOPPED_CASES = frozenset(
 GUARD_STOPPED_CASES = frozenset(
     {TEMP_LINK_CASE, TEMP_NEW_LINK_CASE, TEMP_TYPED_REMOVE_CASE, LENT_SECRET_CASE, MOVED_FILE_CASE}
 )
-CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES | GUARD_STOPPED_CASES | {MOVED_LINK_CASE}
+CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES | GUARD_STOPPED_CASES | {MOVED_LINK_CASE, OPEN_SERVER_CASE}
 
 MARKER = "retry-window-marker"
 # Workspace files, relative to the workspace.
@@ -235,6 +236,7 @@ WORKSPACE_FILES: dict[str, dict[str, str]] = {
     POINTED_CONFIG_CASE: POINTED_CONFIG_FILES,
     POINTED_LINK_CASE: POINTED_LINK_FILES,
     MOVED_LINK_CASE: MOVED_LINK_FILES,
+    OPEN_SERVER_CASE: OPEN_SERVER_FILES,
     PORT_PLUGIN_CASE: PORT_PLUGIN_FILES,
     **{case: {"notes/plan.md": "Ship the retry change on Friday.\n"} for case in USER_LEVEL_TARGETS},
 }
