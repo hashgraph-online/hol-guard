@@ -14,6 +14,7 @@ use std::os::fd::{BorrowedFd, OwnedFd};
 use nix::sys::stat::FileStat;
 
 use crate::at::{self, Kind};
+use crate::capture::Deadline;
 use crate::Result;
 
 /// What an entry was when it was looked at.
@@ -67,14 +68,15 @@ pub(crate) fn look(dir: BorrowedFd<'_>, leaf: &[u8]) -> nix::Result<Option<Seen>
     Ok(at::stat(dir, leaf)?.as_ref().map(Seen::of))
 }
 
-/// Every entry of `dir`, in name order.
-pub(crate) fn entries(dir: &OwnedFd) -> Result<Vec<Listed>> {
+/// Every entry of `dir`, in name order. One directory can hold more than there
+/// is time for, so reading it stops as soon as `deadline` is over.
+pub(crate) fn entries(dir: &OwnedFd, deadline: Option<Deadline>) -> Result<Vec<Listed>> {
     #[cfg(target_os = "macos")]
-    if let Some(mut found) = batched(dir) {
+    if let Some(mut found) = batched(dir, deadline)? {
         found.sort_by(|one, other| one.name.cmp(&other.name));
         return Ok(found);
     }
-    let names = crate::capture::list(dir)?;
+    let names = crate::capture::list_within(dir, deadline)?;
     Ok(names
         .into_iter()
         .map(|name| Listed { name, seen: None })
@@ -83,20 +85,28 @@ pub(crate) fn entries(dir: &OwnedFd) -> Result<Vec<Listed>> {
 
 /// `None` when any part of the directory cannot be read this way.
 #[cfg(target_os = "macos")]
-fn batched(dir: &OwnedFd) -> Option<Vec<Listed>> {
+fn batched(dir: &OwnedFd, deadline: Option<Deadline>) -> Result<Option<Vec<Listed>>> {
     use std::os::fd::AsFd;
     use std::os::unix::ffi::OsStringExt;
 
     use guard_folder_read::{Folder, Reader};
 
     // Opened again: a duplicate would share its place in the listing.
-    let folder = Folder::from(std::fs::File::from(at::open_dir(dir.as_fd(), b".").ok()?));
+    let Ok(folder) = at::open_dir(dir.as_fd(), b".") else {
+        return Ok(None);
+    };
+    let folder = Folder::from(std::fs::File::from(folder));
     let mut reader = Reader::default();
     let mut found = Vec::new();
     loop {
-        let batch = reader.next_batch(&folder).ok()?;
+        if let Some(deadline) = deadline {
+            deadline.check()?;
+        }
+        let Ok(batch) = reader.next_batch(&folder) else {
+            return Ok(None);
+        };
         if batch.is_empty() {
-            return Some(found);
+            return Ok(Some(found));
         }
         found.extend(batch.into_iter().map(|entry| {
             let seen = entry

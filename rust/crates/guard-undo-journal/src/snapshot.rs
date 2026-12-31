@@ -25,7 +25,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use crate::at::{self, Kind};
-use crate::capture::Capture;
+use crate::capture::{Capture, Deadline};
 use crate::catalog::Catalog;
 use crate::git_seal::GitSeal;
 use crate::listing::{self, Seen};
@@ -198,6 +198,7 @@ impl Snapshot {
         }
         {
             let mut capture = Capture::new(&mut writer, &root, budget)?;
+            let deadline = capture.deadline();
             let scope = scope.as_deref();
             let mut visit = |dir: BorrowedFd<'_>, path: &[u8], seen: &Seen| -> Result<bool> {
                 let kind = seen.kind;
@@ -253,12 +254,14 @@ impl Snapshot {
                 &mut visit,
                 &mut skip,
                 &mut excluded,
-                false,
+                Pass::Before(deadline),
             )?;
             for path in &excluded {
                 plan.left_out(path);
             }
-            plan.keep(&mut capture, root_fd.as_fd())?;
+            for gone in plan.keep(&mut capture, root_fd.as_fd())? {
+                marks.remove(&gone);
+            }
         }
         writer.publish()?;
         Ok(Snapshot {
@@ -384,7 +387,7 @@ impl Snapshot {
             &mut visit,
             &mut skip,
             &mut HashSet::new(),
-            true,
+            Pass::After,
         )
         .is_ok();
         (now, complete)
@@ -396,12 +399,20 @@ type Visit<'v> = dyn FnMut(BorrowedFd<'_>, &[u8], &Seen) -> Result<bool> + 'v;
 /// whether it has more than one name.
 type Skip<'s> = dyn FnMut(&Path, &[u8], &[u8], Kind, bool) -> bool + 's;
 
+/// Which walk of a snapshot this is.
+#[derive(Clone, Copy)]
+enum Pass {
+    /// The capture, which has a time budget.
+    Before(Deadline),
+    After,
+}
+
 /// Walks `dir` (the root, or the directory at `prefix` under it) depth
 /// first, in name order, never following a link and never looking at an
 /// entry `skip` names (a rebuildable directory, or one the seal leaves out),
 /// whose path goes into `excluded`. `visit` says whether to enter a directory.
-/// `again` looks once more at each entry a listing already described: what a
-/// run changed is judged by the entry itself.
+/// The pass after a run looks once more at each entry a listing already
+/// described: what the run changed is judged by the entry itself.
 fn walk(
     root: &Path,
     dir: OwnedFd,
@@ -409,10 +420,14 @@ fn walk(
     visit: &mut Visit<'_>,
     skip: &mut Skip<'_>,
     excluded: &mut HashSet<Vec<u8>>,
-    again: bool,
+    pass: Pass,
 ) -> Result<()> {
+    let deadline = match pass {
+        Pass::Before(deadline) => Some(deadline),
+        Pass::After => None,
+    };
     let parent_path = root.join(at::name(prefix));
-    for entry in listing::entries(&dir)? {
+    for entry in listing::entries(&dir, deadline)? {
         let name = &entry.name;
         let mut path = prefix.to_vec();
         if !path.is_empty() {
@@ -429,7 +444,7 @@ fn walk(
             excluded.insert(path);
             continue;
         }
-        if again && entry.seen.is_some() {
+        if deadline.is_none() && entry.seen.is_some() {
             match listing::look(dir.as_fd(), name)
                 .map_err(unavailable("cannot read a writable root"))?
             {
@@ -439,7 +454,7 @@ fn walk(
         }
         if visit(dir.as_fd(), &path, &seen)? {
             match at::open_dir(dir.as_fd(), name) {
-                Ok(child) => walk(root, child, &path, visit, skip, excluded, again)?,
+                Ok(child) => walk(root, child, &path, visit, skip, excluded, pass)?,
                 Err(_) => return Err(JournalError::Unavailable("cannot read a writable root")),
             }
         }

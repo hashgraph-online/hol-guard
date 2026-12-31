@@ -137,6 +137,7 @@ impl Journal {
                 entries: Vec::new(),
             },
             next_blob: 0,
+            holds_tree: false,
             committed: false,
             published: false,
             restore_lock: self.restore_lock.clone(),
@@ -174,6 +175,8 @@ pub struct CallWriter {
     done: PathBuf,
     record: CallRecord,
     next_blob: u64,
+    /// Whether a whole directory was to be kept as one blob.
+    pub(super) holds_tree: bool,
     committed: bool,
     /// Whether the record is already in place (see [`CallWriter::publish`]).
     published: bool,
@@ -349,10 +352,19 @@ impl CallWriter {
     }
 }
 
+/// How many copies are removed before a failed capture returns.
+const COPIES_REMOVED_AT_ONCE: u64 = 256;
+
 impl Drop for CallWriter {
     fn drop(&mut self) {
         if !self.committed && !self.published {
-            let _ = fs::remove_dir_all(&self.staging);
+            // A capture that ran out of time can leave tens of thousands of
+            // copies, and the command waits for its answer.
+            if self.next_blob > COPIES_REMOVED_AT_ONCE || self.holds_tree {
+                self.discard_dir(&self.staging);
+            } else {
+                let _ = fs::remove_dir_all(&self.staging);
+            }
         }
     }
 }

@@ -18,6 +18,7 @@ use nix::sys::stat::{fstat, Mode};
 use crate::at::{self, Kind};
 use crate::capture::Capture;
 use crate::record::{components, encode, Prior};
+use crate::sharing::{self, open_parent_cached, Cloned, Wanted, WantedTree};
 use crate::trees;
 use crate::{unavailable, JournalError, Result};
 
@@ -93,38 +94,89 @@ impl Plan {
         }
     }
 
-    /// Keeps every entry, in walk order.
-    pub(crate) fn keep(self, capture: &mut Capture<'_>, root: BorrowedFd<'_>) -> Result<()> {
+    /// Keeps every entry, in walk order. Returns the files that were gone by
+    /// then: nothing is kept of those, as if the walk had not met them.
+    pub(crate) fn keep(
+        self,
+        capture: &mut Capture<'_>,
+        root: BorrowedFd<'_>,
+    ) -> Result<HashSet<Vec<u8>>> {
         let trees = if capture.clones() {
             self.clone_trees(capture, root)?
         } else {
             HashMap::new()
         };
-        self.verify_trees(capture, &trees)?;
+        let mut gone = self.verify_trees(capture, &trees, root)?;
+        let mut cloned = self.clone_files(capture, &trees, root)?.into_iter();
         let mut parent: Option<(Vec<u8>, OwnedFd)> = None;
         for (path, entry) in self.entries {
             let prior = match entry {
-                Entry::Ready(prior) => prior,
+                Entry::Ready(prior) => Some(prior),
                 Entry::File { mode, len } => match tree_of(&trees, &path) {
-                    Some(blob) => Prior::File { mode, len, blob },
-                    None => {
-                        capture.check_time()?;
-                        let dir = open_parent_cached(&mut parent, root, &path)?;
-                        capture.keep_file(dir, &path, mode)?
+                    Some(blob) => {
+                        (!gone.contains(&path)).then_some(Prior::File { mode, len, blob })
                     }
+                    None => match cloned.next() {
+                        Some((Cloned::Kept(len), blob)) => Some(Prior::File { mode, len, blob }),
+                        Some((Cloned::Gone, _)) => None,
+                        Some((Cloned::Not, _)) | None => {
+                            capture.check_time()?;
+                            let dir = open_parent_cached(&mut parent, root, &path)?;
+                            capture.keep_file(dir, &path, mode)?
+                        }
+                    },
                 },
             };
-            capture.writer.keep(&path, prior);
+            match prior {
+                Some(prior) => capture.writer.keep(&path, prior),
+                None => {
+                    gone.insert(path);
+                }
+            }
         }
-        capture.check_time()
+        capture.check_time()?;
+        Ok(gone)
+    }
+
+    /// Clones every file outside `trees`, in walk order. Empty when files
+    /// cannot be cloned.
+    fn clone_files(
+        &self,
+        capture: &mut Capture<'_>,
+        trees: &HashMap<Vec<u8>, String>,
+        root: BorrowedFd<'_>,
+    ) -> Result<Vec<(Cloned, String)>> {
+        if !capture.clones() {
+            return Ok(Vec::new());
+        }
+        let mut names = Vec::new();
+        let mut files = Vec::new();
+        for (path, entry) in &self.entries {
+            if matches!(entry, Entry::File { .. })
+                && !ancestors(path).any(|dir| trees.contains_key(dir))
+            {
+                let (name, target) = capture.writer.new_blob();
+                names.push(name);
+                files.push(Wanted { path, target });
+            }
+        }
+        let cloned = sharing::clone_files(root, &files, capture.deadline())?;
+        Ok(cloned.into_iter().zip(names).collect())
     }
 
     /// A clone is only a candidate backup until every planned descendant has
     /// been verified and no unexpected descendant exists. Otherwise a changed
     /// workspace could publish an unusable reference or keep unrelated bytes.
-    fn verify_trees(&self, capture: &Capture<'_>, trees: &HashMap<Vec<u8>, String>) -> Result<()> {
+    /// Returns the planned files that were gone before their clone was made.
+    fn verify_trees(
+        &self,
+        capture: &Capture<'_>,
+        trees: &HashMap<Vec<u8>, String>,
+        root: BorrowedFd<'_>,
+    ) -> Result<HashSet<Vec<u8>>> {
+        let mut gone = HashSet::new();
         if trees.is_empty() {
-            return Ok(());
+            return Ok(gone);
         }
         let expected: HashMap<&[u8], &Entry> = self
             .entries
@@ -149,13 +201,60 @@ impl Plan {
             )
             .map_err(unavailable("cannot open a staging clone"))?;
             let found = verify_directory(capture, &tree, dir, &expected)?;
-            if counts.get(name.as_str()) != Some(&found) {
+            let planned = counts.get(name.as_str()).copied().unwrap_or(0);
+            if planned == found {
+                continue;
+            }
+            let missing = self.gone_from(capture, dir, &tree, root)?;
+            let agrees = found + missing.len() == planned;
+            gone.extend(missing);
+            if !agrees {
                 return Err(JournalError::Unavailable(
                     "a staging clone differs from its capture plan",
                 ));
             }
         }
-        capture.check_time()
+        capture.check_time()?;
+        Ok(gone)
+    }
+
+    /// The planned files under `dir` that neither its clone `tree` nor the
+    /// workspace holds.
+    fn gone_from(
+        &self,
+        capture: &Capture<'_>,
+        dir: &[u8],
+        tree: &OwnedFd,
+        root: BorrowedFd<'_>,
+    ) -> Result<Vec<Vec<u8>>> {
+        let absent = |base: BorrowedFd<'_>, path: &[u8]| -> Result<bool> {
+            let parts = components(path)
+                .ok_or(JournalError::Unavailable("a walked path is not relative"))?;
+            let parent = at::open_parent(base, &parts)
+                .map_err(unavailable("cannot read a writable root"))?;
+            let (Some(parent), Some(leaf)) = (parent, parts.last()) else {
+                return Ok(false);
+            };
+            Ok(at::stat(parent.as_fd(), leaf)
+                .map_err(unavailable("cannot read a writable root"))?
+                .is_none())
+        };
+        let mut gone = Vec::new();
+        for (path, entry) in &self.entries {
+            if !matches!(entry, Entry::File { .. }) || !ancestors(path).any(|up| up == dir) {
+                continue;
+            }
+            capture.check_time()?;
+            let inner = if dir.is_empty() {
+                path.as_slice()
+            } else {
+                &path[dir.len() + 1..]
+            };
+            if absent(tree.as_fd(), inner)? && absent(root, path)? {
+                gone.push(path.clone());
+            }
+        }
+        Ok(gone)
     }
 
     /// Clones each clean directory whose parent is not clean, and returns
@@ -165,7 +264,8 @@ impl Plan {
         capture: &mut Capture<'_>,
         root: BorrowedFd<'_>,
     ) -> Result<HashMap<Vec<u8>, String>> {
-        let mut cloned = HashMap::new();
+        let mut names = Vec::new();
+        let mut wanted = Vec::new();
         for (dir, ino) in &self.dirs {
             if self.dirty.contains(dir) || !self.holds_files.contains(dir) {
                 continue;
@@ -177,19 +277,23 @@ impl Plan {
             if !top {
                 continue;
             }
-            capture.check_time()?;
-            let Some(fd) = trees::open_same_dir(root, dir, *ino) else {
-                continue;
-            };
             let (name, target) = capture.writer.new_tree();
-            if trees::clone_tree(fd.as_fd(), &target) {
-                cloned.insert(dir.clone(), name);
-            } else {
-                let _ = std::fs::remove_dir_all(&target);
-            }
+            names.push(name);
+            wanted.push(WantedTree {
+                path: dir,
+                ino: *ino,
+                target,
+            });
         }
+        let cloned = sharing::clone_trees(root, &wanted, capture.deadline())?;
         capture.check_time()?;
-        Ok(cloned)
+        Ok(wanted
+            .iter()
+            .zip(names)
+            .zip(cloned)
+            .filter(|(_, cloned)| *cloned)
+            .map(|((dir, name), _)| (dir.path.to_vec(), name))
+            .collect())
     }
 }
 
@@ -211,7 +315,7 @@ fn verify_directory(
     }
     // The listing is closed before any child is opened, so verification holds
     // one descriptor per level, as the capture walk does.
-    let entries = crate::listing::entries(dir)?;
+    let entries = crate::listing::entries(dir, Some(capture.deadline()))?;
     let mut count = 0;
     for listed in &entries {
         capture.check_time()?;
@@ -283,34 +387,6 @@ fn tree_of(trees: &HashMap<Vec<u8>, String>, path: &[u8]) -> Option<String> {
         };
         Some(trees::file_in_tree(tree, inner))
     })
-}
-
-/// The directory holding `path`, reopened from the root without following
-/// a link. Files of one directory come together in walk order, so the last
-/// one opened is kept.
-fn open_parent_cached<'p>(
-    cache: &'p mut Option<(Vec<u8>, OwnedFd)>,
-    root: BorrowedFd<'_>,
-    path: &[u8],
-) -> Result<BorrowedFd<'p>> {
-    let up = ancestors(path).last().unwrap_or_default().to_vec();
-    if cache.as_ref().is_none_or(|(dir, _)| *dir != up) {
-        let parts = components(path).ok_or(crate::JournalError::Unavailable(
-            "a walked path is not relative",
-        ))?;
-        let fd = at::open_parent(root, &parts)
-            .map_err(unavailable("cannot read a writable root"))?
-            .ok_or(crate::JournalError::Unavailable(
-                "a walked directory is gone",
-            ))?;
-        *cache = Some((up, fd));
-    }
-    cache
-        .as_ref()
-        .map(|(_, fd)| fd.as_fd())
-        .ok_or(crate::JournalError::Unavailable(
-            "a walked directory is gone",
-        ))
 }
 
 #[cfg(test)]

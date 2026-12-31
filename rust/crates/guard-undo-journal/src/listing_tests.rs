@@ -12,7 +12,7 @@ fn open(path: &Path) -> OwnedFd {
 /// Each entry says what a look at it says. How many the listing described.
 fn assert_same(path: &Path) -> usize {
     let dir = open(path);
-    let found = entries(&dir).unwrap();
+    let found = entries(&dir, None).unwrap();
     let mut names: Vec<_> = fs::read_dir(path)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_encoded_bytes())
@@ -47,8 +47,8 @@ fn a_listing_says_what_a_look_at_each_entry_says() {
     assert_eq!(described, if cfg!(target_os = "macos") { 5 } else { 0 });
     // Reading it once moves nothing for the next reader.
     let dir = open(root.path());
-    assert_eq!(entries(&dir).unwrap().len(), 8);
-    assert_eq!(entries(&dir).unwrap().len(), 8);
+    assert_eq!(entries(&dir, None).unwrap().len(), 8);
+    assert_eq!(entries(&dir, None).unwrap().len(), 8);
 }
 
 /// A change shows in the listing at once, also while the file is still open:
@@ -86,4 +86,27 @@ fn an_entry_that_is_gone_is_nothing() {
         seen: None,
     };
     assert_eq!(gone.look(open(root.path()).as_fd()).unwrap(), None);
+}
+
+#[test]
+fn a_listing_stops_when_the_time_is_over() {
+    use crate::capture::Capture;
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a"), "a").unwrap();
+    let journal = crate::store::Journal::open(home.path()).unwrap();
+    let mut writer = journal
+        .begin("s", root.path(), crate::record::Origin::Run)
+        .unwrap();
+    let budget = crate::Budget {
+        time: std::time::Duration::ZERO,
+        ..crate::Budget::default()
+    };
+    let capture = Capture::new(&mut writer, root.path(), budget).unwrap();
+    let dir = crate::at::open_root(root.path()).unwrap();
+    assert!(entries(&dir, None).is_ok());
+    assert!(matches!(
+        entries(&dir, Some(capture.deadline())),
+        Err(crate::JournalError::OverBudget(crate::Limit::Time))
+    ));
 }
