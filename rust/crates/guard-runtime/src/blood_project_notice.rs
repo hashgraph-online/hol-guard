@@ -95,6 +95,14 @@ fn dirs_home() -> Option<std::path::PathBuf> {
 /// Say once, on the first Blood command without an account, what Guard
 /// downloads. It never changes the decision about the command.
 fn announce(guard_home: &Path, result: PreToolResultV1) -> PreToolResultV1 {
+    // The question about a tool that is not set up has its own text, so the
+    // sentence counts as said only where an allowed tool shows it.
+    if crate::connector_setup::is_non_recognition(Some(&result.reason_code)) {
+        if guard_home.join(LIST_NOTICE).exists() {
+            return result;
+        }
+        return tell(result, LIST_NOTICE_TEXT.to_owned());
+    }
     match first_notice(guard_home) {
         Some(text) => tell(result, text.to_owned()),
         None => result,
@@ -110,6 +118,49 @@ fn first_notice(guard_home: &Path) -> Option<&'static str> {
         .open(guard_home.join(LIST_NOTICE))
         .is_ok()
         .then_some(LIST_NOTICE_TEXT)
+}
+
+/// `result` once the person's own grant answers its question. The grant says
+/// who may run, so what Guard has to say about Blood stays, as a warning.
+pub(crate) fn granted(
+    guard_home: &Path,
+    result: &serde_json::Map<String, Value>,
+) -> serde_json::Map<String, Value> {
+    let reason = result.get("reason").and_then(Value::as_str);
+    let notice = reason.and_then(|reason| kept_notice(guard_home, reason));
+    let action = if notice.is_some() { "warn" } else { "allow" };
+    let mut allowed = result.clone();
+    let mut set = |key: &str, text: &str| allowed.insert(key.to_owned(), text.into());
+    set("decision", "allow");
+    set("minimum_action", action);
+    set("policy_action", action);
+    if let Some(notice) = notice {
+        set("reason_code", super::OBSERVED);
+        set("reason", &notice);
+    }
+    allowed
+}
+
+/// The sentences in `reason` that stay true once the tool itself is allowed:
+/// the first word about the download and the hint about an old compiler.
+fn kept_notice(guard_home: &Path, reason: &str) -> Option<String> {
+    static HINT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"^Blood \d+\.\d+\.\d+ has published compiler notices\. Update the compiler before using this project\.").expect("hint")
+    });
+    let mut rest = reason;
+    let mut kept = Vec::new();
+    loop {
+        if let Some(tail) = rest.strip_prefix(LIST_NOTICE_TEXT) {
+            kept.extend(first_notice(guard_home));
+            rest = tail.trim_start();
+        } else if let Some(found) = HINT.find(rest) {
+            kept.push(found.as_str());
+            rest = rest[found.end()..].trim_start();
+        } else {
+            break;
+        }
+    }
+    (!kept.is_empty()).then(|| kept.join(" "))
 }
 
 /// Say the same in the result of a project check, for a machine where no agent

@@ -360,15 +360,30 @@ fn blood_installs_below(
         .collect()
 }
 
-/// The text a shell runs for `-c`, also as part of a group such as `-lc`.
+/// The text a shell runs for `-c`, also as part of a group such as `-lc`. After
+/// the name of a script file, everything is an argument of that script.
 fn shell_script(tokens: &[String]) -> Option<&str> {
-    let flag = tokens.iter().skip(1).position(|word| {
-        word.starts_with('-') && !word.starts_with("--") && word[1..].contains('c')
-    })?;
-    tokens[flag + 2..]
-        .iter()
-        .find(|word| !word.starts_with('-'))
-        .map(String::as_str)
+    let bash = command_name(tokens.first()?) == "bash";
+    let mut words = tokens.iter().skip(1).map(String::as_str);
+    let mut inline = false;
+    while let Some(word) = words.next() {
+        match word {
+            "--" | "-" => return words.next().filter(|_| inline),
+            "--rcfile" | "--init-file" => {
+                words.next();
+            }
+            _ if word.starts_with("--") => {}
+            _ if word.starts_with(['-', '+']) => {
+                inline |= word.starts_with('-') && word.contains('c');
+                // Each `o` takes the name of an option from the next words.
+                for _ in word.chars().filter(|c| *c == 'o' || bash && *c == 'O') {
+                    words.next();
+                }
+            }
+            _ => return inline.then_some(word),
+        }
+    }
+    None
 }
 
 fn blood_install(

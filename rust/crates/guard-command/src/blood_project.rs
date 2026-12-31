@@ -113,14 +113,17 @@ impl Lists<'_> {
                     .iter()
                     .filter_map(|row| Some(format!("blood-answer:{}", row.id?))),
             );
-            if !reasons
-                .iter()
-                .any(|r| matches!(r.code, "blood_stop" | "blood_ask" | "blood_expired"))
+            if let Some(problem) =
+                crate::blood_free_list::most_serious(known.iter().map(|row| (*row).clone()))
             {
-                if let Some(problem) =
-                    crate::blood_free_list::most_serious(known.iter().map(|row| (*row).clone()))
+                let (code, message) = list.message(&problem, self.now);
+                let weight = blood_releases::problem_weight(code);
+                // One package gets one known problem, the most serious one.
+                if reasons
+                    .iter()
+                    .all(|r| blood_releases::problem_weight(r.code) < weight)
                 {
-                    let (code, message) = list.message(&problem, self.now);
+                    reasons.retain(|r| blood_releases::problem_weight(r.code) == 0);
                     reasons.push(reason(code, message));
                 }
             }
@@ -380,7 +383,16 @@ fn evaluate(lists: &Lists<'_>, contents: &Contents, root: &Path, decision: Optio
     let unknown = lists.index.is_none()
         && lists.list.is_none()
         && !(contents.outside.is_empty() && contents.versions.is_empty());
-    let summary = summary(stop, ask, compiler, unknown);
+    let unread = contents.warnings.iter().any(|warning| {
+        warning["code"]
+            .as_str()
+            .is_some_and(|code| code.ends_with("_parse_warning"))
+    });
+    let summary = if unread && rows.is_empty() {
+        "Guard could not read every Blood file, so this check is incomplete.".to_owned()
+    } else {
+        summary(stop, ask, compiler, unknown)
+    };
     let mut evaluation = Map::new();
     // Only a finding replaces the result of the other ecosystems.
     if decision.is_none_or(|current| rank(&worst) >= 2 && rank(&worst) > rank(current)) {
@@ -394,6 +406,7 @@ fn evaluate(lists: &Lists<'_>, contents: &Contents, root: &Path, decision: Optio
             "block" => "Blood packages to stop",
             "ask" => "Blood packages to look at",
             "warn" => "This Blood version has published problems",
+            _ if unread => "Blood check incomplete",
             _ if unknown => "Blood packages not compared yet",
             _ => "No known Blood problem",
         };

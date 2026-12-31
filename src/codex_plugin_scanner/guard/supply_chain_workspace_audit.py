@@ -292,6 +292,10 @@ def build_workspace_audit_payload(
         payload.update(audit_outcome=outcome, audit_status="incomplete", message=message)
     lockfile_warnings = [*workspace_inventory.lockfile_warnings]
     if blood is not None:
+        if any(isinstance(row, dict) and row.get("code") in _UNREAD_CODES for row in blood["warnings"]):
+            unread = True
+            payload.setdefault("message", "Guard could not read every Blood file, so this check is incomplete.")
+            payload["audit_status"] = "incomplete"
         payload["blood"] = blood["summary"]
         counts = cast("dict[str, int]", payload["inventory"])
         counts["total_packages"] += int(blood["summary"]["outside_packages"])
@@ -312,6 +316,7 @@ def build_workspace_audit_payload(
 
 
 _BLOOD_FILES = frozenset({"package.blood", "workspace.blood", "package.lock"})
+_UNREAD_CODES = frozenset({"lockfile_parse_warning", "manifest_parse_warning"})
 
 
 def _rows(value: object) -> list[object]:

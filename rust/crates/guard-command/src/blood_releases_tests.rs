@@ -456,3 +456,28 @@ fn an_exception_can_name_a_commit() {
         assert_eq!(find(&other, &rules), Some("blood_rule_stop"), "{kind}");
     }
 }
+
+#[test]
+fn a_current_public_list_answers_for_an_expired_index() {
+    let raw = json!({
+        "reasons": [["code", "stop", "Reads the keys of the user."]],
+        "problems": {"example/repo": {"Lib": [["a".repeat(40), "V2", 7, 0]]}},
+        "compilerNotices": [],
+    });
+    let list = crate::blood_free_list::ProblemList::for_tests(&raw);
+    let index = VerifiedIndex {
+        packages: &[],
+        issued_at: 100000,
+        expires_at: 103600,
+        releases: None,
+    };
+    let codes = |now| {
+        let policy = Policy::default();
+        install_findings(true, Some(&index), Some(&list), &tagged(), now, &policy)
+            .iter()
+            .map(|w| w.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(codes(100001), ["blood_unknown"]);
+    assert_eq!(codes(103600), ["blood_stop"]);
+}

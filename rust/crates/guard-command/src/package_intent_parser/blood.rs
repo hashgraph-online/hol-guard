@@ -152,7 +152,7 @@ pub(crate) fn parse(
     ))
 }
 
-fn quote_value(value: &str) -> String {
+pub(crate) fn quote_value(value: &str) -> String {
     if !value.is_empty()
         && value
             .bytes()

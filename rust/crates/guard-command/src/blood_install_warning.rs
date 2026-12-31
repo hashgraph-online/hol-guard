@@ -314,6 +314,22 @@ mod tests {
         assert_eq!(names(&nested), bad);
         assert!(names("blood pkg remove old && blood test").is_empty());
         assert!(names("sh -c 'blood pkg remove old' && bash run.sh").is_empty());
+        // What follows the name of a script belongs to that script.
+        for command in [
+            "sh script.sh -c 'blood pkg add github:example-org/bad@v1'",
+            "bash -o errexit -- run.sh -c 'blood pkg add github:example-org/bad@v1'",
+        ] {
+            assert!(names(command).is_empty(), "{command}");
+        }
+        for options in [
+            "-c -x",
+            "-o errexit -c",
+            "-ceo errexit",
+            "+x -O extglob -c --",
+        ] {
+            let command = format!("bash {options} 'blood pkg add github:example-org/bad@v1'");
+            assert_eq!(names(&command).len(), 1, "{command}");
+        }
     }
 
     #[test]

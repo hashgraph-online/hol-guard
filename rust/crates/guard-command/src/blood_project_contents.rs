@@ -4,8 +4,8 @@ use crate::blood_free_list::{compiler_version, same_commit};
 use crate::blood_releases::source_address;
 use crate::package_intent_common::{resolve_path_within_workspace, PackageIntentTarget};
 use crate::package_intent_parser::blood::{
-    is_lock, lock_entries, locked_target, manifest_targets, without_comments, LockEntry,
-    MAX_LOCK_BYTES,
+    is_lock, lock_entries, locked_target, manifest_targets, quote_value, without_comments,
+    LockEntry, MAX_LOCK_BYTES,
 };
 use crate::package_intent_parser::read_bounded;
 use regex::Regex;
@@ -94,7 +94,7 @@ impl Outside {
             .collect()
     }
 
-    fn hash(&self) -> Option<String> {
+    pub fn hash(&self) -> Option<String> {
         pinned_hash(&self.target)
     }
 }
@@ -219,7 +219,7 @@ impl Contents {
     }
 
     /// Add a pin of a `package.blood`. A version that is already listed keeps
-    /// one entry, unless the two name different checksums.
+    /// one entry with its tag, unless the two name different checksums.
     fn declare(&mut self, target: Map<String, Value>, folder: PathBuf) {
         let hash = pinned_hash(&target);
         let same: Vec<String> = self
@@ -242,9 +242,14 @@ impl Contents {
                 continue;
             };
             known.declared.insert(folder.clone());
-            if hash.is_none() || known.hash().is_some() {
+            let Some(hash) = hash.as_deref().filter(|_| known.hash().is_none()) else {
                 self.outside.insert(key, known);
-            } else if let Some(added) = self.add(target.clone(), known.commit) {
+                continue;
+            };
+            if let Some(Value::String(spec)) = known.target.get_mut("raw_spec") {
+                spec.push_str(&format!(" --hash {}", quote_value(hash)));
+            }
+            if let Some(added) = self.add(known.target, known.commit) {
                 added.declared.append(&mut known.declared);
                 added.locked.append(&mut known.locked);
             }

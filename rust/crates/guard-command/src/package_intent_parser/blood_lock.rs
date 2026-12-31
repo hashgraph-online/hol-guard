@@ -41,7 +41,8 @@ pub(crate) fn lock_entries(text: &str) -> Option<Vec<LockEntry>> {
     });
     static ADDRESS: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?m)(?:^|[,{])\s*url\s*:").unwrap());
-    let lock = LOCK.captures(text)?;
+    let text = super::without_comments(text);
+    let lock = LOCK.captures(text.trim_start_matches('\u{feff}'))?;
     let mut entries = lock[1].trim();
     let mut found = Vec::new();
     while !entries.is_empty() {

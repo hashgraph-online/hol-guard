@@ -217,9 +217,19 @@ pub(crate) fn findings(
     catalog.into_iter().chain(release).collect()
 }
 
+/// How much a known problem weighs. Zero is another kind of finding.
+pub(crate) fn problem_weight(code: &str) -> u8 {
+    match code {
+        "blood_stop" => 3,
+        "blood_ask" => 2,
+        "blood_expired" => 1,
+        _ => 0,
+    }
+}
+
 /// Findings for one install. The workspace index comes first. The public list
-/// of known problems fills in when there is no index, or when a version is
-/// pinned by commit, which the index does not name. Without an account only
+/// of known problems fills in when there is no current index, or when a version
+/// is pinned by commit, which the index does not name. Without an account only
 /// known problems are reported.
 pub(crate) fn install_findings(
     account: bool,
@@ -231,7 +241,7 @@ pub(crate) fn install_findings(
 ) -> Vec<Warning> {
     let by_commit = target.get("source_revision_kind").and_then(Value::as_str) == Some("rev");
     let known = list
-        .filter(|_| index.is_none() || by_commit)
+        .filter(|_| by_commit || index.is_none_or(|index| now >= index.expires_at))
         .and_then(|list| list.warning(target, now));
     let mut warnings = if account {
         findings(index, target, now, policy)
@@ -240,7 +250,11 @@ pub(crate) fn install_findings(
     };
     if let Some(known) = known {
         warnings.retain(|(code, _)| *code != "blood_unknown");
-        warnings.push(known);
+        let weight = problem_weight(known.0);
+        if warnings.iter().all(|w| problem_weight(w.0) < weight) {
+            warnings.retain(|w| problem_weight(w.0) == 0);
+            warnings.push(known);
+        }
     }
     warnings
 }

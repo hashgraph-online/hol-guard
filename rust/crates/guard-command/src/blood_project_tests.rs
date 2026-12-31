@@ -49,7 +49,18 @@ fn a_lock_of_another_tool_is_ignored_and_a_broken_one_is_reported() {
     assert!(contents(dir.path()).warnings.is_empty());
     let dir = project("Lock {\n  deps: [ LockedDep {\n");
     assert!(!is_unrelated(dir.path(), LOCK));
-    assert_eq!(contents(dir.path()).warnings.len(), 1);
+    let found = contents(dir.path());
+    assert_eq!(found.warnings.len(), 1);
+    let lists = Lists {
+        index: None,
+        list: None,
+        notices: None,
+        policy: Policy::default(),
+        now: 1,
+    };
+    let result = evaluate(&lists, &found, dir.path(), None);
+    let message = result["summary"]["message"].as_str().unwrap();
+    assert!(message.contains("incomplete"), "{message}");
     assert!(is_unrelated(dir.path(), ".blood/store/a/package.blood"));
 }
 
@@ -158,10 +169,12 @@ fn a_result_of_another_ecosystem_stays_without_a_blood_finding() {
 
 #[test]
 fn a_lock_behind_blanks_or_a_comment_is_still_read() {
-    for start in ["\n".repeat(5000), "// note\n".into()] {
-        let dir = project(&format!("{start}Lock {{ deps: [] }}\n"));
+    let locked = entry("a", "https://github.com/example-org/a", "v1", COMMIT);
+    for start in ["\n".repeat(5000), "// note\n".into(), "\u{feff}".into()] {
+        let dir = project(&format!("{start}Lock {{\n  deps: [\n{locked}  ]\n}}\n"));
         assert!(!is_unrelated(dir.path(), LOCK));
-        assert!(contents(dir.path()).present);
+        let found = contents(dir.path());
+        assert_eq!((found.outside.len(), found.warnings.len()), (1, 0));
     }
 }
 
@@ -171,6 +184,24 @@ fn an_address_guard_cannot_read_is_reported() {
     assert_eq!(contents(dir.path()).warnings.len(), 1);
     let dir = project("Lock { deps: [LockedDep { name: \"a\", path: \"lib\" }] }\n");
     assert!(contents(dir.path()).warnings.is_empty());
+}
+
+#[test]
+fn a_checksum_from_the_manifest_keeps_the_locked_tag() {
+    let url = "https://github.com/example-org/a";
+    let dir = project(&format!(
+        "Lock {{\n  deps: [\n{}  ]\n}}\n",
+        entry("a", url, "v1", COMMIT).replace("hash:", "// hash:")
+    ));
+    let hash = format!("blake3:{}", "a".repeat(64));
+    let manifest = format!("Package {{ deps: [Dep {{ name: \"a\", source: .Git {{ url: \"{url}\", rev: \"{COMMIT}\", hash: \"{hash}\" }} }}] }}\n");
+    std::fs::write(dir.path().join("package.blood"), manifest).unwrap();
+    let found = contents(dir.path());
+    let packages: Vec<_> = found.outside.values().collect();
+    assert_eq!(packages.len(), 1);
+    assert_eq!(packages[0].target["source_revision_kind"], "tag");
+    assert_eq!(packages[0].target["requested_specifier"], "v1");
+    assert_eq!(packages[0].hash(), Some(hash));
 }
 
 /// A repository with one `package.blood` per folder, each with one pin.

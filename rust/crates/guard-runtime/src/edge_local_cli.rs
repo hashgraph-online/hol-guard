@@ -24,7 +24,7 @@ use std::time::Duration;
 use guard_contracts::{
     GuardHookEdgeResultV2, GuardHookEnvelopeV2, GuardHookLocalCliRuleV1, HookLocalCliRuleRequestV1,
 };
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
 use crate::hook_direct::local_cli::block;
 use crate::hook_direct::local_cli::rule_op::{self, RuleVerdict};
@@ -111,10 +111,10 @@ fn settle_within(
         if !allowed {
             return Ok(None);
         }
-        let mut allowed = result.clone();
-        for key in ["decision", "minimum_action", "policy_action"] {
-            allowed.insert(key.to_owned(), json!("allow"));
-        }
+        let allowed = crate::runtime_known_vulnerable::granted(
+            Path::new(&envelope.source.guard_home),
+            result,
+        );
         // An allow too large to render leaves the review standing.
         let Some(response) =
             crate::hook_direct::saved_decision::render(harness, &allowed, "accepted")
