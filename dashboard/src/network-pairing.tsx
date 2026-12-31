@@ -273,8 +273,8 @@ If we join without messaging, we can set it up later in Shared context on both d
 
 export function reviewClusterRequest() {
   document.querySelector<HTMLDetailsElement>("#cluster-requests")?.setAttribute("open", "");
-  const panel = document.getElementById("cluster-requests");
-  (panel?.querySelector<HTMLElement>("summary") ?? document.getElementById("network-invite-title"))?.focus();
+  document.getElementById("network-invite-title")?.focus();
+  document.getElementById("cluster-cloud-setup")?.scrollIntoView({ block: "nearest" });
 }
 
 export function InviteShortcut() {

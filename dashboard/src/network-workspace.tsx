@@ -380,7 +380,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
         </div>
       )}
       <ClusterAccess showList={route === "/clusters" && !statusUnavailable && !status?.recovery_required}
-        cloudSetup={routeNetworkId && activeTab !== "agents" ? profiles : null}
+        cloudSetup={routeNetworkId ? profiles : null} showProfiles={activeTab === "agents"}
         localNetworks={localNetworks} openNetwork={openNetwork} networkLabel={networkLabel} savedNetwork={savedNetwork}
         selectedNetwork={selectedNetwork} statusUnavailable={statusUnavailable} refreshNetworkStatus={refreshNetworkStatus}
         connectOwner={canAdd && canEnroll ? () => setSection({ route, tab: "agents", owner: enrollmentScope, inviteSetup: true }) : undefined} />
@@ -473,7 +473,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
             checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} onNavigate={props.onNavigate} />
           {!selectedNetwork?.local_app_setup && <DesktopAppHints apps={status.desktop_apps} onReview={selectedNetwork ? () => openContext() : undefined} />}
         </div> : null}
-    {savedNetwork && activeTab === "agents" && profiles}
+    {savedNetwork && !savedNetwork.can_invite && activeTab === "agents" && profiles}
     {activeTab === 'agents' && !localPicker && rosterState === 'failed' && <div role="status">
       Guard could not read the live agent roster. <ActionButton variant="quiet" onClick={() => setRosterRevision(v => v + 1)}>Retry app list</ActionButton>
     </div>}

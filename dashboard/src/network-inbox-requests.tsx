@@ -38,7 +38,7 @@ export function InboxRequests({ disabled, select }: {
       const profiles = list.profiles.filter(p => !p.isDefault && p.thisDevice);
       setPage({ ...list, profiles });
       if (!profiles.length) {
-        setMessage("Choose Connect Grok or Connect Muse to give your agent its own inbox.");
+        setMessage("Set up or link your own profile first. Then give your cloud agent a separate profile.");
         return;
       }
       const target = id ?? (profiles.length === 1 ? profiles[0].id : undefined);
