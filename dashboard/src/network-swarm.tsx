@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { HiMiniCommandLine, HiMiniComputerDesktop } from "react-icons/hi2";
-import type { AgentNetworkAgent } from "./guard-api";
-import { ambiguousLabels } from "./network-choice-labels";
+import type { AgentNetworkAgent, AgentNetworkContextRecipient } from "./guard-api";
+import { ambiguousLabels, recipientLabels } from "./network-choice-labels";
 import { harnessDisplayName } from "./approval-center-utils";
 import { localName } from "./network-app-checks";
 
@@ -53,7 +53,27 @@ function Connection({ agent, label }: { agent: AgentNetworkAgent; label: string 
   </div>;
 }
 
-export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manageApp, retry }: {
+export function LinkedInboxes({ recipients, open }: {
+  recipients: AgentNetworkContextRecipient[];
+  open: () => void;
+}) {
+  const label = recipientLabels(recipients);
+  return <section aria-label="Linked inboxes" className="space-y-2 rounded-xl border border-blue-100 bg-white p-4 text-brand-dark">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-semibold">Linked inboxes</h3>
+      <button type="button" className="min-h-11 text-sm font-medium text-blue-700 underline" onClick={open}>Open Shared context</button>
+    </div>
+    <ul className="divide-y divide-slate-100">
+      {recipients.map(r => <li key={r.key_id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+        <bdi className="font-medium [overflow-wrap:anywhere]">{label(r.key_id, r.uaid)}</bdi>
+        <span className="text-slate-600">{r.owner_questions ? "Can answer your questions" : "Can receive notes"}</span>
+      </li>)}
+    </ul>
+  </section>;
+}
+
+export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manageApp, retry, hasInboxes }: {
+  hasInboxes?: boolean;
   clusterName: string;
   manageApp?: (app: string) => void; retry?: () => void;
   agents: AgentNetworkAgent[]; loading: boolean; unavailable: boolean; canAdd?: boolean;
@@ -65,6 +85,7 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
     <button type="button" onClick={retry} className="min-h-11 font-medium text-blue-700 underline">Retry app list</button>}</p>;
   if (loading) return <p role="status">Checking agents…</p>;
   const members = agents.filter(agent => agent.state !== "revoked");
+  if (!members.length && hasInboxes) return null;
   // The status can interrupt the focused Overview button's announcement.
   if (!members.length && manageApp) return <h2 className="sr-only">No agents yet</h2>;
   if (!members.length) return <div role="status" aria-atomic="true" className="space-y-2 text-brand-dark">

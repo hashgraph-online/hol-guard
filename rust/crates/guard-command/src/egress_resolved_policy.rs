@@ -65,9 +65,14 @@ impl ManagedEgressPolicy {
         if policy.ca_bundle_path.is_none() || policy.trust_roots_path.is_some() {
             return Err(INVALID);
         }
+        Self::with_trust(policy, Self::certificate_trust(&[platform, administrator])?)
+    }
+
+    fn certificate_trust(bundles: &[&[u8]]) -> Result<EgressTrust, &'static str> {
+        const INVALID: &str = "managed_trust_roots_invalid";
         let mut roots = Vec::new();
         let mut store = rustls::RootCertStore::empty();
-        for bundle in [platform, administrator] {
+        for &bundle in bundles {
             if bundle.len() > MAX_TRUST_BUNDLE_BYTES {
                 return Err(INVALID);
             }
@@ -97,7 +102,7 @@ impl ManagedEgressPolicy {
                 roots.push(ureq::tls::Certificate::from_der(cert.as_ref()));
             }
         }
-        Self::with_trust(policy, EgressTrust::Roots(Arc::new(roots)))
+        Ok(EgressTrust::Roots(Arc::new(roots)))
     }
 
     fn with_trust(policy: &ManagedNetworkPolicy, trust: EgressTrust) -> Result<Self, &'static str> {
@@ -158,6 +163,60 @@ fn managed_trust(policy: &ManagedNetworkPolicy) -> Result<EgressTrust, &'static 
         return Err("managed_trust_roots_invalid");
     }
     Ok(EgressTrust::Roots(Arc::new(roots)))
+}
+
+/// Foreground hosted inbox only. Never log the provider's proxy or bundle.
+pub struct HostedInboxPolicy {
+    proxy: String,
+    trust: EgressTrust,
+}
+
+impl HostedInboxPolicy {
+    pub fn from_environment() -> Option<Self> {
+        use std::io::Read;
+        let proxy = std::env::var("HTTPS_PROXY").ok()?;
+        if !proxy.starts_with("http://") && !proxy.starts_with("https://") {
+            return None;
+        }
+        ureq::Proxy::new(&proxy).ok()?;
+        let path = std::path::PathBuf::from(std::env::var_os("SSL_CERT_FILE")?);
+        if !path.is_absolute() || !path.is_file() {
+            return None;
+        }
+        let mut bundle = Vec::new();
+        std::fs::File::open(path)
+            .ok()?
+            .take(MAX_TRUST_BUNDLE_BYTES as u64 + 1)
+            .read_to_end(&mut bundle)
+            .ok()?;
+        Some(Self {
+            proxy,
+            trust: ManagedEgressPolicy::certificate_trust(&[&bundle]).ok()?,
+        })
+    }
+}
+
+impl EgressPolicy for HostedInboxPolicy {
+    fn validate(&self, url: &str) -> Result<(), String> {
+        if url.starts_with("https://hol.org/api/guard/")
+            || url.starts_with("https://hol.org/registry/api/v1/")
+        {
+            Ok(())
+        } else {
+            Err("inbox_destination_invalid".to_owned())
+        }
+    }
+
+    fn proxy(&self, _: &str) -> EgressProxy {
+        EgressProxy::Url {
+            url: self.proxy.clone(),
+            credentials: None,
+        }
+    }
+
+    fn trust(&self) -> EgressTrust {
+        self.trust.clone()
+    }
 }
 
 impl EgressPolicy for ManagedEgressPolicy {

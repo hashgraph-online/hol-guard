@@ -124,7 +124,15 @@ def open_session(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
 
 def _finish(store: GuardStore, args: Mapping[str, Any], session: Any, running: dict[str, object]) -> None:
     kind = _kind(args)
-    set_flow = _set_package_firewall_connect_state if kind == "package_firewall" else _set_guard_cloud_connect_state
+    write = _set_package_firewall_connect_state if kind == "package_firewall" else _set_guard_cloud_connect_state
+    read = _copy_package_firewall_connect_state if kind == "package_firewall" else _copy_guard_cloud_connect_state
+
+    def set_flow(server: Any, state: dict[str, object] | None) -> None:
+        with server.guard_cloud_browser_session_lock:
+            current = read(server)
+            if current and current.get("request_id") == running.get("request_id"):
+                write(server, state)
+
     with control_server(store, args) as server:
         try:
             payload = _complete_browser_oauth_connect(
