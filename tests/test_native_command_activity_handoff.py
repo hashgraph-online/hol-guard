@@ -176,7 +176,13 @@ def test_the_worker_does_not_submit_post_tool_evidence_after_an_uncertain_edge(
     monkeypatch.setattr(native_worker, "dispatch_native_review", lost_reply)
     monkeypatch.setattr(native_worker, "superseded_post_tool_snapshot", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(native_worker, "_record_unavailable_native", lambda *_args, **_kwargs: {"continue": True})
-    host = SimpleNamespace(_record_post_tool_activity=unexpected_evidence)
+    from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+    host = SimpleNamespace(
+        _record_post_tool_activity=unexpected_evidence,
+        activity_writer=None,
+        _native_runtime_status=native_runtime_status,
+    )
     assert native_worker.HookWorkerNativeMixin._review_native_edge_with_snapshot(
         host,
         payload={"hook_event_name": "PostToolUse"},

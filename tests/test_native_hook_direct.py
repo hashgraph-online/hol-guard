@@ -8,7 +8,13 @@ import pytest
 from codex_plugin_scanner.guard import native_execution
 from codex_plugin_scanner.guard import native_hook_direct as direct
 from codex_plugin_scanner.guard.resident_evidence_edge import PostToolEvidenceAttempt
+from tests.hook_transport_support import bind_driver
 from tests.native_hook_direct_fixtures import _EDGE, _LIFECYCLE_EDGE
+
+
+@pytest.fixture(autouse=True)
+def _use_verified_driver(monkeypatch):
+    bind_driver(monkeypatch)
 
 
 @pytest.mark.parametrize(

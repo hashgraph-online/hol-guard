@@ -54,7 +54,7 @@ pub(crate) struct Built {
     payload: OMap,
 }
 
-fn allow_package_key(exact: bool, once_only: bool) -> bool {
+pub(super) fn allow_package_key(exact: bool, once_only: bool) -> bool {
     exact && !once_only
 }
 

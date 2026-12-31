@@ -26,6 +26,13 @@ const TARGET_TIMEOUT: Duration = Duration::from_secs(60);
 pub(super) fn transport() -> Value {
     json!({
         "command": super::COMMAND, "schema": super::SCHEMA,
+        "driver": {
+            "feature": super::driver::FEATURE,
+            "command": [super::driver::COMMAND, "--stdio"],
+            "max_frame": 4 * 1024 * 1024,
+            "reply_limit": super::MAX_REQUEST_BYTES,
+            "result": "report",
+        },
         "input_limit": super::MAX_REQUEST_BYTES, "output_limit": 4 * 1024 * 1024,
         "target_seconds": TARGET_TIMEOUT.as_secs(), "read_seconds": 5,
         "receipt_key": "hook_removal_workflow_receipts",
@@ -81,6 +88,14 @@ pub(super) fn valid_receipt_id(id: &str) -> bool {
 }
 
 impl Controller {
+    pub(super) fn acknowledge(&self, binding: &str) -> Result<(), String> {
+        let receipt = receipt::ConfirmedWorkflow {
+            initial: self.receipt_request(&self.workflow),
+            acknowledgement: binding.to_owned(),
+        };
+        receipt::confirm(&receipt).map(|_| ())
+    }
+
     pub(super) fn answer(&self, operation: &str) -> Result<Value, String> {
         let answer = match operation {
             "run-workflow" => self.run(false)?,

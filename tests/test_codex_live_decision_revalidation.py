@@ -5,12 +5,11 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.guard import codex_live_decision_revalidation as revalidation_module
-from codex_plugin_scanner.guard import native_hook_artifact_compose as hook_compose
+from codex_plugin_scanner.guard import native_resident_query as hook_compose
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_adapter import NativeHookAdapterError
 from codex_plugin_scanner.guard.runtime.actions import normalize_harness_payload
@@ -21,16 +20,15 @@ pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 
 def revalidate_codex_live_allow(*args, **kwargs) -> bool:
     review = revalidation_module.review_codex_live_allow(*args, **kwargs)
-    return review is not None and hook_compose.legacy_live_allow_authorized(review, kwargs.get("guard_home"))
-
-
-def _raw_input_runtime() -> SimpleNamespace:
-    return SimpleNamespace(
-        available=True,
-        compatible=True,
-        identity=SimpleNamespace(sha256="a" * 64),
-        capabilities=SimpleNamespace(features=(revalidation_module._INPUT_FEATURE,)),
-    )
+    if review is None:
+        return False
+    try:
+        result = hook_compose.resident_query(
+            "codex_live_allow_settle", {"fresh_review": dict(review)}, guard_home=kwargs.get("guard_home")
+        )
+    except hook_compose.ResidentQueryError:
+        return False
+    return result.get("fresh_allow_authorized") is True
 
 
 @pytest.fixture
@@ -39,26 +37,13 @@ def native_live_allow(
     _native_context_home: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Path:
-    """Answer the live-allow queries from the session's keyed resident.
-
-    The precheck and the settle are decided by the native runtime, and these
-    tests build throwaway homes that never had a resident of their own, so the
-    queries are routed to the session home instead.
-    """
-
-    compose = hook_compose.native_hook_compose
+    """Route settlement to the keyed resident. The precheck runs in the native session."""
+    compose = hook_compose.resident_query
 
     def session_compose(kind, fields, *, guard_home):
         return compose(kind, fields, guard_home=_native_context_home)
 
-    monkeypatch.setattr(revalidation_module, "native_hook_compose", session_compose)
-    monkeypatch.setattr(hook_compose, "native_hook_compose", session_compose)
-    native_input = revalidation_module._native_input
-
-    def session_input(facts, hook_input, *, workspace, home_dir, guard_home):
-        return native_input(facts, hook_input, workspace=workspace, home_dir=home_dir, guard_home=_native_context_home)
-
-    monkeypatch.setattr(revalidation_module, "_native_input", session_input)
+    monkeypatch.setattr(hook_compose, "resident_query", session_compose)
     return _native_context_home
 
 
@@ -107,7 +92,7 @@ def test_fresh_allow_requires_the_exact_original_action(tmp_path: Path, native_l
 
 @pytest.mark.parametrize("projected", [False, True])
 def test_oversized_combined_precheck_keeps_the_saved_allow(
-    tmp_path: Path, native_live_allow: Path, monkeypatch: pytest.MonkeyPatch, projected: bool
+    tmp_path: Path, native_live_allow: Path, projected: bool
 ) -> None:
     request, hook_payload, home_dir = _fixture(tmp_path)
     prepared = {
@@ -127,18 +112,9 @@ def test_oversized_combined_precheck_keeps_the_saved_allow(
             },
         },
     }
-    call = revalidation_module._call
-    attempts: list[str] = []
-
-    def oversized(build, **kwargs):
-        query, _tagger = build(False)
-        attempts.append(query["kind"])
-        if query["kind"] == "codex_live_precheck":
-            raise NativeHookAdapterError(revalidation_module._REQUEST_TOO_LARGE)
-        assert kwargs["required_feature"] == revalidation_module._PROJECTION_FEATURE
-        return call(build, **{**kwargs, "guard_home": native_live_allow})
-
-    monkeypatch.setattr(revalidation_module, "_call", oversized)
+    # Exceed the former combined query budget with whitespace while
+    # preserving the exact decoded action in the new single session.
+    hook_input = json.dumps(hook_payload).ljust(1024 * 1024 - 256)
     claims: list[tuple[str | None, str | None]] = []
 
     def reviewer(
@@ -151,14 +127,13 @@ def test_oversized_combined_precheck_keeps_the_saved_allow(
 
     assert revalidate_codex_live_allow(
         None if projected else request,
-        {"hook_input": json.dumps(hook_payload)},
+        {"hook_input": hook_input},
         home_dir=home_dir,
         request_id="request-replay",
         authority_resolved=True,
         prepared=prepared if projected else None,
         reviewer=reviewer,
     )
-    assert attempts == ["codex_live_precheck", "codex_live_projection", "codex_live_projection"]
     assert claims == [("approval-context-hash", "request-replay")]
 
 
@@ -167,12 +142,11 @@ def test_oversized_combined_precheck_keeps_the_saved_allow(
     [None, {}, {"facts": {"request_id": "other", "authority_resolved": True}}],
 )
 def test_malformed_projected_precheck_refuses_without_contacting_the_reviewer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, projection: object
+    tmp_path: Path, native_hook_force: Path, projection: object
 ) -> None:
     def unexpected(*_args, **_kwargs):
         pytest.fail("an invalid preparation must stop before the native precheck or fresh review")
 
-    monkeypatch.setattr(revalidation_module, "_native_input", unexpected)
     assert not revalidate_codex_live_allow(
         None,
         {"hook_input": '{"hook_event_name":"PreToolUse"}'},
@@ -195,12 +169,11 @@ def test_a_decision_completes_when_the_action_adapter_cannot_build_an_envelope(
     """
 
     request, hook_payload, home_dir = _fixture(tmp_path)
-    monkeypatch.setattr(revalidation_module, "_native_input", lambda *_args, **_kwargs: None)
 
     def unavailable(*_args: object, **_kwargs: object) -> None:
         raise NativeHookAdapterError("native_hook_adapter_unavailable")
 
-    monkeypatch.setattr(revalidation_module, "_call", unavailable)
+    monkeypatch.setattr(revalidation_module, "session", unavailable)
 
     authorized = revalidate_codex_live_allow(
         {**request, "resolution_action": "block"},

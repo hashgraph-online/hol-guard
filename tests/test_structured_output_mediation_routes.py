@@ -115,7 +115,7 @@ def test_native_unavailable_required_structured_route_withholds_model_output(
     # Simulate a renderer with a verified managed binding that predates the
     # combined outage response. The older reply requires a separate projection.
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence.native_unavailable_event_response",
+        "codex_plugin_scanner.guard.hook_review.hook_worker_unavailable.native_unavailable_event_response",
         lambda *_args, **_kwargs: {
             "event_name": "PostToolUse",
             "response": {"decision": "allow", "policy_action": "allow"},

@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import NoReturn, overload
+from typing import TypeVar
 
 from .native_execution import _resident_request
 from .native_hook_availability import offline_availability
@@ -117,59 +117,24 @@ def native_review_settle(
     peek: bool = False,
     spend_before_ms: int | None = None,
 ) -> str | None:
-    """Settle a native review retry through the resident-owned store facade.
+    from .native_hook_review_pause import _exchange_pause
 
-    With ``peek`` and no ``spend``, an approve-once allow the retry would spend
-    answers ``"pending"`` and stays unspent, so a retry that can no longer
-    deliver its answer in time leaves the approval for the next one. A spend
-    with ``spend_before_ms`` is answered the same way when
-    the store only reaches it after that Unix time.
-    """
-
-    from .hook_review.hook_fail_closed import PAUSE_DELIVERY
-
-    method = "settle_native_review_reuse"
-    settle = getattr(store, method, None)
-    pause_effect = getattr(store, "native_review_pause_effect", None)
-    if identity is None or not launch_target or (not callable(settle) and not callable(pause_effect)):
-        if require_confirmation:
-            _unconfirmed_spend()
-        return None
-    identity_args = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
-    identity_args.update(artifact_hash=identity, spend=spend)
-    if peek and not spend:
-        identity_args["peek"] = True
-    if spend and spend_before_ms is not None:
-        identity_args["spend_before_ms"] = spend_before_ms
-    try:
-        if callable(pause_effect):
-            try:
-                settled = pause_effect(action="reuse", method=method, args=identity_args)
-            except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
-                if not callable(settle) or getattr(error, "reason", None) != "native_guard_store_method_unknown":
-                    raise
-                settled = settle(**identity_args)
-        else:
-            if not callable(settle):
-                return None
-            settled = settle(**identity_args)
-    except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
-        if not require_confirmation:
-            return None
-    else:
-        if settled is None or (isinstance(settled, str) and settled in PAUSE_DELIVERY["replies"]["terminal"]["reuse"]):
-            return settled
-        if not require_confirmation:
-            return None
-    _unconfirmed_spend()
-
-
-def _unconfirmed_spend() -> NoReturn:
-    # A lost spend acknowledgement is not a confirmed empty grant. Never
-    # continue into the no-grant action after an uncertain store operation.
-    from .native_hook_review_pause import NativeHookReviewReuseCompletionError
-
-    raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
+    result = _exchange_pause(
+        store,
+        harness=harness,
+        artifact_id=artifact_id,
+        tool_name=tool_name,
+        launch_target=launch_target,
+        workspace=workspace,
+        identity=identity,
+        inputs={},
+        only="scalar",
+        claim_saved_approval=spend,
+        peek=peek,
+        confirm=require_confirmation,
+        spend_before_ms=spend_before_ms,
+    )
+    return result["reuse"]
 
 
 def native_review_settle_claimed_payload(
@@ -238,34 +203,7 @@ def admitted_call_payload(payload: Mapping[str, object]) -> dict[str, object]:
     return {key: payload[key] for key in PAUSE_DELIVERY["admission"]["witness"] if key in payload}
 
 
-@overload
-def admit_accepted_call(
-    store: object,
-    *,
-    harness: str,
-    payload: Mapping[str, object],
-    response: dict[str, object],
-    relay_launch: Mapping[str, object] | None = None,
-    pause_action: str | None = None,
-    claim_saved_approval: bool = True,
-    claimed: bool = False,
-    live_result: Mapping[str, object] | None = None,
-) -> dict[str, object]: ...
-
-
-@overload
-def admit_accepted_call(
-    store: object,
-    *,
-    harness: str,
-    payload: Mapping[str, object],
-    response: dict[str, object] | None,
-    relay_launch: Mapping[str, object] | None = None,
-    pause_action: str | None = None,
-    claim_saved_approval: bool = True,
-    claimed: bool = False,
-    live_result: Mapping[str, object] | None = None,
-) -> dict[str, object] | None: ...
+_Response = TypeVar("_Response", dict[str, object], None)
 
 
 def admit_accepted_call(
@@ -273,13 +211,13 @@ def admit_accepted_call(
     *,
     harness: str,
     payload: Mapping[str, object],
-    response: dict[str, object] | None,
+    response: _Response,
     relay_launch: Mapping[str, object] | None = None,
     pause_action: str | None = None,
     claim_saved_approval: bool = True,
     claimed: bool = False,
     live_result: Mapping[str, object] | None = None,
-) -> dict[str, object] | None:
+) -> _Response:
     """Give the resident the final review evidence before the hook returns.
 
     ``relay_launch`` (the launch's ``workspace`` and ``home_dir``) also hands the reviewed payload to

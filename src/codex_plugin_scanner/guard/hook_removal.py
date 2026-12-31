@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
-from contextlib import suppress
+import time
 from copy import deepcopy
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
@@ -19,19 +19,13 @@ from .hook_removal_sweep import (
     _OFFLINE,
     _WIRE,
     SweepUnavailableError,
-    _roots,
+    _resident_supports_removal_receipts,
     check_report,
     checked_targets,
-    encode_removal_controller,
     recover_removal_controller,
     removal_plan_request,
     removal_plans,
-    removal_preflight,
-    removal_route,
     removal_scan,
-    retire_removal_workflow,
-    run_removal_controller,
-    supports_removal_preflight,
 )
 from .native_execution import _matches_variant
 from .native_harness_client import wire_context
@@ -156,35 +150,99 @@ def format_removal_summary(report: dict[str, object]) -> str:
 
 
 def _prepare(context: HarnessContext, store: GuardStore, *, dry_run: bool, now: str) -> dict[str, object]:
+    from .native_context import _resolve_digest_home
+    from .native_runtime import native_runtime_status
+    from .native_stdio import FrameTooLargeError, driver_path, encode_frame, exchange
 
     harnesses, active = _plan_inputs(store)
+    driver = _WIRE["driver"]
+    launch_deadline = time.monotonic() + _WIRE["read_seconds"]
+    ticket: dict[str, object] | None = None
+    delivered: dict[str, object] | None = None
+    targets: list[str] = []
+    failure = "controller"
     start = None if dry_run else {"now": now, "source": store.guard_source}
-    try:
-        answer = removal_preflight(context, harnesses, active, dry_run=dry_run, start=start)
-        report = answer.get("report")
-        if harnesses and set(answer) == {"report"} and isinstance(report, dict) and report.get("dry_run") is dry_run:
-            contract = _OFFLINE["preflight"][int(dry_run)]
-            rows = report.get("harnesses")
-            if _same_field(answer, contract["empty"]) or (
-                report.get("status") == contract["status"] and isinstance(rows, list) and rows
-            ):
-                return report
-            raise SweepUnavailableError("native hook removal report malformed")
-        if start is None:
-            raise SweepUnavailableError("native hook removal preview malformed")
-        plans = checked_targets(answer, harnesses, start)
-    except SweepUnavailableError:
-        if not dry_run:
-            unknown = _unavailable_plans(harnesses, active)
-            return _failure(unknown)
-        # Only a plan-only launcher needs the older preview. It omits scan
-        # failures, so an empty legacy reply cannot certify a clean roster.
-        preview = [] if supports_removal_preflight() else _plan_hook_removal(context, harnesses, active)
-        if not preview:
-            preview = _unavailable_plans(harnesses, active)
-        return {**_OFFLINE["preview"], "harnesses": preview}
+    roots = removal_plan_request(context, harnesses, active)
+    guard_home = str(context.guard_home.absolute())
 
-    return _dispatch(context, plans, answer)
+    def respond(message: dict[str, Any]) -> dict[str, object] | None:
+        nonlocal ticket, delivered, targets, failure
+        if dry_run or delivered is not None:
+            return None
+        if ticket is not None:
+            report = message.get("delivery")
+            if not isinstance(report, dict) or not check_report(report, targets, False):
+                return None
+            delivered = report
+            return {"received": True}
+        names, recovery = message.get("targets"), message.get("recovery")
+        if not isinstance(names, list) or not names or not isinstance(recovery, dict):
+            return None
+        if start is None or any(recovery.get(key) != roots[key] for key in ("home", "workspace")):
+            return None
+        if recovery.get("guard_home") != guard_home:
+            return None
+        prepared: dict[str, object] = {key: recovery.get(key) for key in ("workflow", "receipt_id")}
+        if names != [row["harness"] for row in checked_targets(prepared, harnesses, start)]:
+            return None
+        failure = "prepare"
+        facts: dict[str, object] = {
+            "resident_receipts": _resident_supports_removal_receipts(),
+            "resident_home": str(_resolve_digest_home(None).absolute()),
+            "context": wire_context(context),
+            "facts": {name: _native_target_facts(context, name) for name in names},
+        }
+        try:
+            encode_frame(facts, driver["reply_limit"])
+        except FrameTooLargeError:
+            failure = "size"
+            raise
+        targets, ticket = names, recovery
+        return facts
+
+    try:
+        executable = driver_path(driver, launch_deadline, native_runtime_status(deadline_monotonic=launch_deadline))
+        if executable is not None:
+            failure = "scan"
+            reply = exchange(
+                executable,
+                time.monotonic() + (1 + (0 if dry_run else len(harnesses))) * _WIRE["target_seconds"],
+                driver,
+                {
+                    "plan": roots,
+                    "guard_home": guard_home,
+                    "dry_run": dry_run,
+                    "start": start,
+                },
+                respond,
+            )
+            if isinstance(reply, dict) and reply.get("dry_run") is dry_run and ticket is None:
+                contract = _OFFLINE["preflight"][int(dry_run)]
+                rows = reply.get("harnesses")
+                if _same_field({"report": reply}, contract["empty"]) or (
+                    reply.get("status") == contract["status"] and isinstance(rows, list) and rows
+                ):
+                    return reply
+            if delivered is not None:
+                return delivered
+            if isinstance(reply, dict) and ticket is not None and not check_report(reply, targets, True):
+                return reply
+    except (OSError, RuntimeError, TypeError, ValueError):
+        pass
+    if delivered is not None:
+        return delivered
+    if ticket is not None:
+        try:
+            report = recover_removal_controller(ticket).get("report")
+            if isinstance(report, dict) and not check_report(report, targets, True):
+                return report
+        except (OSError, RuntimeError, ValueError):
+            pass
+        return _failure([{"harness": name, "reasons": [], "hook_count": 0} for name in targets], "unconfirmed")
+    if dry_run:
+        preview = _plan_hook_removal(context, harnesses, active) if failure == "controller" else []
+        return {**_OFFLINE["preview"], "harnesses": preview or _unavailable_plans(harnesses, active)}
+    return _failure(_unavailable_plans(harnesses, active), failure)
 
 
 def _failure(plans: list[dict[str, Any]], failure: str = "scan") -> dict[str, object]:
@@ -196,69 +254,6 @@ def _failure(plans: list[dict[str, Any]], failure: str = "scan") -> dict[str, ob
         fixed = template[name] if name in template else contract[name]
         report[name] = [{**{key: plan[key] for key in fields}, **fixed} for plan in plans]
     return {**report, **deepcopy(template["report"])}
-
-
-def _dispatch(context: HarnessContext, plans: list[dict[str, Any]], prepared: dict[str, object]) -> dict[str, object]:
-    from .native_context import _resolve_digest_home
-
-    try:
-        route = removal_route()
-        if route is None:
-            return _failure(plans, "controller")
-        controller = {
-            **prepared,
-            **_roots(context),
-            "guard_home": str(context.guard_home.absolute()),
-        }
-        request = encode_removal_controller(
-            route,
-            controller,
-            {
-                "resident_home": str(_resolve_digest_home(None).absolute()),
-                "context": {
-                    **wire_context(context),
-                    **{key: controller[key] for key in ("home", "guard_home", "workspace")},
-                },
-                "facts": {plan["harness"]: _native_target_facts(context, plan["harness"]) for plan in plans},
-            },
-        )
-    except (OSError, RuntimeError, ValueError, TypeError):
-        return _failure(plans, "prepare")
-    if request is None:
-        return _failure(plans, "size")
-
-    dispatched = False
-
-    def on_dispatch() -> None:
-        nonlocal dispatched
-        dispatched = True
-
-    try:
-        answer = run_removal_controller(request, target_count=len(plans), on_dispatch=on_dispatch)
-        report, acknowledgement = _validated_report(answer, plans)
-    except (OSError, RuntimeError, ValueError):
-        action = _WIRE["after_failure"][int(dispatched)]
-        if action != "recover":
-            return _failure(plans, action)
-        try:
-            recovered, _ = _validated_report(recover_removal_controller(controller), plans, recovery=True)
-            return recovered
-        except (OSError, RuntimeError, ValueError):
-            return _failure(plans, "unconfirmed")
-    if acknowledgement is not None:
-        with suppress(OSError, RuntimeError, ValueError):
-            retire_removal_workflow(controller, acknowledgement)
-    return report
-
-
-def _validated_report(
-    answer: dict[str, object], plans: list[dict[str, Any]], *, recovery: bool = False
-) -> tuple[dict[str, object], str | None]:
-    report = answer.get("report")
-    if not isinstance(report, dict):
-        raise SweepUnavailableError("native removal controller report malformed")
-    binding = answer.get("acknowledgement") if check_report(report, [p["harness"] for p in plans], recovery) else None
-    return report, binding if isinstance(binding, str) else None
 
 
 __all__ = [

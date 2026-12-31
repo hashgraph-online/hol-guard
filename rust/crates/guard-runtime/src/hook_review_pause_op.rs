@@ -17,6 +17,10 @@ use crate::guard_store_native_review_consume;
 
 #[path = "hook_review_approval_handoff.rs"]
 mod handoff;
+#[path = "hook_review_preview.rs"]
+mod preview;
+#[path = "hook_review_selection.rs"]
+pub(crate) mod selection;
 
 pub(crate) const FEATURE: &str = "hook-review-pause-v1";
 pub(crate) const REUSE_FALLBACK_FEATURE: &str = "hook-review-pause-reuse-fallback-v1";

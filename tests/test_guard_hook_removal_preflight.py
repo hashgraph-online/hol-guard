@@ -13,13 +13,13 @@ import pytest
 from codex_plugin_scanner.guard import hook_removal
 from codex_plugin_scanner.guard.cli import commands_remove_hooks
 from codex_plugin_scanner.guard.hook_removal_sweep import SweepUnavailableError
+from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_hook_removal import _context
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from codex_plugin_scanner.guard.harness_context import HarnessContext
-    from codex_plugin_scanner.guard.store import GuardStore
 
 
 ROW = {"harness": "codex", "reasons": ["managed_install"], "files_with_hooks": [], "hook_count": 0}
@@ -42,11 +42,7 @@ def _store() -> GuardStore:
 
 
 def test_plan_only_runtime_can_preview_but_cannot_remove(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def unavailable(*_args, **_kwargs):
-        raise SweepUnavailableError("no preflight")
-
-    monkeypatch.setattr(hook_removal, "removal_preflight", unavailable)
-    monkeypatch.setattr(hook_removal, "supports_removal_preflight", lambda: False)
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_stdio.driver_path", lambda *_: None)
     monkeypatch.setattr(hook_removal, "removal_plans", lambda *_args: [ROW])
     context = _context(tmp_path)
     preview = hook_removal.remove_all_guard_hooks(context=context, store=_store(), dry_run=True)
@@ -66,8 +62,10 @@ def test_missing_preflight_never_certifies_an_empty_scan(
         assert not supports_preflight
         return []
 
-    monkeypatch.setattr(hook_removal, "removal_preflight", unavailable)
-    monkeypatch.setattr(hook_removal, "supports_removal_preflight", lambda: supports_preflight)
+    if supports_preflight:
+        monkeypatch.setattr("codex_plugin_scanner.guard.native_stdio.exchange", unavailable)
+    else:
+        monkeypatch.setattr("codex_plugin_scanner.guard.native_stdio.driver_path", lambda *_: None)
     monkeypatch.setattr(hook_removal, "removal_plans", legacy_scan)
     preview = hook_removal.remove_all_guard_hooks(context=_context(tmp_path), store=_store(), dry_run=True)
     assert preview["status"] == "planned"
@@ -168,47 +166,48 @@ def test_removal_takes_the_native_plan_after_confirmation(tmp_path: Path, monkey
         assert steps == ["confirmed"]
         return [{"harness": "codex", "active": True}]
 
-    prepared: dict[str, object] = {}
+    from codex_plugin_scanner.guard import native_stdio
+    from codex_plugin_scanner.guard.native_context import bound_context_digest_home
 
-    def preflight(
-        ctx: HarnessContext, roster: tuple[str, ...], active: set[str], *, dry_run: bool, start: dict[str, str]
-    ) -> dict[str, object]:
-        assert steps == ["confirmed"]
-        assert ctx == context and roster == ("codex", "cursor") and active == {"codex"} and not dry_run
-        steps.append("scanned")
-        assert start["source"] == "default"
-        prepared.update(
-            receipt_id="a" * 32,
-            workflow={
-                **start,
-                "stamp": "20261217T000000Z",
-                "targets": [{"harness": "codex", "reasons": ["managed_install"], "hook_count": 0}],
-            },
-        )
-        return prepared
+    decode = native_stdio.decode_frame
 
-    def adapter(ctx: HarnessContext, plans: list[dict[str, object]], ledger: dict[str, object]) -> dict[str, object]:
+    def observe(line: bytes, limit: int):
+        frame = decode(line, limit)
+        if "targets" in frame:
+            assert steps == ["confirmed"]
+            assert frame["targets"] == ["codex"]
+            ledger = frame["recovery"]["workflow"]
+            assert ledger["source"] == "default"
+            assert ledger["targets"] == [{"harness": "codex", "reasons": ["managed_install"], "hook_count": 0}]
+            steps.append("scanned")
+        return frame
+
+    original_facts = hook_removal._native_target_facts
+
+    def adapter(ctx: HarnessContext, name: str):
         assert steps == ["confirmed", "scanned"]
-        assert ctx == context and plans == [{"harness": "codex", "reasons": ["managed_install"], "hook_count": 0}]
-        assert ledger is prepared
+        assert ctx == context and name == "codex"
         steps.append("adapter")
-        return {"status": "removed"}
+        return original_facts(ctx, name)
 
-    monkeypatch.setattr(hook_removal, "removal_preflight", preflight)
-    monkeypatch.setattr(hook_removal, "_dispatch", adapter)
+    store = GuardStore(context.guard_home)
+    monkeypatch.setattr(store, "list_managed_installs", managed_installs)
+    monkeypatch.setattr(native_stdio, "decode_frame", observe)
+    monkeypatch.setattr(hook_removal, "_native_target_facts", adapter)
     output = StringIO()
-    assert (
-        commands_remove_hooks.run_hook_removal(
-            argparse.Namespace(json=True),
-            guard_home=context.guard_home,
-            context=context,
-            store=cast("GuardStore", Mock(guard_source="default", list_managed_installs=managed_installs)),
-            output_stream=output,
-        )
-        == 0
-    )
+    with bound_context_digest_home(context.guard_home):
+        assert (
+            commands_remove_hooks.run_hook_removal(
+                argparse.Namespace(json=True),
+                guard_home=context.guard_home,
+                context=context,
+                store=store,
+                output_stream=output,
+            )
+            == 0
+        ), output.getvalue()
     assert steps == ["confirmed", "scanned", "adapter"]
-    assert json.loads(output.getvalue()) == {"status": "removed"}
+    assert json.loads(output.getvalue())["status"] == "removed"
 
 
 @pytest.mark.parametrize(
@@ -234,8 +233,19 @@ def test_invalid_native_start_never_dispatches(tmp_path: Path, monkeypatch: pyte
             workflow["now"] = "1970-01-01T00:00:00Z"
         return {"workflow": workflow, "receipt_id": "" if fault == "missing_id" else "a" * 32}
 
-    monkeypatch.setattr(hook_removal, "removal_preflight", preflight)
-    monkeypatch.setattr(hook_removal, "_dispatch", Mock(side_effect=AssertionError))
+    from codex_plugin_scanner.guard import native_stdio
+
+    decode = native_stdio.decode_frame
+
+    def corrupt(line: bytes, limit: int):
+        frame = decode(line, limit)
+        if "recovery" in frame:
+            ledger = frame["recovery"]
+            ledger.update(preflight(start={key: ledger["workflow"][key] for key in ("now", "source")}))
+        return frame
+
+    monkeypatch.setattr(native_stdio, "decode_frame", corrupt)
+    monkeypatch.setattr(hook_removal, "_native_target_facts", Mock(side_effect=AssertionError))
     report = hook_removal.remove_all_guard_hooks(context=_context(tmp_path), store=_store())
     assert report["status"] == "partial" and report["removed_hook_count"] == 0
 
@@ -252,16 +262,16 @@ def test_invalid_native_start_never_dispatches(tmp_path: Path, monkeypatch: pyte
 def test_terminal_or_unavailable_preflight_never_calls_an_adapter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool, reply: dict[str, object] | None, status: str
 ) -> None:
-    def preflight(*_args: object, **_kwargs: object) -> dict[str, object]:
+    def preflight(*_args: object, **_kwargs: object) -> object:
         if reply is None:
             raise SweepUnavailableError("native hook sweep unavailable")
-        return reply
+        return reply.get("report")
 
     def no_adapter(*_args: object, **_kwargs: object) -> bool:
         pytest.fail("the preflight did not authorize adapter work")
 
-    monkeypatch.setattr(hook_removal, "removal_preflight", preflight)
-    monkeypatch.setattr(hook_removal, "_dispatch", no_adapter)
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_stdio.exchange", preflight)
+    monkeypatch.setattr(hook_removal, "_native_target_facts", no_adapter)
     report = hook_removal.remove_all_guard_hooks(context=_context(tmp_path), store=_store(), dry_run=dry_run)
     assert report["status"] == status
     if status == "partial":
