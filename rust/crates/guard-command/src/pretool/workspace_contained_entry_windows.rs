@@ -421,9 +421,9 @@ mod tests {
             let _call = open_call(context, "claude-code", &payload(text));
             call_refused()
         };
+        // Off is a choice: a harness nobody chose for has the default.
         let switch = |names: &[&str]| {
-            let names = names.iter().map(|name| (*name).to_owned()).collect();
-            let gate = contained_entry::Gate::new(names).unwrap();
+            let gate = crate::contained_entry_tests_support::only(names);
             contained_entry::write(&guard, &gate).unwrap();
         };
         let root = windows_workspace::split_boxed(text, &app, home.to_str())

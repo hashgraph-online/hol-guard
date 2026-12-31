@@ -208,13 +208,17 @@ class NativePolicySnapshotPublisher(
         if not windows:
             self.enable_direct_evidence_drain(False)
         remaining = max(0.0, deadline_monotonic - time.monotonic())
+        # A publication that waits for its turn gives up, so this does not wait for it.
+        self._evidence_quiesce_requested = True
         if not self._direct_evidence_publish_lock.acquire(timeout=remaining):
+            self._evidence_quiesce_requested = False
             return False
         try:
             if windows and not self._quiesce_windows_evidence_ack(deadline_monotonic=deadline_monotonic):
                 return False
             return stop(timeout_seconds=max(0.0, deadline_monotonic - time.monotonic()))
         finally:
+            self._evidence_quiesce_requested = False
             self._direct_evidence_publish_lock.release()
 
     def close_contained(self, *, timeout_seconds: float = 1.0, deadline_monotonic: float | None = None) -> bool:

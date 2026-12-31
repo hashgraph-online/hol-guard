@@ -7,6 +7,7 @@
 //! runtimes. Flags accept `--flag value` and `--flag=value`; a repeated scalar
 //! flag keeps the last value, like argparse.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 /// `(proxy command, harness, default transport, elicitation-capable)`.
@@ -177,8 +178,31 @@ pub(crate) fn normalize_workspace(value: &str) -> Option<PathBuf> {
     Some(absolute(&path))
 }
 
+/// The user's home as the relay's launch facts name it: `HOME`, else the Windows user profile.
+/// Windows sets no `HOME`, and a relay without a home sends no call to be decided, so every call
+/// would be refused.
+pub(crate) fn user_home() -> Option<OsString> {
+    let profile = if cfg!(windows) {
+        crate::claude_hook_bridge::home_directory()
+    } else {
+        None
+    };
+    home_or_profile(std::env::var_os("HOME"), profile)
+}
+
+/// `home` unless a usable `profile` has to stand in for a missing or empty one.
+fn home_or_profile(home: Option<OsString>, profile: Option<PathBuf>) -> Option<OsString> {
+    if home.as_ref().is_some_and(|home| !home.is_empty()) {
+        return home;
+    }
+    profile
+        .filter(|profile| profile.is_absolute())
+        .map(PathBuf::into_os_string)
+        .or(home)
+}
+
 fn expand_user(value: &str) -> PathBuf {
-    let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
+    let home = user_home().filter(|home| !home.is_empty());
     match (value.strip_prefix('~'), home) {
         (Some(""), Some(home)) => PathBuf::from(home),
         (Some(rest), Some(home)) if rest.starts_with('/') => {

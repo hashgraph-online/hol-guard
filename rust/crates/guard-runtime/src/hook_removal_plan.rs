@@ -22,8 +22,8 @@ pub(crate) mod preflight;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PlanRequest {
-    home: String,
-    workspace: Option<String>,
+    pub(super) home: String,
+    pub(super) workspace: Option<String>,
     pub(crate) harnesses: Vec<String>,
     active: Vec<String>,
 }

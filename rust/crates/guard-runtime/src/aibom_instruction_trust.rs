@@ -1,11 +1,48 @@
 //! Report-only instruction trust facts. They do not authorize any action.
 
+use crate::mcp_trust_spec::{Mode, Spec};
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
 const RULE_DATA: &str = include_str!(
     "../../../../src/codex_plugin_scanner/guard/contracts/data/trust/instruction-rubric.v1.json"
 );
+const SPEC_DATA: &str = include_str!(
+    "../../../../src/codex_plugin_scanner/guard/contracts/data/trust/instruction-baseline.v1.json"
+);
+
+fn baseline() -> &'static Spec {
+    static SPEC: OnceLock<Spec> = OnceLock::new();
+    SPEC.get_or_init(|| {
+        let spec: Spec = serde_json::from_str(SPEC_DATA).expect("compiled instruction trust spec");
+        assert_eq!(spec.adapters.len(), 5);
+        for (index, adapter) in spec.adapters.iter().enumerate() {
+            assert_eq!(adapter.component_keys, ["score"]);
+            assert_eq!(adapter.default_component_key, "score");
+            assert!(matches!(
+                (&adapter.contribution_mode, index),
+                (Mode::Conditional, 2) | (Mode::Universal, 0 | 1 | 3 | 4)
+            ));
+            assert!((0.0..=1.0).contains(&adapter.weight) && weight_units(adapter.weight) > 0);
+            assert_eq!(
+                f64::from(weight_units(adapter.weight)) / 100.0,
+                adapter.weight
+            );
+        }
+        assert_eq!(
+            spec.adapters
+                .iter()
+                .map(|adapter| weight_units(adapter.weight))
+                .sum::<u32>(),
+            100
+        );
+        spec
+    })
+}
+
+fn weight_units(weight: f64) -> u32 {
+    (weight * 100.0).round() as u32
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,9 +80,13 @@ fn rubric() -> &'static Rubric {
         let table: Rubric =
             serde_json::from_str(RULE_DATA).expect("compiled instruction trust rubric");
         assert_eq!(table.schema, "guard.instruction-trust-rubric.v1");
-        for ((rule, length), (id, _, _)) in table.adapters.iter().zip([16, 4, 4, 4, 4]).zip(RUBRIC)
+        for ((rule, length), adapter) in table
+            .adapters
+            .iter()
+            .zip([16, 4, 4, 4, 4])
+            .zip(&baseline().adapters)
         {
-            assert_eq!(rule.id, id);
+            assert_eq!(rule.id, adapter.adapter_id);
             assert_eq!(rule.scores.len(), length);
             assert!(rule.scores.iter().all(|score| *score <= 100));
             assert!(rule.evidence_limit <= 6);
@@ -222,7 +263,12 @@ pub fn analyze(
     ];
     let (sum, denom) = adapters
         .iter()
-        .zip(RUBRIC.map(|(_, _, weight)| weight))
+        .zip(
+            baseline()
+                .adapters
+                .iter()
+                .map(|adapter| weight_units(adapter.weight)),
+        )
         .filter(|(adapter, _)| adapter.applicable)
         .fold((0, 0), |(sum, denom), (adapter, weight)| {
             (sum + weight * u32::from(adapter.score), denom + weight)
@@ -238,18 +284,6 @@ pub fn analyze(
 
 pub(crate) const FEATURE: &str = "aibom-instruction-trust-claims-v2";
 const MAX_INSTRUCTION_BYTES: usize = 256 * 1024;
-
-const RUBRIC: [(&str, &str, u32); 5] = [
-    ("instruction.structure", "Instruction Structure", 25),
-    ("instruction.scope-clarity", "Scope Clarity", 20),
-    (
-        "instruction.operational-boundaries",
-        "Operational Boundaries",
-        25,
-    ),
-    ("instruction.governance", "Governance", 15),
-    ("instruction.provenance", "Provenance", 15),
-];
 
 pub(crate) fn domain_request(
     instruction: &serde_json::Value,
@@ -291,32 +325,27 @@ pub(crate) fn domain_request(
     let Some(facts) = analyze(text, term_text, json_object, role, item_kind) else {
         return Ok(None);
     };
-    let adapters = facts.adapters.into_iter().zip(RUBRIC).map(|(adapter, (id, label, weight))| {
+    let spec = baseline();
+    let adapters = facts.adapters.into_iter().zip(&spec.adapters).map(|(adapter, metadata)| {
         let components = if adapter.applicable {
             vec![json!({
-                "key": "score", "score": adapter.score, "rationale": adapter.rationale, "evidence": adapter.evidence,
+                "key": metadata.default_component_key, "score": adapter.score, "rationale": adapter.rationale, "evidence": adapter.evidence,
             })]
         } else {
             Vec::new()
         };
         json!({
-            "adapter_id": id, "label": label, "weight": f64::from(weight) / 100.0,
+            "adapter_id": metadata.adapter_id, "label": metadata.label, "weight": metadata.weight,
             "emitted": adapter.applicable, "components": components,
         })
     }).collect::<Vec<_>>();
     Ok(Some(
         [
             ("domain".to_owned(), json!("instructions")),
-            (
-                "profile_id".to_owned(),
-                json!("hol-instruction-trust/baseline"),
-            ),
-            ("profile_version".to_owned(), json!("0.1")),
-            (
-                "spec_id".to_owned(),
-                json!("HOL-HCS-INSTRUCTION-TRUST-DRAFT"),
-            ),
-            ("spec_version".to_owned(), json!("0.1.0")),
+            ("profile_id".to_owned(), json!(spec.profile_id)),
+            ("profile_version".to_owned(), json!(spec.profile_version)),
+            ("spec_id".to_owned(), json!(spec.spec_id)),
+            ("spec_version".to_owned(), json!(spec.version)),
             ("score".to_owned(), json!(facts.score)),
             ("adapters".to_owned(), json!(adapters)),
         ]

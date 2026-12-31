@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from importlib.resources import files
 from typing import TypeVar
 
-from ..models import CheckResult
+from ..models import CheckResult, Finding, Severity
 from .category_native import CheckContract, NativeCategoryValidationError, run_native_category
 
 
@@ -99,3 +102,40 @@ def project_observed_category(
     if captured:
         require_observed_checks(result, tuple(binding(row)[1] for row in captured[0]))
     return result
+
+
+def read_category_rubric(filename: str, digest: str, display_name: str) -> object:
+    """Load the exact packaged rubric with normalized checkout line endings."""
+    resource = files("codex_plugin_scanner").joinpath(f"guard/contracts/data/scanner/{filename}")
+    with resource.open("rb") as stream:
+        raw = stream.read(16_385).replace(b"\r\n", b"\n")
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError(f"Packaged {display_name} rubric digest mismatch.")
+    return json.loads(raw)
+
+
+def materialize_observed_check(contract: CheckContract, expected: CheckBinding, category: str) -> CheckResult:
+    """Materialize the finding-based compatibility check from observed rows."""
+    findings = tuple(
+        Finding(
+            row.rule,
+            Severity(contract.rules[row.rule]),
+            category,
+            row.title,
+            row.description,
+            row.remediation,
+            row.path,
+        )
+        for row in expected.findings
+    )
+    maximum = contract.max_points if expected.applicable else 0
+    return CheckResult(
+        contract.name,
+        not findings,
+        maximum if not findings else 0,
+        maximum,
+        expected.message,
+        findings,
+        applicable=expected.applicable,
+        completed=expected.completed,
+    )

@@ -53,7 +53,7 @@ fn publication() -> Value {
 /// uncertainty, deferral and receipt capability. Immediate delivery uses the
 /// same first two stamps and the final writer capability. After the fence
 /// only uncertainty and the final writer matter.
-fn worker() -> Value {
+pub(crate) fn worker() -> Value {
     fn route(edge: &str) -> Value {
         let review = edge == "review";
         // A prompt notice is safe to expose only with its decision receipt.

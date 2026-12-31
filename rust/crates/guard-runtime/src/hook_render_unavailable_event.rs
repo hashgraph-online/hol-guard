@@ -48,6 +48,60 @@ enum ProjectionRequest {
 #[path = "hook_render_offline_availability.rs"]
 mod offline;
 
+/// Only read-only renderers participate here. A foreign event stops the
+/// exchange even if it omitted its response or claimed to record activity.
+pub(crate) fn worker_outage(
+    facts: &Value,
+    mut call: impl FnMut(Value) -> Result<Value, String>,
+) -> Result<Value, String> {
+    let expected = facts["outage"].as_str().ok_or(INVALID)?;
+    let permission = Map::from_iter([("event".into(), json!("copilotPermissionRequest"))]);
+    let canonical = crate::hook_payload_facts_op::availability_response(&permission);
+    let event = if expected == crate::hook_payload_facts_op::runtime_event(&permission) {
+        canonical["event_name"].as_str().ok_or(INVALID)?
+    } else {
+        expected
+    };
+    for renderer in ["resident", "standalone"] {
+        let document = if renderer == "standalone" && facts.get("fallback").is_some() {
+            let bytes = serde_json::to_vec(&facts["fallback"]).map_err(|_| INVALID)?;
+            if bytes.len() > MAX_CLI_REQUEST_BYTES {
+                return Ok(json!({}));
+            }
+            serde_json::from_slice::<CliRequest>(&bytes)
+                .ok()
+                .and_then(|request| render_event(request).ok())
+                .unwrap_or_default()
+        } else {
+            call(json!({"op":renderer}))?["value"].take()
+        };
+        match offline::outage_reply(
+            !event.is_empty() && document["event_name"] == event,
+            document.get("event_name").is_some(),
+            document["response"].is_object(),
+        ) {
+            "accept" => return Ok(checked_delivery(document)),
+            "retry" => continue,
+            _ => break,
+        }
+    }
+    Ok(json!({}))
+}
+
+// Only a missing legacy delivery may trigger another probe. Malformed ones stay null.
+fn checked_delivery(mut document: Value) -> Value {
+    if let Some(claimed) = document.get_mut(DELIVERY).map(Value::take) {
+        let mut row = Map::from_iter([("response".into(), document["response"].clone())]);
+        if let Some(overlay) = document[PROJECTION].as_object() {
+            let attached = attach_structured_outage(&mut row, overlay.clone());
+            if attached.is_ok() && row.get(DELIVERY) == Some(&claimed) {
+                document[DELIVERY] = claimed;
+            }
+        }
+    }
+    document
+}
+
 fn overlay_action(nonempty: bool, empty: bool, absent: bool, expired: bool) -> &'static str {
     if nonempty {
         "withhold"
@@ -56,29 +110,6 @@ fn overlay_action(nonempty: bool, empty: bool, absent: bool, expired: bool) -> &
     } else {
         "offline"
     }
-}
-
-/// Preserve the positional table for callers of the original CLI operation.
-fn structured_delivery_plan() -> Value {
-    // An older worker can return a separate overlay. A positive restriction
-    // survives expiry, but only a timely, checked empty document can lift
-    // the offline restriction. Never merge arbitrary fields from a peer.
-    let mut delivery = Map::new();
-    for observation in ["missing", "empty", "nonempty"] {
-        let mut actions = Vec::new();
-        for legacy_absent in [false, true] {
-            for expired in [false, true] {
-                actions.push(overlay_action(
-                    observation == "nonempty",
-                    observation == "empty",
-                    legacy_absent,
-                    expired,
-                ));
-            }
-        }
-        delivery.insert(observation.to_owned(), json!(actions));
-    }
-    Value::Object(delivery)
 }
 
 #[derive(Deserialize)]
@@ -152,7 +183,7 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
             return Ok(crate::hook_policy_fence_window_op::refresh_plan());
         }
         Request::Projection(ProjectionRequest::StructuredDeliveryPlan {}) => {
-            return Ok(structured_delivery_plan());
+            return Ok(offline::structured_delivery_plan());
         }
         Request::QueueFailure(QueueFailureRequest::ReviewQueueFailed { harness }) => {
             return guard_command::hook_responses::fail_closed::review_queue_failed(&harness)
@@ -182,22 +213,22 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
             .map_err(str::to_owned);
         }
     };
+    render_event(request)
+}
+
+fn render_event(request: CliRequest) -> Result<Value, String> {
     let mut params = Map::new();
-    if let Some(value) = request.reason_code {
-        params.insert("reason_code".to_owned(), Value::String(value));
+    for (key, value) in [
+        ("reason_code", request.reason_code),
+        ("reason", request.reason),
+        ("failure_code", request.failure_code),
+        ("prompt_reason", request.prompt_reason),
+    ] {
+        if let Some(value) = value {
+            params.insert(key.into(), Value::String(value));
+        }
     }
-    if let Some(value) = request.reason {
-        params.insert("reason".to_owned(), Value::String(value));
-    }
-    if let Some(value) = request.failure_code {
-        params.insert("failure_code".to_owned(), Value::String(value));
-    }
-    if let Some(value) = request.prompt_reason {
-        params.insert("prompt_reason".to_owned(), Value::String(value));
-    }
-    if request.watch_continue {
-        params.insert("watch_continue".to_owned(), Value::Bool(true));
-    }
+    params.insert("watch_continue".into(), json!(request.watch_continue));
     let mut document = render(&request.harness, &request.payload, &params, None)?;
     if request.include_structured_outage {
         let event = document["event_name"].as_str().ok_or(INVALID)?;

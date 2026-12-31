@@ -320,6 +320,18 @@ def test_the_folder_reader_is_tested_on_a_mac_whoever_builds_the_runtime() -> No
     assert "fn a_batch_says_what_reading_each_entry_says()" in tests
 
 
+def test_the_undo_journal_is_tested_on_a_mac_whoever_builds_the_runtime() -> None:
+    steps = composite_action_steps("ci-job-macos-native-runtime")
+    ordinary = next(step for step in steps if "-p guard-undo-journal" in step.get("run", ""))
+    assert ordinary["if"] == f"steps.runtime-cache.outputs.cache-hit != 'true' && env.{FLAG} != 'true'"
+    consumer = composite_action_steps("ci-job-macos-skill-identity")
+    link = next(step for step in consumer if "darwin_cross.py link" in step.get("run", ""))
+    assert '"$runtime/undo-journal-tests"' in link["run"]
+    assert "a_listing_says_what_a_look_at_each_entry_says ... ok" in link["run"]
+    tests = (ROOT / "rust/crates/guard-undo-journal/src/listing_tests.rs").read_text(encoding="utf-8")
+    assert "fn a_listing_says_what_a_look_at_each_entry_says()" in tests
+
+
 @pytest.mark.parametrize(
     ("script", "flags"),
     [("rust_test_compiler.sh", " -C opt-level=0")],

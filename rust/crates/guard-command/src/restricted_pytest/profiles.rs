@@ -49,6 +49,11 @@ struct Input {
     /// `workspace-contained-v1` only: the egress broker's loopback port, the
     /// one network route a run with a broker session gets.
     broker_port: Option<u16>,
+    /// The run was started without `server_setting`, so it gets no port to
+    /// serve on: a script that changed since then may have earned one. A
+    /// caller that does not say gets none either.
+    #[serde(default = "withheld")]
+    withhold_served_ports: bool,
     /// Workspace profiles only: `guard-run:<run id>`, written into every
     /// deny rule so the run's denials can be counted.
     denial_tag: Option<String>,
@@ -57,6 +62,10 @@ struct Input {
     /// once the run ends (`workspace_box_marks`).
     box_marker: Option<PathBuf>,
     box_sentinel: Option<PathBuf>,
+}
+
+fn withheld() -> bool {
+    true
 }
 
 #[path = "collection_links.rs"]

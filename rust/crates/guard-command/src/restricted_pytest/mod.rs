@@ -241,6 +241,7 @@ mod producer_resolved_tests;
 mod profiles;
 #[cfg(test)]
 pub(crate) use profiles::workspace_profile::protected_patterns;
+pub use profiles::workspace_profile::{carries_server_setting, server_setting};
 mod startup_modules;
 #[cfg(target_os = "linux")]
 mod system_python_modules;
@@ -301,7 +302,9 @@ pub use validation::python_args_target_pytest;
 pub use workspace::{workspace_scratch_root, workspace_script_reads};
 #[cfg(test)]
 pub(crate) use workspace_fit::test_bounds;
-pub(crate) use workspace_fit::{fit_bounds, retry_bounds, workspace_fits, Bounds};
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) use workspace_fit::workspace_fits;
+pub(crate) use workspace_fit::{fit_bounds, retry_bounds, workspace_fit, Bounds, Fit};
 pub(crate) use workspace_linux::available as linux_workspace_sandbox_available;
 
 /// Whether the contained planner takes `workspace` as a project root, so the

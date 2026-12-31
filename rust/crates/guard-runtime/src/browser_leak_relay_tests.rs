@@ -424,3 +424,19 @@ fn a_form_after_the_agents_script_is_judged_as_the_agents() {
     let sign_in = json!({"body": "user=dana%40example.com&phrase=some+long+words+of+my+own"});
     assert!(!sends(session, "https://login.example.net/in", sign_in));
 }
+
+/// A card or a block is the relay's own answer. The hook that reports it must know the relay stands
+/// there, or it takes the refusal for an answer of the person's own browser.
+#[test]
+fn a_call_the_relay_refused_leaves_its_browser_to_the_relay() {
+    let session = "relay-refused-first";
+    let key = session_ref_digest(Some(session)).expect("a session");
+    let watched = |server: &str| {
+        crate::browser_leak::with_session(&key, |session| session.clean.is_relayed(Some(server)))
+    };
+    let call = open(session, "https://www.example-shop.com/");
+    assert!(!watched("playwright"));
+    call.refused();
+    assert!(watched("playwright"));
+    assert!(!watched("chrome-devtools"));
+}

@@ -20,6 +20,8 @@ mod gemini;
 mod kimi;
 #[path = "scanner_category_marketplace.rs"]
 mod marketplace;
+#[path = "scanner_category_opencode.rs"]
+mod opencode;
 
 pub(crate) const COMMAND: &str = "scanner-category-validation";
 pub(crate) const BEST_PRACTICES_FEATURE: &str = "native-scanner-best-practices-category-v1";
@@ -30,6 +32,7 @@ pub(crate) const CLAUDE_FEATURE: &str = "native-scanner-claude-category-v1";
 pub(crate) const GEMINI_FEATURE: &str = "native-scanner-gemini-category-v1";
 pub(crate) const MARKETPLACE_FEATURE: &str = "native-scanner-marketplace-category-v1";
 pub(crate) const KIMI_FEATURE: &str = "native-scanner-kimi-category-v1";
+pub(crate) const OPENCODE_FEATURE: &str = "native-scanner-opencode-category-v1";
 pub(crate) const CODE_QUALITY_FEATURE: &str = "native-scanner-code-quality-category-v1";
 const REQUEST_SCHEMA: &str = "guard-scanner-category-request.v1";
 const RESULT_SCHEMA: &str = "guard-scanner-category-result.v1";
@@ -102,6 +105,7 @@ pub(crate) fn run(reader: impl Read) -> io::Result<Vec<u8>> {
         "claude" => claude::evaluate(request.facts, request.slot_count),
         "gemini" => gemini::evaluate(request.facts, request.slot_count),
         "marketplace" => marketplace::evaluate(request.facts, request.slot_count),
+        "opencode" => opencode::evaluate(request.facts, request.slot_count),
         "kimi" => kimi::evaluate(request.facts, request.slot_count),
         "code-quality" => {
             code_quality::evaluate(request.facts, request.slot_count).map(Value::Array)

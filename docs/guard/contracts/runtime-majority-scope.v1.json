@@ -681,7 +681,7 @@
           "src/codex_plugin_scanner/guard/consumer/service.py",
           "src/codex_plugin_scanner/guard/consumer/native_decision_projection.py",
           "src/codex_plugin_scanner/guard/inventory_item_description.py",
-          "src/codex_plugin_scanner/guard/local_cli_hook.py",
+          "src/codex_plugin_scanner/guard/runtime/restricted_workspace_grant_lookup.py",
           "src/codex_plugin_scanner/guard/local_cli_trust.py",
           "src/codex_plugin_scanner/guard/skill_document_evidence.py",
           "src/codex_plugin_scanner/guard/store_extension_control_manifest.py",

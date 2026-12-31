@@ -1,4 +1,7 @@
-use super::{remember, Failure, MESSAGE, NOT_RUN, UNDO_JOURNAL_HELD, UNDO_NEXT};
+use super::{
+    remember, Failure, MESSAGE, NOT_RUN, SLOW_MESSAGE, TOO_LARGE_MESSAGE, UNDO_JOURNAL_HELD,
+    UNDO_NEXT,
+};
 
 #[test]
 fn a_folder_refusal_is_noted_and_says_a_retry_asks() {
@@ -12,14 +15,16 @@ fn a_folder_refusal_is_noted_and_says_a_retry_asks() {
         &workspace,
     );
     assert_eq!(other.message, "x");
-    let failure = remember(
-        Failure::new("workspace_contained_link_check_budget", "too large"),
-        &guard,
-        &workspace,
-    );
-    assert_eq!(failure.message, MESSAGE);
-    assert!(guard.join("contained-box-refused-v1").is_dir());
-    std::fs::remove_dir_all(guard.join("contained-box-refused-v1")).unwrap();
+    for (reason, message) in [
+        ("workspace_contained_link_check_budget", TOO_LARGE_MESSAGE),
+        ("workspace_contained_link_check_slow", SLOW_MESSAGE),
+        ("workspace_contained_multi_link_budget", MESSAGE),
+    ] {
+        let failure = remember(Failure::new(reason, "a search"), &guard, &workspace);
+        assert_eq!(failure.message, message);
+        assert!(guard.join("contained-box-refused-v1").is_dir());
+        std::fs::remove_dir_all(guard.join("contained-box-refused-v1")).unwrap();
+    }
     let unchecked = remember(super::super::unavailable("pin_check"), &guard, &workspace);
     assert_eq!(unchecked.message, MESSAGE);
     assert!(guard.join("contained-box-refused-v1").is_dir());

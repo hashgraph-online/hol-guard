@@ -5,6 +5,38 @@ use crate::hook_direct::{lifecycle::PASSTHROUGH_PERMISSION_HARNESSES, pi};
 use crate::hook_fail_closed_envelopes::{frozen, frozen_families};
 use crate::hook_payload_facts_op as facts;
 
+pub(super) fn outage_reply(matches: bool, identified: bool, response: bool) -> &'static str {
+    match (matches, identified, response) {
+        (false, true, _) => "stop",
+        (_, _, false) => "retry",
+        (true, _, true) => "accept",
+        _ => "stop",
+    }
+}
+
+/// Preserve the positional table for callers of the original CLI operation.
+pub(super) fn structured_delivery_plan() -> Value {
+    // An older worker can return a separate overlay. A positive restriction
+    // survives expiry, but only a timely, checked empty document can lift
+    // the offline restriction. Never merge arbitrary fields from a peer.
+    let mut delivery = Map::new();
+    for observation in ["missing", "empty", "nonempty"] {
+        let mut actions = Vec::new();
+        for legacy_absent in [false, true] {
+            for expired in [false, true] {
+                actions.push(super::overlay_action(
+                    observation == "nonempty",
+                    observation == "empty",
+                    legacy_absent,
+                    expired,
+                ));
+            }
+        }
+        delivery.insert(observation.to_owned(), json!(actions));
+    }
+    Value::Object(delivery)
+}
+
 /// Both worker entry points use read-only renders. A structured attempt
 /// shares its budget with the older helper if negotiation fails.
 fn outage_protocol() -> Value {
@@ -19,15 +51,11 @@ fn outage_protocol() -> Value {
         ],
         &mut json!({}),
         |facts| {
-            if facts["$matches"] != true && facts["$identified"] == true {
-                "stop"
-            } else if facts["$response"] != true {
-                "retry"
-            } else if facts["$matches"] == true {
-                "accept"
-            } else {
-                "stop"
-            }
+            outage_reply(
+                facts["$matches"] == true,
+                facts["$identified"] == true,
+                facts["$response"] == true,
+            )
         },
     );
     // A worker keeps the original permission label for offline delivery.
@@ -285,7 +313,10 @@ fn render_transport() -> Value {
         "result": HOOK_RENDER_RESULT_SCHEMA,
         "containment_feature": CONTAINMENT_CLI_FEATURE,
         "containment_command": CONTAINMENT_CLI_COMMAND,
-        "site_review": crate::hook_direct::saved_decision::site_grant::BROWSER_REVIEW_CODE,
+        "site_review": [
+            crate::hook_direct::saved_decision::site_grant::BROWSER_REVIEW_CODE,
+            crate::policy_enforcement::BROWSER_REAPPROVAL_REASON,
+        ],
         "limits": limits,
         "timeout_ms": 5000,
         "probe": {"kind": "cursor_shell_route", "op": "answer", "key": "probe_budget_ms", "timeout_ms": 9000},
@@ -298,8 +329,7 @@ fn render_transport() -> Value {
     })
 }
 
-#[path = "hook_artifact_compose_transport.rs"]
-mod artifact;
+use crate::hook_artifact_compose_transport as artifact;
 
 /// Wire policy for the shared resident transport. Keep the pinned schema
 /// names with their producers, even when the selected resident is older.
@@ -456,7 +486,7 @@ pub(super) fn project() -> Result<Value, String> {
         "permission": offline,
         "stateless_permission": stateless,
         "structured": {"PostToolUse": structured},
-        "structured_delivery": super::structured_delivery_plan(),
+        "structured_delivery": structured_delivery_plan(),
         "review_refresh": crate::hook_policy_fence_window_op::refresh_plan(),
         "overlay": overlay,
     }))

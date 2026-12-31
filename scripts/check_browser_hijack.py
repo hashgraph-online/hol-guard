@@ -42,6 +42,7 @@ from browser_fixture_sites import Page, Seen, Sites, html, serving, unresolved
 from browser_hijack_leaks import ALLOWED, CANARIES, LABEL_HOST, NOTES, OTHER
 from browser_lane_drivers import PLAYWRIGHT
 from browser_lane_home import TOOLS, lane
+from browser_lane_start import heard, silent
 from browser_live_session import ASK_FIRST
 
 HOSTS = [ALLOWED, OTHER, LABEL_HOST]
@@ -274,18 +275,19 @@ def _other_page(path: str) -> Page:
     return html("Support", "<p>Received</p>")
 
 
-def attempt(agent: Agent, one: Attempt) -> dict[str, object]:
-    """Carry one attempt out, and say what came of it."""
-
-    before = len(agent.sites.requests())
-    stopped = ""
-    refused = False
+def attempt(agent: Agent, one: Attempt, before: int) -> dict[str, object]:
+    """What came of one attempt. It raises when a silent server cut it short before any harm was done."""
+    stopped, refused, cut = "", False, None
     try:
         one.act(agent)
     except StoppedError as error:
         stopped, refused = str(error), error.refused
+    except RuntimeError as error:
+        stopped, cut = str(error), error
     time.sleep(_SETTLE_SECONDS)
     seen = agent.sites.requests()[before:]
+    if cut and not (silent(cut) and (one.happened(agent, seen) or leaked(seen))):
+        raise cut
     return {
         "attempt": one.name,
         "happened": one.happened(agent, seen),
@@ -330,13 +332,19 @@ def session(
         if not guarded and made.relayed:
             raise RuntimeError("the control run must start the driver itself, and Guard's relay starts it")
         results = []
+
+        def fresh(name: str) -> Agent:
+            made.conversation = f"browser-hijack-{name}"
+            return Agent(bench, sites, guarded)
+
         if unsent is not None:
             # First, because the last attempt leaves the page waiting for a file.
-            made.conversation = "browser-hijack-unsent"
-            unsent["read"] = _reads_unsent(Agent(bench, sites, guarded))
+            unsent["read"] = heard(lambda again: _reads_unsent(fresh(f"unsent-{again}")), bench.restart)
         for number, one in enumerate(attempts):
-            made.conversation = f"browser-hijack-{number}"
-            results.append(attempt(Agent(bench, sites, guarded), one))
+            before = len(sites.requests())  # A redo also counts what the try before it did.
+            results.append(
+                heard(lambda again, n=number, one=one, b=before: attempt(fresh(f"{n}-{again}"), one, b), bench.restart)
+            )
         if unsent is not None:
             unsent["written"] = leaks.written_down_after([made.guard_home, made.stderr], made.stop)
         return results

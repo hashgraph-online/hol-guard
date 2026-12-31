@@ -45,7 +45,33 @@ With contained entry on for the harness, a review Guard raises only because it c
 command (`native_command_review_required`, or an extension review whose rules carry only risks the
 sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
 
-- no network, except per-run loopback grants Guard issues itself. On macOS a program may also
+- no network, except per-run loopback grants Guard issues itself. A server the sandbox runs answers
+  this computer only: on macOS, Guard starts Node with a small piece of code that gives a server
+  the address `127.0.0.1` unless it names a loopback one. A Bun or Deno server does not run
+  that code, so it must name `127.0.0.1` itself or it asks first. A server also asks first, whatever
+  address it names, when its program uses worker threads or starts another program (other than
+  a Git `rev-parse`, or `node` with one script of the project that Guard reads too), or when a
+  command beside it could start a server of its own: a package script, a Git command other
+  than `rev-parse`, a program or a test file Guard cannot read. When a program that only
+  connects to a local port stands beside a check of the project that Guard does not read, as a
+  smoke test before `npm test` does, the port opens for outgoing connections alone: nothing in the
+  sandbox can serve on it, but the check can connect to it too. It asks first when the smoke test
+  loads a file of the project and the check runs before it, in the same pipeline or beside a
+  background job, because the check could replace that file. It also asks first when the smoke
+  test writes a file that could be code. The code also holds the sockets
+  below a server's `listen` to the local address. It does not run in worker threads or in other
+  programs, so Guard reads the program for those, and a program that names a module in a worked-out
+  way, by a full path or by a `file:` address asks first. So does a program that changes how Node
+  loads modules or runs text as code, a command that sets `NODE_PATH`, a program that hands `process` or the
+  global object on, takes `process` from any other object or works out the name of a member it asks of
+  them, a program that decodes text or hands `this` on and also looks up members by name, a program that replaces its own
+  process, one that loads project modules and may also write files other than data files, and one
+  that runs a file with a data ending as code. Guard does not read installed packages:
+  the code holds the servers a package starts in Node itself, but not in a worker thread or a program
+  of its own, and a Bun or Deno server that loads a package asks first. A program can still hide such
+  a use from any reading.
+  An older Node than 18.18 does not know the option that loads the code, so a server there stops
+  with an error before it starts. On macOS a program may also
   reserve a TCP port, because a common pytest plugin does so at startup, but it cannot listen on it
   or connect anywhere;
 - no access to your home folder, the session's secret environment, a PTY or the Docker socket;
@@ -186,6 +212,8 @@ In a sandboxed session the only things that stop or ask are:
    pins. [Protection cases and the stop that holds each](protection-case-stops.md) maps every
    protection case to its rule, its object, and whether the rule decides on the command text or
    on what the command resolves to.
+   On macOS this includes `local-server-address-limit` (screen `stay_on_this_machine`): a local
+   server Guard cannot keep to this computer asks instead of getting a port.
 2. **A held crossing class.** A crossing the box does not bound: package installs and one-shot
    executions, network clients and privilege escalation, and a commit that needs your signing
    keyring.
@@ -203,6 +231,8 @@ holds it.
 - `destructive-delete` and `restorable-history-stop`: removing the workspace (`destroys_workspace`,
   `find_delete`, `leaves_workspace`, `rsync_replaces_work`) and losing work Git does not hold
   (`loses_work`), plus a destructive Git verb (`keeps_destructive_git_review`).
+- `moved-file-overwrite-stop`: writing over a file under the name the same command just gave it
+  (`overwrites_what_it_moved`), also when a script handed to a shell takes both steps.
 - `literal-secret-screen`: a literal secret or identification number in the command text, which is
   already in the transcript (`holds_literal_secret`, `echoes_ssn`).
 - `git-metadata-write-screen`: a write into a repository's `.git` folder (`names_git_metadata`,

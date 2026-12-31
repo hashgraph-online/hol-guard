@@ -52,7 +52,7 @@ from tests.benign_fp_gate_mcp import (
 )
 from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
 from tests.benign_fp_gate_mcp_outcome import mcp_failure
-from tests.benign_fp_gate_opened_page import open_first, opened_page
+from tests.benign_fp_gate_opened_page import open_first, opened_page, relay_launch
 from tests.benign_fp_gate_payload_ref import encrypted_result
 from tests.benign_fp_gate_provider import FIXTURE_ORIGIN, FIXTURE_ORIGIN_ENV, PROVIDER_CAUTION
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
@@ -378,6 +378,11 @@ def _prompt_payload(case: GateCase, fixture: BenignFixture) -> dict[str, object]
 
 
 def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], int]:
+    with relay_launch(case.opened_page, fixture.home, fixture.guard_home):
+        return _review_once(case, fixture, worker)
+
+
+def _review_once(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], int]:
     forget_browser_sessions(worker.store)
     before = worker.store.count_approval_requests(status=None)
     approvals = RetryApprovals(worker.store)
@@ -432,7 +437,7 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
                 workspace=fixture.cwd(case.cwd),
             )
 
-        payload = open_first(case.opened_page, case.tool, payload, case.case_id, send)
+        payload = open_first(case.opened_page, case.tool, payload, case.case_id, send, worker.store.path)
         # What the page's own opening asked is another row's subject.
         before = worker.store.count_approval_requests(status=None)
     # The baseline stays from before the first attempt, so an added row is never hidden. A

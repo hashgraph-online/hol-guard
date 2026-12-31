@@ -110,14 +110,14 @@ impl SenderSnapshot {
     }
 }
 
-fn valid_name(value: &Value) -> bool {
+pub(super) fn valid_name(value: &Value) -> bool {
     value.as_str().is_some_and(|name| {
         !name.is_empty() && name.trim() == name && name.encode_utf16().count() <= 80 &&
         !name.chars().any(|c| c.is_control() || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
     })
 }
 
-fn request(body: &Value, scope: &str) -> Reply {
+pub(super) fn request(body: &Value, scope: &str) -> Reply {
     if body["profile_version"] != 1 {
         return Err(invalid());
     }
@@ -180,8 +180,8 @@ fn request(body: &Value, scope: &str) -> Reply {
             }
             payload["name"] = body["name"].clone();
         }
-        "request_device" | "review_devices" | "approve_device" | "deny_device"
-        | "remove_device" => {
+        "request_device" | "review_devices" | "join_requests" | "approve_device"
+        | "deny_device" | "remove_device" => {
             let mut fields = vec!["profile_version", "action", "scope", "profile_id"];
             let uuid = |key: &str| {
                 body[key]
@@ -325,7 +325,9 @@ pub(super) fn manage(home: &Path, body: &Value) -> Reply {
     let raw = owner.request(home, Action::Pair, &payload)?;
     owner.verify(home)?;
     let action = payload["action"].as_str().unwrap_or_default();
-    let mut page = if action.ends_with("_device") || action == "review_devices" {
+    let mut page = if action == "join_requests" {
+        inbox_setup::offers(&raw)
+    } else if action.ends_with("_device") || action == "review_devices" {
         device_response(action, &raw)
     } else {
         checked(&raw)
@@ -333,6 +335,10 @@ pub(super) fn manage(home: &Path, body: &Value) -> Reply {
     .ok_or_else(|| (503, json!({"error":"invalid_profile_response"})))?;
     page["scope"] = json!(scope);
     page["account"] = owner.billing_preview();
+    // Pin the install instructions to this local build, never to broker input.
+    if action == "review_devices" {
+        page["release"] = json!({"version":crate::PACKAGE_VERSION,"commit":crate::BUILD_SHA});
+    }
     Ok(page)
 }
 

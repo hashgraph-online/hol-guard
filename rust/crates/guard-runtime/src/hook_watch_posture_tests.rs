@@ -209,9 +209,62 @@ fn commits_postures_only_for_the_persisted_ack() {
     request["generation"] = json!(snapshot.generation - 1);
     assert_eq!(
         commit_posture_command(&serde_json::to_vec(&request).unwrap()).unwrap_err(),
+        "native_policy_snapshot_posture_ack_newer"
+    );
+    request["generation"] = json!(snapshot.generation + 1);
+    assert_eq!(
+        commit_posture_command(&serde_json::to_vec(&request).unwrap()).unwrap_err(),
+        "native_policy_snapshot_posture_ack_older"
+    );
+    request["generation"] = json!(snapshot.generation);
+    request["policy_digest"] = json!("0".repeat(64));
+    assert_eq!(
+        commit_posture_command(&serde_json::to_vec(&request).unwrap()).unwrap_err(),
         "native_policy_snapshot_posture_ack_changed"
     );
     assert!(!harness_in_watch(&home, "claude-code"));
+}
+
+#[test]
+fn reads_an_unreadable_acknowledged_record_again_but_never_accepts_another_one() {
+    let home = test_root("posture-ack-read");
+    let snapshot = snapshot_in_mode(&home, OBSERVE_MODE);
+    write_posture_state(&home, &snapshot, &KEY, None);
+    let state_base = home.join(STATE_DIRECTORY);
+    let record = || crate::policy_store::read_acked_record(&home, &state_base);
+    let expected = posture_ack::Expected {
+        guard_home: &home,
+        state_base: &state_base,
+        key: &KEY,
+        generation: snapshot.generation,
+        policy_digest: &snapshot.policy_digest,
+        scope_digest: &snapshot.scope_contract.scope_digest,
+    };
+    let reads = std::cell::Cell::new(0);
+    let busy_twice = || {
+        reads.set(reads.get() + 1);
+        if reads.get() < 3 {
+            return Err("native_policy_snapshot_state_read_failed".to_owned());
+        }
+        record()
+    };
+    assert_eq!(expected.current_from(busy_twice).unwrap(), snapshot);
+    assert_eq!(reads.get(), 3);
+    let refused = |read: &dyn Fn() -> Result<Option<(Value, Vec<u8>)>, String>| {
+        expected.current_from(read).unwrap_err()
+    };
+    assert_eq!(
+        refused(&|| Err("native_policy_snapshot_state_read_failed".to_owned())),
+        "native_policy_snapshot_posture_ack_unreadable"
+    );
+    assert_eq!(
+        refused(&|| Ok(None)),
+        "native_policy_snapshot_posture_ack_missing"
+    );
+    assert_eq!(
+        refused(&|| Ok(Some((json!({}), b"{}".to_vec())))),
+        "native_policy_snapshot_posture_ack_unverified"
+    );
 }
 
 #[cfg(windows)]

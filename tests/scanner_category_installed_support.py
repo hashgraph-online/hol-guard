@@ -11,7 +11,7 @@ from zipfile import ZipFile
 import pytest
 
 import codex_plugin_scanner
-from codex_plugin_scanner.checks import category_native, claude, code_quality, gemini
+from codex_plugin_scanner.checks import category_native, claude, code_quality, gemini, opencode
 from codex_plugin_scanner.checks import marketplace as codex_marketplace_checks
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.guard import native_runtime
@@ -85,6 +85,10 @@ def assert_installed_categories(
             "checks/gemini_category_facts.py",
             "checks/marketplace.py",
             "checks/marketplace_native.py",
+            "checks/opencode.py",
+            "checks/opencode_observations.py",
+            "checks/opencode_rubric.py",
+            "guard/contracts/data/scanner/opencode-category.v1.json",
             "checks/security.py",
             "checks/security_mcp_transport.py",
         ):
@@ -93,7 +97,7 @@ def assert_installed_categories(
     assert status.available and status.compatible and status.identity and status.capabilities
     assert status.identity.path.resolve() == selected_binary
     categories = ("claude", "gemini")
-    for category in (*categories, "marketplace", "code-quality"):
+    for category in (*categories, "marketplace", "code-quality", "opencode"):
         assert (f"native-scanner-{category}-category-v1" in status.capabilities.features) == (kind == "current")
 
     fixtures = [_fixture(tmp_path / category, category) for category in categories]
@@ -206,3 +210,57 @@ def assert_installed_categories(
     assert Path(category_native.__file__).resolve().is_relative_to(package)
 
     assert_installed_kimi(kind, tmp_path, monkeypatch, wheel, selected_binary)
+    _assert_opencode(kind, tmp_path, monkeypatch, selected_binary)
+
+
+def _assert_opencode(kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selected_binary: Path) -> None:
+    root = tmp_path / "opencode"
+    command = root / ".opencode/commands/private-command.md"
+    command.parent.mkdir(parents=True)
+    command.write_text("private non-frontmatter fixture", encoding="utf-8")
+    manifest = root / "opencode.json"
+    raw = {"plugin": ["./private-missing"], "mcp": []}
+    manifest.write_text(json.dumps(raw), encoding="utf-8")
+    package = NormalizedPackage(
+        Ecosystem.OPENCODE,
+        "workspace",
+        root,
+        manifest_path=manifest,
+        raw_manifest=raw,
+        components={"commands": (".opencode/commands/private-command.md",)},
+    )
+    expected = (
+        opencode.check_opencode_config(package),
+        opencode.check_opencode_plugins(package),
+        opencode.check_opencode_commands(package),
+        opencode.check_opencode_mcp_shape(package),
+    )
+    assert [len(check.findings) for check in expected] == [0, 1, 1, 1]
+    options = ScanOptions(ecosystem="opencode", cisco_skill_scan="off", cisco_mcp_scan="off")
+    with monkeypatch.context() as prior:
+        prior.setattr(category_native, "runtime_answer", lambda *args, **kwargs: None)
+        expected_scan = _stable(scan_plugin(root, options))
+    assert expected_scan.ecosystems == ("opencode",)
+    calls = []
+    original = native_runtime._run_native_process
+
+    def observe(path, args, **kwargs):
+        if args == ("scanner-category-validation", "--stdin"):
+            wire = kwargs["input_text"]
+            request = json.loads(wire)
+            if request["category"] == "opencode":
+                assert Path(path).resolve() == selected_binary
+                assert "private-" not in wire and str(tmp_path) not in wire and "opencode.json" not in wire
+                calls.append(request["category"])
+        return original(path, args, **kwargs)
+
+    def no_legacy(*args, **kwargs):
+        pytest.fail("Selected OpenCode runtime used the legacy projection")
+
+    with monkeypatch.context() as current:
+        current.setattr(native_runtime, "_run_native_process", observe)
+        if kind == "current":
+            current.setattr(opencode, "materialize", no_legacy)
+        assert opencode.run_opencode_checks(package) == expected
+        assert _stable(scan_plugin(root, options)) == expected_scan
+    assert calls == (["opencode", "opencode"] if kind == "current" else [])

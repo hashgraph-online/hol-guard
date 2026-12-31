@@ -14,6 +14,8 @@ use serde_json::Value;
 pub(super) const FACTS_UNAVAILABLE: &str = "mcp_relay_facts_unavailable";
 /// The resident did not confirm that it read what the browser answered before.
 pub(super) const ANSWER_UNRECORDED: &str = "mcp_relay_answer_unrecorded";
+/// The resident did not say in time whether a page load takes private text along.
+pub(super) const LOAD_UNANSWERED: &str = "mcp_relay_load_unanswered";
 /// The call cannot be sent as the proxy would see it.
 pub(super) const REQUEST_UNSENDABLE: &str = "mcp_relay_request_unsendable";
 /// No live resident answered within the decision deadline.

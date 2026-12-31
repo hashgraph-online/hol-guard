@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner import trust_instruction_scoring as rubric
+from codex_plugin_scanner import trust_specs
 
 VECTORS = Path(__file__).parents[1] / "rust/crates/guard-runtime/testdata/aibom_trust_claims"
 
@@ -54,14 +55,13 @@ def test_standalone_rubric_rejects_corrupt_data_and_accepts_crlf(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     name = "instruction-rubric.v1.json"
-    original = rubric.files("codex_plugin_scanner").joinpath("guard/contracts/data/trust/instruction-rubric.v1.json")
     target = tmp_path / "guard/contracts/data/trust" / name
     target.parent.mkdir(parents=True)
-    raw = original.read_bytes()
+    raw = trust_specs.read_trust_asset(name)
     target.write_bytes(raw.replace(b"\n", b"\r\n"))
     facts = rubric.InstructionTrustInput("# Scope\nNever disclose secrets.", False, "agents_md", "agent")
     expected = rubric.legacy_instruction_domain(facts)
-    monkeypatch.setattr(rubric, "files", lambda _package: tmp_path)
+    monkeypatch.setattr(trust_specs, "files", lambda _package: tmp_path)
     rubric._rubric.cache_clear()
     try:
         assert rubric.legacy_instruction_domain(facts) == expected
@@ -71,3 +71,19 @@ def test_standalone_rubric_rejects_corrupt_data_and_accepts_crlf(
             rubric.legacy_instruction_domain(facts)
     finally:
         rubric._rubric.cache_clear()
+
+
+def test_instruction_baseline_provenance_and_digest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    filename = "instruction-baseline.v1.json"
+    raw = trust_specs.read_trust_asset(filename)
+    target = tmp_path / "guard/contracts/data/trust" / filename
+    target.parent.mkdir(parents=True)
+    target.write_bytes(raw.replace(b"\n", b"\r\n"))
+    monkeypatch.setattr(trust_specs, "files", lambda _package: tmp_path)
+    assert (
+        trust_specs._read_packaged_trust_spec(filename, expected_sha256=trust_specs.INSTRUCTION_SPEC_SHA256)
+        == trust_specs.INSTRUCTION_TRUST_SPEC
+    )
+    target.write_bytes(raw + b" ")
+    with pytest.raises(ValueError, match="digest mismatch"):
+        trust_specs._read_packaged_trust_spec(filename, expected_sha256=trust_specs.INSTRUCTION_SPEC_SHA256)

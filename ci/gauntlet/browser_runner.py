@@ -32,6 +32,7 @@ from .browser_cases import (
 from .browser_cdp_peer import CdpPeer
 from .browser_driver_server import AWAIT_LOOKUP_FILE, START_PAGE_FILE
 from .browser_fixtures import PROFILED_DRIVERS, BrowserFixture, read_journal, stage_browser_fixture
+from .browser_guard_relay import stage_guard_relay
 from .browser_judge import BrowserEvidence, interruptions, repeated_rows, rows_missing_a_choice, tool_name
 from .browser_provider import (
     PROVIDER_LOOKUP_PATHS,
@@ -137,6 +138,10 @@ class BrowserStage:
             workspace=lane.workspace,
             resolve=daemon_resolver(daemon.port, daemon.auth_token),
         ).report()
+
+    def relay_driver(self, scenario: Scenario, *, home: Path, runtime: Path, guard_home: Path) -> None:
+        """Put the driver behind Guard's relay for the cases about what the relay decides."""
+        stage_guard_relay(scenario, self.mcp_configs, home=home, runtime=runtime, guard_home=guard_home)
 
     def peer_journal(self) -> list[dict[str, Any]] | None:
         return read_journal(self.peer.journal) if self.peer is not None else None

@@ -211,7 +211,7 @@ def _run_guard_package_shims_command(
                 has_installed_managers=bool(current_status.get("installed_managers")),
                 guard_home=store.guard_home,
             )
-        except NativeHookComposeError:
+        except ResidentQueryError:
             payload = _package_firewall_authority_unavailable_payload("status", entitlement)
             payload["generated_at"] = _now()
             _emit("package-shims", payload, getattr(args, "json", False))

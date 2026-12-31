@@ -18,146 +18,22 @@ from .markdown_support import escape_markdown_text
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity
 from .models import should_fail_for_severity as should_fail_for_severity
 from .release_diff import build_release_diff
-from .rules import get_rule_docs_url, get_rule_spec
-from .rules.analyzer_guidance import ANALYZER_GUIDANCE
-from .rules.package_guidance import PACKAGE_GUIDANCE
+from .report_finding_projection import (
+    _RERUN_GUIDANCE,
+    _finding_explanation,
+    _finding_payload,
+    _finding_summary,
+    _sorted_findings,
+)
+from .report_finding_projection import (
+    serialize_scan_trust as serialize_scan_trust,
+)
+from .rules import get_rule_docs_url
+from .rules.native_guidance import project_guidance
 from .sarif_projection import project_sarif
 from .universal_result import build_universal_result
 from .verification import VerificationResult, build_verification_payload
 from .version import __version__
-
-_RERUN_GUIDANCE = "Rerun the original plugin-scanner command from the directory where you ran it."
-_REVIEW_AREAS = {
-    "SCAN_RESOURCE_BUDGET_EXCEEDED": "Review the package size and scan limits.",
-    "UNINSPECTED_PACKAGED_ARCHIVE": "Review the archives in the release package.",
-    "CISCO-SCANNER-UNAVAILABLE": "Check the skill analyzer installation in the scan environment.",
-    "CISCO-MCP-SCANNER-FAILED": "Check the MCP analyzer run in the scan environment.",
-    "CISCO-MCP-SCANNER-UNAVAILABLE": "Check the MCP analyzer installation in the scan environment.",
-}
-
-
-def _finding_summary(finding: Finding) -> str:
-    """Point to the affected package or configuration without inventing a source file."""
-    summary = finding.description or finding.title
-    area = _REVIEW_AREAS.get(finding.rule_id) if not finding.file_path else None
-    if not finding.file_path and finding.rule_id.startswith("PACKAGED_ARCHIVE_"):
-        area = "Review the bundled tar archives in the release package."
-    return f"{summary} {area}" if area else summary
-
-
-def _sorted_findings(findings: tuple[Finding, ...]) -> list[Finding]:
-    return sorted(findings, key=lambda finding: SEVERITY_ORDER[finding.severity], reverse=True)
-
-
-def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]:
-    """Attach stable, public remediation context to every serialized finding."""
-
-    spec = get_rule_spec(finding.rule_id)
-    guide = spec or PACKAGE_GUIDANCE.get(finding.rule_id) or ANALYZER_GUIDANCE.get(finding.rule_id)
-    docs_url = get_rule_docs_url(finding.rule_id)
-    confidence = "medium" if finding.source.startswith("cisco-") else "high"
-    if finding.review_gap is not None:
-        confidence = "low"
-    location: dict[str, object] = {}
-    if finding.file_path:
-        location["filePath"] = finding.file_path
-    if finding.line_number:
-        location["lineNumber"] = finding.line_number
-    return {
-        "stableId": finding.rule_id,
-        "confidence": confidence,
-        "surface": surface,
-        "evidenceLocation": location,
-        "summary": _finding_summary(finding),
-        "safeExample": (
-            guide.safe_example
-            if guide is not None
-            else f"Use a documented safe configuration that avoids {finding.title.lower()}, then rerun the scanner."
-        ),
-        "dangerousExample": (
-            guide.dangerous_example
-            if guide is not None
-            else f"Ship with {finding.title.lower()} present or enabled without reviewing its impact."
-        ),
-        "docsUrl": docs_url,
-        "fixable": bool(spec and spec.fixable),
-    }
-
-
-def _finding_payload(finding: Finding, *, surface: str, include_category: bool) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "ruleId": finding.rule_id,
-        "severity": finding.severity.value,
-        "title": finding.title,
-        "description": finding.description,
-        "remediation": f"{finding.remediation or 'Review the finding and its safe example.'} {_RERUN_GUIDANCE}",
-        "filePath": finding.file_path,
-        "lineNumber": finding.line_number,
-        "source": finding.source,
-        "explanation": _finding_explanation(finding, surface=surface),
-    }
-    if include_category:
-        payload["category"] = finding.category
-    if finding.review_gap is not None:
-        payload["reviewGap"] = finding.review_gap.value
-    return payload
-
-
-def serialize_scan_trust(result: ScanResult) -> dict[str, object]:
-    report = result.trust_report
-    if report is None:
-        return {
-            "total": 0.0,
-            "execution": {"includeExternal": False, "computedAt": result.timestamp},
-            "domains": [],
-        }
-    return {
-        "total": report.total,
-        "execution": {
-            "includeExternal": report.include_external,
-            "computedAt": report.computed_at,
-        },
-        "domains": [
-            {
-                "domain": domain.domain,
-                "label": domain.label,
-                "score": domain.score,
-                "spec": {
-                    "id": domain.spec_id,
-                    "version": domain.spec_version,
-                    "path": domain.spec_path,
-                    "derivedFrom": list(domain.derived_from),
-                },
-                "profile": {
-                    "id": domain.profile_id,
-                    "version": domain.profile_version,
-                },
-                "adapters": [
-                    {
-                        "id": adapter.adapter_id,
-                        "label": adapter.label,
-                        "weight": adapter.weight,
-                        "contributionMode": adapter.contribution_mode,
-                        "applicable": adapter.applicable,
-                        "emitted": adapter.emitted,
-                        "includedInDenominator": adapter.included_in_denominator,
-                        "score": adapter.score,
-                        "components": [
-                            {
-                                "key": component.key,
-                                "score": component.score,
-                                "rationale": component.rationale,
-                                "evidence": list(component.evidence),
-                            }
-                            for component in adapter.components
-                        ],
-                    }
-                    for adapter in domain.adapters
-                ],
-            }
-            for domain in report.domains
-        ],
-    }
 
 
 def build_json_payload(
@@ -178,9 +54,20 @@ def build_json_payload(
     now: datetime | None = None,
     evidence_max_age_hours: Mapping[str, int] | None = None,
     coverage_presentation: CoverageInput = COVERAGE_UNSET,
+    _project_public_guidance: bool = True,
 ) -> dict[str, object]:
     """Convert a scan result into a JSON-serializable payload."""
 
+    # Baseline-only internal comparison does not render public explanations.
+    guidance = None
+    if _project_public_guidance:
+        guidance = project_guidance(
+            finding.rule_id
+            for finding in (
+                *result.findings,
+                *(f for category in result.categories for check in category.checks for f in check.findings),
+            )
+        )
     resolved_verify_pass = (
         verification.verify_pass if verification is not None and verify_pass is None else verify_pass is not False
     )
@@ -237,7 +124,7 @@ def build_json_payload(
                         "maxPoints": check.max_points,
                         "message": check.message,
                         "findings": [
-                            _finding_payload(finding, surface=result.scope, include_category=False)
+                            _finding_payload(finding, surface=result.scope, include_category=False, guidance=guidance)
                             for finding in check.findings
                         ],
                     }
@@ -247,7 +134,7 @@ def build_json_payload(
             for category in result.categories
         ],
         "findings": [
-            _finding_payload(finding, surface=result.scope, include_category=True)
+            _finding_payload(finding, surface=result.scope, include_category=True, guidance=guidance)
             for finding in _sorted_findings(result.findings)
         ],
         "timestamp": result.timestamp,
@@ -411,6 +298,7 @@ def format_markdown(result: ScanResult, *, coverage_presentation: CoverageInput 
         lines.append(f"- **{escape_markdown_text(category.name)}**: {category_score}/{category_max}")
 
     top_findings = _sorted_findings(result.findings)[:10]
+    guidance = project_guidance(finding.rule_id for finding in top_findings)
     lines += ["", "## Top Findings", ""]
     if not top_findings:
         lines.append("- No findings detected.")
@@ -424,7 +312,7 @@ def format_markdown(result: ScanResult, *, coverage_presentation: CoverageInput 
             lines.append(f"  - {escape_markdown_text(_finding_summary(finding))}")
             if finding.remediation:
                 lines.append(f"  - Remediation: {escape_markdown_text(finding.remediation)}")
-            explanation = _finding_explanation(finding, surface=result.scope)
+            explanation = _finding_explanation(finding, surface=result.scope, guidance=guidance)
             lines.append(f"  - Safe example: {escape_markdown_text(str(explanation['safeExample']))}")
             lines.append(f"  - Avoid: {escape_markdown_text(str(explanation['dangerousExample']))}")
             lines.append(f"  - Rule: `{escape_markdown_text(str(explanation['stableId']))}`")
@@ -489,6 +377,7 @@ def format_sarif(result: ScanResult) -> str:
     rows = _legacy_sarif_rows(result.findings) if projection is None else projection
     ordered, rule_ordinals = rows
     rules_with_gaps = {finding.rule_id for finding in result.findings if finding.review_gap is not None}
+    guidance = project_guidance(finding.rule_id for finding in result.findings)
     rules = []
     for ordinal, _, precision, _ in ordered:
         if ordinal not in rule_ordinals:
@@ -501,10 +390,10 @@ def format_sarif(result: ScanResult) -> str:
             else "Review child process arguments"
         )
         confidence = "low" if has_gap else ("high", "medium")[precision]
-        docs_url = get_rule_docs_url(finding.rule_id)
+        docs_url = guidance[finding.rule_id].docs if finding.rule_id in guidance else get_rule_docs_url(finding.rule_id)
         generic_help = "See each result for the review reason and next step."
         help_lines = [generic_help if has_gap else finding.remediation or "Review and remediate this finding."]
-        explanation = _finding_explanation(finding, surface=result.scope)
+        explanation = _finding_explanation(finding, surface=result.scope, guidance=guidance)
         help_lines.extend((f"Safe example: {explanation['safeExample']}", f"Avoid: {explanation['dangerousExample']}"))
         help_lines.append(_RERUN_GUIDANCE)
         rules.append(
@@ -528,7 +417,7 @@ def format_sarif(result: ScanResult) -> str:
     for ordinal, level, precision, location_kind in ordered:
         finding = result.findings[ordinal]
         confidence = "low" if finding.review_gap is not None else ("high", "medium")[precision]
-        docs_url = get_rule_docs_url(finding.rule_id)
+        docs_url = guidance[finding.rule_id].docs if finding.rule_id in guidance else get_rule_docs_url(finding.rule_id)
         summary = _finding_summary(finding)
         if finding.review_gap is not None and finding.remediation:
             summary = f"{summary} {finding.remediation}"

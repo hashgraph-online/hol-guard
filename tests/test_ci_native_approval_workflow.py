@@ -67,3 +67,53 @@ def test_approval_gate_rejects_missing_invoked_workflow(approval_source):
     (approval_source / gate.RELEASE_WHEEL_WORKFLOW).unlink()
     with pytest.raises(RuntimeError, match="required approval source is missing"):
         gate._check_ownership_contract(approval_source)
+
+
+@pytest.fixture
+def refusal_contract_source(tmp_path):
+    for path in (
+        gate.APPROVAL_CONTRACT,
+        gate.DECODER,
+        gate.PROTOCOL,
+        gate.ERRORS,
+        gate.HOST_REFUSAL_LOADER,
+        gate.HOST_REFUSAL_ASSET,
+        gate.RESIDENT_PROTOCOL,
+    ):
+        destination = tmp_path / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes((ROOT / path).read_bytes())
+    return tmp_path
+
+
+def test_approval_gate_accepts_native_packaged_vocabulary(refusal_contract_source):
+    gate._check_contracts(refusal_contract_source)
+
+
+@pytest.mark.parametrize("change", ["asset", "rehashed_asset", "assignment", "import", "missing_asset"])
+def test_approval_gate_rejects_changed_packaged_vocabulary(refusal_contract_source, change):
+    import hashlib
+
+    root = refusal_contract_source
+    asset = root / gate.HOST_REFUSAL_ASSET
+    errors = root / gate.ERRORS
+    loader = root / gate.HOST_REFUSAL_LOADER
+    if change in ("asset", "rehashed_asset"):
+        original = asset.read_bytes()
+        changed = original.replace(b"native_approval_failed", b"native_approval_unknown_fixture")
+        assert changed != original
+        asset.write_bytes(changed)
+        if change == "rehashed_asset":
+            loader.write_text(
+                loader.read_text().replace(hashlib.sha256(original).hexdigest(), hashlib.sha256(changed).hexdigest())
+            )
+    elif change == "assignment":
+        errors.write_text(errors.read_text().replace("HOST_REFUSAL_CATALOG.approval", "HOST_REFUSAL_CATALOG.lifecycle"))
+    elif change == "import":
+        errors.write_text(
+            errors.read_text().replace("from .native_refusal_catalog import", "from .unknown_catalog import")
+        )
+    else:
+        asset.unlink()
+    with pytest.raises(RuntimeError, match=r"approval vocabulary|refusal catalog|approv.*allowlists differ"):
+        gate._check_contracts(root)

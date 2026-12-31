@@ -29,8 +29,11 @@ pub(in crate::pretool) mod host_reach;
 mod launch;
 pub(in crate::pretool) mod launched_jobs;
 pub(in crate::pretool) mod linked_modules;
+mod local_servers;
 mod loopback;
 mod loopback_bases;
+mod loopback_clients;
+mod node_comments;
 mod pure_urllib;
 mod python_comments;
 mod python_path_entries;
@@ -61,6 +64,7 @@ use crate::CanonicalCommandV1;
 use guard_contracts::PreToolResultV1;
 use launch::{Fed, Program, Stdin};
 #[cfg_attr(not(unix), allow(unused_imports))]
+pub(crate) use local_servers::node_options;
 pub(crate) use loopback::launch_loopback_ports;
 
 const MAX_FILE_BYTES: usize = 256 * 1024;
@@ -126,7 +130,7 @@ fn python_network_after(code: &str) -> bool {
 }
 static NODE_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:node:)?(?:https?|http2|net|tls|dgram|dns|undici|axios|node-fetch|got|ky|ws|superagent|request|socket\.io-client|ssh2|nodemailer|ftp|basic-ftp|pg|mysql2?|mongodb|ioredis|redis|openai|googleapis|google-auth-library|aws-sdk|octokit|stripe|@google-cloud/[^"']*|@google-analytics/[^"']*|@aws-sdk/[^"']*|@anthropic-ai/[^"']*|@octokit/[^"']*|@slack/[^"']*)(?:["']|/[^"']*["'])|\bfetch\s*\(|\bXMLHttpRequest\b|\bnew\s+WebSocket\b|\bEventSource\b|\bsendBeacon\b|\bBun\s*\.\s*connect\b|\bDeno\s*\.\s*connect\b"#,
+        r#"(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:node:)?(?:https?|http2|net|tls|dgram|dns|undici|axios|node-fetch|got|ky|ws|superagent|request|socket\.io-client|ssh2|nodemailer|ftp|basic-ftp|pg|mysql2?|mongodb|ioredis|redis|openai|googleapis|google-auth-library|aws-sdk|octokit|stripe|@google-cloud/[^"']*|@google-analytics/[^"']*|@aws-sdk/[^"']*|@anthropic-ai/[^"']*|@octokit/[^"']*|@slack/[^"']*)(?:["']|/[^"']*["'])|\bfetch\s*\(|\bXMLHttpRequest\b|\bnew\s+WebSocket\b|\bEventSource\b|\bsendBeacon\b|\bBun\s*\.\s*(?:connect|listen|serve)\b|\bDeno\s*\.\s*(?:connect|listen|serve)\b"#,
     )
     .unwrap()
 });
@@ -821,6 +825,8 @@ fn assess_programs(
         return findings;
     };
     let segments = segments.as_slice();
+    // `text` may read a background job as a step that ends first.
+    let asked = model.normalized_text.as_str();
     let stdin = Stdin::new(&text);
     for (index, segment) in segments.iter().enumerate() {
         let Some((language, program, remote)) = launch::launched_program(segment) else {
@@ -893,11 +899,7 @@ fn assess_programs(
         // A script file the sandbox runs from the workspace may earn the
         // loopback grant too; one fed on standard input does not.
         let workspace_script = match &entry {
-            Entry::File(path) => {
-                script_file
-                    && loopback::in_working_directory(path, context)
-                    && !loopback::may_rewrite(segments, index)
-            }
+            Entry::File(path) => script_file && loopback::in_working_directory(path, context),
             Entry::Text { .. } => false,
         };
         let fed_python = fed_text && language == Language::Python;
@@ -936,8 +938,12 @@ fn assess_programs(
             found.mark_unread();
         }
         let complete = complete && !paths.unread;
-        if (inline || workspace_script) && complete && language == Language::Node {
-            found.loopback = loopback::program_ports(&sources, context.home_dir);
+        let bound = inline
+            || (workspace_script
+                && loopback_clients::runs_as_read(asked, segments, index, &sources));
+        if bound && complete && language == Language::Node {
+            found.loopback = loopback_clients::port_use(asked, segments, index, &sources, context)
+                .and_then(|_| loopback::program_ports(&sources, context.home_dir));
         }
         found.sources = sources;
         found.language = Some(language);

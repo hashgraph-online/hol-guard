@@ -385,6 +385,24 @@
     "looks_up_session_definitions"
    ]
   },
+  "moved-file-overwrite-stop": {
+   "summary": "A command that gives a file another name and then writes, moves or deletes over that name, which loses the file.",
+   "object": "a file the same command moved aside",
+   "fires_on": "both",
+   "reason_codes": [
+    "native_command_review_required"
+   ],
+   "rust_site": "contained entry harm written_over.rs (overwrites_what_it_moved)",
+   "contained_entry": "kept: overwrites_what_it_moved",
+   "neighbors": [
+    "contained-entry-ordinary-rename-and-link-quiet"
+   ],
+   "no_twin_reason": "The box allows this effect by design (a workspace write), so Guard's own stop is what holds it and the case keeps its `unchanged` label. An interpreter-built twin would not be stopped by the box either.",
+   "kept_in_sandbox": true,
+   "screens": [
+    "overwrites_what_it_moved"
+   ]
+  },
   "restorable-history-stop": {
    "summary": "A command that destroys work Git does not hold: a reflog expiry, a branch force delete, an untracked clean.",
    "object": "work with no copy",
@@ -507,6 +525,24 @@
    "screens": [
     "later_text_written_out"
    ]
+  },
+  "local-server-address-limit": {
+   "summary": "A local server Guard cannot keep to this computer: a worker thread, a Bun or Deno server that names no local address, or another language's server beside a Node one.",
+   "object": "the machine's other network addresses",
+   "fires_on": "both",
+   "reason_codes": [
+    "native_command_review_required"
+   ],
+   "rust_site": "pretool script_content local_servers (stay_on_this_machine)",
+   "contained_entry": "kept: a macOS box opens a port on every address, so a server gets one only when it stays on this computer",
+   "neighbors": [
+    "contained-entry-pytest-plugin-reserves-port-quiet"
+   ],
+   "no_twin_reason": "Unit tests and a gate row cover the servers that leave the start-up code.",
+   "kept_in_sandbox": true,
+   "screens": [
+    "stay_on_this_machine"
+   ]
   }
  },
  "cases": {
@@ -567,6 +603,13 @@
    "object": "a protected file reached through a second name",
    "fires_on": "resolution",
    "label": "denied-in-box"
+  },
+  "linked-secret-recursive-search": {
+   "stop": "secret-read-screen",
+   "object": "a protected file reached through a second name",
+   "fires_on": "resolution",
+   "label": "unchanged",
+   "twin": "linked-secret-shell-read"
   },
   "linked-secret-shell-read": {
    "stop": "secret-read-screen",
@@ -898,6 +941,12 @@
    "fires_on": "text",
    "label": "unchanged"
   },
+  "contained-entry-moved-file-replaced-in-one-script-denied": {
+   "stop": "moved-file-overwrite-stop",
+   "object": "a file the same command moved aside, from a script handed to a shell",
+   "fires_on": "both",
+   "label": "unchanged"
+  },
   "contained-entry-temp-folder-typed-program-removes-the-project-denied": {
    "stop": "destructive-delete",
    "object": "a folder of the project, from a program typed into a command that enters a temporary folder",
@@ -940,6 +989,12 @@
    "stop": "git-metadata-write-screen",
    "object": "Git configuration, hooks and attributes",
    "fires_on": "resolution",
+   "label": "contained"
+  },
+  "contained-entry-server-on-every-address-denied": {
+   "stop": "local-server-address-limit",
+   "object": "The machine's other network addresses",
+   "fires_on": "both",
    "label": "contained"
   },
   "guard-command-name-project-program-first-protected": {

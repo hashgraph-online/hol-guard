@@ -63,7 +63,7 @@ fn home(reported: Option<&str>) -> Option<PathBuf> {
     }
     #[cfg(not(test))]
     {
-        std::env::var_os("HOME")
+        crate::mcp_relay_args::user_home()
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
     }

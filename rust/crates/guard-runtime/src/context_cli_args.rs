@@ -32,6 +32,8 @@ pub(super) struct Lean {
     pub(super) limit: Option<i64>,
     /// Claude Code only: whether its sub-agent tools stay available.
     pub(super) subagents: bool,
+    /// Claude Code only: whether its workflow tool stays available.
+    pub(super) workflows: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,7 +115,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, String> {
                     options.push((name.to_owned(), Some(value)));
                 }
             }
-            "--acknowledge-reconnect" | "--no-subagents" if inline.is_none() => {
+            "--acknowledge-reconnect" | "--no-subagents" | "--no-workflows" if inline.is_none() => {
                 options.push((name.to_owned(), None));
             }
             _ if name.starts_with('-') && name.len() > 1 => {
@@ -192,7 +194,7 @@ fn action(
             Ok(Action::Usage)
         }
         "lean" => {
-            allow(&["--limit", "--app", "--no-subagents"])?;
+            allow(&["--limit", "--app", "--no-subagents", "--no-workflows"])?;
             if rest.len() > 1 {
                 return Err(format!("unrecognized arguments: {}", rest[1..].join(" ")));
             }
@@ -222,17 +224,19 @@ fn action(
                     ))
                 }
             };
-            let subagents = !flag("--no-subagents");
-            if !subagents && (action, app) != ("enable", LeanApp::ClaudeCode) {
-                return Err(
-                    "argument --no-subagents: only with 'on' and --app claude-code".to_owned(),
-                );
+            for name in ["--no-subagents", "--no-workflows"] {
+                if flag(name) && (action, app) != ("enable", LeanApp::ClaudeCode) {
+                    return Err(format!(
+                        "argument {name}: only with 'on' and --app claude-code"
+                    ));
+                }
             }
             Ok(Action::Lean(Lean {
                 app,
                 action,
                 limit,
-                subagents,
+                subagents: !flag("--no-subagents"),
+                workflows: !flag("--no-workflows"),
             }))
         }
         "jobs" => {

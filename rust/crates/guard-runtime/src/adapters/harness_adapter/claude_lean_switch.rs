@@ -36,12 +36,15 @@ const PRIVATE_MODE: u32 = 0o600;
 
 enum Action {
     Status,
-    On { limit: u64, subagents: bool },
+    On {
+        limit: u64,
+        denied: &'static [&'static str],
+    },
     Off,
 }
 
 /// `{switch: "claude", action, home_dir, claude_home?, limit?, subagents?,
-/// text?}`; the answer has the shape of the Codex switch's.
+/// workflows?, text?}`; the answer has the shape of the Codex switch's.
 pub(crate) fn dispatch(args: &Map<String, Value>, guard_home: &str) -> KindResult {
     let home = args
         .get("home_dir")
@@ -59,7 +62,12 @@ pub(crate) fn dispatch(args: &Map<String, Value>, guard_home: &str) -> KindResul
         Some(Value::Bool(flag)) => Ok(*flag),
         Some(_) => Err(ERR_INVALID),
     };
-    let subagents = flag("subagents", true)?;
+    let denied: &'static [&'static str] = match (flag("subagents", true)?, flag("workflows", true)?)
+    {
+        (false, _) => &super::SUBAGENT_TOOLS,
+        (true, false) => &[super::WORKFLOW_TOOL],
+        (true, true) => &[],
+    };
     let wants_text = flag("text", false)?;
     let action = args
         .get("action")
@@ -89,7 +97,7 @@ pub(crate) fn dispatch(args: &Map<String, Value>, guard_home: &str) -> KindResul
                         TOO_LARGE
                     })?,
                 },
-                subagents,
+                denied,
             },
         };
         run(&ctx, &action)
@@ -173,13 +181,13 @@ fn run(ctx: &Ctx, action: &Action) -> Result<(Value, bool), &'static str> {
         if matches!(action, Action::On { .. }) {
             let off = self::plan(ctx, &path, &Action::Off).map_err(|_| INVALID)?;
             if let Some(off) = off.changes {
-                write(owner, &off)?;
+                write(owner, &off, false)?;
                 let on = self::plan(ctx, &path, action).map_err(|_| INVALID)?;
-                write(owner, &on.changes.ok_or(INVALID)?)?;
+                write(owner, &on.changes.ok_or(INVALID)?, true)?;
                 return Ok((on.view, true));
             }
         }
-        write(owner, &changes)?;
+        write(owner, &changes, matches!(action, Action::On { .. }))?;
         Ok((plan.view, true))
     });
     done.map_err(|failure| match (refused, failure) {
@@ -189,7 +197,7 @@ fn run(ctx: &Ctx, action: &Action) -> Result<(Value, bool), &'static str> {
     })
 }
 
-fn write(owner: &mut Owner, changes: &[Change]) -> Result<(), OwnedFailure> {
+fn write(owner: &mut Owner, changes: &[Change], turns_on: bool) -> Result<(), OwnedFailure> {
     let wire: Vec<Value> = changes.iter().map(Change::wire).collect();
     let changes = install_apply::payloads(&json!({ "files": wire }))
         .map_err(stopped)?
@@ -200,6 +208,9 @@ fn write(owner: &mut Owner, changes: &[Change]) -> Result<(), OwnedFailure> {
         "package_roots": [],
         // Settings Guard wrote never come back without their record.
         "ordered": true,
+        // Off writes the settings first, and they need the record to come back.
+        // On writes the record first: it must not claim settings Guard never wrote.
+        "refusal_keeps": !turns_on,
     }});
     let answer = install_apply::publish(changes, false, fields.as_object().ok_or(INVALID)?)
         .map_err(stopped)?;
@@ -236,7 +247,7 @@ fn plan(ctx: &Ctx, path: &Path, action: &Action) -> Result<Plan, &'static str> {
     }
     let found = state(&settings, record.as_ref());
     let next = match action {
-        Action::On { limit, subagents } => {
+        Action::On { limit, denied } => {
             let contract = contract().map_err(|_| UNAVAILABLE)?;
             let wire = claude_settings::wire_object(&settings.entries);
             if !missing_events(&contract, &wire).is_ok_and(|missing| missing.is_empty()) {
@@ -258,7 +269,7 @@ fn plan(ctx: &Ctx, path: &Path, action: &Action) -> Result<Plan, &'static str> {
             Some(turn_on(
                 &mut settings,
                 Record::for_limit(path, *limit),
-                *subagents,
+                denied,
             ))
         }
         _ => {

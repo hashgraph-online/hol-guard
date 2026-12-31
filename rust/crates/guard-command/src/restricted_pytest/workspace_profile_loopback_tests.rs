@@ -41,10 +41,44 @@ fn each_loopback_port_may_be_bound_accepted_and_reached() {
 }
 
 #[test]
+fn a_program_that_only_connects_opens_no_port_to_others() {
+    assert_eq!(
+        workspace_profile::connect_rules(&[3000]),
+        ["(allow network-outbound (remote ip \"localhost:3000\"))"]
+    );
+    assert!(workspace_profile::connect_rules(&[]).is_empty());
+    // Guard keeps servers on this machine only where the box cannot.
+    if cfg!(target_os = "macos") {
+        let smoke = "node -e \"fetch('http://127.0.0.1:3000/')\" && npm test";
+        assert_eq!(
+            network_lines(smoke),
+            workspace_profile::connect_rules(&[3000])
+        );
+        assert!(
+            network_lines("npm start && node -e \"fetch('http://127.0.0.1:3000/')\"").is_empty()
+        );
+    }
+}
+
+#[test]
 fn the_profile_grants_the_ports_the_command_serves_on() {
     let server = "node --test && node -e \"const http=require('node:http');http.createServer((q,r)=>r.end('ok')).listen(4173,'127.0.0.1')\"";
+    // The tests the run finds are read as well, so it needs a real project.
+    let folder = tempfile::Builder::new()
+        .prefix("profile-ports-")
+        .tempdir()
+        .unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("page.test.js"),
+        "require('node:test')('ok', () => {});\n",
+    )
+    .unwrap();
+    let mut run = input(server);
+    (run.workspace, run.cwd) = (root.clone(), root);
+    let profile = workspace_profile::compose(&run, &[], &[]).unwrap();
     assert_eq!(
-        network_lines(server),
+        beyond_the_bind(&profile),
         workspace_profile::loopback_rules(&[4173])
     );
     let check = "node --input-type=module -e 'const response = await fetch(\"http://127.0.0.1:3000/\"); console.log(response.status)'";
@@ -52,13 +86,45 @@ fn the_profile_grants_the_ports_the_command_serves_on() {
         network_lines(check),
         workspace_profile::loopback_rules(&[3000])
     );
-    let profile = workspace_profile::compose(&input(server), &[], &[]).unwrap();
     let lines: Vec<&str> = profile.lines().collect();
     // The credential denials still close the profile.
     assert!(lines
         .last()
         .unwrap()
         .starts_with("(deny file-read* file-write* (regex"));
+}
+
+/// A run started without the setting that keeps its servers on this machine
+/// gets no port, and neither does one whose caller does not say.
+#[test]
+fn a_run_started_without_the_server_setting_gets_no_port() {
+    let server = "node -e \"require('node:http').createServer().listen(4173,'127.0.0.1')\"";
+    let mut run = input(server);
+    let ports = |run: &Input| beyond_the_bind(&workspace_profile::compose(run, &[], &[]).unwrap());
+    assert_eq!(ports(&run), workspace_profile::loopback_rules(&[4173]));
+    run.withhold_served_ports = true;
+    assert!(ports(&run).is_empty());
+
+    let (name, value) =
+        crate::restricted_pytest::server_setting(&run.command, Some("/w/proj"), None).unwrap();
+    assert_eq!(name, "NODE_OPTIONS");
+    assert!(value.starts_with("--import="));
+    let carries = |value: &str| {
+        let held = [(name.to_owned(), value.to_owned())].into();
+        crate::restricted_pytest::carries_server_setting(&held)
+    };
+    assert!(carries(&value));
+    assert!(!carries("--max-old-space-size=4096"));
+    assert!(!crate::restricted_pytest::carries_server_setting(
+        &std::collections::BTreeMap::new()
+    ));
+    let quiet = input("node --test");
+    assert!(
+        crate::restricted_pytest::server_setting(&quiet.command, Some("/w/proj"), None).is_none()
+    );
+
+    let unsaid: Input = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert!(unsaid.withhold_served_ports);
 }
 
 #[test]

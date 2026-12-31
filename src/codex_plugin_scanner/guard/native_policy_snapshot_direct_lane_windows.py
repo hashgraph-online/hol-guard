@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import os
 import time
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from .windows_paths import windows_process_liveness
 
 if TYPE_CHECKING:
     from .native_policy_snapshot_direct_lane_owner import AckTarget
@@ -20,6 +23,12 @@ _STOPPED_ACK_PRUNE_FEATURE = "native-windows-stopped-direct-lane-ack-prune-v1"
 _ACK_PREPARE_FEATURE = "native-windows-prepare-direct-lane-ack-v1"
 _CONSUMER_STALE = "direct_hook_evidence_consumer_stale"
 _RECLAIM_SPACING_SECONDS = 1.0
+# Mirrors DIRECT_LANE_ACK_LEASE_MS, the longest lease a publisher writes.
+_MAX_LEASE_MS = 45_000
+# A publication on a loaded Windows machine was measured at up to 28 seconds.
+_PEER_PUBLISH_SECONDS = 30.0
+# Asking whether a process still runs starts a native command, so it is not asked on every poll.
+_PEER_LIVENESS_SECONDS = 2.0
 
 
 class WindowsAckReclaim:
@@ -29,17 +38,72 @@ class WindowsAckReclaim:
     binds its own evidence consumer and withdraws when it exits. The Windows
     resident keeps no record of the binding it displaced, so it refuses every
     later write of the daemon's ACK until the daemon publishes again. The
-    refusal itself stays: a new publication binds a new evidence consumer. The
-    spacing stops two live publishers from displacing each other without pause.
+    refusal itself stays: a new publication binds a new evidence consumer.
+
+    The daemon also runs two lasting publishers, one per worker process. If
+    each claimed the lane back at once, they would displace each other without
+    end and hooks would wait on a lane that never stays open. So the displaced
+    one waits while the other serves the lane or may still be publishing, and
+    claims it back when that process has exited or has been silent too long.
     """
 
     def __init__(self) -> None:
         self._displaced = False
         self._not_before = 0.0
+        self._peer: int | None = None
+        self._quiet_until = 0.0
+        self._ask_peer_at = 0.0
 
     def note(self, error: Exception) -> None:
+        """Record a refused write.
+
+        A stale refusal means that another publisher bound the lane in the
+        meantime, and its ACK may still be on the way.
+        """
+
         if str(error) == _CONSUMER_STALE:
             self._displaced = True
+            self._quiet_until = time.monotonic() + _PEER_PUBLISH_SECONDS
+
+    def saw_peer(self, pid: int) -> None:
+        """Another live publisher serves the lane now."""
+
+        self._displaced = True
+        self._peer = pid
+        self._quiet_until = time.monotonic() + _PEER_PUBLISH_SECONDS
+
+    def settled(self) -> None:
+        """This publisher's own ACK is on disk again."""
+
+        self._displaced = False
+        self._quiet_until = 0.0
+
+    @property
+    def waiting(self) -> bool:
+        """Whether a displaced binding has not been published again yet."""
+
+        return self._displaced
+
+    def held(self, now: float, publishing: Callable[[], bool]) -> bool:
+        """Whether the publisher that took the lane may still open it.
+
+        A publisher that was never seen serving the lane is known only by the
+        turn it holds while it publishes. Once `publishing` says that nobody
+        holds it, no ACK is on the way and waiting longer opens nothing.
+        """
+
+        if not self._displaced or now >= self._quiet_until:
+            return False
+        if self._peer is None and not publishing():
+            self._quiet_until = 0.0
+            return False
+        if self._peer is not None and now >= self._ask_peer_at:
+            self._ask_peer_at = now + _PEER_LIVENESS_SECONDS
+            if windows_process_liveness(self._peer) is False:
+                self._peer = None
+                self._quiet_until = 0.0
+                return False
+        return True
 
     def due(self, now: float) -> bool:
         """Whether to publish again now, at most once per spacing interval."""
@@ -49,6 +113,29 @@ class WindowsAckReclaim:
         self._displaced = False
         self._not_before = now + _RECLAIM_SPACING_SECONDS
         return True
+
+
+def windows_lane_peer(path: Path) -> int | None:
+    """The other process whose unexpired ACK is on disk, if there is one.
+
+    This only decides when to publish again. The resident still checks the
+    ACK, its owner and its binding before it answers a hook, so a wrong
+    answer here leaves hooks on the slower checked route for a while.
+    """
+
+    try:
+        with path.open("rb") as handle:
+            body = handle.read(ACK_MAX_BYTES + 1)
+        ack = json.loads(body) if len(body) <= ACK_MAX_BYTES else None
+    except (OSError, ValueError, RecursionError):
+        return None
+    owner = ack.get("windows_owner") if isinstance(ack, dict) else None
+    pid = owner.get("pid") if isinstance(owner, dict) else None
+    expiry = ack.get("lease_expires_at_ms") if isinstance(ack, dict) else None
+    now = time.time_ns() // 1_000_000
+    if type(pid) is not int or pid <= 0 or pid == os.getpid():
+        return None
+    return pid if type(expiry) is int and now < expiry <= now + _MAX_LEASE_MS else None
 
 
 class WindowsAckPublication:

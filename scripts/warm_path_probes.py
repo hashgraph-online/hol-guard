@@ -373,12 +373,14 @@ class _ProxySession:
         assert self.process.stdin is not None
         self.process.stdin.write((json.dumps(message) + "\n").encode("utf-8"))
 
-    def request(self, message: dict[str, object]) -> tuple[float, dict[str, object]]:
+    def request(
+        self, message: dict[str, object], *, seconds: float = _CALL_TIMEOUT_SECONDS
+    ) -> tuple[float, dict[str, object]]:
         started = time.perf_counter_ns()
         self.notify(message)
         while True:
             try:
-                line = self._lines.get(timeout=_CALL_TIMEOUT_SECONDS)
+                line = self._lines.get(timeout=seconds)
             except queue.Empty as error:
                 tail = self._stderr_path.read_text(encoding="utf-8", errors="replace")[-STDERR_TAIL:]
                 raise TimeoutError(f"proxy did not answer request {message.get('id')}: {tail}") from error

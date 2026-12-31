@@ -763,7 +763,10 @@
       "result": "guard-hook-render-result.v1",
       "containment_feature": "native-hook-render-containment-v1",
       "containment_command": "hook-render-containment",
-      "site_review": "native_mcp_tool_review",
+      "site_review": [
+        "native_mcp_tool_review",
+        "native_browser_reapproval_required"
+      ],
       "limits": {
         "*": 262144,
         "cli_hook_emit": 4194304,

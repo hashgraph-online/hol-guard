@@ -61,7 +61,8 @@ jobs:
     # A cold release build of hol-guard-runtime with no warm binaries runs past
     # 45 minutes on the macOS and Windows ARM64 runners. A stable publish whose
     # warm run was cancelled compiles cold, and a timeout there blocks the release.
-    timeout-minutes: 90
+    # Cold Apple Silicon builds with full LTO exceeded 90 minutes on two runners.
+    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && inputs.fast_codegen != true && 150 || 90 }}
     concurrency:
       # Stable publish calls and main preparation share work for one source and
       # target. Alpha/canary versions keep separate groups and cache identities.

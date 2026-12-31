@@ -20,6 +20,7 @@ from codex_plugin_scanner.guard.models import GuardAction, PolicyDecision
 from codex_plugin_scanner.guard.native_hook_render import native_saved_decision_response
 from codex_plugin_scanner.guard.store import GuardStore
 from tests import native_launch_evidence_helpers
+from tests.hook_transport_support import bind_scalar
 from tests.native_launch_evidence_helpers import _inventory, _permission, native_exact_action, native_launch_evidence
 from tests.native_pretool_edge_fixtures import canonical_receipt_bytes
 from tests.native_review_evidence_support import resident_review_evidence, with_review_evidence
@@ -750,7 +751,7 @@ def test_saved_block_wins_over_a_pending_once_approval(
     token = _token("cat package.json", workspace)
     assert token is not None
     _save(store, token, "block")
-    monkeypatch.setattr(hook_native_review_approval, "native_review_settle", lambda *_a, **_k: "allowed")
+    bind_scalar(monkeypatch, lambda *_a, **_k: "allowed")
     result, receipt = _verdict()
     review = {
         "harness": _HARNESS,

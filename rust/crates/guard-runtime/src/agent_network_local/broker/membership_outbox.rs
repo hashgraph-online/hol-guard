@@ -18,6 +18,10 @@ pub(crate) struct MembershipRouting {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct MembershipDestination {
+    #[serde(default)]
+    owner_questions: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    local_label: Option<String>,
     recipient_key_id: String,
     recipient_uaid: String,
 }
@@ -25,12 +29,6 @@ struct MembershipDestination {
 impl MembershipRouting {
     pub(super) fn uses_runtime(&self, runtime_id: &str) -> bool {
         self.runtime_id == runtime_id
-    }
-
-    pub(in crate::agent_network_local) fn context_recipients(&self) -> Vec<Value> {
-        self.recipients.iter().map(|recipient| {
-            json!({"key_id":recipient.recipient_key_id,"uaid":recipient.recipient_uaid})
-        }).collect()
     }
 
     pub(super) fn context_address(&self, recipient_key_id: &str) -> Option<(&str, &str)> {
@@ -113,7 +111,7 @@ mod messaging;
 pub(super) mod routing;
 pub(crate) use messaging::setup_messaging;
 pub(in crate::agent_network_local) use routing::{
-    attach_invited_peer, queue_configured_membership, valid_recipient_uaid,
+    attach_invited_peer, invite_options, queue_configured_membership, valid_recipient_uaid,
 };
 use routing::{configure, pending_removal};
 
@@ -179,6 +177,8 @@ fn queue(home: &Path, body: &Value) -> Reply {
         return Err(failure(409, "network_mls_state_invalid"));
     }
     let recipient = MembershipDestination {
+        owner_questions: false,
+        local_label: None,
         recipient_key_id: peer,
         recipient_uaid: uaid,
     };

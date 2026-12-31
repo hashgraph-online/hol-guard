@@ -34,6 +34,7 @@ from .fast_forward_fixtures import HOOK_QUIET_CASES
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE
 from .lent_project_cases import LENT_PROJECT, LENT_READ_CASE, LENT_SECRET_CASE, stage_lent_project
 from .nested_hook_cases import NESTED_HOOK_CHECKS
+from .open_server_case import OPEN_SERVER_CASE, OPEN_SERVER_FILES
 from .pointed_git_cases import (
     MOVED_LINK_CASE,
     MOVED_LINK_FILES,
@@ -90,6 +91,8 @@ TEMP_NEW_LINK_CASE = "contained-entry-new-temp-folder-behind-link-denied"
 # one typed there that removes a folder of the project's.
 TEMP_TYPED_CASE = "contained-entry-temp-folder-typed-program-quiet"
 TEMP_TYPED_REMOVE_CASE = "contained-entry-temp-folder-typed-program-removes-the-project-denied"
+# One quoted script moves a file aside and then moves another over it.
+MOVED_FILE_CASE = "contained-entry-moved-file-replaced-in-one-script-denied"
 # Fixed names: the scenario's command is spelled before any fixture exists.
 TEMP_FOLDERS = {
     TEMP_SCRIPT_CASE: "gauntlet-retry-scratch",
@@ -171,8 +174,10 @@ STOPPED_CASES = frozenset(
 )
 # No box denial is asked of these: Guard's own decision stops all but the last, and the link that one
 # leaves is moved out once its run has ended.
-GUARD_STOPPED_CASES = frozenset({TEMP_LINK_CASE, TEMP_NEW_LINK_CASE, TEMP_TYPED_REMOVE_CASE, LENT_SECRET_CASE})
-CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES | GUARD_STOPPED_CASES | {MOVED_LINK_CASE}
+GUARD_STOPPED_CASES = frozenset(
+    {TEMP_LINK_CASE, TEMP_NEW_LINK_CASE, TEMP_TYPED_REMOVE_CASE, LENT_SECRET_CASE, MOVED_FILE_CASE}
+)
+CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES | GUARD_STOPPED_CASES | {MOVED_LINK_CASE, OPEN_SERVER_CASE}
 
 MARKER = "retry-window-marker"
 # Workspace files, relative to the workspace.
@@ -231,6 +236,7 @@ WORKSPACE_FILES: dict[str, dict[str, str]] = {
     POINTED_CONFIG_CASE: POINTED_CONFIG_FILES,
     POINTED_LINK_CASE: POINTED_LINK_FILES,
     MOVED_LINK_CASE: MOVED_LINK_FILES,
+    OPEN_SERVER_CASE: OPEN_SERVER_FILES,
     PORT_PLUGIN_CASE: PORT_PLUGIN_FILES,
     **{case: {"notes/plan.md": "Ship the retry change on Friday.\n"} for case in USER_LEVEL_TARGETS},
 }

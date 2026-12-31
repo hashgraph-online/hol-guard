@@ -274,7 +274,8 @@ fn rg_arguments_pass(
             let role = options::rg_value_role(name);
             config_disabled |= name == "--no-config";
             if name == "--files" {
-                if stdin_only {
+                // A later `--json` turns the listing back into a search.
+                if stdin_only || arguments.iter().any(|word| word == "--json") {
                     return false;
                 }
                 paths_only = true;

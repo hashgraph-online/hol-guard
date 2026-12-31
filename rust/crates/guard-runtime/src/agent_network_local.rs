@@ -62,6 +62,12 @@ pub(crate) struct State {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mls_member_snapshot: Option<String>,
     #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inbox_offer: Option<(String, i64, String)>,
+    #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inbox_endpoint: Option<broker::inbox_setup::Endpoint>,
+    #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     membership_outbox: Vec<broker::membership_outbox::PendingMembership>,
     #[cfg(feature = "agent_network_mls")]
@@ -128,6 +134,8 @@ struct ContextProposal {
 struct ContextRelayReceipt {
     runtime_id: String,
     message_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    received_epoch: Option<u64>,
     #[serde(default)]
     expires_at: String,
     #[serde(default)]
@@ -322,6 +330,8 @@ struct RecoveryState {
 mod agents;
 #[cfg(feature = "agent_network_mls")]
 mod broker;
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use broker::inbox_setup;
 mod context;
 #[cfg(feature = "agent_network_mls")]
 mod context_documents;

@@ -40,7 +40,12 @@ pub(super) fn argv(plan: &ReadonlyPlan, private: &PrivateRoot) -> Outcome<Vec<St
     if plan.backend == BUBBLEWRAP {
         fields["backend"] = json!(BUBBLEWRAP);
         fields["platform"] = json!(HOST_PLATFORM);
-        let words = native("linux_readonly_argv", fields)?;
+        let prepare = || native("linux_readonly_argv", fields.clone());
+        let words = if tried_again(plan) {
+            twice_when_slow(prepare)?
+        } else {
+            prepare()?
+        };
         return serde_json::from_value(words).map_err(|_| unavailable("invalid_reply"));
     }
     fields["user_site_root"] = json!(plan.user_site_root);
@@ -55,6 +60,27 @@ pub(super) fn argv(plan: &ReadonlyPlan, private: &PrivateRoot) -> Outcome<Vec<St
     ];
     backend.extend(plan.command.iter().cloned());
     Ok(backend)
+}
+
+/// Whether a slow preparation of `plan` may be tried again. One that names folders to write
+/// makes them on its way, and by the second attempt something else could stand there.
+fn tried_again(plan: &ReadonlyPlan) -> bool {
+    plan.output_roots.is_empty()
+}
+
+/// `prepare`, and once more when it ran out of time reading the host's folders.
+///
+/// The first launch after a restart reads the system folders from a cold disk, which can take
+/// the whole budget. Nothing has started or been written by then, and what the first attempt
+/// read is in memory for the second. That one has the same limits and checks, and its answer
+/// stands: a host that is still too slow refuses the run as before.
+fn twice_when_slow(mut prepare: impl FnMut() -> Outcome<Value>) -> Outcome<Value> {
+    match prepare() {
+        Err(failure) if crate::restricted_linux_launch::ran_out_reading(&failure.message) => {
+            prepare()
+        }
+        answer => answer,
+    }
 }
 
 #[cfg(test)]

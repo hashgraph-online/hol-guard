@@ -445,7 +445,9 @@ fn a_run_in_a_plain_folder_is_boxed_however_the_folder_is_spelled() {
 fn a_program_is_judged_from_the_project_the_run_enters() {
     let ws = workspace("entered-program", true);
     let home = tempfile::tempdir().unwrap();
-    let home = home.path();
+    // macOS reaches its temporary folder through a link.
+    let home = home.path().canonicalize().unwrap();
+    let home = home.as_path();
     let other = home.join("projects/other");
     std::fs::create_dir_all(other.join(".git")).unwrap();
     std::fs::write(other.join("pyproject.toml"), "[project]\n").unwrap();

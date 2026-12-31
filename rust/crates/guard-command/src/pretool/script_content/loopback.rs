@@ -19,6 +19,7 @@ use regex::Regex;
 
 use super::launch::{launched_program, Program};
 use super::loopback_bases::{loopback_bases, FETCH_BASE};
+use super::loopback_clients::{earned, runs_as_read, Use};
 use super::{
     code_lines, python_network, Entry, Language, PathContext, CREDENTIAL_STORE, NODE_NETWORK,
 };
@@ -85,7 +86,7 @@ static LISTEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.\s*listen\s*\("
 ///
 /// The host is not what keeps the server local. On macOS a Seatbelt
 /// `localhost` inbound rule matches every local address, so the grant bounds
-/// the port, not the interface; outbound stays limited to this host. On
+/// the port, and [`super::local_servers`] keeps the server on this machine. On
 /// Linux the sandbox has a private loopback.
 static LISTEN_REST: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -254,7 +255,7 @@ fn members_only(masked: &str, name: &str, declared: usize) -> bool {
 /// `code` with the contents of each string literal blanked, byte for byte,
 /// so a name inside a string is not read as code. `None` when a literal is
 /// left open.
-fn mask_strings(code: &str) -> Option<String> {
+pub(super) fn mask_strings(code: &str) -> Option<String> {
     let mut bytes = code.as_bytes().to_vec();
     let (mut quote, mut escaped) = (None, false);
     for byte in &mut bytes {
@@ -299,15 +300,16 @@ fn launched_text(command: &[String]) -> Option<&str> {
 /// source, and a Node script file in the working directory `cwd`, read again
 /// as the sandbox is about to run it. Empty when any of those programs uses
 /// other network, so the sandbox then withholds the network whole, as it did
-/// before.
+/// before. Beside them, whether the programs may serve there or only connect.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn launch_loopback_ports(
     command: &[String],
     cwd: Option<&str>,
     home_dir: Option<&str>,
-) -> Vec<u16> {
+) -> (Vec<u16>, bool) {
+    let none = || (Vec::new(), false);
     let Some(text) = launched_text(command) else {
-        return Vec::new();
+        return none();
     };
     let Ok(model) = crate::parse_command(&crate::CommandModelRequestV1 {
         command: text.to_owned(),
@@ -315,17 +317,17 @@ pub(crate) fn launch_loopback_ports(
         transport: "shell_string".into(),
         extraction_provenance: "pre-tool-generic".into(),
     }) else {
-        return Vec::new();
+        return none();
     };
     if model.confidence != "exact" {
-        return Vec::new();
+        return none();
     }
     let context = PathContext {
         home_dir,
         cwd,
         ..PathContext::default()
     };
-    let mut ports = BTreeSet::new();
+    let (mut ports, mut serves) = (BTreeSet::new(), true);
     for (index, segment) in model.segments.iter().enumerate() {
         let found = match launched_program(segment) {
             Some((language, Program::Inline(source), false)) => {
@@ -333,10 +335,18 @@ pub(crate) fn launch_loopback_ports(
                 match language {
                     Language::Python if python_network(&code) => None,
                     Language::Python => continue,
-                    Language::Node if NODE_NETWORK.is_match(&code) => {
-                        node_loopback_ports(&code, home_dir)
+                    Language::Node => {
+                        match earned(
+                            &model.normalized_text,
+                            &model.segments,
+                            index,
+                            &[source.to_owned()],
+                            context,
+                        ) {
+                            Some(found) => found,
+                            None => continue,
+                        }
                     }
-                    Language::Node => continue,
                 }
             }
             Some((Language::Node, Program::Script(script), false)) => {
@@ -353,10 +363,13 @@ pub(crate) fn launch_loopback_ports(
                 if moved && !Path::new(script).is_absolute() {
                     continue;
                 }
-                if may_rewrite(&model.segments, index) {
-                    return Vec::new();
-                }
-                match script_ports(script, context) {
+                match script_ports(
+                    &model.normalized_text,
+                    &model.segments,
+                    index,
+                    script,
+                    context,
+                ) {
                     Some(found) => found,
                     None => continue,
                 }
@@ -364,11 +377,14 @@ pub(crate) fn launch_loopback_ports(
             _ => continue,
         };
         match found {
-            Some(found) => ports.extend(found),
-            None => return Vec::new(),
+            Some((used, found)) => {
+                serves &= used == Use::Serves;
+                ports.extend(found);
+            }
+            None => return none(),
         }
     }
-    ports.into_iter().collect()
+    (ports.into_iter().collect(), serves)
 }
 
 /// Whether any segment but the launch at `launch` could change a file the
@@ -411,20 +427,38 @@ pub(super) fn may_rewrite(segments: &[crate::CommandSegmentV1], launch: usize) -
 /// the command was judged: `None` when it cannot be read or uses no network,
 /// and otherwise the loopback ports it earns, if any.
 #[cfg_attr(not(unix), allow(dead_code))]
-fn script_ports(script: &str, context: PathContext<'_>) -> Option<Option<BTreeSet<u16>>> {
+fn script_ports(
+    text: &str,
+    segments: &[crate::CommandSegmentV1],
+    launch: usize,
+    script: &str,
+    context: PathContext<'_>,
+) -> Option<Option<(Use, BTreeSet<u16>)>> {
     if !super::read_paths::verified_path_context(context.home_dir, context.cwd) {
         return None;
     }
     let path = super::resolve(script, context)?;
     let (sources, complete) = super::read_graph(Language::Node, Entry::File(path.clone()))?;
-    let network = sources
-        .iter()
-        .any(|source| NODE_NETWORK.is_match(&code_lines(Language::Node, source)));
-    network.then(|| {
-        (complete && in_working_directory(&path, context))
-            .then(|| program_ports(&sources, context.home_dir))
-            .flatten()
-    })
+    // One that uses no network earns nothing, and does not stand in the way of
+    // the program beside it, which is judged with every step of the command.
+    let found = earned(text, segments, launch, &sources, context)?;
+    let bound = complete
+        && in_working_directory(&path, context)
+        && runs_as_read(text, segments, launch, &sources);
+    Some(found.filter(|_| bound))
+}
+
+/// Whether nothing the command runs could answer other machines on a port the
+/// program at `launch` earns. Only macOS needs the check: the Linux box has a
+/// loopback of its own.
+pub(super) fn kept_on_this_machine(
+    segments: &[crate::CommandSegmentV1],
+    launch: usize,
+    sources: &[String],
+    context: PathContext<'_>,
+) -> bool {
+    !cfg!(target_os = "macos")
+        || super::local_servers::stay_on_this_machine(segments, launch, sources, context)
 }
 
 /// Whether the canonical script `path` lies under the working directory,

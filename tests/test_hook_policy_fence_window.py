@@ -49,7 +49,7 @@ def test_review_reacquires_its_binding_after_a_source_fence_wait(monkeypatch, tm
 
     assert result == {"policy_action": "allow"}
     assert [call.kwargs["workspace_policy_observed"] for call in attempt.call_args_list] == [True, False]
-    assert all(call.kwargs["policy_snapshot"] is None for call in attempt.call_args_list)
+    assert all(call.kwargs.get("policy_snapshot") is None for call in attempt.call_args_list)
     wait.pause.assert_called_once_with()
     wait.finish.assert_called_once_with()
 

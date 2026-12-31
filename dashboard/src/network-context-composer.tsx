@@ -1,12 +1,14 @@
 import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { DeliveryDeadline, deliveryLabels, pendingLabel } from "./network-delivery-status";
+import { recipientLabels } from "./network-choice-labels";
+import { DeliveryCard, DeliveryDeadline, deliveryLabels, pendingLabel } from "./network-delivery-status";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { AgentNetworkContextApprovalStaleError, fetchWithGuardAuth, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
+import { AgentNetworkContextApprovalStaleError, cancelAgentNetworkContextSend, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
-import { matchesNetwork, sameProject, noteByteLimit, noteSize } from "./network-note-draft";
+import { matchesNetwork, sameProject, noteSize } from "./network-note-draft";
+import { QuestionFields, disclosureFor, describeSend } from "./network-owner-questions";
 import { LocalClusterNoteDraft, useNoteSender } from "./network-local-note-draft";
 import { useNetworkDraft } from "./use-network-draft";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
@@ -16,8 +18,9 @@ type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
 type Delivery = Pick<AgentNetworkPendingContextSend, "binding" | "recipient_uaid" | "message_id">;
 class DraftError extends Error {}
 
-export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
+export function NetworkContextComposer({ answer, request, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, proposals = [], pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
   answer?: string;
+  request?: string;
   fromApp?: { scope: ContextWorkspaceScope; suggestion: ApprovedSuggestion };
   setupProject?: (choose: (scope: ContextWorkspaceScope) => void) => ReactNode;
   draftRef?: Ref<"busy" | "draft" | "empty">;
@@ -26,6 +29,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   rekeyRequired?: boolean;
   networkId: string;
   recipients: AgentNetworkContextRecipient[];
+  proposals?: import("./guard-api").AgentNetworkContextProposal[];
   pendingSends?: AgentNetworkPendingContextSend[];
   workspaces: ContextWorkspaceScope[];
   gate: GuardApprovalGatePublicConfig | null;
@@ -37,7 +41,8 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   const composer = useRef<HTMLDivElement>(null);
   const [recipient, setRecipient] = useState<AgentNetworkContextRecipient>();
   const [project, setProject] = useState<ContextWorkspaceScope>();
-  const [text, setText] = useState(answer ?? "");
+  const [text, setText] = useState(answer ?? request ?? "");
+  const [question, setQuestion] = useState<boolean | "owner">(!!request && !answer);
   const [work, setWork] = useState<typeof initialWork | null>(null);
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
   const [expiresAt, setExpiresAt] = useState("");
@@ -70,11 +75,12 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   useNetworkDraft(busy || hasDraft);
   useImperativeHandle(draftRef, (): "busy" | "draft" | "empty" => busy || confirm ? "busy" : hasDraft ? "draft" : "empty");
   const title = useRef<HTMLHeadingElement>(null);
-  const fromAnswer = useRef(!!answer);
-  const focusPending = useRef(!!answer);
+  const draftSource = request ? "request" : null;
+  const transfer = useRef(answer ? "answer" : draftSource);
+  const focusPending = useRef(!!transfer.current);
   useLayoutEffect(() => {
     if (!text) {
-      fromAnswer.current = false;
+      transfer.current = null;
       focusPending.current = false;
     } else if (focusPending.current && recipients.length && title.current) {
       title.current.focus();
@@ -90,11 +96,18 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
     }
     previousReceipt.current = receipt;
   }, [receipt, busy]);
-  const chosen = recipients.find(r => r.key_id === recipient?.key_id && r.uaid === recipient.uaid);
+  const recipientName = recipientLabels(recipients);
+  const chosen = recipients.find(r => r.key_id === recipient?.key_id && r.uaid === recipient.uaid && r.local_label === recipient.local_label);
   const recipientKeyId = chosen?.key_id ?? "";
   const currentRecipient = useRef(chosen);
   useLayoutEffect(() => {
     currentRecipient.current = chosen;
+    if (!chosen?.owner_questions && question === "owner" && !binding && !busy) {
+      setQuestion(true);
+      resetSend();
+      setReview(null);
+      setError("Automatic replies are no longer available. Review this draft before sending it for a person to answer.");
+    }
     if (!recipient || chosen || binding || busy) return;
     setRecipient(undefined);
     setSender(undefined);
@@ -102,7 +115,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
     setReview(null);
     setError(recipients.length ? "Recipient changed. Choose who should receive your draft again." :
       "Guard couldn’t verify the recipient. Check pending sends and choose the recipient again.");
-  }, [recipient, recipients.length, chosen, binding, busy]);
+  }, [recipient, recipients.length, chosen, binding, busy, question]);
   const workspace = workspaces.find((scope) => sameProject(scope, project));
   const currentProject = useRef(workspace);
   useLayoutEffect(() => {
@@ -117,6 +130,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   useImperativeHandle(replyRef, () => target => {
     if (busy || importing || confirm || binding || envelope || text || work || loadingNames) return false;
     setRecipient(target);
+    setQuestion(false);
     setSender(undefined);
     setError(null);
     setCanceled(false);
@@ -124,7 +138,8 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
     return true;
   });
   const { size, fits } = noteSize(text, sender);
-  const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
+  const canAsk = chosen?.owner_questions === true && !fromApp && transfer.current !== "answer";
+  const canPrepare = (question !== "owner" || canAsk) && chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = useRef(epoch);
   useLayoutEffect(() => {
     currentEpoch.current = epoch;
@@ -168,7 +183,10 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
       return;
     }
     setState(result.dispatch.state);
-    if (clearDraft && !work && result.dispatch.state !== "expired") setText("");
+    if (clearDraft && !work && result.dispatch.state !== "expired") {
+      setText("");
+      setQuestion(false);
+    }
     if (result.dispatch.state !== "accepted") finish(approved);
     onOutboxChange?.();
   }
@@ -192,7 +210,9 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   async function send(proof?: ContextProof) {
     if (!canPrepare || !chosen || !workspace) return;
     const stillReviewed = () => composer.current && sameProject(workspace, currentProject.current)
-      && currentRecipient.current?.uaid === chosen.uaid && currentRecipient.current.key_id === recipientKeyId;
+      && currentRecipient.current?.uaid === chosen.uaid && currentRecipient.current.key_id === recipientKeyId
+      && currentRecipient.current.local_label === chosen.local_label
+      && (question !== "owner" || currentRecipient.current.owner_questions === true);
     setCanceled(false);
     setBusy(true);
     setError(null);
@@ -205,6 +225,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
       }
       if (!packet) {
         const content = work ? await workDocument(work, Number(epoch), networkId, recipientKeyId) : {
+          disclosure: disclosureFor(question),
           packageId: crypto.randomUUID(),
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), text,
         };
@@ -294,17 +315,11 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   }
 
   async function cancelSend(approved: AgentNetworkContextApproval) {
-    const digest = approved.effect_digest;
     setBusy(true);
     setCanceled(false);
     setError(null);
     try {
-      if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error();
-      const response = await fetchWithGuardAuth(`/v1/agent-network/hooks/effect/${digest}/cancel`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
-      });
-      const result = response.ok && await response.json();
-      if (result?.state !== "canceled" || result.effect_digest !== digest) throw new Error();
+      await cancelAgentNetworkContextSend(approved.effect_digest);
       finish(approved);
       if (binding) resetSend();
       setCanceled(true);
@@ -344,6 +359,8 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   let heading = "Share a context note";
   if (receipt) heading = "Delivery details";
   else if (work) heading = "Request work";
+  else if (question) heading = "Ask your agent";
+  if (question === "owner" && !busy && !envelope) sendLabel = "Send to my agent for a reply";
   return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
     <h3 ref={title} tabIndex={-1} className="font-medium text-brand-dark">{heading}</h3>
     {importFailed && <div className="space-y-2">
@@ -352,11 +369,11 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
         <ActionButton variant="quiet" onClick={() => { setImportFailed(false); setImporting(fromApp); }}>Check note again</ActionButton>}
     </div>}
     {!binding && !recipients.length && text &&
-      <LocalClusterNoteDraft brokerOnly={fromAnswer.current} key={fromApp?.suggestion.proposalId} text={text} discard={() => setText("")} />}
+      <LocalClusterNoteDraft brokerOnly={!!transfer.current} key={fromApp?.suggestion.proposalId} text={text} discard={() => setText("")} />}
     {incomplete && <p role="alert">Guard couldn’t match some pending sends to this Cluster. Refresh to check again.</p>}
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="break-all">{send.recipient_uaid}</span>
+        <span className="break-all">{recipientName(send.binding.recipient_key_id, send.recipient_uaid)}</span>
         <Badge tone="info">{pendingLabel(send)}</Badge>
         <DeliveryDeadline value={send.expires_at} />
         <ActionButton variant="quiet" disabled={busy || confirm || envelope !== null} onClick={() => {
@@ -373,12 +390,13 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
         Recipient
         <select id={`${id}-recipient`} aria-describedby={`${id}-privacy`} value={recipientKeyId} onChange={(event) => {
           setRecipient(recipients.find(r => r.key_id === event.target.value));
+          setQuestion(!!question);
           setSender(undefined);
           setError(null);
         }}
           className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm">
           <option value="">Choose a verified recipient</option>
-          {recipients.map((recipient) => <option key={recipient.key_id} value={recipient.key_id}>{recipient.uaid}</option>)}
+          {recipients.map((recipient) => <option key={recipient.key_id} value={recipient.key_id}>{recipientName(recipient.key_id, recipient.uaid)}</option>)}
         </select>
       </label>
       {workspaces.length === 0 ? <div id={`${id}-project`} tabIndex={-1} className="min-w-0 text-sm">
@@ -419,63 +437,30 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
         </p>}
       </div>
       <p id={`${id}-privacy`} className="text-sm text-slate-600 sm:col-span-2">
-        {chosen ? <>Sending to <bdi className="break-all font-medium">{chosen.uaid}</bdi>. </> : "Guard sends to the selected recipient. "}
+        {chosen ? <>Sending to <bdi className="break-all font-medium">{recipientName(chosen.key_id, chosen.uaid)}</bdi>. </> : "Guard sends to the selected recipient. "}
         Other members have the group keys and could read a copy. For privacy, use a Cluster with just the two of you.
       </p>
+      {chosen?.local_label && <details className="break-all text-sm sm:col-span-2">
+        <summary>Connection details</summary>Connection address · <bdi>{chosen.uaid}</bdi>
+      </details>}
       {(epoch != null || work) && <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2">Send
         <select className="min-h-11 rounded-lg border border-slate-300 bg-white px-3" value={work?.mode ?? "note"}
           onChange={e => {
             setError(null);
             const mode = e.target.value;
+            setQuestion(!!question);
             setWork(mode === "plan" || mode === "run" ? { ...(work ?? initialWork), mode } : null);
           }}>
           <option value="note">Context note</option><option value="plan">Request a plan</option><option value="run">Request a run</option>
         </select>
       </label>}
       {work ? <WorkFields draft={work} onChange={change => setWork(previous => previous && { ...previous, ...change })} />
-      : <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2" htmlFor={`${id}-note`}>
-        Context
-        <textarea id={`${id}-note`} value={text} rows={5} maxLength={noteByteLimit} aria-invalid={!fits}
-          aria-describedby={`${id}-privacy ${id}-limit`} onChange={(event) => setText(event.target.value)}
-          className="resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm" />
-        <span id={`${id}-limit`} className="text-xs font-normal text-slate-600">
-          {fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes."}
-        </span>
-      </label>}
-      {!work && !text && <div className="sm:col-span-2">
-        <ActionButton variant="quiet" onClick={() => {
-          setError(null);
-          document.getElementById(id + "-note")?.focus();
-          setText("Hello from Guard. Can you confirm you received this encrypted note?");
-        }}>Draft a connection check</ActionButton>
-        <p className="mt-1 text-sm text-slate-600">Review the note before sending. It requests a reply and gives no permission to run work.</p>
-      </div>}
+      : <QuestionFields {...{ id, text, setText, question, setQuestion, fits, size, canAsk }} clearError={() => setError(null)} />}
     </fieldset>}
     {canceled && <p role="status">Send canceled before delivery started.</p>}
     {error && !unavailable && <p role="alert" className="text-sm text-amber-800">{error}</p>}
-    {message && <div role="status" aria-atomic="true">
-      <p className="mb-2 break-all text-sm">To <bdi>{receipt?.recipient_uaid}</bdi></p>
-      <Badge tone={state === "peer_verified" ? "success" : "info"}>{message}</Badge>
-      {!unavailable && state && state !== "expired" && <>
-        <ol aria-label="Delivery progress" className="my-3 flex items-start gap-2 text-xs font-medium text-slate-700">
-          {["Encrypted", "Relayed", "Received on device"].map((label, index) => {
-            const confirmed = index < 2 || state === "peer_verified";
-            return <li key={label} className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-              <span aria-hidden className={`mb-1 block h-1 rounded-full motion-safe:transition-colors ${confirmed ? "bg-emerald-600" : "border border-dashed border-slate-500"}`} />
-              {label}<span className="sr-only">{confirmed ? " confirmed" : " unverified"}</span>
-            </li>;
-          })}
-        </ol>
-        <p className="text-sm text-slate-700">
-          {state === "peer_verified" && "The receiving device signed a receipt for this message. It may still be unread."}
-          {state === "accepted" && "Waiting for the receiving device to confirm delivery. You can leave this screen and check again later."}
-          {state === "acknowledged" && "Guard could not verify a receipt from the receiving device."}
-          {state !== "accepted" && " Guard cannot tell whether the app opened this message."}
-          {" "}Saving context and running work require separate approval.
-        </p>
-      </>}
-      {!unavailable && (state === null || state === "accepted") && <DeliveryDeadline value={expiresAt} />}
-    </div>}
+    {message && receipt && <DeliveryCard message={message} receipt={receipt} state={state} expiresAt={expiresAt}
+      unavailable={!!unavailable} proposals={proposals} name={recipientName(receipt.binding.recipient_key_id, receipt.recipient_uaid)} />}
     <div className="flex flex-wrap items-center gap-3">
       {!binding && rekeyRequired && !envelope && <p role="status">Update Cluster keys before preparing another send.</p>}
       {!binding && recipients.length > 0 && <ActionButton disabled={busy || loadingNames || !canPrepare} onClick={() => {
@@ -493,12 +478,12 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
       {binding && state === null && cancelButton(pending)}
       {binding && (state !== null || !envelope) &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => {
-          if (envelope) { setText(""); setWork(null); setSender(undefined); }
+          if (envelope) { setText(""); setWork(null); setSender(undefined); setQuestion(false); }
           resetSend(); setError(null);
         }}>{returnLabel}</ActionButton>}
     </div>
     <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"
-      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"}${sender ? " as " + sender.name : ""} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
+      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : describeSend(question, text)}${sender ? " as " + sender.name : ""} to ${chosen?.local_label ? chosen.local_label + " · " : ""}${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
       confirmLabel="Approve and send" error={error} pending={busy} onCancel={() => { if (!busy) setReview(null); }}
       onConfirm={(proof) => { void send(proof); }} />
   </div>;

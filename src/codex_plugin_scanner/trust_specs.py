@@ -125,49 +125,7 @@ PLUGIN_SPEC_SHA256 = "8d3571f5a12a9665f39d4efe96d535884fff55467aa04eede8e485bbb2
 PLUGIN_TRUST_SPEC = _read_packaged_trust_spec("plugin-baseline.v1.json", expected_sha256=PLUGIN_SPEC_SHA256)
 
 
-INSTRUCTION_TRUST_SPEC = TrustSpecDefinition(
-    spec_id="HOL-HCS-INSTRUCTION-TRUST-DRAFT",
-    version="0.1.0",
-    label="Instruction Trust",
-    spec_path="docs/trust/instruction-trust-draft.md",
-    derived_from=("HCS-26", "HCS-28"),
-    profile_id="hol-instruction-trust/baseline",
-    profile_version="0.1",
-    adapters=(
-        TrustAdapterSpec(
-            adapter_id="instruction.structure",
-            label="Instruction Structure",
-            weight=0.25,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="instruction.scope-clarity",
-            label="Scope Clarity",
-            weight=0.20,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="instruction.operational-boundaries",
-            label="Operational Boundaries",
-            weight=0.25,
-            component_keys=("score",),
-            contribution_mode="conditional",
-        ),
-        TrustAdapterSpec(
-            adapter_id="instruction.governance",
-            label="Governance",
-            weight=0.15,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-        TrustAdapterSpec(
-            adapter_id="instruction.provenance",
-            label="Provenance",
-            weight=0.15,
-            component_keys=("score",),
-            contribution_mode="universal",
-        ),
-    ),
+INSTRUCTION_SPEC_SHA256 = "03cd4f9dd1f6a5bb3c9ad6058c7f07b3747ab3ec871040cbab584e3e561eb2d0"
+INSTRUCTION_TRUST_SPEC = _read_packaged_trust_spec(
+    "instruction-baseline.v1.json", expected_sha256=INSTRUCTION_SPEC_SHA256
 )

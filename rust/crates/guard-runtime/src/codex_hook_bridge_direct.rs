@@ -15,13 +15,14 @@
 //! a hook whose daemon context the bridge cannot reproduce exactly all take
 //! the daemon path unchanged.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use crate::claude_hook_bridge_http::remaining;
 use crate::claude_hook_bridge_render::py_strip;
+use crate::codex_hook_bridge_direct_paths::{resolved_directory, settled};
 #[cfg(unix)]
 use crate::codex_hook_bridge_direct_resident::send_to_live_resident;
 use crate::codex_hook_bridge_direct_resident::{
@@ -153,16 +154,6 @@ pub(crate) fn parse_hook_query(query: &str) -> Option<HookQuery> {
     Some(parsed)
 }
 
-/// The resolved absolute directory the daemon would use for a query value.
-/// Relative and `~` paths, and paths that do not resolve, return `None`.
-fn resolved_directory(value: &str) -> Option<PathBuf> {
-    let stripped = py_strip(value);
-    if !stripped.starts_with('/') {
-        return None;
-    }
-    std::fs::canonicalize(stripped).ok()
-}
-
 fn path_text(path: &Path) -> Option<String> {
     path.to_str().map(str::to_owned)
 }
@@ -193,7 +184,7 @@ pub(crate) fn direct_request(
     {
         return None;
     }
-    let resolved_guard_home = std::fs::canonicalize(guard_home).ok()?;
+    let resolved_guard_home = settled(guard_home)?;
     if resolved_directory(query.guard_home.as_deref()?)? != resolved_guard_home {
         return None;
     }
@@ -259,7 +250,7 @@ fn bounded_request(
     let name = BOUNDED_DIRECT_HARNESSES
         .iter()
         .find(|name| **name == harness)?;
-    let resolved_guard_home = std::fs::canonicalize(guard_home).ok()?;
+    let resolved_guard_home = settled(guard_home)?;
     if resolved_guard_home.as_path() != guard_home {
         return None;
     }
@@ -279,7 +270,7 @@ pub(crate) fn grok_direct_request(
     data: &str,
     budget: Duration,
 ) -> Option<Vec<u8>> {
-    let resolved_guard_home = std::fs::canonicalize(guard_home).ok()?;
+    let resolved_guard_home = settled(guard_home)?;
     if resolved_guard_home.as_path() != guard_home {
         return None;
     }
