@@ -342,6 +342,10 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const firstUse = route === "/clusters" && activeTab === "activity" && status?.enabled &&
     !statusUnavailable && !status.recovery_required && !hasCluster;
   const showCreation = creatingNetwork && !uncertain && status?.enabled && !statusUnavailable && !status.recovery_required;
+  const profiles = status?.enabled && !status.recovery_required && canEnroll !== false && status.enrollment_auth === "cloud_dpop_v1" &&
+    <div hidden={statusUnavailable} inert={statusUnavailable}>
+      <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} />
+    </div>;
   const membership = <section className={setup ? "mx-auto max-w-2xl" : "rounded-2xl border border-brand-dark/10 bg-surface-1 p-6 sm:p-8"}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -376,6 +380,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
         </div>
       )}
       <ClusterAccess showList={route === "/clusters" && !statusUnavailable && !status?.recovery_required}
+        cloudSetup={routeNetworkId ? profiles : null} showProfiles={activeTab === "agents"}
         localNetworks={localNetworks} openNetwork={openNetwork} networkLabel={networkLabel} savedNetwork={savedNetwork}
         selectedNetwork={selectedNetwork} statusUnavailable={statusUnavailable} refreshNetworkStatus={refreshNetworkStatus}
         connectOwner={canAdd && canEnroll ? () => setSection({ route, tab: "agents", owner: enrollmentScope, inviteSetup: true }) : undefined} />
@@ -395,10 +400,6 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   </section>;
   if (setup) return <div ref={workspace} className="py-4 pb-12">{membership}</div>;
   const showMembershipFirst = !firstUse && !routeNetworkId && (activeTab === 'activity' || (activeTab === 'agents' && !localNetworks.length && canEnroll === false));
-  const profiles = status?.enabled && !status.recovery_required && canEnroll !== false && status.enrollment_auth === "cloud_dpop_v1" &&
-    <div hidden={statusUnavailable} inert={statusUnavailable}>
-      <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} />
-    </div>;
   return <div ref={workspace} className={routeNetworkId ? "space-y-3 pb-12 sm:space-y-8" : "space-y-8 pb-12"}>
     {firstUse ? <>
       <NetworkStart navigate={props.onNavigate} />
@@ -472,7 +473,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
             checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} onNavigate={props.onNavigate} />
           {!selectedNetwork?.local_app_setup && <DesktopAppHints apps={status.desktop_apps} onReview={selectedNetwork ? () => openContext() : undefined} />}
         </div> : null}
-    {savedNetwork && activeTab === "agents" && profiles}
+    {savedNetwork && !savedNetwork.can_invite && activeTab === "agents" && profiles}
     {activeTab === 'agents' && !localPicker && rosterState === 'failed' && <div role="status">
       Guard could not read the live agent roster. <ActionButton variant="quiet" onClick={() => setRosterRevision(v => v + 1)}>Retry app list</ActionButton>
     </div>}
