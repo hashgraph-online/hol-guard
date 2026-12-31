@@ -451,7 +451,7 @@ jobs:
           export HOL_GUARD_SURFACE_INSTALLED_WHEEL="${wheels[0]}"
           export HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime"
           export HOL_GUARD_NATIVE_BINARY="$runtime"
-          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py --tb=short
       - name: Prove installed macOS prior stable surface read retirement
         shell: bash
         env:
@@ -471,7 +471,7 @@ jobs:
           export HOL_GUARD_SURFACE_INSTALLED_WHEEL="${wheels[0]}"
           export HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime"
           export HOL_GUARD_NATIVE_BINARY="$runtime"
-          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py --tb=short
       - name: Prove installed macOS current local CLI history replay
         shell: bash
         env:

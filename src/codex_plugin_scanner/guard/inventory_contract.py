@@ -82,6 +82,7 @@ from .inventory_contract_redaction import _safe_source_detail as _safe_source_de
 from .inventory_contract_redaction import redact_headers as redact_headers
 from .inventory_contract_redaction import redact_local_path as redact_local_path
 from .inventory_contract_redaction import redact_url as redact_url
+from .native_aibom_attribution import project_attributions
 from .native_inventory_item_classification import native_inventory_item_classification
 from .native_inventory_scan_findings import (
     InventoryScanFindingsUnavailableError,
@@ -347,6 +348,9 @@ def inventory_snapshot_from_detection(
         include_symlinks=include_symlinks,
         follow_unsafe_symlinks=follow_unsafe_symlinks,
     )
+    attributions = project_attributions(
+        artifact_tuple, source_evidence, cisco_runs=cisco_runs, workspace_dir=workspace_dir
+    )
     classification_entries = [
         _artifact_classification_entry(
             harness,
@@ -356,12 +360,15 @@ def inventory_snapshot_from_detection(
             workspace_dir=workspace_dir,
             source_evidence=evidence,
             cisco_runs=cisco_runs,
+            attribution=attribution,
         )
-        for artifact, evidence in zip(artifact_tuple, source_evidence, strict=True)
+        for artifact, evidence, attribution in zip(artifact_tuple, source_evidence, attributions, strict=True)
     ]
     classifications = native_inventory_item_classification(classification_entries)
     items: list[GuardAgentInventoryItem] = []
-    for artifact, entry, classification in zip(artifact_tuple, classification_entries, classifications, strict=True):
+    for artifact, entry, classification, attribution in zip(
+        artifact_tuple, classification_entries, classifications, attributions, strict=True
+    ):
         item = _item_from_artifact(
             harness,
             artifact,
@@ -382,6 +389,7 @@ def inventory_snapshot_from_detection(
                 workspace_dir=workspace_dir,
                 cisco_runs=cisco_runs,
                 trust_attestation_context=trust_attestation_context,
+                attribution=attribution,
             )
         )
     config_paths = tuple(dict.fromkeys(str(path) for path in getattr(detection, "config_paths", ())))

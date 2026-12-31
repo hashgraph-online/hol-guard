@@ -35,11 +35,13 @@ from .aibom_scanner_attribution import (
     _MCP_ITEM_KINDS,
     _cisco_layer_requests,
     _cisco_run_target_path,
+    _local_mcp_security_findings,
+    _local_skill_security_findings,
     _matches_mcp_cisco_run,
     _matches_skill_cisco_run,
-    _paths_related,
     _trust_root_for_artifact,
 )
+from .native_aibom_attribution import UNAVAILABLE, Attribution, Projection, materialize_attribution
 from .native_context import _native_runtime_status_memo
 from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from .trust_metadata_boundary import separate_untrusted_adapter_trust_metadata
@@ -116,13 +118,17 @@ def apply_local_trust_metadata(
     metadata: dict[str, object],
     workspace_dir: Path | None,
     cisco_runs: tuple[object, ...] = (),
+    attribution: Projection = None,
 ) -> dict[str, object]:
     enriched = separate_untrusted_adapter_trust_metadata(metadata)
+    if attribution is UNAVAILABLE:
+        return enriched
+    projection = attribution if isinstance(attribution, Attribution) else None
     domain = None
     if item_kind in _LOCAL_BASELINE_ITEM_KINDS:
         try:
             domain = _local_trust_domain_for_artifact(
-                artifact, item_kind=item_kind, metadata=enriched, workspace_dir=workspace_dir
+                artifact, item_kind=item_kind, metadata=enriched, workspace_dir=workspace_dir, attribution=projection
             )
         except NativeManifestValidationError:
             domain = None
@@ -141,25 +147,36 @@ def apply_local_trust_metadata(
             instruction, domain = domain, None
         else:
             domain = legacy_instruction_domain(domain)
-    cisco_layers = _cisco_layer_requests(
-        artifact,
-        item_kind=item_kind,
-        cisco_runs=cisco_runs,
-        workspace_dir=workspace_dir,
-        render_run=_run_request,
-    )
-    security = _local_skill_security_request(
-        artifact,
-        item_kind=item_kind,
-        metadata=enriched,
-        cisco_runs=cisco_runs,
-        workspace_dir=workspace_dir,
-    ) or _local_mcp_security_request(
-        artifact,
-        item_kind=item_kind,
-        cisco_runs=cisco_runs,
-        workspace_dir=workspace_dir,
-    )
+    if projection is not None:
+        cisco_layers, security = materialize_attribution(
+            projection,
+            artifact=artifact,
+            item_kind=item_kind,
+            metadata=enriched,
+            cisco_runs=cisco_runs,
+            render_run=_run_request,
+            render_finding=lambda finding, file: _finding_request(finding, file=file),
+        )
+    else:
+        cisco_layers = _cisco_layer_requests(
+            artifact,
+            item_kind=item_kind,
+            cisco_runs=cisco_runs,
+            workspace_dir=workspace_dir,
+            render_run=_run_request,
+        )
+        security = _local_skill_security_request(
+            artifact,
+            item_kind=item_kind,
+            metadata=enriched,
+            cisco_runs=cisco_runs,
+            workspace_dir=workspace_dir,
+        ) or _local_mcp_security_request(
+            artifact,
+            item_kind=item_kind,
+            cisco_runs=cisco_runs,
+            workspace_dir=workspace_dir,
+        )
     if domain is None and instruction is None and mcp_surface is None and not cisco_layers and security is None:
         return enriched
 
@@ -359,7 +376,9 @@ def _local_skill_security_request(
         "scanner": "skill",
         "entity_type": "skill",
         "run": _run_request(run),
-        "findings": _local_skill_security_findings(run, skill_root=trust_root),
+        "findings": _local_skill_security_findings(
+            run, skill_root=trust_root, render_finding=lambda finding, file: _finding_request(finding, file=file)
+        ),
     }
 
 
@@ -392,57 +411,12 @@ def _local_mcp_security_request(
         "scanner": "mcp",
         "entity_type": item_kind,
         "run": _run_request(run),
-        "findings": _local_mcp_security_findings(run, scan_root=_cisco_run_target_path(run) or trust_root),
+        "findings": _local_mcp_security_findings(
+            run,
+            scan_root=_cisco_run_target_path(run) or trust_root,
+            render_finding=lambda finding, file: _finding_request(finding, file=file),
+        ),
     }
-
-
-def _local_mcp_security_findings(
-    run: object,
-    *,
-    scan_root: Path,
-) -> list[dict[str, object]]:
-    results: list[dict[str, object]] = []
-    try:
-        resolved_scan_root = scan_root.resolve()
-    except OSError:
-        resolved_scan_root = scan_root
-    for finding in tuple(getattr(run, "findings", ()) or ()):
-        file_path = getattr(finding, "file_path", None)
-        if isinstance(file_path, str) and file_path.strip():
-            raw_path = Path(file_path)
-            path = raw_path if raw_path.is_absolute() else scan_root / raw_path
-            if not _paths_related(scan_root, path):
-                continue
-            try:
-                relative_file = str(path.resolve().relative_to(resolved_scan_root))
-            except ValueError:
-                relative_file = path.name
-        else:
-            relative_file = ".mcp.json"
-        results.append(_finding_request(finding, file=relative_file))
-    return results
-
-
-def _local_skill_security_findings(
-    run: object,
-    *,
-    skill_root: Path,
-) -> list[dict[str, object]]:
-    results: list[dict[str, object]] = []
-    for finding in tuple(getattr(run, "findings", ()) or ()):
-        file_path = getattr(finding, "file_path", None)
-        if isinstance(file_path, str) and file_path.strip():
-            path = Path(file_path)
-            if not _paths_related(skill_root, path):
-                continue
-            try:
-                relative_file = str(path.resolve().relative_to(skill_root.resolve()))
-            except ValueError:
-                relative_file = path.name
-        else:
-            relative_file = "SKILL.md"
-        results.append(_finding_request(finding, file=relative_file))
-    return results
 
 
 def _metadata_string(metadata: dict[str, object], key: str) -> str | None:
@@ -456,8 +430,13 @@ def _local_trust_domain_for_artifact(
     item_kind: InventoryItemKind,
     metadata: dict[str, object],
     workspace_dir: Path | None,
+    attribution: Attribution | None = None,
 ) -> TrustDomainScore | InstructionTrustInput | McpSurfaceFacts | None:
-    trust_root = _trust_root_for_artifact(artifact, item_kind=item_kind, workspace_dir=workspace_dir)
+    trust_root = (
+        attribution.root
+        if attribution is not None
+        else _trust_root_for_artifact(artifact, item_kind=item_kind, workspace_dir=workspace_dir)
+    )
     if trust_root is None:
         return None
     if item_kind == "plugin":

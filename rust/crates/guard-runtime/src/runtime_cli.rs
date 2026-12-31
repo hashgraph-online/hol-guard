@@ -930,6 +930,12 @@ pub(super) fn run() -> Result<(), String> {
             write_json(&crate::harness_scanner_coverage::project(&bytes)?)
         }
         [command, flag]
+            if command == crate::aibom_scanner_attribution::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::aibom_scanner_attribution::project_batch(&bytes)?)
+        }
+        [command, flag]
             if command == crate::harness_scanner_coverage::REPORT_COMMAND && flag == "--stdin" =>
         {
             let bytes = read_stdin_bounded()?;

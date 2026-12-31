@@ -16,6 +16,7 @@ from .harness_context import HarnessContext
 from .inventory_contract import GuardAgentInventorySnapshot
 from .inventory_contract_constants import _AIBOM_METADATA_KEYS  # pyright: ignore[reportPrivateUsage]
 from .mdm.runtime_request import runtime_answer, runtime_offers
+from .native_aibom_attribution import project_attributions
 
 _FEATURE = "native-aibom-stored-export-v1"
 _COMMAND = "aibom-stored-export"
@@ -186,6 +187,14 @@ def _evidence(
             raise _failed()
         seen.add(index)
         validated.append((index, expected))
+    uncached = [(index, artifact) for index, artifact in validated if offset + index not in cached]
+    projections = project_attributions(
+        [SimpleNamespace(**artifact) for _, artifact in uncached],
+        [{"item_kind": "skill"} for _ in uncached],
+        cisco_runs=(),
+        workspace_dir=context.workspace_dir,
+    )
+    by_index = dict(zip((index for index, _ in uncached), projections, strict=True))
     result: list[dict[str, object]] = []
     for index, artifact in validated:
         original = offset + index
@@ -200,6 +209,7 @@ def _evidence(
                         item_kind="skill",
                         metadata={"artifactType": "skill_file"},
                         workspace_dir=context.workspace_dir,
+                        attribution=by_index[index],
                     )
                 ),
             )
