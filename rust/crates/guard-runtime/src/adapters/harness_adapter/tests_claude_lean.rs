@@ -121,6 +121,30 @@ fn a_sub_agent_rule_of_the_user_shows() {
 }
 
 #[test]
+fn a_rule_with_a_wildcard_counts_in_the_lean_status() {
+    for (rule, subagents, workflows) in [
+        ("Work*", true, false),
+        ("*flow", true, false),
+        ("W*k*w", true, false),
+        ("*", false, false),
+        ("Agent*", false, true),
+        ("Agent(Explore)", true, true),
+        ("Agent(*)x", true, true),
+        ("Work*s", true, true),
+        ("mcp__*", true, true),
+    ] {
+        let home = guarded(json!({"permissions": {"deny": [rule]}}));
+        let state = switch(&home, "enable", json!({}))["state"].clone();
+        assert_eq!(state["subagents"], subagents, "{rule}");
+        assert_eq!(state["workflows"], workflows, "{rule}");
+        // Guard adds and takes back only its own exact names.
+        switch(&home, "enable", json!({"workflows": false}));
+        switch(&home, "disable", json!({}));
+        assert_eq!(saved(&home)["permissions"]["deny"], json!([rule]));
+    }
+}
+
+#[test]
 fn a_limit_the_user_set_stays() {
     for extra in [
         json!({"autoCompactWindow": 120_000}),

@@ -240,7 +240,10 @@ fn view(settings: &Object, path: &Path, record: Option<&Record>) -> Value {
     let state = state(settings, record);
     let on = record.filter(|_| state == State::On);
     let deny = section(settings, "permissions").map_or_else(Vec::new, |found| list(found, "deny"));
-    let denied = |tool: &str| deny.contains(&files::text(tool));
+    let denied = |tool: &str| {
+        deny.iter()
+            .any(|rule| matches!(rule, PyVal::Str(rule) if names_tool(rule, tool)))
+    };
     json!({
         "schema": SCHEMA,
         "state": match state {
@@ -253,6 +256,26 @@ fn view(settings: &Object, path: &Path, record: Option<&Record>) -> Value {
         "workflows": !denied(WORKFLOW_TOOL),
         "config_path": path.to_string_lossy(),
     })
+}
+
+/// Whether a deny rule takes the whole tool away. Claude Code reads `*` in the
+/// tool's name; a rule with a specifier, `Agent(Explore)`, leaves the tool.
+fn names_tool(rule: &str, tool: &str) -> bool {
+    let Some((start, rest)) = rule.split_once('*') else {
+        return rule == tool;
+    };
+    let Some(mut left) = tool.strip_prefix(start) else {
+        return false;
+    };
+    let mut parts: Vec<&str> = rest.split('*').collect();
+    let end = parts.pop().unwrap_or_default();
+    for part in parts {
+        let Some(at) = left.find(part) else {
+            return false;
+        };
+        left = &left[at + part.len()..];
+    }
+    left.ends_with(end)
 }
 
 fn number(value: u64) -> PyVal {
