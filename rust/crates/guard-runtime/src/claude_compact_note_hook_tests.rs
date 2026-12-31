@@ -174,3 +174,65 @@ fn only_the_end_of_a_huge_session_is_read() {
     assert!(!short.contains("An old message."));
     assert!(short.ends_with("- A new message."));
 }
+
+/// A chat of `jobs` jobs, each with a rule in the middle of its message, and
+/// a last one with `edits` edits.
+fn long_chat(homes: &Homes, jobs: usize, edits: usize) -> PathBuf {
+    let filler = |job: usize| format!("Background number {job} about the work at hand. ").repeat(9);
+    let mut rows: Vec<Value> = (0..jobs)
+        .map(|job| {
+            let said = format!(
+                "Job {job}. {}Rule {job} holds. {}",
+                filler(job),
+                filler(job + 500)
+            );
+            json!({"type": "user", "message": {"content": said}})
+        })
+        .collect();
+    for edit in 0..edits {
+        let id = format!("t{edit}");
+        let new = format!("value_{edit} = {}", "1 + ".repeat(120));
+        let input =
+            json!({"file_path": format!("/w/file{edit}.py"), "old_string": "x", "new_string": new});
+        let call = json!({"type": "tool_use", "id": id, "name": "Edit", "input": input});
+        let result = json!({"type": "tool_result", "tool_use_id": id, "content": "ok"});
+        rows.push(json!({"type": "assistant", "message": {"content": [call]}}));
+        rows.push(json!({"type": "user", "message": {"content": [result]}}));
+    }
+    let path = homes.project().join(format!("{ID}.jsonl"));
+    let lines: Vec<String> = rows.iter().map(Value::to_string).collect();
+    fs::write(&path, lines.join("\n")).unwrap();
+    path
+}
+
+fn messages_part(context: &str) -> usize {
+    units(&context[context.find("The user's own earlier messages").unwrap()..])
+}
+
+#[test]
+fn the_messages_use_the_room_the_job_leaves() {
+    let homes = Homes::new(100_000);
+    let context = homes.context("compact", &long_chat(&homes, 30, 0));
+    assert!(
+        messages_part(&context) > 9_000,
+        "{}",
+        messages_part(&context)
+    );
+    assert!(units(&context) <= LONGEST_CONTEXT);
+    assert!(context.contains("- Job 0. ") && context.contains("- Job 29. "));
+}
+
+#[test]
+fn the_edits_give_way_to_many_messages_only() {
+    let homes = Homes::new(100_000);
+    let shown = |context: &str| context.matches("  + value_").count();
+    let few = homes.context("compact", &long_chat(&homes, 2, 8));
+    let many = homes.context("compact", &long_chat(&homes, 30, 8));
+    assert!(messages_part(&many) > 7_500, "{}", messages_part(&many));
+    assert!(shown(&few) > shown(&many) && shown(&many) > 0);
+    // The newest edit is the one still shown.
+    assert!(many.contains("  + value_7"));
+    for context in [few, many] {
+        assert!(units(&context) <= LONGEST_CONTEXT);
+    }
+}

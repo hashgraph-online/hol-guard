@@ -21,8 +21,9 @@ use command::runs_tests;
 use said::{cut_end, cut_middle, cut_start, prefixed, typed, unrepeated};
 pub(crate) use said::{head, units};
 
-/// The most the user's messages take, counted as Claude Code counts.
-pub(crate) const MESSAGES_BUDGET: usize = 6_000;
+/// What the user's messages may take before the edits of the job in progress
+/// are shortened, counted as Claude Code counts.
+pub(crate) const MESSAGES_BUDGET: usize = 8_000;
 const EDITS_BUDGET: usize = 3_000;
 const SHORTEST_MESSAGE: usize = 80;
 const REMOVED_LINES: usize = 300;
@@ -162,6 +163,17 @@ impl Session {
         }
     }
 
+    /// The budget with which `messages_note` cuts nothing.
+    pub(crate) fn messages_size(&self) -> usize {
+        let messages = unrepeated(&self.messages);
+        if messages.is_empty() {
+            return 0;
+        }
+        let lines: usize = messages.iter().map(|message| units(message) + 3).sum();
+        // `messages_note` writes nothing into less room than one short message.
+        units(MESSAGES_HEAD) + 1 + lines.max(SHORTEST_MESSAGE + 1)
+    }
+
     /// The user's messages within `budget`, the longest ones cut so that all
     /// of them fit.
     pub(crate) fn messages_note(&self, budget: usize) -> Option<String> {
@@ -202,31 +214,47 @@ impl Session {
         Some(lines.join("\n"))
     }
 
-    pub(crate) fn job_note(&self) -> Option<String> {
+    /// Where the job in progress stands. The edits take what `budget` leaves
+    /// them; the last test run and the files read are always named.
+    pub(crate) fn job_note(&self, budget: usize) -> Option<String> {
         if self.edits.is_empty() && self.test.is_none() && self.reads.is_empty() {
             return None;
         }
-        let mut lines = vec![JOB_HEAD.to_owned()];
-        if !self.edits.is_empty() {
-            lines.push(EDITS_HEAD.to_owned());
-        }
-        let mut room = EDITS_BUDGET;
+        let state = self.test_and_reads();
+        let heads = units(JOB_HEAD) + units(EDITS_HEAD) + 2;
+        let others = heads + state.iter().map(|line| units(line) + 1).sum::<usize>();
+        let mut room = budget.saturating_sub(others).min(EDITS_BUDGET);
         let mut named = HashSet::new();
+        let mut edits = Vec::new();
         for edit in self.edits.iter().rev() {
             let mut line = edit.shown();
-            if units(&line) > room {
+            if units(&line) >= room {
                 if named.contains(&edit.path) {
                     continue;
                 }
                 line = format!("- {}: edited", edit.path);
             }
             // A line that does not fit leaves the room to shorter ones.
-            if let Some(left) = room.checked_sub(units(&line)) {
+            if let Some(left) = room.checked_sub(units(&line) + 1) {
                 room = left;
                 named.insert(&edit.path);
-                lines.push(line);
+                edits.push(line);
             }
         }
+        if !edits.is_empty() {
+            edits.insert(0, EDITS_HEAD.to_owned());
+        }
+        if edits.is_empty() && state.is_empty() {
+            return None;
+        }
+        let mut lines = vec![JOB_HEAD.to_owned()];
+        lines.extend(edits);
+        lines.extend(state);
+        Some(lines.join("\n"))
+    }
+
+    fn test_and_reads(&self) -> Vec<String> {
+        let mut lines = Vec::new();
         if let Some(test) = &self.test {
             lines.push(format!(
                 "Last test run: `{}`\nIts output ended with:\n{}",
@@ -245,7 +273,7 @@ impl Session {
                 .collect();
             lines.push(format!("Already read: {}", files.join("; ")));
         }
-        Some(lines.join("\n"))
+        lines
     }
 }
 
