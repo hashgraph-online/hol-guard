@@ -403,13 +403,15 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
             <summary className="cursor-pointer font-medium">Share the invite manually</summary>
             <CopyValue id="network-signed-invite" label="Signed invite" value={JSON.stringify(prepared.invite)} />
           </details>}
-          {!stale && (!cloud || !prepared.inviteQueued || !prepared.relayQueued) && <>
+          {!stale && (!cloud || !prepared.inviteQueued) && <>
           <p className="mt-4 text-sm text-slate-700">On a trusted call, read this code to the member. Ask them to check every group before joining.</p>
           <OwnerCode fingerprint={prepared.invite.owner_fingerprint_sha256} />
-          <p className="mt-4 text-sm text-brand-dark/80">If the Cluster already has members, send them this membership update so they can continue receiving messages.</p>
+          </>}
+          {!stale && <>
+          <p className="mt-4 text-sm text-brand-dark/80">Send this update to existing members who receive updates manually so they can keep receiving messages.</p>
           <CopyValue id="network-membership-update" label="Membership update" value={JSON.stringify(prepared.membershipUpdate)} />
           {!prepared.relayQueued ? (
-            <p className="mt-3 text-sm text-brand-dark" role="status">The relay queue is full. Share this membership update with existing members.</p>
+            <p className="mt-3 text-sm text-brand-dark" role="status">Automatic delivery wasn’t confirmed. Share this update with all existing members.</p>
           ) : null}
           {prepared.relayEnabled ? <p className="mt-3 text-sm text-brand-dark" role="status">Future membership updates will be sent to this member through the relay.</p> : null}
           </>}
