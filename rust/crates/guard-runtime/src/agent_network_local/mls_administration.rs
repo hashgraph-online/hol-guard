@@ -9,6 +9,14 @@ use openmls::prelude::tls_codec::Serialize as TlsSerialize;
 use openmls::prelude::CredentialType;
 
 pub(crate) fn key_package(home: &Path) -> (u16, Value) {
+    issue_package(home, None)
+}
+
+pub(in super::super) fn inbox_package(home: &Path, profile: &str) -> (u16, Value) {
+    issue_package(home, Some(profile))
+}
+
+fn issue_package(home: &Path, profile: Option<&str>) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
@@ -26,6 +34,15 @@ pub(crate) fn key_package(home: &Path) -> (u16, Value) {
             Err(_) => return (500, json!({"error":"network_mls_identity_failed"})),
         },
     };
+    let now = chrono::Utc::now().timestamp();
+    if let (Some(id), Some((bound, created, public))) = (profile, &state.inbox_offer) {
+        if id == bound && (0..600).contains(&now.saturating_sub(*created)) {
+            return (
+                200,
+                json!({"key_package":public,"device_key_id":state.device_key_id}),
+            );
+        }
+    }
     let Ok(bundle) = member.key_package() else {
         return (500, json!({"error":"network_mls_key_package_failed"}));
     };
@@ -33,12 +50,15 @@ pub(crate) fn key_package(home: &Path) -> (u16, Value) {
         return (500, json!({"error":"network_mls_identity_failed"}));
     };
     state.mls_member_snapshot = Some(encode(&snapshot));
-    if save(home, &state).is_err() {
-        return (500, json!({"error":"network_state_write_failed"}));
-    }
     let Ok(serialized) = bundle.key_package().tls_serialize_detached() else {
         return (500, json!({"error":"network_mls_key_package_failed"}));
     };
+    if let Some(id) = profile {
+        state.inbox_offer = Some((id.to_owned(), now, encode(&serialized)));
+    }
+    if save(home, &state).is_err() {
+        return (500, json!({"error":"network_state_write_failed"}));
+    }
     let mut response =
         json!({"key_package":encode(&serialized),"device_key_id":state.device_key_id});
     if let Some(address) = preferred_relay_address(home, &state) {

@@ -103,7 +103,8 @@ export function InviteCheck({ keyPackage, address, inactive, onReceive, onManual
   </div>;
 }
 
-export function RequestCheck({ request, onConfirm, verified, disabled }: {
+export function RequestCheck({ request, onConfirm, verified, disabled, cloud }: {
+  cloud?: boolean;
   request: AgentNetworkJoinRequest;
   onConfirm?: (checked: boolean) => void;
   verified?: boolean;
@@ -122,7 +123,8 @@ export function RequestCheck({ request, onConfirm, verified, disabled }: {
   if (result?.input !== input) return <p role="status">Checking this request…</p>;
   if (!result.code) return <p role="alert">Guard couldn’t check this request. Use Guard Desktop to try again.</p>;
   return <div className="my-3 rounded-lg bg-surface-2 p-3 text-sm text-brand-dark">
-    <p>Call the {onConfirm ? "member" : "owner"} using a number you already trust. Compare every group below. If any differ, stop.</p>
+    {cloud ? <p>Compare this code with the one in your agent’s setup message. Stop if any group differs.</p> :
+      <p>Call the {onConfirm ? "member" : "owner"} using a number you already trust. Compare every group below. If any differ, stop.</p>}
     <code data-testid="request-code" className="my-2 block text-xs">{result.code}</code>
     {onConfirm && <label className="flex items-start gap-2">
       <input type="checkbox" className="mt-1" checked={verified} disabled={disabled} onChange={event => onConfirm(event.target.checked)} />

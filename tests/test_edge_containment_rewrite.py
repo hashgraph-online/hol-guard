@@ -234,6 +234,11 @@ class _Metrics:
 class _SinkRouteFixture(HookWorkerNativeMixin):
     """A daemon whose edge answers a sink-routed PreToolUse."""
 
+    def _native_runtime_status(self):
+        from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+        return native_runtime_status()
+
     edge: dict[str, object]
     captured: list[dict[str, object]] = field(default_factory=list)
     activity_writer: object | None = None

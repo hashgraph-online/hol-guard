@@ -9,7 +9,7 @@ from typing import Any, cast
 import pytest
 
 from codex_plugin_scanner.guard import package_firewall_entitlement as entitlement_module
-from codex_plugin_scanner.guard.native_hook_artifact_compose import NativeHookComposeError
+from codex_plugin_scanner.guard.native_resident_query import ResidentQueryError
 
 
 class _Store:
@@ -32,7 +32,7 @@ class _Store:
 
 
 def _resolve(store: _Store, monkeypatch: pytest.MonkeyPatch, compose: object) -> dict[str, object]:
-    monkeypatch.setattr(entitlement_module, "native_hook_compose", compose)
+    monkeypatch.setattr(entitlement_module, "resident_query", compose)
     return entitlement_module.resolve_package_firewall_entitlement(
         cast(Any, store),
         now=datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc),
@@ -72,7 +72,7 @@ def test_an_unreachable_resident_does_not_let_this_side_read_an_allow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def _unavailable(kind: str, fields: dict[str, object], *, guard_home: Path) -> dict[str, object]:
-        raise NativeHookComposeError("native_hook_artifact_compose_unavailable")
+        raise ResidentQueryError("native_hook_artifact_compose_unavailable")
 
-    with pytest.raises(NativeHookComposeError):
+    with pytest.raises(ResidentQueryError):
         _resolve(_Store(tmp_path), monkeypatch, _unavailable)

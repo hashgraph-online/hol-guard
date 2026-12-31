@@ -27,11 +27,9 @@ from ..native_hook_availability import (
     availability_harness_response,
     canonical_harness,
     canonical_hook_event_name,
-    projected_route,
     projected_value,
 )
 from ..native_hook_direct import DIRECT_ANSWER_SECONDS, direct_response, native_hook_direct
-from ..native_hook_edge_envelope import completed_harness_response
 from ..native_hook_render import (
     native_cli_hook_emit,
     native_render_cli,
@@ -191,29 +189,21 @@ def try_native_hook_authority(
     lane_wait_seconds: float = 0.0,
     direct_answer_seconds: float = DIRECT_ANSWER_SECONDS,
 ) -> dict[str, Any]:
-    """Review one hook with the same fail-closed worker the daemon uses.
+    """Run the Rust CLI lane with one evidence attempt across the handoff."""
+    from time import monotonic as driver_clock
 
-    ``trace`` receives the direct lane's defer code, for a caller that reports
-    why an answer took the worker route.
+    from ..native_hook_direct import _DRIVER
+    from ..native_runtime import native_runtime_status
+    from ..native_stdio import NestedExchange, driver_path, exchange
 
-    ``lane_wait_seconds`` is how long a caller outside the hook's clock asks a
-    direct lane that is reopening again before it starts a worker. The worker
-    publishes a policy snapshot of its own, which withdraws the acknowledgement
-    every other command is waiting for. The wait comes on top of ``deadline``,
-    so the worker keeps its whole budget.
-
-    ``direct_answer_seconds`` is how long the direct lane gets for one answer.
-    Time past the hook's own share is not taken from the worker either.
-
-    Rust's direct lane answers settled requests without starting a short-lived
-    Python worker. Deferred reviews keep the worker route because it owns the
-    approval queue and readiness recovery that Rust intentionally returns to
-    the daemon.
-    """
     worker: HookWorker | None = None
+    evidence = PostToolEvidenceAttempt()
+    direct: dict[str, object] | None = None
+    rendered: dict[str, object] | None = None
     direct_uncertain = False
     asked: float | None = None
-    evidence = PostToolEvidenceAttempt()
+    started = time.monotonic()
+    budget = None if deadline is None else deadline - started
 
     def lost_reply() -> None:
         nonlocal direct_uncertain
@@ -223,52 +213,68 @@ def try_native_hook_authority(
         nonlocal asked
         asked = time.monotonic()
 
-    try:
-        started = time.monotonic()
-        budget = None if deadline is None else deadline - started
-        while True:
-            asked = None
-            direct = native_hook_direct(
-                on_uncertain=lost_reply,
-                post_tool_evidence=evidence,
-                harness=harness,
-                guard_home=guard_home,
-                payload=payload,
-                workspace=workspace,
-                home_dir=home_dir,
-                deadline=deadline,
-                answer_seconds=direct_answer_seconds,
-                on_ask=asking,
-            )
-            waited = time.monotonic() - started
-            # A request that may have reached the store is never sent again here.
-            route = projected_route(
-                _CLI_WORKER["retry_route"],
-                direct if isinstance(direct, dict) else {},
-                {"$uncertain": direct_uncertain, "$within_budget": waited < lane_wait_seconds},
-            )
-            if route != "retry":
-                break
-            time.sleep(_CLI_WORKER["retry_seconds"])
+    def ask(step: dict[str, Any], nested: NestedExchange) -> dict[str, object]:
+        nonlocal direct, rendered, asked, deadline
+        if step["delay"]:
+            time.sleep(step["delay"])
             if budget is not None:
                 deadline = time.monotonic() + budget
-        rendered = direct_response(direct)
-        if rendered is not None and direct is not None:
-            return completed_harness_response(rendered, direct, deadline)
-        if deadline is not None and asked is not None:
-            # Nothing for a hook, whose deadline is the harness's own.
-            extra = direct_answer_seconds - DIRECT_ANSWER_SECONDS
-            deadline += max(0.0, min(extra, time.monotonic() - asked - DIRECT_ANSWER_SECONDS))
-        if trace is not None and isinstance(direct, dict) and isinstance(direct.get("reason"), str):
-            trace["direct_defer"] = direct["reason"]
-        # Short-lived CLI hooks publish and await the resident-ACKed policy
-        # snapshot themselves. Deferred direct answers use the established
-        # worker path, which preserves approval and readiness invariants.
-        worker = HookWorker(
-            store=store,
-            activity_writer=ResidentEvidenceClient(store=store),
+        asked = None
+        direct = native_hook_direct(
+            on_uncertain=lost_reply,
+            post_tool_evidence=evidence,
+            harness=harness,
+            guard_home=guard_home,
+            payload=payload,
+            workspace=workspace,
+            home_dir=home_dir,
+            deadline=deadline,
+            answer_seconds=step["answer"],
+            on_ask=asking,
+            nested=nested,
         )
-        worker_route = direct.get("worker_route") if isinstance(direct, dict) else None
+        now = time.monotonic()
+        rendered = direct_response(direct)
+        row = direct or {}
+        return {
+            "ok": True,
+            "elapsed": now - started,
+            "asked": None if asked is None else now - asked,
+            "uncertain": direct_uncertain,
+            "rendered": rendered is not None,
+            "outcome": row.get("outcome"),
+            "reason": row.get("reason"),
+            "route": row.get("worker_route"),
+        }
+
+    try:
+        probe = driver_clock() + (60.0 if budget is None else max(0.0, budget))
+        limit = probe + lane_wait_seconds + max(0.0, direct_answer_seconds - DIRECT_ANSWER_SECONDS)
+        path = (
+            driver_path(_DRIVER, probe, native_runtime_status(deadline_monotonic=probe))
+            if budget is None or budget > 0
+            else None
+        )
+        decision: Any = {}
+        if path is not None:
+            decision = exchange(
+                path,
+                limit,
+                _DRIVER,
+                {"cli": {"answer": direct_answer_seconds, "wait": lane_wait_seconds}},
+                lambda _: None,
+                nested_responder=ask,
+                propagate_callback_errors=True,
+            )
+            if not isinstance(decision, dict):
+                raise RuntimeError("native_hook_worker_unavailable")
+        if decision.get("render") is True and rendered is not None and direct is not None:
+            return rendered
+        if deadline is not None:
+            deadline += decision.get("restore", 0.0)
+        if trace is not None and isinstance(decision.get("trace"), str):
+            trace["direct_defer"] = decision["trace"]
+        worker = HookWorker(store=store, activity_writer=ResidentEvidenceClient(store=store))
         return worker.review_http_payload(
             payload=payload,
             params={},
@@ -278,7 +284,7 @@ def try_native_hook_authority(
             workspace=workspace,
             deadline=deadline,
             event_name=event_name,
-            worker_route=worker_route if isinstance(worker_route, str) else None,
+            worker_route=decision.get("route"),
             direct_uncertain=direct_uncertain,
             post_tool_evidence=evidence,
         )
@@ -295,16 +301,16 @@ def try_native_hook_authority(
             if workspace is not None:
                 params["workspace"] = str(workspace)
             with suppress(OSError, RuntimeError, TypeError, ValueError):
-                rendered = native_render_cli(
+                outage = native_render_cli(
                     _CLI_WORKER["failure_render"], harness, params, guard_home=guard_home, deadline=deadline
                 )
                 if (
-                    rendered
-                    and rendered[0] == "document"
-                    and isinstance(rendered[1], dict)
+                    outage
+                    and outage[0] == "document"
+                    and isinstance(outage[1], dict)
                     and (deadline is None or time.monotonic() < deadline)
                 ):
-                    return rendered[1]
+                    return outage[1]
             legacy = _CLI_WORKER["legacy"].get(event_name, {}).get(canonical_harness(harness))
             if legacy is not None:
                 overlay = structured_outage_overlay(
@@ -332,10 +338,6 @@ def try_native_hook_authority(
             close = getattr(worker, "close", None)
             if callable(close):
                 close()
-        # The writer belongs to the resident, not to this process, so a
-        # one-shot hook never stops it: the records it handed over are
-        # persisted after this process exits, and stopping the writer here
-        # would drain and drop one the next hook would have to rebuild.
 
 
 def _log_worker_exception(error: BaseException, *, harness: str) -> None:

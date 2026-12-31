@@ -4,8 +4,7 @@ use guard_contracts::GuardHookReviewPayloadFactsV1;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use crate::claude_hook_bridge_render::py_strip;
-use crate::resident_protocol::encode_response;
+use crate::{claude_hook_bridge_render::py_strip, resident_protocol::encode_response};
 
 pub(crate) const HOOK_PAYLOAD_FACTS_FEATURE: &str = "hook-payload-facts-v1";
 pub(crate) const CLI_ADMISSION_FEATURE: &str = "native-hook-cli-admission-v1";
@@ -206,6 +205,9 @@ pub(crate) fn availability_query(payload: &Map<String, Value>) -> Value {
             .map(py_strip)
             .filter(|value| !value.is_empty());
         response["runtime_harness"] = json!(harness);
+    }
+    if let Some(request) = payload.get("worker_dispatch") {
+        response["worker_dispatch"] = json!(crate::hook_worker_route::dispatch(request, &response));
     }
     if let Some(route) = payload
         .get("worker_route_request")

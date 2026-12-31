@@ -285,8 +285,8 @@ pub(in super::super) fn completion_binding(work: &RecoverWorkflow) -> Result<Str
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ConfirmedWorkflow {
-    initial: RecoverWorkflow,
-    acknowledgement: String,
+    pub(in super::super) initial: RecoverWorkflow,
+    pub(in super::super) acknowledgement: String,
 }
 
 /// Reconstruct the exact result from the original request and durable receipts.

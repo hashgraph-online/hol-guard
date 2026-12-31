@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
-from .native_hook_availability import _same_field, canonical_harness, offline_availability, projected_route
+from .native_hook_availability import _same_field, offline_availability, projected_route
 from .native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY
+from .native_stdio import NestedExchange, Responder, driver_exchange
 
 _MAX_REQUEST_BYTES = 6 * 1024 * 1024
-_FRAMES = offline_availability()["resident_transport"]["edge"]["frames"]
 _COMPLETION = offline_availability()["pre_tool"]["completion"]
 
 
@@ -82,19 +83,16 @@ def completed_harness_response(
 
 def queue_delivery(harness: str, stamp: object, deadline: float | None) -> tuple[str, float] | None:
     """Bind a queue stamp to the Rust channel for its harness, including older clients."""
-    plan = offline_availability()["pre_tool"]["queue"]
-    channel = plan["channels"].get(canonical_harness(harness), plan["default"])
-    if stamp is None:
-        if deadline is not None and time.monotonic() >= deadline:
-            return None
-        reserve = plan["notice_reserve_ms"]
-    elif isinstance(stamp, dict) and stamp.get("harness") == harness and stamp.get("channel") == channel:
-        reserve = stamp.get("notice_reserve_ms")
-    else:
+    from .native_hook_adapter import _CLIENT
+
+    now = time.monotonic()
+    limit = now + 1 if deadline is None else deadline
+    if limit <= now:
         return None
-    if type(reserve) is not int or not 0 < reserve <= plan["max_notice_reserve_ms"]:
-        return None
-    return channel, reserve / 1000
+    facts: dict[str, object] = {"delivery": {"harness": harness, "stamp": stamp, "expired": False}}
+    result = driver_exchange(_CLIENT, limit, facts, lambda _: None)
+    channel = result.get("channel") if isinstance(result, dict) else None
+    return (channel["channel"], channel["notice_reserve_ms"] / 1000) if isinstance(channel, dict) else None
 
 
 def handoff_plan(route: object) -> dict[str, object]:
@@ -118,6 +116,18 @@ def pre_tool_handoff(
     return route if isinstance(route, str) and handoff_plan(route) else None
 
 
+def edge_projection(
+    request: dict[str, object],
+    nested: NestedExchange | None,
+    deadline: float | None,
+    respond: Responder = lambda _: None,
+) -> dict[str, Any]:
+    from .native_hook_direct import _DRIVER
+
+    limit = deadline if deadline is not None else time.monotonic() + 5
+    return driver_exchange(_DRIVER, limit, request, respond, nested=nested) or {}
+
+
 def _encode_hook_envelope(
     *,
     payload: dict[str, object],
@@ -126,95 +136,38 @@ def _encode_hook_envelope(
     guard_home: Path,
     home_dir: Path,
     cwd: Path | None,
-    source_ref_external_allowed: bool,
-    deadline_budget_ms: int,
     snapshot: Mapping[str, object],
-    source_route_harness: str | None = None,
-    execution_context_supported: bool = False,
-    request_id: str | None = None,
-    recording_only: bool = False,
-    local_cli_rules: Mapping[str, object] | None = None,
-    observe_local_cli: bool = False,
-    record_receipt: bool = False,
-    record_pre_tool_activity: bool = False,
-    record_activity: bool = False,
-    post_tool_evidence_ack: bool = False,
-    structured_output_config: Mapping[str, object] | None = None,
-    containment_sink: Sequence[str] | None = None,
-    source_route_supported: bool = False,
-    review_facts: bool = False,
-    native_envelope: bool = False,
-    worker_handoff: bool = False,
-    queue_delivery: bool = False,
+    nested: NestedExchange | None = None,
+    deadline: float | None = None,
+    **fields: object,
 ) -> bytes | None:
-    frame = _FRAMES[int(native_envelope)]
-    prefix = frame["prefix"][int(worker_handoff)][int(queue_delivery)]
-    external = frame["external"][int(source_route_supported)]
-    raw_payload = dict(payload)
-    caller_context = raw_payload.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
-    source: dict[str, object] = {
+    """Keep the raw payload's key order and number spelling out of the planning RPC."""
+    raw = dict(payload)
+    context = raw.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
+    inputs = {
+        **fields,
+        "context": context if fields.get("execution_context_supported") else None,
         "cwd": str(cwd) if cwd is not None else None,
         "home_dir": str(home_dir),
         "guard_home": str(guard_home),
-    }
-    envelope: dict[str, object] = {
-        "schema": frame["schema"],
-        # The client strips these flags in wire order before delivery.
-        **dict.fromkeys(prefix, True),
-        "request_id": request_id,
+        "snapshot": {key: snapshot.get(key) for key in ("generation", "policy_digest", "runtime_identity")},
         "harness": harness,
         "event": event,
-        "raw_payload": raw_payload,
-        "deadline_budget_ms": deadline_budget_ms,
-        # The resident already authenticated and cached the full snapshot at
-        # push/startup. Keep the request binding compact so each hook only
-        # carries the generation and identity it must match, rather than
-        # re-deserializing and re-authenticating the complete policy.
-        "policy_snapshot": {
-            "generation": snapshot["generation"],
-            "policy_digest": snapshot.get("policy_digest"),
-            "runtime_identity": snapshot.get("runtime_identity"),
-        },
-        "source": source,
     }
-    if source_route_harness is None:
-        source["source_ref_external_allowed"] = source_ref_external_allowed
-    elif external is not None:
-        source["source_ref_external_allowed"] = canonical_harness(source_route_harness) in external
-    else:
-        envelope["source_route_harness"] = source_route_harness
-    envelope.update({field: snapshot[key] for field, key in frame["snapshot"].items()})
-    if recording_only:
-        envelope["recording_only"] = True
-    if local_cli_rules is not None:
-        envelope["local_cli_rules"] = {**local_cli_rules, **(frame["review"] if review_facts else {})}
-    if observe_local_cli:
-        envelope["observe_local_cli"] = True
-    if record_receipt:
-        envelope.update(frame["receipt"])
-    if record_pre_tool_activity:
-        envelope["record_pre_tool_activity"] = True
-    if record_activity:
-        envelope["record_activity"] = True
-    if post_tool_evidence_ack:
-        envelope["post_tool_evidence_ack"] = True
-    if structured_output_config is not None:
-        envelope["structured_output_config"] = dict(structured_output_config)
-    if containment_sink is not None:
-        sink: dict[str, object] = {"sink_command": list(containment_sink)}
-        sink.update(frame["sink"].get(harness, {}))
-        envelope["containment_sink"] = sink
-    if execution_context_supported and caller_context is not None:
-        if not isinstance(caller_context, Mapping):
-            return None
-        source["execution_environment"] = dict(caller_context)
+    request: dict[str, object] = {"envelope": inputs}
     try:
-        encoded = json.dumps(
-            envelope,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        ).encode()
-    except (TypeError, ValueError):
+        plan = edge_projection(request, nested, deadline)
+        return encode_frame_payload(plan, raw)
+    except (TypeError, ValueError, RuntimeError, OSError):
         return None
-    return encoded if len(encoded) <= _MAX_REQUEST_BYTES else None
+
+
+def encode_frame_payload(plan: dict[str, Any], raw: dict[str, object]) -> bytes | None:
+    try:
+        header, maximum = plan["header"], plan["limit"]
+        if not isinstance(header, str) or type(maximum) is not int:
+            return None
+        encoded = (header + json.dumps(raw, separators=(",", ":"), ensure_ascii=False, allow_nan=False) + "}").encode()
+        return encoded if len(encoded) <= min(_MAX_REQUEST_BYTES, maximum) else None
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return None

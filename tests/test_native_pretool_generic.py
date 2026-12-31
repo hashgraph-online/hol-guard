@@ -250,14 +250,15 @@ def test_cli_hook_authority_uses_a_settled_native_direct_answer_without_worker(
             raise AssertionError("settled direct answers must not construct HookWorker")
 
     monkeypatch.setattr(commands_hook_native_authority, "HookWorker", ForbiddenWorker)
-    monkeypatch.setattr(
-        commands_hook_native_authority,
-        "native_hook_direct",
-        lambda **_kwargs: {
-            "harness_response": {"hookSpecificOutput": {"permissionDecision": "allow"}},
-            "transition_hook_observation": {"observation": {"kind": "fixture"}},
-        },
-    )
+    from codex_plugin_scanner.guard import native_hook_direct as direct
+    from tests.native_hook_direct_fixtures import _EDGE
+
+    edge = {
+        **_EDGE,
+        "harness_response": {"hookSpecificOutput": {"permissionDecision": "allow"}},
+        "transition_hook_observation": {"observation": {"kind": "fixture"}},
+    }
+    monkeypatch.setattr(direct, "_resident_request", lambda **_kwargs: {"outcome": "answer", "edge": edge})
 
     response = commands_hook_native_authority.try_native_hook_authority(
         payload={"hook_event_name": "PreToolUse", "tool_input": {"command": "printf fixture"}},

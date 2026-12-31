@@ -39,6 +39,8 @@ mod expiring;
 #[cfg(unix)]
 mod git_seal;
 #[cfg(unix)]
+mod listing;
+#[cfg(unix)]
 pub mod locate;
 #[cfg(unix)]
 mod locks;
@@ -48,6 +50,8 @@ pub mod restore;
 pub mod retention;
 #[cfg(unix)]
 mod settle_trees;
+#[cfg(unix)]
+mod sharing;
 #[cfg(unix)]
 pub mod snapshot;
 #[cfg(unix)]

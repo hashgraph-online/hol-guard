@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::fd::AsFd;
 use std::time::Duration;
 
 use crate::capture::clones_between;
@@ -316,6 +317,9 @@ fn a_staging_clone_must_match_every_planned_entry() {
     use crate::record::encode;
     let home = tempfile::tempdir().unwrap();
     let root = workspace();
+    fs::create_dir(root.path().join("sub")).unwrap();
+    fs::write(root.path().join("sub/file"), "abc").unwrap();
+    let at_root = crate::at::open_root(&fs::canonicalize(root.path()).unwrap()).unwrap();
     let journal = Journal::open(home.path()).unwrap();
     let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
     let clone = writer.blobs_dir().join("t0");
@@ -333,21 +337,76 @@ fn a_staging_clone_must_match_every_planned_entry() {
         },
     );
     let trees = std::collections::HashMap::from([(Vec::new(), "t0".to_owned())]);
-    assert!(plan.verify_trees(&capture, &trees).is_ok());
+    assert!(plan.verify_trees(&capture, &trees, at_root.as_fd()).is_ok());
     fs::write(clone.join("unplanned"), "extra").unwrap();
-    assert!(plan.verify_trees(&capture, &trees).is_err());
+    assert!(plan
+        .verify_trees(&capture, &trees, at_root.as_fd())
+        .is_err());
     fs::remove_file(clone.join("unplanned")).unwrap();
     use std::os::unix::fs::PermissionsExt;
     let mode = fs::metadata(clone.join("sub/file")).unwrap().permissions();
     fs::set_permissions(clone.join("sub/file"), fs::Permissions::from_mode(0o200)).unwrap();
-    assert!(plan.verify_trees(&capture, &trees).is_err());
+    assert!(plan
+        .verify_trees(&capture, &trees, at_root.as_fd())
+        .is_err());
     fs::set_permissions(clone.join("sub/file"), mode).unwrap();
     fs::write(clone.join("sub/file"), "wrong length").unwrap();
-    assert!(plan.verify_trees(&capture, &trees).is_err());
+    assert!(plan
+        .verify_trees(&capture, &trees, at_root.as_fd())
+        .is_err());
     fs::remove_file(clone.join("sub/file")).unwrap();
-    assert!(plan.verify_trees(&capture, &trees).is_err());
+    assert!(plan
+        .verify_trees(&capture, &trees, at_root.as_fd())
+        .is_err());
+    // Gone from the workspace too: it went before the clone was made.
+    fs::remove_file(root.path().join("sub/file")).unwrap();
+    let gone = plan
+        .verify_trees(&capture, &trees, at_root.as_fd())
+        .unwrap();
+    assert_eq!(
+        gone,
+        std::collections::HashSet::from([b"sub/file".to_vec()])
+    );
     std::os::unix::fs::symlink("elsewhere", clone.join("sub/file")).unwrap();
-    assert!(plan.verify_trees(&capture, &trees).is_err());
+    assert!(plan
+        .verify_trees(&capture, &trees, at_root.as_fd())
+        .is_err());
+}
+
+/// A file can go between the listing that named it and the copy. Nothing is
+/// kept of it, and the rest of the capture stands.
+#[test]
+fn a_file_gone_before_its_copy_is_left_out_of_the_record() {
+    use crate::capture::Capture;
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let at_root = crate::at::open_root(&fs::canonicalize(root.path()).unwrap()).unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let mut capture = Capture::new(&mut writer, root.path(), Budget::default()).unwrap();
+    let mut plan = super::Plan::new(0);
+    plan.partial(b"");
+    plan.dir(b"src", 0, Prior::Dir { mode: 0o755 });
+    plan.partial(b"src");
+    plan.file(b"src/gone.rs", 0o644, 3);
+    plan.file(b"src/lib.rs", 0o644, 10);
+    let gone = plan.keep(&mut capture, at_root.as_fd()).unwrap();
+    assert_eq!(
+        gone,
+        std::collections::HashSet::from([b"src/gone.rs".to_vec()])
+    );
+    let kept: Vec<_> = writer
+        .entries()
+        .iter()
+        .map(|kept| kept.path.clone())
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            crate::record::encode(b"src"),
+            crate::record::encode(b"src/lib.rs")
+        ]
+    );
 }
 
 /// The clone is checked by stat, which an access list does not show, so the

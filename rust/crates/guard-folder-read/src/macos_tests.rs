@@ -4,7 +4,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
 
-use super::{Entry, Folder, Identity, Kind, Reader};
+use super::{Entry, Folder, Identity, Kind, Reader, State};
 
 struct Scratch(PathBuf);
 
@@ -38,7 +38,8 @@ fn listed(path: &Path) -> (usize, Vec<Entry>) {
 }
 
 /// The same folder, read one entry at a time.
-fn one_by_one(path: &Path) -> BTreeMap<Vec<u8>, (Kind, Option<Identity>)> {
+#[allow(clippy::type_complexity)]
+fn one_by_one(path: &Path) -> BTreeMap<Vec<u8>, (Kind, Option<Identity>, Option<State>)> {
     fs::read_dir(path)
         .unwrap()
         .map(|entry| {
@@ -58,7 +59,15 @@ fn one_by_one(path: &Path) -> BTreeMap<Vec<u8>, (Kind, Option<Identity>)> {
                 inode: metadata.ino(),
                 links: metadata.nlink(),
             });
-            (entry.file_name().as_bytes().to_vec(), (kind, identity))
+            let state = metadata.is_file().then(|| State {
+                mode: metadata.mode() & 0o7777,
+                changed: (metadata.ctime(), metadata.ctime_nsec()),
+                bytes: metadata.len(),
+            });
+            (
+                entry.file_name().as_bytes().to_vec(),
+                (kind, identity, state),
+            )
         })
         .collect()
 }
@@ -68,9 +77,10 @@ fn assert_same(path: &Path) -> usize {
     let expected = one_by_one(path);
     assert_eq!(entries.len(), expected.len());
     for entry in entries {
-        let (kind, identity) = &expected[entry.name.as_bytes()];
+        let (kind, identity, state) = &expected[entry.name.as_bytes()];
         assert_eq!(entry.kind.as_ref(), Some(kind), "{:?}", entry.name);
         assert_eq!(entry.identity, *identity, "{:?}", entry.name);
+        assert_eq!(entry.state, *state, "{:?}", entry.name);
     }
     batches
 }

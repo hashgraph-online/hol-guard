@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import native_hook_artifact_compose as hook_compose
+from codex_plugin_scanner.guard import native_resident_query as hook_compose
 from codex_plugin_scanner.guard.native_guard_store import NativeGuardStoreUnavailable
 from tests.test_guard_exact_cloud_local_once import _OneCallStore, _unavailable
 
@@ -83,7 +83,7 @@ def test_live_completion_settles_the_worker_reply_in_the_store(
         calls.append("legacy")
         return {"fresh_allow_authorized": True}
 
-    monkeypatch.setattr(hook_compose, "native_hook_compose", legacy)
+    monkeypatch.setattr(hook_compose, "resident_query", legacy)
     store = Store()
 
     def complete() -> dict[str, object]:

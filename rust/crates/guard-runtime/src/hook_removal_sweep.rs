@@ -1,10 +1,7 @@
 //! `hook-removal-sweep --stdin`: find and strip Guard-owned hook handlers
 //! from harness config files. The caller supplies the harness and its roots.
 //!
-//! The per-harness adapters remove what Guard recorded at install time. This
-//! sweep is the backstop for hooks the store no longer knows about: it scans
-//! each candidate JSON or TOML file for hook handlers whose command carries a
-//! Guard signature and removes only those handlers.
+//! Scan JSON and TOML for Guard signatures missed by per-harness removal.
 //!
 //! - JSON is rewritten as `json.dumps(payload, indent=2)` renders it.
 //! - TOML is edited in place, so comments and every unrelated line stay as
@@ -479,6 +476,8 @@ mod backup;
 pub(crate) mod control;
 #[path = "hook_removal_controller.rs"]
 pub(crate) mod controller;
+#[path = "hook_removal_driver.rs"]
+pub(crate) mod driver;
 #[path = "hook_removal_sweep_replace.rs"]
 mod replacement;
 use replacement::replace;

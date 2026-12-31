@@ -1,14 +1,4 @@
-"""Client for the native hook launcher.
-
-The native runtime owns isolated hook process launch: the process group or
-Windows Job Object, resource limits, the output bound, the deadline, the
-quarantine retry, the command contracts and the environment allowlist. This
-module only starts the native ``hook-launch`` op, holds its stdin open for the
-run (closing it is the stop signal), and renders the one JSON answer.
-
-The client retains the process handles and survivor IDs between launches.
-Rust supplies the probe order and the disposition for earlier launchers.
-"""
+"""Retain process handles while the native launcher supervises isolated children."""
 
 from __future__ import annotations
 
@@ -154,47 +144,51 @@ def _containment_failed(*, deadline: float | None = None, launcher: str | os.Pat
 
 
 def _check_survivors(launcher: str | os.PathLike[str], deadline: float) -> bool:
-    """Probe and update the current latch while the caller holds its lock."""
-    operation: dict[str, object] = {"op": "check_survivors", "pids": sorted(_HOOK_PROCESS_SURVIVORS)}
-    # The wire acknowledges numeric IDs only. Bind one trace to each ID per
-    # probe so an acknowledgement cannot also retire a later use of it.
-    groups = {row["pid"]: (lost, row) for lost in _LOST_LAUNCHES if (row := lost.lost_group())}
-    if groups:
-        operation["groups"] = [row for _, row in groups.values()]
-    # A session can still identify an unnamed child or a leaderless group.
-    sessions = {row["id"]: (lost, row) for lost in _LOST_LAUNCHES if (row := lost.lost_session())}
-    if sessions:
-        operation["sessions"] = [row for _, row in sessions.values()]
-    answer = native_launcher_call(operation, launcher=launcher, deadline=deadline)
-    if sessions and (answer is None or not {"stopped", "ended_sessions"}.intersection(answer)):
-        # A runtime from before sessions refuses the whole request over them,
-        # and can still settle the rest.
-        known = {key: value for key, value in operation.items() if key != "sessions"}
-        answer = native_launcher_call(known, launcher=launcher, deadline=deadline)
-        if answer is None:
-            answer = inspect_reaped_sessions(list(sessions), deadline)
+    """Keep the latch held until Rust confirms this exact snapshot."""
+    from .hook_launcher_transport import recovery_driver
+    from .native_hook_direct import _DRIVER
+    from .native_stdio import exchange
+
+    path = recovery_driver(deadline)
+    if path is None:
+        return True
+
+    def observe() -> list[dict[str, object]]:
+        return [{"group": trace.lost_group(), "session": trace.lost_session()} for trace in _LOST_LAUNCHES]
+
+    def probe(step: dict[str, object]) -> dict[str, object] | None:
+        if step["op"] == "check" and isinstance(query := step.get("query"), dict):
+            answer = native_launcher_call({**query, "op": "check_survivors"}, launcher=launcher, deadline=deadline)
+        elif step["op"] == "inspect" and isinstance(ids := step.get("ids"), list):
+            answer = inspect_reaped_sessions(ids, deadline)
         else:
-            sessions.clear()
-    stopped = answer.get("stopped") if answer is not None else None
-    if isinstance(stopped, list) and all(type(pid) is int and pid in _HOOK_PROCESS_SURVIVORS for pid in stopped):
-        _HOOK_PROCESS_SURVIVORS.difference_update(stopped)
-    confirmed: set[LaunchTrace] = set()
-    for field, asked, current in (
-        ("stopped_groups", groups, LaunchTrace.lost_group),
-        ("ended_sessions", sessions, LaunchTrace.lost_session),
+            return None
+        return {"ok": True, "answer": answer}
+
+    traces = observe()
+    identity = launcher_identity(launcher)
+    facts = {"pids": sorted(_HOOK_PROCESS_SURVIVORS), "traces": traces}
+    result = exchange(path, deadline, _DRIVER, {"quarantine": facts}, probe)
+    if (
+        not isinstance(result, dict)
+        or not isinstance(stopped := result.get("stopped"), list)
+        or not isinstance(indices := result.get("retired"), list)
+        or type(result.get("announces")) is not bool
+        or any(type(pid) is not int or pid not in _HOOK_PROCESS_SURVIVORS for pid in stopped)
+        or any(type(i) is not int or not 0 <= i < len(traces) for i in indices)
+        or traces != observe()
+        or identity is None
+        or identity != launcher_identity(launcher)
     ):
-        ended = answer.get(field) if answer is not None else None
-        if isinstance(ended, list) and all(type(pid) is int and pid in asked for pid in ended):
-            for pid in ended:
-                lost, sent = asked[pid]
-                if current(lost) == sent:
-                    confirmed.add(lost)
-    _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if lost not in confirmed]
-    if answer is not None and answer.get("announces") is True:
-        answered_by = launcher_identity(launcher)
-        for lost in _LOST_LAUNCHES:
-            lost.announces = lost.announces or (answered_by is not None and lost.launcher == answered_by)
-        _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if not lost.child_ended()]
+        return True
+    _HOOK_PROCESS_SURVIVORS.difference_update(stopped)
+    retired = set(indices)
+    for trace in _LOST_LAUNCHES:
+        if result["announces"] is True and trace.launcher == identity:
+            trace.announces = True
+    _LOST_LAUNCHES[:] = [
+        trace for i, trace in enumerate(_LOST_LAUNCHES) if i not in retired and not trace.child_ended()
+    ]
     return bool(_HOOK_PROCESS_SURVIVORS or _LOST_LAUNCHES)
 
 

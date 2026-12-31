@@ -55,8 +55,13 @@ pub(crate) fn evaluate_hook_artifact_compose_request(
 fn request_digest(request: &HookArtifactComposeRequestV1) -> Result<String, String> {
     let invalid = || "native_hook_artifact_compose_request_invalid".to_owned();
     let material = serde_json::to_value(request).map_err(|_| invalid())?;
+    material_digest(&material)
+}
+
+pub(crate) fn material_digest(material: &Value) -> Result<String, String> {
+    let invalid = || "native_hook_artifact_compose_request_invalid".to_owned();
     let mut bytes = Vec::new();
-    crate::context_digest_json::write_canonical_json_with_limit(&material, &mut bytes, usize::MAX)
+    crate::context_digest_json::write_canonical_json_with_limit(material, &mut bytes, usize::MAX)
         .map_err(|_| invalid())?;
     Ok(format!(
         "sha256:{}",

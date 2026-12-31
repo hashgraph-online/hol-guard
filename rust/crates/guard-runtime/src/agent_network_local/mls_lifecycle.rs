@@ -114,6 +114,7 @@ pub(super) fn restore_group(
 
 #[path = "mls_administration.rs"]
 mod administration;
+pub(super) use administration::inbox_package;
 pub(crate) use administration::{add_member, key_package, remove_member, rotate_application_epoch};
 #[cfg(test)]
 pub(super) use administration::{
@@ -384,6 +385,15 @@ pub(crate) fn join_material(
             &route.owner,
             Some(&route.recipient),
         )?;
+        if let Some((scope, _, _)) = &state.inbox_offer {
+            state.inbox_endpoint = Some(super::broker::inbox_setup::Endpoint::new(
+                scope,
+                network_id,
+                route.device,
+                route.owner,
+                route.recipient,
+            ));
+        }
     }
     let remaining = Zeroizing::new(
         member
@@ -391,6 +401,7 @@ pub(crate) fn join_material(
             .map_err(|_| (500, json!({"error":"network_mls_snapshot_failed"})))?,
     );
     state.mls_member_snapshot = Some(encode(&remaining));
+    state.inbox_offer = None;
     let snapshot = group
         .snapshot()
         .map_err(|_| (500, json!({"error":"network_mls_snapshot_failed"})))?;

@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import subprocess
 import time
-from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -60,15 +59,17 @@ def test_remove_all_sweeps_unrecorded_hooks_with_backup(
     assert settings.read_bytes() == original
 
     if not reply_available:
-        run_controller = hook_removal.run_removal_controller
+        from codex_plugin_scanner.guard import native_stdio
 
-        def lose_reply(
-            request: hook_removal_sweep.ControllerRequest, *, target_count: int, on_dispatch: Callable[[], None]
-        ) -> dict[str, object]:
-            run_controller(request, target_count=target_count, on_dispatch=on_dispatch)
-            raise TimeoutError("native removal reply lost")
+        decode = native_stdio.decode_frame
 
-        monkeypatch.setattr(hook_removal, "run_removal_controller", lose_reply)
+        def lose_reply(line: bytes, limit: int) -> dict[str, object]:
+            frame = decode(line, limit)
+            if "delivery" in frame:
+                raise TimeoutError("native removal reply lost")
+            return frame
+
+        monkeypatch.setattr(native_stdio, "decode_frame", lose_reply)
 
     report = remove_all_guard_hooks(context=context, store=store)
     assert report["status"] == ("removed" if reply_available else "partial")
@@ -131,23 +132,10 @@ def test_missing_native_removal_authority_never_mutates(
     store.set_managed_install("claude-code", True, None, {}, "2026-11-18T00:00:00+00:00")
     revision = store.managed_install_revision()
 
-    def prepare(*_args: object, start: dict[str, str], **_kwargs: object) -> dict[str, object]:
-        return {
-            "receipt_id": "a" * 32,
-            "workflow": {
-                **start,
-                "targets": [{"harness": "claude-code", "reasons": ["managed_install"], "hook_count": 2}],
-                "stamp": "20261217T000000Z",
-            },
-        }
-
-    monkeypatch.setattr(hook_removal, "removal_preflight", prepare)
-    monkeypatch.setattr(
-        hook_removal, "removal_route", lambda: None if controller_mode == "missing" else hook_removal._WIRE["launch"][1]
-    )
+    if controller_mode == "missing":
+        monkeypatch.setattr("codex_plugin_scanner.guard.native_stdio.driver_path", lambda *_: None)
     facts = {"test": "x" * (1024 * 1024)} if controller_mode == "oversized" else {"test": object()}
     monkeypatch.setattr(hook_removal, "_native_target_facts", lambda *_a: facts)
-    monkeypatch.setattr(hook_removal, "run_removal_controller", lambda *_a, **_k: pytest.fail("unexpected write"))
     monkeypatch.setattr(hook_removal, "recover_removal_controller", lambda *_a: pytest.fail("unexpected recovery"))
     report = remove_all_guard_hooks(context=context, store=store)
     assert report["status"] == "partial"
@@ -191,7 +179,6 @@ def test_remove_all_skips_harness_when_backup_fails(tmp_path: Path) -> None:
 
 
 def test_remove_all_without_a_native_plan_edits_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from codex_plugin_scanner.guard import hook_removal_sweep
 
     context = _context(tmp_path)
     claude = context.home_dir / ".claude"
@@ -204,6 +191,7 @@ def test_remove_all_without_a_native_plan_edits_nothing(tmp_path: Path, monkeypa
         assert request["op"] in ("preflight", "plan"), "an unavailable plan must stop before backup or sweep"
         return None
 
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_stdio.driver_path", lambda *_: None)
     monkeypatch.setattr(hook_removal_sweep, "runtime_answer", no_plan)
     store = GuardStore(context.guard_home)
 
