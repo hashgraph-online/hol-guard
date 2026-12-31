@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-C9kKE3RH.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-svS4eOnO.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-C2xj5oUA.js","assets/chunks/selection-settings-CAc_JGeD.js","assets/chunks/index-DBgfhXV3.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-SdbOZ_lE.js","assets/chunks/connect-guard-cloud-button-D5drpjHq.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-XC2KO4vt.js","assets/chunks/network-thread-CQPu6fMD.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-C9kKE3RH.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-svS4eOnO.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-Cp3HQy3b.js","assets/chunks/selection-settings-CAc_JGeD.js","assets/chunks/index-DBgfhXV3.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-SdbOZ_lE.js","assets/chunks/connect-guard-cloud-button-D5drpjHq.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-XC2KO4vt.js","assets/chunks/network-thread-D-4OAaN6.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, n as harnessDisplayName, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, p as updateAgentNetworkWork, q as fetchWithGuardAuth, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, s as ask, t as parseContextScope, v as normalizeHarnessSlug, x as isConnectableAppHarness, y as listContextAgentSessions, z as registerAgentNetworkAgent, D as lazyWorkspace, S as SettingsSaveProofModal, E as prepareAgentNetworkContext, F as submitAgentNetworkHookEffect, G as AgentNetworkContextApprovalStaleError, I as cancelAgentNetworkContextSend, J as fetchSettings, K as ConfirmDialog, L as previewAgentNetworkContext, M as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, N as applyAgentNetworkMembershipUpdate, O as refreshAgentNetworkKeys, P as listAgentNetworkMembershipUpdates, Q as createAgentNetworkJoinRequest, R as connectAgentNetworkRelay, U as prepareAgentNetworkInvite, V as clusterDevices, W as removeClusterDevice, a as HiMiniCommandLine, X as fetchAgentNetworkStatus, Y as fetchAgentNetworkContextProposals, Z as fetchAgentNetworkAgents, $ as fetchAgentNetworkAudit, a0 as fetchAgentNetworkRecovery, a1 as NetworkUnavailable, a2 as WorkspacePageHeader, a3 as HiMiniBeaker, a4 as SectionLabel, a5 as acknowledgeAgentNetworkRecovery, a6 as createAgentNetwork, a7 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-D5drpjHq.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
@@ -864,6 +864,16 @@ function EnrollmentSignIn({ finish, back, offer }) {
     offer && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: finish, children: "I’m already signed in" }) })
   ] });
 }
+function useExpired(deadline) {
+  const [, tick] = reactExports.useState(0);
+  const expired = !Number.isFinite(deadline) || deadline <= Date.now();
+  reactExports.useEffect(() => {
+    if (expired) return;
+    const timer = window.setTimeout(() => tick((value) => value + 1), Math.min(deadline - Date.now() + 1, 2147483647));
+    return () => window.clearTimeout(timer);
+  });
+  return expired;
+}
 function TransferInput({ id, label: label2, limit, value, disabled, onChange }) {
   const [reading, setReading] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
@@ -1561,8 +1571,8 @@ function projectSessions(sessions, started) {
   }
   return { ids, next };
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-C2xj5oUA.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-C2xj5oUA.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Cp3HQy3b.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Cp3HQy3b.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
 const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster, network, receipt) {
@@ -3265,18 +3275,35 @@ function TrustQuestions({ disabled, checked, onChange }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose this only for your own agent. Your provider can read each selected question and your agent may use its connected tools. Remove the device to stop access." })
   ] });
 }
-function CloudConfirmation({ name, invite }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-3 space-y-2 text-sm", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
-      "Invite queued. Send this confirmation to ",
+function CloudConfirmation({ name, invite, resume = false }) {
+  const confirmationId = reactExports.useId();
+  const deadline = Date.parse(invite.expires_at);
+  const expired = useExpired(deadline);
+  if (expired) return null;
+  const content = /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-3 space-y-2 text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+      "Paste this confirmation into the same private chat with ",
       /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: name }),
-      " in the same private chat to finish joining."
+      " before ",
+      new Date(deadline).toLocaleTimeString(),
+      ". If your agent already joined, you’re done."
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "cloud-owner-confirmation", label: "Setup confirmation", value: "Finish my Guard invitation with your saved join_request. Use these owner-confirmed details for the join step. " + JSON.stringify({
+    /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: resume ? "saved-cloud-confirmation-" + confirmationId : "cloud-owner-confirmation", label: "Setup confirmation", value: "Finish my Guard invitation with your saved join_request. Use these owner-confirmed details for the join step. " + JSON.stringify({
       action: "join",
       network_id: invite.network_id,
       confirmed_owner_fingerprint_sha256: invite.owner_fingerprint_sha256
     }) })
+  ] });
+  if (!resume) return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Invite queued." }),
+    content
+  ] });
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "w-full", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-2 font-medium text-blue-700", children: [
+      "Finish connecting ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: name })
+    ] }),
+    content
   ] });
 }
 function QuestionFields({ id, text, setText, question, setQuestion, fits, size, canAsk, clearError }) {
@@ -3908,7 +3935,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-C2xj5oUA.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Cp3HQy3b.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
 function NetworkContextPanel({ answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -5120,16 +5147,6 @@ function NetworkRelayConnect({ onPending }) {
     ] })
   ] });
 }
-function useExpired(deadline) {
-  const [, tick] = reactExports.useState(0);
-  const expired = !Number.isFinite(deadline) || deadline <= Date.now();
-  reactExports.useEffect(() => {
-    if (expired) return;
-    const timer = window.setTimeout(() => tick((value) => value + 1), Math.min(deadline - Date.now() + 1, 2147483647));
-    return () => window.clearTimeout(timer);
-  });
-  return expired;
-}
 function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }) {
   const [request, setRequest] = reactExports.useState(null);
   const [setup, setSetup] = reactExports.useState(false);
@@ -5861,7 +5878,8 @@ function LinkedInboxes({ recipients, open }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Includes pending invitations. Check Shared context for replies." }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-slate-100", children: recipients.map((r) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center justify-between gap-2 py-2 text-sm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "font-medium [overflow-wrap:anywhere]", children: label2(r.key_id, r.uaid) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-slate-600", children: r.owner_questions ? "Questions and notes" : "Notes" })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-slate-600", children: r.owner_questions ? "Questions and notes" : "Notes" }),
+      r.confirmation && /* @__PURE__ */ jsxRuntimeExports.jsx(CloudConfirmation, { resume: true, name: label2(r.key_id, r.uaid), invite: r.confirmation })
     ] }, r.key_id)) })
   ] });
 }
@@ -6001,7 +6019,7 @@ function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manag
     ] }, current.agent_id + ":" + current.fingerprint_prefix))
   ] });
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-CQPu6fMD.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-D-4OAaN6.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();

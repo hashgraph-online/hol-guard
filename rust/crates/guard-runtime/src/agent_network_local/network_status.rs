@@ -2,7 +2,8 @@
 use super::core::{invite_public_key, load};
 use super::*;
 
-// Expose only the owner confirmation for a queued invite in the current epoch.
+// Later invites advance the epoch while earlier recipients can still join.
+// Removing a member clears its receipt response in remove_member.
 // The Welcome and key material stay in the encrypted receipt.
 #[cfg(feature = "agent_network_mls")]
 fn attach_confirmations(state: &State, network: &Network, epoch: u64, item: &mut Value) {
@@ -19,7 +20,9 @@ fn attach_confirmations(state: &State, network: &Network, epoch: u64, item: &mut
         let Some(reply) = receipt.response.as_ref() else {
             continue;
         };
-        if reply["invite_queued"] != true || reply["mls_epoch"] != epoch {
+        if reply["invite_queued"] != true
+            || !matches!(reply["mls_epoch"].as_u64(), Some(start) if start > 0 && start <= epoch)
+        {
             continue;
         }
         if let Some(peer) = recipients.iter_mut().find(|r| {

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { CopyValue, useExpired } from "./network-transfer";
 import { noteByteLimit } from "./network-note-draft";
@@ -33,12 +34,13 @@ export function TrustQuestions({ disabled, checked, onChange }: {
 }
 
 export function CloudConfirmation({ name, invite, resume = false }: { name: string; invite: InboxConfirmation; resume?: boolean }) {
+  const confirmationId = useId();
   const deadline = Date.parse(invite.expires_at);
   const expired = useExpired(deadline);
   if (expired) return null;
   const content = <div className="my-3 space-y-2 text-sm">
     <p>Paste this confirmation into the same private chat with <bdi>{name}</bdi> before {new Date(deadline).toLocaleTimeString()}. If your agent already joined, you’re done.</p>
-    <CopyValue id={resume ? "saved-cloud-confirmation" : "cloud-owner-confirmation"} label="Setup confirmation" value={
+    <CopyValue id={resume ? "saved-cloud-confirmation-" + confirmationId : "cloud-owner-confirmation"} label="Setup confirmation" value={
       "Finish my Guard invitation with your saved join_request. Use these owner-confirmed details for the join step. " +
       JSON.stringify({ action: "join", network_id: invite.network_id,
         confirmed_owner_fingerprint_sha256: invite.owner_fingerprint_sha256 })
