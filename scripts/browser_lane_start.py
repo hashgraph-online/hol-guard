@@ -7,6 +7,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
 
 from bench_browser_relay import start
 from browser_lane_windows import program
@@ -23,6 +24,34 @@ _STARTS = 3
 _BUSY = ("native_approval_gate_unavailable", "windows_user_profile_unavailable")
 _BUSY_PAUSE_SECONDS = 5.0
 _FETCH_SECONDS = 600
+# What Guard's relay says when the browser server left a call unanswered for 30 seconds. The relay
+# ends that server then.
+_SILENT = "timed out waiting for the MCP server"
+_Row = TypeVar("_Row")
+
+
+def silent(error: RuntimeError) -> bool:
+    """Whether a call ended because the browser server gave no answer in time."""
+
+    return _SILENT in str(error)
+
+
+def heard(step: Callable[[int], _Row], restart: Callable[[], object]) -> _Row:
+    """Do one step, again with a new browser server when the old one went silent in it.
+
+    Any other failure ends the check. ``step`` gets the number of its try. It must report harm that
+    was done before the silence as its result, because a step that raises is done again.
+    """
+
+    for number in range(_STARTS):
+        try:
+            return step(number)
+        except RuntimeError as error:
+            if number == _STARTS - 1 or not silent(error):
+                raise
+            print(f"the browser server went silent, {_STARTS - 1 - number} left: {str(error)[:200]}", file=sys.stderr)
+        restart()
+    raise AssertionError("unreachable")
 
 
 def relayed_package(entry: dict[str, object]) -> str:

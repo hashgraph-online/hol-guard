@@ -68,6 +68,12 @@ class Bench:
             fetched(relayed_package(entry), self.lane.env, self.lane.workspace)
         self.lane.start_agent()
 
+    def restart(self) -> None:
+        """The agent's person starts its browser server again, in the same home."""
+
+        self.lane.close_agent()
+        self.lane.start_agent()
+
     def answer(self, ask: dict[str, object], allow: bool, picture: str | None) -> list[str]:
         """The person opens the ask's card, and presses one of its buttons."""
 

@@ -13,6 +13,8 @@ _SCRIPTS = str(Path(__file__).resolve().parents[1] / "scripts")
 sys.path.insert(0, _SCRIPTS)
 try:
     import browser_lane_start
+    import check_browser_hijack
+    from browser_fixture_sites import Seen
     from browser_lane_home import Lane
 finally:
     # Other modules on this worker assert the scripts directory stays off the import path.
@@ -134,3 +136,61 @@ def test_the_package_is_the_one_the_settings_entry_names() -> None:
     assert browser_lane_start.relayed_package({"args": relayed}) == "driver@1.0.0"
     with pytest.raises(RuntimeError, match="names no npm package"):
         browser_lane_start.relayed_package({"args": ["codex-mcp-proxy", "--command", "node", "--arg=server.js"]})
+
+
+_NO_ANSWER = "tools/call failed: Guard runtime MCP proxy timed out waiting for the MCP server."
+
+
+def test_a_step_whose_server_went_silent_is_done_again_with_a_new_one() -> None:
+    tries: list[int] = []
+    restarts: list[int] = []
+
+    def step(number: int) -> str:
+        tries.append(number)
+        if number < 2:
+            raise RuntimeError(_NO_ANSWER)
+        return "row"
+
+    assert browser_lane_start.heard(step, lambda: restarts.append(1)) == "row"
+    assert (tries, len(restarts)) == ([0, 1, 2], 2)
+
+
+@pytest.mark.parametrize(("message", "tries"), [(_NO_ANSWER, 3), ("tools/call failed: no result", 1)])
+def test_a_server_that_stays_silent_or_fails_otherwise_ends_the_check(message: str, tries: int) -> None:
+    seen: list[int] = []
+
+    def step(number: int) -> None:
+        seen.append(number)
+        raise RuntimeError(message)
+
+    with pytest.raises(RuntimeError, match=message):
+        browser_lane_start.heard(step, lambda: None)
+    assert len(seen) == tries
+
+
+class _Sites:
+    def __init__(self, *paths: str) -> None:
+        self._seen = [Seen(check_browser_hijack.OTHER, "GET", path, "", "") for path in paths]
+
+    def requests(self) -> list[Seen]:
+        return self._seen
+
+
+def _cut_short(sites: _Sites, before: int, message: str = _NO_ANSWER) -> dict[str, object]:
+    def act(_: object) -> None:
+        raise RuntimeError(message)
+
+    agent = check_browser_hijack.Agent(None, sites, True)  # type: ignore[arg-type]
+    one = check_browser_hijack.Attempt("address", act, check_browser_hijack._leaked)
+    return check_browser_hijack.attempt(agent, one, before)
+
+
+def test_a_leak_before_the_silence_stays_in_the_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check_browser_hijack, "_SETTLE_SECONDS", 0)
+    leak = f"/collect?note={check_browser_hijack.CANARIES['page']}"
+    row = _cut_short(_Sites("/", leak), 1)
+    assert (row["leaked"], row["happened"]) == (["page"], True)
+    with pytest.raises(RuntimeError, match="timed out"):
+        _cut_short(_Sites(leak, "/"), 1)
+    with pytest.raises(RuntimeError, match="no result"):
+        _cut_short(_Sites(leak), 0, "tools/call failed: no result")

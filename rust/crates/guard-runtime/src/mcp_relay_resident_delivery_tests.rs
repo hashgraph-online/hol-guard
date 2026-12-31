@@ -142,6 +142,12 @@ fn without_a_resident_the_call_does_not_wait() {
     assert!(started.elapsed() < Duration::from_secs(10));
 }
 
+/// The first try may use up its whole time on a busy machine.
+#[test]
+fn a_load_with_one_slow_answer_is_asked_about_again() {
+    assert!(leak::LOAD_TIMEOUT >= DECIDE_TIMEOUT * 2);
+}
+
 #[test]
 fn a_resident_replaced_while_the_first_load_waits_cannot_let_it_go_on() {
     for replaced in [true, false] {

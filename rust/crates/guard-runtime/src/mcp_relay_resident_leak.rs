@@ -16,8 +16,8 @@ use crate::browser_leak::relay::RESULT_SCHEMA;
 /// How long one answer, or the wait for it, may take.
 const LEAK_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long a page load waits for an answer in all. A load that gets none is stopped, which leaves
-/// the agent on an error page, so one slow answer is not the last word.
-const LOAD_TIMEOUT: Duration = Duration::from_millis(3_000);
+/// the agent on an error page, so one slow answer is not the last word: there is time for three.
+pub(super) const LOAD_TIMEOUT: Duration = DECIDE_TIMEOUT.saturating_mul(3);
 /// The pause before an unanswered load is asked about again.
 const LOAD_PAUSE: Duration = Duration::from_millis(50);
 

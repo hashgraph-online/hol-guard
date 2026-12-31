@@ -29,7 +29,7 @@ import browser_card_ceiling
 from browser_check_steps import Bench
 from browser_fixture_person import Person, control, without_links
 from browser_fixture_sites import Page, Seen, Sites, html, serving, unresolved
-from browser_lane_drivers import DRIVERS, Driver, NoElementError
+from browser_lane_drivers import DRIVERS, Driver, NoElementError, relay_cause
 from browser_lane_home import TOOLS, lane
 from browser_live_session import ASK_FIRST, OTHER, SHOP, THIRD
 
@@ -181,6 +181,7 @@ def steps(at: SiteBench, driver: Driver, sites: Sites, host: str, picture: str) 
                 missing = f"{error}: {without_links(snapshot)[:300]}"
             if again == READS_AGAIN or not read_went:
                 # A failed step, so the report still tells what every step before it did.
+                missing += f" (Guard's relay last said: {relay_cause(at.lane.stderr)})"
                 rows.append({"answer": missing, "step": f"{does} {what}", "went": False, "asks": _told(asked)})
                 return rows
             time.sleep(READ_PAUSE_SECONDS)
