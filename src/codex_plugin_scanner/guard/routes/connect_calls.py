@@ -89,14 +89,22 @@ def begin(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     return {"started": started, "current": current}
 
 
-def set_state(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
-    """Replaces the flow state the status routes read."""
+def _transition(server: Any, kind: str, request_id: object, expected: str, state: dict[str, object] | None) -> bool:
+    write = _set_package_firewall_connect_state if kind == "package_firewall" else _set_guard_cloud_connect_state
+    read = _copy_package_firewall_connect_state if kind == "package_firewall" else _copy_guard_cloud_connect_state
+    with server.guard_cloud_browser_session_lock:
+        current = read(server)
+        if not request_id or not current or current.get("request_id") != request_id or current.get("state") != expected:
+            return False
+        write(server, state)
+        return True
 
-    set_flow = (
-        _set_package_firewall_connect_state if _kind(args) == "package_firewall" else _set_guard_cloud_connect_state
-    )
+
+def set_state(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
+    """Record an opening failure only for the request that started it."""
+
     with control_server(store, args) as server:
-        set_flow(server, _state(args, "state"))
+        _transition(server, _kind(args), args.get("request_id"), "starting", _state(args, "state"))
     return {}
 
 
@@ -124,14 +132,9 @@ def open_session(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
 
 def _finish(store: GuardStore, args: Mapping[str, Any], session: Any, running: dict[str, object]) -> None:
     kind = _kind(args)
-    write = _set_package_firewall_connect_state if kind == "package_firewall" else _set_guard_cloud_connect_state
-    read = _copy_package_firewall_connect_state if kind == "package_firewall" else _copy_guard_cloud_connect_state
 
     def set_flow(server: Any, state: dict[str, object] | None) -> None:
-        with server.guard_cloud_browser_session_lock:
-            current = read(server)
-            if current and current.get("request_id") == running.get("request_id"):
-                write(server, state)
+        _transition(server, kind, running.get("request_id"), "running", state)
 
     with control_server(store, args) as server:
         try:
@@ -175,7 +178,10 @@ def run(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
     if session is None:
         return {"running": False}
     running = _state(args, "state") or {}
-    set_state(store, {**args, "state": running})
+    with control_server(store, args) as server:
+        if not _transition(server, _kind(args), running.get("request_id"), "starting", running):
+            session.close()
+            return {"running": False}
     threading.Thread(
         target=_finish,
         args=(store, dict(args), session, running),

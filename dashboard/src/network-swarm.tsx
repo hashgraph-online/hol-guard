@@ -58,15 +58,16 @@ export function LinkedInboxes({ recipients, open }: {
   open: () => void;
 }) {
   const label = recipientLabels(recipients);
-  return <section aria-label="Linked inboxes" className="space-y-2 rounded-xl border border-blue-100 bg-white p-4 text-brand-dark">
+  return <section aria-label="Cluster inboxes" className="space-y-2 rounded-xl border border-blue-100 bg-white p-4 text-brand-dark">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-semibold">Linked inboxes</h3>
+      <h3 className="font-semibold">Cluster inboxes</h3>
       <button type="button" className="min-h-11 text-sm font-medium text-blue-700 underline" onClick={open}>Open Shared context</button>
     </div>
+    <p className="text-sm text-slate-600">Includes pending invitations. Check Shared context for replies.</p>
     <ul className="divide-y divide-slate-100">
       {recipients.map(r => <li key={r.key_id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
         <bdi className="font-medium [overflow-wrap:anywhere]">{label(r.key_id, r.uaid)}</bdi>
-        <span className="text-slate-600">{r.owner_questions ? "Can answer your questions" : "Can receive notes"}</span>
+        <span className="text-slate-600">{r.owner_questions ? "Questions and notes" : "Notes"}</span>
       </li>)}
     </ul>
   </section>;

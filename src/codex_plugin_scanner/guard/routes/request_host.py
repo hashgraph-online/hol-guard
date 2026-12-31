@@ -79,6 +79,24 @@ def _republish_trust_status(guard_home: Path) -> Callable[[dict[str, object]], N
     return republish
 
 
+def _listener_alive(pid: object) -> bool:
+    if os.name != "nt":
+        return _process_alive(pid)
+    if not isinstance(pid, int) or not 0 < pid <= 0xFFFFFFFF:
+        return False
+    # os.kill(pid, 0) can terminate a process on Windows.
+    import _winapi
+
+    try:
+        handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+    except OSError:
+        return False
+    try:
+        return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
+    finally:
+        _winapi.CloseHandle(handle)
+
+
 def _replay_server_class() -> type:
     from ..runtime.surface_server import GuardSurfaceRuntime
     from ..runtime_health.diagnostics import DaemonDiagnostics
@@ -176,18 +194,22 @@ def _replay_server_class() -> type:
                 lease = value.pop("_listener", None)
                 if value.get("state") not in ("starting", "running"):
                     return value
-                if isinstance(lease, dict) and lease.get("daemon") == self.runtime_session_id:
+                published = load_runtime_identity(self.store.guard_home).get("session_id", "")
+                if published != self.runtime_session_id:
+                    return None
+                if isinstance(lease, dict) and lease.get("daemon") == published:
                     deadline = lease.get("deadline")
-                    if isinstance(deadline, (float, int)) and time.time() < deadline and (
-                        value["state"] == "starting" or os.name != "posix" or _process_alive(lease.get("pid"))
+                    if (
+                        isinstance(deadline, (float, int))
+                        and time.time() < deadline
+                        and (value["state"] == "starting" or _listener_alive(lease.get("pid")))
                     ):
                         return value
-                self._replay_state.set(field, None)
                 return None
 
         def _save_connect_state(self, field: str, value: dict[str, object] | None) -> None:
             if value and value.get("state") in ("starting", "running"):
-                duration = 60 if value["state"] == "starting" else _BACKGROUND_LIMIT_SECONDS
+                duration = 150 if value["state"] == "starting" else _BACKGROUND_LIMIT_SECONDS
                 lease = {"daemon": self.runtime_session_id, "pid": os.getpid(), "deadline": time.time() + duration}
                 value = {**value, "_listener": lease}
             self._replay_state.set(field, value)
