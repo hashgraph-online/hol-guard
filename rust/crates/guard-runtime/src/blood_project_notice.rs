@@ -3,22 +3,181 @@ use super::{launched, raise_notice, GuardHookEnvelopeV2, Path, PreToolResultV1, 
 use crate::claim_reuse_binding::sync_state_payload;
 use crate::local_store_read::{open_read_only, STORE_FILE_NAME};
 use crate::workspace_snapshot_file::{hash_stable, DirHandle, Kind};
+use guard_command::blood_free_list::{self, compiler_version, notice_covers};
 use std::ffi::OsStr;
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-fn notices(home: &Path) -> Option<Value> {
-    let db = open_read_only(&home.join(STORE_FILE_NAME)).ok()??;
+/// Present once Guard has said that it downloads the public list.
+const LIST_NOTICE: &str = "blood-list-notice";
+const LIST_NOTICE_TEXT: &str = "Guard downloads a list of known Blood problems from hol.org and checks it on this machine. It does not send what you install.";
+
+/// Present once Guard has checked a Blood project, with or without Blood here.
+const PROJECT_MARK: &str = "blood-project-checked";
+
+/// What this machine knows about published compiler notices.
+#[derive(Default)]
+struct Notices {
+    rows: Option<Value>,
+    /// Whether this machine has an account.
+    account: bool,
+    /// Whether the list with these rows is still in date.
+    current: bool,
+}
+
+/// The published compiler notices: the workspace's list with an account, the
+/// public one otherwise.
+fn notices(home: &Path) -> Notices {
+    let mut found = Notices::default();
+    let Ok(Some(db)) = open_read_only(&home.join(STORE_FILE_NAME)) else {
+        return found;
+    };
     let read = |key| -> Option<Value> {
         let text = sync_state_payload(&db, key).ok()??;
         serde_json::from_str(&text).ok()
     };
-    let scope = read("oauth_local_credentials")?;
-    let raw = read(guard_command::blood_index::CACHE_KEY)?;
-    let keys = read("supply_chain_bundle_keyring")?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
-    guard_command::blood_index::verify(&raw, &keys, scope["workspace_id"].as_str()?, now, true)?;
-    Some(raw["payload"]["index"]["compilerNotices"].clone())
+    let workspace = read("oauth_local_credentials").and_then(|scope| workspace_id(&scope));
+    found.account = workspace.is_some();
+    let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+        return found;
+    };
+    let now = now.as_secs();
+    let own = workspace.as_deref().and_then(|id| {
+        let raw = read(guard_command::blood_index::CACHE_KEY)?;
+        let keys = read("supply_chain_bundle_keyring")?;
+        let expires_at = guard_command::blood_index::verify(&raw, &keys, id, now, true)?.expires_at;
+        // An index without notices leaves them to the public list.
+        let rows = &raw["payload"]["index"]["compilerNotices"];
+        rows.is_array().then(|| (rows.clone(), expires_at))
+    });
+    let public = || {
+        let raw = read(blood_free_list::CACHE_KEY)?;
+        let list = blood_free_list::verify(&raw, now, true)?;
+        Some((list.compiler_notices.clone(), list.expires_at))
+    };
+    if let Some((rows, expires_at)) = blood_free_list::current_first(own, public, now) {
+        found.current = now < expires_at;
+        found.rows = Some(rows);
+    }
+    found
+}
+
+fn workspace_id(scope: &Value) -> Option<String> {
+    let id = scope["workspace_id"].as_str()?.trim();
+    (!id.is_empty()).then(|| id.to_owned())
+}
+
+/// Whether this machine has Blood, so the public list is of use to it.
+pub(crate) fn uses_blood(guard_home: &Path) -> bool {
+    let on_path = || {
+        let name = if cfg!(windows) { "blood.exe" } else { "blood" };
+        std::env::var_os("PATH").is_some_and(|path| {
+            std::env::split_paths(&path).any(|dir| dir.is_absolute() && dir.join(name).is_file())
+        })
+    };
+    guard_home.join(LIST_NOTICE).exists()
+        || dirs_home().is_some_and(|home| home.join(".blood").is_dir())
+        || on_path()
+}
+
+/// Whether the index of the workspace can change a result on this machine.
+pub(crate) fn checks_blood(guard_home: &Path) -> bool {
+    guard_home.join(PROJECT_MARK).exists() || uses_blood(guard_home)
+}
+
+fn dirs_home() -> Option<std::path::PathBuf> {
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(name)
+        .map(std::path::PathBuf::from)
+        .filter(|home| home.is_absolute())
+}
+
+/// Say once, on the first Blood command without an account, what Guard
+/// downloads. It never changes the decision about the command.
+fn announce(guard_home: &Path, result: PreToolResultV1) -> PreToolResultV1 {
+    // The question about a tool that is not set up has its own text, so the
+    // sentence counts as said only where an allowed tool shows it.
+    if crate::connector_setup::is_non_recognition(Some(&result.reason_code)) {
+        if guard_home.join(LIST_NOTICE).exists() {
+            return result;
+        }
+        return tell(result, LIST_NOTICE_TEXT.to_owned());
+    }
+    match first_notice(guard_home) {
+        Some(text) => tell(result, text.to_owned()),
+        None => result,
+    }
+}
+
+/// The sentence about the download, the first time only. From then on the next
+/// refresh downloads the list.
+fn first_notice(guard_home: &Path) -> Option<&'static str> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(guard_home.join(LIST_NOTICE))
+        .is_ok()
+        .then_some(LIST_NOTICE_TEXT)
+}
+
+/// `result` once the person's own grant answers its question. The grant says
+/// who may run, so what Guard has to say about Blood stays, as a warning.
+pub(crate) fn granted(
+    guard_home: &Path,
+    result: &serde_json::Map<String, Value>,
+) -> serde_json::Map<String, Value> {
+    let reason = result.get("reason").and_then(Value::as_str);
+    let notice = reason.and_then(|reason| kept_notice(guard_home, reason));
+    let action = if notice.is_some() { "warn" } else { "allow" };
+    let mut allowed = result.clone();
+    let mut set = |key: &str, text: &str| allowed.insert(key.to_owned(), text.into());
+    set("decision", "allow");
+    set("minimum_action", action);
+    set("policy_action", action);
+    if let Some(notice) = notice {
+        set("reason_code", super::OBSERVED);
+        set("reason", &notice);
+    }
+    allowed
+}
+
+/// The sentences in `reason` that stay true once the tool itself is allowed:
+/// the first word about the download and the hint about an old compiler.
+fn kept_notice(guard_home: &Path, reason: &str) -> Option<String> {
+    static HINT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"^Blood \d+\.\d+\.\d+ has published compiler notices\. Update the compiler before using this project\.").expect("hint")
+    });
+    let mut rest = reason;
+    let mut kept = Vec::new();
+    loop {
+        if let Some(tail) = rest.strip_prefix(LIST_NOTICE_TEXT) {
+            kept.extend(first_notice(guard_home));
+            rest = tail.trim_start();
+        } else if let Some(found) = HINT.find(rest) {
+            kept.push(found.as_str());
+            rest = rest[found.end()..].trim_start();
+        } else {
+            break;
+        }
+    }
+    (!kept.is_empty()).then(|| kept.join(" "))
+}
+
+/// Say the same in the result of a project check, for a machine where no agent
+/// has run Blood yet.
+pub(crate) fn announce_list(guard_home: &Path, credentials: Option<&Value>, checked: &mut Value) {
+    if checked["present"] != true {
+        return;
+    }
+    if credentials.and_then(workspace_id).is_some() {
+        let _ = std::fs::write(guard_home.join(PROJECT_MARK), "");
+        return;
+    }
+    if let (Some(text), Some(warnings)) =
+        (first_notice(guard_home), checked["warnings"].as_array_mut())
+    {
+        warnings.push(serde_json::json!({"code": "blood_list_notice", "message": text}));
+    }
 }
 
 fn linked(mut dir: DirHandle, remaining: &mut usize, depth: usize) -> bool {
@@ -67,19 +226,14 @@ fn manifest(root: &DirHandle) -> Option<String> {
     String::from_utf8(data).ok()
 }
 
-fn version(value: &str) -> Option<[u32; 3]> {
-    let mut parts = value.trim_start_matches('v').split('.');
-    let v = [
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-    ];
-    parts.next().is_none().then_some(v)
+// A compiler hint must not change an independent review or make it grantable.
+pub(super) fn hint(result: PreToolResultV1, v: [u32; 3]) -> PreToolResultV1 {
+    let message=format!("Blood {}.{}.{} has published compiler notices. Update the compiler before using this project.",v[0],v[1],v[2]);
+    tell(result, message)
 }
 
-// A compiler hint must not change an independent review or make it grantable.
-pub(super) fn hint(mut result: PreToolResultV1, v: [u32; 3]) -> PreToolResultV1 {
-    let message=format!("Blood {}.{}.{} has published compiler notices. Update the compiler before using this project.",v[0],v[1],v[2]);
+/// Add a sentence without changing what was decided.
+fn tell(mut result: PreToolResultV1, message: String) -> PreToolResultV1 {
     if result.minimum_action == "allow" {
         return raise_notice(result, message, "warn", false);
     }
@@ -144,6 +298,7 @@ pub(super) fn check(
     let mut children = std::collections::BTreeMap::new();
     let mut incomplete = false;
     let mut launches = Vec::new();
+    let mut used = false;
     let chars: Vec<_> = model.normalized_text.chars().collect();
     // The parser appends embedded commands. Visit them at their source position
     // so each child inherits the directory at launch and keeps its own changes.
@@ -169,13 +324,17 @@ pub(super) fn check(
             None => launched(segment),
         };
         if let Some((exe, args)) = launch {
-            if matches!(
+            let blood = matches!(
                 Path::new(exe).file_name().and_then(OsStr::to_str),
                 Some("blood" | "blood.exe")
-            ) && matches!(
-                args.first().map(String::as_str),
-                Some("check" | "test" | "run" | "build")
-            ) {
+            );
+            used |= blood;
+            if blood
+                && matches!(
+                    args.first().map(String::as_str),
+                    Some("check" | "test" | "run" | "build")
+                )
+            {
                 let dir = env.as_ref().map_or(directory, |(_, dir, _)| dir);
                 if shell.uncertain || launches.len() >= super::MAX_LAUNCHES {
                     incomplete = true;
@@ -231,10 +390,26 @@ pub(super) fn check(
         }
         shell.known = shell.known.after(segment);
     }
+    if !used {
+        return result;
+    }
+    let guard_home = Path::new(&source.guard_home);
+    let notices = notices(guard_home);
+    let result = if notices.account {
+        result
+    } else {
+        announce(guard_home, result)
+    };
     if launches.is_empty() && !incomplete {
         return result;
     }
-    let Some(data) = notices(Path::new(&source.guard_home)) else {
+    // An old list may be out of date about the notices: it asks, never stops.
+    let action = match action {
+        "allow" | "warn" | "review" => action,
+        _ if notices.current => action,
+        _ => "review",
+    };
+    let Some(data) = notices.rows else {
         return result;
     };
     let Some(rows) = data.as_array() else {
@@ -274,7 +449,7 @@ pub(super) fn check(
         });
         let selected = PIN
             .captures(&package)
-            .and_then(|cap| version(&cap[1]))
+            .and_then(|cap| compiler_version(&cap[1]))
             .or_else(|| {
                 let path = super::resolve(
                     &exe,
@@ -290,16 +465,10 @@ pub(super) fn check(
                 if dir.parent()?.file_name()? != "toolchains" {
                     return None;
                 }
-                version(dir.file_name()?.to_str()?)
+                compiler_version(dir.file_name()?.to_str()?)
             });
         if let Some(v) = selected {
-            if rows.iter().any(|row| {
-                row["affected"]
-                    .as_str()
-                    .and_then(|s| s.strip_prefix("<= "))
-                    .and_then(version)
-                    .is_some_and(|last| v <= last)
-            }) {
+            if rows.iter().any(|row| notice_covers(row, v)) {
                 old = Some(v);
             }
         }

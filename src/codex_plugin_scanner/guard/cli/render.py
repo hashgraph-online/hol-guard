@@ -32,7 +32,12 @@ from .protect_output import (
 )
 from .render_approval_gate_nudge import print_approval_gate_nudge
 from .render_command_inspection import plain_text_command_inspection, render_command_inspection
-from .render_connectors import print_browser_protection, print_connector_setup_line, render_mcp_list
+from .render_connectors import (
+    print_blood_list,
+    print_browser_protection,
+    print_connector_setup_line,
+    render_mcp_list,
+)
 from .render_doctor_readiness import build_doctor_harness_table, protection_proof_rows, readiness_text
 from .render_resident_lifecycle import print_resident_lifecycle_note
 from .render_skill_scan import skill_scan_rows, skill_scan_title
@@ -878,6 +883,7 @@ def _render_status(console: Console, payload: dict[str, object]) -> None:
     print_approval_gate_nudge(console, payload)
     print_connector_setup_line(console, payload)
     print_browser_protection(console, payload)
+    print_blood_list(console, payload)
     review_items = [item for item in harnesses if _coerce_int(item.get("review_count")) > 0]
     if review_items:
         console.print(

@@ -1,92 +1,67 @@
 //! Signed release facts and workspace preferences. The catalog lookup is always local.
 use crate::blood_index::VerifiedIndex;
-use crate::supply_chain_bundle::{
-    load_supply_chain_bundle_response, parse_iso_timestamp, SupplyChainBundlePolicyRule as Rule,
-};
+use crate::supply_chain_bundle::load_supply_chain_bundle_response;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+#[path = "blood_policy.rs"]
+mod policy;
+use policy::{device_only, policy};
+pub(crate) use policy::{
+    install_policy, names_blood_rule, project_names, workspace_policy, Policy,
+};
+
+#[cfg(test)]
+pub(crate) fn policy_for_tests(
+    rules: &[crate::supply_chain_bundle::SupplyChainBundlePolicyRule],
+) -> Policy {
+    policy::preferences(rules, 1, &[])
+}
+
 type Target = Map<String, Value>;
-const DEVICE: &str = "blood-device-v1";
 pub(crate) const POLICY_UNAVAILABLE: &str = "blood_policy_unavailable";
 pub(crate) const POLICY_REFRESH_MESSAGE: &str =
     "Refresh the authenticated workspace policy before installing this Blood release.";
 
-#[derive(Default)]
-pub(crate) struct Policy {
-    pub report: bool,
-    checked: bool,
-    refresh_required: bool,
-    days: u64,
-    access: bool,
-    exceptions: Vec<(String, String)>,
-}
-
-impl Policy {
-    pub(crate) fn requires_refresh(&self) -> bool {
-        self.refresh_required
+/// `owner/repo` or `owner/repo/folder`.
+pub(crate) fn package_name(repo: &str, folder: &str) -> String {
+    if folder.is_empty() {
+        repo.to_owned()
+    } else {
+        format!("{repo}/{folder}")
     }
 }
 
-// This function is called only for a configured workspace. Missing or
-// rejected policy cannot authorize exceptions, reporting or an install.
-pub(crate) fn install_policy(
-    workspace: &str,
-    raw: Option<Value>,
-    read: impl Fn(&str) -> Option<Value>,
-    now: u64,
-) -> Policy {
-    raw.as_ref()
-        .and_then(|raw| policy(workspace, raw, read, now))
-        .unwrap_or_else(|| Policy {
-            refresh_required: true,
-            ..Default::default()
+/// Whether HOL already publishes this version, so its name is not private.
+pub(crate) fn is_public(index: &VerifiedIndex<'_>, target: &Target) -> bool {
+    let Some((repo, folder, _, _)) = source_address(target) else {
+        return false;
+    };
+    release_row(index, target).is_some()
+        || index.packages.iter().any(|package| {
+            package["repository"]
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(&repo))
+                && package["folder"] == folder
         })
 }
 
-pub(crate) fn workspace_policy(
-    store: &dyn crate::local_supply_chain::SupplyChainStore,
-    now: u64,
-) -> Policy {
-    store
-        .get_cloud_workspace_id()
-        .filter(|id| !id.trim().is_empty())
-        .map(|id| {
-            install_policy(
-                &id,
-                store.get_cached_supply_chain_bundle(&id),
-                |key| store.get_sync_payload(key),
-                now,
-            )
-        })
-        .unwrap_or_default()
+/// Whether HOL has read this exact version.
+pub(crate) fn is_checked(index: &VerifiedIndex<'_>, target: &Target) -> bool {
+    release_row(index, target).is_some_and(|row| row.1 & 1 != 0)
 }
 
-pub(crate) fn policy(
-    workspace: &str,
-    raw: &Value,
-    read: impl Fn(&str) -> Option<Value>,
-    now: u64,
-) -> Option<Policy> {
-    let bundle = load_supply_chain_bundle_response(raw).ok()?;
-    let keys = read("supply_chain_bundle_keyring")?;
-    let entitlement = read("supply_chain_bundle_entitlement")?;
-    if entitlement["workspace_id"] != workspace {
-        return None;
-    }
-    let version = entitlement["bundle_version"].as_str()?;
-    if !crate::supply_chain_bundle_cache_trust::validate_cached_supply_chain_bundle(
-        &bundle,
-        workspace,
-        Some(now as f64),
-        Some(&keys),
-        Some(version),
-    )
-    .ok()?
-    {
-        return None;
-    }
-    Some(preferences(&bundle.bundle.policy_rules, now))
+/// When the version was first seen, its facts and its known problem.
+fn release_row<'a>(index: &VerifiedIndex<'a>, target: &Target) -> Option<(u64, u8, &'a Value)> {
+    use base64ct::{Base64, Encoding};
+    let (repo, folder, tag) = address(target)?;
+    let digest = Sha256::digest(format!("{repo}\0{folder}\0{tag}").as_bytes());
+    let releases = index.releases?;
+    let issue = &releases["problems"][hex::encode(digest)];
+    let bucket = Base64::decode_vec(releases["facts"][usize::from(digest[0])].as_str()?).ok()?;
+    let bytes = bucket.chunks_exact(21).find(|r| r[..16] == digest[..16])?;
+    let observed = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
+    Some((u64::from(observed), bytes[20], issue))
 }
 
 pub(crate) fn reporting_targets(
@@ -107,6 +82,7 @@ pub(crate) fn reporting_targets(
                 raw,
                 |key| store.get_sync_payload(key),
                 crate::supply_chain_bundle::now_seconds() as u64,
+                &[],
             )
         })
         .is_some_and(|p| p.report)
@@ -129,7 +105,7 @@ pub(crate) fn offline_report(
     let id = store.get_cloud_workspace_id()?;
     let raw = store.get_cached_supply_chain_bundle(&id)?;
     let now = crate::supply_chain_bundle::now_seconds() as u64;
-    let settings = policy(&id, &raw, |key| store.get_sync_payload(key), now)?;
+    let settings = policy(&id, &raw, |key| store.get_sync_payload(key), now, &[])?;
     let bundle = load_supply_chain_bundle_response(&raw).ok()?;
     if !device_only(&settings, &bundle.bundle.policy_rules, now) {
         return None;
@@ -143,14 +119,6 @@ pub(crate) fn offline_report(
     Some(())
 }
 
-fn inactive(rule: &Rule, now: u64) -> bool {
-    rule.enabled == Some(false)
-        || rule
-            .expires_at
-            .as_deref()
-            .is_some_and(|s| parse_iso_timestamp(s, "expiresAt").is_ok_and(|t| t <= now as f64))
-}
-
 fn explicit_add(notes: &Value) -> bool {
     notes.as_array().is_some_and(|values| {
         values.iter().any(|note| note == "blood pkg add")
@@ -158,102 +126,44 @@ fn explicit_add(notes: &Value) -> bool {
     })
 }
 
-fn reporting_rule(rule: &Rule) -> bool {
-    rule.rule_id == "blood-device-report-v1"
-        && rule.action == "ask"
-        && rule.expires_at.is_none()
-        && rule.priority.is_none()
-}
-
-fn global_device_rule(rule: &Rule) -> bool {
-    rule.ecosystem_selector.as_deref() == Some(DEVICE)
-        && rule.harness_selector.is_none()
-        && rule.version_range_selector.is_none()
-        && rule.severity_threshold.is_none()
-}
-
-fn device_only(settings: &Policy, rules: &[Rule], now: u64) -> bool {
-    settings.report
-        && rules.iter().all(|r| {
-            inactive(r, now)
-                || r.enabled == Some(true)
-                    && global_device_rule(r)
-                    && match r.package_selector.as_deref() {
-                        Some("report") => reporting_rule(r),
-                        Some("unchecked") => settings.checked && r.action == "block",
-                        Some("access") => settings.access && r.action == "ask",
-                        Some(s) => {
-                            settings.days > 0
-                                && s == format!("recent-{}", settings.days)
-                                && r.action == "ask"
-                        }
-                        None => false,
-                    }
-        })
-}
-
-fn preferences(rules: &[Rule], now: u64) -> Policy {
-    let mut policy = Policy::default();
-    for rule in rules {
-        if rule.enabled != Some(true)
-            || rule
-                .expires_at
-                .as_deref()
-                .is_some_and(|s| !parse_iso_timestamp(s, "expiresAt").is_ok_and(|t| t > now as f64))
-        {
-            continue;
-        }
-        // Only an exact, unexpired workspace exception can lift a preset.
-        // Keep catalog findings and other direct-source checks independent.
-        if rule.ecosystem_selector.as_deref() == Some("blood")
-            && rule.action == "allow"
-            && rule.rule_id.starts_with("exception:")
-            && rule.expires_at.is_some()
-            && rule.harness_selector.is_none()
-            && rule.severity_threshold.is_none()
-        {
-            if let (Some(package), Some(tag)) =
-                (&rule.package_selector, &rule.version_range_selector)
-            {
-                policy
-                    .exceptions
-                    .push((package.clone(), tag.trim_start_matches('=').to_owned()));
-            }
-        }
-        if !global_device_rule(rule) {
-            continue;
-        }
-        match rule.package_selector.as_deref().unwrap_or("") {
-            "report" if reporting_rule(rule) => policy.report = true,
-            "unchecked" if rule.action == "block" => policy.checked = true,
-            "access" if rule.action == "ask" => policy.access = true,
-            s if rule.action == "ask" => {
-                if let Some(n) = s
-                    .strip_prefix("recent-")
-                    .and_then(|n| n.parse::<u64>().ok())
-                    .filter(|n| (1..=365).contains(n))
-                {
-                    policy.days = policy.days.max(n);
-                }
-            }
-            _ => {}
-        }
-    }
-    policy
-}
-
 fn address(target: &Target) -> Option<(String, String, &str)> {
+    source_address(target)
+        .filter(|(_, _, kind, _)| *kind == "tag")
+        .map(|(repo, folder, _, tag)| (repo, folder, tag))
+}
+
+/// Repository, folder, `tag` or `rev`, and the pinned value.
+pub(crate) fn source_address(target: &Target) -> Option<(String, String, &str, &str)> {
     let field = |key: &str| target.get(key)?.as_str();
-    if field("source_invalid_reason").is_some() || field("source_revision_kind")? != "tag" {
+    let kind = field("source_revision_kind").filter(|kind| matches!(*kind, "tag" | "rev"))?;
+    let (repo, folder) = package_address(target)?;
+    let pin = field("requested_specifier")?;
+    if pin.is_empty()
+        || pin.len() > 512
+        || !pin
+            .bytes()
+            .all(|c| word(c) || matches!(c, b'.' | b'/' | b'+'))
+    {
+        return None;
+    }
+    Some((repo, folder, kind, pin))
+}
+
+fn word(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')
+}
+
+/// Repository and folder of a package on GitHub, pinned or not.
+fn package_address(target: &Target) -> Option<(String, String)> {
+    let field = |key: &str| target.get(key)?.as_str();
+    if field("source_invalid_reason").is_some() {
         return None;
     }
     let repo = crate::blood_index::github_repository(field("source_url")?)?;
     let (owner, name) = repo.split_once('/')?;
-    let tag = field("requested_specifier")?;
     let tokens = crate::shell_tokens(field("raw_spec")?, false).ok()?;
     let words: Vec<_> = tokens.iter().map(String::as_str).collect();
     let folder = crate::blood_index::option(&words, "--path").unwrap_or_default();
-    let word = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-');
     let segment =
         |s: &str| !matches!(s, "" | "." | "..") && s.bytes().all(|c| word(c) || c == b'.');
     if owner.is_empty()
@@ -267,15 +177,10 @@ fn address(target: &Target) -> Option<(String, String, &str)> {
                 !matches!(s.trim(), "" | "." | "..")
                     && s.bytes().all(|c| word(c) || matches!(c, b'.' | b' '))
             }))
-        || tag.is_empty()
-        || tag.len() > 512
-        || !tag
-            .bytes()
-            .all(|c| word(c) || matches!(c, b'.' | b'/' | b'+'))
     {
         return None;
     }
-    Some((repo.to_ascii_lowercase(), folder.to_owned(), tag))
+    Some((repo.to_ascii_lowercase(), folder.to_owned()))
 }
 
 pub(crate) fn cloud_target(target: &Target) -> Option<Target> {
@@ -293,7 +198,7 @@ pub(crate) fn cloud_target(target: &Target) -> Option<Target> {
     )
 }
 
-type Warning = (&'static str, String);
+pub(crate) type Warning = (&'static str, String);
 
 pub(crate) fn findings(
     index: Option<&VerifiedIndex<'_>>,
@@ -312,23 +217,103 @@ pub(crate) fn findings(
     catalog.into_iter().chain(release).collect()
 }
 
+/// The findings a project check repeats. The other ones only matter while
+/// a package is being added.
+pub(crate) fn in_project_check(code: &str) -> bool {
+    matches!(
+        code,
+        "blood_stop"
+            | "blood_ask"
+            | "blood_expired"
+            | "blood_unchecked"
+            | "blood_access"
+            | "blood_recent"
+            | "blood_rule_stop"
+            | "blood_rule_ask"
+            | "blood_hash_mismatch"
+            | "blood_unavailable"
+    )
+}
+
+/// How much a known problem weighs. Zero is another kind of finding.
+pub(crate) fn problem_weight(code: &str) -> u8 {
+    match code {
+        "blood_stop" => 3,
+        "blood_ask" => 2,
+        "blood_expired" => 1,
+        _ => 0,
+    }
+}
+
+/// Findings for one install. The workspace index comes first. The public list
+/// of known problems fills in when there is no current index, or when a version
+/// is pinned by commit, which the index does not name. Without an account only
+/// known problems are reported.
+pub(crate) fn install_findings(
+    account: bool,
+    index: Option<&VerifiedIndex<'_>>,
+    list: Option<&crate::blood_free_list::ProblemList<'_>>,
+    target: &Target,
+    now: u64,
+    policy: &Policy,
+) -> Vec<Warning> {
+    let by_commit = target.get("source_revision_kind").and_then(Value::as_str) == Some("rev");
+    let known = list
+        .filter(|_| by_commit || index.is_none_or(|index| now >= index.expires_at))
+        .and_then(|list| list.warning(target, now));
+    let mut warnings = if account {
+        findings(index, target, now, policy)
+    } else {
+        Vec::new()
+    };
+    if let Some(known) = known {
+        warnings.retain(|(code, _)| *code != "blood_unknown");
+        let weight = problem_weight(known.0);
+        if warnings.iter().all(|w| problem_weight(w.0) < weight) {
+            warnings.retain(|w| problem_weight(w.0) == 0);
+            warnings.push(known);
+        }
+    }
+    warnings
+}
+
+/// What a rule for one commit says about a package listed by its tag. An
+/// exception for the tag does not cover the commit.
+pub(crate) fn revision_finding(
+    target: &Target,
+    revision: &str,
+    policy: &Policy,
+) -> Option<Warning> {
+    let mut pinned = target.clone();
+    pinned.insert("source_revision_kind".into(), "rev".into());
+    pinned.insert("requested_specifier".into(), revision.into());
+    if policy.allows(&pinned) {
+        return None;
+    }
+    policy.version_rule(&pinned).map(rule_warning)
+}
+
+fn rule_warning(stop: bool) -> Warning {
+    if stop {
+        (
+            "blood_rule_stop",
+            "A workspace rule stops this Blood package.".into(),
+        )
+    } else {
+        (
+            "blood_rule_ask",
+            "A workspace rule asks about this Blood package.".into(),
+        )
+    }
+}
+
 fn release_warning(
     index: Option<&VerifiedIndex<'_>>,
     target: &Target,
     now: u64,
     policy: &Policy,
 ) -> Option<Warning> {
-    use base64ct::{Base64, Encoding};
-    let row = address(target).and_then(|(repo, folder, tag)| {
-        let digest = Sha256::digest(format!("{repo}\0{folder}\0{tag}").as_bytes());
-        let releases = index?.releases?;
-        let issue = &releases["problems"][hex::encode(digest)];
-        let bucket =
-            Base64::decode_vec(releases["facts"][usize::from(digest[0])].as_str()?).ok()?;
-        let bytes = bucket.chunks_exact(21).find(|r| r[..16] == digest[..16])?;
-        let observed = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
-        Some((u64::from(observed), bytes[20], issue))
-    });
+    let row = index.and_then(|index| release_row(index, target));
     let fresh = index.is_some_and(|i| now < i.expires_at);
     let mut review = None;
     if let Some((_, _, issue)) = row {
@@ -356,19 +341,12 @@ fn release_warning(
             }
         }
     }
-    if let Some((repo, folder, tag)) = address(target) {
-        let name = if folder.is_empty() {
-            repo
-        } else {
-            format!("{repo}/{folder}")
-        };
-        if policy
-            .exceptions
-            .iter()
-            .any(|(package, version)| package == &name && version == tag)
-        {
-            return review;
-        }
+    if policy.allows(target) {
+        return review;
+    }
+    let ruled = policy.package_rule(target);
+    if let Some(true) = ruled {
+        return Some(rule_warning(true));
     }
     let checked = fresh && row.is_some_and(|r| r.1 & 1 != 0);
     if policy.refresh_required {
@@ -382,6 +360,9 @@ fn release_warning(
     }
     if review.is_some() {
         return review;
+    }
+    if ruled.is_some() {
+        return Some(rule_warning(false));
     }
     let row = row?;
     if policy.access && row.1 & 2 != 0 {
@@ -418,14 +399,19 @@ pub(crate) fn display_reason(reasons: &[Target]) -> Option<&Target> {
         .find(|r| {
             matches!(
                 r.get("code").and_then(Value::as_str),
-                Some("blood_stop" | "blood_unchecked" | "blood_policy_unavailable")
+                Some(
+                    "blood_stop"
+                        | "blood_rule_stop"
+                        | "blood_unchecked"
+                        | "blood_policy_unavailable"
+                )
             )
         })
         .or_else(|| {
             reasons.iter().find(|r| {
                 matches!(
                     r.get("code").and_then(Value::as_str),
-                    Some("blood_ask" | "blood_expired")
+                    Some("blood_ask" | "blood_expired" | "blood_rule_ask")
                 )
             })
         })

@@ -163,6 +163,7 @@ fn rule_reviews_then_runtime(
     runtime: Overlay,
 ) -> PreToolResultV1 {
     let evaluated = git_rules::after_exact_review(envelope, policy_snapshot, evaluated);
+    let evaluated = crate::blood_package::apply(envelope, policy_snapshot, evaluated);
     runtime(envelope, policy_snapshot, evaluated)
 }
 

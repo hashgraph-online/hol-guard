@@ -25,6 +25,8 @@ mod approval_gate;
 pub use approval_gate::*;
 mod approval_reuse;
 pub use approval_reuse::*;
+mod builtin_signing_key;
+pub use builtin_signing_key::*;
 mod effect_bounds;
 pub use effect_bounds::valid_selector;
 mod effect_documents;

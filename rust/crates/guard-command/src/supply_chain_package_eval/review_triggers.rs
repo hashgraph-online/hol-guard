@@ -48,6 +48,7 @@ fn trigger_key(code: &str) -> Option<&'static str> {
         }
         "blood_unavailable"
         | "blood_access_increase"
+        | "blood_catalog_review"
         | "blood_review"
         | "git_dependency_source"
         | "external_tarball_source"
@@ -115,8 +116,11 @@ impl ReviewTriggers {
                 continue;
             }
             let mut decision = match code.as_str() {
-                "blood_access" | "blood_recent" | "blood_expired" => "ask",
-                "blood_policy_unavailable" | "blood_unchecked" | "blood_stop" => "block",
+                "blood_access" | "blood_recent" | "blood_expired" | "blood_rule_ask" => "ask",
+                "blood_policy_unavailable"
+                | "blood_unchecked"
+                | "blood_stop"
+                | "blood_rule_stop" => "block",
                 _ => self.decision(trigger_key(&code)?),
             };
             // A known release problem needs a decision even when ordinary

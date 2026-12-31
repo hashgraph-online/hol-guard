@@ -25,7 +25,7 @@ pub(super) const MAX_WALK_DEPTH: usize = 64;
 
 /// Basenames whose content detectors read for dependency risk. An oversize
 /// file in this set leaves the snapshot partial instead of merely excluded.
-const DETECTOR_INPUT_BASENAMES: [&str; 25] = [
+const DETECTOR_INPUT_BASENAMES: [&str; 28] = [
     "package.json",
     "requirements.txt",
     "constraints.txt",
@@ -51,6 +51,9 @@ const DETECTOR_INPUT_BASENAMES: [&str; 25] = [
     "gradle.lockfile",
     "composer.lock",
     "Gemfile.lock",
+    "package.blood",
+    "workspace.blood",
+    "package.lock",
 ];
 
 /// Lockfiles of ecosystems no detector reads yet. Their dependencies go
