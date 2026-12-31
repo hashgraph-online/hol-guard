@@ -44,6 +44,7 @@
 /contracts/extensions/*.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/extensions/*.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/guides/*.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/scanner/rule-guidance.v1.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/trust/skill-baseline.v1.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/trust/skill-rubric.v1.json text eol=lf
 /src/codex_plugin_scanner/guard/extension_builder/*.json text eol=lf

@@ -472,3 +472,14 @@ def test_installed_workspace_assessment_summary_current_or_prior(
     selected = _selected_identity(kind)
     assert_installed_assessment_summary(tmp_path, monkeypatch, kind, selected)
     assert _selected_identity(kind) == selected
+
+
+def test_installed_scanner_rule_guidance_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.scanner_rule_guidance_installed_support import assert_installed_guidance
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_guidance(
+        kind, tmp_path, monkeypatch, Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]), selected[0]
+    )
+    assert _selected_identity(kind) == selected

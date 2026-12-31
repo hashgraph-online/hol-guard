@@ -698,6 +698,10 @@ pub(super) fn run() -> Result<(), String> {
                 .map_err(|error| error.to_string())?;
             write_bytes_response(&response)
         }
+        [command, flag] if command == scanner_rule_guidance::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&scanner_rule_guidance::run(&bytes)?)
+        }
         [command, flag] if command == scanner_sarif_projection::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&scanner_sarif_projection::run(&bytes)?)
