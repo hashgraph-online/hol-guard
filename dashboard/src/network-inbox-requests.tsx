@@ -38,7 +38,7 @@ export function InboxRequests({ disabled, select }: {
       const profiles = list.profiles.filter(p => !p.isDefault && p.thisDevice);
       setPage({ ...list, profiles });
       if (!profiles.length) {
-        setMessage("Create a separate profile for your cloud agent first.");
+        setMessage("Choose Connect Grok or Connect Muse to give your agent its own inbox.");
         return;
       }
       const target = id ?? (profiles.length === 1 ? profiles[0].id : undefined);
@@ -53,7 +53,7 @@ export function InboxRequests({ disabled, select }: {
       const offers = (await inboxRequests(list.scope, target)).map(request =>
         ({ request, id: target, scope: list.scope, name: chosen.name }));
       if (current !== ticket.current) return;
-      if (!offers.length) setMessage("No request yet. Finish connecting the agent, then check again.");
+      if (!offers.length) setMessage("No request yet. Ask your agent to open its inbox. If ten minutes passed and you haven’t sent an invite, ask it to refresh the request, then check again.");
       else if (offers.length === 1) select(offers[0]);
       else setChoices(offers);
     } catch (error) {

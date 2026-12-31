@@ -7,7 +7,8 @@ import { focusNetworkName } from "./network-start";
 type LocalNetwork = NonNullable<AgentNetworkLocalStatus["local_networks"]>[number];
 
 export function ClusterAccess({ showList, localNetworks, openNetwork, networkLabel, savedNetwork,
-  selectedNetwork, statusUnavailable, refreshNetworkStatus, connectOwner }: {
+  selectedNetwork, statusUnavailable, refreshNetworkStatus, connectOwner, cloudSetup }: {
+  cloudSetup?: React.ReactNode;
   showList: boolean; localNetworks: LocalNetwork[]; openNetwork: (id: string) => void;
   networkLabel: (network: LocalNetwork) => string; savedNetwork?: LocalNetwork; selectedNetwork?: LocalNetwork;
   statusUnavailable: boolean; refreshNetworkStatus: () => Promise<boolean>; connectOwner?: () => void;
@@ -34,6 +35,7 @@ export function ClusterAccess({ showList, localNetworks, openNetwork, networkLab
       <div hidden={statusUnavailable} inert={statusUnavailable}>
         <details key={savedNetwork.network_id} id="cluster-requests" className="mt-4 text-sm text-brand-dark">
           <summary className="cursor-pointer font-medium">Join requests</summary>
+          {cloudSetup}
           <NetworkInvitePanel networkId={savedNetwork.network_id} epoch={savedNetwork.mls_epoch} name={networkLabel(savedNetwork)} onPrepared={refreshNetworkStatus}
             connectOwner={connectOwner} />
         </details>
