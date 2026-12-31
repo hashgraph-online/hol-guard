@@ -57,7 +57,7 @@ sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
   way, by a full path or by a `file:` address asks first. So does a program that changes how Node
   loads modules or runs text as code, a command that sets `NODE_PATH`, a program that hands `process` or the
   global object on, takes `process` from any other object or works out the name of a member it asks of
-  them, a program that decodes text and also looks up members by name, a program that replaces its own
+  them, a program that decodes text or hands `this` on and also looks up members by name, a program that replaces its own
   process, one that loads project modules and may also write files other than data files, and one
   that runs a file with a data ending as code. Guard does not read installed packages:
   the code holds the servers a package starts in Node itself, but not in a worker thread or a program

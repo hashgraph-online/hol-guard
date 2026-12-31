@@ -94,8 +94,7 @@ static LOOKS_UP: LazyLock<Regex> = LazyLock::new(|| {
 /// is not strict, `this` is the global object, and it may have been handed on.
 /// A method of that name, as `queue.process(job)`, is not meant.
 static PROCESS_OF: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:\b(?P<holder>[\w$]+)|[)\]}])\s*(?:\?\.|\.)\s*process\b\s*(?P<called>\()?")
-        .unwrap()
+    Regex::new(r"(?:\b(?P<holder>[\w$]+)\s*)?\.\s*process\b\s*(?P<called>\()?").unwrap()
 });
 static TAKES_PROCESS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -108,10 +107,41 @@ static TAKES_PROCESS: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+/// `this` handed on, or asked for a member whose name is worked out. Outside a
+/// class it may be the global object, so beside such names it reaches any
+/// member of it, however the name was put together.
+static HANDS_ON_THIS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?x)
+        (?:[=>(,:?\[{]|&&|\|\||\.\.\.|\b(?:return|yield|await|throw|of|in|case|default)\b)\s*this\s*
+          (?:[;,)\]}\r\n]|\|\||\?\?|&&|(?:as|satisfies)\b|$)
+        | \bthis\s*(?:\?\.\s*)?\[\s*(?:[^\s\d\]"']|["'][^"'\]]*["']\s*[^\s\]])
+        "#,
+    )
+    .unwrap()
+});
+/// `function () { … }.bind(this)` gives it to code that is read here as well.
+static BINDS_THIS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\}\s*\.\s*bind\s*\(\s*this\s*\)").unwrap());
+static LISTS_MEMBERS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bReflect\b|\bObject\s*\.\s*(?:values|entries|getOwn\w+)\b").unwrap()
+});
+/// A comment put where it would part one of these words from what is done with
+/// it, as in `process/**/[name]`.
+static PARTED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?x)
+        \b(?:process|globalThis|global|this|module|require)\s*(?:\?\.\s*)?/[*/]
+        | (?:\*/|//[^\n]*\n)\s*(?:process|globalThis|global|this|module|require)\s*(?:[;,)\]}\[]|\?\.\s*\[)
+        | [\w$)\]]\s*(?:\?\.|\.)\s*/[*/]
+        ",
+    )
+    .unwrap()
+});
 /// A text that is not written out. Used as the name of a member it may be any.
 static DECODES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"\bfromCharCode\b|\bfromCodePoint\b|\batob\b|\bunescape\b|\bfrom\s*\([^)]*["'`](?i:hex|base64|base64url|binary|latin1|ascii|ucs-?2|utf-?16le)["'`]|\breverse\s*\(\s*\)\s*\.\s*join\b"#,
+        r#"\bfromCharCode\b|\bfromCodePoint\b|\batob\b|\bunescape\b|\bfrom\s*\([^)]*["'`](?i:hex|base64|base64url|binary|latin1|ascii|ucs-?2|utf-?16le)["'`]|\breverse\s*\(\s*\)\s*\.\s*join\b|\bjoin\s*\(\s*String\b"#,
     )
     .unwrap()
 });
@@ -127,10 +157,16 @@ fn names_process_members(code: &str) -> bool {
                 .name("holder")
                 .is_some_and(|holder| matches!(holder.as_str(), "globalThis" | "global"))
     };
+    let hands_on_this = || {
+        HANDS_ON_THIS.is_match(&BINDS_THIS.replace_all(&code, "}"))
+            && (LISTS_MEMBERS.is_match(&code) || COMPUTED_MEMBER.is_match(&code))
+    };
     let looks_up = || LOOKS_UP.is_match(&code) || COMPUTED_MEMBER.is_match(&code);
     !HANDS_ON_PROCESS.is_match(&code)
         && PROCESS_OF.captures_iter(&code).all(of_the_global)
         && !TAKES_PROCESS.is_match(&code)
+        && !PARTED.is_match(&code)
+        && !hands_on_this()
         && !((RETYPED.is_match(&code) || DECODES.is_match(&code)) && looks_up())
 }
 static USUAL_IMPORT: LazyLock<Regex> = LazyLock::new(|| {

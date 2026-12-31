@@ -120,6 +120,24 @@ fn a_program_that_hands_on_process_or_hides_a_name_earns_no_port() {
         "const name = Buffer.from('70726f', 'hex').toString(); held[name];",
         "const name = atob('cHJv'); Reflect.get(held, name);",
         "const name = 'ssecorp'.split('').reverse().join(); held[name];",
+        "const name = parts.join(String()); held[name];",
+        "function all() { return this; } all()[parts.join('')][other];",
+        "const all = (() => this)(); all[name];",
+        "function all() { return [this]; } const [held] = all(); held[name];",
+        "function all() { const held = this; return held[name]; }",
+        "function all() { return this[name]; }",
+        "function all() { return this?.['pro' + rest]; }",
+        "function all() { keep(this); } keep = (held) => held[name];",
+        "function all() { return this } const { [name]: held } = all();",
+        "function all() { return (this as any)[name]; }",
+        "process/**/[name];",
+        "process // here\n[name];",
+        "const held = /**/ process; held[name];",
+        "const held = // here\nprocess; held[name];",
+        "function all() { return this/**/; } all()[name];",
+        "held/**/.process;",
+        "held./**/process;",
+        "module/**/[name](text, 'a.js');",
     ] {
         let source = format!("{OPEN}{extra}\n");
         if stays("node server.js", 0, &[&source]) || stays("node server.js", 0, &[OPEN, extra]) {
@@ -150,6 +168,13 @@ fn a_program_that_names_what_it_asks_of_process_keeps_its_port() {
         "class Options { constructor(given) { Object.assign(this, given); } }",
         "const name = Buffer.from('b25l', 'base64').toString();",
         "const kinds = { '.js': 'text/javascript' }; console.log(kinds[name]);",
+        "class Files { type(name) { return this.kinds[name]; } }",
+        "class Files { on(name) { this.name = name; return this; } }",
+        "handle(function () { this.kinds[name] = 1; }.bind(this));",
+        "class Options { constructor(given, name) { Object.assign(this, given); } }",
+        "// Close this process, then stop.\nconsole.log(kinds[name]);",
+        "stop(); // the last one\nprocess.exit(0);",
+        "const text = lines.map((line) => line.trim()).join(''); kinds[name];",
     ] {
         let source = format!("{OPEN}{extra}\n");
         if !stays("node server.js", 0, &[&source]) {
