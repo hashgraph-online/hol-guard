@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-C9kKE3RH.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-svS4eOnO.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-DbFO_CIV.js","assets/chunks/selection-settings-CAc_JGeD.js","assets/chunks/index-DBgfhXV3.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-SdbOZ_lE.js","assets/chunks/connect-guard-cloud-button-D5drpjHq.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-XC2KO4vt.js","assets/chunks/network-thread-Bm_Qokxr.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-C9kKE3RH.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-svS4eOnO.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-DHjNkiun.js","assets/chunks/selection-settings-CAc_JGeD.js","assets/chunks/index-DBgfhXV3.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-SdbOZ_lE.js","assets/chunks/connect-guard-cloud-button-D5drpjHq.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-XC2KO4vt.js","assets/chunks/network-thread-DAH9qYe3.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, n as harnessDisplayName, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, p as updateAgentNetworkWork, q as fetchWithGuardAuth, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, s as ask, t as parseContextScope, v as normalizeHarnessSlug, x as isConnectableAppHarness, y as listContextAgentSessions, z as registerAgentNetworkAgent, D as lazyWorkspace, S as SettingsSaveProofModal, E as prepareAgentNetworkContext, F as submitAgentNetworkHookEffect, G as AgentNetworkContextApprovalStaleError, I as cancelAgentNetworkContextSend, J as fetchSettings, K as ConfirmDialog, L as previewAgentNetworkContext, M as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, N as applyAgentNetworkMembershipUpdate, O as refreshAgentNetworkKeys, P as listAgentNetworkMembershipUpdates, Q as createAgentNetworkJoinRequest, R as connectAgentNetworkRelay, U as prepareAgentNetworkInvite, V as clusterDevices, W as removeClusterDevice, a as HiMiniCommandLine, X as fetchAgentNetworkStatus, Y as fetchAgentNetworkContextProposals, Z as fetchAgentNetworkAgents, $ as fetchAgentNetworkAudit, a0 as fetchAgentNetworkRecovery, a1 as NetworkUnavailable, a2 as WorkspacePageHeader, a3 as HiMiniBeaker, a4 as SectionLabel, a5 as acknowledgeAgentNetworkRecovery, a6 as createAgentNetwork, a7 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-D5drpjHq.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
@@ -1559,8 +1559,8 @@ function projectSessions(sessions, started) {
   }
   return { ids, next };
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DbFO_CIV.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DbFO_CIV.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DHjNkiun.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DHjNkiun.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
 const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster, network, receipt) {
@@ -3905,7 +3905,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DbFO_CIV.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DHjNkiun.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
 function NetworkContextPanel({ answer, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -4195,6 +4195,7 @@ function NetworkContextPanel({ answer, initialProject, suggestion, setup, choose
       const restoredScope = proposal.cigar_scope_id ? scopes.find((scope) => scope.network_context_workspace_id === proposal.cigar_scope_id) : null;
       const destination = proposal.cigar_scope_id ? restoredScope : chosen;
       const isWork = proposal.package.disclosure_class === "work-request-v1";
+      const promptsOnly = proposal.package.disclosure_class === "answer-v1" && destination?.app === "dashboard";
       const canAdmit = projectStatus === "ready" && !!destination && (!isWork || destination.app === "dashboard");
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
       const digest = proposal.verified_source?.ciphertext_digest;
@@ -4211,7 +4212,7 @@ function NetworkContextPanel({ answer, initialProject, suggestion, setup, choose
         kind = "Reply";
         previewLabel = "Read reply";
       }
-      let admissionLabel = "Add to project";
+      let admissionLabel = promptsOnly ? "Save for prompts only" : "Add to project";
       if (isWork) {
         previewLabel = "Review request";
         admissionLabel = "Add to Work for review";
@@ -4319,6 +4320,7 @@ function NetworkContextPanel({ answer, initialProject, suggestion, setup, choose
             ] }),
             shown && !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-slate-50 p-3", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Shared note" }),
+              promptsOnly && !proposal.cigar_scope_id && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mb-2 text-sm", children: "To share this reply in a follow-up, choose an agent’s project above before saving. You can’t move it later." }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm", children: "Read this before adding it to a project. Agents with access to the project could follow instructions in the note." }),
               preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id)),
               destinationDevice && !rekeyRequired && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-1", children: [
@@ -4746,16 +4748,16 @@ function InboxRequests({ disabled, select }) {
       if (error instanceof NetworkAccessError) setMessage(error.message);
       else if (error instanceof NetworkConsentRequired) {
         setNeedsConsent(true);
-        setMessage("Sign in to find your cloud agent. Guard will check again after you sign in.");
+        setMessage("Allow Clusters access in Guard Cloud to find your agent. Already allowed it? Check again.");
       } else setMessage("Couldn’t check requests. Try again in a moment.");
     } finally {
       if (current === ticket.current) setBusy(false);
     }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-3 space-y-2", children: [
-    !needsConsent && /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "outline", disabled: disabled || busy, onClick: () => void load(), children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: needsConsent ? "quiet" : "outline", disabled: disabled || busy, onClick: () => void load(), children: [
       busy && "Checking…",
-      !busy && (page ? "Check again" : "Find my cloud agent")
+      !busy && (page || needsConsent ? "Check again" : "Find my cloud agent")
     ] }),
     page && page.profiles.length > 1 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: page.profiles.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx(
       ActionButton,
@@ -5967,7 +5969,7 @@ function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manag
     ] }, current.agent_id + ":" + current.fingerprint_prefix))
   ] });
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-Bm_Qokxr.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-DAH9qYe3.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
