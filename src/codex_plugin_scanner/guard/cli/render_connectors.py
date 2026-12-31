@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import cast
 
 from rich import box
@@ -61,6 +62,26 @@ def print_browser_protection(console: Console, payload: dict[str, object]) -> No
     if isinstance(lines, list):
         for line in lines:
             console.print(f"  {escape(str(line))}")
+
+
+def blood_list_line(payload: dict[str, object], now: float) -> str | None:
+    """One quiet line about the public Blood problem list; ``None`` where Blood is not used."""
+
+    status = payload.get("blood_problem_list")
+    if not isinstance(status, dict):
+        return None
+    expires = status.get("expires_at")
+    if not isinstance(expires, int):
+        return "Blood: no list of known problems yet. Guard tries again on its own."
+    if expires <= now:
+        return "Blood: the list of known problems is out of date. Guard tries again on its own."
+    return "Blood: checking installs against the list of known problems from hol.org. Guard does not send what you install."
+
+
+def print_blood_list(console: Console, payload: dict[str, object]) -> None:
+    line = blood_list_line(payload, time.time())
+    if line is not None:
+        console.print(f"[dim]{escape(line)}[/dim]")
 
 
 def render_mcp_list(console: Console, payload: dict[str, object]) -> None:

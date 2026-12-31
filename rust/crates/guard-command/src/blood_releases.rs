@@ -8,6 +8,9 @@ use sha2::{Digest, Sha256};
 
 type Target = Map<String, Value>;
 const DEVICE: &str = "blood-device-v1";
+/// An exception for one project. Older versions of Guard do not know the name
+/// and leave the exception out.
+const PROJECT: &str = "blood-project-v1";
 pub(crate) const POLICY_UNAVAILABLE: &str = "blood_policy_unavailable";
 pub(crate) const POLICY_REFRESH_MESSAGE: &str =
     "Refresh the authenticated workspace policy before installing this Blood release.";
@@ -20,12 +23,78 @@ pub(crate) struct Policy {
     days: u64,
     access: bool,
     exceptions: Vec<(String, String)>,
+    /// Rules for one package: name, version or every version, and stop or ask.
+    rules: Vec<(String, Option<String>, bool)>,
 }
 
 impl Policy {
     pub(crate) fn requires_refresh(&self) -> bool {
         self.refresh_required
     }
+
+    /// The project check reports what is known and does not ask for a refresh.
+    pub(crate) fn without_refresh(mut self) -> Self {
+        self.refresh_required = false;
+        self
+    }
+
+    /// The strictest rule for a package: `true` stops it, `false` asks.
+    fn package_rule(&self, target: &Target) -> Option<bool> {
+        if self.rules.is_empty() {
+            return None;
+        }
+        let (repo, folder, _, pin) = source_address(target)?;
+        let name = package_name(&repo, &folder);
+        self.rules
+            .iter()
+            .filter(|(package, version, _)| {
+                package.eq_ignore_ascii_case(&name)
+                    && version.as_deref().is_none_or(|version| version == pin)
+            })
+            .map(|(_, _, stop)| *stop)
+            .max()
+    }
+}
+
+/// `owner/repo` or `owner/repo/folder`.
+pub(crate) fn package_name(repo: &str, folder: &str) -> String {
+    if folder.is_empty() {
+        repo.to_owned()
+    } else {
+        format!("{repo}/{folder}")
+    }
+}
+
+/// Whether HOL already publishes this version, so its name is not private.
+pub(crate) fn is_public(index: &VerifiedIndex<'_>, target: &Target) -> bool {
+    let Some((repo, folder, _, _)) = source_address(target) else {
+        return false;
+    };
+    release_row(index, target).is_some()
+        || index.packages.iter().any(|package| {
+            package["repository"]
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(&repo))
+                && package["folder"] == folder
+        })
+}
+
+/// Whether HOL has read this exact version.
+pub(crate) fn is_checked(index: &VerifiedIndex<'_>, target: &Target) -> bool {
+    release_row(index, target).is_some_and(|row| row.1 & 1 != 0)
+}
+
+/// When the version was first seen, its facts and its known problem.
+fn release_row<'a>(index: &VerifiedIndex<'a>, target: &Target) -> Option<(u64, u8, &'a Value)> {
+    use base64ct::{Base64, Encoding};
+    let (repo, folder, tag) = address(target)?;
+    let digest = Sha256::digest(format!("{repo}\0{folder}\0{tag}").as_bytes());
+    let releases = index.releases?;
+    let issue = &releases["problems"][hex::encode(digest)];
+    let bucket = Base64::decode_vec(releases["facts"][usize::from(digest[0])].as_str()?).ok()?;
+    let bytes = bucket.chunks_exact(21).find(|r| r[..16] == digest[..16])?;
+    let observed = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
+    Some((u64::from(observed), bytes[20], issue))
 }
 
 // This function is called only for a configured workspace. Missing or
@@ -35,9 +104,10 @@ pub(crate) fn install_policy(
     raw: Option<Value>,
     read: impl Fn(&str) -> Option<Value>,
     now: u64,
+    project: Option<&str>,
 ) -> Policy {
     raw.as_ref()
-        .and_then(|raw| policy(workspace, raw, read, now))
+        .and_then(|raw| policy(workspace, raw, read, now, project))
         .unwrap_or_else(|| Policy {
             refresh_required: true,
             ..Default::default()
@@ -47,6 +117,7 @@ pub(crate) fn install_policy(
 pub(crate) fn workspace_policy(
     store: &dyn crate::local_supply_chain::SupplyChainStore,
     now: u64,
+    project: Option<&str>,
 ) -> Policy {
     store
         .get_cloud_workspace_id()
@@ -57,9 +128,18 @@ pub(crate) fn workspace_policy(
                 store.get_cached_supply_chain_bundle(&id),
                 |key| store.get_sync_payload(key),
                 now,
+                project,
             )
         })
         .unwrap_or_default()
+}
+
+/// The folder name that a one-project exception refers to.
+pub(crate) fn project_name(folder: Option<&std::path::Path>) -> Option<String> {
+    let folder = folder?;
+    let full = folder.canonicalize();
+    let name = full.as_deref().unwrap_or(folder).file_name()?.to_str()?;
+    Some(name.to_lowercase())
 }
 
 pub(crate) fn policy(
@@ -67,6 +147,7 @@ pub(crate) fn policy(
     raw: &Value,
     read: impl Fn(&str) -> Option<Value>,
     now: u64,
+    project: Option<&str>,
 ) -> Option<Policy> {
     let bundle = load_supply_chain_bundle_response(raw).ok()?;
     let keys = read("supply_chain_bundle_keyring")?;
@@ -86,7 +167,7 @@ pub(crate) fn policy(
     {
         return None;
     }
-    Some(preferences(&bundle.bundle.policy_rules, now))
+    Some(preferences(&bundle.bundle.policy_rules, now, project))
 }
 
 pub(crate) fn reporting_targets(
@@ -107,6 +188,7 @@ pub(crate) fn reporting_targets(
                 raw,
                 |key| store.get_sync_payload(key),
                 crate::supply_chain_bundle::now_seconds() as u64,
+                None,
             )
         })
         .is_some_and(|p| p.report)
@@ -129,7 +211,7 @@ pub(crate) fn offline_report(
     let id = store.get_cloud_workspace_id()?;
     let raw = store.get_cached_supply_chain_bundle(&id)?;
     let now = crate::supply_chain_bundle::now_seconds() as u64;
-    let settings = policy(&id, &raw, |key| store.get_sync_payload(key), now)?;
+    let settings = policy(&id, &raw, |key| store.get_sync_payload(key), now, None)?;
     let bundle = load_supply_chain_bundle_response(&raw).ok()?;
     if !device_only(&settings, &bundle.bundle.policy_rules, now) {
         return None;
@@ -172,10 +254,63 @@ fn global_device_rule(rule: &Rule) -> bool {
         && rule.severity_threshold.is_none()
 }
 
+fn project_exception(rule: &Rule) -> bool {
+    rule.ecosystem_selector.as_deref() == Some(PROJECT)
+        && rule.harness_selector.is_some()
+        && exception(rule)
+}
+
+fn exception(rule: &Rule) -> bool {
+    rule.action == "allow"
+        && rule.rule_id.starts_with("exception:")
+        && rule.expires_at.is_some()
+        && rule.severity_threshold.is_none()
+}
+
+/// A workspace rule for one package, made by hand.
+fn package_rule(rule: &Rule) -> Option<(String, Option<String>, bool)> {
+    let stop = match rule.action.as_str() {
+        "block" => true,
+        "ask" | "review" => false,
+        _ => return None,
+    };
+    if rule.ecosystem_selector.as_deref() != Some("blood")
+        || rule.harness_selector.is_some()
+        || rule.severity_threshold.is_some()
+    {
+        return None;
+    }
+    let package = rule.package_selector.as_deref()?.trim();
+    // Without a slash the rule names no repository.
+    if !package.contains('/') || package.contains('*') {
+        return None;
+    }
+    let version = rule
+        .version_range_selector
+        .as_deref()
+        .map(|version| version.trim().trim_start_matches('='))
+        .filter(|version| !matches!(*version, "" | "*"))
+        .map(str::to_owned);
+    Some((package.to_owned(), version, stop))
+}
+
+/// Whether the saved bundle names a live rule for Blood packages. Its signature
+/// may be old, so this only ever raises a question.
+pub(crate) fn names_blood_rule(raw: &Value, now: u64) -> bool {
+    load_supply_chain_bundle_response(raw).is_ok_and(|saved| {
+        saved.bundle.policy_rules.iter().any(|rule| {
+            !inactive(rule, now)
+                && (package_rule(rule).is_some()
+                    || (global_device_rule(rule) && !reporting_rule(rule)))
+        })
+    })
+}
+
 fn device_only(settings: &Policy, rules: &[Rule], now: u64) -> bool {
     settings.report
         && rules.iter().all(|r| {
             inactive(r, now)
+                || project_exception(r)
                 || r.enabled == Some(true)
                     && global_device_rule(r)
                     && match r.package_selector.as_deref() {
@@ -192,7 +327,7 @@ fn device_only(settings: &Policy, rules: &[Rule], now: u64) -> bool {
         })
 }
 
-fn preferences(rules: &[Rule], now: u64) -> Policy {
+fn preferences(rules: &[Rule], now: u64, project: Option<&str>) -> Policy {
     let mut policy = Policy::default();
     for rule in rules {
         if rule.enabled != Some(true)
@@ -205,13 +340,10 @@ fn preferences(rules: &[Rule], now: u64) -> Policy {
         }
         // Only an exact, unexpired workspace exception can lift a preset.
         // Keep catalog findings and other direct-source checks independent.
-        if rule.ecosystem_selector.as_deref() == Some("blood")
-            && rule.action == "allow"
-            && rule.rule_id.starts_with("exception:")
-            && rule.expires_at.is_some()
-            && rule.harness_selector.is_none()
-            && rule.severity_threshold.is_none()
-        {
+        let everywhere =
+            rule.ecosystem_selector.as_deref() == Some("blood") && rule.harness_selector.is_none();
+        let here = project_exception(rule) && rule.harness_selector.as_deref() == project;
+        if exception(rule) && (everywhere || here) {
             if let (Some(package), Some(tag)) =
                 (&rule.package_selector, &rule.version_range_selector)
             {
@@ -220,6 +352,7 @@ fn preferences(rules: &[Rule], now: u64) -> Policy {
                     .push((package.clone(), tag.trim_start_matches('=').to_owned()));
             }
         }
+        policy.rules.extend(package_rule(rule));
         if !global_device_rule(rule) {
             continue;
         }
@@ -243,8 +376,16 @@ fn preferences(rules: &[Rule], now: u64) -> Policy {
 }
 
 fn address(target: &Target) -> Option<(String, String, &str)> {
+    source_address(target)
+        .filter(|(_, _, kind, _)| *kind == "tag")
+        .map(|(repo, folder, _, tag)| (repo, folder, tag))
+}
+
+/// Repository, folder, `tag` or `rev`, and the pinned value.
+pub(crate) fn source_address(target: &Target) -> Option<(String, String, &str, &str)> {
     let field = |key: &str| target.get(key)?.as_str();
-    if field("source_invalid_reason").is_some() || field("source_revision_kind")? != "tag" {
+    let kind = field("source_revision_kind")?;
+    if field("source_invalid_reason").is_some() || !matches!(kind, "tag" | "rev") {
         return None;
     }
     let repo = crate::blood_index::github_repository(field("source_url")?)?;
@@ -275,7 +416,7 @@ fn address(target: &Target) -> Option<(String, String, &str)> {
     {
         return None;
     }
-    Some((repo.to_ascii_lowercase(), folder.to_owned(), tag))
+    Some((repo.to_ascii_lowercase(), folder.to_owned(), kind, tag))
 }
 
 pub(crate) fn cloud_target(target: &Target) -> Option<Target> {
@@ -293,7 +434,7 @@ pub(crate) fn cloud_target(target: &Target) -> Option<Target> {
     )
 }
 
-type Warning = (&'static str, String);
+pub(crate) type Warning = (&'static str, String);
 
 pub(crate) fn findings(
     index: Option<&VerifiedIndex<'_>>,
@@ -312,23 +453,41 @@ pub(crate) fn findings(
     catalog.into_iter().chain(release).collect()
 }
 
+/// Findings for one install. The workspace index comes first. The public list
+/// of known problems fills in when there is no index, or when a version is
+/// pinned by commit, which the index does not name. Without an account only
+/// known problems are reported.
+pub(crate) fn install_findings(
+    account: bool,
+    index: Option<&VerifiedIndex<'_>>,
+    list: Option<&crate::blood_free_list::ProblemList<'_>>,
+    target: &Target,
+    now: u64,
+    policy: &Policy,
+) -> Vec<Warning> {
+    let by_commit = target.get("source_revision_kind").and_then(Value::as_str) == Some("rev");
+    let known = list
+        .filter(|_| index.is_none() || by_commit)
+        .and_then(|list| list.warning(target, now));
+    let mut warnings = if account {
+        findings(index, target, now, policy)
+    } else {
+        Vec::new()
+    };
+    if let Some(known) = known {
+        warnings.retain(|(code, _)| *code != "blood_unknown");
+        warnings.push(known);
+    }
+    warnings
+}
+
 fn release_warning(
     index: Option<&VerifiedIndex<'_>>,
     target: &Target,
     now: u64,
     policy: &Policy,
 ) -> Option<Warning> {
-    use base64ct::{Base64, Encoding};
-    let row = address(target).and_then(|(repo, folder, tag)| {
-        let digest = Sha256::digest(format!("{repo}\0{folder}\0{tag}").as_bytes());
-        let releases = index?.releases?;
-        let issue = &releases["problems"][hex::encode(digest)];
-        let bucket =
-            Base64::decode_vec(releases["facts"][usize::from(digest[0])].as_str()?).ok()?;
-        let bytes = bucket.chunks_exact(21).find(|r| r[..16] == digest[..16])?;
-        let observed = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
-        Some((u64::from(observed), bytes[20], issue))
-    });
+    let row = index.and_then(|index| release_row(index, target));
     let fresh = index.is_some_and(|i| now < i.expires_at);
     let mut review = None;
     if let Some((_, _, issue)) = row {
@@ -357,11 +516,7 @@ fn release_warning(
         }
     }
     if let Some((repo, folder, tag)) = address(target) {
-        let name = if folder.is_empty() {
-            repo
-        } else {
-            format!("{repo}/{folder}")
-        };
+        let name = package_name(&repo, &folder);
         if policy
             .exceptions
             .iter()
@@ -369,6 +524,13 @@ fn release_warning(
         {
             return review;
         }
+    }
+    let ruled = policy.package_rule(target);
+    if let Some(true) = ruled {
+        return Some((
+            "blood_rule_stop",
+            "A workspace rule stops this Blood package.".into(),
+        ));
     }
     let checked = fresh && row.is_some_and(|r| r.1 & 1 != 0);
     if policy.refresh_required {
@@ -382,6 +544,12 @@ fn release_warning(
     }
     if review.is_some() {
         return review;
+    }
+    if ruled.is_some() {
+        return Some((
+            "blood_rule_ask",
+            "A workspace rule asks about this Blood package.".into(),
+        ));
     }
     let row = row?;
     if policy.access && row.1 & 2 != 0 {
@@ -418,14 +586,19 @@ pub(crate) fn display_reason(reasons: &[Target]) -> Option<&Target> {
         .find(|r| {
             matches!(
                 r.get("code").and_then(Value::as_str),
-                Some("blood_stop" | "blood_unchecked" | "blood_policy_unavailable")
+                Some(
+                    "blood_stop"
+                        | "blood_rule_stop"
+                        | "blood_unchecked"
+                        | "blood_policy_unavailable"
+                )
             )
         })
         .or_else(|| {
             reasons.iter().find(|r| {
                 matches!(
                     r.get("code").and_then(Value::as_str),
-                    Some("blood_ask" | "blood_expired")
+                    Some("blood_ask" | "blood_expired" | "blood_rule_ask")
                 )
             })
         })

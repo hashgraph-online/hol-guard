@@ -147,15 +147,19 @@ pub(crate) fn auth_error(error: EvalError) -> SyncError {
     }
 }
 
-/// This public endpoint takes no workspace credentials or package identifiers.
-pub(crate) fn fetch_blood_index(etag: Option<&str>) -> Result<Option<Value>, SyncError> {
+/// A public Blood file at a fixed address. The request carries no workspace
+/// credentials and no package names. `None` means the saved copy is current.
+pub(crate) fn fetch_blood_file(
+    url: &'static str,
+    etag: Option<&str>,
+) -> Result<Option<Value>, SyncError> {
     let mut headers =
         std::collections::BTreeMap::from([("Accept-Encoding".to_owned(), "identity".to_owned())]);
     if let Some(hash) = etag {
         headers.insert("If-None-Match".to_owned(), format!("W/\"{hash}\""));
     }
     let request = guard_command::supply_chain_package_eval::GuardSyncRequest {
-        url: guard_command::blood_index::INDEX_URL.to_owned(),
+        url: url.to_owned(),
         method: "GET".to_owned(),
         headers,
         body: None,
@@ -176,11 +180,11 @@ pub(crate) fn fetch_blood_index(etag: Option<&str>) -> Result<Option<Value>, Syn
         Ok((200, body)) if body.len() <= MAX_INFLATED_BUNDLE_BYTES as usize => {
             parse_bundle_response(200, &body)
                 .map(Some)
-                .map_err(|_| SyncError::Failed("Invalid Blood index response".into()))
+                .map_err(|_| SyncError::Failed("Invalid Blood download".into()))
         }
         Ok((304, _)) if etag.is_some() => Ok(None),
         Err(SyncFetchError::Http(failure)) if failure.status == 304 && etag.is_some() => Ok(None),
-        _ => Err(SyncError::Failed("Blood index download failed".into())),
+        _ => Err(SyncError::Failed("Blood download failed".into())),
     }
 }
 

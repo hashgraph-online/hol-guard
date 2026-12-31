@@ -313,6 +313,7 @@ pub(crate) fn edge_floor(
                 || crate::runtime_known_vulnerable::is_review_finding(code)
                 || crate::edge_exact_command_review::is_review_finding(code)
                 || crate::git_rules::is_review_finding(code)
+                || crate::blood_package::is_review_finding(code)
                 || crate::browser_debug_ports::is_review_finding(code)
         });
         action = network_review

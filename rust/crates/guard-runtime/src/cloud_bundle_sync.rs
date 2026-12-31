@@ -34,6 +34,7 @@ pub(crate) const NETWORK_KEY: &str = "network_protection_bundle";
 pub(crate) struct BundleStore {
     pub(crate) resident: ResidentSupplyChainStore,
     path: std::path::PathBuf,
+    guard_home: std::path::PathBuf,
     /// The sign-in a caller already resolved; the store's own otherwise.
     pub(crate) auth: Option<Map<String, Value>>,
     /// The sign-in a 401 refresh produced, kept across broker rounds so one
@@ -50,6 +51,7 @@ impl BundleStore {
         Self {
             resident: ResidentSupplyChainStore::new(store_path, guard_home),
             path: store_path.to_path_buf(),
+            guard_home: guard_home.to_path_buf(),
             auth,
             refreshed_auth: std::cell::RefCell::new(None),
         }
@@ -403,7 +405,7 @@ pub(crate) fn sync_supply_chain(store: &BundleStore) -> Result<Value, SyncError>
 }
 
 fn sync_blood_index(store: &BundleStore) -> Result<(), SyncError> {
-    use guard_command::blood_index::{verify, CACHE_KEY};
+    use guard_command::blood_index::{verify, CACHE_KEY, INDEX_URL};
     let workspace = store.workspace_id()?;
     let Some(keyring) = store.resident.get_sync_payload(KEYRING_KEY) else {
         return Ok(());
@@ -419,7 +421,7 @@ fn sync_blood_index(store: &BundleStore) -> Result<(), SyncError> {
     let hash = previous
         .as_ref()
         .and_then(|_| old.as_ref()?["payloadHash"].as_str());
-    let Some(raw) = crate::cloud_bundle_fetch::fetch_blood_index(hash)? else {
+    let Some(raw) = crate::cloud_bundle_fetch::fetch_blood_file(INDEX_URL, hash)? else {
         return Ok(());
     };
     let Some(index) = verify(&raw, &keyring, &workspace, now, false) else {
@@ -429,6 +431,65 @@ fn sync_blood_index(store: &BundleStore) -> Result<(), SyncError> {
         return Err(bundle_failed("Older Blood index"));
     }
     store.set_payload(CACHE_KEY, &raw, &utc_now_iso())
+}
+
+/// The public list of known Blood problems. It needs no account, and only a
+/// machine that has Blood downloads it.
+fn sync_blood_list(store: &BundleStore) -> Result<(), SyncError> {
+    use guard_command::blood_free_list::{verify, CACHE_KEY, DIGEST_KEY, LIST_URL};
+    use sha2::{Digest, Sha256};
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| bundle_failed("System clock unavailable"))?
+        .as_secs();
+    let old = store.resident.get_sync_payload(CACHE_KEY);
+    let previous = old.as_ref().and_then(|raw| verify(raw, now, true));
+    // An expired copy is downloaded in full, so its dates move forward.
+    let hash = previous
+        .as_ref()
+        .filter(|list| now < list.expires_at)
+        .and_then(|_| old.as_ref()?["payloadHash"].as_str());
+    let Some(raw) = crate::cloud_bundle_fetch::fetch_blood_file(LIST_URL, hash)? else {
+        return Ok(());
+    };
+    let Some(list) = verify(&raw, now, false) else {
+        return Err(bundle_failed("Invalid Blood problem list"));
+    };
+    if previous.is_some_and(|saved| saved.issued_at > list.issued_at) {
+        return Err(bundle_failed("Older Blood problem list"));
+    }
+    let digest = json!(hex::encode(Sha256::digest(
+        raw["payload"]["index"].to_string().as_bytes()
+    )));
+    store.set_payload(CACHE_KEY, &raw, &utc_now_iso())?;
+    if store.resident.get_sync_payload(DIGEST_KEY).as_ref() == Some(&digest) {
+        return Ok(());
+    }
+    store.set_payload(DIGEST_KEY, &digest, &utc_now_iso())
+}
+
+/// Download the list where Blood is used and record its state for
+/// `hol-guard status`.
+fn refresh_blood_list(store: &BundleStore, refreshed_at: &str) {
+    use guard_command::blood_free_list::{verify, CACHE_KEY, STATUS_KEY};
+    if !crate::runtime_known_vulnerable::uses_blood(&store.guard_home) {
+        return;
+    }
+    let result = brokered(|| sync_blood_list(store));
+    if matches!(result, Err(SyncError::Pending)) {
+        return;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs());
+    let saved = store.resident.get_sync_payload(CACHE_KEY);
+    let list = saved.as_ref().and_then(|raw| verify(raw, now, true));
+    let status = json!({
+        "issued_at": list.as_ref().map(|list| list.issued_at),
+        "expires_at": list.as_ref().map(|list| list.expires_at),
+        "error": result.err().map(|error| error.message()),
+    });
+    let _ = store.set_payload(STATUS_KEY, &status, refreshed_at);
 }
 
 /// `workers.ticks.bundle_refresh`: the supply-chain bundle, then the network
@@ -455,6 +516,7 @@ pub(crate) fn bundle_refresh(store: &BundleStore) -> Value {
         payload["blood_index_error"] = json!(error.message());
     }
     let _ = store.set_payload(DAEMON_KEY, &payload, &refreshed_at);
+    refresh_blood_list(store, &refreshed_at);
     let _ = sync_network_best_effort(store);
     json!({"ok": status == "synced", "status": status})
 }

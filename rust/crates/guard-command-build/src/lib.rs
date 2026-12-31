@@ -352,8 +352,12 @@ use guard_hook_payload::{
 pub use guard_hook_payload::{
     hook_adapter_prepare, hook_adapter_prepare_cline, hook_adapter_value,
 };
+#[path = "../../guard-command/src/blood_free_list.rs"]
+mod blood_free_list;
 #[path = "../../guard-command/src/blood_index.rs"]
 pub mod blood_index;
+#[path = "../../guard-command/src/blood_project.rs"]
+pub mod blood_project;
 #[path = "../../guard-command/src/blood_releases.rs"]
 mod blood_releases;
 #[path = "../../guard-command/src/command_parse_surface.rs"]

@@ -23,7 +23,9 @@ from .native_package_approval_hash import _transport
 from .native_workspace_inventory import check_audit_deadline
 
 _FEATURE = "package-audit-projection-v1"
+_BLOOD_FEATURE = "workspace-blood-project-v1"
 _RECEIPT_KEYS = frozenset({"policy_decision", "capabilities_summary", "artifact_name", "scanner_evidence"})
+_BLOOD_FILES = frozenset({"package.blood", "workspace.blood", "package.lock"})
 _CI_KEYS = frozenset({"matched", "matched_packages", "threshold"})
 _ACTIONS = frozenset({"allow", "warn", "review", "block"})
 _FINDING_KEYS = frozenset(
@@ -92,12 +94,12 @@ def _guard_home(store: Any | None) -> Path:
     return _resolve_digest_home(Path(guard_home) if guard_home else None)
 
 
-def _send(query: dict[str, object], store: Any | None) -> dict[str, Any]:
+def _send(query: dict[str, object], store: Any | None, feature: str = _FEATURE) -> dict[str, Any]:
     return _transport(
         {"query": query},
         _guard_home(store),
         operation="package_audit_projection",
-        feature=_FEATURE,
+        feature=feature,
         error=NativePackageAuditProjectionError,
         max_request_bytes=_MAX_REQUEST_BYTES,
     )
@@ -214,6 +216,43 @@ def native_empty_audit_outcome(
     if set(payload) != {"audit_outcome", "message"} or not isinstance(outcome, str) or not isinstance(message, str):
         raise NativePackageAuditProjectionError("Native empty audit outcome invalid")
     return outcome, message
+
+
+def native_blood_project(
+    store: Any,
+    *,
+    workspace_dir: Path,
+    before_workspace_dir: Path | None,
+    manifest_paths: Sequence[str],
+    lockfile_paths: Sequence[str],
+    decision: str | None,
+) -> dict[str, Any] | None:
+    """Return the resident's check of the Blood packages, or ``None`` when the workspace has none."""
+
+    paths = [*manifest_paths, *lockfile_paths]
+    if not any(path.rsplit("/", 1)[-1] in _BLOOD_FILES for path in paths):
+        return None
+    query: dict[str, object] = {
+        "query": "blood_project",
+        "workspace_dir": str(Path(workspace_dir).expanduser().absolute()),
+        "store_path": str(store.path),
+        "manifest_paths": list(manifest_paths),
+        "lockfile_paths": list(lockfile_paths),
+    }
+    if before_workspace_dir is not None:
+        query["before_workspace_dir"] = str(Path(before_workspace_dir).expanduser().absolute())
+    if decision is not None:
+        query["decision"] = decision
+    payload = _send(query, store, _BLOOD_FEATURE)
+    if payload == {"present": False}:
+        return None
+    if (
+        payload.get("present") is not True
+        or not all(isinstance(payload.get(key), list) for key in ("packages", "reasons", "warnings"))
+        or not all(isinstance(payload.get(key), dict) for key in ("evaluation", "summary"))
+    ):
+        raise NativePackageAuditProjectionError("Native Blood project check invalid")
+    return payload
 
 
 def native_workspace_package_findings(

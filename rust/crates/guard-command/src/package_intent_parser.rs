@@ -316,6 +316,32 @@ fn is_install_help(name: &str, tokens: &[String]) -> bool {
     )
 }
 
+/// Every Blood step of a command that adds or updates a package, each read in
+/// the folder it runs in. A removal installs nothing and is left out.
+pub(crate) fn blood_installs(
+    command_text: &str,
+    workspace: Option<&Path>,
+    home_dir: Option<&Path>,
+) -> Vec<PackageIntent> {
+    normalized_command_segments(command_text, workspace, home_dir, None)
+        .iter()
+        .filter(|segment| {
+            segment
+                .tokens
+                .first()
+                .is_some_and(|word| command_name(word) == "blood")
+        })
+        .filter_map(|segment| {
+            let folder = segment
+                .effective_cwd
+                .as_deref()
+                .filter(|_| segment.context_complete);
+            blood::parse(&segment.tokens, folder, workspace)
+        })
+        .filter(|intent| intent.notes.iter().all(|note| note != "blood pkg remove"))
+        .collect()
+}
+
 /// `parse_package_intent`  (package_intent_parser.py :147-…).
 pub fn parse_package_intent(
     command_text: &str,

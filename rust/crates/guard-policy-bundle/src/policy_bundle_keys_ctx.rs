@@ -21,6 +21,16 @@ const BUILTIN_KEY_FINGERPRINT: &str =
     "4c8f2d81f564e4a5b108896b87599001bdaf30be8ae961769fe958590b3ebb52";
 const BUILTIN_PUBLIC_KEY_PEM: &str = "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAre602aUcqrQTE/V0TKnO\nm4WW9dZ6cJUoUKPyBvrb90y8YKPmlzQJb4Ua8cZpUfNUstnpRNyLV/qaBxcHMcbM\n0xU7hwOi7nMjOgVDb9qKfFeZF/1HH21fzfnkLbDYynkoGPoiOL/toc7RGNeLGMLz\naP+X+CsTRG5kaFLAkNFzVCOGvui1JwsYl5gkdSJIuF1GANOKBh9J/2sEo4pw5JiV\n6OKSfXNE8uXsejMJZT2/WhiqCaf1NbBb4lKETcMD2ul6uobflTpLRafg7L8TMHRp\nTkJCkPeFpNeWG4FzDkGUU+chwgXmZxrB4hAWaSLkeevgJiPglTj0PyEyVkvMShcX\nXQIDAQAB\n-----END PUBLIC KEY-----";
 
+/// The pinned key as `(key id, SHA-256 fingerprint, public key PEM)`, for signed
+/// public files that belong to no workspace.
+pub fn builtin_public_key() -> (&'static str, &'static str, &'static str) {
+    (
+        BUILTIN_KEY_ID,
+        BUILTIN_KEY_FINGERPRINT,
+        BUILTIN_PUBLIC_KEY_PEM,
+    )
+}
+
 #[cfg(test)]
 thread_local! {
     /// The recorded Python parity vectors predate the pinned anchor; replaying
