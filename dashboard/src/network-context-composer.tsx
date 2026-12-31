@@ -75,7 +75,8 @@ export function NetworkContextComposer({ answer, request, draftRef, replyRef, fr
   useNetworkDraft(busy || hasDraft);
   useImperativeHandle(draftRef, (): "busy" | "draft" | "empty" => busy || confirm ? "busy" : hasDraft ? "draft" : "empty");
   const title = useRef<HTMLHeadingElement>(null);
-  const transfer = useRef(answer ? "answer" : request ? "request" : null);
+  const draftSource = request ? "request" : null;
+  const transfer = useRef(answer ? "answer" : draftSource);
   const focusPending = useRef(!!transfer.current);
   useLayoutEffect(() => {
     if (!text) {
@@ -389,7 +390,7 @@ export function NetworkContextComposer({ answer, request, draftRef, replyRef, fr
         Recipient
         <select id={`${id}-recipient`} aria-describedby={`${id}-privacy`} value={recipientKeyId} onChange={(event) => {
           setRecipient(recipients.find(r => r.key_id === event.target.value));
-          setQuestion(transfer.current === "request" && !!question);
+          setQuestion(!!question);
           setSender(undefined);
           setError(null);
         }}
@@ -447,7 +448,7 @@ export function NetworkContextComposer({ answer, request, draftRef, replyRef, fr
           onChange={e => {
             setError(null);
             const mode = e.target.value;
-            setQuestion(false);
+            setQuestion(!!question);
             setWork(mode === "plan" || mode === "run" ? { ...(work ?? initialWork), mode } : null);
           }}>
           <option value="note">Context note</option><option value="plan">Request a plan</option><option value="run">Request a run</option>

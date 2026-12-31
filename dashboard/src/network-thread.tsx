@@ -319,7 +319,7 @@ export default function OverviewConversation({
           {settings && connection && thread !== undefined && !draft.recovering &&
             <TeamFolder refreshing={!loaded || !rosterReady || readFailed} {...{ network, device, apps, settings, choose }} enough={order.length > 0 || apps.every(app => projects.some(p => p.app === app))} refresh={connection.refresh} focus={() => composer.current?.focus()} />}
           {draft.field}
-          {(!choices.length || chats.length > 0) && !attachment && !writing && !connecting && draft.share(shareRequest)}
+          {!attachment && !writing && !connecting && draft.share(shareRequest)}
           {canStart && codex && (available || terminal) && (
             <label className="flex min-h-11 items-center gap-2 text-sm">
               <input type="checkbox" checked={!!terminal}
