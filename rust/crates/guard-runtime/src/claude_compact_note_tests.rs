@@ -413,3 +413,11 @@ fn the_size_of_the_messages_is_the_budget_that_cuts_nothing() {
     assert!(!session.messages_note(size).unwrap().contains('…'));
     assert!(session.messages_note(size - 1).unwrap().contains('…'));
 }
+
+#[test]
+fn a_single_short_message_has_room_too() {
+    let rows = [said("Fix it.")];
+    let session = session(&rows);
+    let note = session.messages_note(session.messages_size()).unwrap();
+    assert!(note.ends_with("- Fix it."), "{note}");
+}
