@@ -366,7 +366,12 @@ pub fn _normalize_redaction_report(report: &Value) -> Map<String, Value> {
     );
     out.insert(
         "redactedFields".into(),
-        Value::Array(redacted_fields.and_then(Value::as_array).cloned().unwrap_or_default()),
+        Value::Array(
+            redacted_fields
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+        ),
     );
     out
 }

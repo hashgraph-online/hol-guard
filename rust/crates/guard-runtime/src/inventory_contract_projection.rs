@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use guard_command::inventory_contract::{
-    redaction_report_fields, FREE_FORM_RECORD_KEYS, INVENTORY_DATETIME_KEYS,
-    OPTIONAL_ONLY_CONTRACT_KEYS, _snake_to_camel_case_key,
+    _snake_to_camel_case_key, redaction_report_fields, FREE_FORM_RECORD_KEYS,
+    INVENTORY_DATETIME_KEYS, OPTIONAL_ONLY_CONTRACT_KEYS,
 };
 
 use crate::pyjson::PyVal;
@@ -47,7 +47,9 @@ pub(super) fn project(value: &PyVal, mapped: bool) -> PyVal {
             let mut places = HashMap::<String, usize>::with_capacity(entries.len());
             for (key, item) in entries {
                 let key = _snake_to_camel_case_key(key);
-                if OPTIONAL_ONLY_CONTRACT_KEYS.contains(&key.as_str()) && matches!(item, PyVal::Null) {
+                if OPTIONAL_ONLY_CONTRACT_KEYS.contains(&key.as_str())
+                    && matches!(item, PyVal::Null)
+                {
                     continue;
                 }
                 let normalized = match key.as_str() {

@@ -143,12 +143,14 @@ enum ContractMember<'a> {
 fn contract_container_safe(value: &PyVal, mapped: bool) -> bool {
     match value {
         PyVal::Dict(entries) => contract_members_safe(
-            entries.iter().flat_map(|(key, item)| {
-                [ContractMember::Key(key), ContractMember::Value(item)]
-            }),
+            entries
+                .iter()
+                .flat_map(|(key, item)| [ContractMember::Key(key), ContractMember::Value(item)]),
             mapped,
         ),
-        PyVal::List(items) => contract_members_safe(items.iter().map(ContractMember::Value), mapped),
+        PyVal::List(items) => {
+            contract_members_safe(items.iter().map(ContractMember::Value), mapped)
+        }
         _ => unreachable!("only oversized containers are partitioned"),
     }
 }
