@@ -9,26 +9,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
     pub(super) fn contained(&mut self, facts: &Value) -> Result<Value, String> {
         let route = match facts["phase"].as_str() {
             Some("entry") => self.contained_entry(facts)?,
-            Some("planned") => {
-                let role = if facts["package"] == true {
-                    "package"
-                } else {
-                    "planned"
-                };
-                self.check_step(role, "initial", facts)?;
-                if role == "package" {
-                    self.recheck("literal", facts)?;
-                }
-                let kind = facts["kind"].as_str().ok_or(INVALID)?;
-                let runner = !runner_rechecks().get(kind).ok_or(INVALID)?.is_null();
-                if facts["runner"].as_bool() != Some(runner) {
-                    return Err(INVALID.into());
-                }
-                if runner {
-                    self.recheck("runner", facts)?;
-                }
-                "verified"
-            }
+            Some("prepare") => self.prepare_run(facts)?,
             Some("capability") => {
                 self.recheck("capability", facts)?;
                 "verified"
@@ -36,6 +17,68 @@ impl<R: BufRead, W: Write> Session<R, W> {
             _ => return Err(INVALID.into()),
         };
         Ok(json!({"route":route}))
+    }
+
+    // Ask for a fresh receipt after the last filesystem read, including a
+    // failed preparation. Only a successful plan may carry an issued grant.
+    fn prepare_run(&mut self, facts: &Value) -> Result<&'static str, String> {
+        let seconds = facts["timeout"].as_i64().ok_or(INVALID)?;
+        let timeout = match &facts["clock"] {
+            Value::Null => seconds,
+            clock => seconds.min(clock.as_i64().ok_or(INVALID)?),
+        };
+        let mut result = self.call(json!({"op":"classify","timeout":timeout}))?;
+        let package = result["kind"] == "package_test";
+        if package {
+            result = self.call(json!({"op":"resolve"}))?;
+        }
+        let kind = result["kind"].as_str();
+        let table = runner_rechecks();
+        let mut failed = result["failed"] == true;
+        if !failed {
+            let name = kind
+                .filter(|name| table.get(*name).is_some())
+                .ok_or(INVALID)?;
+            let plan = self.call(json!({
+                "op":"prepare","kind":name,
+                "profile":matches!(name,"inline_eval" | "node_tool"),
+                "directory":matches!(name,"vitest" | "node_tool")
+            }))?;
+            failed = plan["failed"].as_bool().ok_or(INVALID)?;
+            if !failed && plan["prepared"].as_bool() != Some(name != "pytest") {
+                return Err(INVALID.into());
+            }
+        }
+        if self.call(json!({"op":"fresh","carry":!failed}))?["workspace"] == true {
+            return Ok("workspace");
+        }
+        if failed {
+            let error = self.call(json!({"op":"failure"}))?;
+            return Ok(if error["invalid"] == true && error["pytest"] == false {
+                "reject"
+            } else {
+                "planner_error"
+            });
+        }
+        let name = kind.ok_or(INVALID)?;
+        self.check_step(
+            if package { "package" } else { "planned" },
+            "initial",
+            facts,
+        )?;
+        if package {
+            self.recheck("literal", facts)?;
+        }
+        if !table[name].is_null() {
+            self.recheck("runner", facts)?;
+        }
+        match name {
+            "git" => Ok("git"),
+            "pytest" => Ok("pytest"),
+            "inline_eval" | "node_tool" => Ok("profile"),
+            "vitest" | "node_test" => Ok("test"),
+            _ => Err(INVALID.into()),
+        }
     }
 
     fn contained_entry(&mut self, facts: &Value) -> Result<&'static str, String> {

@@ -12,7 +12,10 @@ Status: hook migration in progress. The foundation shipped separately. Track har
 
 The combined branch started at `3a8a3413d3` with 9,917 lines across 40 matching Python paths. This inventory excludes indirectly named modules.
 
-- [ ] Exercise fence admission, one refresh per review, package settlement and structured outage recovery with the rebuilt runtime.
+- [x] At `cd6475427b` on macOS arm64, the release worker accepted a fence retry and reviewed one `pwd` request. The retry channel stopped after one replacement on repeated rejection. The publisher returned an enforcing binding and refused an expired refresh. These checks injected the rejection at the retry channel and used the actual resident.
+- [x] The source worker queued one package target without installing it. The default mode blocked while pending and ask mode returned the matching request ID. Direct and HTTP live decisions rejected changes to the command or session and recovered after a witness retry. The outage driver warned in Watch, blocked protected PreToolUse and continued PostToolUse. Installed upgrade behavior remains open.
+- [x] The v12 worker schedules preparation, fresh authority, package rechecks and execution selection. A source CLI run on macOS arm64 executed a protected Git diff, rejected a mismatched digest without consuming the file, and recovered. It refused an unsupported Git command and a warning without the required execution receipt, then ran another protected diff. This used a development build with runtime optimization disabled.
+- [ ] Replace the remaining contained-run callbacks and validate package, wrapper and Windows behavior.
 - [ ] Verify installed behavior and recount direct and indirect Python hook paths before publishing the combined branch.
 
 ### Source verification

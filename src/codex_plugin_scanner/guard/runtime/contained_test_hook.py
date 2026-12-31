@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -41,6 +42,17 @@ from .restricted_pytest import RestrictedPytestError, prepare_restricted_pytest,
 from .restricted_pytest_model import PYTEST_INVALID_COMMAND_REASON_CODE
 from .restricted_workspace import receipt_matches
 from .restricted_workspace_windows import chain_execution_budget, run_windows_chain, run_workspace_contained
+
+
+@dataclass(slots=True)
+class _Preparation:
+    command: list[str] = field(default_factory=list)
+    kind: str = ""
+    prepared: Any = None
+    profile: str | None = None
+    directory: Path | None = None
+    error: RestrictedPytestError | None = None
+    receipt: object = None
 
 
 class _Run(TypedDict):
@@ -187,13 +199,6 @@ def run_authorized_contained_test(
     )
     common = _Run(authorize=authorize, timeout_seconds=timeout_seconds, home_dir=home_dir, merge_stderr=merge_stderr)
 
-    def run_workspace(first: object) -> int | None:
-        if not receipt_matches(first) or not isinstance(first, Mapping):
-            return None
-        return run_workspace_contained(
-            payload, workspace=workspace, cwd=cwd, first_receipt=first, refusals=refusals, **common
-        )
-
     if route == "ended" and status is not None:
         return status
     if route in ("workspace", "root_workspace", "sibling_workspace", "scope_workspace") and isinstance(
@@ -260,90 +265,81 @@ def run_authorized_contained_test(
     if route != "plan":
         raise _reject(None if route == "empty" else receipt)
 
-    planned_command: list[str] | None = None
-    try:
-        # A live workspace receipt can still authorize the original input.
-        if program is None:
-            raise unreadable or _reject()
-        command, _, clock, classification = program
-        if clock is not None:
-            timeout_seconds = min(timeout_seconds, clock)
-            common["timeout_seconds"] = timeout_seconds
+    state = _Preparation(receipt=receipt)
 
-        kind = read_program_kind(command, classification)
-        package_test = kind == "package_test"
-        if package_test:
-            command = list(resolve_package_test(command, workspace=workspace, cwd=cwd))
-            kind = read_program_kind(command, resolved=True)
-        planned_command = command
-        prepare = {
-            "inline_eval": prepare_restricted_inline_eval,
-            "node_tool": restricted_node_tool.prepare_restricted_node_tool,
-            "git": restricted_git.prepare_restricted_git,
-            "vitest": restricted_vitest.prepare_restricted_vitest,
-            "node_test": restricted_node_test.prepare_restricted_node_test,
-        }.get(kind)
-        prepared = None
-        if prepare is None:
-            if kind != "pytest":
+    def plan(step: dict[str, Any]) -> dict[str, object]:
+        nonlocal timeout_seconds
+        op = step["op"]
+        try:
+            if op == "classify":
+                timeout_seconds = common["timeout_seconds"] = step["timeout"]
+                if program is None:
+                    raise unreadable or _reject()
+                state.kind = read_program_kind(program[0], program[3])
+                state.command = program[0]
+            elif op == "resolve":
+                resolved = list(resolve_package_test(state.command, workspace=workspace, cwd=cwd))
+                state.kind = read_program_kind(resolved, resolved=True)
+                state.command = resolved
+            elif op == "prepare" and step["kind"] == state.kind:
+                if state.kind == "pytest":
+                    prepare_restricted_pytest(
+                        state.command, workspace=workspace, cwd=cwd, home_dir=home_dir, read_only_workspace=True
+                    )
+                else:
+                    prepare = {
+                        "inline_eval": prepare_restricted_inline_eval,
+                        "node_tool": restricted_node_tool.prepare_restricted_node_tool,
+                        "git": restricted_git.prepare_restricted_git,
+                        "vitest": restricted_vitest.prepare_restricted_vitest,
+                        "node_test": restricted_node_test.prepare_restricted_node_test,
+                    }[state.kind]
+                    state.prepared = prepare(state.command, workspace=workspace, cwd=cwd, home_dir=home_dir)
+                    if state.prepared is None:
+                        raise _reject()
+                    if step["profile"]:
+                        state.profile = state.prepared.profile_version
+                    if step["directory"]:
+                        state.directory = getattr(state.prepared, "cwd", None)
+                return {"ok": True, "prepared": state.prepared is not None, "failed": False}
+            else:
                 raise _reject()
-            prepare_restricted_pytest(
-                command, workspace=workspace, cwd=cwd, home_dir=home_dir, read_only_workspace=True
-            )
-        else:
-            prepared = prepare(command, workspace=workspace, cwd=cwd, home_dir=home_dir)
-            if prepared is None:
-                raise _reject()
-    except RestrictedPytestError as error:
-        # The read-only planners reject the mutating shapes (`git add && git
-        # commit`, `node -e`, `./todo.py`) that Rust sends to the workspace
-        # sandbox. Only a live workspace receipt runs them; anything else fails.
-        receipt = settled_authority(authorize, payload)
-        exit_code = run_workspace(receipt)
-        if exit_code is None:
-            # This planner is the last shape tried. Its "accepts only a pytest
-            # executable" message would point at an invocation that was never
-            # in the command, so a command that did not name pytest reports
-            # the authorization that failed. A command that did name pytest
-            # keeps the planner error, including a refused flag or argument.
-            if error.reason_code == PYTEST_INVALID_COMMAND_REASON_CODE and not _names_pytest(planned_command):
-                raise _reject(receipt) from error
-            raise
-        return exit_code
-    # Authorize after planning so the live decision follows every file the
-    # planner read. Rust may still pick the workspace sandbox for this shape.
-    receipt = carried_receipt(settled_authority(authorize, payload), issued)
-    exit_code = run_workspace(receipt)
-    if exit_code is not None:
-        return exit_code
-    # Native authority names the receipt this planned run must carry, from the
-    # same reason table the hook renders receipts with. A run the workspace
-    # sandbox took never needs it, so it is asked only once that sandbox declines.
-    plan_profile = prepared.profile_version if prepared is not None and kind in ("inline_eval", "node_tool") else None
-    plan_cwd = getattr(prepared, "cwd", None) if kind in ("vitest", "node_tool") else None
-    context = {
-        "kind": kind,
-        "profile": plan_profile,
-        "workspace": str(workspace),
-        "cwd": str(cwd),
-        "wrapped": wrapped is not None,
-        "plan": str(plan_cwd) if isinstance(plan_cwd, Path) else None,
-    }
+            return {"ok": True, "kind": state.kind}
+        except RestrictedPytestError as error:
+            state.error = error
+            return {"ok": True, "failed": True}
 
-    runner = None if kind == "git" else prepared
-
-    def verify(phase: str, argv: tuple[str, ...] = ()) -> None:
-        response = receipt
+    def verify(phase: str, argv: tuple[str, ...] = ()) -> str:
+        response = state.receipt
         steps: AuthorizationPlan | None = None
 
         def effect(step: dict[str, Any]) -> dict[str, object]:
             nonlocal response, steps, argv
             op = step["op"]
+            if op in ("classify", "resolve", "prepare"):
+                return plan(step)
+            if op == "fresh":
+                state.receipt = settled_authority(authorize, payload)
+                if step["carry"]:
+                    state.receipt = carried_receipt(state.receipt, issued)
+                response = state.receipt
+                return {"ok": True, "workspace": isinstance(state.receipt, Mapping) and receipt_matches(state.receipt)}
+            if op == "failure" and state.error is not None:
+                invalid = state.error.reason_code == PYTEST_INVALID_COMMAND_REASON_CODE
+                return {"ok": True, "invalid": invalid, "pytest": invalid and _names_pytest(state.command)}
+            context = {
+                "kind": state.kind,
+                "profile": state.profile,
+                "workspace": str(workspace),
+                "cwd": str(cwd),
+                "wrapped": wrapped is not None,
+                "plan": str(state.directory) if isinstance(state.directory, Path) else None,
+            }
             if op == "check":
                 action = check_receipt(
-                    kind,
-                    plan_profile,
-                    command,
+                    state.kind,
+                    state.profile,
+                    state.command,
                     response,
                     role=step["role"],
                     mode=step["mode"],
@@ -353,10 +349,10 @@ def run_authorized_contained_test(
             if op == "steps":
                 operation = step["operation"]
                 if operation == "literal":
-                    steps = authorization_plan(operation, command, budget=budget)
+                    steps = authorization_plan(operation, state.command, budget=budget)
                 else:
-                    if operation == "runner" and runner is not None:
-                        argv = runner.command
+                    if operation == "runner" and state.prepared is not None:
+                        argv = state.prepared.command
                     steps = authorization_plan(operation, argv, budget=budget, **context)
                 return {"ok": True, "count": len(steps.directories), "role": steps.role, "mode": steps.mode}
             if op == "budget":
@@ -379,56 +375,66 @@ def run_authorized_contained_test(
                 response = carried_receipt(response, issued)
             return {"ok": True}
 
-        if (
-            _drive(
-                effect,
-                lambda: response,
-                phase=phase,
-                kind=kind,
-                wrapped=wrapped is not None,
-                package=package_test,
-                runner=runner is not None,
-            )
-            != "verified"
-        ):
-            raise _reject(response)
+        return _drive(
+            effect,
+            lambda: response,
+            phase=phase,
+            wrapped=wrapped is not None,
+            timeout=timeout_seconds,
+            clock=program[2] if program else None,
+        )
 
-    verify("planned")
+    execution = verify("prepare")
+    if execution == "workspace" and isinstance(state.receipt, Mapping):
+        return run_workspace_contained(
+            payload, workspace=workspace, cwd=cwd, first_receipt=state.receipt, refusals=refusals, **common
+        )
+    if state.error is not None:
+        if execution == "planner_error":
+            raise state.error
+        raise _reject(state.receipt) from state.error
 
     def authorize_capability(argv: tuple[str, ...]) -> None:
-        verify("capability", argv)
+        if verify("capability", argv) != "verified":
+            raise _reject(state.receipt)
 
-    if prepared is not None:
-        if kind == "git":
+    if state.prepared is not None:
+        if execution == "git" and state.kind == "git":
             return restricted_git.run_restricted_git(
-                prepared, timeout_seconds=timeout_seconds, merge_stderr=merge_stderr
+                state.prepared, timeout_seconds=timeout_seconds, merge_stderr=merge_stderr
             )
-        if kind in ("inline_eval", "node_tool"):
+        if execution == "profile" and state.kind in ("inline_eval", "node_tool"):
             execute = (
-                run_restricted_inline_eval if kind == "inline_eval" else restricted_node_tool.run_restricted_node_tool
+                run_restricted_inline_eval
+                if state.kind == "inline_eval"
+                else restricted_node_tool.run_restricted_node_tool
             )
             return execute(
-                prepared,
+                state.prepared,
                 timeout_seconds=timeout_seconds,
                 authorize_capability=authorize_capability,
                 merge_stderr=merge_stderr,
             )
+        if execution != "test" or state.kind not in ("vitest", "node_test"):
+            raise _reject()
         run = (
             restricted_vitest.run_restricted_vitest
-            if kind == "vitest"
+            if state.kind == "vitest"
             else restricted_node_test.run_restricted_node_test
         )
         return run(
-            command,
+            state.command,
             workspace=workspace,
             cwd=cwd,
             timeout_seconds=timeout_seconds,
-            prepared_plan=prepared,
+            prepared_plan=state.prepared,
             authorize_capability=authorize_capability,
             merge_stderr=merge_stderr,
         )
+    if execution != "pytest" or state.kind != "pytest":
+        raise _reject()
     return run_restricted_pytest(
-        command,
+        state.command,
         workspace=workspace,
         cwd=cwd,
         home_dir=home_dir,
