@@ -82,7 +82,7 @@ def test_a_retry_past_its_deadline_keeps_the_once_approval(
     # Only the settle step sees the hook deadline as passed; the steps before
     # it run as they would on a slow host that has just run out of time.
     monkeypatch.setattr(
-        hook_native_review_pause_selection, "time", SimpleNamespace(monotonic=lambda: float("inf"), time=lambda: 0.0)
+        hook_native_review_pause_selection, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.0)
     )
     response, calls = _pause(tmp_path, monkeypatch)
     assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [(False, True, None)]

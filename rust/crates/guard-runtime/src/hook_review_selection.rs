@@ -111,6 +111,7 @@ fn scalar(
         Some(value) if reply["failed"] != true && valid_reuse(value).is_ok() => {
             Ok(json!({"reuse":value}))
         }
+        Some(_) if peek && reply["failed"] != true => Err(INVALID.into()),
         _ => Ok(failed),
     }
 }

@@ -50,7 +50,8 @@ _MAX_STEPS = 8
 
 def chain_execution_budget(timeout_seconds: int) -> int:
     """Allow each authorized step its execution and staging time."""
-    return _MAX_STEPS * (max(0, timeout_seconds) + _STAGING_GRACE_SECONDS)
+    # A boxed list also stages and publishes the entire workspace.
+    return _MAX_STEPS * (max(0, timeout_seconds) + _STAGING_GRACE_SECONDS) + 2 * _STAGING_GRACE_SECONDS
 
 
 def _expect_mapping(value: object) -> Mapping[str, object]:

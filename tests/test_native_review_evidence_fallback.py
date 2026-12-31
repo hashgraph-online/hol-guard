@@ -206,7 +206,7 @@ def test_codex_non_spending_retry_leaves_admission_to_the_caller(
             return "allowed"
 
     response = _pause(review, tmp_path, _REVIEW, review_evidence=_evidence(), claim_saved_approval=False, store=Store())
-    assert response["decision"] == "allow"
+    assert response["hookSpecificOutput"]["permissionDecision"] == "allow"
     assert response["approval_reuse_status"] == "accepted"
 
 

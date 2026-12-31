@@ -24,14 +24,17 @@ def test_expired_workspace_outage_keeps_the_base_fail_safe(tmp_path, monkeypatch
 
 
 def _check_workspace_outage_lookup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, expired: bool) -> None:
+    from time import monotonic
+
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 
+    deadline = monotonic() + 5.0
     writer = Mock()
     worker = HookWorker(store=GuardStore(tmp_path), activity_writer=writer)
     response = {"decision": "block"}
     renderer = Mock(return_value={"event_name": "PreToolUse", "response": response, "activity_recorded": expired})
     monkeypatch.setattr(outage_transport, "native_unavailable_event_response", renderer)
-    monkeypatch.setattr(evidence, "monotonic", lambda: 101.0 if expired else 99.0)
+    monkeypatch.setattr(evidence, "monotonic", lambda: deadline + 1 if expired else deadline - 1)
     monkeypatch.setattr(worker, "_apply_structured_unavailable_overlay", lambda answer, **_kwargs: answer)
     workspace = tmp_path / "workspace"
 
@@ -43,12 +46,12 @@ def _check_workspace_outage_lookup(tmp_path: Path, monkeypatch: pytest.MonkeyPat
             event_name="PreToolUse",
             reason_code="native_pre_tool_unavailable",
             guard_home=tmp_path,
-            structured_outage=evidence.StructuredOutage(workspace, 100.0),
+            structured_outage=evidence.StructuredOutage(workspace, deadline),
         )
         == response
     )
     sent = renderer.call_args.kwargs
-    assert sent["deadline"] == (None if expired else 100.0)
+    assert sent["deadline"] == (None if expired else deadline)
     assert sent["workspace"] == (None if expired else workspace)
     assert sent["record_pre_tool_activity"] is False
     assert writer.submit_hook_edge_evidence.call_count == (0 if expired else 1)

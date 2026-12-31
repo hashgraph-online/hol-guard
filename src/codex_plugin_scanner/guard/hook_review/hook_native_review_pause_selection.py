@@ -70,9 +70,10 @@ def select_review_pause(
         "containment_receipt_only": facts["receipt_only"],
         "package_response": facts["package_review_reason"] is not None,
     }
+    expired = deadline is not None and time.monotonic() >= deadline
     spend_before_ms = (
         None
-        if deadline is None or not claim_saved_approval
+        if deadline is None or not claim_saved_approval or (expired and claimed_saved_allow_hash is None)
         else int((time.time() + (deadline - time.monotonic())) * 1000)
     )
 
@@ -81,7 +82,7 @@ def select_review_pause(
         **reuse_identity,
         inputs=continuation,
         deadline=deadline,
-        expired=deadline is not None and time.monotonic() >= deadline,
+        expired=expired,
         claim_saved_approval=claim_saved_approval,
         claimed_saved_allow_hash=claimed_saved_allow_hash,
         claimed_approval_request_id=claimed_approval_request_id,

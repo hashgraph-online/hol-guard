@@ -242,6 +242,10 @@ def _call(
             status=status,
         )
         if response is not None:
+            try:
+                json.dumps(response, allow_nan=False)
+            except (TypeError, ValueError):
+                raise NativeHookAdapterError(_INVALID) from None
             return {"response": response}
         key = native_resident_client_failure_hold_key()
         return {

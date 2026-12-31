@@ -80,6 +80,22 @@ def test_runtime_availability_reuses_the_rust_answer(monkeypatch) -> None:
     policy._RUNTIME_AVAILABILITY_CACHE.clear()
 
 
+def _dispatch_metadata(harness, **fields):
+    return {
+        "default": harness,
+        "harness": harness,
+        "event": None,
+        "route": None,
+        "uncertain": False,
+        "claim": True,
+        **fields,
+    }
+
+
+def _dispatch_reply(harness, event, route):
+    return {"worker_dispatch": {"harness": harness, "event": event, "route": route, "call": "review", "claim": True}}
+
+
 @pytest.mark.parametrize(
     ("event", "route"),
     [("copilotPermissionRequest", "permission_passthrough"), (None, "permission_passthrough"), (None, None)],
@@ -92,17 +108,13 @@ def test_worker_event_route_projects_only_routing_metadata(
     def project(request, *, guard_home, deadline):
         assert request == {
             "event": "copilotPermissionRequest",
-            "worker_route_request": {"harness": "copilot", "tool_name": "Read"},
+            "worker_dispatch": _dispatch_metadata("copilot", tool_name="Read"),
         }
         assert guard_home == tmp_path
         assert deadline == 123.0
         if route is None:
             return {"event_name": "PermissionRequest"}
-        return {
-            "event_name": "PermissionRequest",
-            "worker_event_name": event,
-            "worker_route": route,
-        }
+        return _dispatch_reply("copilot", event, route)
 
     monkeypatch.setattr(policy, "_native_availability", project)
     assert policy.native_worker_event_route(
@@ -132,11 +144,11 @@ def test_worker_event_route_omits_oversized_tool_names_but_preserves_routing(
         if forwarded is None:
             assert request == {
                 "hook_event_name": "PostToolUse",
-                "worker_route_request": {"harness": "claude-code"},
+                "worker_dispatch": _dispatch_metadata("claude-code"),
             }
-            return {"worker_event_name": "PostToolUse", "worker_route": "hook_review"}
-        assert request["worker_route_request"] == {"harness": "claude-code", "tool_name": forwarded}
-        return {"worker_event_name": "PostToolUse", "worker_route": "claude_question"}
+            return _dispatch_reply("claude-code", "PostToolUse", "hook_review")
+        assert request["worker_dispatch"] == _dispatch_metadata("claude-code", tool_name=forwarded)
+        return _dispatch_reply("claude-code", "PostToolUse", "claude_question")
 
     monkeypatch.setattr(policy, "_native_availability", project)
     assert policy.native_worker_event_route(
@@ -162,12 +174,12 @@ def test_worker_route_uses_local_rust_when_older_resident_only_supplies_event(
     def standalone(request, *, deadline):
         assert request == {
             "event": "copilotPermissionRequest",
-            "worker_route_request": {"harness": "copilot"},
+            "worker_dispatch": _dispatch_metadata("copilot"),
         }
         assert deadline == 123.0
         if standalone_route is None:
             return {"event_name": "PermissionRequest"}
-        return {"worker_event_name": "copilotPermissionRequest", "worker_route": standalone_route}
+        return _dispatch_reply("copilot", "copilotPermissionRequest", standalone_route)
 
     monkeypatch.setattr(policy, "_runtime_availability", standalone)
     assert policy.native_worker_event_route(

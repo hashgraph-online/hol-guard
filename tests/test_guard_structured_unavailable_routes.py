@@ -1,6 +1,7 @@
 """Daemon availability routes preserve managed structured withholding."""
 
 from pathlib import Path
+from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -127,41 +128,37 @@ def test_unavailable_event_renders_read_only_and_hands_off_activity_once(
 def test_unavailable_event_uses_standalone_rust_without_sending_tool_contents(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from codex_plugin_scanner.guard.mdm import runtime_request
-    from codex_plugin_scanner.guard.native_hook_availability import standalone_unavailable_event
+    from codex_plugin_scanner.guard import native_hook_edge_envelope
 
-    bind_standalone(monkeypatch, standalone_unavailable_event)
+    project = native_hook_edge_envelope.edge_projection
+    requests = []
 
-    def standalone(feature, command, request, *, deadline, **_transport):
-        assert feature == "native-hook-unavailable-structured-outage-v1"
-        assert command == "hook-unavailable-event"
-        assert request == {
-            "harness": "claude-code",
-            "payload": {"hookEventName": "PermissionRequestV2"},
-            "include_structured_outage": True,
-        }
-        assert deadline == 12.0
-        return {
-            "event_name": "PermissionRequest",
-            "response": {"guard_permission_passthrough": True},
-            "activity_recorded": False,
-        }
+    def observe(request, *args):
+        requests.append(request["fallback"])
+        return project(request, *args)
+
+    monkeypatch.setattr(native_hook_edge_envelope, "edge_projection", observe)
 
     class StubWorker:
         def _apply_structured_unavailable_overlay(self, response, **_kwargs):
             return response
 
     monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", lambda *_a, **_k: None)
-    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_availability.monotonic", lambda: 11.5)
-    monkeypatch.setattr(runtime_request, "runtime_answer", standalone)
     assert hook_worker_unavailable.unavailable_event_response(
         Mock(spec=hook_worker.HookWorker, wraps=StubWorker()),
         payload={"hookEventName": "PermissionRequestV2", "tool_input": {"text": "fixture"}},
         harness="claude-code",
         guard_home=tmp_path,
         workspace=None,
-        deadline=12.0,
+        deadline=monotonic() + 5.0,
     ) == {"guard_permission_passthrough": True}
+    assert requests == [
+        {
+            "harness": "claude-code",
+            "payload": {"hookEventName": "PermissionRequestV2"},
+            "include_structured_outage": True,
+        }
+    ]
 
 
 @pytest.mark.parametrize(
@@ -186,7 +183,6 @@ def test_earlier_resident_uses_packaged_activity_without_replacing_its_response(
             return response
 
     resident = {"decision": "allow", "structured_content_mediation": "resident"}
-    monkeypatch.setattr(hook_worker_unavailable, "monotonic", lambda: 11.98)
     monkeypatch.setattr(
         hook_worker_unavailable,
         "native_unavailable_event_response",
@@ -204,7 +200,7 @@ def test_earlier_resident_uses_packaged_activity_without_replacing_its_response(
         harness="pi",
         guard_home=tmp_path,
         workspace=None,
-        deadline=12.0,
+        deadline=monotonic() + 5.0,
     )
     assert response == resident
     assert recorded == [{"harness": "pi", "payload": payload, "event": event}] * expected_handoffs

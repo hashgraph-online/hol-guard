@@ -233,12 +233,19 @@ def test_unavailable_native_encodes_the_failure_for_the_installed_runtime(
     features = {"hook-unavailable-failure-reason-v1"} if native_reason else set()
     deadlines: list[float] = []
 
-    def status(*, deadline_monotonic: float, backoff_on_probe_failure: bool) -> object:
+    current_status = native_runtime.native_runtime_status
+    from time import monotonic
+
+    now = monotonic() + 5.0
+
+    def status(*, deadline_monotonic: float, backoff_on_probe_failure: bool = True) -> object:
+        if backoff_on_probe_failure:
+            return current_status(deadline_monotonic=deadline_monotonic)
         assert not backoff_on_probe_failure
         deadlines.append(deadline_monotonic)
         return SimpleNamespace(capabilities=SimpleNamespace(features=features))
 
-    monkeypatch.setattr(availability, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(availability, "monotonic", lambda: now)
     monkeypatch.setattr(
         native_runtime,
         "native_runtime_status",
@@ -260,17 +267,17 @@ def test_unavailable_native_encodes_the_failure_for_the_installed_runtime(
             event_name="PreToolUse",
             reason_code="native_pre_tool_unavailable",
             guard_home=tmp_path,
-            structured_outage=evidence.StructuredOutage(tmp_path, 100.02) if native_reason else None,
+            structured_outage=evidence.StructuredOutage(tmp_path, now + 0.02) if native_reason else None,
         )
     finally:
         record_native_resident_client_failure_code(None)
     if native_reason:
-        assert deadlines == [100.02]
+        assert deadlines == [now + 0.02]
         assert seen["failure_code"] == "native_resident_restart_circuit_open"
         assert "reason" not in seen
         assert "prompt_reason" not in seen
     else:
-        assert deadlines == [100.05]
+        assert deadlines == [now + 0.05]
         assert "hol-guard repair" in str(seen["reason"])
         assert "failure_code" not in seen
 

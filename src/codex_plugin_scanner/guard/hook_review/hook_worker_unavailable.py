@@ -173,6 +173,7 @@ def worker_outage(
             guard_home=guard_home,
             deadline=deadline,
             record_post_tool_activity=False,
+            record_pre_tool_activity=False,
             include_structured_outage=structured,
             workspace=workspace,
             watch_continue=watch_continue,

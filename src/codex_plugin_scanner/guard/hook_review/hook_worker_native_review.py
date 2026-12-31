@@ -179,6 +179,7 @@ def review_native_edge(worker: _HookWorkerNativeHost, **request: Unpack[ReviewIn
                 request["workspace_policy_observed"] = False
                 fence = isinstance(error, PolicySourceFenceBusyError)
                 if fence:
+                    request["policy_snapshot"] = None
                     wait.start()
                 code = POLICY_SOURCE_FENCE_ERROR if fence else error.code
                 generation = None if fence else error.generation

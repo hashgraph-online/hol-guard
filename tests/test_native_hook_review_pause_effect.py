@@ -113,7 +113,10 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
 
         assert verdict == kept_for_retry("codex")
     else:
-        assert verdict["decision"] == ("allow" if case == "reuse" else "deny")
+        if saved or custom:
+            assert verdict["decision"] == "deny"
+        else:
+            assert verdict["hookSpecificOutput"]["permissionDecision"] == ("allow" if case == "reuse" else "deny")
     if saved:
         assert verdict["status"] == "saved"
     elif custom:
@@ -228,7 +231,10 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
         review_evidence=_review_evidence(receipt_only=outcome == "gone"),
     )
 
-    assert response["decision"] == ("allow" if allowed else "deny")
+    if outcome in {"gone", "oversize", "pending"}:
+        assert response["hookSpecificOutput"]["permissionDecision"] == ("allow" if allowed else "deny")
+    else:
+        assert response["decision"] == ("allow" if allowed else "deny")
     assert len(calls) == 2
     if outcome == "blocked":
         assert response["approval_reuse_status"] == "blocked"

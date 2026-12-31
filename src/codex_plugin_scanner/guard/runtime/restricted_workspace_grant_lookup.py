@@ -140,7 +140,7 @@ def local_cli_contained_grant(
         try:
             verdict = resident_exchange(_OBSERVATION, facts, store.guard_home, deadline, _resident_request)
         except DriverUnavailableError:
-            return None
+            raise
         except (RuntimeError, OSError, ValueError) as error:
             raise GrantVerificationError from error
         finally:
@@ -188,6 +188,10 @@ def decided_grant(command: str, *, workspace: Path, home: Path) -> ContainedGran
             current_action=_WIRE["route"]["minimum_action"],
             reason_code=_WIRE["route"]["reason_code"],
         )
+    except DriverUnavailableError as error:
+        raise RestrictedPytestError(
+            "contained_test_authorization_failed", "Guard could not check the local CLI policy."
+        ) from error
     except GrantVerificationError as error:
         raise RestrictedPytestError(PYTEST_INVALID_COMMAND_REASON_CODE, GRANT_CHANGED) from error
     except _STORE_UNANSWERED:

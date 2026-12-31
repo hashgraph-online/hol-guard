@@ -167,6 +167,7 @@ def test_removal_takes_the_native_plan_after_confirmation(tmp_path: Path, monkey
         return [{"harness": "codex", "active": True}]
 
     from codex_plugin_scanner.guard import native_stdio
+    from codex_plugin_scanner.guard.native_context import bound_context_digest_home
 
     decode = native_stdio.decode_frame
 
@@ -193,16 +194,17 @@ def test_removal_takes_the_native_plan_after_confirmation(tmp_path: Path, monkey
     monkeypatch.setattr(native_stdio, "decode_frame", observe)
     monkeypatch.setattr(hook_removal, "_native_target_facts", adapter)
     output = StringIO()
-    assert (
-        commands_remove_hooks.run_hook_removal(
-            argparse.Namespace(json=True),
-            guard_home=context.guard_home,
-            context=context,
-            store=cast("GuardStore", Mock(guard_source="default", list_managed_installs=managed_installs)),
-            output_stream=output,
-        )
-        == 0
-    )
+    with bound_context_digest_home(context.guard_home):
+        assert (
+            commands_remove_hooks.run_hook_removal(
+                argparse.Namespace(json=True),
+                guard_home=context.guard_home,
+                context=context,
+                store=cast("GuardStore", Mock(guard_source="default", list_managed_installs=managed_installs)),
+                output_stream=output,
+            )
+            == 0
+        ), output.getvalue()
     assert steps == ["confirmed", "scanned", "adapter"]
     assert json.loads(output.getvalue())["status"] == "removed"
 

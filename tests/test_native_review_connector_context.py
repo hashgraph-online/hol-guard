@@ -52,10 +52,10 @@ def test_the_queue_receives_raw_input_for_the_residents_lookup(
 def test_an_oversized_connector_environment_leaves_an_ordinary_queue_input(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(native_hook_adapter, "_MAX_REQUEST_BYTES", 65536 + 2048)
+    limit = native_hook_adapter._MAX_REQUEST_BYTES
     # Keep the mandatory path field within the reduced transport budget.
     monkeypatch.setenv("PATH", "/daemon/bin")
-    monkeypatch.setenv("EXAMPLE_OVERSIZED_VALUE", "a" * 2049)
+    monkeypatch.setenv("EXAMPLE_OVERSIZED_VALUE", "a" * limit)
     ordinary = native_hook_adapter.native_review_input(
         "codex",
         {"tool_name": "Read"},
@@ -73,9 +73,9 @@ def test_an_oversized_connector_environment_leaves_an_ordinary_queue_input(
 def test_compact_review_keeps_nested_inputs_and_never_restores_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(native_hook_adapter, "_MAX_REQUEST_BYTES", 65536 + 2048)
+    limit = native_hook_adapter._MAX_REQUEST_BYTES
     monkeypatch.setenv("PATH", "/daemon/bin")
-    payload = {"stdout": "x" * 4096, "tool_input": {"stdout": "required"}}
+    payload = {"stdout": "x" * limit, "tool_input": {"stdout": "required"}}
     facts = native_hook_adapter.native_review_input(
         "codex", payload, {}, workspace=None, home_dir=None, connector_candidate=True
     )
