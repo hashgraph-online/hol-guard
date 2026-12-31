@@ -111,7 +111,7 @@ pub(super) fn reviewed_sources(
                     ReviewedNetworkSource {
                         note_network: (matches!(
                             proposal.package.disclosure_class.as_str(),
-                            "summary" | "project"
+                            "summary" | "project" | "answer-v1"
                         ))
                         .then(|| source.network_id.clone()),
                         package_id: proposal.package.package_id.clone(),
