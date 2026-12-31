@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-C9kKE3RH.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-svS4eOnO.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-7Y69uxWK.js","assets/chunks/selection-settings-CAc_JGeD.js","assets/chunks/index-DBgfhXV3.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-SdbOZ_lE.js","assets/chunks/connect-guard-cloud-button-D5drpjHq.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-XC2KO4vt.js","assets/chunks/network-thread-DflImEwm.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-C9kKE3RH.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-svS4eOnO.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-Dq5aymH_.js","assets/chunks/selection-settings-CAc_JGeD.js","assets/chunks/index-DBgfhXV3.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-SdbOZ_lE.js","assets/chunks/connect-guard-cloud-button-D5drpjHq.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-XC2KO4vt.js","assets/chunks/network-thread-Bu2yLNof.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, n as harnessDisplayName, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, p as updateAgentNetworkWork, q as fetchWithGuardAuth, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, s as ask, t as parseContextScope, v as normalizeHarnessSlug, x as isConnectableAppHarness, y as listContextAgentSessions, z as registerAgentNetworkAgent, D as lazyWorkspace, S as SettingsSaveProofModal, E as prepareAgentNetworkContext, F as submitAgentNetworkHookEffect, G as AgentNetworkContextApprovalStaleError, I as cancelAgentNetworkContextSend, J as fetchSettings, K as ConfirmDialog, L as previewAgentNetworkContext, M as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, N as applyAgentNetworkMembershipUpdate, O as refreshAgentNetworkKeys, P as listAgentNetworkMembershipUpdates, Q as createAgentNetworkJoinRequest, R as connectAgentNetworkRelay, U as prepareAgentNetworkInvite, V as clusterDevices, W as removeClusterDevice, a as HiMiniCommandLine, X as fetchAgentNetworkStatus, Y as fetchAgentNetworkContextProposals, Z as fetchAgentNetworkAgents, $ as fetchAgentNetworkAudit, a0 as fetchAgentNetworkRecovery, a1 as NetworkUnavailable, a2 as WorkspacePageHeader, a3 as HiMiniBeaker, a4 as SectionLabel, a5 as acknowledgeAgentNetworkRecovery, a6 as createAgentNetwork, a7 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-D5drpjHq.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
@@ -1559,8 +1559,8 @@ function projectSessions(sessions, started) {
   }
   return { ids, next };
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-7Y69uxWK.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-7Y69uxWK.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Dq5aymH_.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Dq5aymH_.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
 const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster, network, receipt) {
@@ -3806,7 +3806,7 @@ function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, networkId
       ] }),
       chosen?.local_label && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "break-all text-sm sm:col-span-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Connection details" }),
-        "Name saved when invited · ",
+        "Connection address · ",
         /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: chosen.uaid })
       ] }),
       (epoch != null || work) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2", children: [
@@ -3905,7 +3905,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-7Y69uxWK.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Dq5aymH_.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
 function NetworkContextPanel({ answer, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -4221,109 +4221,118 @@ function NetworkContextPanel({ answer, initialProject, suggestion, setup, choose
       let tone = "info";
       if (proposal.state === "admitted") tone = "success";
       if (proposal.state === "quarantined") tone = "warning";
-      return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-200 p-4", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-3", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: isWork ? "Work request" : kind }),
-            sender && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 break-all text-sm font-medium text-brand-dark", children: [
-              "From ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: recipientName(sender) })
-            ] }),
-            shown && preview.profile && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-1 break-words text-sm", children: [
-              "Sent as ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "font-medium", children: preview.profile.name }),
-              " · Name supplied by the sending device",
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Profile at send time" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: preview.profile.profile_tag })
-              ] })
-            ] }),
-            !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-1 break-all text-sm text-slate-600", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Message details" }),
-              sender && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-                "Sending device ",
-                /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: sender })
+      const replyId = digest && kind === "Reply" ? "cluster-reply-" + digest : void 0;
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "div",
+        {
+          id: replyId,
+          tabIndex: replyId ? -1 : void 0,
+          className: "rounded-xl border border-slate-200 p-4 focus-visible:outline focus-visible:outline-2",
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-3", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: isWork ? "Work request" : kind }),
+                sender && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 break-all text-sm font-medium text-brand-dark", children: [
+                  "From ",
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: recipientName(sender) })
+                ] }),
+                shown && preview.profile && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-1 break-words text-sm", children: [
+                  "Sent as ",
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "font-medium", children: preview.profile.name }),
+                  " · Name supplied by the sending device",
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Profile at send time" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: preview.profile.profile_tag })
+                  ] })
+                ] }),
+                !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-1 break-all text-sm text-slate-600", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Message details" }),
+                  sender && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+                    "Sending device ",
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: sender })
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: proposal.package.disclosure_class }),
+                  " · revision ",
+                  proposal.package.revision,
+                  " · Package ",
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: id })
+                ] }),
+                isWork && proposal.state === "admitted" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm", children: "Open Work to check the request. Execution needs separate approval." }),
+                !sender && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-600", children: "Locally staged · Sender unverified" }),
+                restoredScope && proposal.state === "quarantined" && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
+                  "Bound project · ",
+                  projectLabel(restoredScope)
+                ] })
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: proposal.package.disclosure_class }),
-              " · revision ",
-              proposal.package.revision,
-              " · Package ",
-              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: id })
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone, children: expired && proposal.state === "quarantined" ? "Expired" : reviewLabels[proposal.state] })
             ] }),
-            isWork && proposal.state === "admitted" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm", children: "Open Work to check the request. Execution needs separate approval." }),
-            !sender && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-600", children: "Locally staged · Sender unverified" }),
-            restoredScope && proposal.state === "quarantined" && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
-              "Bound project · ",
-              projectLabel(restoredScope)
+            digest && sender && !expired && proposal.state === "quarantined" && !proposal.contains_local_evidence && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm", children: "No preview is available on this device. Ask the sender for a new copy." }),
+            proposal.state === "quarantined" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap gap-2", children: [
+              proposal.contains_local_evidence && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                ActionButton,
+                {
+                  variant: "quiet",
+                  disabled: busy !== null || expired,
+                  onClick: () => {
+                    if (shown) setPreview(null);
+                    else void showPreview(id);
+                  },
+                  children: previewLabel
+                }
+              ),
+              digest && sender && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                ActionButton,
+                {
+                  disabled: busy !== null || !canAdmit || !shown,
+                  onClick: () => {
+                    if (!destination || !reviewed(proposal)) return;
+                    if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender, epoch });
+                    else void admit(id, destination.scope_id, digest);
+                  },
+                  children: admissionLabel
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "reject"), children: proposal.cigar_scope_id ? "Discard local review" : "Reject" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "report"), children: "Report locally" })
+            ] }) : null,
+            proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-600", children: "Reopen the original project to try again." }),
+            work && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm", children: [
+              !canAdmit && projectStatus === "ready" && !proposal.cigar_scope_id && (workProjects.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Choose a “Project prompts” folder above. Work can’t run from an app’s notes." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Open the folder in CIGAR and select the matching capability file. Work needs a project separate from your app’s notes." }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: setup, children: "Open CIGAR settings" })
+              ] })),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-medium", children: [
+                work.mode === "plan" ? "Plan only" : "Run requested",
+                " · Up to ",
+                work.budget_units.toLocaleString(),
+                " s"
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+                "Due ",
+                /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: work.deadline_at, children: new Date(work.deadline_at).toLocaleString() })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Capability pack digest" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: work.capability_pack_digest })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Adding this request shares its details with the selected CIGAR project. No agent starts until you approve execution separately." })
+            ] }),
+            shown && !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-slate-50 p-3", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Shared note" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm", children: "Read this before adding it to a project. Agents with access to the project could follow instructions in the note." }),
+              preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id)),
+              destinationDevice && !rekeyRequired && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-1", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null || confirm !== null, onClick: () => {
+                  if (!isReviewable(proposal)) return setPreview(null);
+                  setError(reply.current?.(destinationDevice) ? null : "Finish your current draft or delivery before replying.");
+                }, children: "Reply to this device" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Start a blank note. Nothing is imported or sent." })
+              ] })
             ] })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone, children: expired && proposal.state === "quarantined" ? "Expired" : reviewLabels[proposal.state] })
-        ] }),
-        digest && sender && !expired && proposal.state === "quarantined" && !proposal.contains_local_evidence && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm", children: "No preview is available on this device. Ask the sender for a new copy." }),
-        proposal.state === "quarantined" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap gap-2", children: [
-          proposal.contains_local_evidence && /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              variant: "quiet",
-              disabled: busy !== null || expired,
-              id: digest && kind === "Reply" ? "cluster-reply-" + digest : void 0,
-              onClick: () => {
-                if (shown) setPreview(null);
-                else void showPreview(id);
-              },
-              children: previewLabel
-            }
-          ),
-          digest && sender && /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              disabled: busy !== null || !canAdmit || !shown,
-              onClick: () => {
-                if (!destination || !reviewed(proposal)) return;
-                if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender, epoch });
-                else void admit(id, destination.scope_id, digest);
-              },
-              children: admissionLabel
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "reject"), children: proposal.cigar_scope_id ? "Discard local review" : "Reject" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null, onClick: () => void dismiss(id, digest, "report"), children: "Report locally" })
-        ] }) : null,
-        proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-600", children: "Reopen the original project to try again." }),
-        work && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm", children: [
-          !canAdmit && projectStatus === "ready" && !proposal.cigar_scope_id && (workProjects.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Choose a “Project prompts” folder above. Work can’t run from an app’s notes." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Open the folder in CIGAR and select the matching capability file. Work needs a project separate from your app’s notes." }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: setup, children: "Open CIGAR settings" })
-          ] })),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-medium", children: [
-            work.mode === "plan" ? "Plan only" : "Run requested",
-            " · Up to ",
-            work.budget_units.toLocaleString(),
-            " s"
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-            "Due ",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: work.deadline_at, children: new Date(work.deadline_at).toLocaleString() })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Capability pack digest" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: work.capability_pack_digest })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Adding this request shares its details with the selected CIGAR project. No agent starts until you approve execution separately." })
-        ] }),
-        shown && !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-slate-50 p-3", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Shared note" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm", children: "Read this before adding it to a project. Agents with access to the project could follow instructions in the note." }),
-          preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id)),
-          destinationDevice && !rekeyRequired && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-1", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null || confirm !== null, onClick: () => {
-              if (!isReviewable(proposal)) return setPreview(null);
-              setError(reply.current?.(destinationDevice) ? null : "Finish your current draft or delivery before replying.");
-            }, children: "Reply to this device" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Start a blank note. Nothing is imported or sent." })
-          ] })
-        ] })
-      ] }, digest ?? id);
+          ]
+        },
+        digest ?? id
+      );
     }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       SettingsSaveProofModal,
@@ -5946,7 +5955,7 @@ function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manag
     ] }, current.agent_id + ":" + current.fingerprint_prefix))
   ] });
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-DflImEwm.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-Bu2yLNof.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
