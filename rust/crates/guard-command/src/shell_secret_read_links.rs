@@ -24,7 +24,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::shell_secret_read_support::{classify_secret_path, sensitive_basename_labels};
+use crate::shell_secret_read_support::classify_secret_path;
 
 /// The most directory entries one check reads.
 const MAX_ENTRIES: usize = 20_000;
@@ -62,8 +62,9 @@ const HOME_STORES: &[&str] = &[
 /// Credential files at fixed places under the home folder: every fixed
 /// location the read classifier names outside the stores above. A file in a
 /// skipped package tree is not held to the name count, so these are the
-/// names that cover it; a credential known only by its own file name
-/// elsewhere under the home folder is not searched for.
+/// names that cover it. The home folder's own files are listed as well; a
+/// credential known only by its own file name in a folder below it is not
+/// searched for.
 const HOME_FILES: &[&str] = &[
     ".netrc",
     ".git-credentials",
@@ -205,12 +206,14 @@ impl LinkedCredentials {
     /// Those the home folder's own files and stores name.
     pub(crate) fn in_home(home: &Path) -> Self {
         let mut found = Self::default();
-        let named = sensitive_basename_labels().keys();
-        for name in HOME_FILES.iter().chain(named) {
+        for name in HOME_FILES {
             found.add(&home.join(name), Some(home));
         }
+        // The home folder's own files are listed, not only looked up: some,
+        // such as `identity.p12`, are known by their extension.
         let stores = HOME_STORES.iter().map(|store| (home.join(store), 2));
-        found.read(stores.collect(), MAX_ENTRIES, Some(home), |_| false);
+        let folders = stores.chain([(home.to_path_buf(), 0)]).collect();
+        found.read(folders, MAX_ENTRIES, Some(home), |_| false);
         found.home.clone_from(&found.found);
         found
     }
@@ -280,7 +283,9 @@ impl LinkedCredentials {
                 let name = entry.file_name();
                 let name = name.to_string_lossy();
                 match entry.file_type() {
-                    Ok(kind) if kind.is_file() && (kept || !ordinary(&name)) => {
+                    // A credential that is a symbolic link is the file it
+                    // leads to, wherever that is kept.
+                    Ok(kind) if !kind.is_dir() && (kept || !ordinary(&name)) => {
                         self.add(&entry.path(), home_dir);
                     }
                     Ok(kind)
@@ -296,7 +301,7 @@ impl LinkedCredentials {
 
     fn add(&mut self, path: &Path, home_dir: Option<&Path>) {
         // The link count comes first: one `stat` settles nearly every file.
-        let Some((key, _)) = identity(path, false).filter(|(_, links)| *links >= 2) else {
+        let Some((key, _)) = identity(path, true).filter(|(_, links)| *links >= 2) else {
             return;
         };
         if !gnupg_lock(path)
@@ -405,6 +410,7 @@ impl<'a> Search<'a> {
                     .iter()
                     .map(|store| (home.join(store), MAX_DEPTH - 2)),
             );
+            roots.push((home.to_path_buf(), MAX_DEPTH));
         }
         roots.extend(self.cwd.map(|root| (root.to_path_buf(), 0)));
         self.walk(roots)

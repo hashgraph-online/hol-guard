@@ -34,6 +34,8 @@ struct Reading<'a> {
     positionals: Vec<&'a str>,
     patterns: Vec<&'a str>,
     pattern_option: bool,
+    /// `rg --files`: every operand is a path.
+    listing: bool,
     /// The lines printed are not only those that match a pattern read here.
     prints_others: bool,
     names_only: bool,
@@ -90,7 +92,7 @@ impl<'a> Reading<'a> {
                 break;
             }
         }
-        if !read.pattern_option && !read.positionals.is_empty() {
+        if !read.pattern_option && !read.listing && !read.positionals.is_empty() {
             let pattern = read.positionals.remove(0);
             read.patterns.push(pattern);
         }
@@ -106,10 +108,14 @@ impl<'a> Reading<'a> {
             "--invert-match" | "--passthru" | "--passthrough" => self.prints_others = true,
             "--files" if rg => {
                 self.names_only = true;
-                self.pattern_option = true;
+                self.listing = true;
             }
-            // The last output option decides: `-l --json` prints the lines.
-            "--json" | "--no-json" if rg => self.names_only = false,
+            // The last output option decides: `-l --json` and
+            // `--files --json` print the lines.
+            "--json" | "--no-json" if rg => {
+                self.names_only = false;
+                self.listing = false;
+            }
             "--files-with-matches"
             | "--files-without-match"
             | "--count"

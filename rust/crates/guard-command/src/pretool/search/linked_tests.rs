@@ -169,13 +169,42 @@ fn every_credential_file_of_the_home_folder_is_known() {
     let (_root, home) = homes();
     let plain = home.join("work/plain");
     let alias = plain.join("src/linked.txt");
-    for name in [".vault-token", ".yarnrc.yml", ".my.cnf"] {
+    for name in [
+        ".vault-token",
+        ".yarnrc.yml",
+        ".my.cnf",
+        "identity.p12",
+        ".env.local",
+    ] {
         std::fs::write(home.join(name), "placeholder\n").expect("token");
         assert_eq!(action("grep -rn . src", &home, &plain), "allow", "{name}");
         std::fs::hard_link(home.join(name), &alias).expect("link");
-        assert_ne!(action("grep -rn . src", &home, &plain), "allow", "{name}");
+        for command in ["grep -rn . src", "cat src/linked.txt"] {
+            assert_ne!(action(command, &home, &plain), "allow", "{name}: {command}");
+        }
         std::fs::remove_file(&alias).expect("unlink");
     }
+}
+
+#[test]
+fn a_listing_turned_into_a_search_is_read_as_one() {
+    let (_root, home) = homes();
+    let kept = home.join("work/kept");
+    assert_eq!(action("rg --files", &home, &kept), "allow");
+    assert_ne!(action("rg --files --json . src", &home, &kept), "allow");
+    assert_ne!(action("rg --files --json .", &home, &kept), "allow");
+}
+
+#[test]
+fn a_credential_that_is_a_symbolic_link_counts_as_its_target() {
+    let (_root, home) = homes();
+    let plain = home.join("work/plain");
+    std::fs::create_dir_all(home.join("data")).expect("data");
+    std::fs::write(home.join("data/value"), "placeholder\n").expect("value");
+    std::os::unix::fs::symlink("../data/value", home.join(".ssh/id_rsa")).expect("store link");
+    assert_eq!(action("grep -rn . src", &home, &plain), "allow");
+    std::fs::hard_link(home.join("data/value"), plain.join("src/linked.txt")).expect("link");
+    assert_ne!(action("grep -rn . src", &home, &plain), "allow");
 }
 
 #[test]
@@ -233,4 +262,6 @@ fn the_last_output_option_decides_what_ripgrep_prints() {
     assert!(names("--json -l key src"));
     assert!(!names("-l --json key src"));
     assert!(names("-l -e --json src"));
+    assert!(names("--json --files src"));
+    assert!(!names("--files --json key"));
 }
