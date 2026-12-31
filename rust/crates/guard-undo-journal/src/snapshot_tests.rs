@@ -396,3 +396,35 @@ fn trimmed_blobs_survive_record_directory_sync_failure() {
     }));
     assert!(!blob.exists());
 }
+
+/// Changes that leave a file's name, size or both as they were are still
+/// found, whichever way the folder was listed when the copy was made.
+#[test]
+fn a_change_in_place_is_kept_whatever_it_leaves_alone() {
+    use std::os::unix::fs::{FileExt, PermissionsExt};
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let root = root.path();
+    fs::create_dir(root.join("many")).unwrap();
+    for number in 0..300 {
+        fs::write(root.join(format!("many/{number:03}")), "before\n").unwrap();
+    }
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root, Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
+    let open = |name: &str| {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(root.join(name))
+            .unwrap()
+    };
+    open("many/007").write_all_at(b"B", 0).unwrap();
+    open("many/150").set_len(0).unwrap();
+    fs::set_permissions(root.join("many/299"), fs::Permissions::from_mode(0o600)).unwrap();
+    let call = snapshot.settle().unwrap().expect("three files changed");
+    let kept: Vec<_> = kept_paths(&journal, &call)
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(kept, ["many/007", "many/150", "many/299"]);
+}

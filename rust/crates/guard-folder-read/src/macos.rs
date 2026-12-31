@@ -14,6 +14,10 @@ const BATCH_BYTES: usize = 256 * 1024;
 /// `ATTR_CMN_ERROR`, which `libc` does not define.
 const ATTR_CMN_ERROR: u32 = 0x2000_0000;
 
+/// The flag of a file the file system stores compressed, which `libc` does not
+/// define.
+const UF_COMPRESSED: u32 = 0x20;
+
 /// The `vtype` values an entry's kind is reported as.
 const VREG: u32 = 1;
 const VDIR: u32 = 2;
@@ -36,6 +40,16 @@ pub struct Identity {
     pub links: u64,
 }
 
+/// What else `lstat` would report of a file.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct State {
+    /// The permission bits.
+    pub mode: u32,
+    /// When the file or what is known of it last changed.
+    pub changed: (i64, i64),
+    pub bytes: u64,
+}
+
 /// One entry of a folder. What the file system left out is `None`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Entry {
@@ -43,6 +57,9 @@ pub struct Entry {
     pub kind: Option<Kind>,
     /// Known for regular files only.
     pub identity: Option<Identity>,
+    /// Known for regular files only, and not for one stored compressed, whose
+    /// size the listing does not give.
+    pub state: Option<State>,
 }
 
 /// When a name in the open folder last changed.
@@ -66,10 +83,7 @@ impl Folder {
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
             .open(path)
-            .map(|file| Self {
-                opened: names_changed(&file),
-                file,
-            })
+            .map(Self::from)
     }
 
     /// Whether a name was added, removed or replaced since the folder was
@@ -77,6 +91,17 @@ impl Folder {
     #[must_use]
     pub fn changed(&self) -> bool {
         self.opened.is_none() || names_changed(&self.file) != self.opened
+    }
+}
+
+/// An open folder that nothing has been listed from yet: a listing goes on
+/// from where the descriptor stands.
+impl From<File> for Folder {
+    fn from(file: File) -> Self {
+        Self {
+            opened: names_changed(&file),
+            file,
+        }
     }
 }
 
@@ -106,11 +131,14 @@ impl Reader {
                 | libc::ATTR_CMN_NAME
                 | libc::ATTR_CMN_DEVID
                 | libc::ATTR_CMN_OBJTYPE
+                | libc::ATTR_CMN_CHGTIME
+                | libc::ATTR_CMN_ACCESSMASK
+                | libc::ATTR_CMN_FLAGS
                 | libc::ATTR_CMN_FILEID
                 | ATTR_CMN_ERROR,
             volattr: 0,
             dirattr: 0,
-            fileattr: libc::ATTR_FILE_LINKCOUNT,
+            fileattr: libc::ATTR_FILE_LINKCOUNT | libc::ATTR_FILE_DATALENGTH,
             forkattr: 0,
         };
         let size = std::mem::size_of_val(self.buffer.as_slice());
@@ -173,12 +201,16 @@ fn entry(record: &[u8]) -> Option<Entry> {
     let name = fields.name()?;
     let device = fields.number_if(common & libc::ATTR_CMN_DEVID != 0)?;
     let kind = fields.number_if(common & libc::ATTR_CMN_OBJTYPE != 0)?;
-    let inode = if common & libc::ATTR_CMN_FILEID != 0 {
-        Some(fields.wide()?)
+    let changed = if common & libc::ATTR_CMN_CHGTIME != 0 {
+        Some((fields.signed()?, fields.signed()?))
     } else {
         None
     };
+    let mode = fields.number_if(common & libc::ATTR_CMN_ACCESSMASK != 0)?;
+    let flags = fields.number_if(common & libc::ATTR_CMN_FLAGS != 0)?;
+    let inode = fields.wide_if(common & libc::ATTR_CMN_FILEID != 0)?;
     let links = fields.number_if(file & libc::ATTR_FILE_LINKCOUNT != 0)?;
+    let bytes = fields.wide_if(file & libc::ATTR_FILE_DATALENGTH != 0)?;
     let kind = kind.filter(|_| !failed).map(|kind| match kind {
         VREG => Kind::File,
         VDIR => Kind::Folder,
@@ -194,10 +226,23 @@ fn entry(record: &[u8]) -> Option<Entry> {
         }),
         _ => None,
     };
+    let state = match (kind, mode, changed, bytes, flags) {
+        (Some(Kind::File), Some(mode), Some(changed), Some(bytes), Some(flags))
+            if flags & UF_COMPRESSED == 0 =>
+        {
+            Some(State {
+                mode: mode & 0o7777,
+                changed,
+                bytes,
+            })
+        }
+        _ => None,
+    };
     Some(Entry {
         name,
         kind,
         identity,
+        state,
     })
 }
 
@@ -232,8 +277,17 @@ impl<'a> Fields<'a> {
         }
     }
 
-    fn wide(&mut self) -> Option<u64> {
-        self.take().map(u64::from_ne_bytes)
+    /// `Some(None)` for a field the record does not hold.
+    fn wide_if(&mut self, held: bool) -> Option<Option<u64>> {
+        if held {
+            self.take().map(|bytes| Some(u64::from_ne_bytes(bytes)))
+        } else {
+            Some(None)
+        }
+    }
+
+    fn signed(&mut self) -> Option<i64> {
+        self.take().map(i64::from_ne_bytes)
     }
 
     /// A name: an offset from this field to its text, and a length that

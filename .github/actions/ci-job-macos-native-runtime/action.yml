@@ -62,7 +62,7 @@ runs:
       shell: bash
       run: |
         test ! -e rust/target/release/hol-guard-runtime
-        for program in hol-guard-runtime download-mark-tests folder-read-tests; do
+        for program in hol-guard-runtime download-mark-tests folder-read-tests undo-journal-tests; do
           zstd -q -T0 -3 --rm "rust/target/release/$program.bundle"
         done
         ls -l rust/target/release/*.bundle.zst
@@ -118,6 +118,11 @@ runs:
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       shell: bash
       run: cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-folder-read --lib
+    - name: Test the undo journal on macOS
+      # Before the cache is saved, like the step above.
+      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      shell: bash
+      run: cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-undo-journal --lib
     - name: Verify native source identity before cache save and artifact upload
       shell: bash
       env:
@@ -139,6 +144,7 @@ runs:
           rust/target/release/hol-guard-runtime.bundle.zst
           rust/target/release/download-mark-tests.bundle.zst
           rust/target/release/folder-read-tests.bundle.zst
+          rust/target/release/undo-journal-tests.bundle.zst
         compression-level: 1
         if-no-files-found: error
         retention-days: 1
