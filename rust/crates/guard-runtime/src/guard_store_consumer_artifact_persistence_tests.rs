@@ -96,7 +96,10 @@ fn legacy(home: &Path, request: &Map<String, Value>) {
             "changed_fields_json".into(),
             request["diff"]["changed_fields_json"].clone(),
         );
-        diff.insert("previous_hash".into(), request["diff"]["previous_hash"].clone());
+        diff.insert(
+            "previous_hash".into(),
+            request["diff"]["previous_hash"].clone(),
+        );
         diff.insert("current_hash".into(), inv["artifact_hash"].clone());
         checked("record_artifact_diff", diff);
     }

@@ -57,8 +57,14 @@ pub(crate) fn persist(connection: &Connection, args: &Args<'_>) -> StoreResult<V
     }
     if let Some(diff) = diff {
         let mut fields = common.clone();
-        fields.insert("changed_fields_json".into(), json!(diff.str("changed_fields_json")?));
-        fields.insert("previous_hash".into(), json!(diff.opt_str("previous_hash")?));
+        fields.insert(
+            "changed_fields_json".into(),
+            json!(diff.str("changed_fields_json")?),
+        );
+        fields.insert(
+            "previous_hash".into(),
+            json!(diff.opt_str("previous_hash")?),
+        );
         fields.insert("current_hash".into(), json!(hash));
         inventory::record_diff(connection, &Args(&fields))?;
     }
