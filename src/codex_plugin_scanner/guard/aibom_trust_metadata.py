@@ -122,7 +122,7 @@ def apply_local_trust_metadata(
 ) -> dict[str, object]:
     enriched = separate_untrusted_adapter_trust_metadata(metadata)
     if attribution is UNAVAILABLE:
-        return enriched
+        raise NativeRunnerAuthorityError("native_aibom_attribution_unavailable")
     projection = attribution if isinstance(attribution, Attribution) else None
     domain = None
     if item_kind in _LOCAL_BASELINE_ITEM_KINDS:

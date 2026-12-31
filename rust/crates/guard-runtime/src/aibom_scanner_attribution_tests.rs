@@ -150,7 +150,8 @@ fn mcp_config_precedence_relative_finding_and_missing_root() {
             },
             Finding {
                 index: 1,
-                file: Path::new("other/missing.json")
+                file: Path::new("other")
+                    .join("missing.json")
                     .to_string_lossy()
                     .into_owned()
             },
@@ -219,4 +220,30 @@ fn double_slash_root_uses_the_platform_path_grammar() {
     assert!(unsupported_raw("//example/share"));
     #[cfg(windows)]
     assert!(!unsupported_raw("//example/share"));
+}
+
+#[test]
+fn budget_refusal_is_local_to_the_entry_and_preserves_completed_results() {
+    let dir = fixture();
+    let artifacts = [
+        artifact("unknown", "unknown", "workspace/other"),
+        artifact("mcp_server", "mcp_server", "workspace/.mcp.json"),
+        artifact("unknown", "unknown", "workspace/other"),
+        artifact("agent", "agent", "workspace/skills/example/README.md"),
+    ];
+    let depleted = Paths {
+        cwd: dir.path(),
+        workspace: None,
+        remaining: Cell::new(0),
+    };
+    let entries = project_entries(&artifacts, &[], &depleted, MAX_OUTPUT).unwrap();
+    assert!(matches!(entries[0], Entry::Ok { .. }));
+    assert!(matches!(entries[1], Entry::BudgetExhausted));
+    assert!(matches!(entries[2], Entry::Ok { .. }));
+    assert!(matches!(entries[3], Entry::BudgetExhausted));
+
+    let paths = paths(dir.path());
+    let marker = serde_json::to_vec(&Entry::BudgetExhausted).unwrap().len() + 1;
+    let entries = project_entries(&artifacts, &[], &paths, 256 + artifacts.len() * marker).unwrap();
+    assert!(entries.iter().all(|entry| matches!(entry, Entry::BudgetExhausted)));
 }

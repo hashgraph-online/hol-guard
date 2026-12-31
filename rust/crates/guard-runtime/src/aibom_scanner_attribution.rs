@@ -65,6 +65,7 @@ struct Answer {
 enum Entry {
     Ok { projection: Answer },
     Unsupported,
+    BudgetExhausted,
 }
 
 fn unsupported_raw(s: &str) -> bool {
@@ -325,6 +326,7 @@ fn project(a: &Artifact, runs: &[Run], p: &Paths<'_>) -> Result<Answer, &'static
         }
     }
     let mut findings = Vec::new();
+    let mut finding_bytes = 0usize;
     let security = (a.item_kind == "skill" && a.artifact_type.as_deref() == Some("skill"))
         || (mcp && matches!(a.artifact_type.as_deref(), Some("mcp_server" | "mcp_tool")));
     if let (true, Some(root), Some(&index)) = (security, root.as_deref(), indices.first()) {
@@ -349,6 +351,13 @@ fn project(a: &Artifact, runs: &[Run], p: &Paths<'_>) -> Result<Answer, &'static
                 Some(if mcp { ".mcp.json" } else { "SKILL.md" }.to_owned())
             };
             if let Some(file) = file {
+                // The caller may supply thousands of findings. Reserve a
+                // conservative JSON size before retaining each relative name.
+                finding_bytes = finding_bytes
+                    .saturating_add(file.len().saturating_mul(6).saturating_add(64));
+                if finding_bytes > MAX_OUTPUT {
+                    return Err(BUDGET);
+                }
                 findings.push(Finding { index, file });
             }
         }
@@ -358,6 +367,44 @@ fn project(a: &Artifact, runs: &[Run], p: &Paths<'_>) -> Result<Answer, &'static
         run_indices: indices,
         findings,
     })
+}
+
+/// Keep completed entries when the read-only projection hits a work or output
+/// limit. A bound budget refusal is distinct from transport failure and carries
+/// no claim. The caller may use its compatibility attribution for that entry.
+fn project_entries(
+    artifacts: &[Artifact],
+    runs: &[Run],
+    paths: &Paths<'_>,
+    output_limit: usize,
+) -> Result<Vec<Entry>, String> {
+    let marker_bytes = serde_json::to_vec(&Entry::BudgetExhausted)
+        .map_err(|_| "native_aibom_attribution_invalid_result".to_owned())?
+        .len()
+        + 1;
+    let reserved = 256usize.saturating_add(artifacts.len().saturating_mul(marker_bytes));
+    let mut remaining = output_limit
+        .checked_sub(reserved)
+        .ok_or_else(|| "native_aibom_attribution_result_too_large".to_owned())?;
+    let mut entries = Vec::with_capacity(artifacts.len());
+    for artifact in artifacts {
+        let entry = match project(artifact, runs, paths) {
+            Ok(projection) => Entry::Ok { projection },
+            Err(UNSUPPORTED) => Entry::Unsupported,
+            Err(BUDGET) => Entry::BudgetExhausted,
+            Err(error) => return Err(error.to_owned()),
+        };
+        let encoded = serde_json::to_vec(&entry)
+            .map_err(|_| "native_aibom_attribution_invalid_result".to_owned())?;
+        let extra = (encoded.len() + 1).saturating_sub(marker_bytes);
+        if extra > remaining {
+            entries.push(Entry::BudgetExhausted);
+        } else {
+            remaining -= extra;
+            entries.push(entry);
+        }
+    }
+    Ok(entries)
 }
 
 pub(crate) fn project_batch(bytes: &[u8]) -> Result<serde_json::Value, String> {
@@ -390,22 +437,7 @@ pub(crate) fn project_batch(bytes: &[u8]) -> Result<serde_json::Value, String> {
         workspace: workspace.as_deref(),
         remaining: Cell::new(100_000),
     };
-    let mut entries = Vec::with_capacity(request.artifacts.len());
-    let mut output_bytes = 256usize;
-    for a in &request.artifacts {
-        let entry = match project(a, &request.runs, &paths) {
-            Ok(projection) => Entry::Ok { projection },
-            Err(UNSUPPORTED) => Entry::Unsupported,
-            Err(error) => return Err(error.to_owned()),
-        };
-        let encoded = serde_json::to_vec(&entry)
-            .map_err(|_| "native_aibom_attribution_invalid_result".to_owned())?;
-        output_bytes = output_bytes.saturating_add(encoded.len() + 1);
-        if output_bytes > MAX_OUTPUT {
-            return Err("native_aibom_attribution_result_too_large".to_owned());
-        }
-        entries.push(entry);
-    }
+    let entries = project_entries(&request.artifacts, &request.runs, &paths, MAX_OUTPUT)?;
     Ok(serde_json::json!({
         "schema": SCHEMA,
         "request_sha256": hex::encode(Sha256::digest(bytes)),

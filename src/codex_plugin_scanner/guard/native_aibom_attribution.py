@@ -67,7 +67,9 @@ def _run_wire(run: object) -> dict[str, object]:
 
 
 def _validated(entry: object, artifact: Mapping[str, object], runs: Sequence[Mapping[str, object]]) -> Projection:
-    if entry == {"status": "unsupported"}:
+    # A completed, request-bound read-only resource refusal preserves the
+    # compatibility path for this entry, not for other completed projections.
+    if entry in ({"status": "unsupported"}, {"status": "budget_exhausted"}):
         return None
     if not isinstance(entry, dict) or set(entry) != {"status", "projection"} or entry["status"] != "ok":
         return UNAVAILABLE
@@ -88,13 +90,11 @@ def _validated(entry: object, artifact: Mapping[str, object], runs: Sequence[Map
         return UNAVAILABLE
     indices: list[int] = []
     kind = artifact["item_kind"]
-    source = (
-        "cisco-skill-scanner"
-        if kind in ("skill", "plugin")
-        else "cisco-mcp-scanner"
-        if kind in ("mcp_server", "mcp_tool")
-        else None
-    )
+    source = None
+    if kind in ("skill", "plugin"):
+        source = "cisco-skill-scanner"
+    elif kind in ("mcp_server", "mcp_tool"):
+        source = "cisco-mcp-scanner"
     for index in raw_indices:
         if type(index) is not int or not 0 <= index < len(runs) or (indices and index <= indices[-1]):
             return UNAVAILABLE

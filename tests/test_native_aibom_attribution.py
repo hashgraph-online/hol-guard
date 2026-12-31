@@ -211,3 +211,105 @@ def test_native_stored_export_reuses_cached_attribution_without_opening_other_ro
     second = export._evidence([request], [row], context, "2026-01-01T00:00:00Z", offset=0, cached=cache)
     assert first == second
     assert len(calls) == 1
+
+
+def test_bound_budget_refusal_preserves_other_projections(monkeypatch: pytest.MonkeyPatch) -> None:
+    def answer(_feature, _command, request, **_kwargs):
+        wire = request().encode("utf-8")
+        return {
+            "schema": json.loads(wire)["schema"],
+            "request_sha256": hashlib.sha256(wire).hexdigest(),
+            "entries": [
+                {
+                    "status": "ok",
+                    "projection": {"root": "workspace/skills/example", "run_indices": [0], "findings": []},
+                },
+                {"status": "budget_exhausted"},
+                {"status": "ok", "projection": {"root": None, "run_indices": [], "findings": []}},
+            ],
+        }
+
+    monkeypatch.setattr(bridge, "runtime_answer", answer)
+    answers = bridge.project_attributions(
+        [_artifact(), _artifact(), SimpleNamespace(artifact_type="unknown", config_path=None)],
+        [{"item_kind": "skill"}, {"item_kind": "skill"}, {"item_kind": "unknown"}],
+        cisco_runs=(_run(),),
+        workspace_dir=Path("workspace"),
+    )
+    assert answers == [
+        bridge.Attribution(Path("workspace/skills/example"), (0,), ()),
+        None,
+        bridge.Attribution(None, (), ()),
+    ]
+
+
+def test_selected_attribution_failure_cannot_publish_incomplete_trust() -> None:
+    from codex_plugin_scanner.guard import aibom_trust_metadata
+    from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
+
+    with pytest.raises(NativeRunnerAuthorityError, match="native_aibom_attribution_unavailable"):
+        aibom_trust_metadata.apply_local_trust_metadata(
+            _artifact(),
+            captured_at="2026-01-01T00:00:00Z",
+            item_kind="skill",
+            metadata={"artifactType": "skill"},
+            workspace_dir=Path("workspace"),
+            cisco_runs=(_run(),),
+            attribution=bridge.UNAVAILABLE,
+        )
+
+
+def test_stored_export_does_not_cache_a_partial_selected_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner import guard
+    from codex_plugin_scanner.guard import aibom_reporting
+    from codex_plugin_scanner.guard import native_aibom_stored_export as export
+
+    path = tmp_path / "SKILL.md"
+    path.write_text("synthetic", encoding="utf-8")
+    rows = [
+        {
+            "artifact_type": "skill_file",
+            "artifact_id": f"fixture-{index}",
+            "artifact_name": "example",
+            "config_path": str(path),
+        }
+        for index in range(2)
+    ]
+    requests = [
+        {
+            "index": index,
+            "artifact": {
+                "artifact_type": "skill_file",
+                "artifact_id": row["artifact_id"],
+                "name": "example",
+                "config_path": str(path),
+            },
+        }
+        for index, row in enumerate(rows)
+    ]
+
+    def must_not_materialize(*_args, **_kwargs):
+        pytest.fail("selected failure must not populate the evidence cache")
+
+    monkeypatch.setattr(
+        guard,
+        "aibom_cli",
+        SimpleNamespace(
+            _store_row_config_path=aibom_reporting._store_row_config_path,
+            apply_local_trust_metadata=must_not_materialize,
+        ),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        export,
+        "project_attributions",
+        lambda *_args, **_kwargs: [bridge.Attribution(path.parent, (), ()), bridge.UNAVAILABLE],
+    )
+    cache = {}
+    with pytest.raises(export.NativeStoredExportError):
+        export._evidence(
+            requests, rows, SimpleNamespace(workspace_dir=tmp_path), "2026-01-01T00:00:00Z", offset=0, cached=cache
+        )
+    assert cache == {}
