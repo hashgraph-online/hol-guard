@@ -10640,6 +10640,10 @@
    {
     "sha256": "739d8a990cbf2e2b125ebc9cc3bece0c77f8b06c88e695a4e6a31ad67849f853",
     "reason": "Main's local server proof and the quiet click rules are now in one judge. Both stay as strict as they were."
+   },
+   {
+    "sha256": "368f8e52665e39c5ef4903a153e88b906603a9bfb2c451636aa994e992cd132d",
+    "reason": "Stricter: the allowed script given a secret passes only when the stop names the secret read; no other case changes."
    }
   ]
  }
