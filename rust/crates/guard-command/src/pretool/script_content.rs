@@ -19,15 +19,21 @@ mod brokered;
 mod entry_harm;
 pub(in crate::pretool) use brokered::carries_network;
 pub use brokered::{register_network_broker_probe, NetworkBrokerProbe};
+mod compiled_modules;
 mod constant_import;
 mod destructive_git;
 pub(in crate::pretool) mod docstrings;
 pub(in crate::pretool) mod fed;
+pub(in crate::pretool) mod fed_folder;
 pub(in crate::pretool) mod host_reach;
 mod launch;
+pub(in crate::pretool) mod launched_jobs;
 pub(in crate::pretool) mod linked_modules;
+mod local_servers;
 mod loopback;
 mod loopback_bases;
+mod loopback_clients;
+mod node_comments;
 mod pure_urllib;
 mod python_comments;
 mod python_path_entries;
@@ -49,7 +55,8 @@ pub(in crate::pretool) use system_files::{keeps_system_file_review, text_names_s
 pub(crate) use argv::{argv_script, ArgvScript};
 
 pub(in crate::pretool) use entry_harm::{
-    is_interpreter, keeps_unsafe_inline_code, runs_standard_input,
+    changes_by_another_name, is_interpreter, keeps_unsafe_inline_code, reads_fed_code_in_full,
+    runs_standard_input, runs_what_it_changed,
 };
 
 use super::{read_paths, PathContext};
@@ -57,6 +64,7 @@ use crate::CanonicalCommandV1;
 use guard_contracts::PreToolResultV1;
 use launch::{Fed, Program, Stdin};
 #[cfg_attr(not(unix), allow(unused_imports))]
+pub(crate) use local_servers::node_options;
 pub(crate) use loopback::launch_loopback_ports;
 
 const MAX_FILE_BYTES: usize = 256 * 1024;
@@ -67,7 +75,7 @@ const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 const NODE_EXTENSIONS: &[&str] = &["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx"];
 
 /// Node and Python options that take their value as the next argument.
-const NODE_VALUE_OPTIONS: &[&str] = &[
+pub(in crate::pretool) const NODE_VALUE_OPTIONS: &[&str] = &[
     "-r",
     "--require",
     "--import",
@@ -80,7 +88,8 @@ const NODE_VALUE_OPTIONS: &[&str] = &[
     "--title",
     "--inspect-port",
 ];
-const PYTHON_VALUE_OPTIONS: &[&str] = &["-W", "-X", "--check-hash-based-pycs"];
+pub(in crate::pretool) const PYTHON_VALUE_OPTIONS: &[&str] =
+    &["-W", "-X", "--check-hash-based-pycs"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(in crate::pretool) enum Language {
@@ -121,7 +130,7 @@ fn python_network_after(code: &str) -> bool {
 }
 static NODE_NETWORK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:node:)?(?:https?|http2|net|tls|dgram|dns|undici|axios|node-fetch|got|ky|ws|superagent|request|socket\.io-client|ssh2|nodemailer|ftp|basic-ftp|pg|mysql2?|mongodb|ioredis|redis|openai|googleapis|google-auth-library|aws-sdk|octokit|stripe|@google-cloud/[^"']*|@google-analytics/[^"']*|@aws-sdk/[^"']*|@anthropic-ai/[^"']*|@octokit/[^"']*|@slack/[^"']*)(?:["']|/[^"']*["'])|\bfetch\s*\(|\bXMLHttpRequest\b|\bnew\s+WebSocket\b|\bEventSource\b|\bsendBeacon\b|\bBun\s*\.\s*connect\b|\bDeno\s*\.\s*connect\b"#,
+        r#"(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:node:)?(?:https?|http2|net|tls|dgram|dns|undici|axios|node-fetch|got|ky|ws|superagent|request|socket\.io-client|ssh2|nodemailer|ftp|basic-ftp|pg|mysql2?|mongodb|ioredis|redis|openai|googleapis|google-auth-library|aws-sdk|octokit|stripe|@google-cloud/[^"']*|@google-analytics/[^"']*|@aws-sdk/[^"']*|@anthropic-ai/[^"']*|@octokit/[^"']*|@slack/[^"']*)(?:["']|/[^"']*["'])|\bfetch\s*\(|\bXMLHttpRequest\b|\bnew\s+WebSocket\b|\bEventSource\b|\bsendBeacon\b|\bBun\s*\.\s*(?:connect|listen|serve)\b|\bDeno\s*\.\s*(?:connect|listen|serve)\b"#,
     )
     .unwrap()
 });
@@ -245,6 +254,7 @@ fn text_structure(
             parse(&sequential_jobs(text)?)
         })
         .or_else(|| parse(crate::native_command_controls::launcher_body(text)?))
+        .or_else(|| parse(&launched_jobs::without_launchers(text)?))
 }
 
 /// The text of a command whose only unreadable part is the `&` that
@@ -423,7 +433,8 @@ pub(crate) fn backgrounded_launch(model: &CanonicalCommandV1, context: PathConte
 }
 
 /// Whether the command is a scheduling or buffering prefix in front of a
-/// program this scan can read, such as `nohup node server.js`.
+/// program this scan can read, such as `nohup node server.js`, or a list with
+/// such a step, as in `sleep 1; nohup node server.js`.
 ///
 /// The parser leaves the whole text unmodelled at that prefix, so the
 /// interpreter behind it looks like one naming a file nobody read, and the
@@ -435,7 +446,8 @@ pub(crate) fn prefixed_launch(model: &CanonicalCommandV1, context: PathContext<'
     model.uncertainty_reason.as_deref() == Some("transparent_wrapper_not_yet_supported")
         && model.wrapper_chain.is_empty()
         && !model.path_overridden
-        && crate::native_command_controls::launcher_body(&model.normalized_text).is_some()
+        && (crate::native_command_controls::launcher_body(&model.normalized_text).is_some()
+            || launched_jobs::launches_from_known_folders(&model.normalized_text, context))
         && structure(model, context).is_some()
 }
 
@@ -813,6 +825,8 @@ fn assess_programs(
         return findings;
     };
     let segments = segments.as_slice();
+    // `text` may read a background job as a step that ends first.
+    let asked = model.normalized_text.as_str();
     let stdin = Stdin::new(&text);
     for (index, segment) in segments.iter().enumerate() {
         let Some((language, program, remote)) = launch::launched_program(segment) else {
@@ -822,11 +836,22 @@ fn assess_programs(
         let moved = segments[..index].iter().any(launch::changes_directory);
         let reachable = |path: &str| !moved || Path::new(path).is_absolute();
         let elsewhere = moved && !launch::enters_own_directory(&segments[..index], context);
+        // A step reader may have followed the `cd` for a fed program.
+        let followed = (elsewhere
+            && !remote
+            && language == Language::Python
+            && matches!(program, Program::Stdin))
+        .then(fed_folder::held)
+        .flatten();
+        let elsewhere = elsewhere && followed.is_none();
         // Imports resolve against the working directory for inline source,
         // and inside the container for a remote program, so they are not read.
         let imports_from = || {
             (!elsewhere && !remote)
-                .then(|| context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok()))
+                .then(|| match &followed {
+                    Some(folder) => Some(folder.clone()),
+                    None => context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok()),
+                })
                 .flatten()
         };
         let inline = matches!(program, Program::Inline(_)) && !remote;
@@ -874,11 +899,7 @@ fn assess_programs(
         // A script file the sandbox runs from the workspace may earn the
         // loopback grant too; one fed on standard input does not.
         let workspace_script = match &entry {
-            Entry::File(path) => {
-                script_file
-                    && loopback::in_working_directory(path, context)
-                    && !loopback::may_rewrite(segments, index)
-            }
+            Entry::File(path) => script_file && loopback::in_working_directory(path, context),
             Entry::Text { .. } => false,
         };
         let fed_python = fed_text && language == Language::Python;
@@ -917,8 +938,12 @@ fn assess_programs(
             found.mark_unread();
         }
         let complete = complete && !paths.unread;
-        if (inline || workspace_script) && complete && language == Language::Node {
-            found.loopback = loopback::program_ports(&sources, context.home_dir);
+        let bound = inline
+            || (workspace_script
+                && loopback_clients::runs_as_read(asked, segments, index, &sources));
+        if bound && complete && language == Language::Node {
+            found.loopback = loopback_clients::port_use(asked, segments, index, &sources, context)
+                .and_then(|_| loopback::program_ports(&sources, context.home_dir));
         }
         found.sources = sources;
         found.language = Some(language);
@@ -992,7 +1017,23 @@ pub(super) fn inline_uses_network(
             .iter()
             .any(|found| found.names_network)
     };
-    inline(model) || sent_model(model, command_text).is_some_and(|sent| inline(&sent))
+    in_any_spelling(model, command_text, &inline)
+}
+
+/// Whether `holds` for the model, for the text the agent sent, or for that
+/// text without a `timeout` before Python, which only stops the program late.
+fn in_any_spelling(
+    model: &CanonicalCommandV1,
+    command_text: Option<&str>,
+    holds: &dyn Fn(&CanonicalCommandV1) -> bool,
+) -> bool {
+    let sent = |text: Option<&str>| sent_model(model, text).is_some_and(|sent| holds(&sent));
+    holds(model)
+        || sent(command_text)
+        || command_text.is_some_and(|text| {
+            let untimed = crate::native_command_controls::without_python_timeouts(text);
+            untimed != text && sent(Some(&untimed))
+        })
 }
 
 /// The model of the text the agent sent, when `model` is a projection of it,
@@ -1033,7 +1074,7 @@ pub(super) fn keeps_network_review(
             .iter()
             .any(|found| found.names_network && found.loopback.is_none())
     };
-    if !withheld(model) && !sent_model(model, command_text).is_some_and(|sent| withheld(&sent)) {
+    if !in_any_spelling(model, command_text, &withheld) {
         return false;
     }
     result.reason = concat!(
@@ -1076,20 +1117,20 @@ pub(in crate::pretool) fn launched_script(
 
 /// The first argument that is not an option, unless an option that runs
 /// other code (inline source, a module, standard input) comes first.
-fn first_operand<'a>(
-    arguments: &'a [String],
+pub(in crate::pretool) fn first_operand<'a, S: AsRef<str>>(
+    arguments: &'a [S],
     value_options: &[&str],
     stops: &[&str],
 ) -> Option<&'a str> {
-    let mut rest = arguments.iter();
+    let mut rest = arguments.iter().map(AsRef::as_ref);
     while let Some(argument) = rest.next() {
-        if stops.contains(&argument.as_str()) {
+        if stops.contains(&argument) {
             return None;
         }
         if argument == "--" {
-            return rest.next().map(String::as_str);
+            return rest.next();
         }
-        if value_options.contains(&argument.as_str()) {
+        if value_options.contains(&argument) {
             rest.next()?;
             continue;
         }
@@ -1232,7 +1273,11 @@ fn read_graph_files(
                     for path in paths.iter().chain(&added) {
                         imports.extend(python_imports(&code, path, directory));
                     }
-                    (imports, true)
+                    let named = imports_named(&code);
+                    let compiled = std::iter::once(root)
+                        .chain(paths.iter().chain(&added).map(PathBuf::as_path))
+                        .any(|path| compiled_modules::beside(&named, path, directory));
+                    (imports, !compiled)
                 }
             };
             // A relative import that does not resolve is code this scan never
@@ -1342,6 +1387,22 @@ fn package_main(directory: &Path) -> Option<String> {
 /// the launched script's directory (`sys.path[0]`), a relative one from the
 /// importing module's package, one parent up for each dot past the first.
 fn python_imports(source: &str, root: &Path, directory: &Path) -> Vec<PathBuf> {
+    imports_named(source)
+        .into_iter()
+        .flat_map(|(dots, module)| {
+            let base = match dots {
+                0 => Some(root),
+                _ => directory.ancestors().nth(dots - 1),
+            };
+            base.map(|base| python_module_files(base, &module))
+                .unwrap_or_default()
+        })
+        .flat_map(linked_modules::locations)
+        .collect()
+}
+
+/// The modules a Python source names: the dots before the name, and the name.
+fn imports_named(source: &str) -> Vec<(usize, String)> {
     let listed = |names: &str| -> Vec<String> {
         // A comment may follow each line of a multi-line list.
         names
@@ -1389,15 +1450,6 @@ fn python_imports(source: &str, root: &Path, directory: &Path) -> Vec<PathBuf> {
                     !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
                 })
         })
-        .flat_map(|(dots, module)| {
-            let base = match dots {
-                0 => Some(root),
-                _ => directory.ancestors().nth(dots - 1),
-            };
-            base.map(|base| python_module_files(base, &module))
-                .unwrap_or_default()
-        })
-        .flat_map(linked_modules::locations)
         .collect()
 }
 

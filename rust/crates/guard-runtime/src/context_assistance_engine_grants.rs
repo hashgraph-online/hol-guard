@@ -1,6 +1,84 @@
 use super::*;
 
 impl Engine {
+    // One folder selection, one notes-only grant per app. Do not replace
+    // existing projects or pair any processes during project setup.
+    #[cfg(feature = "agent_network_mls")]
+    pub(super) fn grant_cluster_projects(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+        device: &str,
+        workspace: PathBuf,
+        apps: Vec<String>,
+        previous_thread: Option<&str>,
+    ) -> Result<Value, RuntimeError> {
+        let names: Vec<_> = apps.iter().map(String::as_str).collect();
+        // Completing a team may need just one new project. Keep the same
+        // no-eviction capacity check even for that last app.
+        if !(1..=4).contains(&apps.len())
+            || names.iter().collect::<BTreeSet<_>>().len() != apps.len()
+            || crate::agent_network_local::local_app_ids(&self.home, network, device, &names)
+                .is_none()
+        {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        let root = SourceRoot::inspect(&workspace)?;
+        // The previous round is a shortcut for choosing a team, never a grant.
+        // A replacement directory at the same path needs a new selection.
+        if let Some(id) = previous_thread {
+            let record = thread::latest_record(&self.home, network)?;
+            let round = &record["thread"];
+            if record["device"] != device
+                || round["thread_id"] != id
+                || !round["next"].is_null()
+                || round["participants"] != json!(apps)
+                || round["folders"] != json!(vec![&workspace; apps.len()])
+                || record["roots"] != json!(vec![root.identity_digest(); apps.len()])
+            {
+                return Err(RuntimeError::ContextStale);
+            }
+        }
+        if root.path() != workspace
+            || self
+                .scopes
+                .values()
+                .any(|s| s.root.path() == root.path() && apps.contains(&s.app))
+        {
+            return Err(RuntimeError::ContextConflict);
+        }
+        if self.scopes.len() + apps.len() > self.limits.max_active_workspaces as usize {
+            return Err(RuntimeError::ResourceLimit);
+        }
+        let mut created = Vec::new();
+        for app in apps {
+            match self.grant_root(
+                runtime,
+                root.clone(),
+                app,
+                vec![],
+                NotesAccess {
+                    read: true,
+                    propose: true,
+                },
+            ) {
+                Ok(grant) => created.push(grant),
+                Err(error) => {
+                    for grant in created {
+                        if let Some(mut scope) = grant["scope_id"]
+                            .as_str()
+                            .and_then(|id| self.scopes.remove(id))
+                        {
+                            scope.graph.close(runtime)?;
+                        }
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        Ok(json!({"scopes":created}))
+    }
+
     pub(super) fn grant(
         &mut self,
         runtime: &mut VerifiedRuntime,
@@ -11,6 +89,23 @@ impl Engine {
     ) -> Result<Value, RuntimeError> {
         // A project picked by hand replaces CIGAR's automatic one for it.
         self.make_room(runtime, &workspace, &app)?;
+        self.grant_root(
+            runtime,
+            SourceRoot::inspect(&workspace)?,
+            app,
+            paths,
+            shared_notes,
+        )
+    }
+
+    fn grant_root(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        root: SourceRoot,
+        app: String,
+        paths: Vec<String>,
+        shared_notes: NotesAccess,
+    ) -> Result<Value, RuntimeError> {
         if self.scopes.len() >= self.limits.max_active_workspaces as usize {
             return Err(RuntimeError::ResourceLimit);
         }
@@ -18,11 +113,13 @@ impl Engine {
             return Err(RuntimeError::PathLimit);
         }
         if app != "dashboard"
+            && !(matches!(app.as_str(), "grok-bot" | "muse-cloud")
+                && crate::guard_config_load::agent_networks_enabled(&self.home))
             && crate::guard_config_harness::canonical_harness_id(&app) != Some(app.as_str())
         {
             return Err(RuntimeError::ScopeDenied);
         }
-        let root = SourceRoot::inspect(&workspace)?;
+        root.revalidate()?;
         if root.path().starts_with(&self.home) {
             return Err(RuntimeError::ScopeDenied);
         }

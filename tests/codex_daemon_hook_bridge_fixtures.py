@@ -160,8 +160,8 @@ def signed_native_bridge_argv(runtime: Path, guard_home: Path, registered: dict[
     """
     from datetime import datetime, timezone
 
-    from codex_plugin_scanner.guard.codex_hook_integrity import atomic_write_bytes
     from tests.codex_hook_integrity_fixtures import (
+        atomic_write_bytes,
         describe_executable_file,
         describe_regular_file,
         load_or_create_hook_secret,

@@ -210,3 +210,45 @@ fn a_public_visit_outlasts_the_read_list() {
     assert!(!sessions.opened_public(&key(0)));
     assert!(sessions.public.len() <= MAX_SESSIONS);
 }
+
+#[test]
+fn forgetting_the_history_empties_the_read_list_and_keeps_the_public_mark() {
+    let key: Key = (session(), "codex".to_owned());
+    let site = Site::of(PAGE).expect("site");
+    let now = Instant::now();
+    let mut sessions = Sessions::default();
+    sessions.add(&key, site.clone(), now);
+    sessions.forget_since(None);
+    assert!(sessions.covers(&key, &site, now), "nothing was forgotten");
+    sessions.forget_since(Some(1));
+    assert!(!sessions.covers(&key, &site, now));
+    assert!(sessions.opened_public(&key));
+    sessions.add(&key, site.clone(), now);
+    sessions.forget_since(Some(1));
+    assert!(
+        sessions.covers(&key, &site, now),
+        "the same forget, seen again"
+    );
+}
+
+#[test]
+fn a_page_decided_before_a_forget_does_not_come_back_after_it() {
+    let key: Key = (session(), "codex".to_owned());
+    let site = Site::of(PAGE).expect("site");
+    let now = Instant::now();
+    let opened = |forgets| OpenedSite {
+        key: key.clone(),
+        site: site.clone(),
+        forgets,
+    };
+    let mut sessions = Sessions::default();
+    sessions.forget_since(Some(1));
+    sessions.remember(&opened(None), now);
+    assert!(!sessions.covers(&key, &site, now));
+    assert!(sessions.opened_public(&key), "the public mark stays");
+    sessions.remember(&opened(Some(1)), now);
+    assert!(sessions.covers(&key, &site, now));
+    // A late one takes away nothing opened since.
+    sessions.remember(&opened(None), now);
+    assert!(sessions.covers(&key, &site, now));
+}

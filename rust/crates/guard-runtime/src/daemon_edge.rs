@@ -22,6 +22,13 @@ mod auth;
 mod http;
 #[path = "daemon_edge_library.rs"]
 mod library;
+#[path = "daemon_edge_live_session.rs"]
+pub(crate) mod live_session;
+#[path = "daemon_edge_live_verify.rs"]
+pub(crate) mod live_verify;
+#[path = "daemon_edge_publication_watch.rs"]
+mod publication_watch;
+pub(crate) use library::evidence_protocol;
 pub(crate) use library::legacy as legacy_library_evidence;
 #[path = "daemon_edge_lifecycle.rs"]
 pub(crate) mod lifecycle;
@@ -35,6 +42,69 @@ pub(crate) mod standalone;
 mod workspace_preparation;
 
 use reads::{NativeReads, Outcome};
+
+const FRESH_REVIEW_BUDGET_MS: u64 = 1_450;
+const FRESH_REVIEW_EVENT: &str = "PreToolUse";
+
+const LIVE_PREPARED_PROTOCOL: u64 = 1;
+
+// Presence is significant even when the recorded verdict is null.
+fn live_worker_step(projected: bool, answered: bool) -> &'static str {
+    match (projected, answered) {
+        (false, _) => "skip",
+        (true, true) => "settle",
+        (true, false) => "review",
+    }
+}
+
+fn live_completion_status(completed: bool) -> u16 {
+    if completed {
+        200
+    } else {
+        409
+    }
+}
+
+/// Earlier daemons requested an observation only on readiness. Their
+/// preparation call still expects an empty success or a complete refusal.
+pub(crate) fn workspace_library_protocol() -> serde_json::Value {
+    serde_json::json!({
+        "proof": ["readiness_proof_version", [library::readiness::PROOF_VERSION], "include", null],
+        "failure": workspace_preparation::refusal_envelope(None),
+        "unprepared": {"prepared": false},
+        "prepared": {"prepared": true},
+        "live": {
+            "budget_ms": FRESH_REVIEW_BUDGET_MS,
+            "probe": {"prepared_protocol": LIVE_PREPARED_PROTOCOL, "projected_hook_payload": true},
+            "steps": [
+                [live_worker_step(false, false), live_worker_step(false, true)],
+                [live_worker_step(true, false), live_worker_step(true, true)]
+            ],
+            "reply": [
+                {"status": live_completion_status(false), "no_store": false},
+                {"status": live_completion_status(true), "no_store": false}
+            ],
+            "projection": ["$edge", [true], ["$review", [true], ["$payload", [true],
+                ["event_name", [FRESH_REVIEW_EVENT],
+                    ["worker_route", [crate::hook_worker_route::DEFAULT], "review", null], null],
+                null], null], null]
+        },
+        "prepare": {
+            "route": ["workspace_preparation_version", [workspace_preparation::VERSION], "step", "prepare"],
+            "caller_deadline": true,
+            "late_ready": true,
+            "empty": {"workspace_convergence": null},
+            "refusal": {"action": "refuse"}
+        },
+        "ready": {
+            "route": ["workspace_preparation_version", [workspace_preparation::VERSION], "step",
+                ["workspace_preparation_version", [1], "observe", "binding"]],
+            "caller_deadline": false,
+            "late_ready": false,
+            "empty": {}
+        }
+    })
+}
 
 pub(crate) fn runtime_harness_from_query(query: &str) -> Option<String> {
     http::query_value(query, "runtime-harness")

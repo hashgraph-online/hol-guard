@@ -18,8 +18,11 @@
 //!   known, no other step of the command may create a file, and no
 //!   importable entry in it may carry a standard library module's name.
 
+mod json_tool;
 mod names;
 mod program;
+mod spelled;
+pub(super) use spelled::spelled;
 #[cfg(test)]
 mod tests;
 
@@ -41,7 +44,9 @@ pub(super) fn inline_program(
     context: super::PathContext<'_>,
 ) -> bool {
     super::pure_expression::safe_inline_expression(basename, &segment.arguments)
-        || (matches!(basename, "python" | "python3") && safe_filter(model, segment, context))
+        || (matches!(basename, "python" | "python3")
+            && (safe_filter(model, segment, context)
+                || json_tool::reads_only(model, segment, context)))
 }
 
 fn safe_filter(
@@ -52,12 +57,23 @@ fn safe_filter(
     let Some(options) = interpreter_options(&segment.arguments) else {
         return false;
     };
+    program::screened(&segment.arguments[options.program])
+        && loads_only_its_own_modules(&options, model, segment, context)
+}
+
+/// Whether the words reach the interpreter as written and nothing but its own
+/// library answers for the modules it loads.
+fn loads_only_its_own_modules(
+    options: &Options,
+    model: &crate::CanonicalCommandV1,
+    segment: &crate::CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
     ['$', '`'].iter().all(|character| {
         !segment.text.contains(*character)
             || super::shell_literal::literal_everywhere(&segment.text, *character)
     }) && !unquoted_glob(&segment.text)
         && (options.no_site || interpreter_outside_workspace(segment, context))
-        && program::screened(&segment.arguments[options.program])
         && (options.ignores_environment || environment_settled(model, segment, context))
         && (options.safe_path || working_directory_clean(model, segment, context))
 }
@@ -65,6 +81,12 @@ fn safe_filter(
 /// Reads `-I`, `-E`, `-P` and the switches that only change buffering,
 /// bytecode writing or the user site, up to `-c PROGRAM`.
 fn interpreter_options(arguments: &[String]) -> Option<Options> {
+    options_before('c', arguments)
+}
+
+/// The same switches up to `last`, `c` for a program or `m` for a module,
+/// with the index of the word that follows it.
+fn options_before(last: char, arguments: &[String]) -> Option<Options> {
     let mut options = Options::default();
     for (index, argument) in arguments.iter().enumerate() {
         let flags = argument
@@ -80,7 +102,7 @@ fn interpreter_options(arguments: &[String]) -> Option<Options> {
                 'P' => options.safe_path = true,
                 'S' => options.no_site = true,
                 's' | 'B' | 'u' | 'q' => {}
-                'c' if position + 1 == flags.len() && index + 1 < arguments.len() => {
+                _ if flag == last && position + 1 == flags.len() && index + 1 < arguments.len() => {
                     options.program = index + 1;
                     return Some(options);
                 }
@@ -89,6 +111,28 @@ fn interpreter_options(arguments: &[String]) -> Option<Options> {
         }
     }
     None
+}
+
+/// The program `arguments` give after `-c`, behind switches that change no
+/// more than buffering, bytecode writing or the module path.
+pub(super) fn inline_source(arguments: &[String]) -> Option<&str> {
+    interpreter_options(arguments).map(|options| arguments[options.program].as_str())
+}
+
+/// Whether `path`, relative to the directory a program starts in, is a module
+/// that program could load in place of one from the standard library:
+/// `json.py`, or the `json/__init__.py` that makes a folder a package.
+pub(super) fn names_a_standard_module(path: &std::path::Path) -> bool {
+    let parts: Vec<String> = path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    let importable = match parts.as_slice() {
+        [file] => MODULE_SUFFIXES.iter().any(|suffix| file.ends_with(suffix)),
+        [_, file] => file.starts_with("__init__."),
+        _ => false,
+    };
+    importable && names::shadows_standard_library(parts[0].split('.').next().unwrap_or(""))
 }
 
 /// An unquoted `*`, `?` or `[` expands to file names before the interpreter
@@ -123,7 +167,7 @@ fn unquoted_glob(text: &str) -> bool {
 /// `.venv/bin/python3`, runs the `.pth` startup files of that environment
 /// before the program; `-S` skips them. A bare name or a path outside the
 /// working directory resolves the way every other command does.
-fn interpreter_outside_workspace(
+pub(super) fn interpreter_outside_workspace(
     segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
@@ -131,7 +175,9 @@ fn interpreter_outside_workspace(
 }
 
 /// Compares resolved paths: a `..` step or a link could otherwise name a
-/// workspace interpreter by a path that does not start with the cwd.
+/// workspace interpreter by a path that does not start with the cwd. The
+/// workspace is the checkout around the cwd, so a virtual environment at its
+/// top is inside for a command run from a folder below.
 fn path_outside_workspace(executable: &str, cwd: Option<&str>) -> bool {
     if !executable.contains('/') {
         return true;
@@ -154,14 +200,16 @@ fn path_outside_workspace(executable: &str, cwd: Option<&str>) -> bool {
                 std::fs::canonicalize(cwd),
             ) {
                 (Ok(interpreter), Ok(invocation_parent), Ok(resolved_cwd)) => {
+                    let workspace = super::venv_program_path::nearest_checkout(&resolved_cwd)
+                        .unwrap_or(resolved_cwd);
                     // CPython chooses a virtual environment from the invoked
                     // path, even when .venv/bin/python3 links to /usr/bin.
                     // The final canonical executable alone cannot prove that
                     // workspace .pth startup files will be skipped.
                     !path.starts_with(std::path::Path::new(cwd))
-                        && !path.starts_with(&resolved_cwd)
-                        && !invocation_parent.starts_with(&resolved_cwd)
-                        && !interpreter.starts_with(&resolved_cwd)
+                        && !path.starts_with(&workspace)
+                        && !invocation_parent.starts_with(&workspace)
+                        && !interpreter.starts_with(&workspace)
                 }
                 _ => false,
             }
@@ -255,13 +303,21 @@ fn working_directory_clean(
         other.span == segment.span
             || ((super::search::grep::creates_nothing(other)
                 || quiet_version_probe(other)
+                || quiet_git_read(other)
                 || peer_proven_read_only(model, other, basename, context))
                 && (index == 0 || !matches!(basename, "cd" | "pushd" | "popd")))
     });
     if !peers_settled {
         return false;
     }
-    let Ok(entries) = std::fs::read_dir(cwd) else {
+    no_standard_module_beside(std::path::Path::new(cwd))
+}
+
+/// Whether `directory` holds no module or package the interpreter would load
+/// in place of one from the standard library. An unreadable or very large
+/// directory answers `false`.
+pub(super) fn no_standard_module_beside(directory: &std::path::Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(directory) else {
         return false;
     };
     let mut count = 0;
@@ -282,6 +338,32 @@ fn working_directory_clean(
         }
     }
     true
+}
+
+/// Whether `directory` holds a link named like a standard module. A program
+/// that fills the folder behind it would make that name a package.
+pub(super) fn links_a_standard_module(directory: &std::path::Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return true;
+    };
+    entries.take(MAX_ENTRIES + 1).any(|entry| {
+        entry.is_ok_and(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            names::shadows_standard_library(name.split('.').next().unwrap_or(""))
+                && !entry.file_type().is_ok_and(|kind| !kind.is_symlink())
+        })
+    })
+}
+
+/// A Git command that only prints: `git show HEAD:package.json`,
+/// `git log --oneline`. It puts no module beside the interpreter; whether
+/// the read itself may run, with the helpers its configuration names, is
+/// still decided by its own proof.
+fn quiet_git_read(other: &crate::CommandSegmentV1) -> bool {
+    other.executable.as_deref() == Some("git")
+        && other.environment_names.is_empty()
+        && super::search::grep::redirects_to_no_file(other)
+        && super::chain_temporary::git_read(other)
 }
 
 /// A lone version probe such as `python3 --version` that writes nothing:

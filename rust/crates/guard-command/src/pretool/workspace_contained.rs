@@ -45,6 +45,8 @@ pub(in crate::pretool) mod climb_cd;
 mod compiled;
 #[path = "workspace_contained_credential_names.rs"]
 mod credential_names;
+#[path = "workspace_contained_credential_words.rs"]
+mod credential_words;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
 #[path = "workspace_contained_entry.rs"]
@@ -61,12 +63,17 @@ mod git_metadata;
 pub(super) mod home_cd;
 #[path = "workspace_contained_home_exec.rs"]
 pub(super) mod home_exec;
+#[path = "workspace_contained_host_triggers.rs"]
+pub(in crate::pretool) mod host_triggers;
 #[path = "workspace_git_keeps_work.rs"]
 mod keeps_work;
 #[path = "workspace_contained_kill.rs"]
 pub(super) mod kill;
 #[path = "workspace_contained_launch.rs"]
 mod launch;
+#[cfg(unix)]
+#[path = "workspace_contained_lent.rs"]
+pub(crate) mod lent;
 #[path = "workspace_contained_links.rs"]
 pub(in crate::pretool) mod links;
 #[path = "workspace_contained_login.rs"]
@@ -118,6 +125,7 @@ mod script;
 #[path = "workspace_contained_script_data.rs"]
 mod script_data;
 pub(crate) use script::with_session_home;
+pub(super) use script::SessionHome;
 pub(crate) use script_data::script_inputs;
 #[path = "workspace_contained_search_widening.rs"]
 mod search_widening;
@@ -133,15 +141,21 @@ pub(super) mod sibling;
 mod started;
 pub(super) use started::WRAPPERS;
 #[path = "workspace_contained_status.rs"]
-mod status;
+pub(crate) mod status;
 #[path = "workspace_contained_vendored.rs"]
 mod vendored;
 #[path = "workspace_contained_windows_chain.rs"]
 mod windows_chain_gate;
-use windows_chain_gate::windows_chain;
+use windows_chain_gate::{windows_chain, windows_list_keeps_review};
+#[path = "workspace_contained_windows_python_steps.rs"]
+mod windows_python_steps;
+use windows_python_steps::{windows_python_steps_keep_review, windows_set_scripts_keep_review};
 #[cfg(test)]
 #[path = "workspace_contained_windows_content_tests.rs"]
 mod windows_content_tests;
+#[cfg(test)]
+#[path = "workspace_contained_windows_python_steps_tests.rs"]
+mod windows_python_steps_tests;
 
 pub(super) use keeps_work::{created_branch_name, keeping_arguments};
 pub(in crate::pretool) use reach::first_stage_status;
@@ -284,7 +298,10 @@ pub(crate) fn command_shape(
     let mut bootstrap = None;
     let mut read_files = Vec::new();
     let mut named = Vec::new();
-    if links::unbounded_linked_writes(model, workspace) {
+    if links::unbounded_linked_writes(model, workspace)
+        // The sandbox would only deny these writes, so they keep a review.
+        || host_triggers::steps_write(model, workspace)
+    {
         return None;
     }
     let linked = super::worktree_writes::linked_worktree_common_dir(workspace).is_some();
@@ -299,9 +316,9 @@ pub(crate) fn command_shape(
     let walked_inside = cwd::moves_stay_inside(model, workspace);
     for (index, segment) in model.segments.iter().enumerate() {
         // A bare private assignment starts no program, and neither does one
-        // that keeps the last exit status (`status=$?`), a number.
+        // that keeps an exit status or a literal no other word names.
         if segment.executable.is_none()
-            && (cd::assigns_private(model, segment) || status::kept(segment).is_some())
+            && (cd::assigns_private(model, segment) || status::only_binds(model, segment))
         {
             continue;
         }
@@ -363,7 +380,7 @@ pub(crate) fn command_shape(
         let walked_move = matches!(executable, "cd" | "pushd")
             && walked_inside
             && matches!(segment.arguments.as_slice(),
-                [target] if cd::walked(target) && !names_git_metadata(target));
+                [target] if cd::walked(target, segment) && !names_git_metadata(target));
         let data = match &script {
             Some((operand, _)) => script_data::data_files(segment, operand, workspace),
             None => Vec::new(),
@@ -401,7 +418,7 @@ pub(crate) fn command_shape(
             || (moves
                 && !matches!(segment.arguments.as_slice(),
                     [target] if cd::bounded(target, workspace, fixed.temp)
-                        || (walked_inside && cd::walked(target))))
+                        || (walked_inside && cd::walked(target, segment))))
         {
             return None;
         }
@@ -544,6 +561,16 @@ fn extensions_contain(
     model: &CanonicalCommandV1,
     package: bool,
 ) -> bool {
+    extensions_contain_when(result, controls, model, package, keeps_work::keeps_work)
+}
+
+fn extensions_contain_when(
+    result: &PreToolResultV1,
+    controls: &CompiledNativeCommandControls,
+    model: &CanonicalCommandV1,
+    package: bool,
+    keeps_work: fn(&guard_contracts::NativeCommandObservationV1, &CanonicalCommandV1) -> bool,
+) -> bool {
     // Without the loaded extension program there is no risk evidence: keep review.
     let Some(extensions) = result.command_extensions.as_ref() else {
         return false;
@@ -561,7 +588,7 @@ fn extensions_contain(
         && extensions.observations.iter().all(|observation| {
             (observation.uncertainty_reasons.is_empty() || removal::accepted(observation, model))
                 && (!UNRECOVERABLE_RULES.contains(&observation.rule_id.as_str())
-                    || keeps_work::keeps_work(observation, model))
+                    || keeps_work(observation, model))
                 && !REMOTE_RULES.contains(&observation.rule_id.as_str())
                 // A remote listing prints `.git/config` and never dials out,
                 // so the rule's network risk does not apply to it.
@@ -676,7 +703,14 @@ pub(super) fn convert(
     payload: &Value,
     command_text: Option<&str>,
 ) {
-    let keyword_only = sensitive::keyword_only(result, model, context, payload);
+    // A program proven to open no credential only mentions the word, whatever
+    // the workspace holds beside it.
+    let only_mentions = command_text.zip(context.cwd).is_some_and(|(text, cwd)| {
+        sensitive::only_mentions(result, model, context, payload, text, || {
+            workspace_admissible(Path::new(cwd), context.home_dir.map(Path::new))
+        })
+    });
+    let keyword_only = only_mentions || sensitive::keyword_only(result, model, context, payload);
     if !(host_eligible(harness, event, payload) || windows_eligible(harness, event))
         || !matches!(
             result.action.action_type,
@@ -925,6 +959,14 @@ pub(super) fn convert(
         || started::keeps_review(shaped, &workspace, context, execution_environment)
         // Nor may a program start the hook an add typed here is held for.
         || entry::program_adds_hooked_worktree(issued, launch_context, execution_environment)
+        // Nor may Python code change another project under a renamed module.
+        || entry::launch_folder::changes_another_project(
+            Some(cwd),
+            &workspace,
+            shaped,
+            command_text,
+            context,
+        )
     {
         return;
     }
@@ -946,7 +988,10 @@ pub(super) fn convert(
     ) {
         return;
     }
-    if sensitive_review && !sensitive::workspace_holds_no_readable_credential_file(&workspace) {
+    if sensitive_review
+        && !only_mentions
+        && !sensitive::workspace_holds_no_readable_credential_file(&workspace)
+    {
         return;
     }
     if launch::outside(shaped, &workspace, context, execution_environment) {
@@ -1073,12 +1118,24 @@ fn runs_planned_go(model: &CanonicalCommandV1, chain: &super::windows_workspace:
 }
 
 /// Whether Windows runs the workspace sandbox for this harness hook: the
-/// harnesses whose rewritten command reaches the sink on a Windows shell.
+/// harnesses whose rewritten command reaches the sink on a Windows shell, on
+/// a host that can start the container.
 pub(super) fn windows_eligible(harness: &str, event: &str) -> bool {
     cfg!(windows)
         && event == "PreToolUse"
         && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
         && !super::in_process_scope::active()
+        && super::windows_container::available()
+}
+
+fn posix_model(command: &str) -> Option<CanonicalCommandV1> {
+    crate::parse_command(&crate::CommandModelRequestV1 {
+        command: command.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "pre-tool-generic".to_owned(),
+    })
+    .ok()
 }
 
 /// Whether the Windows planner reads `command`, settings included, and none
@@ -1096,12 +1153,7 @@ fn windows_settings_admitted(
     else {
         return false;
     };
-    let Ok(model) = crate::parse_command(&crate::CommandModelRequestV1 {
-        command: command.to_owned(),
-        dialect: "posix".to_owned(),
-        transport: "shell_string".to_owned(),
-        extraction_provenance: "pre-tool-generic".to_owned(),
-    }) else {
+    let Some(model) = posix_model(command) else {
         return false;
     };
     let mut scratch = projected.clone();
@@ -1126,43 +1178,6 @@ fn windows_content_keeps_review(
         || super::script_content::keeps_system_file_review(result, model, sent, context)
         || super::script_content::keeps_destructive_git_review(result, model, sent, context)
         || super::script_content::fed::text_needs_withheld(text, context)
-}
-
-/// [`windows_content_keeps_review`] for each Python program the chain runs,
-/// read as a bare heredoc: a `timeout` or settings in front of the
-/// interpreter must not hide what the program does.
-fn windows_python_steps_keep_review(
-    result: &mut PreToolResultV1,
-    model: &CanonicalCommandV1,
-    chain: &super::windows_workspace::Chain,
-    context: PathContext<'_>,
-) -> bool {
-    const END: &str = "HOL_GUARD_PY_END";
-    chain.steps.iter().any(|step| {
-        let super::windows_workspace::Action::Run(run) = &step.action else {
-            return false;
-        };
-        let super::windows_workspace::Program::Python { source, .. } = &run.program else {
-            return false;
-        };
-        // The bare heredoc is judged from the session directory, which is
-        // where its imports resolve only when the step runs at the root. A
-        // step moved elsewhere keeps its review rather than be judged against
-        // the wrong folder.
-        if source.lines().any(|line| line.trim() == END) || run.cwd != chain.root {
-            return true;
-        }
-        let bare = format!("python3 - <<'{END}'\n{source}\n{END}");
-        let Ok(bare_model) = crate::parse_command(&crate::CommandModelRequestV1 {
-            command: bare.clone(),
-            dialect: model.dialect.clone(),
-            transport: model.transport.clone(),
-            extraction_provenance: model.extraction_provenance.clone(),
-        }) else {
-            return true;
-        };
-        windows_content_keeps_review(result, &bare_model, &bare, context)
-    })
 }
 
 /// Whether a pytest step of a Windows chain keeps its review: each one must

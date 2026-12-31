@@ -66,7 +66,7 @@ fn fixture(label: &str) -> Fixture {
 fn with_profile_temp(label: &str, test: &str, body: fn(&Fixture)) {
     if let Some(root) = std::env::var_os(ROOT_VARIABLE) {
         let root = PathBuf::from(root);
-        let home = canonical_spelling(&root.join("home"));
+        let home = canonical_spelling(root.join("home"));
         let repository = home.join("project");
         body(&Fixture {
             home,

@@ -20,7 +20,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
-from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from .models import GuardArtifact
 from .native_context import _canonical_request_sha256, ensure_resident_prerequisite
 from .native_hook_render import native_render_cli
@@ -33,6 +32,7 @@ from .native_package_authority import (
     _request_id,
     _resident_request,
 )
+from .native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY
 from .native_supply_chain_registry_cache import RegistryDeadlineError, registry_wait_deadline
 
 if TYPE_CHECKING:

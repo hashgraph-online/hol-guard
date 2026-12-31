@@ -133,7 +133,17 @@ pub(in crate::pretool) fn memoized_keyed(key: String, walk: impl FnOnce() -> boo
 /// proof is remembered: a later reading that asks again walks again, with
 /// whatever budget it has, exactly as it would without the memo.
 pub(in crate::pretool) fn memoized_proof(key: String, walk: impl FnOnce() -> bool) -> bool {
-    keyed(key, || (walk(), 0, 0), |proven| proven).0
+    #[cfg(test)]
+    let label = key.clone();
+    let prove = || {
+        let proven = walk();
+        #[cfg(test)]
+        if proven {
+            count_walk("proof", Path::new(&label));
+        }
+        (proven, 0, 0)
+    };
+    keyed(key, prove, |proven| proven).0
 }
 
 /// [`memoized_keyed`] for a walk that charges counters the caller carries
@@ -204,7 +214,7 @@ pub(super) fn cleared(
 /// A proof that charges `clearance`, once per evaluation for each `key`,
 /// pattern and clearance count, leaving the counters where the proof itself
 /// would have.
-pub(super) fn memoized_cleared(
+pub(in crate::pretool) fn memoized_cleared(
     key: String,
     clearance: &crate::pretool::search_pattern_clearance::PatternClearance,
     prove: impl FnOnce() -> bool,

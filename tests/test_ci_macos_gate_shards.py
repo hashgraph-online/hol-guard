@@ -14,10 +14,10 @@ def test_macos_gates_require_every_disjoint_shard(node_count):
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     job = workflow["jobs"]["macos-gates"]
     indices = job["strategy"]["matrix"]["shard-index"]
-    assert indices == list(range(24))
-    assert job["strategy"]["max-parallel"] == 12
+    assert indices == list(range(36))
+    assert job["strategy"]["max-parallel"] == 18
     assert job["strategy"]["fail-fast"] is False
-    assert job["timeout-minutes"] == 18
+    assert job["timeout-minutes"] == 30
     assert "macos-gates" in workflow["jobs"]["required"]["needs"]
     action = next(step for step in job["steps"] if step.get("uses", "").endswith("ci-job-macos-skill-identity"))
     assert action["with"]["shard-index"] == "${{ matrix.shard-index }}"
@@ -39,7 +39,7 @@ def test_macos_gates_require_every_disjoint_shard(node_count):
     assert "set -o pipefail" in command
     assert "test -s gate-shard.txt" in command
     assert "--max-worker-restart 0" in command
-    assert "-n 3" in command
+    assert "-n 2" in command
     assert "--durations=10" in command
     partition = next(line for line in command.splitlines() if "| awk " in line)
     expression = partition.split("'", 2)[1]
@@ -59,9 +59,9 @@ def test_macos_gates_require_every_disjoint_shard(node_count):
     for index in range(12):
         previous = partition_nodes(12, index)
         combined = []
-        for new_index in (index, index + 12):
+        for new_index in (index, index + 12, index + 24):
             shard = partition_nodes(len(indices), new_index)
-            assert 0 < len(shard) <= (len(previous) + 1) // 2
+            assert 0 < len(shard) <= (len(previous) + 2) // 3
             combined.extend(shard)
         assert sorted(combined) == sorted(previous)
         selected.extend(combined)

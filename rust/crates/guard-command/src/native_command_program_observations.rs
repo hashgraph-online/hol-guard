@@ -8,6 +8,9 @@ const RECOVERABLE_REMOVAL_RULES: &[&str] = &[
     "command.shell-mutations.destructive-shell",
 ];
 
+/// The rule a proven picture of a page on this machine does not match.
+const LOCAL_PICTURE_RULE: &str = "command.browser-automation.automation-cli";
+
 impl NativeCommandProgram {
     pub fn observe(
         &self,
@@ -111,6 +114,19 @@ impl NativeCommandProgram {
             batch.observations.retain(|observation| {
                 !RECOVERABLE_REMOVAL_RULES.contains(&observation.rule_id.as_str())
             });
+        }
+        // A picture of the session's own page opens no other page and no saved
+        // sign-in, so the browser automation rule has nothing to ask about.
+        // The proof reads one exact command, so it settles the whole match.
+        if batch
+            .observations
+            .iter()
+            .any(|observation| observation.rule_id == LOCAL_PICTURE_RULE)
+            && crate::pretool::local_page_picture::exact_local_page_picture(command, context)
+        {
+            batch
+                .observations
+                .retain(|observation| observation.rule_id != LOCAL_PICTURE_RULE);
         }
         if !scratch.is_empty() {
             batch.observations.retain_mut(|observation| {

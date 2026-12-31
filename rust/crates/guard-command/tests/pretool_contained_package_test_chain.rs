@@ -13,12 +13,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const CONTAINED: &str = "native_workspace_containment_required";
 
-/// Whether the `/bin/sh` the sink runs the command through has bash's
+/// Whether the shell the sink runs the command through has bash's
 /// `PIPESTATUS`, found by asking that shell; dash reports "Bad substitution".
 fn shell_reads_pipestatus() -> bool {
-    std::process::Command::new("/bin/sh")
-        .arg("-c")
-        .arg("false | true; printf %s \"${PIPESTATUS[0]}\"")
+    let Some(argv) = guard_command::restricted_pytest::workspace_shell_argv(
+        "false | true; printf %s \"${PIPESTATUS[0]}\"",
+    ) else {
+        return false;
+    };
+    std::process::Command::new(&argv[0])
+        .args(&argv[1..])
         .env_clear()
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

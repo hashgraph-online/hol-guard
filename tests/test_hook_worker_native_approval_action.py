@@ -74,7 +74,7 @@ def test_review_action_does_not_get_reclassified_from_minimum_action(tmp_path: P
     worker = HookWorker(store=GuardStore(tmp_path / "guard"), start_native_policy=False)
     monkeypatch.setattr(
         native_module,
-        "native_or_daemon_edge",
+        "dispatch_native_review",
         lambda *_args, **_kwargs: (_edge(requires_approval=False), False),
     )
     monkeypatch.setattr(
@@ -92,7 +92,7 @@ def test_rust_approval_classification_selects_the_pause_boundary(tmp_path: Path,
     worker = HookWorker(store=GuardStore(tmp_path / "guard"), start_native_policy=False)
     monkeypatch.setattr(
         native_module,
-        "native_or_daemon_edge",
+        "dispatch_native_review",
         lambda *_args, **_kwargs: (_edge(requires_approval=True), False),
     )
     monkeypatch.setattr(native_module, "pause_native_pre_tool_for_approval", lambda *_args, **_kwargs: {"queued": True})
@@ -106,7 +106,7 @@ def test_rust_recording_only_classification_returns_the_edge_response(tmp_path: 
     worker = HookWorker(store=GuardStore(tmp_path / "guard"), start_native_policy=False)
     monkeypatch.setattr(
         native_module,
-        "native_or_daemon_edge",
+        "dispatch_native_review",
         lambda *_args, **_kwargs: (_edge(requires_approval=True, recording_only_response=True), False),
     )
     monkeypatch.setattr(
@@ -124,7 +124,7 @@ def test_rust_custom_rule_classification_selects_the_block_response(tmp_path: Pa
     worker = HookWorker(store=GuardStore(tmp_path / "guard"), start_native_policy=False)
     monkeypatch.setattr(
         native_module,
-        "native_or_daemon_edge",
+        "dispatch_native_review",
         lambda *_args, **_kwargs: (_edge(requires_approval=False, local_cli_rule_blocked=True), False),
     )
     monkeypatch.setattr(
@@ -143,7 +143,7 @@ def test_watch_forwards_the_legacy_rule_response_without_the_outer_note(tmp_path
     edge = _edge(requires_approval=False, local_cli_rule_blocked=True)
     edge["harness_response"] = {"continue": True, "note": "staged"}
     edge["local_cli_rule"]["harness_response"] = {"continue": True}
-    monkeypatch.setattr(native_module, "native_or_daemon_edge", lambda *_args, **_kwargs: (edge, False))
+    monkeypatch.setattr(native_module, "dispatch_native_review", lambda *_args, **_kwargs: (edge, False))
     try:
         assert _watch_review(worker, tmp_path / "guard") == {"continue": True}
     finally:
@@ -154,7 +154,7 @@ def test_rust_custom_block_response_bypasses_python_approval_selection(tmp_path:
     worker = HookWorker(store=GuardStore(tmp_path / "guard"), start_native_policy=False)
     monkeypatch.setattr(
         native_module,
-        "native_or_daemon_edge",
+        "dispatch_native_review",
         lambda *_args, **_kwargs: (_edge(requires_approval=True, local_cli_rule_blocked=True), False),
     )
     monkeypatch.setattr(

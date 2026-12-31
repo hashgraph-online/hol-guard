@@ -11,6 +11,8 @@ pub(crate) const COMMAND: &str = "hook-removal-presence";
 pub(crate) const FEATURE: &str = "native-hook-removal-presence-v1";
 pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-presence-plan-v1";
 pub(crate) const SCOPE_FEATURE: &str = "native-hook-removal-presence-scope-v1";
+pub(crate) const PLAN_FLAG: &str = "--plan";
+pub(crate) const SCOPE_FLAG: &str = "--scope-stdin";
 const MAX_INLINE_PLAN_BYTES: usize = 8 * 1024;
 const MAX_SCOPE_REQUEST_BYTES: usize = 1024 * 1024;
 const PLAN_TIMEOUT: Duration = Duration::from_secs(60);
@@ -18,11 +20,33 @@ const PLAN_TIMEOUT: Duration = Duration::from_secs(60);
 const CONFIRMATION_PHRASE: &str = "remove guard hooks";
 const NO_GATE_NOTICE: &str = "No local approval gate is configured, so Guard cannot ask for a password or authenticator code. Enable one in `hol-guard dashboard` under Settings > Approval gate to protect this action.";
 
-// The Python CLI maps these exit statuses to its standard approval errors.
+// Only a successful foreground prompt can attest to presence.
 const CONFIRMED: i32 = 0;
 const INTERACTIVE_REQUIRED: i32 = 3;
 const DECLINED: i32 = 4;
 const MISMATCH: i32 = 5;
+
+pub(crate) fn terminal_contract() -> serde_json::Value {
+    use serde_json::json;
+    let declined = "approval_gate_confirmation_declined";
+    json!({
+        "command": COMMAND,
+        "features": [[PLAN_FEATURE], [PLAN_FEATURE, SCOPE_FEATURE]],
+        "inline_limit": MAX_INLINE_PLAN_BYTES,
+        "scope_limit": MAX_SCOPE_REQUEST_BYTES,
+        "scope_timeout": PLAN_TIMEOUT.as_secs() + 5,
+        "inline_flag": PLAN_FLAG,
+        "scope_flag": SCOPE_FLAG,
+        "nonterminal": INTERACTIVE_REQUIRED,
+        "errors": {
+            (INTERACTIVE_REQUIRED.to_string()): ["approval_gate_interactive_required",
+                "Removing all Guard hooks needs an interactive terminal when no approval gate is configured. Run `hol-guard hooks remove --all` yourself, or enable the approval gate first."],
+            (MISMATCH.to_string()): [declined, "Confirmation phrase did not match."],
+            "missing": [declined, "Guard could not verify the native confirmation prompt. Repair the Guard installation and retry."],
+            "declined": [declined, "Removal was not confirmed."]
+        }
+    })
+}
 
 pub(crate) fn run(affected: &str) -> i32 {
     let stdin = io::stdin();

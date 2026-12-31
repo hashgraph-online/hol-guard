@@ -36,7 +36,8 @@ fn every_built_in_profile_parses_passes_its_bounds_and_names_its_harness() {
 fn a_harness_with_its_own_sandbox_names_the_switch_that_turns_it_off() {
     for harness in harnesses() {
         let profile = profile(harness).expect("built-in profile");
-        if profile.own_sandbox.present {
+        // Devin documents no switch that covers every command it runs.
+        if profile.own_sandbox.present && harness != "devin" {
             assert!(
                 profile.own_sandbox.disable_when_guard_boxed.is_some(),
                 "{harness}"
@@ -156,8 +157,11 @@ fn sandbox_coexistence_is_recorded_for_each_harness_that_has_or_may_have_a_sandb
         claude.own_sandbox.coexistence_or_unchecked(),
         SandboxCoexistence::SwitchLiveChecked
     );
-    // Devin's `--sandbox` preview is open under GSB-T050.
+    // Devin's preview sandbox has no setting that keeps every command out of
+    // it, so the profile says it is there and names no switch.
     let devin = profile("devin").expect("devin");
+    assert!(devin.own_sandbox.present);
+    assert!(devin.own_sandbox.disable_when_guard_boxed.is_none());
     assert_eq!(
         devin.own_sandbox.coexistence_or_unchecked(),
         SandboxCoexistence::Unchecked

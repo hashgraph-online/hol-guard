@@ -1,5 +1,5 @@
 //! `hol-guard context usage` and `hol-guard context lean`: the usage meter
-//! and Codex's lean-session switch, reached through the resident's runner
+//! and the lean-session switches, reached through the resident's runner
 //! authority like the dashboard reaches them.
 
 use std::io::Write;
@@ -7,13 +7,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use super::args::{Lean, LeanApp};
+
 const USAGE_SCHEMA: &str = "guard-context-usage-meter.v1";
-const LEAN_SCHEMA: &str = "guard-codex-lean-sessions.v1";
-const CONFIG_UNAVAILABLE: &str = "codex_config_unavailable";
-/// The request may have reached the resident, but no answer came back.
-const CONFIG_UNCONFIRMED: &str = "codex_config_unconfirmed";
 /// `runner_authority`'s code for a request that got no usable answer.
 const NO_ANSWER: &str = "native_runner_authority_unavailable";
+/// The running Guard is older than this command and would ignore an option.
+const OLDER_GUARD: &str = "claude_settings_older_guard";
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 /// The first count of a long history runs in the background; ask again until it ends.
 const POLL: Duration = Duration::from_millis(500);
@@ -114,41 +114,109 @@ fn read_usage(home: &str, args: &Value, as_json: bool, err: &mut dyn Write) -> O
     }
 }
 
-pub(super) fn lean(
-    home: &str,
-    action: &str,
-    limit: Option<i64>,
-    as_json: bool,
-    out: &mut dyn Write,
-) -> i32 {
+impl LeanApp {
+    fn schema(self) -> &'static str {
+        match self {
+            Self::Codex => "guard-codex-lean-sessions.v1",
+            Self::ClaudeCode => "guard-claude-lean-sessions.v1",
+        }
+    }
+
+    fn unavailable(self) -> &'static str {
+        match self {
+            Self::Codex => "codex_config_unavailable",
+            Self::ClaudeCode => "claude_settings_unavailable",
+        }
+    }
+
+    /// The request may have reached the resident, but no answer came back.
+    fn unconfirmed(self) -> &'static str {
+        match self {
+            Self::Codex => "codex_config_unconfirmed",
+            Self::ClaudeCode => "claude_settings_unconfirmed",
+        }
+    }
+
+    fn file(self) -> &'static str {
+        match self {
+            Self::Codex => "the Codex config",
+            Self::ClaudeCode => "Claude Code's settings",
+        }
+    }
+}
+
+fn lean_request(lean: &Lean, home_dir: &str, text: bool) -> Value {
+    let mut args = json!({
+        "action": lean.action, "home_dir": home_dir, "limit": lean.limit, "text": text,
+    });
+    match lean.app {
+        LeanApp::Codex => {
+            args["switch"] = "lean".into();
+            args["codex_home"] = folder_setting("CODEX_HOME").into();
+        }
+        LeanApp::ClaudeCode => {
+            args["switch"] = "claude".into();
+            args["claude_home"] = folder_setting("CLAUDE_CONFIG_DIR").into();
+            args["subagents"] = lean.subagents.into();
+            args["workflows"] = lean.workflows.into();
+        }
+    }
+    args
+}
+
+fn status_of(lean: &Lean) -> Lean {
+    Lean {
+        app: lean.app,
+        action: "status",
+        limit: None,
+        subagents: true,
+        workflows: true,
+    }
+}
+
+/// The answer to give instead of the change, unless the running Guard's
+/// status shows that it knows `workflows`. An older one would leave the tool
+/// on, or even take back its own rule, and report success.
+pub(super) fn workflows_stop(app: LeanApp, status: Option<Value>) -> Option<Value> {
+    let code = match status {
+        None => app.unavailable(),
+        Some(status) if status["ok"] != Value::Bool(true) => return Some(status),
+        Some(status) if status["state"]["workflows"].is_boolean() => return None,
+        Some(_) => OLDER_GUARD,
+    };
+    Some(json!({"ok": false, "code": code, "text": null}))
+}
+
+pub(super) fn lean(home: &str, lean: &Lean, as_json: bool, out: &mut dyn Write) -> i32 {
+    let app = lean.app;
     let answer = home_dir()
         .map(|home_dir| {
-            let args = json!({
-                "switch": "lean",
-                "action": action,
-                "home_dir": home_dir,
-                "codex_home": folder_setting("CODEX_HOME"),
-                "limit": limit,
-                "text": !as_json,
-            });
+            let ask = |lean: &Lean| {
+                crate::context_assistance_client::runner_authority(
+                    home,
+                    "codex_config",
+                    lean_request(lean, &home_dir, !as_json),
+                    CALL_TIMEOUT,
+                )
+            };
+            // Asked before the change, so that an older Guard changes nothing.
+            if !lean.workflows {
+                if let Some(stop) = workflows_stop(app, ask(&status_of(lean)).ok()) {
+                    return stop;
+                }
+            }
             // A lost answer does not show that the switch was left alone.
-            crate::context_assistance_client::runner_authority(
-                home,
-                "codex_config",
-                args,
-                CALL_TIMEOUT,
-            )
-            .unwrap_or_else(|code| {
+            ask(lean).unwrap_or_else(|code| {
                 let code = if code == NO_ANSWER {
-                    CONFIG_UNCONFIRMED
+                    app.unconfirmed()
                 } else {
-                    CONFIG_UNAVAILABLE
+                    app.unavailable()
                 };
                 json!({"ok": false, "code": code, "text": null})
             })
         })
         .filter(Value::is_object)
-        .unwrap_or_else(|| json!({"ok": false, "code": CONFIG_UNAVAILABLE, "text": null}));
+        .unwrap_or_else(|| json!({"ok": false, "code": app.unavailable(), "text": null}));
     let text = answer
         .get("text")
         .and_then(Value::as_str)
@@ -165,29 +233,36 @@ pub(super) fn lean(
         .get("code")
         .and_then(Value::as_str)
         .filter(|code| !code.is_empty())
-        .unwrap_or(CONFIG_UNAVAILABLE);
+        .unwrap_or(app.unavailable());
     let _ = if as_json {
         writeln!(
             out,
             "{}",
-            json!({"schema": LEAN_SCHEMA, "status": "error", "code": code})
+            json!({"schema": app.schema(), "status": "error", "code": code})
         )
     } else {
         writeln!(
             out,
             "{}",
-            text.map_or_else(|| lean_failure(code), str::to_owned)
+            text.map_or_else(|| lean_failure(app, code), str::to_owned)
         )
     };
     1
 }
 
 /// What to tell a person when the switch gave no text of its own.
-pub(super) fn lean_failure(code: &str) -> String {
-    if code == CONFIG_UNCONFIRMED {
-        return "Guard sent the change but got no answer, so it cannot tell whether the Codex \
-config changed. Check it before trying again."
+pub(super) fn lean_failure(app: LeanApp, code: &str) -> String {
+    let file = app.file();
+    if code == app.unconfirmed() {
+        return format!(
+            "Guard sent the change but got no answer, so it cannot tell whether {file} changed. \
+             Check it before trying again."
+        );
+    }
+    if code == OLDER_GUARD {
+        return "The Guard that is running is older than this command and does not know \
+                --no-workflows. Nothing was changed. Restart Guard, then try again."
             .to_owned();
     }
-    format!("Guard could not change the Codex config ({code}). Nothing was changed.")
+    format!("Guard could not change {file} ({code}). Nothing was changed.")
 }

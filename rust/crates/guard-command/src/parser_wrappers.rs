@@ -33,6 +33,20 @@ pub(super) fn unwrap_wrappers(
     let mut wrappers = Vec::new();
     let mut prefixes = 0usize;
     loop {
+        if tokens.get(index).is_some_and(|name| name == "thorn") {
+            if let Some(invocation) =
+                crate::shell_command_wrappers::thorn::parse(&tokens[index + 1..])
+            {
+                if !invocation.child.is_empty() {
+                    if wrappers.len() + prefixes == 4 {
+                        return Err("command_wrapper_limit_exceeded");
+                    }
+                    wrappers.push("thorn".to_owned());
+                    index = tokens.len() - invocation.child.len();
+                    continue;
+                }
+            }
+        }
         if let Some((next, names)) = transparent_prefix(tokens, index) {
             if wrappers.len() + prefixes == 4 {
                 return Err("command_wrapper_limit_exceeded");
@@ -503,7 +517,7 @@ fn carries_unquoted_operator(raw: &str) -> bool {
 mod shell_options;
 
 #[path = "parser_shell_syntax_check.rs"]
-mod syntax_check;
+pub(crate) mod syntax_check;
 pub(crate) use syntax_check::syntax_check_script;
 
 #[cfg(test)]

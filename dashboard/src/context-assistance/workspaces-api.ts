@@ -14,6 +14,7 @@ export type ContextWorkspaceScope = {
   scope_id: string; workspace: string; app: string; policy_revision: string;
   sources: ContextSource[]; retained_contexts: number; revoked: boolean;
   native_policy_facts?: boolean;
+  received_note_networks?: string[];
   network_context_admission?: boolean;
   network_execution_verified?: boolean;
   network_context_workspace_id?: string | null;
@@ -47,6 +48,7 @@ export function parseContextScope(value: unknown): ContextWorkspaceScope {
       || !value.sources.every((source) => object(source) && text(source.source_id) && text(source.path)
         && digest(source.sha256) && count(source.documents))) invalid();
   if (value.native_policy_facts !== undefined && typeof value.native_policy_facts !== "boolean") invalid();
+  if (value.received_note_networks !== undefined && (!Array.isArray(value.received_note_networks) || !value.received_note_networks.every(text))) invalid();
   if (value.network_context_admission !== undefined && typeof value.network_context_admission !== "boolean") invalid();
   if (value.network_execution_verified !== undefined && typeof value.network_execution_verified !== "boolean") invalid();
   if (value.network_context_workspace_id != null && typeof value.network_context_workspace_id !== "string") invalid();
@@ -126,6 +128,7 @@ async function ask(route: "workspace" | "workspace-access" | "workspace-grant", 
   if (isGuardDemoMode()) throw new ContextAssistanceApiError("demo_unavailable", "Context sources require a local Guard installation.");
   const { response, body } = await withLocalProtectionDeadline(async (timeout, deadline) => {
     const response = await fetchWithGuardAuth(`/v1/context-assistance/${route}`, {
+      keepalive: input.action === "cluster_draft" && !!input.update,
       method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       body: JSON.stringify({ input, ...(proof?.currentPassword ? { approval_password: proof.currentPassword } : {}),
@@ -151,12 +154,18 @@ export async function grantContextWorkspace(workspace: string, sources: string[]
   return parseContextScope(await ask("workspace-grant", { action: "grant", workspace, app, sources, ...(notes ? { shared_notes: notes } : {}) }, proof, signal));
 }
 export async function listContextAgentSessions(signal?: AbortSignal): Promise<ContextAgentSession[]> {
+  return (await contextAgentAvailability(signal)).sessions;
+}
+export async function contextAgentAvailability(signal?: AbortSignal) {
   const result = await ask("workspace", { action: "list_agents" }, undefined, signal);
   if (!Array.isArray(result.agent_sessions) || result.agent_sessions.length > 8
       || !result.agent_sessions.every((item) => object(item) && text(item.session_id)
         && (item.scope_id === null || text(item.scope_id)) && ["pending", "authorized"].includes(String(item.phase))
         && count(item.expires_in_seconds) && item.expires_in_seconds <= 3600)) invalid();
-  return result.agent_sessions as ContextAgentSession[];
+  const sessions = result.agent_sessions as ContextAgentSession[];
+  const occupied = result.occupied_sessions === undefined ? sessions.length : result.occupied_sessions;
+  if (!count(occupied) || occupied < sessions.length || occupied > 8) invalid();
+  return { sessions, occupied };
 }
 export async function authorizeContextAgentSession(sessionId: string, scopeId: string, proof?: ContextProof, signal?: AbortSignal) {
   return ask("workspace-grant", { action: "authorize_agent", session_id: sessionId, scope_id: scopeId }, proof, signal);

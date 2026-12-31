@@ -55,24 +55,49 @@ def test_launcher_reply_classification_does_not_allow_file_io(operation: str, ca
     ("path", "operation", "category"),
     [
         (
-            "src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py",
+            "src/codex_plugin_scanner/guard/native_stdio.py",
             "line.decode('utf-8')",
             "transport_reply",
         ),
         (
-            "src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py",
+            "src/codex_plugin_scanner/guard/native_stdio.py",
             "payload.decode('utf-8')",
             "unclassified_python_content_io",
         ),
         (
-            "src/codex_plugin_scanner/guard/hook_review/hook_workspace_driver.py",
+            "src/codex_plugin_scanner/guard/native_stdio.py",
             "Path(source).read_bytes()",
             "unclassified_python_io",
         ),
         (
-            "src/codex_plugin_scanner/guard/native_windows_hook_readiness.py",
+            "src/codex_plugin_scanner/guard/native_process_stop_scope.py",
             "line.decode('utf-8')",
             "unclassified_python_content_io",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/native_resident_uncertainty.py",
+            "response.decode('utf-8')",
+            "transport_reply",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/native_resident_uncertainty.py",
+            "json.loads(response)",
+            "transport_reply",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/native_resident_uncertainty.py",
+            "payload.decode('utf-8')",
+            "unclassified_python_content_io",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/native_resident_uncertainty.py",
+            "base64.b64decode(response)",
+            "unclassified_python_content_io",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/native_resident_uncertainty.py",
+            "Path(source).read_bytes()",
+            "unclassified_python_io",
         ),
     ],
 )

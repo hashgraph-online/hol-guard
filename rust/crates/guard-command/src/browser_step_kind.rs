@@ -179,6 +179,9 @@ pub fn browser_step_kind<'a>(
     argument: impl Fn(&str) -> Option<&'a Value>,
     page_url: Option<&str>,
 ) -> Option<BrowserStepKindV1> {
+    if crate::browser_page_tool::is_page_tool(operation) {
+        return crate::browser_page_tool::strict_step(argument);
+    }
     let operation = operation.to_ascii_lowercase();
     if intent != BrowserIntentV1::Interact
         || POINTING_OPERATIONS
@@ -216,6 +219,59 @@ pub fn name_step_kind(name: &str) -> Option<BrowserStepKindV1> {
         .iter()
         .find(|(_, phrases)| words_match(&words, phrases))
         .map(|(kind, _)| *kind)
+}
+
+/// Whether any part of a text of any length names a step that is not a sign-in, also next to the
+/// words of one.
+pub fn text_names_other_step(text: &str) -> bool {
+    let words = split_words(text);
+    PHRASES
+        .iter()
+        .any(|(kind, phrases)| *kind != BrowserStepKindV1::SignIn && words_match(&words, phrases))
+}
+
+/// Most words a task may put between two words of a phrase, as in "place an express order".
+const TASK_GAP_WORDS: usize = 3;
+
+/// The step free text of any length names, read as [`text_names_step`] reads it.
+pub(crate) fn text_step_kind(text: &str) -> Option<BrowserStepKindV1> {
+    let words = split_words(text);
+    let named = |phrases: &[&[&str]]| phrases.iter().any(|phrase| words_near(&words, phrase));
+    if named(PAYMENT_FIELD_WORDS) {
+        return Some(BrowserStepKindV1::Pay);
+    }
+    PHRASES
+        .iter()
+        .find(|(_, phrases)| named(phrases))
+        .map(|(kind, _)| *kind)
+}
+
+/// Whether free text of any length, such as a task handed to another agent, names a high-stakes
+/// step or a payment field. A task is a sentence, so a phrase counts with a few words inside it.
+pub fn text_names_step(text: &str) -> bool {
+    text_step_kind(text).is_some()
+}
+
+/// Whether `phrase` appears in order in `words`, each word close behind the one before it.
+fn words_near(words: &[String], phrase: &[&str]) -> bool {
+    let Some((first, rest)) = phrase.split_first() else {
+        return false;
+    };
+    (0..words.len())
+        .filter(|at| words[*at] == *first)
+        .any(|at| {
+            let mut next = at + 1;
+            rest.iter().all(|part| {
+                let near = words.iter().skip(next).take(TASK_GAP_WORDS + 1);
+                match near.into_iter().position(|word| word == part) {
+                    Some(gap) => {
+                        next += gap + 1;
+                        true
+                    }
+                    None => false,
+                }
+            })
+        })
 }
 
 /// Whether a fill's field list names a payment field by its name or kind.
@@ -258,10 +314,14 @@ pub(crate) fn words(text: &str) -> Vec<String> {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
+    split_words(&text[..end])
+}
+
+fn split_words(text: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut current = String::new();
     let mut previous_lower = false;
-    for character in text[..end].chars() {
+    for character in text.chars() {
         if character.is_ascii_alphanumeric() {
             if character.is_ascii_uppercase() && previous_lower && !current.is_empty() {
                 words.push(std::mem::take(&mut current));

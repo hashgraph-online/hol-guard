@@ -63,7 +63,9 @@ impl Fixture {
 fn drive_tmp(work: &Path) -> PathBuf {
     let mut components = work.components();
     let prefix = components.next().unwrap();
-    PathBuf::from(prefix.as_os_str()).join("\\").join("tmp")
+    let mut root = prefix.as_os_str().to_os_string();
+    root.push(r"\tmp");
+    PathBuf::from(root)
 }
 
 fn grant_authenticated_users_modify(path: &Path) {

@@ -1,7 +1,7 @@
 use super::*;
 use std::time::Duration;
 
-/// LPAC can read only installed runtimes; a per-user interpreter is not usable.
+/// LPAC can read only installed runtimes; a per-user one has to be copied.
 pub(super) fn installed_python() -> Option<PathBuf> {
     guard_runtime_windows_process::trusted_install_roots()
         .into_iter()
@@ -67,6 +67,8 @@ fn run_python_as(
     limits.workspace_writes = Some(crate::WorkspaceWrites {
         max_entries: 100,
         max_bytes: 1024 * 1024,
+        refuse_withheld: false,
+        protected: |_| false,
     });
     limits.executable_in_place = true;
     Some(
@@ -80,7 +82,7 @@ fn run_python_as(
             max_entries: 100,
             max_bytes: 1024 * 1024,
             output_cap: 64 * 1024,
-            deadline: Instant::now() + timeout,
+            time_limit: timeout,
             cancel: &cancel,
             job_limits: guard_runtime_windows_process::ResourceLimits {
                 active_processes: Some(8),
@@ -89,8 +91,11 @@ fn run_python_as(
             build: build.then_some(limits),
             stage_executable: false,
             staged_environment: None,
+            python: None,
             git_metadata: None,
             winsock: false,
+            node_preload: None,
+            errors_to_output: false,
         })
         .unwrap(),
     )
@@ -125,7 +130,7 @@ fn a_relative_executable_cannot_climb_out_of_the_snapshot() {
         max_entries: 100,
         max_bytes: 1024 * 1024,
         output_cap: 64 * 1024,
-        deadline: Instant::now() + Duration::from_secs(60),
+        time_limit: Duration::from_secs(60),
         cancel: &cancel,
         job_limits: guard_runtime_windows_process::ResourceLimits {
             active_processes: Some(8),
@@ -134,8 +139,11 @@ fn a_relative_executable_cannot_climb_out_of_the_snapshot() {
         build: None,
         stage_executable: false,
         staged_environment: None,
+        python: None,
         git_metadata: None,
         winsock: false,
+        node_preload: None,
+        errors_to_output: false,
     })
     .expect_err("a climbing relative executable is refused");
 
@@ -283,14 +291,17 @@ fn snapshot_budget_fails_closed() {
         max_entries: 100,
         max_bytes: 1024 * 1024,
         output_cap: 1024,
-        deadline: Instant::now() + Duration::from_secs(60),
+        time_limit: Duration::from_secs(60),
         cancel: &cancel,
         job_limits: Default::default(),
         build: None,
         stage_executable: false,
         staged_environment: None,
+        python: None,
         git_metadata: None,
         winsock: false,
+        node_preload: None,
+        errors_to_output: false,
     });
     assert!(result.is_err());
 }
@@ -345,6 +356,7 @@ fn build_limits<'a>(
         max_output_bytes: 1024 * 1024,
         workspace_writes: None,
         executable_in_place: false,
+        protected: |_| false,
     }
 }
 
@@ -403,7 +415,7 @@ fn build_run_publishes_only_declared_output() {
         max_entries: 100,
         max_bytes: 1024 * 1024,
         output_cap: 64 * 1024,
-        deadline: Instant::now() + Duration::from_secs(120),
+        time_limit: Duration::from_secs(120),
         cancel: &cancel,
         job_limits: guard_runtime_windows_process::ResourceLimits {
             active_processes: Some(8),
@@ -412,8 +424,11 @@ fn build_run_publishes_only_declared_output() {
         build: Some(build_limits(&dependencies, &outputs, &withhold_dependency)),
         stage_executable: true,
         staged_environment: None,
+        python: None,
         git_metadata: None,
         winsock: false,
+        node_preload: None,
+        errors_to_output: false,
     })
     .unwrap();
     assert_eq!(
@@ -470,14 +485,17 @@ fn failed_build_publishes_nothing() {
         max_entries: 100,
         max_bytes: 1024 * 1024,
         output_cap: 64 * 1024,
-        deadline: Instant::now() + Duration::from_secs(120),
+        time_limit: Duration::from_secs(120),
         cancel: &cancel,
         job_limits: Default::default(),
         build: Some(build_limits(&[], &outputs, &withhold)),
         stage_executable: true,
         staged_environment: None,
+        python: None,
         git_metadata: None,
         winsock: false,
+        node_preload: None,
+        errors_to_output: false,
     })
     .unwrap();
     assert_eq!(output.exit_code, Some(3));
@@ -521,14 +539,17 @@ fn build_network_is_unavailable() {
         max_entries: 100,
         max_bytes: 1024 * 1024,
         output_cap: 64 * 1024,
-        deadline: Instant::now() + Duration::from_secs(120),
+        time_limit: Duration::from_secs(120),
         cancel: &cancel,
         job_limits: Default::default(),
         build: Some(build_limits(&[], &outputs, &withhold)),
         stage_executable: true,
         staged_environment: None,
+        python: None,
         git_metadata: None,
         winsock: false,
+        node_preload: None,
+        errors_to_output: false,
     })
     .unwrap();
     assert_eq!(
@@ -557,7 +578,8 @@ fn publish_refuses_a_staged_link() {
     let withhold = |_: &Path| false;
     let outputs = [PathBuf::from("dist")];
     let build = build_limits(&[], &outputs, &withhold);
-    let result = super::super::publish::publish_outputs(&workspace, &snapshot, &build, &withhold);
+    let live = Directory::open(&workspace).unwrap();
+    let result = super::super::publish::publish_outputs(&live, &snapshot, &build, &withhold);
     assert!(result.is_err());
     assert!(!workspace.join("dist").join("escape").exists());
 }
@@ -569,8 +591,8 @@ fn publish_refuses_a_withheld_output() {
     let withhold = |path: &Path| path.components().any(|part| part.as_os_str() == ".git");
     let outputs = [PathBuf::from(".git").join("hooks")];
     let build = build_limits(&[], &outputs, &withhold);
-    let result =
-        super::super::publish::publish_outputs(&workspace, staged.path(), &build, &withhold);
+    let live = Directory::open(&workspace).unwrap();
+    let result = super::super::publish::publish_outputs(&live, staged.path(), &build, &withhold);
     assert!(result.is_err());
 }
 

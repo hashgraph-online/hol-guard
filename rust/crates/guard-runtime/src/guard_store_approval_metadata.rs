@@ -11,7 +11,7 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use crate::approval_extension_recommendation_op::is_caution_risk_class;
-use crate::guard_store_approval_page_reads::ORDER;
+use crate::guard_store_approval_page_reads::{Filter, ORDER};
 use crate::guard_store_approval_read_rows::json_object;
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, query_all, query_one, Row, StoreResult};
@@ -232,10 +232,14 @@ pub(crate) fn oldest_approval_request_created_at(
     connection: &Connection,
     args: &Args<'_>,
 ) -> StoreResult<Value> {
+    let mut filter = Filter::default();
+    filter.equals("status", Some(args.str("status")?));
+    filter.exclude_quiet_holds(args.flag("exclude_quiet_holds")?);
+    let (filter, params) = filter.finish();
     let row = query_one(
         connection,
-        "select min(created_at) as oldest_created_at from approval_requests where status = ?",
-        &[Value::from(args.str("status")?)],
+        &format!("select min(created_at) as oldest_created_at from approval_requests {filter}"),
+        &params,
     )?;
     Ok(non_empty_text(
         row.as_ref().and_then(|row| row.get("oldest_created_at")),

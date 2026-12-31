@@ -63,7 +63,9 @@ pub(super) fn launch(
         outside_environment: None,
         workspace_writes: contained,
         python_path: None,
+        settings: Vec::new(),
         cargo: None,
         go: None,
+        python: None,
     }))
 }

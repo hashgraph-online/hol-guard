@@ -15,9 +15,10 @@ import time
 import urllib.error
 import urllib.request
 
+from tests.support.cloud_transport_error_oracles import _is_timeout_error, parse_retry_after_header
+
 from codex_plugin_scanner.guard.mdm import network
 from codex_plugin_scanner.guard.runtime import runner
-from codex_plugin_scanner.guard.runtime.sync_retry_delay import parse_retry_after_header
 
 _RETRYABLE_GATEWAY_STATUS_CODES = frozenset({502, 503, 504, 522, 524})
 _RETRYABLE_GATEWAY_MAX_ATTEMPTS = 2
@@ -154,7 +155,7 @@ def _urlopen_json_with_timeout_retry(
             timeout = timeout_seconds
             retried_timeout = False
         except OSError as error:
-            if retried_timeout or not runner._is_timeout_error(error):
+            if retried_timeout or not _is_timeout_error(error):
                 raise
             refreshed = _refresh_guard_sync_request(current)
             if refreshed is None:

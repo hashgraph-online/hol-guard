@@ -4,8 +4,7 @@ use guard_contracts::GuardHookReviewPayloadFactsV1;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use crate::claude_hook_bridge_render::py_strip;
-use crate::resident_protocol::encode_response;
+use crate::{claude_hook_bridge_render::py_strip, resident_protocol::encode_response};
 
 pub(crate) const HOOK_PAYLOAD_FACTS_FEATURE: &str = "hook-payload-facts-v1";
 pub(crate) const CLI_ADMISSION_FEATURE: &str = "native-hook-cli-admission-v1";
@@ -14,7 +13,7 @@ pub(crate) const CLI_ADMISSION_COMMAND: &str = "hook-cli-admission";
 pub(crate) const CLI_AVAILABILITY_FEATURE: &str = "native-hook-availability-v1";
 pub(crate) const CLI_AVAILABILITY_COMMAND: &str = "hook-availability";
 const REQUEST_SCHEMA: &str = "guard-hook-payload-facts-request.v1";
-const RESULT_SCHEMA: &str = "guard-hook-payload-facts-result.v1";
+pub(crate) const RESULT_SCHEMA: &str = "guard-hook-payload-facts-result.v1";
 const COMMAND_ONLY_KEYS: [&str; 14] = [
     "command",
     "cmd",
@@ -53,17 +52,53 @@ pub(crate) const CLI_EVENT_KEYS: [&str; 6] = [
 const MIN_HOOK_BUDGET_SECONDS: f64 = 0.1;
 const HOOK_TRANSPORT_RESERVE_SECONDS: f64 = 0.25;
 const MAX_CLI_HOOK_BUDGET_SECONDS: f64 = 10.0;
+const HINT_SCALES: [(&str, f64); 2] = [(HINT_SECONDS, 1.0), (HINT_MILLISECONDS, 1000.0)];
+const TOOL_INPUT: [&str; 2] = ["tool_input", "toolInput"];
+const TOOL_NAME: [&str; 3] = ["tool_name", "toolName", "tool"];
+const COMMAND: [&str; 4] = ["command", "cmd", "shell_command", "shellCommand"];
+const HARNESS: &str = "_guard_hook_harness";
+
+/// Project the inputs read by the resident and both proof variants. A peer
+/// may omit payload facts, but cannot supply a token alongside a refusal.
+pub(crate) fn transport() -> Value {
+    let fields: Vec<_> = TOOL_INPUT
+        .into_iter()
+        .chain(["arguments"])
+        .chain(TOOL_NAME)
+        .chain(COMMAND)
+        .collect();
+    let evidence = [("string", "null"), ("null", "string")].map(|(token, reason)| {
+        json!({"policy_binding_valid": "boolean", "binding": "string?",
+               "token": token, "once_only_reason": reason})
+    });
+    json!({
+        "feature": HOOK_PAYLOAD_FACTS_FEATURE,
+        "request": REQUEST_SCHEMA,
+        "result": RESULT_SCHEMA,
+        "harness": HARNESS,
+        "fields": fields,
+        "hints": HINT_SCALES,
+        "max_seconds": MAX_CLI_HOOK_BUDGET_SECONDS,
+        "required": {"event_name": "nonempty", "command_only": "boolean",
+                     "tool_name": "nonempty", "launch_target": "nonempty"},
+        "optional": {"command": "string?", "artifact_id": "string?"},
+        "review": {
+            "is_command": "boolean", "tool_name": "nonempty", "launch_target": "nonempty",
+            "artifact_id": "nonempty", "connector_candidate": "boolean",
+            "receipt_only": "boolean", "package_review_reason": "string?"
+        },
+        "evidence": evidence
+    })
+}
 
 pub(crate) fn remaining_hint(payload: &Map<String, Value>, allow_negative: bool) -> Option<f64> {
-    [(HINT_SECONDS, 1.0), (HINT_MILLISECONDS, 1000.0)]
-        .into_iter()
-        .find_map(|(key, scale)| {
-            payload
-                .get(key)
-                .and_then(Value::as_f64)
-                .filter(|value| value.is_finite() && (allow_negative || *value >= 0.0))
-                .map(|value| value / scale)
-        })
+    HINT_SCALES.into_iter().find_map(|(key, scale)| {
+        payload
+            .get(key)
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite() && (allow_negative || *value >= 0.0))
+            .map(|value| value / scale)
+    })
 }
 
 pub(crate) fn take_remaining_hint(payload: &mut Map<String, Value>) -> (Option<f64>, bool) {
@@ -78,9 +113,10 @@ pub(crate) fn hook_budget_seconds(value: f64, maximum: f64) -> f64 {
         .max(MIN_HOOK_BUDGET_SECONDS)
 }
 
+pub(crate) const MAX_ADMISSION_BYTES: usize = 512 * 1024;
+
 pub(crate) fn cli_admission(input: &[u8]) -> Result<Value, String> {
-    const MAX_INPUT_BYTES: usize = 512 * 1024;
-    if input.len() > MAX_INPUT_BYTES {
+    if input.len() > MAX_ADMISSION_BYTES {
         return Err("hook_cli_admission_request_too_large".to_owned());
     }
     let mut payload: Map<String, Value> = serde_json::from_slice(input)
@@ -169,6 +205,9 @@ pub(crate) fn availability_query(payload: &Map<String, Value>) -> Value {
             .map(py_strip)
             .filter(|value| !value.is_empty());
         response["runtime_harness"] = json!(harness);
+    }
+    if let Some(request) = payload.get("worker_dispatch") {
+        response["worker_dispatch"] = json!(crate::hook_worker_route::dispatch(request, &response));
     }
     if let Some(route) = payload
         .get("worker_route_request")
@@ -267,6 +306,19 @@ pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {
     event_from_fields(|key| payload.get(key).and_then(Value::as_str))
 }
 
+/// Whether `payload` names its event and every name it carries asks about a
+/// tool call before the call runs.
+pub(crate) fn names_only_tool_calls(payload: &Map<String, Value>) -> bool {
+    let names = || CLI_EVENT_KEYS.iter().filter_map(|key| payload.get(*key));
+    names().next().is_some()
+        && names().all(|name| {
+            let compact = name.as_str().map(|name| compact_event(py_strip(name)));
+            compact.is_some_and(|name| {
+                PRE_EVENTS.contains(&name.as_str()) || PERMISSION_EVENTS.contains(&name.as_str())
+            })
+        })
+}
+
 pub(crate) fn event_from_fields<'a>(get: impl Fn(&str) -> Option<&'a str>) -> String {
     for key in CLI_EVENT_KEYS {
         let Some(raw) = get(key).map(py_strip) else {
@@ -303,7 +355,7 @@ fn raw_text(value: Option<&Value>) -> Option<String> {
 }
 
 pub(crate) fn tool_input(payload: &Map<String, Value>) -> Option<Map<String, Value>> {
-    ["tool_input", "toolInput"]
+    TOOL_INPUT
         .iter()
         .find_map(|key| payload.get(*key).and_then(Value::as_object).cloned())
 }
@@ -317,7 +369,7 @@ pub(crate) fn command(
         .chain(payload.get("arguments").and_then(Value::as_object))
         .chain(std::iter::once(payload));
     for candidate in candidates {
-        for key in ["command", "cmd", "shell_command", "shellCommand"] {
+        for key in COMMAND {
             if let Some(value) = raw_text(candidate.get(key)) {
                 return Some(value);
             }
@@ -326,11 +378,15 @@ pub(crate) fn command(
     None
 }
 
-fn tool_name(payload: &Map<String, Value>) -> String {
-    ["tool_name", "toolName", "tool"]
+/// The name [`tool_name`] gives a call that names no tool.
+pub(crate) const UNNAMED_TOOL: &str = "tool";
+
+/// The tool a hook payload names.
+pub(crate) fn tool_name(payload: &Map<String, Value>) -> String {
+    TOOL_NAME
         .iter()
         .find_map(|key| text(payload.get(*key)))
-        .unwrap_or_else(|| "tool".to_owned())
+        .unwrap_or_else(|| UNNAMED_TOOL.to_owned())
 }
 
 fn launch_target(
@@ -410,7 +466,7 @@ pub(crate) fn evaluate(request: &HookPayloadFactsRequestV1) -> Result<Vec<u8>, S
         .payload
         .as_object()
         .ok_or_else(|| "hook_payload_facts_payload_invalid".to_owned())?;
-    let harness = payload.get("_guard_hook_harness").and_then(Value::as_str);
+    let harness = payload.get(HARNESS).and_then(Value::as_str);
     let input = tool_input(payload);
     let command = command(payload, input.as_ref());
     let tool_name = tool_name(payload);

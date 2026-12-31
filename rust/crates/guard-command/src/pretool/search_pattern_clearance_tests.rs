@@ -26,6 +26,9 @@ fn only_plain_patterns_are_cleared() {
         "KEY.*",
         r"a\*",
         r"a\\|b",
+        r"a\(b\)",
+        r"a\(",
+        "a(",
     ] {
         assert!(PatternClearance::new(plain).is_some(), "{plain}");
     }
@@ -44,7 +47,7 @@ fn only_plain_patterns_are_cleared() {
         r"\|b",
         r"a\|\|b",
         r"a\",
-        r"a\(b\)",
+        r"\(b\)",
         "caf\u{e9}",
         "a\nb",
     ] {
@@ -71,6 +74,13 @@ fn a_file_clears_only_when_the_pattern_cannot_match_it() {
         ("session", false),
         ("a.b", true),
         ("SECRET=.l", false),
+        // A call or a block, as ripgrep and extended grep spell it.
+        (r"load_config\(", true),
+        (r"fn main\(\) \{", true),
+        (r"cookie_name\(", false),
+        // The same escapes group in basic grep, where this finds the name.
+        (r"cookie\(_name\|_path\)", false),
+        (r"session_\(secret\)", false),
     ] {
         assert_eq!(
             PatternClearance::new(pattern).unwrap().clears(&env),

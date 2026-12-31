@@ -1,11 +1,14 @@
-//! Closed grammar for a `git merge-tree --write-tree` conflict check.
+//! Closed grammar for a `git merge-tree` conflict check.
 //!
 //! `git merge-tree --write-tree <branch1> <branch2>` runs Git's merge in
 //! memory and prints the tree it would produce, with any conflicted paths and
 //! messages. It moves no ref, writes no index and touches no working-tree
 //! file; the only thing it stores is the merged blobs and trees, which land
 //! in the object store as unreferenced objects that `git gc` prunes. Agents
-//! run it to ask whether two branches merge cleanly.
+//! run it to ask whether two branches merge cleanly. Git runs the same check
+//! for two commits without the option. The older form names the base first,
+//! `git merge-tree <base> <branch1> <branch2>`, takes no other option and
+//! prints the merge as a diff; it stores nothing at all.
 //!
 //! The merge can start a program in two ways: a `merge.<driver>.driver` a
 //! `.gitattributes` rule selects, and, with `merge.renormalize` enabled, the
@@ -20,9 +23,10 @@
 //! does not name.
 
 /// Whether `arguments`, the tokens after the `merge-tree` subcommand, are a
-/// proven `--write-tree` conflict check of two commits.
+/// proven conflict check of two commits.
 pub(crate) fn read_form(arguments: &[String]) -> bool {
-    let mut write_tree = false;
+    let mut trivial = false;
+    let mut optioned = false;
     let mut operands = 0;
     let mut operands_only = false;
     let mut index = 0;
@@ -36,9 +40,16 @@ pub(crate) fn read_form(arguments: &[String]) -> bool {
             continue;
         }
         match argument.as_str() {
-            "--" => operands_only = true,
-            "--write-tree" => write_tree = true,
-            "--name-only"
+            "--" => {
+                operands_only = true;
+                continue;
+            }
+            "--trivial-merge" => {
+                trivial = true;
+                continue;
+            }
+            "--write-tree"
+            | "--name-only"
             | "--no-messages"
             | "--messages"
             | "-z"
@@ -63,8 +74,14 @@ pub(crate) fn read_form(arguments: &[String]) -> bool {
                 }
             }
         }
+        optioned = true;
     }
-    write_tree && operands == 2
+    match operands {
+        2 => !trivial,
+        // `optioned` covers `--write-tree`, which takes two commits only.
+        3 => !optioned,
+        _ => false,
+    }
 }
 
 /// Whether the repository `base` points at has no submodule a merge could
@@ -229,6 +246,7 @@ fn operands(arguments: &[String]) -> Option<([&str; 2], Option<&str>, bool)> {
     }
     match found.as_slice() {
         [first, second] => Some(([*first, *second], merge_base, unrelated)),
+        [base, first, second] => Some(([*first, *second], Some(*base), unrelated)),
         _ => None,
     }
 }
@@ -258,6 +276,10 @@ mod tests {
             "--write-tree --merge-base abc123 HEAD topic",
             "--write-tree --quiet HEAD main",
             "--write-tree -- HEAD main",
+            "HEAD origin/main",
+            "--name-only HEAD origin/main",
+            "main~3 HEAD origin/main",
+            "--trivial-merge main~3 HEAD origin/main",
         ] {
             assert!(read_form(&words(line)), "{line}");
         }
@@ -266,8 +288,11 @@ mod tests {
     #[test]
     fn other_forms_are_outside_the_grammar() {
         for line in [
-            "HEAD origin/main",
-            "base HEAD origin/main",
+            "HEAD",
+            "a b c d",
+            "--name-only a b c",
+            "--write-tree --trivial-merge a b c",
+            "--trivial-merge -X ours a b c",
             "--write-tree HEAD",
             "--write-tree a b c",
             "--write-tree --stdin",

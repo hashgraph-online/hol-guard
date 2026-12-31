@@ -23,6 +23,7 @@ mod links;
 mod model;
 mod output;
 mod reference;
+mod request_wire;
 mod walk;
 
 use std::collections::BTreeSet;
@@ -35,6 +36,7 @@ pub use emit::{Output, Runtime};
 
 pub const COMMAND: &str = "plugin-kit";
 pub const FEATURE: &str = "plugin-kit-v1";
+pub const SCANNER_PROJECTION_FEATURE: &str = "plugin-kit-scanner-projection-v1";
 pub const PROVENANCE_FILE: &str = "hol.provenance.json";
 pub const PROVENANCE_SCHEMA: &str = "hol.plugin-kit.provenance.v1";
 
@@ -52,6 +54,8 @@ enum Request {
         spec: String,
         #[serde(default)]
         strict: bool,
+        #[serde(default)]
+        scanner_package_index: Option<u64>,
     },
     Package {
         root: String,
@@ -157,13 +161,7 @@ enum Request {
 
 /// Runs one request and wraps the outcome in the native response envelope.
 pub fn run_request(bytes: &[u8]) -> Value {
-    match serde_json::from_slice::<Request>(bytes)
-        .map_err(|_| "plugin_kit_request_invalid".to_owned())
-        .and_then(handle)
-    {
-        Ok(result) => json!({"ok": true, "result": result}),
-        Err(error) => json!({"ok": false, "error": error}),
-    }
+    request_wire::run(bytes)
 }
 
 fn handle(request: Request) -> Result<Value, String> {
@@ -172,13 +170,17 @@ fn handle(request: Request) -> Result<Value, String> {
             let root = resolve_root(&root)?;
             check_report(&root, strict)
         }
-        Request::Conformance { root, spec, strict } => {
-            let root = resolve_root(&root)?;
-            match spec.as_str() {
-                agent_plugins::SPEC => Ok(agent_plugins::check(&root, strict)),
-                _ => Err("plugin_kit_spec_unsupported".to_owned()),
-            }
-        }
+        Request::Conformance {
+            root,
+            spec,
+            strict,
+            scanner_package_index,
+        } => agent_plugins::conformance_request(
+            &resolve_root(&root)?,
+            &spec,
+            strict,
+            scanner_package_index,
+        ),
         Request::Links { root, block, slug } => {
             let root = resolve_root(&root)?;
             let detection = detect::detect(&root)?;

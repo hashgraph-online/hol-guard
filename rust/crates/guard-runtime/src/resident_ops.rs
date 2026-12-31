@@ -103,8 +103,12 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             // The launch is read before the envelope moves, and observed only
             // once the answer stands; the observer never delays or fails it.
             let observation = crate::local_cli_observer::edge_candidate(&request);
+            let answered = crate::hook_direct::saved_decision::site_grant::AnsweredCall::of(&request);
             let answer = crate::edge::evaluate_envelope_with_store(*request, policy_store);
-            if answer.is_ok() {
+            if let Ok(answer) = &answer {
+                if let Some(answered) = answered {
+                    answered.after(answer);
+                }
                 crate::local_cli_observer::offer(observation);
             }
             answer
@@ -240,6 +244,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 let policy_store =
                     policy_store.ok_or_else(|| "native_policy_snapshot_unavailable".to_owned())?;
                 crate::mcp_relay_decide::claim(&request, policy_store)
+            }
+            ResidentOperationV1::BrowserLeak(request) => {
+                crate::browser_leak::relay::answer(&request)
             }
             ResidentOperationV1::McpRelayServerReport(request) => {
                 let policy_store =

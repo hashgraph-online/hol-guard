@@ -17,6 +17,7 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 use super::control::{self, State};
+use super::{offer, turn};
 use crate::browser_routes::is_live;
 use crate::browser_site_deny::{deny_selectors, SELECTOR_PREFIX};
 
@@ -74,6 +75,38 @@ pub(crate) fn seen(
          browser = case when excluded.browser = 'unknown' then browser else excluded.browser end",
         params![key, harness, route, browser, now_unix],
     )?;
+    Ok(())
+}
+
+/// Whether the store lists the session `key`.
+pub(crate) fn is_listed(connection: &Connection, key: &str) -> rusqlite::Result<bool> {
+    if !super::has_table(connection, "browser_live_sessions")? {
+        return Ok(false);
+    }
+    connection.query_row(
+        "select exists (select 1 from browser_live_sessions where session_key = ?1)",
+        params![key],
+        |row| row.get(0),
+    )
+}
+
+/// Takes the session `key` off the strip because its relay has gone. A pause or a stop stays, so
+/// the harness session it served is still held by it.
+pub(crate) fn ended(connection: &Connection, key: &str) -> rusqlite::Result<()> {
+    for table in [
+        "browser_live_actions",
+        "browser_live_sites",
+        "browser_live_sessions",
+        "browser_person_turns",
+        offer::TABLE,
+    ] {
+        if super::has_table(connection, table)? {
+            connection.execute(
+                &format!("delete from {table} where session_key = ?1"),
+                params![key],
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -183,7 +216,10 @@ pub(crate) fn rows(
     for live in sessions(connection, now_unix)? {
         let held = control::read(connection, &live.names)?;
         let state = held.as_ref().map_or(State::Running, |held| held.state);
-        if live.last_unix <= now_unix - SHOWN_SECONDS && state != State::Paused {
+        let turn = turn::standing(connection, &live.names, now_unix)?;
+        let offer = offer::standing(connection, &live.names, now_unix)?;
+        let waits = state == State::Paused || turn.is_some() || offer.is_some();
+        if live.last_unix <= now_unix - SHOWN_SECONDS && !waits {
             continue;
         }
         let actions = actions(connection, &live)?;
@@ -210,12 +246,24 @@ pub(crate) fn rows(
             "cause": held.as_ref().filter(|_| state == State::Paused).map(|held| held.cause.name()),
             "site": held.as_ref().and_then(|held| held.site.as_deref()),
             "changed_unix": held.as_ref().map(|held| held.changed_unix),
+            "turn": turn.map(|turn| json!({
+                "id": turn.id,
+                "reason": turn.reason.name(),
+                "site": turn.site,
+                "expires_unix": turn.expires_unix,
+            })),
+            "offer": offer.map(|offer| json!({
+                "id": offer.id,
+                "site": offer.site,
+                "state": offer.state.name(),
+            })),
             "first_unix": live.first_unix,
             "last_unix": live.last_unix,
             "read_sites": read_sites,
             "act_sites": act_sites,
             "actions": actions.iter().map(Step::row).collect::<Vec<_>>(),
             "asks": asks.iter().map(Step::row).collect::<Vec<_>>(),
+            "counts": super::routes::Counts::of_session(connection, &live.names)?.row(),
         }));
         if shown.len() == MAX_SHOWN {
             break;
@@ -387,9 +435,10 @@ pub(crate) fn grants_a_session(selector: &str) -> bool {
     selector.contains(&format!(":{SESSION_GRANT}"))
 }
 
-/// Whether the grant `selector` was given for one of the sessions `names`.
+/// Whether the grant `selector` was given for one of the sessions `names`, on a site or for the
+/// user's own browser. A name is a digest of fixed length, so it never matches a longer one.
 pub(crate) fn grants_session(selector: &str, names: &BTreeSet<String>) -> bool {
     names
         .iter()
-        .any(|name| selector.contains(&format!(":{SESSION_GRANT}{name}:")))
+        .any(|name| selector.contains(&format!(":{SESSION_GRANT}{name}")))
 }

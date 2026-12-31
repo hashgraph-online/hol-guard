@@ -59,7 +59,7 @@ def native_transport(monkeypatch):
             TimeoutExpired=subprocess.TimeoutExpired,
         ),
     )
-    monkeypatch.setattr(codex_hook_launch_runtime, "native_launcher_path", lambda: "verified-test-runtime")
+    monkeypatch.setattr(native_restricted_pytest, "_restricted_backend_path", lambda: "verified-test-runtime")
     monkeypatch.setattr(codex_hook_launch_runtime, "launcher_popen_options", lambda: {})
     monkeypatch.setattr(native_runtime, "_isolated_environment", lambda: {"NATIVE_TRANSPORT_TEST": "1"})
     return process, popen
@@ -67,7 +67,7 @@ def native_transport(monkeypatch):
 
 def test_missing_native_runtime_fails_closed_without_python_execution(monkeypatch, native_transport, tmp_path):
     _, popen = native_transport
-    monkeypatch.setattr(codex_hook_launch_runtime, "native_launcher_path", lambda: None)
+    monkeypatch.setattr(native_restricted_pytest, "_restricted_backend_path", lambda: None)
     with pytest.raises(sandbox.RestrictedPytestError, match="execution was not started"):
         sandbox._run_backend_process(_fallback_command(), env={}, cwd=tmp_path, timeout_seconds=7)
     popen.assert_not_called()

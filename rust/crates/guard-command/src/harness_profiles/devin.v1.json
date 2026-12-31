@@ -19,7 +19,7 @@
   ],
   "providerHosts": [],
   "ownSandbox": {
-    "present": false,
+    "present": true,
     "disableWhenGuardBoxed": null,
     "coexistence": "unchecked"
   },

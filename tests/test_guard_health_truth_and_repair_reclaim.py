@@ -107,3 +107,45 @@ def test_daemon_registration_reclaims_same_port_predecessor_and_leaves_live_othe
     )
     reclaimed_stale = daemon_registration(store, {"port": 5475})
     assert reclaimed_stale == {"session_id": "serving-session-2", "expected": "serving-session-2"}
+
+
+def test_live_hook_verification_cache_reuses_healthy_proof_and_never_caches_failures(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from codex_plugin_scanner.guard import approvals, native_harness_client
+    from codex_plugin_scanner.guard.runtime_health_probe_cache import clear_runtime_health_probe_caches
+
+    clear_runtime_health_probe_caches()
+    store = GuardStore(tmp_path / "guard-home")
+    calls: list[dict[str, object]] = []
+
+    def fake_ask(op: str, context, **kwargs):
+        calls.append({"op": op, "kwargs": kwargs})
+        if len(calls) == 1:
+            return {"verified": {"claude-code": True}}
+        if len(calls) == 2:
+            # Missing an active harness must not be cached as healthy.
+            return {"verified": {"claude-code": True}}
+        return {"verified": {"claude-code": False}}
+
+    monkeypatch.setattr(native_harness_client, "ask", fake_ask)
+    installs = [{"harness": "claude-code", "active": True, "manifest": {"v": 1}}]
+
+    # First call populates the 15s cache; second identical call hits cache.
+    assert approvals._live_hook_verification(installs, store) == {"claude-code": True}
+    assert approvals._live_hook_verification(installs, store) == {"claude-code": True}
+    assert len(calls) == 1
+
+    # Partial result missing an active harness is never cached.
+    two_active = [
+        {"harness": "claude-code", "active": True, "manifest": {"v": 1}},
+        {"harness": "cursor", "active": True, "manifest": {"v": 1}},
+    ]
+    assert approvals._live_hook_verification(two_active, store) == {"claude-code": True}
+    assert approvals._live_hook_verification(two_active, store) == {"claude-code": False}
+    assert len(calls) == 3
+
+    # Explicit False result is never cached either.
+    assert approvals._live_hook_verification(two_active, store) == {"claude-code": False}
+    assert len(calls) == 4
+    clear_runtime_health_probe_caches()

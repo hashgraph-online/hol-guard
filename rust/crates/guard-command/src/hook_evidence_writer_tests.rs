@@ -41,6 +41,7 @@ enum StoreCall {
     ActivityLookup(String),
     Transition(Map<String, Value>),
     ObservationConflict(String),
+    McpDiscovery(String, String),
     GuardEvent {
         event_name: String,
         payload: Map<String, Value>,
@@ -54,6 +55,8 @@ struct StubStoreState {
     pre_replay: bool,
     /// The row the lookup finds, if a pre-hook event already stored one.
     previous: Option<Map<String, Value>>,
+    /// How many of the next lookups fail.
+    failing_lookups: u32,
 }
 
 struct StubStore {
@@ -96,6 +99,7 @@ impl StubStore {
                 calls: Vec::new(),
                 pre_replay,
                 previous: None,
+                failing_lookups: 0,
             }),
             receipt_behaviour: ReceiptBehaviour::Accept,
         })
@@ -131,6 +135,7 @@ impl StubStore {
                 calls: Vec::new(),
                 pre_replay: false,
                 previous: None,
+                failing_lookups: 0,
             }),
             receipt_behaviour,
         })
@@ -191,11 +196,11 @@ impl EvidenceStoreApi for StubStore {
     fn record_composio_discovery(
         &self,
         _source: &ObservedMcpTool,
-        _actions: &[ComposioActionSchema],
-        _seen_at: &str,
+        actions: &[ComposioActionSchema],
+        seen_at: &str,
         _proposals: &[ComposioWorkflowProposal],
     ) -> Result<(), io::Error> {
-        Ok(())
+        batch_tests::record_discovery(self, actions, seen_at)
     }
 
     fn record_native_decision_receipt(
@@ -258,7 +263,12 @@ impl EvidenceStoreApi for StubStore {
         correlation: &CorrelationHandle,
     ) -> Result<Option<Map<String, Value>>, io::Error> {
         self.push(StoreCall::ActivityLookup(correlation.digest.clone()));
-        Ok(self.state.lock().expect("state").previous.clone())
+        let mut state = self.state.lock().expect("state");
+        if state.failing_lookups > 0 {
+            state.failing_lookups -= 1;
+            return Err(io::Error::other("the store cannot be read"));
+        }
+        Ok(state.previous.clone())
     }
 
     fn transition_command_activity(&self, current: &Map<String, Value>) -> Result<bool, io::Error> {
@@ -671,12 +681,15 @@ fn an_unpaired_post_event_is_recorded_as_claiming_no_decision() {
     let (store, writer) = fixture(false);
 
     let calls = post_event_calls(&store, writer);
-    assert_eq!(calls.len(), 2, "{calls:?}");
-    assert_eq!(calls[0], StoreCall::ActivityLookup(BASE_DIGEST.to_owned()));
-    let Some(StoreCall::RecordCommandActivity {
+    let (last, lookups) = calls.split_last().expect("calls");
+    assert!(!lookups.is_empty(), "{calls:?}");
+    for lookup in lookups {
+        assert_eq!(*lookup, StoreCall::ActivityLookup(BASE_DIGEST.to_owned()));
+    }
+    let StoreCall::RecordCommandActivity {
         evidence,
         invocation_preview,
-    }) = calls.get(1)
+    } = last
     else {
         panic!("{calls:?}");
     };
@@ -1477,3 +1490,6 @@ fn the_writer_takes_only_the_events_it_names() {
 
 #[path = "hook_evidence_submission_tests.rs"]
 mod submission_tests;
+
+#[path = "hook_evidence_start_wait_tests.rs"]
+mod start_wait_tests;

@@ -94,6 +94,27 @@ pub(super) fn starts_no_user_program(arguments: &[String]) -> bool {
                 .is_some_and(|rest| rest == ["--show-current"]))
 }
 
+/// Reads that refresh the index before they answer, and so may start the
+/// `post-index-change` hook, `core.fsmonitor` or a clean filter.
+const INDEX_REFRESHING_READS: &[&str] = &["describe", "diff", "status"];
+
+/// Whether `git ARGUMENTS` is a read whose only programs are the ones the
+/// repository itself is set up to start for it. They inherit an exported
+/// name, so this holds only for a value that steers no program.
+pub(super) fn starts_only_repository_programs(arguments: &[String]) -> bool {
+    command_index(arguments)
+        .and_then(|index| arguments.get(index))
+        .is_some_and(|word| INDEX_REFRESHING_READS.contains(&canonical_subcommand(word)))
+}
+
+/// Whether `git ARGUMENTS` prints the object a `REVISION:PATH` word names.
+/// Elsewhere the same spelling is a refspec that moves or deletes a branch.
+pub(super) fn prints_a_named_object(arguments: &[String]) -> bool {
+    command_index(arguments)
+        .and_then(|index| arguments.get(index))
+        .is_some_and(|word| ["cat-file", "diff", "show"].contains(&canonical_subcommand(word)))
+}
+
 pub(crate) fn command_index(arguments: &[String]) -> Option<usize> {
     let mut index = 0;
     while let Some(argument) = arguments.get(index) {
@@ -462,6 +483,11 @@ pub(super) fn fetch_origin_shaped(arguments: &[String]) -> bool {
 /// that reach is every configured remote rather than `origin` alone.
 pub(super) fn fetch_reach(arguments: &[String]) -> Option<bool> {
     git_fetch::reach(arguments).map(|reach| reach == git_fetch::Reach::EveryRemote)
+}
+
+/// Whether a refspec updates only the tracking ref of the branch it reads.
+pub(super) fn tracked_ref(value: &str) -> Option<&str> {
+    git_fetch::tracked_ref(value)
 }
 
 /// The arguments of a remote operation with the inline GitHub CLI login

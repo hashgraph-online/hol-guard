@@ -2,11 +2,15 @@ import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 
 import { harnessDisplayName, normalizeHarnessSlug } from "./approval-center-utils";
 import { localName } from "./network-app-checks";
 import { ActionButton, Badge } from "./approval-center-primitives";
+import { ConfirmDialog } from "./confirm-dialog";
+import { ContextAssistanceApiError } from "./context-assistance/api";
 import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
-import { NetworkContextComposer, sameProject } from "./network-context-composer";
+import { sameProject } from "./network-note-draft";
+import { recipientLabels } from "./network-choice-labels";
+import { NetworkContextComposer } from "./network-context-composer";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 import type { NetworkWorkPreview } from "./guard-api";
 
@@ -44,9 +48,12 @@ function isReviewable(proposal?: AgentNetworkContextProposal): boolean {
 export type { ContextWorkspaceScope };
 
 const ProjectSetup = lazy(() => import("./network-project-setup"));
-export function NetworkContextPanel({ initialProject, suggestion, setup, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
+export function NetworkContextPanel({ answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
+  answer?: string;
+  request?: string;
   suggestion?: ApprovedSuggestion;
   setup: () => void;
+  chooseAgent?: () => void;
   initialProject?: ContextWorkspaceScope;
   epoch?: number | null;
   rekeyRequired?: boolean;
@@ -78,9 +85,12 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, proposa
   const projectsRequest = useRef<AbortController | null>(null);
   const selectId = useId();
   const projectPicker = useRef<HTMLSelectElement>(null);
+  const draft = useRef<"busy" | "draft" | "empty">(null);
+  const [discard, setDiscard] = useState(false);
   const reply = useRef<((target: AgentNetworkContextRecipient) => boolean) | null>(null);
   const restorePicker = useRef(false);
   const hasRecipients = recipients.length > 0;
+  const recipientName = recipientLabels(recipients);
   const scopes = workspaces.filter((scope) => scope.network_context_admission === true);
   const visible = proposals.filter((proposal) => !proposal.verified_source || proposal.verified_source.network_id === networkId);
   const hasQuarantine = visible.some(isReviewable);
@@ -153,7 +163,11 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, proposa
     projectsRequest.current = controller;
     setProjectStatus("loading");
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
-    void Promise.all([listContextWorkspaces(signal), fetchSettings({ signal })]).then(([workspaces, settings]) => {
+    const projects = listContextWorkspaces(signal).catch(error => {
+      if (error instanceof ContextAssistanceApiError && error.code === "native_context_assistance_disabled") return [];
+      throw error;
+    });
+    void Promise.all([projects, fetchSettings({ signal })]).then(([workspaces, settings]) => {
       if (controller.signal.aborted) return;
       const activeWorkspaces = workspaces.filter((scope) => !scope.revoked);
       const activeScopes = activeWorkspaces.filter((scope) => scope.network_context_admission === true);
@@ -262,8 +276,14 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, proposa
   }
 
   const itemName = confirmingWork ? "request" : "note";
-  let projectHint = "Set up a project in Agents to save shared notes here.";
-  if (workspaces.some((scope) => scope.network_context_workspace_id)) {
+  const needsUpdate = workspaces.some(scope => scope.network_context_workspace_id);
+  const needsProject = visible.some(item =>
+    isReviewable(item) && item.contains_local_evidence && !item.cigar_scope_id && item.package.disclosure_class !== "work-request-v1");
+  const canChoose = chooseAgent && projectStatus === "ready" && !needsUpdate;
+  let projectHint = canChoose
+    ? "Choose an agent and a folder, then return to Context to save your note."
+    : "Set up a project in Agents to save shared notes here.";
+  if (needsUpdate) {
     projectHint = "Update CIGAR and reopen the project to save shared notes.";
   }
   if (projectStatus === "loading") projectHint = "Checking for saved CIGAR projects…";
@@ -273,7 +293,7 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, proposa
       {projectStatus === "loading" ? "Checking project access…" : selected
         ? (suggestion ? "Opened from " : "Reviewing notes for ") + projectLabel(initialProject) : "Project access changed. Choose an available project in Agents."}
     </p>}
-    <NetworkContextComposer replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
+    <NetworkContextComposer request={request} answer={answer} draftRef={draft} replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange} proposals={visible}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate}
       fromApp={initialProject && suggestion ? { scope: initialProject, suggestion } : undefined}
       setupProject={choose => projectStatus === "unavailable"
@@ -298,8 +318,19 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, proposa
         {destinations.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{projectLabel(scope)}</option>)}
       </select>
     </div>}
-    {hasQuarantine && scopes.length === 0 && (!onlyWork || projectStatus !== "ready") && <div className="flex flex-wrap items-center gap-2">
+    {hasQuarantine && scopes.length === 0 && (needsProject || projectStatus !== "ready") && <div className="flex flex-wrap items-center gap-2">
       <p role="status" className="text-sm text-slate-600">{projectHint}</p>
+      {canChoose && <ActionButton type="button" disabled={busy !== null || confirm !== null} onClick={() => {
+        if (draft.current === "draft") setDiscard(true);
+        else if (draft.current === "empty") chooseAgent();
+      }}>Choose an agent</ActionButton>}
+      {canChoose && discard && <ConfirmDialog title="Discard your unsent draft?"
+        description="Choosing an agent closes your draft. The incoming note will still be here when you return."
+        tone="destructive" confirmLabel="Discard draft" cancelLabel="Keep editing" onCancel={() => setDiscard(false)}
+        onConfirm={() => {
+          setDiscard(false);
+          if (draft.current && draft.current !== "busy" && busy === null && !confirm) chooseAgent();
+        }} />}
       <ActionButton variant="quiet" onClick={refreshProjects} disabled={projectStatus === "loading"}>Refresh projects</ActionButton>
     </div>}
     {error ? <p role="alert" className="text-sm text-amber-800">{error}</p> : null}
@@ -310,6 +341,7 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, proposa
         : null;
       const destination = proposal.cigar_scope_id ? restoredScope : chosen;
       const isWork = proposal.package.disclosure_class === "work-request-v1";
+      const promptsOnly = proposal.package.disclosure_class === "answer-v1" && destination?.app === "dashboard";
       const canAdmit = projectStatus === "ready" && !!destination && (!isWork || destination.app === "dashboard");
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
       const digest = proposal.verified_source?.ciphertext_digest;
@@ -318,7 +350,15 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, proposa
       const destinationDevice = shown && !isWork && recipients.find(r => r.key_id === sender);
       const work = isWork && shown ? preview.work : null;
       let previewLabel = "Preview note";
-      let admissionLabel = "Add to project";
+      let kind = "Context note";
+      if (proposal.package.disclosure_class === "question-v1" || proposal.package.disclosure_class === "owner-question-v1") {
+        kind = "Question";
+        previewLabel = "Read question";
+      } else if (proposal.package.disclosure_class === "answer-v1") {
+        kind = "Reply";
+        previewLabel = "Read reply";
+      }
+      let admissionLabel = promptsOnly ? "Save for prompts only" : "Add to project";
       if (isWork) {
         previewLabel = "Review request";
         admissionLabel = "Add to Work for review";
@@ -328,18 +368,21 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, proposa
       let tone: "success" | "warning" | "info" = "info";
       if (proposal.state === "admitted") tone = "success";
       if (proposal.state === "quarantined") tone = "warning";
-      return <div key={digest ?? id} className="rounded-xl border border-slate-200 p-4">
+      const replyId = digest && kind === "Reply" ? "cluster-reply-" + digest : undefined;
+      return <div key={digest ?? id} id={replyId} tabIndex={replyId ? -1 : undefined}
+        className="rounded-xl border border-slate-200 p-4 focus-visible:outline focus-visible:outline-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="font-medium text-brand-dark">{isWork ? "Work request" : "Context note"}</p>
-            {sender && <p className="mt-1 break-all text-sm font-medium text-brand-dark">From <bdi>{sender}</bdi></p>}
+            <p className="font-medium text-brand-dark">{isWork ? "Work request" : kind}</p>
+            {sender && <p className="mt-1 break-all text-sm font-medium text-brand-dark">From <bdi>{recipientName(sender)}</bdi></p>}
             {shown && preview.profile && <div className="mt-1 break-words text-sm">
               Sent as <bdi className="font-medium">{preview.profile.name}</bdi> · Name supplied by the sending device
               <details><summary>Profile at send time</summary><code className="break-all">{preview.profile.profile_tag}</code></details>
             </div>}
-            {!isWork && <p className="mt-1 break-all text-sm text-slate-600">
+            {!isWork && <details className="mt-1 break-all text-sm text-slate-600"><summary>Message details</summary>
+              {sender && <p>Sending device <bdi>{sender}</bdi></p>}
               <bdi>{proposal.package.disclosure_class}</bdi> · revision {proposal.package.revision} · Package <bdi>{id}</bdi>
-            </p>}
+            </details>}
             {isWork && proposal.state === "admitted" && <p className="mt-1 text-sm">Open Work to check the request. Execution needs separate approval.</p>}
             {!sender && <p className="mt-1 text-sm text-slate-600">Locally staged · Sender unverified</p>}
             {restoredScope && proposal.state === "quarantined" && <p className="mt-1 text-sm text-slate-600">Bound project · {projectLabel(restoredScope)}</p>}
@@ -382,6 +425,8 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, proposa
         </div>}
         {shown && !isWork && <div className="mt-3 rounded-lg bg-slate-50 p-3">
           <p className="mb-2 text-sm font-medium">Shared note</p>
+          {promptsOnly && !proposal.cigar_scope_id && <p role="status" className="mb-2 text-sm">To share this reply in a follow-up, choose an agent’s project above before saving. You can’t move it later.</p>}
+          <p className="mb-2 text-sm">Read this before adding it to a project. Agents with access to the project could follow instructions in the note.</p>
           {preview.documents.map((document) => <pre key={document.id} className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm">{document.text}</pre>)}
           {destinationDevice && !rekeyRequired && <div className="mt-3 space-y-1">
             <ActionButton variant="quiet" disabled={busy !== null || confirm !== null} onClick={() => {
@@ -394,7 +439,7 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, proposa
       </div>;
     })}
     <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Confirm project access"
-      detail={confirmProject && confirm ? `Add this ${itemName} from ${confirm.sender} to ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and it hasn’t expired.` : "Check the project before you add this item."}
+      detail={confirmProject && confirm ? `Add this ${itemName} from ${recipientName(confirm.sender)} to ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and it hasn’t expired.` : "Check the project before you add this item."}
       confirmLabel={confirmingWork ? "Add to Work for review" : "Add to project"} pending={busy !== null || projectStatus !== "ready"} error={error}
       onCancel={() => { if (!busy) setConfirm(null); }}
       onConfirm={(proof) => {

@@ -514,7 +514,7 @@ fn attach(
         .flatten()
         .filter(|_| context_on());
     if let Some(changed) = &changed {
-        add_context(response, &changed.text);
+        changed.attach(response, shown);
     }
     let chores_by = Instant::now() + left() / 3;
     if chores::added(response, &root, prompt, &context_on, chores_by) && changed.is_none() {

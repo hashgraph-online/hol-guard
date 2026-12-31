@@ -422,3 +422,41 @@ fn malformed_revoke_bodies_are_refused() {
     .expect("owned");
     assert_eq!(refused, Step::Done(error(400, INVALID_REQUEST)));
 }
+
+#[test]
+fn a_grant_unused_for_thirty_days_is_marked() {
+    let connection = store();
+    crate::browser_live::prepare(&connection).expect("tables");
+    let day = 24 * 60 * 60;
+    connection
+        .execute(
+            "update browser_grant_uses set last_unix = ?1",
+            [NOW_UNIX - 90 * day],
+        )
+        .expect("tracking start");
+    let used = "browser-grant:v2:driver:site:used";
+    let left = "browser-grant:v2:driver:site:left";
+    for selector in [used, left] {
+        file_grant(&connection, selector, None);
+    }
+    connection
+        .execute(
+            "update policy_decisions set updated_at = '2026-11-01T08:00:00+00:00'",
+            [],
+        )
+        .expect("saved long ago");
+    connection
+        .execute(
+            "insert into browser_grant_uses (harness, selector, last_unix) values ('codex', ?1, ?2)",
+            params![used, NOW_UNIX - 2 * day],
+        )
+        .expect("use");
+    let ledger = &mut ProofLedger::default();
+    let answer = done(run(ledger, &connection, "GET", GRANTS, json!({})));
+    let rows = answer.body["grants"].as_array().expect("grants");
+    assert_eq!(rows[0]["unused"], true);
+    assert_eq!(rows[0]["unused_days"], 75);
+    assert_eq!(rows[0]["last_used_unix"], Value::Null);
+    assert_eq!(rows[1]["unused"], false);
+    assert_eq!(rows[1]["last_used_unix"], NOW_UNIX - 2 * day);
+}

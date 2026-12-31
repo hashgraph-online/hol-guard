@@ -7,14 +7,16 @@ The sink re-exports these, so callers keep importing them from
 from __future__ import annotations
 
 import hashlib
+import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 from ..desktop_core_currency import OUT_OF_SYNC_REASON, superseded_desktop_core
-from .contained_authority import authority_unavailable
+from .contained_authority import AUTHORITY, authority_unavailable
 from .restricted_pytest import RestrictedPytestError
 
-_FAILURE = "contained_run_authorization_failed"
+_FAILURE = AUTHORITY["failure"]
 
 
 def _reject(response: object = None) -> RestrictedPytestError:
@@ -25,13 +27,8 @@ def _reject(response: object = None) -> RestrictedPytestError:
         superseded = superseded_desktop_core()
         if superseded is not None:
             return RestrictedPytestError(OUT_OF_SYNC_REASON, superseded.message())
-        reason = response.get("reason_code")
-        return RestrictedPytestError(
-            _FAILURE,
-            f"Guard's native policy runtime did not answer ({reason}), so this command was not run. "
-            "Try it again; if it keeps failing, run `hol-guard repair`.",
-        )
-    return RestrictedPytestError(_FAILURE, "Guard could not authorize this contained run.")
+        return RestrictedPytestError(_FAILURE, AUTHORITY["unavailable"][response["reason_code"]])
+    return RestrictedPytestError(_FAILURE, AUTHORITY["refusal"])
 
 
 def _names_pytest(command: list[str] | None) -> bool:
@@ -57,7 +54,9 @@ def _names_pytest(command: list[str] | None) -> bool:
         return False
 
 
-def read_contained_test_request(path: Path, expected_sha256: str, *, workspace: Path) -> dict[str, object]:
+def read_contained_test_request(
+    path: Path, expected_sha256: str, *, workspace: Path, consume: bool = False
+) -> dict[str, object]:
     """Read one bounded private adapter snapshot, without following its leaf.
 
     Native authority reads it where and as the hook wrote it, at the digest
@@ -67,7 +66,7 @@ def read_contained_test_request(path: Path, expected_sha256: str, *, workspace: 
 
     try:
         return restricted_native(
-            "contained_test_request",
+            "contained_consume_request" if consume else "contained_test_request",
             {"path": path, "sha256": expected_sha256, "workspace": workspace},
             dict,
         )
@@ -80,24 +79,25 @@ def read_contained_test_request(path: Path, expected_sha256: str, *, workspace: 
 def _verification_failure(response: object) -> RestrictedPytestError:
     if authority_unavailable(response):
         return _reject(response)
-    return RestrictedPytestError(
-        _FAILURE,
-        "Guard could not verify the contained execution receipt. Retry the command or run `hol-guard repair`.",
-    )
+    return RestrictedPytestError(_FAILURE, AUTHORITY["verification"])
 
 
 def check_receipt(
-    kind: str, plan_profile: str | None, command: list[str], response: object, *, role: str = "planned"
+    kind: str,
+    plan_profile: str | None,
+    command: list[str],
+    response: object,
+    *,
+    role: str = "planned",
+    mode: str = "live",
+    issued: bool = False,
 ) -> str:
     """Ask the planner to bind a fresh receipt without forwarding approval details."""
     from ..native_restricted_pytest import restricted_native
 
     if not isinstance(response, Mapping):
         raise _reject()
-    keys = ("decision", "policy_action", "reason_code", "required_execution_profile", "observe_mode")
-    receipt = {key: response[key] for key in keys if key in response}
-    if isinstance(response.get("approval_resume"), Mapping):
-        receipt["approval_resume"] = {}
+    receipt = _project(response, "check", role)
 
     try:
         answer = restricted_native(
@@ -107,36 +107,40 @@ def check_receipt(
                 "plan_profile": plan_profile,
                 "command": command,
                 "check": {"role": role, "receipt": receipt},
+                "step": {"mode": mode, "issued": issued},
             },
             dict,
         )
     except RestrictedPytestError as error:
         raise _verification_failure(response) from error
-    if not isinstance(answer, dict) or set(answer) != {"outcome"}:
+    if not isinstance(answer, dict) or set(answer) != {"action"}:
         raise _verification_failure(response)
-    outcome = answer["outcome"]
-    if not isinstance(outcome, str) or outcome not in ("accept", "reject", "retry_wrapped"):
+    action = answer["action"]
+    if not isinstance(action, str) or action not in ("finish", "original", "anchor", "reject"):
         raise _verification_failure(response)
-    return outcome
+    return action
 
 
-def _receipt_fields(response: Mapping[str, object]) -> dict[str, object]:
-    keys = (
-        "decision",
-        "policy_action",
-        "reason_code",
-        "required_execution_profile",
-        "observe_mode",
-        "command_binding_digest",
-    )
-    return {key: response[key] for key in keys if key in response}
-
-
-def _project(response: Mapping[str, object]) -> dict[str, object]:
-    fields = _receipt_fields(response)
-    reason = response.get("reason")
-    if isinstance(reason, str):
-        fields["reason_sha256"] = hashlib.sha256(reason.encode("utf-8", "surrogatepass")).hexdigest()
+def _project(response: Mapping[str, object], operation: str, role: str = "") -> dict[str, object]:
+    """Apply the packaged field allowlist before crossing the process boundary."""
+    plan = AUTHORITY["projection"]
+    fields = {key: response[key] for key in plan["fields"] if key in response}
+    steps = plan["extra"][operation]
+    if role in plan["verdict_roles"][operation]:
+        steps = [*steps, *plan["extra"]["verdict"]]
+    for transform, path, target in steps:
+        value: object = response
+        for key in path:
+            if not isinstance(value, Mapping) or key not in value:
+                break
+            value = value[key]
+        else:
+            if transform == "copy":
+                fields[target] = value
+            elif transform == "object_marker" and isinstance(value, Mapping):
+                fields[target] = {}
+            elif transform == "digest" and isinstance(value, str):
+                fields[target] = hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()
     return fields
 
 
@@ -146,21 +150,17 @@ def workspace_evidence(role: str, response: object, *, first: Mapping[str, objec
 
     if not isinstance(response, Mapping) or authority_unavailable(response):
         return "reject"
-    request: dict[str, object] = {"role": role, "current": _project(response)}
+    current = _project(response, "evidence", role)
+    request: dict[str, object] = {"role": role, "current": current}
     if first is not None:
-        request["first"] = _project(first)
+        request["first"] = _project(first, "evidence")
     try:
         answer = restricted_native("contained_expectation", {"evidence": request}, dict)
     except RestrictedPytestError as error:
         raise _verification_failure(response) from error
     if isinstance(answer, dict) and set(answer) == {"evidence"}:
         result = answer["evidence"]
-        expected = {
-            "chain": ("reject", "sandbox", "worktree", "publish"),
-            "recheck": ("reject", "changed", "same"),
-            "host": ("reject", "allow"),
-            "windows_reader": ("reject", "allow"),
-        }
+        expected = AUTHORITY["evidence"]
         if isinstance(result, str) and result in expected.get(role, ()):
             return result
     raise _verification_failure(response)
@@ -172,14 +172,14 @@ def receipt_route(response: object) -> str:
 
     if not isinstance(response, Mapping) or authority_unavailable(response):
         return "other"
-    fields = _receipt_fields(response)
+    fields = _project(response, "route")
     try:
         answer = restricted_native("contained_expectation", {"route": fields}, dict)
     except RestrictedPytestError as error:
         raise _verification_failure(response) from error
     if isinstance(answer, dict) and set(answer) == {"route"}:
         route = answer["route"]
-        if isinstance(route, str) and route in ("workspace", "contained", "plain", "other"):
+        if isinstance(route, str) and route in AUTHORITY["route"]:
             return route
     raise _verification_failure(response)
 
@@ -190,8 +190,46 @@ def carried_receipt(response: object, issued: Mapping[str, object] | None) -> ob
     return response
 
 
+def _scope_receipt(response: object) -> dict[str, object]:
+    if not isinstance(response, Mapping) or authority_unavailable(response):
+        raise _reject(response)
+    return _project(response, "route")
+
+
+def wrapper_scope(
+    command: str, core: str, directory: Path, *, workspace: Path, cwd: Path, home: Path | None, receipt: object
+) -> tuple[Path, str]:
+    from ..native_restricted_pytest import restricted_native
+
+    reply = restricted_native(
+        "contained_scope_receipt",
+        {
+            "command": command,
+            "core": core,
+            "directory": directory,
+            "workspace": workspace,
+            "cwd": cwd,
+            "home": home,
+            "scope": "wrapper",
+            "receipt": _scope_receipt(receipt),
+        },
+        dict,
+    )
+    root, action = reply.get("workspace"), reply.get("action")
+    if (
+        set(reply) != {"workspace", "action"}
+        or not isinstance(root, str)
+        or not Path(root).is_absolute()
+        or "\x00" in root
+        or not isinstance(action, str)
+        or action not in ("workspace", "core", "wrapped")
+    ):
+        raise _reject()
+    return Path(root), action
+
+
 def directory_plan(
-    payload: dict[str, object], *, workspace: Path, home: Path | None
+    payload: dict[str, object], *, receipt: object, workspace: Path, home: Path | None
 ) -> tuple[Path, bool, dict[str, object], dict[str, object]]:
     """Decode both authorization forms from one native directory resolution."""
     from ..native_restricted_pytest import restricted_native
@@ -205,16 +243,24 @@ def directory_plan(
     ):
         raise _reject()
     answer = restricted_native(
-        "contained_run_directory",
-        {"cwd": source.get("cwd"), "command": source.get("command"), "workspace": workspace, "home": home},
+        "contained_scope_receipt",
+        {
+            "scope": "directory",
+            "receipt": _scope_receipt(receipt),
+            "cwd": source.get("cwd"),
+            "command": source.get("command"),
+            "workspace": workspace,
+            "home": home,
+        },
         dict,
     )
-    root, bounded, command = answer.get("root"), answer.get("bounded"), answer.get("command")
+    root, retry, command = answer.get("root"), answer.get("reauthorize_root"), answer.get("command")
     if (
-        not isinstance(root, str)
+        set(answer) != {"root", "reauthorize_root", "command"}
+        or not isinstance(root, str)
         or not Path(root).is_absolute()
         or "\x00" in root
-        or not isinstance(bounded, bool)
+        or not isinstance(retry, bool)
         or not isinstance(command, str)
         or not command
         or "\x00" in command
@@ -223,17 +269,77 @@ def directory_plan(
     rest = {key: value for key, value in source.items() if key != "cwd"}
     rooted = {**payload, "cwd": root, "tool_input": rest}
     changed = {**payload, "tool_input": {**rest, "command": command}}
-    return Path(root), bounded, rooted, changed
+    return Path(root), retry, rooted, changed
 
 
-def anchored_argv(command: tuple[str, ...], directory: Path) -> list[str]:
-    from ..native_restricted_pytest import restricted_native
+class PlanBudget:
+    """Start once at the first plan, including across wrapper recursion."""
 
-    words: list[str] = restricted_native("contained_anchor_argv", {"command": command, "directory": directory}, list)
+    deadline: float | None = None
+
+    def remaining_deadline(self) -> float:
+        now = time.monotonic()
+        if self.deadline is None:
+            self.deadline = now + 9.0
+        if now >= self.deadline:
+            raise _reject()
+        return self.deadline
+
+
+class AuthorizationPlan(NamedTuple):
+    command: str
+    directories: list[str | None]
+    mode: str
+    role: str
+    carry: bool
+
+
+def authorization_plan(
+    operation: str, command: tuple[str, ...] | list[str], *, budget: PlanBudget | None = None, **fields: object
+) -> AuthorizationPlan:
+    from ..mdm.runtime_request import runtime_answer
+    from ..native_restricted_pytest import bound_contained_steps
+
+    budget = budget or PlanBudget()
+    deadline = budget.remaining_deadline()
+    request = {"operation": operation, "command": tuple(command), **fields}
+    result = runtime_answer(
+        "contained-authorization-plan-v1",
+        "contained-authorization-plan",
+        request,
+        output_limit=2 * 1024 * 1024,
+        deadline=deadline,
+        allow_bundled_helper=True,
+        bounded_input=True,
+    )
+    budget.remaining_deadline()
+    if not result or set(result) != {"command", "directories", "receipt"}:
+        raise _reject()
+    try:
+        steps = bound_contained_steps(request, result, deadline=deadline)
+    except RestrictedPytestError as error:
+        raise _reject() from error
+    budget.remaining_deadline()
+    text, directories = result.get("command"), result.get("directories")
+    mode, role, carry = steps.get("mode"), steps.get("role"), steps.get("carry")
     if (
-        len(words) != len(command)
-        or not words
-        or not all(isinstance(word, str) and "\x00" not in word for word in words)
+        set(steps) != {"count", "mode", "role", "carry"}
+        or not isinstance(text, str)
+        or not text
+        or "\x00" in text
+        or not isinstance(directories, list)
+        or not 1 <= len(directories) <= 3
+        or type(steps["count"]) is not int
+        or steps["count"] != len(directories)
+        or not isinstance(mode, str)
+        or mode != result.get("receipt")
+        or mode not in ("live", "carry", "anchor", "anchor_required")
+        or (operation != "runner" and mode != "live")
+        or operation not in ("runner", "capability", "anchor", "literal")
+        or not isinstance(role, str)
+        or role != ("capability" if operation == "capability" else "planned")
+        or not isinstance(carry, bool)
+        or carry != (mode == "carry")
     ):
         raise _reject()
-    return words
+    return AuthorizationPlan(text, directories, mode, role, carry)

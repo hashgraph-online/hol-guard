@@ -4,7 +4,6 @@ use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{Metadata, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
@@ -43,7 +42,7 @@ impl Default for Input {
         }
     }
 }
-type Result<T> = std::result::Result<T, &'static str>;
+pub(super) type Result<T> = std::result::Result<T, &'static str>;
 /// The most files one plan may map.
 const MAX_MAPPINGS: usize = 1024;
 
@@ -53,14 +52,14 @@ thread_local! {
     pub(super) static OPENED: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn check(deadline: Instant) -> Result<()> {
+pub(super) fn check(deadline: Instant) -> Result<()> {
     if Instant::now() >= deadline {
         Err("Linux executable mapping inspection deadline exceeded.")
     } else {
         Ok(())
     }
 }
-fn identity(m: &Metadata) -> Value {
+pub(super) fn identity(m: &Metadata) -> Value {
     json!([
         m.dev(),
         m.ino(),
@@ -140,33 +139,8 @@ impl Inspector<'_> {
         if self.total > self.byte_budget() {
             return Err("Executable mapping memory budget exceeded.");
         }
-        use std::io::{Seek, SeekFrom};
-        file.seek(SeekFrom::Start(0))
-            .map_err(|_| "Invalid executable mapping file.")?;
-        let mut hasher = Sha256::new();
-        let mut buffer = vec![0u8; 1024 * 1024];
-        let mut count = 0u64;
-        loop {
-            check(self.deadline)?;
-            let size = file
-                .read(&mut buffer)
-                .map_err(|_| "Invalid executable mapping file.")?;
-            if size == 0 {
-                break;
-            }
-            count += size as u64;
-            if count > before.len() {
-                return Err("Executable mapping changed during inspection.");
-            }
-            hasher.update(&buffer[..size]);
-        }
-        let after = file
-            .metadata()
-            .map_err(|_| "Executable mapping changed during inspection.")?;
-        if identity(&before) != identity(&after) {
-            return Err("Executable mapping changed during inspection.");
-        }
-        let record = json!({"path":path,"identity":identity(&before),"sha256":format!("{:x}",hasher.finalize())});
+        // The digest follows once the closure is known; it is bound to this identity.
+        let record = json!({"path":path,"identity":identity(&before)});
         self.cache
             .insert(path.to_path_buf(), (record.clone(), dependencies.clone()));
         Ok((record, dependencies))
@@ -255,6 +229,14 @@ fn collect(input: &Input, deadline: Instant) -> Result<Value> {
             Ok(component) => records.extend(component),
             Err(_) => check(deadline)?,
         }
+    }
+    let files: Vec<_> = records
+        .iter()
+        .map(|(path, record)| (path.as_path(), &record["identity"]))
+        .collect();
+    let digests = super::mapping_digest::digests(&files, deadline)?;
+    for (record, digest) in records.values_mut().zip(digests) {
+        record["sha256"] = json!(digest);
     }
     check(deadline)?;
     Ok(json!(records.into_values().collect::<Vec<_>>()))

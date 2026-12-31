@@ -8,7 +8,7 @@ import pytest
 
 from codex_plugin_scanner.guard.cli.commands_hook_native_authority import try_native_hook_authority
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
-from codex_plugin_scanner.guard.native_hook_direct_route import native_or_daemon_edge
+from codex_plugin_scanner.guard.native_hook_direct import dispatch_native_review
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeStatus
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -137,7 +137,7 @@ def test_native_route_forwards_activity_eligibility_to_rust(tmp_path: Path) -> N
             return {}
 
     host = _Host()
-    native_or_daemon_edge(
+    dispatch_native_review(
         host,  # pyright: ignore[reportArgumentType]
         payload={},
         harness="codex",

@@ -1,12 +1,12 @@
 use super::bounded_transport::{classify_lookup, run_helper, Completed, DEFAULT_TIMEOUT};
 use super::{SECURE_STATE_INVALID, SECURE_STATE_UNAVAILABLE};
 use std::fs;
-use std::path::Path;
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 fn shell(script: &str, input: Option<&[u8]>, max_bytes: usize) -> Result<Completed, String> {
     run_helper(
-        Path::new("/bin/sh"),
+        Command::new("/bin/sh"),
         &["-c", script],
         input,
         max_bytes,
@@ -64,7 +64,7 @@ fn lookup_allows_a_max_sized_secret_with_one_trailing_newline() {
 #[test]
 fn missing_helper_is_unavailable_not_absence() {
     let result = run_helper(
-        Path::new("/definitely/missing/secret-tool"),
+        Command::new("/definitely/missing/secret-tool"),
         &[],
         None,
         64,
@@ -90,7 +90,7 @@ fn helper_that_does_not_read_stdin_is_timed_out_and_cleaned_up() {
     let input = vec![b'x'; 64 * 1024];
     let started_at = Instant::now();
     let result = run_helper(
-        Path::new("/bin/sh"),
+        Command::new("/bin/sh"),
         &["-c", &script],
         Some(&input),
         64,
@@ -113,7 +113,7 @@ fn descendant_holding_output_pipe_cannot_defeat_timeout_cleanup() {
     let script = format!("(sleep 0.3; printf alive > '{survivor}') & printf ready; exit 0");
     let started_at = Instant::now();
     let result = run_helper(
-        Path::new("/bin/sh"),
+        Command::new("/bin/sh"),
         &["-c", &script],
         None,
         64,

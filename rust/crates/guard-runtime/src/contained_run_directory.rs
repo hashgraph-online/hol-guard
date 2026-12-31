@@ -109,6 +109,117 @@ pub(crate) fn directory_request(input: &Value) -> Value {
     })
 }
 
+/// Resolve a single scope under the original receipt. A plain allow cannot
+/// authorize either rewrite. The resulting command still needs a fresh ask.
+pub(crate) fn receipt_scope(mut input: Value) -> Value {
+    let plan = (|| {
+        let fields = input.as_object_mut()?;
+        let receipt = fields.remove("receipt")?;
+        let route = guard_command::contained_expectation::route(receipt.as_object()?);
+        if !matches!(route, "workspace" | "contained") || fields.contains_key("route") {
+            return None;
+        }
+        match fields.remove("scope")?.as_str()? {
+            "wrapper" => {
+                fields.insert("route".into(), json!(route));
+                Some(wrapper_scope(&input))
+            }
+            "directory" => {
+                let mut answer = directory_request(&input);
+                let value = answer.get_mut("value")?.as_object_mut()?;
+                let bounded = value.remove("bounded")?.as_bool()?;
+                value.insert(
+                    "reauthorize_root".into(),
+                    json!(bounded && route == "workspace"),
+                );
+                Some(answer)
+            }
+            _ => None,
+        }
+    })();
+    plan.unwrap_or_else(|| {
+        json!({
+            "reason_code": "contained_run_authorization_failed",
+            "message": "Guard could not authorize this contained run.",
+        })
+    })
+}
+
+/// Recompute the peel after the live answer. Never carry the wrapper's
+/// receipt across a project boundary, even if the child is below workspace.
+pub(crate) fn wrapper_scope(input: &Value) -> Value {
+    wrapper_target(input).unwrap_or_else(|| {
+        json!({
+            "reason_code": "contained_run_authorization_failed",
+            "message": "Guard could not verify the project this wrapped command runs in.",
+        })
+    })
+}
+
+fn wrapper_target(input: &Value) -> Option<Value> {
+    let workspace = input.get("workspace")?.as_str()?;
+    let supplied = strip_verbatim(PathBuf::from(input.get("directory")?.as_str()?));
+    let directory = supplied.to_str()?;
+    let cwd = input.get("cwd")?.as_str()?;
+    let home = input.get("home").and_then(Value::as_str);
+    let route = input.get("route")?.as_str()?;
+    if !matches!(route, "contained" | "workspace")
+        || ![workspace, directory, cwd]
+            .into_iter()
+            .chain(home)
+            .all(|s| local_absolute(&strip_verbatim(PathBuf::from(s))))
+    {
+        return None;
+    }
+    let root = strip_verbatim(Path::new(workspace).canonicalize().ok()?);
+    let target = strip_verbatim(Path::new(directory).canonicalize().ok()?);
+    if !target.is_dir() || target != Path::new(directory) {
+        return None;
+    }
+    let inside = target.starts_with(&root);
+    let plan = guard_command::pretool::contained_wrapper_plan(
+        input.get("command")?.as_str()?,
+        workspace,
+        Some(cwd),
+        home,
+        (!inside).then_some(directory),
+    );
+    let peeled = plan.plan?;
+    if plan.refusal.is_some()
+        || strip_verbatim(peeled.directory) != target
+        || peeled.core != input.get("core")?.as_str()?
+    {
+        return None;
+    }
+    let project = if !inside {
+        Some(plan.project_root?)
+    } else if target != root {
+        plan.nested_project
+    } else {
+        None
+    };
+    let (selected, retry) = match project {
+        Some(path) => {
+            let resolved = strip_verbatim(path.canonicalize().ok()?);
+            if !target.starts_with(&resolved) || resolved != strip_verbatim(path) {
+                return None;
+            }
+            (resolved, false)
+        }
+        None => (root, true),
+    };
+    let action = if route == "workspace" && target != selected {
+        "workspace"
+    } else if retry {
+        "wrapped"
+    } else {
+        "core"
+    };
+    Some(
+        json!({"value": {"workspace": if retry { workspace } else { selected.to_str()? }, "action": action}}),
+    )
+}
+
 pub(crate) fn changed_command(directory: Option<&Path>, command: &str) -> Option<String> {
     let Some(directory) = directory else {
         return Some(command.to_owned());

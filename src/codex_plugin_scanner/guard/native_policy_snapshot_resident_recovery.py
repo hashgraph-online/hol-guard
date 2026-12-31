@@ -26,11 +26,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _strict_json_loads_v3
+from .native_policy_snapshot_constants import NativePolicySnapshotError
 from .runtime_health.reason_codes import record_reason
 
 if TYPE_CHECKING:
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
-    from .native_policy_snapshot_publisher_transport import NativePolicySnapshotRetryError
     from .native_runtime import NativeRuntimeStatus
 
 # Waiting hooks cannot start publish attempts faster than this.
@@ -71,7 +71,6 @@ def _publication_retry_receipt(
     deadline: float,
 ) -> NativePolicySnapshotRetryError | None:
     """Plan retry timing without starting a resident or changing its selection."""
-    from .native_policy_snapshot_publisher_transport import NativePolicySnapshotRetryError
     from .native_runtime import _run_native_process, native_bundled_helper_status, native_runtime_status
 
     if stop_event.is_set():
@@ -127,19 +126,31 @@ class NativePolicySnapshotResidentRecoveryMixin:
     """Publisher state and actions for resident recovery."""
 
     _resident_failure_streak: int = 0
+    _fault_began_monotonic: float | None = None
+    _published_since_fault: bool = False
     _last_attempt_monotonic: float | None = None
     _last_revive_monotonic: float | None = None
     _resident_revive_attempts: int = 0
     _resident_reviver: Callable[[Path], bool] | None = None
     _retry_probe: threading.Thread | None = None
+    # The queued Watch withdrawal has dropped daemon readiness, but its
+    # owned direct-lane file is still being retired.
+    _queued_watch_retirement_epoch: int | None = None
+    # Exact epoch, generation, failure count and retry time whose stale
+    # runtime-unavailable error was cleared for that queued recovery.
+    _queued_unread_retry: tuple[int, int, int, float] | None = None
 
     def _init_resident_recovery(self, reviver: Callable[[Path], bool] | None = None) -> None:
         self._resident_failure_streak = 0
+        self._fault_began_monotonic = None
+        self._published_since_fault = False
         self._last_attempt_monotonic = None
         self._last_revive_monotonic = None
         self._resident_revive_attempts = 0
         self._resident_reviver = reviver
         self._retry_probe = None
+        self._queued_watch_retirement_epoch = None
+        self._queued_unread_retry = None
 
     def resident_failure_streak(self) -> int:
         """Consecutive resident failures since the last acknowledgement."""
@@ -147,6 +158,19 @@ class NativePolicySnapshotResidentRecoveryMixin:
         publisher = cast("NativePolicySnapshotPublisher", self)
         with publisher._condition:
             return publisher._resident_failure_streak
+
+    def failing_ms(self) -> int | None:
+        """How long ago the latest fault began, or None without a published policy before it.
+
+        A queued republish clears the last error but starts no new fault: only a
+        published policy ends one. It is still reported after that, for a hook
+        that was refused just before. A new publisher cannot say when it began.
+        """
+
+        publisher = cast("NativePolicySnapshotPublisher", self)
+        with publisher._condition:
+            began = publisher._fault_began_monotonic
+            return None if began is None else max(0, int((publisher._monotonic_clock() - began) * 1_000))
 
     def nudge_retry(self, *, force: bool = False) -> bool:
         """Pull the next publish attempt forward for a caller that is waiting.
@@ -160,19 +184,44 @@ class NativePolicySnapshotResidentRecoveryMixin:
 
         publisher = cast("NativePolicySnapshotPublisher", self)
         with publisher._condition:
-            # No error yet means the first attempt is still in flight; a retry
-            # then adds nothing and would only publish twice.
-            if publisher._closed or publisher._acked or publisher._last_error is None:
+            if publisher._closed or publisher._acked:
                 return False
             if publisher._last_error in POLICY_SNAPSHOT_UNRECOVERABLE_ERRORS:
                 return False
             now = publisher._monotonic_clock()
+            retry_at = publisher._retry_not_before_monotonic
+            queued_recovery = False
+            if publisher._last_error is None:
+                # Normally no error means an attempt is already in flight.
+                # Only the exact still-queued unread Watch recovery is an
+                # exception, and only while its old retry timer is pending.
+                snapshot = publisher._snapshot
+                generation = snapshot.get("generation") if snapshot is not None else None
+                queued_recovery = (
+                    snapshot is not None
+                    and snapshot.get("mode") == "observe"
+                    and type(generation) is int
+                    and generation > 0
+                    and publisher._renewal_after_generation == generation
+                    and publisher._failure_count > 0
+                    and retry_at is not None
+                    and retry_at > now
+                    and publisher._queued_unread_retry
+                    == (publisher._epoch, generation, publisher._failure_count, retry_at)
+                )
+                if not queued_recovery:
+                    return False
             last = publisher._last_attempt_monotonic
             if not force and last is not None and now - last < RESIDENT_NUDGE_MIN_INTERVAL_SECONDS:
                 return False
-            retry_at = publisher._retry_not_before_monotonic
             if retry_at is not None and retry_at > now:
                 publisher._retry_not_before_monotonic = now
+            if queued_recovery:
+                publisher._queued_unread_retry = None
+            if publisher._queued_watch_retirement_epoch is not None:
+                # The retiring pass publishes the event after file
+                # cleanup; it will already see the nudged timer.
+                return True
         publisher._publish_event.set()
         return True
 
@@ -251,9 +300,17 @@ class NativePolicySnapshotResidentRecoveryMixin:
                 recovery = recovery or receipt.recovery
         record_reason("native_policy_publication_failed", f"code={safe}")
         with publisher._condition:
-            if publisher._closed or publisher._epoch != publish_epoch:
+            if publisher._closed:
+                return
+            # Before the epoch check: an attempt that newer policy replaced has
+            # failed all the same, and nothing has been published since.
+            if publisher._published_since_fault:
+                publisher._published_since_fault = False
+                publisher._fault_began_monotonic = publisher._monotonic_clock()
+            if publisher._epoch != publish_epoch:
                 return
             publisher._last_error = safe
+            publisher._queued_unread_retry = None
             expires = publisher._snapshot.get("expires_at_ms") if publisher._snapshot else None
             if not (publisher._acked and isinstance(expires, int) and expires > int(publisher._wall_clock() * 1_000)):
                 publisher._acked = False
@@ -298,6 +355,8 @@ class NativePolicySnapshotResidentRecoveryMixin:
 
         publisher = cast("NativePolicySnapshotPublisher", self)
         publisher._resident_failure_streak = 0
+        publisher._queued_unread_retry = None
+        publisher._published_since_fault = True
         publisher._resident_revive_attempts = 0
 
     def _start_resident_revival(self) -> threading.Thread | None:
@@ -328,3 +387,45 @@ __all__ = [
     "RESIDENT_NUDGE_MIN_INTERVAL_SECONDS",
     "NativePolicySnapshotResidentRecoveryMixin",
 ]
+
+
+class NativePolicySnapshotRetryError(NativePolicySnapshotError):
+    def __init__(
+        self, code: str, timing: tuple[int, float, float], recovery: ResidentRecoveryPlan | None = None
+    ) -> None:
+        super().__init__(code)
+        self.timing = timing
+        self.recovery = recovery
+
+    @classmethod
+    def from_receipt(cls, code: str, value: object, recovery: object = None) -> NativePolicySnapshotRetryError | None:
+        if not isinstance(value, list) or len(value) != 3:
+            return None
+        count, delay, jitter = value
+        if (
+            type(count) is int
+            and count > 0
+            and type(delay) in (int, float)
+            and 0 < delay <= 5.0
+            and type(jitter) in (int, float)
+            and 0 <= jitter <= 0.1
+        ):
+            return cls(code, (count, float(delay), float(jitter)), _resident_recovery_plan(recovery))
+        return None
+
+
+def _resident_recovery_plan(value: object) -> ResidentRecoveryPlan | None:
+    if not isinstance(value, list) or len(value) != 4:
+        return None
+    streak, attempts, next_streak, cooldown = value
+    if (
+        type(streak) is int
+        and streak >= 0
+        and type(attempts) is int
+        and attempts >= 0
+        and type(next_streak) is int
+        and next_streak in (0, streak + 1)
+        and (cooldown is None or (type(cooldown) is int and 1 <= cooldown <= 120 and next_streak > 0))
+    ):
+        return ResidentRecoveryPlan(streak, attempts, next_streak, cooldown)
+    return None

@@ -1,0 +1,126 @@
+name: Restore main's compiler state
+description: Unpack the newest state main saved for one build. Without one, the caller builds from nothing.
+inputs:
+  family:
+    description: Which build the state belongs to.
+    required: true
+  directory:
+    description: Cargo profile directory to unpack into, such as rust/target/release.
+    required: true
+  dependency-cache:
+    description: Set only by callers that just restored setup-rust's dependency-only cache.
+    default: "false"
+  second-family:
+    description: Another build whose state is unpacked at the same time.
+    default: ""
+  second-directory:
+    description: Cargo profile directory for the second state.
+    default: ""
+outputs:
+  restored:
+    description: Set to true when the state is in place.
+    value: ${{ steps.stream.outputs.restored == 'true' }}
+runs:
+  using: composite
+  steps:
+    - name: Find main's newest compiler state
+      id: find
+      shell: bash
+      env:
+        FAMILY: ${{ inputs.family }}
+        SECOND_FAMILY: ${{ inputs.second-family }}
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        python=$(command -v python || command -v python3)
+        "$python" scripts/ci/compiler_state.py find --family "$FAMILY" >> "$GITHUB_OUTPUT"
+        if [ -n "$SECOND_FAMILY" ]; then
+          "$python" scripts/ci/compiler_state.py find --family "$SECOND_FAMILY" | sed 's/^/second-/' >> "$GITHUB_OUTPUT"
+        fi
+    - name: Verify and install complete compiler-state generations
+      id: stream
+      if: steps.find.outputs.run-id != '' || steps.find.outputs.second-run-id != ''
+      shell: bash
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+        DEPENDENCY_CACHE: ${{ inputs.dependency-cache }}
+        GITHUB_TOKEN: ${{ github.token }}
+        RUN_ID: ${{ steps.find.outputs.run-id }}
+        STATE_NAME: ${{ steps.find.outputs.name }}
+        SECOND_DIRECTORY: ${{ inputs.second-directory }}
+        SECOND_RUN_ID: ${{ steps.find.outputs.second-run-id }}
+        SECOND_STATE_NAME: ${{ steps.find.outputs.second-name }}
+      run: |
+        set -o pipefail
+        python=$(command -v python || command -v python3)
+        # Each archive has its own private stage. The artifact reader verifies
+        # the complete raw ZIP before parsing it; no ordinary-download bypass.
+        cold() {
+          "$python" scripts/ci/compiler_state.py discard --directory "$1" || return 2
+          return 3
+        }
+        untouched() {
+          if [ "$DEPENDENCY_CACHE" = true ]; then
+            "$python" scripts/ci/compiler_state.py dependency-fallback --directory "$1" || return 2
+            return 3
+          fi
+          cold "$1"
+        }
+        restore() (
+          local run_id=$1 name=$2 directory=$3 stage status
+          if ! stage=$("$python" scripts/ci/compiler_state.py stage --directory "$directory"); then
+            untouched "$directory"
+            return $?
+          fi
+          trap 'rm -rf -- "$stage"' EXIT
+          if "$python" scripts/ci/artifact_download.py --run-id "$run_id" --name "$name" --scratch "$stage" |
+            zstd -dc | "$python" scripts/ci/compiler_state.py extract --unpacked "$stage/unpacked"; then
+            status=0
+            "$python" scripts/ci/compiler_state.py place --unpacked "$stage/unpacked" --directory "$directory" || status=$?
+            if [ "$status" = 0 ]; then return 0; fi
+            # Four is pre-mutation refusal; three is completed rollback.
+            if [ "$status" = 4 ]; then
+              untouched "$directory"
+              return $?
+            fi
+            # Only proven complete rollback is eligible for a cold build.
+            if [ "$status" != 3 ]; then return "$status"; fi
+            cold "$directory"
+          else
+            # Only the private stage was written. Revalidate the prior profile
+            # before preserving its explicitly trusted dependency-only cache.
+            untouched "$directory"
+          fi
+        )
+        if [ -n "$RUN_ID" ] && [ -n "$SECOND_RUN_ID" ]; then
+          "$python" scripts/ci/compiler_state.py check-pair --directory "$DIRECTORY" --second-directory "$SECOND_DIRECTORY" || exit $?
+        fi
+        second=""
+        if [ -n "$SECOND_RUN_ID" ]; then
+          restore "$SECOND_RUN_ID" "$SECOND_STATE_NAME" "$SECOND_DIRECTORY" &
+          second=$!
+        fi
+        first_status=3
+        if [ -n "$RUN_ID" ]; then
+          first_status=0
+          restore "$RUN_ID" "$STATE_NAME" "$DIRECTORY" || first_status=$?
+        fi
+        second_status=3
+        if [ -n "$second" ]; then
+          second_status=0
+          wait "$second" || second_status=$?
+        fi
+        # Join both children even if one failed. No build follows an
+        # uncertain placement or a failed cold cleanup in either profile.
+        for status in "$first_status" "$second_status"; do
+          if [ "$status" != 0 ] && [ "$status" != 3 ]; then exit "$status"; fi
+        done
+        if [ "$first_status" = 0 ]; then
+          echo "restored=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "restored=false" >> "$GITHUB_OUTPUT"
+        fi
+        if [ "$second_status" = 0 ]; then
+          echo "second-restored=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "second-restored=false" >> "$GITHUB_OUTPUT"
+        fi

@@ -62,6 +62,20 @@ impl Probe {
         )
     }
 
+    /// Whether a configured merge driver that keeps the current side starts
+    /// the system's own `true`.
+    pub(super) fn finds_the_system_true(
+        &self,
+        effective: &super::git_remote_config::GitConfig,
+    ) -> bool {
+        super::git_merge_driver::finds_the_system_true(
+            effective,
+            &self.home,
+            &self.cwd,
+            Some(&self.environment),
+        )
+    }
+
     /// A probe that reads repository state for a command that is not Git, a
     /// `find` or `rm` whose effect no `GIT_*` variable or `SSH_ASKPASS` can
     /// change. The probe clears its own environment, so the session's Git
@@ -179,6 +193,13 @@ impl Probe {
             .filter(|path| !path.as_os_str().is_empty())
             .map_or_else(|| self.home.join(".config"), Path::to_path_buf)
             .join("git/attributes")
+    }
+
+    /// Whether `name` is not a symbolic ref. Git answers 1, and prints
+    /// nothing, for a direct ref and for one that does not exist yet.
+    pub(super) fn ref_is_direct(&self, name: &str) -> bool {
+        self.run(true, &["symbolic-ref", "--quiet", name], TEXT_LIMIT)
+            .is_some_and(|(status, _)| status.code() == Some(1))
     }
 
     /// Everything a successful query prints, or `None`.

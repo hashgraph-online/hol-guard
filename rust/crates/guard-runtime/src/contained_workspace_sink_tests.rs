@@ -167,7 +167,7 @@ fn plan(workspace: &str, command: &str) -> Map<String, Value> {
         "workspace": workspace,
         "cwd": workspace,
         "executable": "/bin/sh",
-        "command": ["/bin/sh", "-c", command],
+        "command": guard_command::restricted_pytest::workspace_shell_argv(command),
         "command_sha256": digest(command.as_bytes()),
         "allowed_executables": [],
         "read_only_roots": [],

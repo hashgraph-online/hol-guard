@@ -4,15 +4,17 @@ use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, LazyLock, Mutex};
+use std::sync::{mpsc, LazyLock, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::{effect, split_post_tool};
 use crate::hook_evidence_writer_op::{
-    HookEvidenceWriterActionV1, HookEvidenceWriterRequestV1, HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
-    HOOK_EVIDENCE_WRITER_RESULT_SCHEMA, MAX_REQUEST_BYTES,
+    HookEvidenceWriterActionV1, HookEvidenceWriterRequestV1, ACTIVITY_RESPONSE_FIELDS,
+    HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA, HOOK_EVIDENCE_WRITER_RESULT_SCHEMA, MAX_REQUEST_BYTES,
+    SUBMIT_ACTIVITY, SUBMIT_EDGE, SUBMIT_POST_EDGE,
 };
 use crate::managed_resident::{request_evidence_owner, EVIDENCE_SUBMISSION_UNCERTAIN};
 use crate::package_authority_op::request_digest_with_limit;
@@ -26,6 +28,9 @@ static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 static RECOVERIES: LazyLock<Mutex<HashMap<String, Recovery>>> = LazyLock::new(Mutex::default);
 static INSPECTING_HOMES: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
 static PROVISIONING_HOMES: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+/// Submissions share it. The early start takes it alone, because a submission
+/// that finds the state directory in use goes to the library instead.
+static STATE_ACCESS: RwLock<()> = RwLock::new(());
 
 struct StateAccessLease {
     home: PathBuf,
@@ -36,7 +41,7 @@ impl StateAccessLease {
     fn acquire(home: &Path, active: &'static Mutex<HashSet<PathBuf>>) -> Option<Self> {
         active
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .insert(home.to_owned())
             .then(|| Self {
                 home: home.to_owned(),
@@ -49,7 +54,7 @@ impl Drop for StateAccessLease {
     fn drop(&mut self) {
         self.active
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.home);
     }
 }
@@ -144,9 +149,7 @@ impl Writer {
             fatal_id: fatal.id,
             store_key,
         };
-        let mut recoveries = RECOVERIES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut recoveries = RECOVERIES.lock().unwrap_or_else(PoisonError::into_inner);
         poll_recovery(&mut recoveries, &self.guard_home);
         let keep = recoveries
             .get(&self.guard_home)
@@ -176,9 +179,7 @@ impl Writer {
 
     fn fatal_ack(&self) -> Option<String> {
         let scope = self.observed_fatal.as_ref()?;
-        let mut recoveries = RECOVERIES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut recoveries = RECOVERIES.lock().unwrap_or_else(PoisonError::into_inner);
         poll_recovery(&mut recoveries, &self.guard_home);
         let recovery = recoveries.get(&self.guard_home)?;
         (recovery.result.is_none() && &recovery.scope == scope).then(|| scope.fatal_id.clone())
@@ -188,9 +189,7 @@ impl Writer {
         let Some(scope) = self.observed_fatal.take() else {
             return;
         };
-        let mut recoveries = RECOVERIES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut recoveries = RECOVERIES.lock().unwrap_or_else(PoisonError::into_inner);
         if recoveries
             .get(&self.guard_home)
             .is_some_and(|recovery| recovery.result.is_none() && recovery.scope == scope)
@@ -199,10 +198,24 @@ impl Writer {
         }
     }
 
-    pub(super) fn submit(&mut self, call: &[u8]) -> Outcome {
-        let Some(action) = action(call) else {
-            return Outcome::Forward;
-        };
+    /// Start the resident's writer before the first evidence needs it. A
+    /// submission already under way starts it too, so this one steps aside.
+    pub(super) fn start(&self) {
+        let deadline = Instant::now() + WRITER_TIMEOUT;
+        let request = self.request(HookEvidenceWriterActionV1::Start);
+        let state = STATE_ACCESS
+            .try_write()
+            .ok()
+            .and_then(|_alone| state_directory(Path::new(&self.guard_home), deadline));
+        if let (Some((_, payload)), Some(state)) = (request, state) {
+            let _ = request_evidence_owner(&state, &payload, deadline);
+        }
+    }
+
+    fn request(
+        &self,
+        action: HookEvidenceWriterActionV1,
+    ) -> Option<(HookEvidenceWriterRequestV1, Vec<u8>)> {
         let request = HookEvidenceWriterRequestV1 {
             schema: HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA.to_owned(),
             request_id: format!(
@@ -215,11 +228,16 @@ impl Writer {
             store_fatal_ack: self.fatal_ack(),
             action,
         };
-        let Ok(payload) = serde_json::to_vec(&json!({
+        let payload = json!({
             "operation": "hook_evidence_writer",
             "request": request,
             "deadline_budget_ms": WRITER_TIMEOUT.as_millis(),
-        })) else {
+        });
+        Some((request, serde_json::to_vec(&payload).ok()?))
+    }
+
+    pub(super) fn submit(&mut self, call: &[u8]) -> Outcome {
+        let Some((request, payload)) = action(call).and_then(|action| self.request(action)) else {
             return Outcome::Forward;
         };
         #[cfg(test)]
@@ -229,8 +247,8 @@ impl Writer {
         if payload.len() > limit {
             return split_post_tool(call).map_or(Outcome::Forward, Outcome::Split);
         }
-        let deadline = Instant::now() + WRITER_TIMEOUT;
-        let Some(state) = state_directory(Path::new(&self.guard_home), deadline) else {
+        let (deadline, state) = submission_state(Path::new(&self.guard_home));
+        let Some(state) = state else {
             return Outcome::Forward;
         };
         let Ok(digest) = request_digest_with_limit(&request, MAX_REQUEST_BYTES) else {
@@ -277,6 +295,13 @@ fn owner_before_deadline<T>(
     request: impl FnOnce() -> T,
 ) -> Option<T> {
     (now() < deadline).then(request)
+}
+
+/// Waits for an early start to leave the state directory, on the same deadline.
+fn submission_state(home: &Path) -> (Instant, Option<PathBuf>) {
+    let deadline = Instant::now() + WRITER_TIMEOUT;
+    let _shared = STATE_ACCESS.read().unwrap_or_else(PoisonError::into_inner);
+    (deadline, state_directory(home, deadline))
 }
 
 fn state_directory(home: &Path, deadline: Instant) -> Option<PathBuf> {
@@ -363,59 +388,23 @@ fn access_state_before<T: Send + 'static>(
         .ok()
 }
 
-fn effect(call: &[u8]) -> Option<Value> {
-    let body = call
-        .strip_prefix(super::CALL_PREFIX)?
-        .strip_suffix(b"}\n")?;
-    crate::strict_json_value(body).ok()
-}
-
-// Keep the original effect format for each part. If no owner is reachable,
-// the library can take that part alone without resending the other one.
-fn split_post_tool(call: &[u8]) -> Option<[Vec<u8>; 2]> {
-    let mut effect = effect(call)?;
-    if effect["method"] != "submit_post_tool_edge_evidence" {
-        return None;
-    }
-    let fields = effect.get_mut("fields")?.as_object_mut()?;
-    if !fields.get("payload")?.is_object() || !fields.get("receipt")?.is_object() {
-        return None;
-    }
-    let harness = fields.get("harness")?.as_str()?;
-    let receipt = super::super::call_body(
-        "hook.dispatch_evidence",
-        &json!({
-            "method": "submit_post_tool_edge_evidence",
-            "fields": {"harness": harness, "receipt": fields.get("receipt")?, "payload": null},
-        }),
-    )?;
-    fields.insert("receipt".to_owned(), Value::Null);
-    let activity = super::super::call_body("hook.dispatch_evidence", &effect)?;
-    Some([receipt, activity])
-}
-
 fn action(call: &[u8]) -> Option<HookEvidenceWriterActionV1> {
     let mut effect = effect(call)?;
     let method = effect.get_mut("method")?.take();
     let fields = effect.get_mut("fields")?.as_object_mut()?;
     let mut discovery_recorded = None;
     let name = match method.as_str()? {
-        "submit_hook_edge_evidence" => {
+        SUBMIT_EDGE => {
             if let Some(response) = fields
                 .get_mut("activity")
                 .and_then(|activity| activity.get_mut("response"))
                 .and_then(Value::as_object_mut)
             {
-                response.retain(|key, _| {
-                    matches!(
-                        key.as_str(),
-                        "policy_action" | "prompted" | "approval_reuse_status"
-                    )
-                });
+                response.retain(|key, _| ACTIVITY_RESPONSE_FIELDS.contains(&key.as_str()));
             }
-            "submit_hook_edge_evidence"
+            SUBMIT_EDGE
         }
-        "submit_post_tool_edge_evidence" => {
+        SUBMIT_POST_EDGE => {
             discovery_recorded = Some(
                 fields
                     .remove("discovery_recorded")
@@ -427,9 +416,9 @@ fn action(call: &[u8]) -> Option<HookEvidenceWriterActionV1> {
             } else {
                 fields.insert("event".to_owned(), json!("PostToolUse"));
             }
-            "submit_post_tool_activity"
+            SUBMIT_ACTIVITY
         }
-        "submit_post_tool_activity" => "submit_post_tool_activity",
+        SUBMIT_ACTIVITY => SUBMIT_ACTIVITY,
         _ => return None,
     };
     fields.insert("action".to_owned(), json!(name));
@@ -464,14 +453,23 @@ fn reply_outcome(reply: &[u8], request_id: &str, digest: &str) -> Result<Outcome
         return Err("invalid_writer_reply");
     }
     let fatal = &reply["payload"]["store_fatal"];
-    if fatal["recovery_owner"] == "resident" && fatal["store_key"].is_string() {
+    if crate::hook_evidence_writer_op::resident_owns_recovery(
+        &fatal["recovery_owner"],
+        fatal["store_key"].is_string(),
+    ) {
         return Ok(Outcome::Complete);
     }
     if let Ok(fatal) = serde_json::from_value(fatal.clone()) {
         return Ok(Outcome::Recover(fatal));
     }
     if fatal.is_null() && reply["payload"]["queued"] == true {
-        return Ok(Outcome::Accepted);
+        // Older writers have no independent receipt status. Never replay
+        // an accepted activity to compensate for a refused receipt.
+        return match reply["payload"].get("receipt_queued") {
+            None | Some(Value::Bool(true)) => Ok(Outcome::Accepted),
+            Some(Value::Bool(false)) => Err("receipt_refused"),
+            Some(_) => Err("invalid_writer_reply"),
+        };
     }
     Ok(Outcome::Complete)
 }

@@ -7,27 +7,14 @@ import pytest
 
 from codex_plugin_scanner.guard import native_execution
 from codex_plugin_scanner.guard import native_hook_direct as direct
-from codex_plugin_scanner.guard import native_hook_direct_route as route
-from codex_plugin_scanner.guard.native_post_tool_evidence import (
-    POST_TOOL_EVIDENCE_ACK_FEATURE,
-    PostToolEvidenceAttempt,
-)
+from codex_plugin_scanner.guard.resident_evidence_edge import PostToolEvidenceAttempt
+from tests.hook_transport_support import bind_driver
+from tests.native_hook_direct_fixtures import _EDGE, _LIFECYCLE_EDGE
 
-_EDGE: dict[str, object] = {
-    "schema": "guard-hook-edge-result.v2",
-    "authority": "rust",
-    "harness": "codex",
-    "event_name": "PreToolUse",
-    "payload_kind": "inline",
-    "requires_approval": False,
-    "recording_only_response": False,
-    "result": {"decision": "allow", "minimum_action": "allow", "policy_action": "allow"},
-    "receipt": {"request_id": "req-1", "decision_id": "a" * 64},
-    "harness_response": {"policy_action": "allow"},
-    "containment_route": "none",
-}
 
-_LIFECYCLE_EDGE = {"harness_response": {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}}
+@pytest.fixture(autouse=True)
+def _use_verified_driver(monkeypatch):
+    bind_driver(monkeypatch)
 
 
 @pytest.mark.parametrize(
@@ -47,11 +34,14 @@ def test_lost_direct_post_tool_reply_keeps_fallback_review_but_avoids_evidence_r
         "native_runtime_status",
         lambda **_kwargs: SimpleNamespace(
             identity=SimpleNamespace(sha256="a" * 64),
-            capabilities=SimpleNamespace(features=[POST_TOOL_EVIDENCE_ACK_FEATURE]),
+            capabilities=SimpleNamespace(features=["post-tool-evidence-ack-v1"]),
         ),
     )
 
+    sends = []
+
     def request(*, on_send, **_kwargs):
+        sends.append(True)
         if attempted:
             on_send()
         return None
@@ -66,30 +56,85 @@ def test_lost_direct_post_tool_reply_keeps_fallback_review_but_avoids_evidence_r
 
     worker = Mock(
         daemon_origin=False,
-        activity_writer=SimpleNamespace(submit_native_decision_receipt=lambda **_kwargs: True),
+        activity_writer=SimpleNamespace(submit_hook_edge_evidence=lambda **_kwargs: True),
         _review_raw_hook_native=review,
     )
     evidence = PostToolEvidenceAttempt()
-    assert route.native_or_daemon_edge(
-        worker,
-        payload={"hook_event_name": "PostToolUse"},
-        harness="codex",
-        event_name="PostToolUse",
-        default_harness="codex",
-        home_dir=tmp_path,
-        guard_home=tmp_path,
-        workspace=tmp_path,
-        deadline=None,
-        policy_snapshot={"generation": 1},
-        recording_only=False,
-        defer_accepted_recording=False,
-        claim_saved_approval=True,
-        post_tool_evidence=evidence,
-    ) == (_EDGE, False)
-    (fallback,) = seen
-    assert fallback["record_receipt"] is not uncertain
-    assert fallback["record_activity"] is not uncertain
+    for generation in (1, 2):
+        assert direct.dispatch_native_review(
+            worker,
+            payload={"hook_event_name": "PostToolUse"},
+            harness="codex",
+            event_name="PostToolUse",
+            default_harness="codex",
+            home_dir=tmp_path,
+            guard_home=tmp_path,
+            workspace=tmp_path,
+            deadline=None,
+            policy_snapshot={"generation": generation},
+            recording_only=False,
+            defer_accepted_recording=False,
+            claim_saved_approval=True,
+            post_tool_evidence=evidence,
+        ) == (_EDGE, False)
+    assert len(sends) == (1 if uncertain else 2)
+    assert len(seen) == 2
+    for fallback in seen:
+        assert fallback["record_receipt"] is not uncertain
+        assert fallback["record_activity"] is not uncertain
     assert evidence.uncertain is uncertain
+
+
+@pytest.mark.parametrize(
+    ("harness", "payload", "accepted"),
+    [
+        ("codex", {}, False),
+        ("codex", {"event": "prompt"}, False),
+        ("cursor", {"event": "pre_tool_call", "cursor_route_probe": 1}, False),
+        ("cursor", {"event": "pre_tool_call", "cursor_route_probe": True}, True),
+        ("cursor", {"event": "PreToolUse", "cursor_source_hook_event": "beforeShellExecution"}, True),
+        ("claude-code", {"event": "PostToolUse", "tool_name": " AskUserQuestion "}, True),
+        ("claude-code", {"event": "PostToolUse", "tool_name": "Bash"}, False),
+        ("claude-code", {"event": "Stop"}, True),
+    ],
+)
+def test_direct_compact_replies_follow_native_routes(harness: str, payload: dict[str, object], accepted: bool) -> None:
+    edge = {"harness_response": {}}
+    assert direct._direct_answer(edge, harness, payload) == (edge if accepted else None)
+
+
+@pytest.mark.parametrize("edge", [_EDGE, {**_EDGE, "event_name": "PostToolUse", "harness": "pi"}, _LIFECYCLE_EDGE])
+def test_direct_foreign_reply_keeps_post_tool_writes_uncertain(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, edge: dict[str, object]
+) -> None:
+    status = SimpleNamespace(
+        identity=SimpleNamespace(sha256="a" * 64),
+        capabilities=SimpleNamespace(features=["post-tool-evidence-ack-v1"]),
+    )
+    monkeypatch.setattr(direct, "native_runtime_status", lambda **_kwargs: status)
+    failure = Mock()
+    monkeypatch.setattr(direct, "native_record_resident_failure", failure)
+
+    def reply(*, on_send, **_kwargs):
+        on_send()
+        return {"outcome": "answer", "edge": edge}
+
+    monkeypatch.setattr(direct, "_resident_request", reply)
+    attempt = PostToolEvidenceAttempt()
+    assert (
+        direct.native_hook_direct(
+            harness="codex",
+            guard_home=tmp_path,
+            payload={"eventName": "post_tool_call", "hook_event_name": "PreToolUse"},
+            workspace=None,
+            home_dir=None,
+            deadline=None,
+            post_tool_evidence=attempt,
+        )
+        is None
+    )
+    failure.assert_called_once()
+    assert attempt.uncertain
 
 
 def test_native_hook_direct_decodes_an_answer(monkeypatch, tmp_path: Path) -> None:
@@ -146,12 +191,53 @@ def test_native_hook_direct_gates_deadline_field_on_resident_capability(monkeypa
 
 
 @pytest.mark.parametrize(
+    ("left", "options", "sent"),
+    [
+        (None, {}, 0.75),
+        (8.0, {}, 0.75),
+        (None, {"answer_seconds": 2.5}, 2.5),
+        (8.0, {"answer_seconds": 2.5}, 2.5),
+        # The caller's own deadline still wins.
+        (1.0, {"answer_seconds": 2.5}, 1.0),
+    ],
+)
+def test_native_hook_direct_gives_the_resident_the_callers_share(
+    monkeypatch, tmp_path: Path, left: float | None, options: dict[str, float], sent: float
+) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(direct.time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(
+        direct,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(
+            identity=SimpleNamespace(sha256="a" * 64),
+            capabilities=SimpleNamespace(features={"hook-direct-v1"}),
+        ),
+    )
+    monkeypatch.setattr(direct, "_resident_request", lambda **kwargs: calls.append(kwargs))
+    direct.native_hook_direct(
+        harness="codex",
+        guard_home=tmp_path,
+        payload={"hook_event_name": "PreToolUse"},
+        workspace=None,
+        home_dir=None,
+        deadline=None if left is None else 100.0 + left,
+        **options,
+    )
+    request = calls[0]["request"]
+    assert isinstance(request, dict)
+    assert calls[0]["timeout_seconds"] == pytest.approx(sent)
+    assert request["deadline_budget_ms"] == int(sent * 1000)
+
+
+@pytest.mark.parametrize(
     ("features", "via_daemon", "sent"),
     [
         ({"hook-direct-v1", "hook-direct-via-daemon-v1"}, True, True),
         ({"hook-direct-v1"}, True, False),
         ({"hook-direct-v1", "hook-direct-via-daemon-v1"}, False, False),
         ({"hook-direct-v1", "hook-worker-route-v1"}, False, False),
+        ({"hook-direct-v1", "hook-worker-continuation-v1"}, False, False),
         ({"hook-direct-v1", "hook-worker-route-v1", "hook-worker-continuation-v1"}, False, False),
     ],
 )
@@ -186,7 +272,9 @@ def test_native_hook_direct_marks_daemon_requests_only_when_resident_accepts(
     assert isinstance(request, dict)
     assert ("via_daemon" in request) is sent
     assert ("include_worker_route" in request) is ("hook-worker-route-v1" in features)
-    assert ("include_worker_continuation" in request) is ("hook-worker-continuation-v1" in features)
+    assert ("include_worker_continuation" in request) is (
+        {"hook-worker-route-v1", "hook-worker-continuation-v1"} <= features
+    )
 
 
 def test_native_hook_direct_preserves_defer(monkeypatch, tmp_path: Path) -> None:
@@ -329,6 +417,13 @@ def test_native_hook_direct_rejects_malformed_review_edge_with_harness_response(
     ("reply", "accepted"),
     [
         ({"outcome": "answer", "edge": _EDGE}, True),
+        ({"outcome": "answer", "edge": []}, False),
+        ({"outcome": "answer", "edge": _EDGE, "schema": "guard-hook-direct-result.v2"}, False),
+        ({"outcome": "defer", "reason": None}, False),
+        ({"outcome": "defer", "reason": "review_queue", "edge": {}}, False),
+        ({"outcome": "defer", "reason": "review_queue", "worker_route": None}, False),
+        ({"outcome": "defer", "reason": "review_queue", "worker_route": "claude_question"}, True),
+        ({"outcome": "defer", "reason": "review_queue", "worker_route": "permission_passthrough"}, True),
         ({"outcome": "defer", "reason": "review_queue"}, True),
         ({"outcome": "defer", "reason": "review_queue", "worker_route": "hook_review"}, True),
         ({"outcome": "defer", "reason": "review_queue", "worker_route": "cursor_pretool"}, True),
@@ -369,17 +464,16 @@ def test_resident_request_validates_the_direct_union(
 
 @pytest.mark.parametrize("daemon_origin", [True, False])
 def test_direct_route_marks_only_daemon_owned_workers(monkeypatch, tmp_path: Path, daemon_origin: bool) -> None:
-    from codex_plugin_scanner.guard import native_hook_direct_route as route
 
     seen: list[object] = []
 
     def fake_direct(**kwargs: object) -> dict[str, object]:
         seen.append(kwargs["via_daemon"])
-        return {"outcome": "allow"}
+        return {"harness_response": {"decision": "allow"}}
 
-    monkeypatch.setattr(route, "native_hook_direct", fake_direct)
+    monkeypatch.setattr(direct, "native_hook_direct", fake_direct)
     worker = Mock(daemon_origin=daemon_origin)
-    edge, direct_answer = route.native_or_daemon_edge(
+    edge, direct_answer = direct.dispatch_native_review(
         worker,
         payload={"hook_event_name": "PreToolUse"},
         harness="codex",
@@ -395,5 +489,5 @@ def test_direct_route_marks_only_daemon_owned_workers(monkeypatch, tmp_path: Pat
         claim_saved_approval=True,
     )
     assert direct_answer is True
-    assert edge == {"outcome": "allow"}
+    assert edge == {"harness_response": {"decision": "allow"}}
     assert seen == [daemon_origin]

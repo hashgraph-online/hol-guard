@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -11,6 +10,7 @@ import pytest
 from codex_plugin_scanner.guard import native_harness_client as harness_client
 from codex_plugin_scanner.guard.runtime import harness_attribution
 from tests.conftest import guard_commands_module
+from tests.native_receipt_support import native_receipts
 
 
 @pytest.fixture
@@ -58,18 +58,26 @@ def test_parent_harness_passes_this_process_parent(asked, monkeypatch) -> None:
     assert asked == [("harness_attribution", {"op": "parent", "ppid": 42})]
 
 
-def test_runtime_hook_harness_asks_for_the_requested_harness(asked) -> None:
-    env = {"CURSOR_VERSION": "2.0.0"}
-    assert harness_attribution.resolve_runtime_hook_harness("claude-code", env=env) == "cursor"
-    assert asked == [("harness_attribution", {"op": "runtime_hook", "requested": "claude-code", "env": env})]
+@pytest.mark.parametrize(
+    ("requested", "markers", "expected"),
+    [
+        ("claude-code", {"CURSOR_VERSION": "2.0.0", "CLAUDECODE": "  "}, "cursor"),
+        (" Claude_Code ", {"CURSOR_TRANSCRIPT_PATH": "present"}, "cursor"),
+        ("claude", {"CURSOR_TRACE_ID": "1", "CLAUDE_CODE_ENTRYPOINT": "cli"}, "claude"),
+        ("Claude_Code", {"CURSOR_PROJECT_DIR": "1", "CLAUDECODE": "1"}, "Claude_Code"),
+        ("opencode", {"CURSOR_VERSION": "2.0.0"}, "opencode"),
+    ],
+)
+def test_missing_attribution_needs_no_second_runtime_call(asked, requested, markers, expected) -> None:
+    assert harness_attribution.resolve_runtime_hook_harness(requested, env=markers) == expected
+    assert asked == []
 
 
-def test_runtime_hook_harness_keeps_the_request_when_the_answer_names_none(monkeypatch) -> None:
+def test_environment_harness_without_an_answer(monkeypatch) -> None:
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.native_runner_authority.native_runner_authority",
         lambda *_a, **_k: {},
     )
-    assert harness_attribution.resolve_runtime_hook_harness("opencode", env={}) == "opencode"
     assert harness_attribution.resolve_environment_harness({}) is None
 
 
@@ -116,6 +124,4 @@ def test_guard_hook_records_cursor_harness_for_cursor_env(
     assert rc == 2  # canonical: detected cursor harness, _RC_BLOCK_IS_TWO
     assert isinstance(payload, dict)
     assert payload["hookSpecificOutput"]["permissionDecision"] == "deny"
-    with sqlite3.connect(home_dir / "guard.db") as connection:
-        harnesses = [row[0] for row in connection.execute("select harness from native_hook_decision_receipts")]
-    assert harnesses == ["cursor"]
+    assert [harness for harness, _decision in native_receipts(home_dir)] == ["cursor"]

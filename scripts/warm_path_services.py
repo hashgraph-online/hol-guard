@@ -5,18 +5,23 @@ each one with a short role derived from its argv, and brings a target to the
 installed steady state (daemon running) before a timed phase. Only the derived
 role is recorded, never the argv itself, which may carry paths or tokens.
 
-Linux only for resource accounting; nothing here changes product behavior.
+Resource accounting is Linux only; finding and stopping processes works on
+macOS and Windows too. Nothing here changes product behavior.
 """
 
 from __future__ import annotations
 
 import os
-import signal
+import re
 import subprocess
+import sys
 import time
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
+
+import lane_processes
+from lane_processes import alive_pids
 
 _CLK_TCK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 _ENSURE_TIMEOUT_SECONDS = 120
@@ -28,40 +33,29 @@ _RESIDENT_ROLES = {
     "resident-client-stream": "resident-client-stream",
     "resident-client": "resident-client",
 }
+# The codes Guard logs when it could not publish its policy or answer a hook, never the text around them.
+_POLICY_CAUSE = re.compile(
+    r"native_policy_(?:posture_commit|publication)_failed.{0,80}?\b((?:cause|code)=[a-z0-9_]+)"
+    r"|native_hook_unanswered.{0,80}?\b(code=[a-z0-9_]+(?: failure=[a-z0-9_:-]+)?(?: late=(?:yes|no))?)"
+)
 _HOOK_TOKENS = frozenset({"hook", "hook-client", "pre-tool"})
-
-
-def alive_pids() -> set[int]:
-    return {int(entry) for entry in os.listdir("/proc") if entry.isdigit()}
-
-
-def _ancestors() -> set[int]:
-    chain: set[int] = {os.getpid()}
-    pid = os.getppid()
-    while pid > 1 and pid not in chain:
-        chain.add(pid)
-        try:
-            pid = int(Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[1])
-        except (OSError, ValueError, IndexError):
-            break
-    return chain
 
 
 def guard_pids(baseline: set[int], root: Path) -> set[int]:
     """Return live processes started since ``baseline`` that belong to the installed Guard."""
 
-    markers = (b"hol-guard", b"hol_guard", b"codex_plugin_scanner", str(root).encode())
-    excluded = _ancestors()
+    # Outside Linux the computer may be somebody's own, with a Guard of its own: match the lane's folder only.
+    named = ("hol-guard", "hol_guard", "codex_plugin_scanner") if sys.platform.startswith("linux") else ()
+    markers = (*named, str(root))
+    listed = lane_processes.processes()
+    excluded = lane_processes.ancestors(listed, os.getpid())
     found: set[int] = set()
-    for pid in alive_pids() - baseline - excluded:
-        try:
-            command = Path(f"/proc/{pid}/cmdline").read_bytes()
-        except OSError:
-            continue
+    for pid in set(listed) - baseline - excluded:
+        command = listed[pid].command
         # The canary fixture is the measured workload's upstream, not Guard. Identify it by its own
         # script argument (argv[1]), since its path may legitimately contain a Guard marker.
-        argv = command.split(b"\0")
-        if len(argv) > 1 and argv[1].endswith(b"mcp-canary-server.py"):
+        argv = listed[pid].argv or tuple(command.split(" ", 2))
+        if len(argv) > 1 and argv[1].endswith("mcp-canary-server.py"):
             continue
         if any(marker in command for marker in markers):
             found.add(pid)
@@ -223,26 +217,48 @@ def ensure_daemon(cli: Path, env: dict[str, str], home: Path, guard_home: Path, 
     return {"status": status, "elapsed_ms": elapsed_ms}
 
 
+def policy_causes(guard_home: Path) -> Counter[str]:
+    """How often this home's daemon log names each reason it had no policy or no answer."""
+
+    causes: Counter[str] = Counter()
+    for log in sorted((guard_home / "logs").glob("daemon.log*")):
+        try:
+            text = log.read_text(encoding="utf-8", errors="replace")
+            causes.update(policy or f"unanswered {hook}" for policy, hook in _POLICY_CAUSE.findall(text))
+        except OSError:
+            causes["log=unreadable"] += 1
+    return causes
+
+
+# Guard's own stop command may take 30 seconds before it gives up, so this has to be longer.
+STOP_SECONDS = 60
+
+
 def stop_services(cli: Path, env: dict[str, str], home: Path, guard_home: Path, baseline: set[int], root: Path) -> None:
-    subprocess.run(
-        [str(cli), "guard", "daemon", "stop", "--home", str(home), "--guard-home", str(guard_home), "--json"],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
+    began = time.monotonic()
+    try:
+        subprocess.run(
+            [str(cli), "guard", "daemon", "stop", "--home", str(home), "--guard-home", str(guard_home), "--json"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=STOP_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        # What is left is ended below, so a slow stop does not cost the caller its results.
+        print(f"Guard did not stop within {STOP_SECONDS} seconds", file=sys.stderr)
+    else:
+        if (took := time.monotonic() - began) > STOP_SECONDS / 4:
+            print(f"Guard took {took:.0f} seconds to stop", file=sys.stderr)
     leftovers = sorted(guard_pids(baseline, root))
     for pid in leftovers:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError:
-            continue
+        lane_processes.end(pid)
     deadline = time.monotonic() + 3.0
     while time.monotonic() < deadline and (alive_pids() & set(leftovers)):
         time.sleep(0.1)
     for pid in alive_pids() & set(leftovers):
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except OSError:
-            continue
+        lane_processes.end(pid, force=True)
+    if causes := policy_causes(guard_home):
+        named = ", ".join(f"{cause} x{count}" for cause, count in sorted(causes.items()))
+        print(f"Guard could not publish its policy or answer: {named}", file=sys.stderr)

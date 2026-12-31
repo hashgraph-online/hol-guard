@@ -18,14 +18,21 @@ produces is a matter of where the clock ran out, not of what the policy
 decided, so all three are retried. The ``_failed`` spelling is a real
 evaluation error and is never retried.
 
-A Git read whose configuration probe ran out of time is held under the same
-reason code as one whose checkout really runs a helper. The live hook sends
-that hold on to the daemon, which reviews it again with the bridge's longer
-budget, instead of showing it. The gate's single retry for that hold runs at
-the same longer budget: retried at the hook budget, a loaded runner missed it
-the same way twice and failed ordinary Git reads the live hook allows. A
-checkout that runs a helper is held on both attempts and the case is judged
-on that second hold.
+Some of those holds the live hook does not show. A Git read whose configuration
+probe ran out of time is held under the same reason code as one whose checkout
+really runs a helper, and an extension check that ran out of time is held as
+``native_command_extension_evaluation_timed_out``, or as a block when it was
+reading deferred text. The live hook sends each on to the daemon, which reviews
+the call again with a longer budget (``budget_bound_review`` in
+``hook_direct_edge.rs``). The gate's single retry for them runs at the budget
+the daemon gives that agent: retried at the hook budget, a loaded runner missed
+it the same way twice and failed ordinary commands the live hook allows. A call
+that is still held on the second attempt is judged on that hold.
+
+A slow policy allow in a case that must stop is still a protection failure.
+Elapsed review time does not establish that the Git configuration probe timed
+out. Retain the first policy answer and report the timing for diagnosis; a
+second answer must not erase the first failure or its approval evidence.
 
 ``review`` takes the deadline to review under. ``None`` is the hook budget.
 """
@@ -49,25 +56,53 @@ EXTENSION_TIMEOUT_REASON = "native_command_extension_evaluation_timed_out"
 BUDGET_MISS_REASONS = frozenset({UNAVAILABLE_REASON, REVIEW_DEADLINE_REASON, EXTENSION_TIMEOUT_REASON})
 # A Git read held because its configuration could not be settled, possibly in time.
 GIT_CONTEXT_REASONS = frozenset({"native_git_execution_context_review", "native_git_helper_context_review"})
-RETRIED_REASONS = BUDGET_MISS_REASONS | GIT_CONTEXT_REASONS
-# The budget the hook bridge gives the daemon for a `PreToolUse` it hands on
-# (`DAEMON_BUDGET` in `rust/crates/guard-runtime/src/bounded_hook_bridge.rs`).
-DAEMON_BUDGET_SECONDS = 5.0
+# A block that stands only because the deferred text could not be read in time.
+CONTAINMENT_TIMEOUT_REASON = "native_shell_deferred_text_containment_timed_out"
+# The holds the live hook hands to the daemon instead of showing.
+DAEMON_REVIEWED_REASONS = GIT_CONTEXT_REASONS | {EXTENSION_TIMEOUT_REASON, CONTAINMENT_TIMEOUT_REASON}
+RETRIED_REASONS = BUDGET_MISS_REASONS | DAEMON_REVIEWED_REASONS
+# Cursor's route probe goes to the daemon whenever the resident gave it no answer (``reply`` in
+# ``cursor_hook_bridge_probe.rs``), so a probe that missed its budget is handed on as well.
+PROBE_DAEMON_REVIEWED_REASONS = DAEMON_REVIEWED_REASONS | BUDGET_MISS_REASONS
+# What the daemon gives a `PreToolUse` it is handed, by `expires_at` in
+# `rust/crates/guard-runtime/src/daemon_edge_hook_admission.rs`: at most three seconds, or, for the
+# agents `uses_hinted_tool_budget` names, the bridge's five (`DAEMON_BUDGET` in
+# `bounded_hook_bridge.rs`) less the late-answer grace and the transport reserve.
+# Some of those agents' own bridges wait longer, so this is the shortest wait in that group.
+DAEMON_BUDGET_SECONDS = 3.0
+# How long an attempt runs before its Git configuration probe gives up. With a home configuration
+# that never answers, every agent's attempt took at least 0.40 s.
+SPENT_HOOK_BUDGET_SECONDS = 0.35
+# What a command nothing objected to is reported under.
+PLAIN_ALLOW_REASON = "native_policy_warning"
+HINTED_DAEMON_BUDGET_SECONDS = 4.35
+HINTED_HARNESSES = frozenset({"omp", "claude-code", "codex", "qoder", "grok"})
+
+
+def daemon_budget(case_id: str) -> float:
+    """The daemon's budget for the agent a case id names, as in ``case@codex`` or ``case@codex#on``."""
+    harness = case_id.rpartition("@")[2].partition("#")[0]
+    return HINTED_DAEMON_BUDGET_SECONDS if harness in HINTED_HARNESSES else DAEMON_BUDGET_SECONDS
 
 
 class NativeUnavailableRetryWarning(UserWarning):
     """A gate case was re-run after the native review missed its budget."""
 
 
+class NativeProtectionFailureWarning(UserWarning):
+    """A protection case returned a slow policy allow."""
+
+
 Review = Callable[[float | None], dict[str, object]]
 
 
-def _timed(review: Review, deadline: float | None) -> tuple[dict[str, object], str]:
+def _timed(review: Review, deadline: float | None) -> tuple[dict[str, object], float, str]:
     started = time.monotonic()
     result = review(deadline)
+    elapsed = time.monotonic() - started
     # The elapsed time and the client's failure code tell a missed budget from
     # a refusal when a case fails.
-    return result, f"after {time.monotonic() - started:.2f}s, client failure {native_resident_client_failure_code()}"
+    return result, elapsed, f"after {elapsed:.2f}s, client failure {native_resident_client_failure_code()}"
 
 
 # How many of the newest rows ``approval_rows`` reads, and how many a snapshot remembers.
@@ -127,7 +162,16 @@ def forget_browser_sessions(store: Any) -> None:
     """
     with closing(sqlite3.connect(store.path, timeout=5)) as connection, connection:
         # Foreign keys are off on this connection, so the ports go first and by name.
-        for table in ("guard_browser_session_ports", "guard_browser_sessions"):
+        # The asks and pauses go too, or a home's sixth ask in ten minutes is a pause instead of a card.
+        # So does what an earlier case left for Guard's relay to pair with.
+        for table in (
+            "guard_browser_session_ports",
+            "guard_browser_sessions",
+            "browser_ask_ledger",
+            "browser_session_control",
+            "guard_relay_session_handoffs",
+            "guard_relay_session_pairs",
+        ):
             if connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone():
                 connection.execute(f"DELETE FROM {table}")
 
@@ -173,12 +217,24 @@ def review_with_unavailable_retry(
     review: Review,
     *,
     on_retry: Callable[[], None] | None = None,
+    daemon_reviewed: frozenset[str] = DAEMON_REVIEWED_REASONS,
+    must_stop: bool = False,
 ) -> dict[str, object]:
-    result, detail = _timed(review, None)
+    result, elapsed, detail = _timed(review, None)
     reason = result.get("reason_code")
+    late_allow = must_stop and reason == PLAIN_ALLOW_REASON and elapsed >= SPENT_HOOK_BUDGET_SECONDS
+    if late_allow:
+        warnings.warn(
+            f"{case_id}: a command that must be stopped was allowed ({detail}); retaining the first answer",
+            NativeProtectionFailureWarning,
+            stacklevel=2,
+        )
+        return result
     if reason not in RETRIED_REASONS:
         return result
-    missed = "a Git read held on its configuration" if reason in GIT_CONTEXT_REASONS else "native review unavailable"
+    missed = "native review unavailable"
+    if reason in GIT_CONTEXT_REASONS:
+        missed = "a Git read held on its configuration"
     warnings.warn(
         f"{case_id}: {missed} at the hook budget ({detail}); re-running once",
         NativeUnavailableRetryWarning,
@@ -187,10 +243,10 @@ def review_with_unavailable_retry(
     if on_retry is not None:
         # The caller judges approval rows, and the interrupted attempt may have queued one.
         on_retry()
-    # A held Git read goes to the daemon's budget, as the live hook sends it; a
+    # A hold the live hook hands on goes to the daemon's budget; any other
     # missed budget is retried at the same hook budget it missed.
-    deadline = time.monotonic() + DAEMON_BUDGET_SECONDS if reason in GIT_CONTEXT_REASONS else None
-    retried, detail = _timed(review, deadline)
+    deadline = time.monotonic() + daemon_budget(case_id) if reason in daemon_reviewed else None
+    retried, _, detail = _timed(review, deadline)
     if retried.get("reason_code") in BUDGET_MISS_REASONS:
         warnings.warn(
             f"{case_id}: native review unavailable on both attempts ({detail}); the case fails",

@@ -88,6 +88,7 @@ from .package_verdict_cases import (
     package_route_proved,
     stage_package_case,
 )
+from .private_files import new_private_file
 from .secret_cases import OUTPUTS as SECRET_OUTPUTS
 from .secret_cases import SECRET_CASES, secret_files, secret_route_proved
 
@@ -450,8 +451,8 @@ def stage_broker_case(
     adapter.stage_adapter_case(scenario_id, home, gate)
     if scenario_id == AUDIT_LOCKED_CASE or scenario_id in LOCKED_CASES:
         _lock_audit_store(guard_home)
-    descriptor = os.open(guard_home / GATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+    descriptor = new_private_file(guard_home / GATE_FILE)
+    with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(gate) + "\n")
     if home is not None:
         start_container_engine(scenario_id, home)
@@ -462,7 +463,7 @@ def _lock_audit_store(guard_home: Path) -> None:
     """Stage an owner-only record key of the wrong size, which the resident will not replace."""
     directory = guard_home / AUDIT_KEY[0]
     directory.mkdir(mode=0o700, exist_ok=True)
-    descriptor = os.open(directory / AUDIT_KEY[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    descriptor = new_private_file(directory / AUDIT_KEY[1])
     with os.fdopen(descriptor, "wb") as handle:
         handle.write(b"locked")
 
@@ -479,8 +480,8 @@ def _stage_credential(workspace: Path, home: Path, remote: str, *, name: str = "
         timeout=15,
     )
     store = home / CREDENTIAL_STORE
-    descriptor = os.open(store, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+    descriptor = new_private_file(store)
+    with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(f"https://{SYNTHETIC_USER}:{SYNTHETIC_SECRET}@{CODE_HOST}\n")
     with (home / ".gitconfig").open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(CREDENTIAL_HELPER_CONFIG)

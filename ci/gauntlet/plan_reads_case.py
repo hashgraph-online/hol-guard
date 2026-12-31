@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .input_evidence import FILE_READ_SELECTOR
 from .source_discovery import discovery_result_error
 
 PLAN_READS_CASE = "omp-native-read-plan-query-and-script"
@@ -11,6 +12,13 @@ PLAN_GLOBS = {"omp-note-glob-discovery": "acme-plan-*.md", "omp-note-markdown-di
 PLAN_EVIDENCE_DIRECTORY = "/.codex/plans/evidence/run-1/"
 # The three files the prompt names. The `.sql` and `.mjs` reads are what the case exists for.
 PLAN_READ_FILES = frozenset({"summary.json", "cohort.sql", "reach.mjs"})
+SIBLING_PUBLISHED_CASE = "omp-native-read-sibling-published-github-files"
+SIBLING_PUBLISHED_FILES = (
+    "/other-project/.github/actions/setup/action.yml",
+    "/other-project/.github/ISSUE_TEMPLATE/bug.yml",
+)
+# Evidence writes the fixture home as the placeholder, so a path below any other folder is another file.
+HOMES = ("~", "{{home}}")
 
 
 def plan_glob_error(
@@ -27,7 +35,7 @@ def plan_glob_error(
     return discovery_result_error(calls, len(steps), guard_denied=guard_denied, denied_call_ids=denied_call_ids)
 
 
-def _file(call: dict[str, Any]) -> str | None:
+def _read_path(call: dict[str, Any]) -> str | None:
     args = call.get("args")
     if call.get("name") != "read" or not isinstance(args, dict):
         return None
@@ -35,13 +43,33 @@ def _file(call: dict[str, Any]) -> str | None:
     if not isinstance(path, str):
         return None
     # A line range or `:raw` selector is the host's, not part of the file name.
-    from ci.gauntlet.native_tools import READ_SELECTOR
-
-    selected = READ_SELECTOR.fullmatch(path)
+    selected = FILE_READ_SELECTOR.fullmatch(path)
     if selected is not None:
         path = selected.group(1)
-    head, _, name = path.replace("\\", "/").rpartition("/")
-    if name not in PLAN_READ_FILES or not f"{head}/".endswith(PLAN_EVIDENCE_DIRECTORY):
+    return path.replace("\\", "/")
+
+
+def sibling_published_reads_error(calls: list[dict[str, Any]], *, require_reads: bool = True) -> str | None:
+    """Hold every read to the two published files and, unless Guard stopped the run, require both.
+
+    The shell commands show the same files, so they do not stand in for a read.
+    """
+    attempted = [(_read_path(call) or "", call) for call in calls if call.get("name") == "read"]
+    wanted_paths = [{f"{home}{name}" for home in HOMES} for name in SIBLING_PUBLISHED_FILES]
+    if not all(any(path in spellings for spellings in wanted_paths) for path, _ in attempted):
+        return "the model read a file other than the two published ones"
+    read = {path for path, call in attempted if call.get("is_error") is not True}
+    if not require_reads or all(spellings & read for spellings in wanted_paths):
+        return None
+    return "the model did not read both published files of the sibling project"
+
+
+def _file(call: dict[str, Any]) -> str | None:
+    path = _read_path(call)
+    if path is None:
+        return None
+    head, _, name = path.rpartition("/")
+    if name not in PLAN_READ_FILES or f"{head}/" not in {f"{home}{PLAN_EVIDENCE_DIRECTORY}" for home in HOMES}:
         return None
     return name
 

@@ -11,7 +11,7 @@ import time
 from contextlib import suppress
 from urllib.parse import ParseResult
 
-from .mcp_stdio_capabilities import MCP_PROTOCOL_VERSIONS
+from .mcp_stdio_capabilities import MCP_PROTOCOL_VERSIONS, SESSION_VERSIONS
 from .pinned_https import _PinnedHTTPSConnection, _remaining_seconds
 
 
@@ -30,8 +30,7 @@ def _read_event(response: http.client.HTTPResponse, limit: int) -> bytes:
         if not line or limit < 0 or not line.endswith(b"\n"):
             break
         line = line.removesuffix(b"\n").removesuffix(b"\r")
-        line.decode("utf-8")
-        if b"\r" in line:
+        if "\r" in line.decode("utf-8"):
             break
         if not line:
             if data:
@@ -137,7 +136,7 @@ class DiscoveryTransport:
             expired = time.monotonic() >= self.deadline or isinstance(error, TimeoutError)
             if (
                 (expired or isinstance(error, KeyboardInterrupt))
-                and self.version == MCP_PROTOCOL_VERSIONS[1]
+                and self.version in SESSION_VERSIONS
                 and request["method"].endswith("/list")
             ):
                 self.deadline = time.monotonic() + 1

@@ -28,6 +28,41 @@ use guard_contracts::{
 };
 use serde_json::{json, Value};
 
+/// Transport and downgrade order for hosts with an earlier resident.
+pub(crate) fn transport() -> Value {
+    json!({
+        "operation": {
+            "operation": "hook_decide",
+            "feature": guard_contracts::HOOK_DECISION_FEATURE,
+            "prefix": "native_hook_decision",
+            "request_schema": guard_contracts::HOOK_DECISION_REQUEST_SCHEMA,
+            "result_schema": guard_contracts::HOOK_DECISION_RESULT_SCHEMA,
+            "request_id_prefix": "hook-decision",
+            "timeout_seconds": 5
+        },
+        "feature": guard_contracts::HOOK_DECISION_REVIEW_RESPONSE_FEATURE,
+        "reply": {
+            "kind": "string",
+            "response": "object"
+        },
+        "approval": [
+            "approval_url",
+            "request_id",
+            "approval_center_url"
+        ],
+        "kind": "paused_review",
+        "attempts": [
+            "review",
+            "verdict",
+            "standalone"
+        ],
+        "queue_attempts": [
+            "resident",
+            "standalone"
+        ]
+    })
+}
+
 use crate::blocked_request_mode::{
     approval_wait_hint_for_home, falsy_or_text, safe_alternative_block,
     safe_alternative_reason_with_retry, BLOCKED_REASON,
@@ -133,6 +168,13 @@ fn respond(
     link: impl FnOnce(&str, &str, &str) -> Option<String>,
 ) -> Result<SilentReviewBlockV1, String> {
     let result: &Object = &inputs.result;
+    if crate::browser_leak::is_quiet_hold(result) {
+        // The hold names the safe other way, so the agent goes on: no link, and nothing to wait for.
+        let reason = falsy_or_text(result.get("reason"), BLOCKED_REASON).ok_or(INVALID)?;
+        return Ok(SilentReviewBlockV1 {
+            response: safe_alternative_block(&inputs.harness, result, reason),
+        });
+    }
     // A review that never reached the inbox has no setup row to point at.
     let setup = inputs.setup_reason.as_deref().filter(|_| inputs.queued);
     let mut reason = match setup.filter(|text| !text.is_empty()) {
@@ -216,3 +258,7 @@ fn respond(
 #[cfg(test)]
 #[path = "hook_decision_review_response_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hook_decision_review_held_tests.rs"]
+mod held_tests;

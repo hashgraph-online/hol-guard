@@ -183,3 +183,166 @@ fn an_unknown_or_forged_marker_refuses_by_name() {
         assert_eq!(ensure_schema(&db, 4), refused, "{version}");
     }
 }
+
+#[test]
+fn bootstrap_non_strict_matches_writer_schema_for_known_markers_without_pack_activation() {
+    use super::schema::bootstrap_schema;
+
+    for version in 1..=6 {
+        let db = store();
+        db.execute_batch(
+            "create table extension_control_schema_migration (
+             singleton integer primary key check (singleton=1),
+             version integer not null, checksum text not null)",
+        )
+        .unwrap();
+        let checksum = hex::encode(Sha256::digest(
+            format!("hol-guard.extension-control-authority.schema.v{version}").as_bytes(),
+        ));
+        db.execute(
+            "insert into extension_control_schema_migration values(1,?,?)",
+            rusqlite::params![version, checksum],
+        )
+        .unwrap();
+        assert!(bootstrap_schema(&db).unwrap());
+        assert_eq!(marker(&db), version.max(4));
+        assert_eq!(
+            has_table(&db, "extension_command_pack_activation"),
+            version >= 5
+        );
+        assert_eq!(
+            triggers_digest(&db),
+            if version >= 5 {
+                PACK_TRIGGERS_DIGEST
+            } else {
+                LEGACY_TRIGGERS_DIGEST
+            }
+        );
+        assert_eq!(epoch(&db), 0);
+        assert!(bootstrap_schema(&db).unwrap());
+        assert_eq!(epoch(&db), 0);
+    }
+    let db = store();
+    assert!(bootstrap_schema(&db).unwrap());
+    assert_eq!(marker(&db), 4);
+    assert!(!has_table(&db, "extension_command_pack_activation"));
+    assert_eq!(triggers_digest(&db), LEGACY_TRIGGERS_DIGEST);
+}
+
+#[test]
+fn bootstrap_unknown_or_malformed_markers_remain_untouched_and_strict_refuses() {
+    use super::schema::bootstrap_schema;
+    use rusqlite::types::Value;
+
+    for (version, checksum) in [
+        (
+            Value::Integer(7),
+            Value::Text(hex::encode(Sha256::digest(
+                b"hol-guard.extension-control-authority.schema.v7",
+            ))),
+        ),
+        (Value::Integer(4), Value::Text("forged".into())),
+        (Value::Text("4x".into()), Value::Text("forged".into())),
+        (Value::Real(4.5), Value::Text("forged".into())),
+        (Value::Integer(4), Value::Blob(vec![255, 0, 39])),
+        (Value::Blob(vec![255, 0, 39]), Value::Text("forged".into())),
+    ] {
+        let db = store();
+        db.execute_batch(
+            "create table extension_control_schema_migration (
+             singleton integer primary key check (singleton=1),
+             version integer not null, checksum text not null)",
+        )
+        .unwrap();
+        db.execute(
+            "insert into extension_control_schema_migration values(1,?,?)",
+            rusqlite::params![&version, &checksum],
+        )
+        .unwrap();
+        let before = db.total_changes();
+        assert!(!bootstrap_schema(&db).unwrap());
+        assert_eq!(db.total_changes(), before);
+        assert!(!has_table(&db, "extension_control_authority_snapshot"));
+        assert!(!has_table(&db, "extension_control_authority_epoch"));
+        assert_eq!(
+            db.query_row(
+                "select version,checksum from extension_control_schema_migration",
+                [],
+                |row| Ok((row.get::<_, Value>(0)?, row.get::<_, Value>(1)?))
+            )
+            .unwrap(),
+            (version, checksum)
+        );
+        assert_eq!(
+            ensure_schema(&db, 4),
+            Err(Fault::Tampered(
+                "unsupported or invalid extension control schema".into()
+            ))
+        );
+        assert_eq!(db.total_changes(), before);
+    }
+}
+
+#[test]
+fn bootstrap_keeps_sqlite_failure_typed_and_strict_writer_keeps_degraded_fault() {
+    use super::schema::bootstrap_schema;
+    use crate::guard_store_db::StoreError;
+
+    let db = store();
+    db.execute("create table extension_control_schema_migration(singleton integer primary key, invalid text)", []).unwrap();
+    assert!(matches!(bootstrap_schema(&db), Err(StoreError::Sqlite(_))));
+    assert_eq!(
+        ensure_schema(&db, 4),
+        Err(Fault::Degraded(
+            "extension control authority store unavailable".into()
+        ))
+    );
+    assert!(!has_table(&db, "extension_control_authority_snapshot"));
+}
+
+#[test]
+fn bootstrap_invalid_sqlite_text_is_a_typed_read_failure_but_writer_stays_tampered() {
+    use super::schema::bootstrap_schema;
+    use crate::guard_store_db::StoreError;
+    use rusqlite::types::Type;
+
+    // SQLite can store invalid UTF-8 in a TEXT value. Python's default
+    // sqlite3 fetchone rejects it before non-strict marker validation.
+    for (column, values) in [
+        (0, "cast(x'ff' as text), 'forged'"),
+        (1, "4, cast(x'ff' as text)"),
+    ] {
+        let db = store();
+        db.execute_batch(
+            "create table extension_control_schema_migration (
+             singleton integer primary key check (singleton=1),
+             version integer not null, checksum text not null)",
+        )
+        .unwrap();
+        db.execute_batch(&format!(
+            "insert into extension_control_schema_migration values(1,{values})"
+        ))
+        .unwrap();
+        let before = db.total_changes();
+        assert!(matches!(
+            bootstrap_schema(&db),
+            Err(StoreError::Sqlite(rusqlite::Error::FromSqlConversionFailure(index, Type::Text, _)))
+                if index == column
+        ));
+        assert_eq!(
+            ensure_schema(&db, 4),
+            Err(Fault::Tampered(
+                "unsupported or invalid extension control schema".into()
+            ))
+        );
+        assert_eq!(db.total_changes(), before);
+        assert!(!has_table(&db, "extension_control_authority_snapshot"));
+        assert!(!has_table(&db, "extension_control_authority_epoch"));
+        let (version, checksum): (String, String) = db.query_row(
+            "select hex(cast(version as blob)),hex(cast(checksum as blob)) from extension_control_schema_migration",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        assert_eq!(if column == 0 { version } else { checksum }, "FF");
+    }
+}

@@ -14,6 +14,7 @@ use serde_json::Value;
 struct View {
     session: Option<String>,
     granted: Vec<PathBuf>,
+    lent: Vec<PathBuf>,
 }
 
 thread_local! {
@@ -75,6 +76,104 @@ pub fn open(
     set(session, granted)
 }
 
+/// [`open`], and lend the run the paths in other projects and temporary
+/// folders that `command` names (`workspace_contained_lent`).
+pub fn open_lending(
+    command: &str,
+    guard_home: Option<&Path>,
+    harness: &str,
+    session: Option<&str>,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> Scope {
+    let scope = open(guard_home, harness, session, workspace, home);
+    let lent = loan(command, guard_home, harness, session, workspace, home);
+    VIEW.with(|view| view.borrow_mut().lent = lent);
+    scope
+}
+
+/// Whether the loan in hand would be given again as it is. The launch asks
+/// once it has noted which files the lent paths lead to, so what it hands to
+/// the box is what passed the screens, and not a folder put there since.
+pub fn lends_again(
+    command: &str,
+    guard_home: Option<&Path>,
+    harness: &str,
+    session: Option<&str>,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> bool {
+    let given = lent();
+    given.is_empty() || given == loan(command, guard_home, harness, session, workspace, home)
+}
+
+#[cfg(unix)]
+fn loan(
+    command: &str,
+    guard_home: Option<&Path>,
+    harness: &str,
+    session: Option<&str>,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    if !crate::contained_entry::enabled(guard_home, harness) {
+        return Vec::new();
+    }
+    let lent =
+        crate::pretool::workspace_contained::lent::lent(command, workspace, home, guard_home);
+    let named = session.zip(guard_home).map_or(0, |(session, guard)| {
+        crate::contained_prompt_reads::granted(guard, harness, session).len()
+    });
+    with_room(lent, named)
+}
+
+/// Off Unix nothing is lent.
+#[cfg(not(unix))]
+fn loan(
+    _command: &str,
+    _guard_home: Option<&Path>,
+    _harness: &str,
+    _session: Option<&str>,
+    _workspace: &Path,
+    _home: Option<&Path>,
+) -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// `lent`, or nothing when the box may have no room for all of it: a run is
+/// given what the user approved, then the `named` paths of their prompts, and
+/// a loan only what is left. The checks then never count on a path the box
+/// would leave out.
+#[cfg(unix)]
+fn with_room(lent: Vec<PathBuf>, named: usize) -> Vec<PathBuf> {
+    use crate::contained_prompt_reads::{MAX_APPROVED_ROOTS, MAX_ROOTS};
+    if MAX_APPROVED_ROOTS + named + lent.len() > MAX_ROOTS {
+        return Vec::new();
+    }
+    lent
+}
+
+/// The paths the run in hand is lent, for the launch to hand to its box.
+pub fn lent() -> Vec<PathBuf> {
+    VIEW.with(|view| view.borrow().lent.clone())
+}
+
+/// Whether the run in hand is lent the full path `written`, to read.
+#[cfg(unix)]
+pub(crate) fn lends(written: &str) -> bool {
+    VIEW.with(|view| {
+        let view = view.borrow();
+        !view.lent.is_empty()
+            && crate::pretool::workspace_contained::lent::covers(&view.lent, written)
+    })
+}
+
+/// Off Unix nothing is lent.
+#[cfg(not(unix))]
+pub(crate) fn lends(_written: &str) -> bool {
+    false
+}
+
 /// Off Unix the workspace sandbox does not run, so only the session is kept.
 #[cfg(not(unix))]
 pub fn open(
@@ -91,6 +190,7 @@ fn set(session: Option<&str>, granted: Vec<PathBuf>) -> Scope {
     let next = View {
         session: session.map(str::to_owned),
         granted,
+        lent: Vec::new(),
     };
     Scope(VIEW.with(|view| view.replace(next)))
 }
@@ -141,4 +241,24 @@ pub(crate) fn another_sessions(path: &Path) -> bool {
         let view = view.borrow();
         view.session.is_none() || names.get(tree + 2).copied() != view.session.as_deref()
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::with_room;
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_loan_is_made_only_when_the_box_has_room_for_all_of_it() {
+        let paths = |count: usize| -> Vec<PathBuf> {
+            (0..count)
+                .map(|at| PathBuf::from(format!("/data/{at}")))
+                .collect()
+        };
+        assert_eq!(with_room(paths(8), 0), paths(8));
+        assert_eq!(with_room(paths(3), 5), paths(3));
+        for (lent, named) in [(9, 0), (4, 5), (1, 8), (1, 16)] {
+            assert!(with_room(paths(lent), named).is_empty(), "{lent} {named}");
+        }
+    }
 }

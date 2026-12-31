@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -16,10 +15,11 @@ from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
 from codex_plugin_scanner.guard.cli import commands_hook_native_authority
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from codex_plugin_scanner.guard.hook_failure_bridge import RUNTIME_MISSING
 from codex_plugin_scanner.guard.runtime.actions import normalize_harness_payload
 from tests import harness_ops_support as harness_support
+from tests.bounded_cli_hook_test_support import RUNTIME_MISSING
 from tests.native_command_test_support import inspect_command_native_test as inspect_command
+from tests.native_receipt_support import native_receipts
 
 
 def _ctx(tmp_path: Path) -> HarnessContext:
@@ -209,8 +209,13 @@ def test_hermes_bridge_render_stops_at_the_hook_deadline(tmp_path: Path, monkeyp
 
 
 def test_bridge_failure_for_an_observing_event_stays_silent(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(commands_hook_native_authority, "native_hook_failure", lambda *_args, **_kwargs: None)
-    assert commands_hook_native_authority._failure_output("hermes", "Stop", "unavailable") == ("", "", 0)
+    monkeypatch.setattr(commands_hook_native_authority, "native_cli_hook_emit", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_runner_authority.native_runner_authority", lambda *a, **kw: {}
+    )
+    assert commands_hook_native_authority._bridge_hook_output(
+        "hermes", {}, event_name="Stop", guard_home=None, deadline=None
+    ) == ("", "", 0)
 
 
 @pytest.mark.usefixtures("native_hook_force")
@@ -255,10 +260,8 @@ def test_pretool_call_records_runtime_receipt(
         ]
     )
     captured = capsys.readouterr()
-    with sqlite3.connect(home_dir / "guard.db") as connection:
-        receipts = list(connection.execute("select harness, decision from native_hook_decision_receipts"))
     assert returncode == 2, captured.out
-    assert receipts == [("hermes", "deny")]
+    assert native_receipts(home_dir) == [("hermes", "deny")]
     native = json.loads(captured.out.strip().splitlines()[-1])
     assert native["decision"] == "block"
     assert "hookSpecificOutput" not in native
@@ -380,14 +383,14 @@ def test_the_fail_closed_render_gets_one_delivery_floor(tmp_path: Path, monkeypa
 
     recorded: list[float | None] = []
 
-    def record(*_args: object, **kwargs: object) -> tuple[str, int]:
-        deadline = kwargs.get("deadline")
+    def record(*_args: object, **kwargs: object) -> dict[str, object]:
+        deadline = kwargs.get("deadline_monotonic")
         assert deadline is None or isinstance(deadline, float)
         recorded.append(deadline)
-        return "{}", 2
+        return {"document": "{}", "exit_code": 2}
 
     monkeypatch.setattr(commands_hook_native_authority, "native_cli_hook_emit", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(commands_hook_native_authority, "native_hook_failure", record)
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_runner_authority.native_runner_authority", record)
     started = time.monotonic()
     code = commands_hook_native_authority.emit_hook_review(
         "hermes",

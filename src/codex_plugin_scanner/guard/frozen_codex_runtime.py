@@ -25,7 +25,6 @@ if TYPE_CHECKING:
     from .native_daemon_manage import GuardDaemonHookFailureKind
 
 from .frozen_runtime_commands import (
-    FROZEN_CODEX_BRIDGE_ARG,
     FROZEN_DAEMON_RECOVER_ARG,
     FROZEN_DAEMON_SERVE_ARG,
     consume_frozen_daemon_serve_gate,
@@ -33,10 +32,8 @@ from .frozen_runtime_commands import (
     is_frozen_guard_runtime,
 )
 
-_FROZEN_BRIDGE_ARG = FROZEN_CODEX_BRIDGE_ARG
 _FROZEN_DAEMON_RECOVER_ARG = FROZEN_DAEMON_RECOVER_ARG
 _FROZEN_DAEMON_SERVE_ARG = FROZEN_DAEMON_SERVE_ARG
-_STALE_BRIDGE_HOOK = "HOL Guard's Codex hook is out of date. Run `hol-guard repair` to restore protection."
 
 
 def install_frozen_codex_runtime(*, force: bool = False) -> bool:
@@ -68,19 +65,18 @@ def run_frozen_internal_command(
         return None
 
     operation, raw_payload = process_argv[1], process_argv[2]
-    if operation == _FROZEN_BRIDGE_ARG:
-        # A hook written by an older frozen build names the removed Python
-        # launcher. Codex blocks the call on exit code 2 and shows the hint;
-        # repair rewrites the hook to the native runtime.
-        sys.stderr.write(_STALE_BRIDGE_HOOK + "\n")
-        return 2
-
     if operation == _FROZEN_DAEMON_RECOVER_ARG:
         return _schedule_frozen_daemon_recovery(raw_payload)
     if operation == _FROZEN_DAEMON_SERVE_ARG:
         if not gate_already_released:
             consume_frozen_daemon_serve_gate(process_argv)
         return _run_frozen_daemon_serve(raw_payload)
+    from .native_hook_availability import offline_availability
+
+    stale = offline_availability()["stale_codex_bridge"]
+    if operation == stale["marker"]:
+        sys.stderr.write(stale["message"] + "\n")
+        return int(stale["status"])
     return None
 
 

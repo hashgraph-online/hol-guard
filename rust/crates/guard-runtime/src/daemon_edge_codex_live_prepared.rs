@@ -18,7 +18,7 @@ use super::{
 };
 
 pub(super) const CODEX_LIVE_PREPARED: &str = "hook.codex_live_prepared";
-const CODEX_LIVE_PREPARED_DOMAIN: &[u8] = b"hol-guard:codex-live-prepared:v1\0";
+use crate::daemon_edge::live_verify::DOMAIN as CODEX_LIVE_PREPARED_DOMAIN;
 const OUTBOX_WAKE_WAIT: Duration = Duration::from_secs(5);
 
 pub(super) fn call_codex_live_store(
@@ -125,47 +125,35 @@ pub(super) fn native_admission_retry(
     }
 }
 
-/// Select the review inputs already bound to the waiting approval by the store.
-/// An absent projection leaves older residents' preparation usable.
-pub(super) fn codex_live_projected_review(prepared: &Value, request_id: &str) -> Option<Value> {
-    let original = prepared.get("original_input")?;
-    let projected = &prepared["precheck"];
-    let facts = &projected["facts"];
-    let precheck = &original["precheck"];
-    let workspace = &projected["workspace"];
-    let payload = &original["hook_payload"];
-    let claimed_hash = &precheck["claimed_saved_allow_hash"];
-    let claimed_id = &precheck["claimed_approval_request_id"];
-    let valid_claim = (claimed_hash.is_null() && claimed_id.is_null())
-        || (claimed_hash.as_str().is_some_and(|hash| !hash.is_empty())
-            && claimed_id.as_str() == Some(request_id));
-    if original.as_object().is_none_or(|fields| fields.len() != 2)
-        || facts["request_id"] != request_id
-        || facts["authority_resolved"] != prepared["authority_resolved"]
-        || !(workspace.is_null() || workspace.is_string())
-        || !payload.is_array()
-        || precheck["review_required"] != true
-        || !precheck.as_object().is_some_and(|fields| {
-            fields.len() == 3
-                && fields.contains_key("claimed_saved_allow_hash")
-                && fields.contains_key("claimed_approval_request_id")
-        })
-        || !valid_claim
-    {
-        return Some(Value::Null);
-    }
-    Some(json!({
-        "workspace": workspace,
-        "claimed_saved_allow_hash": claimed_hash,
-        "claimed_approval_request_id": claimed_id,
-    }))
-}
+pub(super) use crate::daemon_edge::live_session::codex_live_projected_review;
 
 pub(super) fn signed_prepared_args(
     config: &ReadConfig,
-    message: Value,
+    mut message: Value,
 ) -> Result<Value, CallError> {
-    let encoded = serde_json::to_string(&message).map_err(|_| CallError::NoAnswer)?;
+    // Bind the step to this exact request. Omit it at the forwarding limit
+    // just as an earlier producer would.
+    if let Some(review) = message.get("projected_review") {
+        let route = crate::daemon_edge::live_worker_step(
+            review.is_object(),
+            message.get("fresh_review").is_some(),
+        );
+        message["worker_step"] = json!(route);
+    }
+    let mut encoded = serde_json::to_string(&message).map_err(|_| CallError::NoAnswer)?;
+    if message.get("worker_step").is_some()
+        && encoded.len() > (CODEX_LIVE_FORWARD_LIMIT - 2) / 2
+        && serde_json::to_string(&encoded)
+            .map_err(|_| CallError::NoAnswer)?
+            .len()
+            > CODEX_LIVE_FORWARD_LIMIT
+    {
+        message
+            .as_object_mut()
+            .ok_or(CallError::NoAnswer)?
+            .remove("worker_step");
+        encoded = serde_json::to_string(&message).map_err(|_| CallError::NoAnswer)?;
+    }
     let mut mac = Hmac::<Sha256>::new_from_slice(&config.token).map_err(|_| CallError::NoAnswer)?;
     mac.update(CODEX_LIVE_PREPARED_DOMAIN);
     mac.update(encoded.as_bytes());
@@ -257,7 +245,7 @@ pub(super) fn review_only_request(continuation: &Value, projected_payload: Optio
                 "projected_hook_payload": payload,
                 // The store only projects payloads that passed the Codex
                 // PreToolUse precheck. The worker need not route them again.
-                "event_name": "PreToolUse",
+                "event_name": crate::daemon_edge::FRESH_REVIEW_EVENT,
                 "worker_route": crate::hook_worker_route::DEFAULT,
                 "review_budget_ms": FRESH_REVIEW_BUDGET_MS,
                 "workspace_policy_observed": false,

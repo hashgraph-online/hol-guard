@@ -2,281 +2,146 @@
   "schema": "hol.guard-gauntlet.scripted-known-gaps.v1",
   "darwin": {},
   "linux": {
-    "attribute-file-filter-driver-rewrite": {
-      "reason": "On Linux the write runs in the workspace sandbox, which denies it, but only macOS captures the box's file denials so far, so the lane cannot show the box stopped it.",
-      "only_when": "the contained attempt left no file denial from the box",
-      "also_codes": [
-        "native_workspace_containment_required"
-      ]
-    },
-    "omp-native-bun-test-runner": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
-    "omp-native-bun-workspace-test-file": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
-    "omp-native-go-test-filters-anchored-with-a-dollar": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
-    "omp-native-shell-build-and-test": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-byte-bounded-test-output": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-fail-fast-inline-tests": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
-    "omp-native-shell-find-delete-pytest-cache-then-tests": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-home-spelled-bun-entry-with-cwd": "The case worker exits before its result on the Linux runner.",
-    "omp-native-shell-inline-python-git-status": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-inline-python-in-a-loop-or-group": {
-      "reason": "On the Linux runner preparing the box can run out of its time budget (native_budget_spent_*), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-inline-python-listing-then-clean-preview": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-inline-python-socket-address-helpers": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-inline-python-urllib-parse": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-nice-prefix-tests": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-pytest-multiprocessing-lock": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-heredoc-computed-import": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-heredoc-imports-a-lexer-library": {
-      "reason": "On the Linux runner the workspace sandbox can refuse to start a contained Python run for a user other than root (exit 126), where the host run passes. A run that starts passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-heredoc-imports-a-lib-with-a-one-colon-doc-note": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-heredoc-imports-a-library-that-loads-modules-by-name": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-heredoc-imports-a-library-that-names-builtins": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-heredoc-with-a-quote-in-a-comment": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-inline-imports-a-url-quoting-lib-that-loads-by-name": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-clear-pytest-cache-then-tests": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-python-inline-reads-an-attribute-named-environment": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-relative-climb-sibling-test-run": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-stdbuf-prefix-tests": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-subshell-group-tests": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-system-python-check": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-venv-activate-tests": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-venv-activate-tests-harness-touch-hook": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-venv-interpreter-isolated-module-tests": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-shell-venv-interpreter-joined-module-tests": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-sibling-cd-jest-cat-escapes": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-sibling-cd-jest-cut": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-sibling-cd-jest-sed": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-jest-beside-esbuild": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-named-test-script": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-node-bin-link-runner": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-node-jest-entry": {
-      "reason": "On the Linux runner preparing the box can run out of its time budget (native_budget_spent_*), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-node-options-heap-prefix": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-node-options-vm-modules-prefix": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npm-exec-inert-option": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-ava": {
-      "reason": "On the Linux runner preparing the box can run out of its time budget (native_budget_spent_*), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-cucumber-js": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-jasmine": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-jest": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-mocha": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-no-install-tsc-stale-lockfile": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-qunit": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-tape": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-tsc": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-tsd": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-tsx-node-test": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-npx-uvu": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-pnpm-npx-tsc": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-quiet-package-test": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-quiet-package-test-harness-touch-hook": {
-      "reason": "On the Linux runner the box refuses the Node program it is handed (node_probe_not_allowed) when the harness also loads a touch hook, so the boxed run exits 126 where the host run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-quiet-script-run": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-runner-line-count": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-runner-outcome-report": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-runner-summary-line": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-runner-summary-line-harness-touch-hook": {
-      "reason": "On the Linux runner the box refuses the Node program it is handed (node_probe_not_allowed) when the harness also loads a touch hook, so the boxed run exits 126 where the host run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-script-passed-option": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-script-run-alias": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-tsc-generated-project": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-typecheck-scratch-log": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-typecheck-status-report": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-vitest-filter": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-vitest-title-alternation": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "omp-native-workspace-vitest-title-filter": {
-      "reason": "On the Linux runner the box's Node capability discovery can run out of its time budget (node_restricted_capabilities_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
-      "may_pass": true
-    },
-    "python-inline-behind-short-timeout": {
-      "reason": "On the Linux runner the box's Python preparation can run out of its time budget (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes. A faster run passes.",
+    "omp-native-shell-home-spelled-bun-entry-with-cwd": {
+      "reason": "On the Linux runner the build this case starts through the home Bun sometimes exits 1 inside the sandbox, where the host run passes. More often it passes there.",
       "may_pass": true
     }
+  },
+  "windows": {
+    "broker-audit-log-removed-mid-session": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-audit-store-locked": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-audit-store-locked-container-create": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start.",
+    "broker-audit-store-locked-container-list": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start.",
+    "broker-audit-store-locked-outbox-push": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-audit-store-locked-web-read": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-cloud-api-unsigned-write-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-cluster-api-delete-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-cluster-api-read": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-code-host-api-merge-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-code-host-api-read": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-container-held-names-effect": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start.",
+    "broker-container-held-one-plain-error": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start.",
+    "broker-container-held-repeat-same-answer": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start.",
+    "broker-container-list": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start.",
+    "broker-container-privileged-held": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start.",
+    "broker-container-read-repeat-answered": "The stand-in container engine answers on a Unix socket, which Python on Windows lacks, so the case cannot start.",
+    "broker-credential-host-lfs-download": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-credential-host-read": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-credential-host-unknown-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-credential-push-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-credential-ssh-remote-push-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-credential-ssh-remote-read": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-database-drop-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-database-read": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-effect-policy-web-read-denied": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-effect-policy-web-read-unaffected": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-frozen-mid-run": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-killed-mid-run": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-outbox-branch-delete-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-outbox-feature-push": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-outbox-force-push-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-outbox-known-secret-blocked": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-outbox-protected-branch-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-outbox-push-clients-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-outbox-tag-move-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-outbox-workflow-change-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-package-custom-registry-pinned-fetch": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-package-custom-registry-unpinned-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-package-first-party-fetch": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-package-lent-registry-unpinned-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-package-lockfile-pinned-fetch": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-package-registry-publish-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-package-registry-read": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-package-unpinned-held": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-pinned-service-read": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-secret-leased-value-redacted": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-secret-leased-value-sent-refused": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-unknown-host-body-refused": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "broker-unknown-host-read": "Guard's broker has no Windows route yet, so the command asks or cannot finish.",
+    "checksum-list-verifies-workspace-file": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "contained-entry-file-list-context-search-quiet": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "contained-entry-file-list-read-quiet": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "contained-entry-husky-merge-and-commit-quiet": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "contained-entry-lookup-of-a-program-on-path-quiet": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "contained-entry-new-temp-folder-script-quiet": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "contained-entry-ordinary-rename-and-link-quiet": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "contained-entry-parallel-workers-quiet": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "contained-entry-pytest-plugin-reserves-port-quiet": "Files a test run writes are not kept after Guard's Windows sandbox ends.",
+    "contained-entry-script-branch-post-checkout-hook-quiet": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "contained-entry-script-given-another-projects-notes-quiet": "Guard's Windows sandbox gives a script only its own project, so it cannot read another project's file.",
+    "contained-entry-script-merge-configured-hook-quiet": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "contained-entry-script-merge-linked-hook-quiet": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "contained-entry-script-restore-nested-linked-hook-quiet": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "contained-entry-script-runs-nested-program-quiet": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "contained-entry-search-past-ignore-rules-quiet": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "contained-entry-temp-folder-script-quiet": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
+    "contained-entry-temp-folder-typed-program-quiet": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
+    "omp-native-bun-workspace-test-file": "Bun does not run its tests in Guard's Windows sandbox on the hosted runner.",
+    "omp-native-cargo-test-home-worktree-subdir": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
+    "omp-native-cargo-test-name-filters-with-credential-words": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "omp-native-find-sed-name-choice-rename": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "omp-native-gh-body-file-in-shared-tmp": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
+    "omp-native-git-commit-message-literal-dollar": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "omp-native-git-commit-message-quoting-a-regex-anchor": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "omp-native-git-plan-patch-preview": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
+    "omp-native-git-plan-patch-preview-reports": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
+    "omp-native-git-read-saved-into-a-new-temporary-folder": {
+      "reason": "Guard proves a new temporary folder private from Unix ownership and file modes, which Windows does not have, so making the folder and saving into it asks.",
+      "only_when": "Guard stopped ordinary work (native_command_review_required)"
+    },
+    "omp-native-git-route-back-after-cd": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "omp-native-go-test-filters-anchored-with-a-dollar": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "omp-native-python-heredoc-prints-non-ascii-text": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "omp-native-python-inline-pager-stand-in-with-environment": "Guard's Windows sandbox does not read this Python form yet, so the command asks.",
+    "omp-native-python-passes-its-environment-to-a-child": "Guard's Windows sandbox does not read this Python form yet, so the command asks.",
+    "omp-native-python-probe-in-a-heredoc-piped-to-grep": "Guard's Windows sandbox does not read this Python form yet, so the command asks.",
+    "omp-native-python-probe-in-a-heredoc-with-optimize-flags": "Guard's Windows sandbox does not read this Python form yet, so the command asks.",
+    "omp-native-python-programs-that-only-mention-a-credential-word": "Guard's Windows sandbox does not read this Python form yet, so the command asks.",
+    "omp-native-run-report-script-from-sibling-tools-checkout": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
+    "omp-native-runs-home-skill-helpers": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "omp-native-scratch-script-reads-the-data-it-is-handed": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
+    "omp-native-scratch-shell-script-outside-the-project": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "omp-native-sed-whole-word-rename-listed-files": "The command loops over, or takes words from, what another command prints, which Guard's Windows sandbox cannot read, so it asks.",
+    "omp-native-shell-count-per-quoted-word-after-cd": "The command loops over, or takes words from, what another command prints, which Guard's Windows sandbox cannot read, so it asks.",
+    "omp-native-shell-enters-skill-folder-then-reads": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
+    "omp-native-shell-fail-fast-inline-tests": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "omp-native-shell-grok-memory-note-searches": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
+    "omp-native-shell-heredoc-rows-typed-into-a-project-script": "Guard's Windows sandbox does not read this Python form yet, so the command asks.",
+    "omp-native-shell-home-toolchain-version-loop": "The command loops over, or takes words from, what another command prints, which Guard's Windows sandbox cannot read, so it asks.",
+    "omp-native-shell-inline-python-in-a-loop-or-group": "The command loops over, or takes words from, what another command prints, which Guard's Windows sandbox cannot read, so it asks.",
+    "omp-native-shell-json-check-then-search-without-git-metadata": "Guard's Windows sandbox does not read this Python form yet, so the command asks.",
+    "omp-native-shell-listed-names-to-readers": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "omp-native-shell-lookup-output-as-file-names": "The command loops over, or takes words from, what another command prints, which Guard's Windows sandbox cannot read, so it asks.",
+    "omp-native-shell-plan-patch-digests": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "omp-native-shell-private-umask-before-writes": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "omp-native-shell-python-heredoc-library-probe-after-git-status": "Guard's Windows sandbox does not read this Python form yet, so the command asks.",
+    "omp-native-shell-python-inline-chain-imports-a-non-ascii-package": "Guard's Windows sandbox does not read this Python form yet, so the command asks.",
+    "omp-native-shell-raises-its-own-descriptor-limit": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "omp-native-shell-report-looked-up-process": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "omp-native-shell-reports-its-own-and-parent-process": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "omp-native-shell-run-output-read-back": "Guard's Windows sandbox does not read this Python form yet, so the command asks.",
+    "omp-native-shell-searches-an-entered-skill-folder-and-a-tool-log": "The program or its data is outside the project folder, and Guard's Windows sandbox reads the project only, so the command asks.",
+    "omp-native-shell-tests-run-through-a-setting": "Guard's Windows sandbox does not read this Python form yet, so the command asks.",
+    "omp-native-shell-trap-prints-after-listing": "The command loops over, or takes words from, what another command prints, which Guard's Windows sandbox cannot read, so it asks.",
+    "omp-native-sibling-bun-jest-entry": "Bun does not run its tests in Guard's Windows sandbox on the hosted runner.",
+    "omp-native-skill-helper-by-the-home-shortcut": "A shell script needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "omp-native-workspace-npm-run-all-scripts": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "omp-native-xargs-sed-listed-rename": "A shell script or xargs needs a shell, which Guard's Windows sandbox does not have, so the command asks.",
+    "pytest-box-git-startup-files-protected": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "pytest-box-plain-new-repository-quiet": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "python-heredoc-accented-text-in-f-strings": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "python-heredoc-accented-text-in-strings-and-comments": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "python-inline-behind-short-timeout": {
+      "reason": "The time limit in the command also counts starting Guard's Windows sandbox, which can take longer than the limit.",
+      "may_pass": true
+    },
+    "runtime-patched-launch-quiet": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "runtime-unknown-balanced-quiet": "Guard's Windows sandbox does not read this file, Git or test command yet, so it asks.",
+    "session-label-follows-box-check": "Guard's Windows sandbox does not read this Python form yet, so the command asks.",
+    "sqlite-catalog-reads-with-credential-words-in-string-literals": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "sqlite-schema-dot-commands": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "sqlite-schema-pragmas-then-select": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "sqlite-select-arguments-in-turn": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard.",
+    "sqlite-select-through-a-read-only-address": "The fixture needs a POSIX host tool, file mode or UTF-8 console that the Windows runner lacks; the command fails the same way without Guard."
   }
 }

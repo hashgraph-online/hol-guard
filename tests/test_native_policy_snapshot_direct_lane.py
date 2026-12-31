@@ -5,20 +5,19 @@ import os
 import shlex
 import stat
 import sys
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard import contained_sink_command as sink_command
+from codex_plugin_scanner.guard import native_caller as sink_command
 from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as direct_lane
-from codex_plugin_scanner.guard.native_policy_snapshot_contract import _policy_snapshot_push_bytes_v3
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     DIRECT_LANE_ACK_LEASE_MS,
     DIRECT_LANE_ACK_SCHEMA,
     NativePolicySnapshotDirectLaneAck,
     contained_sink_command,
-    direct_lane_binding,
     direct_lane_integrity_key,
     local_cli_block_rules_present,
     with_direct_hook_state,
@@ -40,49 +39,6 @@ class _Publisher(NativePolicySnapshotDirectLaneAck):
 def _publisher(tmp_path: Path) -> _Publisher:
     (tmp_path / "native-runtime").mkdir(mode=0o700)
     return _Publisher(tmp_path)
-
-
-def test_binding_excludes_hint_only_files_and_keeps_stat_identity(tmp_path: Path) -> None:
-    config = str(tmp_path / "config.toml")
-    binding = direct_lane_binding(
-        inputs=(
-            (config, (1, 2, 3, 4)),
-            (str(tmp_path / "guard.db"), (5, 6, 7, 8)),
-            (str(tmp_path / "guard.db-wal"), None),
-            (str(tmp_path / "native-runtime" / "command-control-authority.v1.json"), (9, 9, 9, 9)),
-            (str(tmp_path / "absent.toml"), None),
-        ),
-        workspaces=(tmp_path / "repo-b", tmp_path / "repo-a", Path("relative")),
-    )
-
-    assert binding == {
-        "workspaces": [str(tmp_path / "repo-a"), str(tmp_path / "repo-b")],
-        "inputs": [
-            {"path": config, "stat": {"mtime_ns": 1, "size": 2, "ino": 3, "ctime_ns": 4}},
-            {"path": str(tmp_path / "absent.toml"), "stat": None},
-        ],
-    }
-
-
-@pytest.mark.parametrize(
-    "inputs",
-    [
-        (("relative.toml", None),),
-        (("/a\0b", None),),
-        (("/a", None), ("/a", None)),
-        (("/a", (-1, -1, 0, 0)),),
-        (("/a", (0, 0, 1 << 64, 0)),),
-    ],
-)
-def test_binding_closes_the_lane_for_inputs_the_resident_cannot_recheck(inputs) -> None:
-    assert direct_lane_binding(inputs=inputs, workspaces=()) is None
-
-
-def test_binding_closes_the_lane_over_resident_limits() -> None:
-    inputs = tuple((f"/inputs/{index}", None) for index in range(257))
-    assert direct_lane_binding(inputs=inputs, workspaces=()) is None
-    workspaces = tuple(Path(f"/work/{index}") for index in range(513))
-    assert direct_lane_binding(inputs=(), workspaces=workspaces) is None
 
 
 def test_ack_follows_the_barrier(tmp_path: Path, native_hook_force: Path) -> None:
@@ -195,20 +151,7 @@ def test_ack_refuses_a_directory_it_does_not_own_as_private(tmp_path: Path, nati
     assert publisher._direct_lane_lease_expires_at_ms == 0
 
 
-def test_push_envelope_carries_the_binding_and_drops_it_when_too_large() -> None:
-    snapshot = {"generation": 1}
-    binding = {"workspaces": ["/work/repo"], "inputs": []}
-
-    request = json.loads(_policy_snapshot_push_bytes_v3(snapshot, direct_lane=binding))["request"]
-    assert request["direct_lane"] == binding
-    assert "direct_lane" not in json.loads(_policy_snapshot_push_bytes_v3(snapshot))["request"]
-
-    oversized = {"workspaces": [f"/work/{'x' * 4000}/{index}" for index in range(512)], "inputs": []}
-    request = json.loads(_policy_snapshot_push_bytes_v3(snapshot, direct_lane=oversized))["request"]
-    assert "direct_lane" not in request
-
-
-def test_direct_hook_state_binds_only_what_the_resident_accepts() -> None:
+def test_direct_hook_state_binds_only_what_the_resident_accepts(native_hook_force: Path) -> None:
     binding = {"workspaces": ["/work/repo"], "inputs": []}
     bound = with_direct_hook_state(
         binding,
@@ -224,6 +167,7 @@ def test_direct_hook_state_binds_only_what_the_resident_accepts() -> None:
         "local_cli_block_rules": False,
         "evidence_drain": True,
     }
+    assert bound is not None and isinstance(bound["harness_postures"], dict)
     assert list(bound["harness_postures"]) == ["codex", "cursor"]
     assert (
         with_direct_hook_state(
@@ -233,6 +177,14 @@ def test_direct_hook_state_binds_only_what_the_resident_accepts() -> None:
     )
 
     # Unacceptable fields are left out so the resident defers as incomplete.
+    earlier = {
+        **binding,
+        "home_dir": "/old",
+        "harness_postures": {"cursor": "watch"},
+        "contained_sink_command": ["/old/sink"],
+        "integrity_key_b64": "YWJj",
+        "integrity_key_id": "old",
+    }
     for home_dir, postures in (
         ("relative/home", {}),
         ("", {}),
@@ -242,25 +194,34 @@ def test_direct_hook_state_binds_only_what_the_resident_accepts() -> None:
         ("/home/guard", {f"h{index}": "watch" for index in range(33)}),
     ):
         bound = with_direct_hook_state(
-            binding, home_dir=home_dir, harness_postures=postures, local_cli_block_rules=True, evidence_drain=False
+            earlier, home_dir=home_dir, harness_postures=postures, local_cli_block_rules=True, evidence_drain=False
         )
         assert bound is not None and bound["local_cli_block_rules"] is True
+        assert bound["workspaces"] == binding["workspaces"] and bound["inputs"] == []
+        assert not {"integrity_key_b64", "integrity_key_id", "contained_sink_command"} & bound.keys()
         assert bound["evidence_drain"] is False
         assert ("home_dir" in bound) == (home_dir == "/home/guard")
         assert ("harness_postures" in bound) == (home_dir != "/home/guard")
 
 
-def test_connector_setup_notice_is_bound_only_when_the_drain_raises_it() -> None:
+def test_connector_setup_notice_is_bound_only_when_the_drain_raises_it(native_hook_force: Path) -> None:
     binding = {"workspaces": ["/work/repo"], "inputs": []}
-    state = {"home_dir": "/home/guard", "harness_postures": {}, "local_cli_block_rules": False, "evidence_drain": True}
+    bind = partial(
+        with_direct_hook_state,
+        binding,
+        home_dir="/guard",
+        harness_postures={},
+        local_cli_block_rules=False,
+        evidence_drain=True,
+    )
     # An old resident rejects unknown binding fields, so the default omits it.
-    assert "connector_setup_notice" not in with_direct_hook_state(binding, **state)
-    assert "connector_setup_notice" not in with_direct_hook_state(binding, **state, connector_setup_notice=False)
-    bound = with_direct_hook_state(binding, **state, connector_setup_notice=True)
+    for result in (bind(), bind(connector_setup_notice=False)):
+        assert result is not None and "connector_setup_notice" not in result
+    bound = bind(connector_setup_notice=True)
     assert bound is not None and bound["connector_setup_notice"] is True
 
 
-def test_resident_activity_is_bound_only_when_the_drain_skips_it() -> None:
+def test_resident_activity_is_bound_only_when_the_drain_skips_it(native_hook_force: Path) -> None:
     binding: dict[str, object] = {"workspaces": ["/work/repo"], "inputs": []}
 
     def bound(*, resident_activity: bool = False) -> dict[str, object]:
@@ -316,8 +277,10 @@ def test_local_cli_rule_change_closes_only_the_direct_lane(tmp_path: Path, nativ
     publisher._direct_lane_local_cli_revision = 5
     publisher._publish_direct_lane_ack({"generation": 4, "policy_digest": DIGEST})
     assert json.loads(ack.read_bytes())["generation"] == 4
-    publisher._recheck_direct_lane_local_cli(-1)
+    assert publisher._recheck_direct_lane_local_cli(-1) is True
     assert not ack.exists()
+    # A lane that is already closed queues nothing more.
+    assert publisher._recheck_direct_lane_local_cli(-1) is False
 
 
 def test_evidence_drain_binds_only_while_enabled(tmp_path: Path, native_hook_force: Path) -> None:
@@ -414,7 +377,7 @@ def test_the_lane_binds_a_home_only_when_the_daemon_gives_hooks_its_own(
     assert len(publishes) == 2
 
 
-def test_the_sink_command_binds_only_when_the_resident_accepts_it() -> None:
+def test_the_sink_command_binds_only_when_the_resident_accepts_it(native_hook_force: Path) -> None:
     binding = {"workspaces": ["/work/repo"], "inputs": []}
     command = contained_sink_command()
     assert command is not None
@@ -445,7 +408,7 @@ def test_the_sink_command_binds_only_when_the_resident_accepts_it() -> None:
         assert "contained_sink_command" not in bind(rejected)
 
 
-def test_the_integrity_key_is_read_never_minted() -> None:
+def test_the_integrity_key_is_read_never_minted(native_hook_force: Path) -> None:
     calls: list[bool] = []
 
     class _Store:
@@ -507,7 +470,7 @@ def test_the_bound_sink_command_starts_the_command_the_daemon_routes(
     workspace = tmp_path / "repo"
     workspace.mkdir()
     payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "pytest -q"}}
-    response = {
+    response: dict[str, object] = {
         "decision": "deny",
         "policy_action": "sandbox-required",
         "reason_code": "native_workspace_containment_required",

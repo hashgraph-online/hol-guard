@@ -344,3 +344,85 @@ fn a_restored_release_replaces_a_published_root_of_the_upgrade_engine() {
     assert_eq!(state.identity["profile"], "installed");
     assert_eq!(floor_version(&key, &restored), "3.56.0a3");
 }
+
+/// The same observation once every proof it needed was read.
+fn completed(key: &[u8], observed: &Value) -> String {
+    let mut state = Security::decode(observed["record"].as_str().unwrap(), key).unwrap();
+    state.pending = false;
+    state.encode(key).unwrap()
+}
+
+#[test]
+fn a_catalog_refresh_leaves_a_complete_root_of_another_engine_alone() {
+    let key = [7; 32];
+    let release = installed('a', "3.55.1", 3);
+    let floor = crate::pack_lifecycle::enrolled_floor(&release.1, &key);
+    let published = remote('d', "900.1", 3);
+    let observed = begin_remote(&key, None, &floor, &published, &release);
+    let record = completed(&key, &observed);
+
+    // One refresh observes the installed bundle, then the published Root.
+    // Neither writes a record, so policy admission never closes.
+    let ignored = begin(&key, Some(&record), &floor, &release);
+    assert_eq!(ignored, json!({"ignored":true}));
+    let again = begin_remote(&key, Some(&record), &floor, &published, &release);
+    assert_eq!(again["record"], json!(record));
+    assert_eq!(again["pending"], false);
+}
+
+#[test]
+fn a_bundle_listing_other_revocations_is_refused_over_a_complete_root() {
+    let key = [7; 32];
+    let release = installed('a', "3.55.1", 3);
+    let floor = crate::pack_lifecycle::enrolled_floor(&release.1, &key);
+    let observed = begin_remote(&key, None, &floor, &remote('d', "900.1", 3), &release);
+    let record = completed(&key, &observed);
+
+    // Same authority and epoch, different list: never passed over in silence.
+    let (publication, mut identity) = release.clone();
+    let publication = publication.replace(
+        "\"revoked\":[]",
+        "\"revoked\":[{\"extension_id\":\"example\"}]",
+    );
+    identity["root"] = hex::encode(Sha256::digest(publication.as_bytes())).into();
+    let refused = begin_under(
+        &key,
+        Some(&record),
+        &floor,
+        &(publication, identity),
+        &release,
+    );
+    assert_eq!(refused, json!({"error":"active_security_epoch_reused"}));
+}
+
+#[test]
+fn a_complete_root_of_another_engine_is_taken_back_for_another_activation() {
+    let key = [7; 32];
+    let upgrade = installed('b', "3.56.0a3", 3);
+    let previous = installed('a', "3.55.1", 3);
+    let floor = crate::pack_lifecycle::enrolled_floor(&previous.1, &key);
+    let observed = begin_remote(&key, None, &floor, &remote('b', "900.1", 3), &upgrade);
+    let record = completed(&key, &observed);
+
+    // The proofs were read for the upgrade's activation, not this one.
+    let restored = begin(&key, Some(&record), &floor, &previous);
+    assert_eq!(restored["pending"], true, "{restored}");
+    let state = Security::decode(restored["record"].as_str().unwrap(), &key).unwrap();
+    assert_eq!(state.identity["profile"], "installed");
+}
+
+#[test]
+fn a_complete_remote_root_still_yields_to_a_newer_installed_authority() {
+    let key = [7; 32];
+    let admitted = installed('a', "3.55.1", 2);
+    let newer = installed('a', "3.55.2", 3);
+    let floor = crate::pack_lifecycle::enrolled_floor(&admitted.1, &key);
+    let observed = begin_remote(&key, None, &floor, &remote('d', "900.1", 2), &admitted);
+    let record = completed(&key, &observed);
+
+    // The same activation still holds; only the bundle's authority moved on.
+    let taken = begin_under(&key, Some(&record), &floor, &newer, &admitted);
+    assert_eq!(taken["pending"], true, "{taken}");
+    let state = Security::decode(taken["record"].as_str().unwrap(), &key).unwrap();
+    assert_eq!(state.authority, 3);
+}

@@ -68,7 +68,7 @@ use crate::pyjson::in_surrogate_plane;
 #[cfg(all(test, unix))]
 use launch::client;
 use launch::RuntimeInputs;
-pub(crate) use launch::{run, run_frozen, run_frozen_managed};
+pub(crate) use launch::{run, run_frozen};
 
 pub(crate) const BRIDGE_COMMAND: &str = "cursor-hook-bridge";
 pub(crate) const BRIDGE_FEATURE: &str = "cursor-hook-bridge-v1";
@@ -83,8 +83,10 @@ const FROZEN_CLIENT_COMMAND: &str = "__guard-cursor-hook";
 /// The harness name of the client's daemon route, `/v1/hooks/cursor`.
 const DAEMON_HARNESS: &str = "cursor";
 const PROJECT_DIR_ENV: &str = "CURSOR_PROJECT_DIR";
-/// The names `_prepare_cursor_hook_payload` gives the `after*` observers.
-const PREPARED_AFTER_EVENTS: [&str; 2] = ["afterShellExecution", "afterMCPExecution"];
+/// The names `_prepare_cursor_hook_payload` gives the `after*` observers. and
+/// the start of a session, which it leaves as Cursor spells it.
+const PREPARED_AFTER_EVENTS: [&str; 3] =
+    ["afterShellExecution", "afterMCPExecution", "sessionStart"];
 /// The event the bridge names a prompt for the resident.
 const USER_PROMPT_SUBMIT: &str = "UserPromptSubmit";
 /// The keys the daemon reads a hook's event from before `hook_event_name`.
@@ -472,6 +474,7 @@ fn successor_reply(_client: &Client, _python_argv: &[String], _raw: &[u8]) -> Op
 
 #[path = "cursor_hook_bridge_launch.rs"]
 mod launch;
+pub(crate) use launch::transport;
 
 #[path = "cursor_hook_bridge_daemon.rs"]
 mod daemon;

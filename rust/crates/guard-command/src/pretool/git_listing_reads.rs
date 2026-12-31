@@ -86,11 +86,11 @@ pub(crate) fn reads_index(subcommand: &str, rest: &[String]) -> bool {
 }
 
 /// Positions in `arguments` of the index-stage object names a `show`,
-/// `cat-file` or `rev-parse` was given: `:path` and `:<stage>:path` name the
-/// blob the index holds for `path`, the staged copy `git diff --cached`
-/// already prints. They share a leading colon with magic pathspecs, which
-/// the read screen refuses, but only before `--` and only in these three
-/// subcommands is the word an object name. The path itself still passes the
+/// `cat-file`, `rev-parse` or `diff` was given: `:path` and `:<stage>:path`
+/// name the blob the index holds for `path`, the staged copy
+/// `git diff --cached` already prints. They share a leading colon with magic
+/// pathspecs, which the read screen refuses, but only before `--` and only in
+/// these subcommands is the word an object name. The path itself still passes the
 /// sensitive-path screen, and the configuration probe treats the read as
 /// one that loads the index.
 pub(crate) fn index_stage_object_positions(
@@ -106,7 +106,10 @@ pub(crate) fn index_stage_object_positions(
     let Some((subcommand, rest)) = inspected.split_first() else {
         return Vec::new();
     };
-    if !matches!(subcommand.as_str(), "show" | "cat-file" | "rev-parse") {
+    if !matches!(
+        subcommand.as_str(),
+        "show" | "cat-file" | "rev-parse" | "diff"
+    ) {
         return Vec::new();
     }
     rest.iter()

@@ -6,6 +6,12 @@ pub(crate) fn evaluate(
     budget: &crate::request_context_op::Budget,
 ) -> Result<Value, &'static str> {
     budget.check()?;
+    // New clients must not receive a legacy inline plan with pytest's shell grants.
+    // Keep the old spelling for clients upgrading their resident first.
+    let operation = match operation {
+        "prepare_inline_scoped" => "prepare_inline",
+        other => other,
+    };
     let bytes = serde_json::to_vec(input).map_err(|_| "native_restricted_pytest_input_invalid")?;
     if bytes.len() > 2 * 1024 * 1024 || operation.len() > 64 {
         return Err("native_restricted_pytest_input_invalid");
@@ -17,6 +23,7 @@ pub(crate) fn evaluate(
             | "linux_elf_loader"
             | "linux_socket_filter"
             | "linux_mount_targets"
+            | "linux_node_option"
             | "linux_validate_records"
     ) {
         let result = crate::restricted_linux_launch::evaluate(operation, input, budget.deadline());
@@ -28,6 +35,21 @@ pub(crate) fn evaluate(
                 spent
             });
         }
+        return Ok(result);
+    }
+    if operation == "contained_wrapper_scope" {
+        let result = crate::contained_run_directory::wrapper_scope(input);
+        budget.check()?;
+        return Ok(result);
+    }
+    if operation == "contained_plan_matches_steps" {
+        let result = crate::contained_authorization_plan::bound_steps(input);
+        budget.check()?;
+        return Ok(result);
+    }
+    if operation == "contained_plan_matches" {
+        let result = crate::contained_authorization_plan::matches_plan(input);
+        budget.check()?;
         return Ok(result);
     }
     if operation == "contained_test_request" {

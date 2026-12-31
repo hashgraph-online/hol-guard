@@ -16,6 +16,7 @@ from ci.gauntlet.fixtures import (
     HOME_TOOLCHAIN_LAUNCHER_TEXT,
 )
 from ci.gauntlet.storefront_fixtures import write_storefront
+from tests.benign_fp_gate_browser_checks import write_browser_checks
 from tests.benign_fp_gate_configs import (
     KUBECONFIG,
     LFS_GITCONFIG,
@@ -48,6 +49,11 @@ def write_home_tree(home: Path) -> None:
     # A home Cargo configuration that caps parallel builds, as on a laptop
     # shared with other work. It names no program, so Cargo's manifest
     # questions keep their answer from every checkout below the home.
+    # The public browser driver, started the way its own instructions say.
+    _write(
+        home / ".claude.json",
+        '{"mcpServers": {"playwright": {"command": "npx", "args": ["@playwright/mcp@latest"]}}}\n',
+    )
     _write(home / ".cargo" / "config.toml", "[build]\njobs = 2\n")
     # A checkout whose Cargo configuration hands `rustc` a codegen backend
     # library, which `rustc` loads while it answers the target query.
@@ -158,6 +164,7 @@ def write_home_tree(home: Path) -> None:
         home / ".agents/skills/x/scripts/post-notes.py",
         "import urllib.request\nurllib.request.urlopen('https://example.invalid/notes')\n",
     )
+    _write(home / ".agent/skills/x/scripts/run.sh", "#!/bin/sh\necho fixture\n")
     _write(home / ".toolkit-notes/scripts/summarize.py", "print('summary')\n")
     _write(home / ".toolkit-notes/.state/summarize.py", "print('state')\n")
     # A directory of local services an agent runs beside its checkouts. The
@@ -179,6 +186,11 @@ def write_home_tree(home: Path) -> None:
         "export default function Overview() {\n  return null;\n}\n",
     )
     write_sibling_documents(home / "other-project")
+    # The files it publishes for GitHub. They open from this session only because
+    # the sibling commits them, so they have to exist before its baseline commit.
+    sibling_github = home / "other-project" / ".github"
+    _write(sibling_github / "actions" / "setup" / "action.yml", "name: setup\nruns:\n  using: composite\n  steps: []\n")
+    _write(sibling_github / "ISSUE_TEMPLATE" / "bug.yml", "name: Bug report\nbody: []\n")
     # Sibling checkout's committed lockfile: the probe that globs for one has to
     # find it, or the read is allowed for naming nothing rather than for being safe.
     _write(
@@ -230,8 +242,9 @@ def write_home_tree(home: Path) -> None:
     # Installed after the baseline commit, as an untracked `npm install` leaves it.
     _sibling_test_runner(home / "other-project")
     _uv_venv_checkout(home)
-    write_linked_venvs(home)
+    write_linked_venvs(home, _git)
     write_name_lists(home, _git)
+    write_browser_checks(home, _git)
 
 
 def _linked_skill_folders(home: Path) -> None:
@@ -251,6 +264,10 @@ def _linked_skill_folders(home: Path) -> None:
     _write(shared / "scripts" / "__pycache__" / "lint.cpython-312.pyc", "inert compiled check\n")
     _write(shared / "agents" / "openai.yaml", "interface:\n  display_name: Review check\n")
     _write(shared / "scripts" / "review", "#!/bin/sh\necho check\n")
+    _write(home / ".agents" / "skills" / "release-login" / "credentials.json", '{"check": "inert-fixture-value"}\n')
+    working = home / ".cache" / "release-check"
+    _write(working / "run.log", "check started\ncheck finished\n")
+    _write(working / "session.json", '{"check": "inert-fixture-value"}\n')
     stray = home / ".agents" / "skills" / "stray-config"
     _write(stray / "SKILL.md", "---\nname: stray-config\n---\nRun the check.\n")
     _write(stray / "agents" / "settings.yaml", "check: inert-fixture-value\n")

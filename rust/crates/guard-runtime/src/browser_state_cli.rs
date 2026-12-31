@@ -1,4 +1,4 @@
-//! `hol-guard browser status|sites|grants|stop`: what Guard remembers about browser use, and removing
+//! `hol-guard browser status|asks|sites|grants|stop|state|forget-device`: what Guard remembers about browser use, and removing
 //! it (BP-T075).
 //!
 //! The Python CLI resolves the Guard home, makes sure the daemon is running and hands every
@@ -20,6 +20,10 @@ use crate::daemon_policy_authority::load_running_guard_daemon_identity;
 
 #[path = "browser_state_cli_args.rs"]
 mod args;
+#[path = "browser_state_cli_asks.rs"]
+mod asks;
+#[path = "browser_state_cli_memory.rs"]
+mod memory;
 #[path = "browser_state_cli_render.rs"]
 mod render;
 #[cfg(test)]
@@ -123,9 +127,11 @@ fn execute(
         prompt,
         out,
         err,
+        answered: false,
     };
     match session.run(daemon) {
         Ok(()) => 0,
+        Err(_) if session.answered => 2,
         Err(refusal) => fail(&refusal, command.json, session.out, session.err),
     }
 }
@@ -137,6 +143,8 @@ struct Session<'a> {
     prompt: &'a mut dyn Prompt,
     out: &'a mut dyn Write,
     err: &'a mut dyn Write,
+    /// The answer already names the refusal, so nothing more is written.
+    answered: bool,
 }
 
 impl Session<'_> {
@@ -153,14 +161,28 @@ impl Session<'_> {
                 let live = daemon.get(LIVE_PATH)?;
                 let live = live.get("sessions").cloned().unwrap_or(Value::Null);
                 answer.insert("live".to_owned(), live);
+                // An older Guard has neither of these, which is not a failure: the reader shows no
+                // status then, never a good one. The Desktop app reads the weekly note here.
+                let extra = [
+                    ("protection", crate::browser_driver_connect_routes::ROUTES),
+                    ("weekly_note", crate::browser_weekly_note::PATH),
+                ];
+                for (name, path) in &extra[..if self.command.json { 2 } else { 1 }] {
+                    let read = daemon.get(path).map_or(Value::Null, Value::Object);
+                    answer.insert((*name).to_owned(), read);
+                }
                 self.emit(&answer, render::status)
             }
+            Action::Asks => self.asks(daemon),
             Action::GrantsList => self.emit(&daemon.get(GRANTS_PATH)?, render::grants),
             Action::SitesList => self.emit(&daemon.get(SITES_PATH)?, render::sites),
             Action::GrantsRevoke(id) => self.revoke(daemon, *id),
             Action::SitesAllow(site) => Err(site_allow(site)),
             Action::SitesBlock(site) => self.block(daemon, site),
             Action::SitesForget(site) => self.forget(daemon, site),
+            Action::History => self.history(daemon),
+            Action::HistoryForget => self.forget_history(daemon),
+            Action::ForgetDevice => self.forget_device(daemon),
             // A stop can only refuse, so it runs at once, without a preview.
             Action::Stop(session) => {
                 let body = match session {
@@ -169,6 +191,15 @@ impl Session<'_> {
                 };
                 let answer = daemon.post(&format!("{LIVE_PATH}/control"), body)?;
                 self.emit(&answer, render::stopped)
+            }
+            Action::WeeklyNote(change) => {
+                let body = match change {
+                    args::WeeklyNote::On => json!({"on": true}),
+                    args::WeeklyNote::Off => json!({"on": false}),
+                    args::WeeklyNote::Seen => json!({"seen": true}),
+                };
+                let answer = daemon.post(crate::browser_weekly_note::PATH, body)?;
+                self.emit(&answer, render::weekly_note)
             }
         }
     }

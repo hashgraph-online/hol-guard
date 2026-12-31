@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use super::codex::{compact, registered, text, ENFORCEMENT_BOUNDARY, EVENTS, HOOK_UNAVAILABLE};
-use super::codex_live_hooks::{event_matches, groups, FALLBACK_REASONS};
+use super::codex_live_hooks::{active, event_matches, groups, FALLBACK_REASONS};
 use super::codex_merge::{get, Entries};
 use super::codex_owners::{long_paths, EVENTS as OWNER_EVENTS};
 use super::files::{self, Doc};
@@ -47,9 +47,14 @@ pub(super) fn decide(
         Ok(owned_matches(status, reason, held, hooks, syntax))
     })?;
     let matched = |event: &str| matches.get(event).and_then(Value::as_bool) == Some(true);
-    let [pre, permission, prompt, post] = EVENTS.map(|(event, ..)| matched(event));
-    let managed = pre && permission && prompt && post;
+    let [pre, permission, prompt, post, start] = EVENTS.map(|(event, ..)| matched(event));
+    let managed = pre && permission && prompt && post && start;
     let shell = pre && permission;
+    // Without its file the hook cannot start, and Codex then runs the call.
+    let guard_lost = ctx.windows
+        && hooks.is_some_and(|hooks| {
+            stopping_hook(hooks, crate::codex_hook_fail_closed::is_lost_windows)
+        });
     let valid = integrity
         .iter()
         .any(|(key, value)| key == "integrity_status" && value.as_str() == Some("valid"));
@@ -65,7 +70,7 @@ pub(super) fn decide(
     });
     let config = text(fields, "config_path")?;
     let hooks = text(fields, "hooks_path")?;
-    let shell_active = enabled && shell && valid;
+    let shell_active = enabled && shell && valid && !guard_lost;
     let trust_stale = match read.get("toml_hooks") {
         Some(PyVal::Dict(hooks)) => {
             let tokens = tokens.ok_or(Failure::Invalid)?;
@@ -122,7 +127,7 @@ pub(super) fn decide(
         )
         .set(
             "protection_active",
-            PyVal::Bool(enabled && managed && valid),
+            PyVal::Bool(enabled && managed && valid && !guard_lost),
         )
         .set("hook_trust_stale", PyVal::Bool(trust_stale));
     for (key, value) in integrity {
@@ -143,22 +148,38 @@ pub(super) fn flag_warning(flag: &str) -> &'static str {
 }
 
 /// A Guard stopping hook in the form that lets a call proceed when Guard
-/// cannot run. Windows registers no shell guard.
+/// cannot run.
 pub(super) fn unguarded_stopping_hook(ctx: &Ctx, hooks: &Entries) -> bool {
-    let unguarded = |handler: &PyVal| {
+    stopping_hook(
+        hooks,
+        match ctx.windows {
+            true => crate::codex_hook_fail_closed::is_unguarded_windows,
+            false => crate::codex_hook_fail_closed::is_unguarded,
+        },
+    )
+}
+
+/// Whether the command of any active stopping hook is one that `wanted`
+/// names. Codex does not run a hook that is switched off, nor one in a group
+/// that is.
+fn stopping_hook(hooks: &Entries, wanted: fn(&str) -> bool) -> bool {
+    let found = |handler: &PyVal| {
         handler
             .as_dict()
+            .filter(|handler| active(handler))
             .and_then(|handler| get(handler, "command"))
             .and_then(PyVal::as_str)
-            .is_some_and(crate::codex_hook_fail_closed::is_unguarded)
+            .is_some_and(wanted)
     };
-    !ctx.windows
-        && ["PreToolUse", "PermissionRequest"].iter().any(|event| {
-            groups(hooks, event).iter().any(|group| {
-                let handlers = group.as_dict().and_then(|group| get(group, "hooks"));
-                matches!(handlers, Some(PyVal::List(handlers)) if handlers.iter().any(unguarded))
-            })
+    ["PreToolUse", "PermissionRequest"].iter().any(|event| {
+        groups(hooks, event).iter().any(|group| {
+            let handlers = group
+                .as_dict()
+                .filter(|group| active(group))
+                .and_then(|group| get(group, "hooks"));
+            matches!(handlers, Some(PyVal::List(handlers)) if handlers.iter().any(found))
         })
+    })
 }
 
 /// `overlay_live_owned_event_matches`: the manifest's recorded matches,
@@ -210,4 +231,32 @@ pub(super) fn overlay(fields: &Map<String, Value>, syntax: &mut Syntax) -> Step<
     let (status, reason) = (field("integrity_status"), field("integrity_reason"));
     let matches = owned_matches(status, reason, held, hooks.as_ref(), syntax);
     Ok(json!({ "matches": matches }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stopping_hook_that_is_switched_off_is_not_counted() {
+        for (group, handler, counted) in [
+            ("", "", true),
+            (r#","enabled":true"#, r#","disabled":false"#, true),
+            (r#","enabled":false"#, "", false),
+            (r#","disabled":true"#, "", false),
+            ("", r#","enabled":false"#, false),
+            ("", r#","disabled":true"#, false),
+        ] {
+            for event in ["PreToolUse", "PermissionRequest"] {
+                let hooks = format!(
+                    r#"{{"{event}":[{{"hooks":[{{"command":"lost"{handler}}}]{group}}}]}}"#
+                );
+                let Ok(PyVal::Dict(hooks)) = pyjson::parse(&hooks) else {
+                    panic!("{hooks}");
+                };
+                let found = stopping_hook(&hooks, |command| command == "lost");
+                assert_eq!(found, counted, "{event} {group} {handler}");
+            }
+        }
+    }
 }

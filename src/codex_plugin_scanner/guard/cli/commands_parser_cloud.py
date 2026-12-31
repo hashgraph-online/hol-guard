@@ -59,6 +59,9 @@ def _configure_guard_cloud_parsers(
     connect_parser.add_argument("--connect-url", default=DEFAULT_GUARD_CONNECT_URL, type=_guard_http_url)
     connect_parser.add_argument("--wait-timeout-seconds", type=int, default=180)
     connect_parser.add_argument("--headless", action="store_true")
+    inbox = connect_parser.add_mutually_exclusive_group()
+    inbox.add_argument("--cluster-inbox", help=argparse.SUPPRESS)
+    inbox.add_argument("--inbox-setup", action="store_true", help=argparse.SUPPRESS)
     connect_parser.add_argument(
         "--ci-safe",
         action="store_true",

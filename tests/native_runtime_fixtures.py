@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard.native_hook_artifact_compose import native_hook_compose
+from codex_plugin_scanner.guard.native_resident_query import resident_query
 
 from .mcp_policy_catalog_fixture import (  # noqa: F401
     mcp_policy_delivery,
@@ -191,7 +191,7 @@ def native_signal_composition(
     """
 
     def compose(signals: Sequence[object], base_action: object) -> SimpleNamespace:
-        payload = native_hook_compose(
+        payload = resident_query(
             "signal_composition",
             {
                 "signals": [signal.to_dict() for signal in signals],
@@ -703,7 +703,7 @@ _BUILT_RUNTIME = os.environ.get("HOL_GUARD_NATIVE_BINARY")
 
 
 @pytest.fixture(autouse=True)
-def _hook_launcher_is_the_built_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+def _hook_launcher_is_the_built_runtime(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
     """Serve ``hook-launch`` from the compiled runtime, whatever binary a test names.
 
     The native launcher is the runtime itself, so a test that stands up a fake
@@ -712,9 +712,11 @@ def _hook_launcher_is_the_built_runtime(monkeypatch: pytest.MonkeyPatch) -> None
     while the command it runs is still the test's own binary.
     """
 
+    if request.node.get_closest_marker("native_launcher_unpinned") is not None:
+        return
     if not _BUILT_RUNTIME or not Path(_BUILT_RUNTIME).is_file():
         return
-    from codex_plugin_scanner.guard import codex_hook_launch_runtime, codex_hook_windows_job
+    from codex_plugin_scanner.guard import codex_hook_launch_runtime
 
     actual_launcher = codex_hook_launch_runtime.native_launcher_path
 
@@ -726,4 +728,3 @@ def _hook_launcher_is_the_built_runtime(monkeypatch: pytest.MonkeyPatch) -> None
         return _BUILT_RUNTIME
 
     monkeypatch.setattr(codex_hook_launch_runtime, "native_launcher_path", built_runtime)
-    monkeypatch.setattr(codex_hook_windows_job, "native_launcher_path", built_runtime)

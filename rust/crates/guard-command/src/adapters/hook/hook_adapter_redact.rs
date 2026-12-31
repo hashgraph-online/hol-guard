@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 use fancy_regex::Regex as FancyRegex;
 
+use crate::benign_request_api::ovalue_from_json;
 use crate::hook_adapter_envelope_text::{normalized_secret_key, PATH_KEYS, PROMPT_PATH};
 use crate::hook_adapter_paths::{redacted_target_path, PathEnv};
 use crate::hook_adapter_prepare::AdapterError;
@@ -12,6 +13,10 @@ use crate::hook_adapter_value::{OMap, OValue};
 use crate::redacted_command_tokens::redact_text;
 
 const EXCERPT_LIMIT: usize = 240;
+// Only these exact root keys are both unparsed and redacted wholesale.
+// Sensitive inputs such as content must still reach the adapter intact.
+pub const OUTPUT_BLOBS: &[&str] = &["output", "stderr", "stdout", "tool_response"];
+pub const REDACTION: &str = "[redacted]";
 const SENSITIVE_RAW_KEYS: &[&str] = &[
     "api_key",
     "apikey",
@@ -24,17 +29,13 @@ const SENSITIVE_RAW_KEYS: &[&str] = &[
     "credential",
     "credentials",
     "id_token",
-    "output",
     "password",
     "private_key",
     "refresh_token",
     "secret",
     "session_token",
     "set_cookie",
-    "stderr",
-    "stdout",
     "token",
-    "tool_response",
 ];
 
 static POSIX_ABSOLUTE: LazyLock<FancyRegex> = LazyLock::new(|| {
@@ -101,8 +102,10 @@ pub fn command_detail(
 fn is_sensitive_key(normalized: &str) -> bool {
     let squeezed = normalized.replace('_', "");
     SENSITIVE_RAW_KEYS.contains(&normalized)
+        || OUTPUT_BLOBS.contains(&normalized)
         || SENSITIVE_RAW_KEYS
             .iter()
+            .chain(OUTPUT_BLOBS)
             .any(|key| key.replace('_', "") == squeezed)
 }
 
@@ -136,7 +139,7 @@ fn redacted_value(
     env: &PathEnv,
 ) -> Result<OValue, AdapterError> {
     if is_sensitive_key(&normalized_secret_key(key)) {
-        return Ok(OValue::str("[redacted]"));
+        return Ok(OValue::str(REDACTION));
     }
     Ok(match value {
         OValue::Map(map) => {
@@ -180,4 +183,33 @@ pub fn redacted_payload(
         out.insert(key, redacted_value(key, value, home_dir, env)?);
     }
     Ok(out)
+}
+
+/// Takes the user name, the query values and the fragment out of every value that is a web address.
+fn shorten_addresses(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(text) => {
+            if let Some(address) = crate::browser_action_target::without_address_values(text) {
+                *text = address;
+            }
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(shorten_addresses),
+        serde_json::Value::Object(fields) => fields.values_mut().for_each(shorten_addresses),
+        _ => {}
+    }
+}
+
+/// Tool arguments with no hook payload around them, redacted by the same rules. `None` when a
+/// value cannot be read or redacted, so the caller stores nothing.
+pub fn redacted_tool_input(
+    arguments: &serde_json::Map<String, serde_json::Value>,
+    env: &PathEnv,
+) -> Option<serde_json::Value> {
+    let mut arguments = serde_json::Value::Object(arguments.clone());
+    shorten_addresses(&mut arguments);
+    let input = ovalue_from_json(&arguments);
+    let redacted = redacted_payload(input.as_map()?, env.tilde_home.as_deref(), env).ok()?;
+    Some(super::hook_adapter_browser::plain_json(&OValue::Map(
+        redacted,
+    )))
 }

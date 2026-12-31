@@ -1,30 +1,34 @@
 use super::{client_request_with_deadline, lease, requires_live_resident, startup_limit};
 use std::time::{Duration, Instant};
 
+fn requires_live_resident_payload(payload: &[u8]) -> bool {
+    crate::strict_json_value(payload).is_ok_and(|envelope| requires_live_resident(&envelope))
+}
+
 #[test]
 fn diagnostics_publication_handoffs_and_config_commands_require_a_live_resident() {
-    assert!(requires_live_resident(
+    assert!(requires_live_resident_payload(
         br#"{"operation":"resident_health"}"#
     ));
-    assert!(requires_live_resident(
+    assert!(requires_live_resident_payload(
         br#"{"operation":"guard_config_load"}"#
     ));
-    assert!(requires_live_resident(
+    assert!(requires_live_resident_payload(
         br#"{"operation":"policy_effective"}"#
     ));
-    assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer":{"resident_generation":7}}}}"#));
-    assert!(requires_live_resident(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer_candidates":{"attempted":"test"}}}}"#));
-    assert!(requires_live_resident(
+    assert!(requires_live_resident_payload(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer":{"resident_generation":7}}}}"#));
+    assert!(requires_live_resident_payload(br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"consumer_candidates":{"attempted":"test"}}}}"#));
+    assert!(requires_live_resident_payload(
         br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"observe_only":true}}}"#
     ));
-    assert!(!requires_live_resident(
+    assert!(!requires_live_resident_payload(
         br#"{"operation":"hook_direct_evidence_commit","request":{"batch":{"shutdown":false}}}"#
     ));
-    assert!(!requires_live_resident(
+    assert!(!requires_live_resident_payload(
         br#"{"operation":"prompt_analyze"}"#
     ));
-    assert!(!requires_live_resident(br"{}"));
-    assert!(!requires_live_resident(br"not json"));
+    assert!(!requires_live_resident_payload(br"{}"));
+    assert!(!requires_live_resident_payload(br"not json"));
 }
 
 #[test]
@@ -49,7 +53,7 @@ fn live_only_requests_do_not_prepare_a_replacement_resident() {
     let sync =
         br#"{"operation":"swarm","request":{"query":{"input":{"action":"sync_network_work"}}}}"#
             .as_slice();
-    assert!(!requires_live_resident(
+    assert!(!requires_live_resident_payload(
         br#"{"operation":"swarm","request":{"query":{"input":{"action":"launch"}}}}"#
     ));
     for payload in [receipt, enrollment, sync] {
@@ -58,7 +62,15 @@ fn live_only_requests_do_not_prepare_a_replacement_resident() {
         assert!(!super::needs_same_live_runtime(&envelope));
         assert!(!super::super::handoff::requires_own_runtime(payload));
     }
-    for payload in [health, drain, config, policy, receipt, enrollment, sync] {
+    let watch =
+        br#"{"operation":"context_agent","request":{"query":{"input":{"action":"watch"}}}}"#
+            .as_slice();
+    assert!(super::context_tool_watch(
+        &crate::strict_json_value(watch).unwrap()
+    ));
+    for payload in [
+        health, drain, config, policy, receipt, enrollment, sync, watch,
+    ] {
         let result = client_request_with_deadline(
             &root,
             payload,
@@ -84,6 +96,19 @@ fn daemon_lifecycle_startup_keeps_the_cold_start_budget() {
         Duration::from_secs(9)
     );
     assert_eq!(startup_limit(br"{}"), Duration::from_secs(9));
+}
+
+#[test]
+fn a_package_launcher_waits_for_a_starting_service_as_long_as_it_asked() {
+    let limit = |budget: u64| {
+        let payload =
+            format!(r#"{{"operation":"package_intent_parse","deadline_budget_ms":{budget}}}"#);
+        startup_limit(payload.as_bytes())
+    };
+    assert_eq!(limit(20_000), Duration::from_secs(20));
+    assert_eq!(limit(90_000), Duration::from_secs(20));
+    // A caller with a shorter budget is cut off by that budget, as before.
+    assert_eq!(limit(5_000), Duration::from_secs(9));
 }
 
 #[cfg(unix)]

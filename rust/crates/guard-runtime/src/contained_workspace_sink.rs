@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+use crate::contained_test_request::RECEIPT_ONLY_FIELD;
 use native_reply::envelope;
 
 #[path = "contained_workspace_sink_causes.rs"]
@@ -97,8 +98,11 @@ mod vitest;
 mod worktree;
 #[path = "contained_workspace_sink_wrapper.rs"]
 mod wrapper;
+#[path = "contained_workspace_sink_written.rs"]
+mod written;
 
 use paths::{expand_user, py_normal, search_path, wire_path};
+pub(crate) use plan_check::launcher_binding;
 use plan_check::{plan_paths, sibling_root, validated_plan};
 use runner::{bootstrap_init, Launch, PrivateRoot};
 use snapshot::read_request;
@@ -112,6 +116,7 @@ pub(crate) use filters::matched;
 pub(crate) use filters::matched_with_limits;
 #[cfg(unix)]
 pub(crate) use filters::matched_within;
+use guard_command::contained_box_view::{lends_again, open_lending};
 use guard_command::contained_expectation::{same_chain, workspace_chain};
 use guard_command::contained_stage_clock::{self as clock, Stage};
 pub(crate) use plan_check::entered_sibling;
@@ -134,32 +139,10 @@ const AUTHORIZATION_MESSAGE: &str =
     "Guard could not authorize the remaining contained command. Any previously authorized host-side setup may already have completed; no unapproved command ran outside the sandbox.";
 const INVALID_COMMAND: &str = "pytest_restricted_invalid_command";
 const SANDBOX_UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
-const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 const PLAN_MISMATCH: &str = "The workspace sandbox plan does not match the authorized command.";
 const INVALID_PLAN: &str = "Invalid workspace sandbox plan.";
 const READS_CHANGED: &str = "A file the sandbox was to read changed before it started.";
-const PLAN_FIELDS: [&str; 20] = [
-    "profile_version",
-    "backend",
-    "backend_executable",
-    "workspace",
-    "cwd",
-    "executable",
-    "command",
-    "command_sha256",
-    "allowed_executables",
-    "read_only_roots",
-    "exec_roots",
-    "write_denials",
-    "linked_git",
-    "sandbox_path",
-    "bootstrap_git",
-    "prefix_command",
-    "native_suffix",
-    "denied_capabilities",
-    "grant_identity_hash",
-    "capabilities",
-];
+use guard_command::workspace_launch::PLAN_FIELDS;
 /// Preparing a run indexes the trees it may read; on a loaded host that can
 /// outlast a hook's 9 s. Matches `BOOTSTRAP_TIMEOUT`.
 const NATIVE_BUDGET_MILLISECONDS: u64 = 30_000;
@@ -179,9 +162,9 @@ const GIT_SNAPSHOT_NAMES: [&str; 8] = [
     "WINDIR",
 ];
 #[cfg(target_os = "macos")]
-const HOST_BACKEND: Option<&str> = Some("macos-seatbelt");
+const HOST_BACKEND: Option<&str> = Some(guard_command::workspace_launch::MAC_BACKEND);
 #[cfg(target_os = "linux")]
-const HOST_BACKEND: Option<&str> = Some("linux-bubblewrap");
+const HOST_BACKEND: Option<&str> = Some(guard_command::workspace_launch::LINUX_BACKEND);
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 const HOST_BACKEND: Option<&str> = None;
 const HOST_PLATFORM: &str = if cfg!(target_os = "macos") {
@@ -289,6 +272,14 @@ fn sink(
         .ok()
         .filter(|path| path.is_dir())
         .ok_or_else(|| Failure::unauthorized_at("workspace_not_a_folder"))?;
+    if std::env::current_dir()
+        .and_then(std::fs::canonicalize)
+        .ok()
+        .as_ref()
+        != Some(&workspace)
+    {
+        return Err(Failure::unauthorized_at("request_digest_or_workspace"));
+    }
     let payload = read_request(
         &arguments.request_file,
         &arguments.request_sha256,
@@ -345,8 +336,21 @@ impl Authority<'_> {
         payload: &Map<String, Value>,
     ) -> Option<Map<String, Value>> {
         let _timer = clock::start(stage);
+        let deadline = Instant::now() + AUTHORIZE_BUDGET;
+        split::settle_receipt(
+            || self.ask_and_record(payload, deadline),
+            std::thread::sleep,
+            split::RetryScope::Receipt(deadline),
+        )
+    }
+
+    fn ask_and_record(
+        &self,
+        payload: &Map<String, Value>,
+        deadline: Instant,
+    ) -> Option<Map<String, Value>> {
         let asked = Instant::now();
-        let answer = self.ask(payload);
+        let answer = self.ask(payload, deadline);
         *self.diagnosis.borrow_mut() = failure_record::Diagnosis {
             cause: answer
                 .is_none()
@@ -358,7 +362,7 @@ impl Authority<'_> {
         answer
     }
 
-    fn ask(&self, payload: &Map<String, Value>) -> Option<Map<String, Value>> {
+    fn ask(&self, payload: &Map<String, Value>, deadline: Instant) -> Option<Map<String, Value>> {
         let mut asked = payload.clone();
         asked.insert(RECEIPT_ONLY_FIELD.to_owned(), Value::Bool(true));
         let text = serde_json::to_string(&asked).ok()?;
@@ -368,7 +372,7 @@ impl Authority<'_> {
         else {
             return None;
         };
-        let deadline = Instant::now() + AUTHORIZE_BUDGET;
+        let remaining = deadline.checked_duration_since(Instant::now())?;
         let arguments = self.arguments;
         // The resident gets half the budget, so a deferral leaves the daemon
         // the rest, as the hook bridges split it.
@@ -378,7 +382,7 @@ impl Authority<'_> {
             &arguments.home,
             &self.workspace,
             &stamped,
-            Instant::now() + AUTHORIZE_BUDGET / 2,
+            deadline - remaining / 2,
         )
         .or_else(|| daemon::daemon_answer(arguments, &self.workspace, &stamped, deadline))?;
         match serde_json::from_str(&answer).ok()? {
@@ -419,6 +423,9 @@ fn run_in_box(
     let chain = workspace_chain(first_receipt);
     if chain == Some("worktree") {
         return worktree::run(payload, workspace, authority, first_receipt, signals);
+    }
+    if chain == Some("written") {
+        return written::run(payload, workspace, authority, first_receipt, signals);
     }
     // The session workspace, or the sibling repository the call is anchored
     // in; authority is still asked from the session workspace.
@@ -473,14 +480,12 @@ fn run_in_box(
     };
     // Planning and the plan's check see what the hook's check saw.
     let view_payload = Value::Object(payload.clone());
-    let _view = guard_command::contained_box_view::open(
-        Some(&authority.arguments.guard_home),
-        &authority.arguments.harness,
-        crate::contained_prompt_grants::session_of(&authority.arguments.harness, &view_payload),
-        Path::new(&root),
-        Some(Path::new(&home)),
-    );
-    let plan = clock::time(Stage::Profile, || {
+    let harness = authority.arguments.harness.as_str();
+    let guard = Some(authority.arguments.guard_home.as_path());
+    let session = crate::contained_prompt_grants::session_of(harness, &view_payload);
+    let (folder, user) = (Path::new(&root), Some(Path::new(&home)));
+    let _view = open_lending(command, guard, harness, session, folder, user);
+    let mut plan = clock::time(Stage::Profile, || {
         let plan = native("prepare_workspace_contained", input)?;
         validated_plan(
             plan,
@@ -491,6 +496,10 @@ fn run_in_box(
             Some(&home),
         )
     })?;
+    // Taken before the second receipt judges the loan again, as the plan's own
+    // pins are taken before its grants are.
+    let lent = guard_command::contained_box_view::lent();
+    plan.pinned_reads.extend(plan_check::pin_lent(&lent));
     // A second receipt taken after planning must still bind the same evidence.
     let second = authority
         .authorize_as(Stage::SinkReceipt, payload)
@@ -504,10 +513,26 @@ fn run_in_box(
             "The command evidence changed before launch.",
         ));
     }
-    if !publish {
+    if !lends_again(command, guard, harness, session, folder, user) {
+        return Err(Failure::invalid(READS_CHANGED));
+    }
+    let recheck = || {
         clock::time(grants, || {
-            grant::unchanged(&decided, grant::decided(&store))
-        })?;
+            grant::unchanged(&decided, grant::decided(&store))?;
+            let confirmed = decided
+                .as_ref()
+                .map(|first| grant::expected(first, &home))
+                .transpose()?;
+            if confirmed != expected {
+                return Err(Failure::invalid(
+                    crate::local_cli_hook_contained::GRANT_CHANGED,
+                ));
+            }
+            Ok(())
+        })
+    };
+    if !publish {
+        recheck()?;
     }
     let authorized = Path::new(&authority.workspace);
     let (granted_roots, session_reads) = clock::time(grants, || {
@@ -518,6 +543,12 @@ fn run_in_box(
             authority.arguments,
             authorized,
         );
+        let lent = lent
+            .iter()
+            .filter_map(|path| path.to_str().map(str::to_owned));
+        // What the person named in a prompt comes first. `open_lending` lends
+        // nothing that would not fit behind it.
+        let session_reads = session_reads.into_iter().chain(lent).collect();
         let session_reads = roots::read_roots(&granted_roots, session_reads);
         (granted_roots, session_reads)
     });
@@ -554,7 +585,9 @@ fn run_in_box(
         .unwrap_or_default();
     let journal = journal::Keeper::open(&authority.arguments.guard_home, session)?;
     drop(preparing);
+    let recheck_grant = || if decided.is_some() { recheck() } else { Ok(()) };
     let mut launch = Launch {
+        recheck_grant: &recheck_grant,
         plan: &plan,
         workspace,
         workspace_text: &root,
@@ -582,7 +615,7 @@ fn run_in_box(
     self_check::gate(&mut launch, authority.arguments, session, &root)?;
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.
-        let exit_code = launch.contained(&["/bin/sh".into(), "-c".into(), prefix.clone()])?;
+        let exit_code = launch.contained(&plan_check::shell_argv(prefix)?)?;
         if exit_code != 0 {
             return Ok(exit_code);
         }
@@ -592,7 +625,7 @@ fn run_in_box(
     }
     if let Some(arguments) = &plan.bootstrap {
         bootstrap_init(arguments, workspace, &private)?;
-        if plan.argv[2].is_empty() {
+        if plan.argv.last().is_none_or(String::is_empty) {
             return Ok(0);
         }
     }

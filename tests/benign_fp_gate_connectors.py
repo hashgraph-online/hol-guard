@@ -27,14 +27,15 @@ from pathlib import Path
 import pytest
 
 from ci.gauntlet.approval_rows import CONNECTOR_GROUP_ID
-from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE, connector_setup_reason
+from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
 from codex_plugin_scanner.guard.native_context import bound_context_digest_home, native_context_failure_reason
 from codex_plugin_scanner.guard.native_local_cli_identity import track_local_cli_identity_failures
 from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity, identify_unlisted_cli
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.benign_fp_gate_mcp import mcp_config, write_server
+from tests.benign_fp_gate_mcp_servers import mcp_config, write_server
 from tests.benign_fp_gate_projects import _write
+from tests.native_connector_oracles import connector_setup_reason
 
 UNSET_CLI = "lanectl"
 ALLOWED_CLI = "lanectl-ready"
@@ -157,6 +158,22 @@ def connector_setup_failure(rows: list[dict[str, object]], result: dict[str, obj
     if CONNECTOR_GROUP_ID.fullmatch(str(rows[0]["queue_group_id"])) is None:
         return "setup row is not under a connector group"
     return None
+
+
+def setup_lookup_ran_late(rows: list[dict[str, object]], result: dict[str, object]) -> bool:
+    """True when Guard held and queued the call, but its connector lookup answered nothing.
+
+    The lookup is advisory. It has a quarter of a second at most, and a call that has no time left
+    for it queues an ordinary review instead (``guard_store_native_review_queue.rs``). On a loaded
+    runner that leaves the protection in place and only loses the setup wording. A replay gate runs
+    such a case once more; the second answer must be the full setup outcome.
+    """
+    return (
+        result.get("policy_action") == "block"
+        and len(rows) == 1
+        and rows[0]["reason_code"] == SETUP_ROW_REASON
+        and CONNECTOR_GROUP_ID.fullmatch(str(rows[0]["queue_group_id"])) is None
+    )
 
 
 def assert_connector_setup(

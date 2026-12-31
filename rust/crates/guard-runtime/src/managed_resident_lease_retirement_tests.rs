@@ -197,6 +197,82 @@ fn update_retirement_removes_a_recent_lease_of_a_reaped_client() {
     fs::remove_dir_all(root).expect("test directory should be removable");
 }
 
+/// An ended client stays listed, with its start time but without its image,
+/// until its parent collects it.
+#[cfg(target_os = "linux")]
+#[test]
+fn update_retirement_removes_the_lease_of_an_exited_uncollected_client() {
+    let root = test_directory("retire-uncollected");
+    let directory = lease_directory(&root).expect("lease directory should be available");
+    let digest =
+        crate::resident_state::runtime_digest().expect("runtime digest should be available");
+    let mut child = std::process::Command::new("/bin/sleep")
+        .arg("30")
+        .spawn()
+        .expect("inert child should start");
+    let process_id = child.id();
+    let marker = crate::resident_state::process_start_marker(process_id)
+        .expect("the spawned child must have a start marker");
+    let path = directory.join(format!("client-{process_id}-recent.lease"));
+    let body = format!("{process_id}\n{marker}\n{digest}\n");
+    fixture_file(&path, body.as_bytes());
+
+    // While it runs another program, its lease is refused and it is left alone.
+    assert_eq!(
+        retire_clients_for_update(&root, &digest, Instant::now() + Duration::from_secs(2)),
+        Err("native_resident_client_retirement_failed".to_owned())
+    );
+    assert!(path.exists());
+    assert!(child
+        .try_wait()
+        .expect("child should be readable")
+        .is_none());
+
+    child.kill().expect("owned child should stop");
+    let limit = Instant::now() + Duration::from_secs(5);
+    while !crate::resident_process_identity::process_awaits_collection(process_id) {
+        assert!(Instant::now() < limit, "the child did not end");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        crate::resident_state::process_start_marker(process_id),
+        Ok(marker)
+    );
+    let result = retire_clients_for_update(&root, &digest, Instant::now() + Duration::from_secs(2));
+    let _ = child.wait();
+    assert_eq!(result, Ok(()));
+    assert!(!path.exists(), "an exited client's lease should be drained");
+    fs::remove_dir_all(root).expect("test directory should be removable");
+}
+
+/// A client whose image is already unreadable gets a moment to finish ending.
+#[cfg(unix)]
+#[test]
+fn update_retirement_waits_for_a_client_that_is_ending() {
+    let root = test_directory("retire-ending");
+    let directory = lease_directory(&root).expect("lease directory should be available");
+    let digest =
+        crate::resident_state::runtime_digest().expect("runtime digest should be available");
+    let mut child = std::process::Command::new("/bin/sleep")
+        .arg("0.1")
+        .spawn()
+        .expect("inert child should start");
+    let process_id = child.id();
+    let marker = crate::resident_state::process_start_marker(process_id)
+        .expect("the spawned child must have a start marker");
+    let path = directory.join(format!("client-{process_id}-recent.lease"));
+    fixture_file(
+        &path,
+        format!("{process_id}\n{marker}\n{digest}\n").as_bytes(),
+    );
+    let reaper = std::thread::spawn(move || child.wait());
+    let result = retire_clients_for_update(&root, &digest, Instant::now() + Duration::from_secs(2));
+    assert!(reaper.join().unwrap().expect("child should end").success());
+    assert_eq!(result, Ok(()));
+    assert!(!path.exists());
+    fs::remove_dir_all(root).expect("test directory should be removable");
+}
+
 #[test]
 fn update_retirement_refuses_a_recent_live_or_malformed_lease() {
     let root = test_directory("retire-recent-unproved");
@@ -354,4 +430,19 @@ fn update_retirement_refuses_a_redirected_lease_directory() {
     assert_eq!(fs::read(marker).unwrap(), b"unrelated synthetic bytes");
     fs::remove_dir_all(root).expect("test directory should be removable");
     fs::remove_dir_all(unrelated).expect("test directory should be removable");
+}
+
+/// A main thread that ended alone leaves its process listed as ended while the
+/// other threads still run, so that process keeps its lease.
+#[test]
+fn a_process_counts_as_ended_only_when_no_other_thread_runs() {
+    use crate::resident_process_identity::stat_shows_ended_process;
+    let line = |state: &str, threads: &str| {
+        format!("41 (a) Z b) {state} 1 41 41 0 -1 4 0 0 0 0 0 0 0 0 20 0 {threads} 0 900 0 0")
+    };
+    assert!(stat_shows_ended_process(&line("Z", "1")));
+    assert!(!stat_shows_ended_process(&line("Z", "2")));
+    assert!(!stat_shows_ended_process(&line("S", "1")));
+    assert!(!stat_shows_ended_process(&line("Z", "?")));
+    assert!(!stat_shows_ended_process("41 (a) Z 1 41"));
 }

@@ -152,6 +152,7 @@ struct Request {
     key_id: Option<String>,
     installation_id: Option<String>,
     payload: Option<Map<String, Value>>,
+    review_context: Option<Map<String, Value>>,
     signed_at: Option<String>,
     text: Option<String>,
     path: Option<String>,
@@ -190,27 +191,60 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
     if bytes.len() as u64 > MAX_REQUEST_BYTES {
         return Err("codex_hook_authority_record_request_too_large".to_owned());
     }
-    let request: Request = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    Ok(answer(&request)?.to_string().into_bytes())
+    let mut request: Request = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    Ok(answer(&mut request)?.to_string().into_bytes())
 }
 
 /// One request from inside the runtime, as `run_command` would read it.
 pub(crate) fn ask(request: Value) -> Result<Value, String> {
-    answer(&serde_json::from_value(request).map_err(|_| invalid())?)
+    answer(&mut serde_json::from_value(request).map_err(|_| invalid())?)
 }
 
-fn answer(request: &Request) -> Result<Value, String> {
+fn answer(request: &mut Request) -> Result<Value, String> {
     if request.schema != SCHEMA {
         return Err(invalid());
+    }
+    if matches!(request.op.as_str(), "review_repair" | "review_inverse") {
+        let fields = request.payload.as_mut().ok_or_else(invalid)?;
+        if !fields.contains_key("launch") {
+            return Err(invalid());
+        }
+        crate::harness_adapter::bind_recovery_launch(fields).map_err(|_| invalid())?;
+        return crate::transition_files::prepare_review(&request.op, fields);
+    }
+    // A captured repair reopens its signed plan without deriving a new
+    // launch. An inverse must reconstruct its installation before replay.
+    if matches!(request.op.as_str(), "prepare_repair" | "prepare_inverse")
+        || (request.op == "load_review_plan" && request.kind.as_deref() == Some("inverse_request"))
+    {
+        crate::harness_adapter::bind_recovery_launch(request.payload.as_mut().ok_or_else(invalid)?)
+            .map_err(|_| invalid())?;
     }
     Ok(match request.op.as_str() {
         "seal" | "seal_review_request" => seal(request)?,
         "open" => open(request)?,
         "review_request_file" => review_file::answer(request)?,
-        "create_review_request_file" => review_file::create(request)?,
+        "load_review_plan" => review_file::load_plan(request)?,
+        "finalize_review_request" => review_file::finalize(request)?,
+        "finalize_inverse_capture" | "finalize_inverse_plan" => {
+            review_file::finalize_inverse(request)?
+        }
+        "finalize_repair_plan" => review_file::finalize_repair(request)?,
+        "capture_review_plan"
+        | "create_checked_review_plan"
+        | "create_review_plan"
+        | "create_review_request_file" => review_file::create(request)?,
         "rebuild_reviewed_inverse" => {
             let arguments = request.inverse_request.as_ref().ok_or_else(invalid)?;
             crate::transition_files::rebuild_reviewed_inverse(arguments)?
+        }
+        "verify_captured_repair" => {
+            let arguments = request.payload.as_ref().ok_or_else(invalid)?;
+            crate::transition_files::verify_captured_repair(arguments)?
+        }
+        "compare_repair" => {
+            let arguments = request.payload.as_ref().ok_or_else(invalid)?;
+            crate::transition_files::compare_repair(arguments)?
         }
         "bind_repair_verification" => {
             let arguments = request.payload.as_ref().ok_or_else(invalid)?;
@@ -220,9 +254,9 @@ fn answer(request: &Request) -> Result<Value, String> {
             let arguments = request.payload.as_ref().ok_or_else(invalid)?;
             crate::transition_files::prepare_recovery(op, arguments)?
         }
-        "plan_repair_inverse" => {
+        op @ ("plan_repair_inverse" | "plan_repair_write") => {
             let arguments = request.payload.as_ref().ok_or_else(invalid)?;
-            crate::transition_files::plan_repair_inverse(arguments)?
+            crate::transition_files::plan_legacy_repair(op, arguments)?
         }
         "receipt_manifest" => receipt_manifest(request)?,
         "manifest_build" => match secret(request)? {

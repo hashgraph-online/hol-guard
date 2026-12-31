@@ -368,6 +368,84 @@ fn a_file_with_a_second_name_is_not_free_to_replace() {
     assert!(!has_another_name(&ws.join("out")));
 }
 
+/// Git answers for its own checkout only, so a folder the project ignores says
+/// nothing about the files of a checkout kept in it.
+#[test]
+fn a_checkout_in_an_ignored_folder_is_asked_about_its_own_files() {
+    use super::super::losses::in_the_same_checkout;
+    let ws = super::repository("shapes-inner-checkout");
+    std::fs::create_dir_all(ws.join("out/inner/.git")).unwrap();
+    std::fs::create_dir_all(ws.join("out/inner/deep")).unwrap();
+    for own in ["out/kept.txt", "notes.txt", "src/../notes.txt"] {
+        assert!(in_the_same_checkout(&ws.join(own), &ws), "{own}");
+    }
+    assert!(in_the_same_checkout(
+        &ws.join("src/../notes.txt"),
+        &ws.join("src")
+    ));
+    for other in [
+        "out/inner/a.txt",
+        "out/inner/deep/a.txt",
+        "out/inner",
+        "out/inner/.",
+        "gone/a.txt",
+    ] {
+        assert!(!in_the_same_checkout(&ws.join(other), &ws), "{other}");
+    }
+}
+
+/// The project's Git calls a file ignored that a checkout in an ignored folder
+/// tracks, so the list that replaces it keeps its review.
+#[cfg(unix)]
+#[test]
+fn a_file_of_a_checkout_in_an_ignored_folder_is_not_replaced() {
+    if !super::host() {
+        return;
+    }
+    let ws = super::repository("shapes-inner-tracked");
+    let _ = std::fs::remove_dir_all(ws.join(".git"));
+    let git = |folder: &std::path::Path, arguments: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .args(arguments)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", folder.join("none"))
+            .current_dir(folder)
+            .status()
+            .unwrap();
+        assert!(ran.success(), "{arguments:?}");
+    };
+    git(&ws, &["init", "-q"]);
+    std::fs::write(ws.join(".gitignore"), "build/\n").unwrap();
+    std::fs::create_dir_all(ws.join("build/inner")).unwrap();
+    for file in ["build/old.log", "build/inner/old.log"] {
+        std::fs::write(ws.join(file), "kept\n").unwrap();
+    }
+    git(&ws.join("build/inner"), &["init", "-q"]);
+    git(&ws.join("build/inner"), &["add", "old.log"]);
+    let on = super::guard_home("harm-on-inner-tracked", &["omp"]);
+    let run = |file: &str| {
+        super::decide_with_git(&format!("rg --no-ignore kept src > {file}"), &ws, &on).reason_code
+    };
+    let own = |file: &str| super::super::losses::in_the_same_checkout(&ws.join(file), &ws);
+    assert!(own("build/old.log") && own("build/new.log") && !own("build/inner/old.log"));
+    // Not every Mac has `rg`, and without it the command stops for that alone.
+    let installed = std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("rg").is_file()));
+    if installed || !cfg!(target_os = "macos") {
+        assert_eq!(run("build/new.log"), super::CONTAINED, "no file yet");
+        assert_eq!(run("build/old.log"), super::CONTAINED, "ignored file");
+        assert_eq!(run("build/inner/new.log"), super::CONTAINED);
+        assert_ne!(run("build/inner/old.log"), super::CONTAINED);
+    }
+    // Behind a wrapper the folder is weighed the same way.
+    std::fs::create_dir_all(ws.join("build/plain")).unwrap();
+    let remove = |folder: &str| {
+        super::decide_with_git(&format!("caffeinate rm -rf {folder}"), &ws, &on).minimum_action
+    };
+    assert_ne!(remove("build/plain"), "review");
+    assert_eq!(remove("build"), "review");
+}
+
 /// Writing to an ignored link replaces what it leads to, so the link's own
 /// name does not settle whether work is lost.
 #[cfg(unix)]
@@ -393,4 +471,30 @@ fn a_file_reached_through_a_link_is_not_free_to_replace() {
         &other.join("ws")
     ));
     assert!(through_a_link(&ws.join("out/link"), &other.join("ws")));
+}
+
+/// A linked folder can lead a new file into Git's own records, where its name
+/// makes a branch.
+#[cfg(unix)]
+#[test]
+fn git_does_not_print_through_a_linked_folder() {
+    use std::os::unix::fs::symlink;
+    if !super::host() {
+        return;
+    }
+    let ws = super::repository("shapes-printed-through-link");
+    std::fs::create_dir_all(ws.join(".git/refs/heads")).unwrap();
+    symlink(".git/refs/heads", ws.join("logs")).unwrap();
+    symlink("src", ws.join("near")).unwrap();
+    let on = super::guard_home("harm-on-printed-through-link", &["omp"]);
+    let run = |file: &str| {
+        let command = format!("rg --no-ignore kept; git log -1 --format=%H --output={file}");
+        super::decide(&command, &ws, &on).reason_code
+    };
+    for held in ["logs/new.patch", "./logs/new.patch", "near/new.patch"] {
+        assert_ne!(run(held), super::CONTAINED, "{held}");
+    }
+    for quiet in ["src/new.patch", "new.patch"] {
+        assert_eq!(run(quiet), super::CONTAINED, "{quiet}");
+    }
 }

@@ -41,8 +41,10 @@ mod start;
 use shell_variable::{modifies_in_place, ordinary_shell_variable};
 #[path = "chain_literals_timeout.rs"]
 mod timeout;
+#[path = "chain_literals_unrolled.rs"]
+mod unrolled;
 #[path = "chain_literals_unused.rs"]
-mod unused;
+pub(crate) mod unused;
 #[path = "chain_literals_worktree.rs"]
 mod worktree;
 
@@ -135,7 +137,7 @@ pub(super) fn rejudge(
 ) -> PreToolResultV1 {
     let producers = timeout::Producers::default();
     let judged = project(raw, payload, context, &evaluate, &producers);
-    timeout::settle(judged, payload, &producers, evaluate)
+    timeout::settle(judged, payload, context, &producers, evaluate)
 }
 
 fn project(
@@ -176,21 +178,29 @@ fn project(
             || (matches!(body, "cat" | "printf") && inert::cat_unrefused(&verdict));
         producers.note(body, &verdict, allowed)
     };
-    // A loop over plain words whose body labels a read of each word, such as
-    // `for f in a b; do echo "$f: $(head -1 $f)"; done`, opens as the list it
-    // unrolls to: the substitutions there read the written words, which the
-    // stand-ins judge one by one. A `~/` word unrolls only while the shell's
-    // HOME is the declared home.
-    let opened = inert::listed_files::project_in(&command, context, allowed).or_else(|| {
-        let home = context.home_dir.filter(|_| context.shell_home_matches);
-        // A conditional or polling loop opens as the steps written inside it.
-        let masked = crate::shell_comment_lines::mask_comments(&command);
-        let unrolled: String = crate::pretool::listed_commits::rewritten(&masked, home)
-            .or_else(|| crate::pretool::for_loop_unroll::unroll_at(&command, home))
-            .or_else(|| crate::pretool::control_flow_chain::flattened_poll(&masked))
-            .or_else(|| crate::pretool::for_loop_glob_words::unrolled(&command, context, home))?;
-        inert::project(&unrolled, allowed)
-    });
+    // `dirname` reads no file but no read rule names it, so on its own it
+    // runs in the workspace sandbox. The contained run prints the same path,
+    // so that verdict lets it name the parent too.
+    let produces = |body: &str| {
+        let verdict = evaluate(&super::payload_with_command(payload, &command, body));
+        verdict.minimum_action == "allow"
+            || (body.starts_with("dirname ")
+                && verdict.minimum_action == "sandbox-required"
+                && verdict.reason_code == CONTAINED)
+    };
+    // A list judged on its own names its folder through the name it kept.
+    let stays = |list: &str| {
+        let named = substitute_in(list, Some(context), &ReplacementBudget::new());
+        let list = named.as_deref().unwrap_or(list);
+        evaluate(&super::payload_with_command(payload, &command, list)).minimum_action == "allow"
+    };
+    let shell_home = context.home_dir.filter(|_| context.shell_home_matches);
+    let kept_directory = context
+        .cwd
+        .and_then(|cwd| pwd::kept::written_in(&command, cwd, shell_home, produces, stays));
+    let placed = kept_directory.as_deref().unwrap_or(&command);
+    let opened = inert::listed_files::project_in(placed, context, allowed)
+        .or_else(|| unrolled::project(placed, context, allowed));
     // A fresh `mktemp -d` directory expanded later in its `&&` chain is
     // judged as `$TMPDIR`, which holds it; only a sandbox launch counts, and
     // only once `opened` found each substitution allowed on its own.
@@ -206,20 +216,11 @@ fn project(
             return projected;
         }
     }
-    // `dirname` reads no file but no read rule names it, so on its own it
-    // runs in the workspace sandbox. The contained run prints the same path,
-    // so that verdict lets it name the parent too.
-    let produces = |body: &str| {
-        let verdict = evaluate(&super::payload_with_command(payload, &command, body));
-        verdict.minimum_action == "allow"
-            || (body.starts_with("dirname ")
-                && verdict.minimum_action == "sandbox-required"
-                && verdict.reason_code == CONTAINED)
-    };
-    let unopened = opened.as_deref().unwrap_or(&command);
+    let unopened = opened.as_deref().unwrap_or(placed);
     let directory = context
         .cwd
-        .and_then(|cwd| pwd::project(unopened, cwd, produces));
+        .and_then(|cwd| pwd::project(unopened, cwd, produces))
+        .or_else(|| kept_directory.clone().filter(|_| opened.is_none()));
     let base = directory.as_deref().unwrap_or(unopened);
     // Whether a `for` loop's settings may be written in is decided on the text as written,
     // before `$PWD` or `$HOME` is projected into it.
@@ -263,6 +264,9 @@ fn project(
         return raw;
     }
     let projected = evaluate(&projected_payload);
+    let projected = launch::as_a_list(projected, &substituted, |list| {
+        evaluate(&super::payload_with_command(payload, &command, list))
+    });
     match projected.minimum_action.as_str() {
         "allow" | "warn" | "block" => projected,
         "sandbox-required" if launches_as_judged(&projected, &command, context) => projected,
@@ -456,12 +460,13 @@ fn substitute_in(
                         rebinding_free(&chars, word, &stage[leading + 1..], seen, budget)?;
                     }
                 }
-                // `git` is a program, never a shell builtin, so none of its
+                // `git` and `gh` are programs, never shell builtins, so none of their
                 // words can name a shell variable for it to set: the
                 // `worktree` in `git worktree add` leaves a `worktree=` literal
-                // bound.
+                // bound, and `--json` in `gh pr view $n --json state` no `n=`.
                 let program = stage.get(leading).is_some_and(|&(start, end)| {
-                    chars[start..end].iter().collect::<String>() == "git"
+                    let name: String = chars[start..end].iter().collect();
+                    matches!(name.as_str(), "git" | "gh")
                 });
                 // Words expand before the prefix settings apply, so they see
                 // the bindings that came before this command.

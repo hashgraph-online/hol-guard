@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -426,6 +427,27 @@ def _suppress_package_shim_allow_output(args: argparse.Namespace, response_paylo
     verdict = response_payload.get("verdict")
     action = _optional_string(verdict.get("action")) if isinstance(verdict, dict) else None
     return action in {"allow", "warn"}
+
+
+def _write_shim_execution_output(response_payload: dict[str, object]) -> None:
+    """Print what the command wrote when Guard ran it for the launcher.
+
+    Guard's own report stays hidden for an allowed command, but the person
+    still needs the command's output.
+    """
+
+    execution = response_payload.get("execution")
+    if not isinstance(execution, dict):
+        return
+    for name, stream in (("stdout", sys.stdout), ("stderr", sys.stderr)):
+        text = execution.get(name)
+        if isinstance(text, str) and text:
+            # The launcher runs Guard again when a failed run's stderr says this.
+            # Here the command has already run and must not run twice.
+            if execution.get("returncode") != 0 and "database is locked" in text.lower():
+                stream = sys.stdout
+            stream.write(text)
+            stream.flush()
 
 
 def _live_request_review_url(request_id: str, *, guard_home: Path) -> str | None:

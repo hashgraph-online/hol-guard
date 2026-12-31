@@ -122,7 +122,7 @@ pub(super) fn removals(
 }
 
 /// Whether `word` names `name`, as a bare word or an expansion.
-fn mentions(word: &str, name: &str) -> bool {
+pub(crate) fn mentions(word: &str, name: &str) -> bool {
     let ident = |c: char| c == '_' || c.is_ascii_alphanumeric();
     names_variable(word, |candidate| candidate == name)
         || word.match_indices('$').any(|(index, _)| {

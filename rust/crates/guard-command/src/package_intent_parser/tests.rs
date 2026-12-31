@@ -1,6 +1,156 @@
 use super::*;
 
 #[test]
+fn blood_package_operations_keep_sources_and_skip_flag_values() {
+    for (args, name, revision, kind) in [
+        ("add csv", Some("csv"), None, "install"),
+        ("add ../lib --test", Some("lib"), None, "install"),
+        ("add github:example-org/tools@v1 --path pkg/core --name core --caps Fs --caps=Net --allow-ffi --allow-callback cb --hash=blake3:abc", Some("core"), Some("v1"), "install"),
+        ("add https://example.org/lib.git --branch=stable", Some("lib"), Some("stable"), "install"),
+        ("add ssh://git@example.org/lib.git --tag v2", Some("lib"), Some("v2"), "install"),
+        ("update --offline", None, None, "sync"),
+        ("update core --dry-run", Some("core"), None, "sync"),
+        ("remove csv --test", Some("csv"), None, "sync"),
+        ("remove widgets.git", Some("widgets.git"), None, "sync"),
+    ] {
+        let command = format!("blood --json --color never pkg {args}");
+        let intent = parse_package_intent(&command, None, None, None, None).expect("Blood package intent");
+        assert_eq!(intent.package_manager, "blood");
+        assert_eq!(intent.intent_kind, kind);
+        assert_eq!(intent.targets.len(), usize::from(name.is_some()), "{command}");
+        if let Some(target) = intent.targets.first() {
+            assert_eq!(target.package_name.as_deref(), name);
+            assert_eq!(target.requested_specifier.as_deref(), revision);
+            let source = match name {
+                Some("core") if kind == "install" => Some("github:example-org/tools"),
+                Some("lib") if args.contains("https:") => Some("https://example.org/lib.git"),
+                Some("lib") if args.contains("ssh:") => Some("ssh://example.org/lib.git"),
+                Some("lib") => Some("file:../lib"),
+                _ => None,
+            };
+            assert_eq!(target.source_url.as_deref(), source);
+        }
+    }
+    for command in [
+        "blood pkg info csv",
+        "blood pkg add --help",
+        "blood --frozen pkg add csv",
+        "blood pkg remove",
+        "blood pkg add",
+        "blood pkg update a b",
+        "blood run pkg add csv",
+    ] {
+        assert!(parse_package_intent(command, None, None, None, None).is_none());
+    }
+}
+
+#[test]
+fn blood_package_workspace_inputs_and_sources() {
+    let root = tempfile::TempDir::new().unwrap();
+    let dir = root.path();
+    std::fs::create_dir_all(dir.join("app/src")).unwrap();
+    std::fs::create_dir(dir.join("widgets")).unwrap();
+    std::fs::write(dir.join("app/package.blood"), "Package {}").unwrap();
+    std::fs::write(
+        dir.join("workspace.blood"),
+        r#"Workspace { members: ["app", "widgets"] }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("widgets/package.blood"),
+        r#"Package { name: "ui.widgets" }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("package.lock"),
+        r#"Lock {
+  deps: [
+    LockedDep {
+      name: "csv"
+      url: "https://github.com/example/csv.git"
+      version: "1.0.0"
+      ref: "refs/tags/v1.0.0"
+      commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      hash: "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      deps: []
+      caps: []
+    }
+  ]
+}"#,
+    )
+    .unwrap();
+    let parse = |cmd| parse_package_intent(cmd, Some(dir), None, None, None).unwrap();
+    let update = parse("cd app/src && blood pkg update");
+    assert_eq!(update.manifest_paths.len(), 4);
+    assert_eq!(parse("blood pkg update").manifest_paths.len(), 4);
+    assert!(update.lockfile_paths.is_empty());
+    assert!(update.targets.is_empty());
+    std::fs::write(
+        dir.join("app/package.blood"),
+        r#"Dep { name: "csv", source: .Git { url: "https://github.com/example/csv", tag: "releases/v2" } }
+           Dep { name: "unsupported", source: .Git { url: "other" } }"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("package.lock"), [0xff]).unwrap();
+    let incomplete = parse("blood pkg update");
+    assert!(incomplete.targets[0]
+        .raw_spec
+        .contains("--incomplete-workspace"));
+    assert!(incomplete.targets[1].raw_spec.contains("releases/v2"));
+    assert!(incomplete.targets[1]
+        .raw_spec
+        .contains("--installed unknown"));
+    for malformed in ["Lock {", "Lock { deps: [garbage] }"] {
+        std::fs::write(dir.join("package.lock"), malformed).unwrap();
+        assert!(parse("blood pkg update").targets[1]
+            .raw_spec
+            .contains("--installed unknown"));
+    }
+    std::fs::write(dir.join("package.lock"), "Lock { deps: [] }").unwrap();
+    assert!(!parse("blood pkg update").targets[1]
+        .raw_spec
+        .contains("--installed"));
+    std::fs::remove_file(dir.join("package.lock")).unwrap();
+    std::fs::write(dir.join("app/package.blood"), "Package {}").unwrap();
+    for command in [
+        r#"blood pkg update "$(cat name)" "#,
+        "blood pkg remove $NAME",
+    ] {
+        assert_eq!(
+            parse(command).targets[0].source_invalid_reason.as_deref(),
+            Some(blood::UNIDENTIFIED)
+        );
+    }
+    let add = parse("cd app/src && blood pkg add ../widgets");
+    assert_eq!(add.targets[0].package_name.as_deref(), Some("ui.widgets"));
+    let ssh = parse("blood pkg add git@example.org:team/lib.git --path pkg/ui");
+    assert_eq!(ssh.targets[0].requested_specifier, None);
+    assert!(ssh.targets[0].raw_spec.ends_with(" --path pkg/ui"));
+    for command in [
+        "blood pkg add $PACKAGE --name lib",
+        "blood pkg add github:owner/* --name lib",
+        "blood pkg add ./lib? --name lib",
+        "blood pkg add ./[ab] --name lib",
+        "blood pkg add ./{a,b} --name lib",
+    ] {
+        let unknown = parse(command);
+        assert_eq!(
+            unknown.targets[0].source_invalid_reason.as_deref(),
+            Some(blood::UNIDENTIFIED)
+        );
+    }
+    let git = parse("blood pkg add https://example.org/tools.git?mode=demo --branch stable");
+    assert_eq!(
+        git.targets[0].raw_spec,
+        "https://example.org/tools.git --branch stable"
+    );
+    assert_eq!(
+        parse(r#"npm install csv "$(blood pkg info csv)""#).package_manager,
+        "npm"
+    );
+}
+
+#[test]
 fn uvx_reviews_installed_distribution_and_extra_packages() {
     for (command, expected) in [
         ("uvx --from evil-pkg http", vec!["evil-pkg"]),

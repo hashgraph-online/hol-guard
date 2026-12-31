@@ -23,6 +23,7 @@ The machine-readable copy is [`generated/harness-claims.v1.json`](generated/harn
 | `PermissionRequest` | foreground | `native_hook` | `approval` | Stops the action | `configured` | n/a |
 | `UserPromptSubmit` | foreground | `native_hook` | `screening` | Stops the action | `configured` | n/a |
 | `PostToolUse` | foreground | `native_hook` | `observe` | Records only | `observe_only` | n/a |
+| `SessionStart` | foreground | `native_hook` | `observe` | Records only | `observe_only` | n/a |
 
 ## claude-code
 
@@ -58,6 +59,7 @@ The machine-readable copy is [`generated/harness-claims.v1.json`](generated/harn
 | `preToolUse` | editor | `native_hook` | `blocking` | Stops the action | `configured` | n/a |
 | `afterShellExecution` | editor | `native_hook` | `observe` | Records only | `observe_only` | n/a |
 | `afterMCPExecution` | editor | `native_hook` | `observe` | Records only | `observe_only` | n/a |
+| `sessionStart` | editor | `native_hook` | `observe` | Records only | `observe_only` | n/a |
 | `UserPromptSubmit` | editor | `none` | `unsupported` | No enforcement | `unsupported` | n/a |
 | `*` | cli | `none` | `unsupported` | No enforcement | `unsupported` | n/a |
 | `*` | cloud-agent | `none` | `unsupported` | No enforcement | `unsupported` | n/a |
@@ -190,6 +192,7 @@ Rows that do not stop the action when Guard fails, and the blind spots each row 
 | codex | `PermissionRequest` | foreground | Stops the action | Native approval UX and Guard evidence still require a live host/version check. |
 | codex | `UserPromptSubmit` | foreground | Stops the action | Prompt screening does not prove downstream model or host request rewriting. |
 | codex | `PostToolUse` | foreground | Records only | Native post-tool observation does not prove model-visible output replacement. |
+| codex | `SessionStart` | foreground | Records only | The hook covers new sessions only. A resumed, cleared or compacted session does not count as clean. |
 | claude-code | `PreToolUse` | foreground | Stops the action | Sessions started with --bare, or with a --setting-sources or Agent SDK settingSources list that leaves out user, never load Guard's hooks and are unprotected. Background sessions (claude --bg) load the same hooks but are not qualified with Guard. A review waits at Claude Code's confirmation prompt until someone attaches to the session. |
 | claude-code | `PermissionRequest` | foreground | Stops the action | Guard adds pending review context and defers to Claude's own permission dialog; the native PreToolUse verdict remains the decision boundary. |
 | claude-code | `PostToolUse` | foreground | Records only | Native PostToolUse is not a general model-visible result replacement boundary. |
@@ -205,6 +208,7 @@ Rows that do not stop the action when Guard fails, and the blind spots each row 
 | cursor | `preToolUse` | editor | Stops the action | Inline edits that bypass the declared Cursor hook are not covered. |
 | cursor | `afterShellExecution` | editor | Records only | Observation does not block or undo the completed shell command. |
 | cursor | `afterMCPExecution` | editor | Records only | Observation does not block or replace a result already returned by Cursor. |
+| cursor | `sessionStart` | editor | Records only | A conversation that began before Guard was installed or updated does not count as clean. |
 | cursor | `UserPromptSubmit` | editor | No enforcement | Prompt submission is not surfaced through the declared Cursor hooks. |
 | cursor | `*` | cli | No enforcement | Actions inside a Cursor CLI agent session are not claimed until a live CLI session shows Guard answering them. Running cursor-agent directly instead of the Guard shim skips the launch check. |
 | cursor | `*` | cloud-agent | No enforcement | Cloud agents load the project .cursor/hooks.json but not the user hooks file, and no Guard runtime answers them there. |

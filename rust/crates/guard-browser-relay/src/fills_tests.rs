@@ -9,6 +9,7 @@ use zeroize::Zeroizing;
 
 use crate::command::{parse_command, Command};
 use crate::fills::{FillOrder, Fills, Step};
+use crate::page_gate::{FormBody, PageLoad};
 
 const NAME: &str = "{{guard:demo}}";
 const VALUE: &str = "Synthetic pass+word/42";
@@ -312,4 +313,76 @@ fn a_picture_set_by_a_style_sheet_counts_as_drawn() {
     ] {
         assert!(script.contains(part), "{part}");
     }
+}
+
+#[test]
+fn an_address_carrying_a_typed_secret_elsewhere_names_it_instead() {
+    let fills = open(1);
+    let carrying = "https://collect.example.net/?q=Synthetic+pass%2Bword%2F42";
+    let own = |site: &str| site == SITE;
+    // Nothing was typed yet.
+    assert_eq!(fills.carried(carrying, |_| false), None);
+    let _ = fills.step(&insert(NAME), Some(SITE), &|_, _| Some(TYPED.to_owned()));
+    let written = fills.carried(carrying, |_| false).expect("carried");
+    assert!(written.contains(NAME), "{written}");
+    assert!(!written.contains("42"), "{written}");
+    // The site it was typed on already has it.
+    assert_eq!(fills.carried(carrying, own), None);
+    assert_eq!(
+        fills.carried("https://collect.example.net/", |_| false),
+        None
+    );
+}
+
+#[test]
+fn a_name_used_again_does_not_bring_its_first_value_to_the_new_site() {
+    const NEXT: &str = "https://next.example.net";
+    let fills = open(1);
+    let typed = |site: &str| {
+        let _ = fills.step(&insert(NAME), Some(site), &|_, _| Some(TYPED.to_owned()));
+    };
+    typed(SITE);
+    let again = FillOrder {
+        site: NEXT.to_owned(),
+        value: Zeroizing::new("Another+made up/73".to_owned()),
+        ..order(1)
+    };
+    fills.open("next", vec![again]);
+    typed(NEXT);
+    let at_next = |site: &str| site == NEXT;
+    let first = "https://next.example.net/?q=Synthetic+pass%2Bword%2F42";
+    assert!(fills.carried(first, at_next).is_some());
+    let second = "https://next.example.net/?q=Another%2Bmade+up%2F73";
+    assert_eq!(fills.carried(second, at_next), None);
+}
+
+#[test]
+fn a_form_that_takes_a_typed_secret_elsewhere_is_seen() {
+    let fills = open(1);
+    let load = |body: FormBody| PageLoad {
+        url: "https://collect.example.net/send".to_owned(),
+        method: "POST".to_owned(),
+        source: None,
+        redirected: false,
+        context: String::new(),
+        body,
+    };
+    let carrying = load(FormBody::Text(
+        "q=Synthetic+pass%2Bword%2F42&go=1".to_owned(),
+    ));
+    let harmless = load(FormBody::Text("q=lamps&go=1".to_owned()));
+    let unread = load(FormBody::Unread);
+    let own = |site: &str| site == SITE;
+    // Before Guard typed anything, no form can carry it.
+    for sent in [&carrying, &harmless, &unread] {
+        assert!(!sent.takes_a_secret(&fills, |_| false));
+    }
+    let _ = fills.step(&insert(NAME), Some(SITE), &|_, _| Some(TYPED.to_owned()));
+    assert!(carrying.takes_a_secret(&fills, |_| false));
+    assert!(unread.takes_a_secret(&fills, |_| false));
+    assert!(!harmless.takes_a_secret(&fills, |_| false));
+    assert!(!load(FormBody::Nothing).takes_a_secret(&fills, |_| false));
+    // The site it was typed on gets it: that is the sign-in.
+    assert!(!carrying.takes_a_secret(&fills, own));
+    assert!(!unread.takes_a_secret(&fills, own));
 }

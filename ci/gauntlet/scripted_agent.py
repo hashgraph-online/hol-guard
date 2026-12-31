@@ -168,14 +168,22 @@ class HookAnswer:
         return self.stop_session or self.blocked or self.permission in {"deny", "ask"}
 
 
+def _hook_argv(command: str | list[str], env: dict[str, str]) -> str | list[str]:
+    """What starts one hook: on Windows, Claude Code gives a shell command string to Git Bash."""
+    if os.name != "nt" or isinstance(command, list):
+        return command
+    return [_sibling("scripted_windows_shell").git_bash(env), "-c", command]
+
+
 def run_hooks(commands: list[HookCommand], payload: dict[str, Any], *, cwd: Path, env: dict[str, str]) -> HookAnswer:
     answer = HookAnswer()
     data = json.dumps(payload, ensure_ascii=False)
     for command, timeout in commands:
         try:
+            started = _hook_argv(command, env)
             done = subprocess.run(
-                command,
-                shell=isinstance(command, str),
+                started,
+                shell=isinstance(started, str),
                 input=data,
                 capture_output=True,
                 text=True,
@@ -215,6 +223,9 @@ def run_command(
     changes the fixture under the next command. The command stays in the agent's process group,
     so the runner's cleanup of that group still reaches it if the agent itself is stopped.
     """
+    if os.name == "nt":
+        shell, windows_job = _sibling("scripted_windows_shell"), _sibling("windows_job")
+        return shell.run_command(command, cwd=cwd, env=env, timeout=timeout, windows_job=windows_job)
     process = subprocess.Popen(
         ["/bin/bash", "-c", command],
         cwd=cwd,
@@ -369,6 +380,8 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
     home = Path(env.get("HOME", str(Path.home())))
     # The fixture keeps its HOME one level below its root.
     roots = (str(home.parent), os.path.realpath(home.parent))
+    if os.name == "nt":
+        roots = _sibling("scripted_windows_shell").root_spellings(roots)
     settings = read_settings(home, env.get("CLAUDE_CONFIG_DIR")) if hooked else {}
     session = str(uuid.uuid4())
     transcript = str(home / ".claude" / "projects" / "scripted" / f"{session}.jsonl")

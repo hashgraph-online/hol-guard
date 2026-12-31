@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..models import CheckResult, Finding, Severity
 from ..path_support import resolves_within_root
-from .code_syntax import python_dynamic_calls, script_without_comments
+from .code_syntax import python_dynamic_calls, script_that_can_run
 
 CODE_EXTS = {".py", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs"}
 EXCLUDED_DIRS = {"node_modules", ".git", "dist", ".next", "coverage", "__pycache__", ".venv", "venv"}
@@ -78,7 +78,7 @@ def _find_code_files(plugin_dir: Path, files: tuple[Path, ...] | None = None) ->
     for p in plugin_dir.rglob("*"):
         if not p.is_file() or p.suffix not in CODE_EXTS:
             continue
-        if any(part in EXCLUDED_DIRS for part in p.parts):
+        if any(part in EXCLUDED_DIRS for part in p.relative_to(plugin_dir).parent.parts):
             continue
         if not resolves_within_root(plugin_dir, p, require_exists=True):
             continue
@@ -229,7 +229,7 @@ def _has_direct_eval_call(content: str) -> bool:
     return bool(EXPLICIT_GLOBAL_EVAL_RE.search(content))
 
 
-def _dynamic_calls(content: str, *, python: bool) -> tuple[bool, bool]:
+def _dynamic_calls(content: str, *, python: bool, markup: bool = True) -> tuple[bool, bool]:
     """Whether a file calls ``eval`` and whether it calls ``new Function``."""
     if "eval" not in content and "Function" not in content:
         return False, False
@@ -241,24 +241,30 @@ def _dynamic_calls(content: str, *, python: bool) -> tuple[bool, bool]:
         if calls is None:
             return direct, constructor
         return calls.direct_eval, calls.script_constructor and constructor
-    code = script_without_comments(content)
+    code = script_that_can_run(content, markup=markup)
     if code is not None:
         labelled = _mask_dynamic_call_labels(code, script_comments=True)
     return _has_direct_eval_call(labelled), bool(FUNCTION_RE.search(labelled))
 
 
-def check_no_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> CheckResult:
-    findings: list[str] = []
+def _observe_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> list[tuple[str, bool]]:
+    """Gather ordered dynamic-call observations with the existing parser and file walk."""
+    findings: list[tuple[str, bool]] = []
     for fpath in _find_code_files(plugin_dir, files):
         try:
             content = fpath.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        direct, constructor = _dynamic_calls(content, python=fpath.suffix == ".py")
+        direct, constructor = _dynamic_calls(content, python=fpath.suffix == ".py", markup=fpath.suffix != ".ts")
         if direct:
-            findings.append(f"{fpath.relative_to(plugin_dir)}: eval()")
+            findings.append((str(fpath.relative_to(plugin_dir)), False))
         if constructor:
-            findings.append(f"{fpath.relative_to(plugin_dir)}: new Function()")
+            findings.append((str(fpath.relative_to(plugin_dir)), True))
+    return findings
+
+
+def _project_eval(observations: list[tuple[str, bool]]) -> CheckResult:
+    findings = [f"{path}: {'new Function()' if constructor else 'eval()'}" for path, constructor in observations]
     if not findings:
         return CheckResult(
             name="No eval or Function constructor",
@@ -288,12 +294,17 @@ def check_no_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> Ch
     )
 
 
+def check_no_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> CheckResult:
+    return _project_eval(_observe_eval(plugin_dir, files))
+
+
 def _script_code(path: Path, content: str) -> str:
-    code = None if path.suffix == ".py" else script_without_comments(content)
+    code = None if path.suffix == ".py" else script_that_can_run(content, markup=path.suffix != ".ts")
     return content if code is None else code
 
 
-def check_no_shell_injection(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> CheckResult:
+def _observe_shell(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> list[str]:
+    """Gather ordered shell-call observations with the original independent file walk."""
     findings: list[str] = []
     for fpath in _find_code_files(plugin_dir, files):
         try:
@@ -302,6 +313,10 @@ def check_no_shell_injection(plugin_dir: Path, files: tuple[Path, ...] | None = 
             continue
         if _has_shell_injection_pattern(content) and _has_shell_injection_pattern(_script_code(fpath, content)):
             findings.append(str(fpath.relative_to(plugin_dir)))
+    return findings
+
+
+def _project_shell(findings: list[str]) -> CheckResult:
     if not findings:
         return CheckResult(
             name="No shell injection patterns",
@@ -331,8 +346,11 @@ def check_no_shell_injection(plugin_dir: Path, files: tuple[Path, ...] | None = 
     )
 
 
+def check_no_shell_injection(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> CheckResult:
+    return _project_shell(_observe_shell(plugin_dir, files))
+
+
 def run_code_quality_checks(plugin_dir: Path) -> tuple[CheckResult, ...]:
-    return (
-        check_no_eval(plugin_dir),
-        check_no_shell_injection(plugin_dir),
-    )
+    from .code_quality_native import native_code_quality_checks
+
+    return native_code_quality_checks(plugin_dir)

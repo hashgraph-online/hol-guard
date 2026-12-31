@@ -9,9 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import codex_harness_client as codex_adapter
-from codex_plugin_scanner.guard.frozen_runtime_commands import FROZEN_CODEX_BRIDGE_ARG
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from tests.codex_hook_line_support import decode_bridge_config_argument, split_windows_hook_line
 from tests.codex_hook_registration_support import (
     exact_legacy_hook_bindings,
     is_live_guard_codex_hook_command,
@@ -19,8 +18,9 @@ from tests.codex_hook_registration_support import (
     live_owned_codex_event_matches,
     require_codex_hook_owner,
 )
+from tests.codex_install_flow_support import native_groups, native_hook_argv
 
-MANAGED_CODEX_HOOK_EVENTS = ("PreToolUse", "PermissionRequest", "UserPromptSubmit", "PostToolUse")
+MANAGED_CODEX_HOOK_EVENTS = ("PreToolUse", "PermissionRequest", "UserPromptSubmit", "PostToolUse", "SessionStart")
 _PYTHON = r"C:\Users\tester\.venv\Scripts\python.exe"
 _SPACED_PYTHON = r"C:\Program Files\HOL Guard's\.venv\Scripts\python.exe"
 _BRIDGE = r"C:\Users\tester\site-packages\codex_plugin_scanner\guard\adapters\codex_daemon_hook_bridge.py"
@@ -58,14 +58,6 @@ def encode_hook_config_argument(config_json: str, *, windows: bool) -> str:
     if not windows:
         return config_json
     return base64.urlsafe_b64encode(config_json.encode("utf-8")).decode("ascii").rstrip("=")
-
-
-def decode_bridge_config_argument(argument: str) -> str:
-    """Test-side inverse of the renderer; the runtime's own decoder is native."""
-
-    if argument.startswith("{"):
-        return argument
-    return base64.urlsafe_b64decode(argument + "=" * (-len(argument) % 4)).decode("utf-8")
 
 
 def _rendered(argv: list[str], *, windows: bool) -> str:
@@ -155,7 +147,7 @@ def test_bridge_accepts_encoded_and_plain_config_arguments(tmp_path: Path) -> No
 
     assert decode_bridge_config_argument(encoded) == plain
     assert decode_bridge_config_argument(plain) == plain
-    installed_json = decode_bridge_config_argument(codex_adapter._hook_command_parts(_context(tmp_path))[-1])
+    installed_json = decode_bridge_config_argument(native_hook_argv(_context(tmp_path))[-1])
     bridge_argument = encode_hook_config_argument(installed_json, windows=True)
     assert json.loads(decode_bridge_config_argument(bridge_argument)) == json.loads(installed_json)
 
@@ -215,7 +207,7 @@ def test_windows_legacy_adoption_matches_current_and_plain_json_entries(legacy: 
 @pytest.mark.skipif(os.name == "nt", reason="installs on Windows hosts render the Windows form")
 def test_installed_posix_hook_command_is_byte_identical(tmp_path: Path) -> None:
     context = _context(tmp_path)
-    parts = codex_adapter._hook_command_parts(context)
+    parts = native_hook_argv(context)
 
     guard = [
         "/bin/sh",
@@ -225,8 +217,9 @@ def test_installed_posix_hook_command_is_byte_identical(tmp_path: Path) -> None:
         str(tmp_path / "guard-home" / "native-runtime" / "codex-watch-v1"),
         str(tmp_path / "home" / ".codex" / "config.toml"),
     ]
-    groups = json.loads(json.dumps(codex_adapter._managed_hook_groups(context)))
+    groups = native_groups(context)
     assert {event: group["hooks"][0]["command"] for event, group in groups.items()} == {
+        "SessionStart": shlex.join(parts),
         "PreToolUse": shlex.join([*guard, *parts]),
         "PermissionRequest": shlex.join([*guard, *parts]),
         "UserPromptSubmit": shlex.join(parts),
@@ -240,7 +233,15 @@ def test_frozen_bridge_tokens_accept_the_platform_config_form(windows: bool) -> 
     argument = encode_hook_config_argument(json.dumps(_CONFIG), windows=windows)
 
     def command(config: str) -> str:
-        return _rendered(["hol-guard.exe", FROZEN_CODEX_BRIDGE_ARG, config], windows=windows)
+        return _rendered(["hol-guard.exe", "--_hol-guard-codex-bridge", config], windows=windows)
 
     assert is_live_guard_codex_hook_command(command(argument), windows=windows)
     assert not is_live_guard_codex_hook_command(command("not-json!"), windows=windows)
+
+
+def test_the_line_reader_gives_back_the_words_of_both_windows_forms() -> None:
+    argv = [_PYTHON, "codex-hook-bridge", _config_json(windows=True)]
+    assert split_windows_hook_line(_rendered(argv, windows=True)) == argv
+    spaced = [_SPACED_PYTHON, *argv[1:]]
+    assert split_windows_hook_line(_powershell_call(spaced)) == spaced
+    assert decode_bridge_config_argument(argv[2]) == json.dumps(_CONFIG, separators=(",", ":"))

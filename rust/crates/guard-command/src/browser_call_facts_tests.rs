@@ -167,3 +167,24 @@ fn a_script_cut_before_it_was_stored_is_marked_as_partly_read() {
     assert!(shortened.script_partial);
     assert!(!facts("() => document.title").script_partial);
 }
+
+#[test]
+fn a_page_tool_call_shows_the_name_the_call_gives() {
+    let name = |facts: BrowserCallFactsV1| facts.page_tool.map(|tool| tool.name);
+    let docs = json!({"name": "search_docs", "arguments": {"query": "install"}});
+    let called = facts_of("claude-in-chrome", "call_page_tool", docs.clone());
+    assert_eq!(name(called), Some(Some("search_docs".to_owned())));
+    let unnamed = facts_of("chrome-devtools", "execute_webmcp_tool", json!({}));
+    assert_eq!(name(unnamed), Some(None));
+    let long = json!({"name": "a".repeat(400)});
+    assert_eq!(
+        name(facts_of("claude-in-chrome", "call_page_tool", long)),
+        Some(None)
+    );
+    let listed = facts_of("claude-in-chrome", "list_page_tools", json!({}));
+    assert_eq!(name(listed), None);
+    let hidden = facts_with("claude-in-chrome", "call_page_tool", docs, &|text| {
+        text == "search_docs"
+    });
+    assert_eq!(name(hidden), Some(None));
+}

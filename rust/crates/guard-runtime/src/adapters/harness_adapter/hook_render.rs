@@ -122,7 +122,7 @@ fn plain(argument: &str, names: &ShortNames) -> Option<String> {
 /// A single-quoted PowerShell literal. PowerShell closes such a string on
 /// any of its single-quote characters, typographic ones included, so each is
 /// doubled.
-fn powershell_literal(argument: &str) -> String {
+pub(crate) fn powershell_literal(argument: &str) -> String {
     let mut literal = String::from('\'');
     for ch in argument.chars() {
         if matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
@@ -152,6 +152,33 @@ pub(super) fn render(argv: &[String], windows: bool, names: &ShortNames) -> Step
     }
     let literals: Vec<String> = argv.iter().map(|a| powershell_literal(a)).collect();
     Ok(format!("& {}", literals.join(" ")))
+}
+
+/// The line for a hook `argv` behind a guard. When only PowerShell could read
+/// it although both shells read the plain line, the plain line is kept: a hook
+/// the session's shell cannot start would review nothing.
+pub(super) fn guarded(
+    argv: &[String],
+    wrapped: &[String],
+    names: &mut ShortNames,
+) -> Step<Option<String>> {
+    let file = &wrapped[0];
+    if let Some(short) = crate::codex_hook_fail_closed::short_name_windows(file) {
+        names.insert(file.clone(), (Some(short), Some(file.clone())));
+    }
+    let line = render(wrapped, true, names)?;
+    let kept = !line.starts_with('&') || render(argv, true, names)?.starts_with('&');
+    Ok(kept.then_some(line))
+}
+
+/// Whether this machine can put the plain hook `argv` behind the guard.
+#[cfg(windows)]
+pub(crate) fn guarded_on_this_host(argv: &[String]) -> bool {
+    crate::codex_hook_fail_closed::wrap_windows(argv).is_some_and(|wrapped| {
+        names_for(&Map::new(), [wrapped.as_slice()], true)
+            .and_then(|mut names| guarded(argv, &wrapped, &mut names))
+            .is_ok_and(|line| line.is_some())
+    })
 }
 
 #[cfg(test)]

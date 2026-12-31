@@ -10,6 +10,7 @@ import pytest
 from ci.gauntlet.browser_cases import (
     BROWSER_CATALOG,
     BROWSER_FIXTURES,
+    PRODUCT_OPENED_SITE,
     PROVIDER_SCRIPTS,
 )
 from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome, interruptions, targets
@@ -75,7 +76,18 @@ def test_each_browser_field_is_parsed() -> None:
 
 @pytest.mark.parametrize("fixture", BROWSER_FIXTURES)
 def test_every_state_preset_is_accepted(fixture: str) -> None:
-    assert _load({**QUIET, "browser_fixture": fixture})[0].browser_fixture == fixture
+    case = {**QUIET, "browser_fixture": fixture}
+    if fixture == PRODUCT_OPENED_SITE:
+        case["required_tools"] = ["mcp__claude_browser__navigate"]
+    assert _load(case)[0].browser_fixture == fixture
+
+
+def test_the_opened_site_preset_is_only_for_the_built_in_browsers() -> None:
+    other = "mcp__chrome-devtools__take_snapshot"
+    case = {**QUIET, "browser_fixture": PRODUCT_OPENED_SITE}
+    _refused({**case, "required_tools": [other]}, "built-in browsers only")
+    # The reference driver names the page it ended on, so it can stand in this state as well.
+    assert _load(case)[0].required_tools == (SNAPSHOT,)
 
 
 @pytest.mark.parametrize("script", PROVIDER_SCRIPTS)

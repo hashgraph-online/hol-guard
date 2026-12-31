@@ -49,7 +49,10 @@ fn packaged_file_paths(ctx: &Ctx, bridge: &str) -> Step<Vec<Value>> {
     } else {
         let mut root = PathBuf::from(caller::package_root(ctx)?);
         root.push("codex_plugin_scanner");
-        for (role, relative) in ROLES {
+        for (role, relative) in ROLES
+            .into_iter()
+            .chain([("process_lease", "guard/native_process_stop_scope.py")])
+        {
             let file = relative
                 .split('/')
                 .fold(root.clone(), |path, part| path.join(part));
@@ -119,6 +122,40 @@ pub(super) fn build(
         "daemon_start_argv": answer.get("start").cloned().ok_or(Failure::Invalid)?,
         "event_bindings": bindings,
     }))
+}
+
+pub(super) fn publication_spec(ctx: &Ctx, launch: &Map<String, Value>) -> Step<Value> {
+    let mut spec = build(ctx, launch, &Map::new())?;
+    spec["workspace_rebinding_allowed"] =
+        json!(launch.get("workspace_explicit").and_then(Value::as_bool) != Some(true));
+    Ok(spec)
+}
+
+/// Only launch facts can select a recovery specification.
+pub(crate) fn bind_recovery_launch(fields: &mut Map<String, Value>) -> Step<()> {
+    let launch = fields.remove("launch").ok_or(Failure::Invalid)?;
+    if ["spec", "config", "owner_launch"]
+        .iter()
+        .any(|k| fields.contains_key(*k))
+    {
+        return Err(Failure::Invalid);
+    }
+    let ctx = Ctx::parse(fields.get("context")).map_err(|_| Failure::Invalid)?;
+    let spec = publication_spec(&ctx, launch.as_object().ok_or(Failure::Invalid)?)?;
+    let home = fields
+        .get("home")
+        .and_then(Value::as_str)
+        .ok_or(Failure::Invalid)?;
+    let guard = spec["guard_home"].as_str().ok_or(Failure::Invalid)?;
+    if ctx.resolved(Path::new(home)) != ctx.resolved(Path::new(guard)) {
+        return Err(Failure::Invalid);
+    }
+    if fields["context"].get("selected_before_install").is_some() {
+        fields.insert("owner_launch".into(), launch);
+    }
+    fields.insert("config".into(), anchored(&ctx, &spec, "config_path"));
+    fields.insert("spec".into(), spec);
+    Ok(())
 }
 
 /// The `manifest_spec` op: `{"spec": ...}` for the `launch` a caller sent.

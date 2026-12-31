@@ -43,6 +43,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from tests.benign_fp_gate_browser_checks import browser_checks_path, drifted_browser_checks_path
 from tests.benign_fp_gate_claude_outputs import claude_project_path, qoder_outputs_path
 from tests.benign_fp_gate_cursor_project import cursor_project_path
 from tests.benign_fp_gate_developer_checkout import head_commit
@@ -50,7 +51,7 @@ from tests.benign_fp_gate_feature_app import feature_app_path
 from tests.benign_fp_gate_home_tree import untracked_filter_app_path, uv_venv_checkout_path
 from tests.benign_fp_gate_hooked_clone import hooked_cwds
 from tests.benign_fp_gate_linked_sources import linked_sources_path
-from tests.benign_fp_gate_linked_venv import linked_venv_path, unlisted_venv_path
+from tests.benign_fp_gate_linked_venv import linked_venv_path, unlisted_venv_path, unlisted_venv_repo_path
 from tests.benign_fp_gate_name_lists import name_lists_path
 from tests.benign_fp_gate_service_names import service_checkout_paths, service_tokens
 from tests.benign_fp_gate_stale_lockfile import stale_lockfile_app_path
@@ -210,6 +211,9 @@ class BenignFixture:
             "home_sibling": self.home / "other-project",
             # A checkout whose notes hold lists of file names for `xargs`.
             "name_lists": name_lists_path(self.home),
+            # Checkouts with browser test runners installed: one as locked, one not.
+            "browser_checks": browser_checks_path(self.home),
+            "browser_checks_drifted": drifted_browser_checks_path(self.home),
             # A folder that only holds checkouts: no project marker of its own.
             "code_folder": self.home / "Code",
             "org_app": self.org / "app-portal",
@@ -232,6 +236,8 @@ class BenignFixture:
             "ignore_negation": self.home / "Code" / "ignore-rules" / "billing-api",
             # A checkout whose `.gitignore` re-includes a hidden file in a test fixture.
             "fixture_reinclude": self.home / "Code" / "ignore-rules" / "plugin-kit",
+            # A checkout whose tests folder holds a second name of its credential file.
+            "second_name_app": self.home / "Code" / "chart-kit",
             # A checkout whose committed template leaves its credentials empty.
             "env_template_empty_credentials": self.home / "Code" / "ignore-rules" / "ledger-api",
             # A checkout whose tests folder keeps an environment fixture beside its sources.
@@ -265,6 +271,7 @@ class BenignFixture:
             # `.venv` package files hard linked from a store, all listed or not.
             "linked_venv": linked_venv_path(self.home),
             "linked_venv_unlisted": unlisted_venv_path(self.home),
+            "linked_venv_unlisted_repo": unlisted_venv_repo_path(self.home),
             "untracked_filter_app": untracked_filter_app_path(self.home),
         }[name]
 

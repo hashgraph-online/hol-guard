@@ -366,7 +366,9 @@ def test_request_shares_only_variables_a_launch_could_read(tmp_path: Path, monke
         environment: dict[str, str],
         candidate_limit: int,
         instance_home: object = None,
+        compact_launches: bool = False,
     ) -> RuntimeProbe:
+        assert compact_launches
         seen.update(specs=specs, environment=environment, limit=candidate_limit)
         return RuntimeProbe(
             (), (), (), ({"index": 0, "state": "unresolved", "lookup": "search_path", "targets": []},), False

@@ -57,6 +57,10 @@ fn entry_is_the_only_launcher(text: &str, workspace: &Path, home: &str) -> bool 
     let Some(root) = workspace.to_str() else {
         return false;
     };
+    // Only the runtime's sink writes a script and then judges its run.
+    if super::generic::contained_publish::written::split(text).is_some() {
+        return true;
+    }
     let context = super::PathContext {
         home_dir: Some(home),
         cwd: Some(root),
@@ -64,6 +68,14 @@ fn entry_is_the_only_launcher(text: &str, workspace: &Path, home: &str) -> bool 
     };
     if let Some(projected) = super::generic::contained_target(text, context) {
         return projected != text && entry_is_the_only_launcher(&projected, workspace, home);
+    }
+    let plan = super::contained_wrapper_plan(text, root, None, Some(home), None);
+    // Guard's own sink runs text whose `cd` it cannot take off from the
+    // session's workspace, whatever folder the `cd` enters. The runtime's sink
+    // starts it in that folder, where it was judged.
+    if plan.refusal.is_some() && plan.anchored_sibling_root.is_some() {
+        return super::generic::contained_publish::split(text).is_none()
+            && exact_shape(text, workspace).is_none();
     }
     if !super::workspace_contained::scratch::followable(text, workspace, Path::new(home)) {
         return false;
@@ -73,7 +85,6 @@ fn entry_is_the_only_launcher(text: &str, workspace: &Path, home: &str) -> bool 
     {
         return false;
     }
-    let plan = super::contained_wrapper_plan(text, root, None, Some(home), None);
     if plan.worktree_add.is_some() {
         return false;
     }
@@ -123,6 +134,21 @@ fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
         }
         if let Some(projected) = temp_cd::project(text) {
             return reading_shape(&projected, workspace, round).filter(runs_whole);
+        }
+        // `cd /srv/app; T=make; $T check` in a run that starts in `/srv/app`:
+        // the step moves nothing, so the text runs what the rest of it runs.
+        // The box has a private `HOME`, where `cd ~/app` names another folder,
+        // so no home is given and that spelling matches nothing.
+        #[cfg(unix)]
+        if let Some(shape) = super::workspace_contained::entry::launch_folder::without_entering(
+            text,
+            workspace,
+            Some(Path::new("")),
+        )
+        .and_then(|rest| reading_shape(rest, workspace, round))
+        .filter(runs_whole)
+        {
+            return Some(shape);
         }
         // `git commit -m "$(cat <<'EOF' ... EOF)"` and
         // `git commit -m "$(printf '...')"` hand the program a literal message.
@@ -174,6 +200,9 @@ fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
         {
             return Some(shape);
         }
+        // `V=$HOME/app/.venv/bin/python; $V -m pytest` has no shape: the box
+        // runs the text as sent under a private `HOME`, where that path is
+        // another one.
         let direct = match chain_literals::substitute(text) {
             Some(substituted) => literal_shape(&substituted, workspace).filter(runs_whole),
             None => literal_shape(text, workspace),

@@ -66,11 +66,18 @@ fn reusable(guard_home: &Path, source: &Source, deadline: Deadline) -> bool {
         let remaining = deadline.remaining()?;
         let (verified, _) =
             live_probe::probe_live_with(guard_home, remaining.as_secs_f64(), false, None);
-        let mut verified = verified?;
-        verified.remove("daemon_url");
-        (verified == state && host::pid_is_running(pid) && !deadline.passed()).then_some(())
+        (is_record(verified?, &state) && host::pid_is_running(pid) && !deadline.passed())
+            .then_some(())
     };
     current().is_some()
+}
+
+/// Whether the probed identity is the one on record. The probe adds the
+/// daemon's address and live health, which the record never holds.
+fn is_record(mut verified: Map<String, Value>, state: &Map<String, Value>) -> bool {
+    verified.remove("daemon_url");
+    verified.remove("policy_publication");
+    verified == *state
 }
 
 fn same_file_path(left: &Path, right: &Path) -> bool {
@@ -86,6 +93,18 @@ fn same_file_path(left: &Path, right: &Path) -> bool {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn live_health_does_not_make_a_running_daemon_look_replaced() {
+        let state = json!({"pid": 7, "package_version": "1.0.0"});
+        let state = state.as_object().unwrap();
+        let mut verified = state.clone();
+        verified.insert("daemon_url".into(), json!("http://daemon.example"));
+        verified.insert("policy_publication".into(), json!({"state": "ready"}));
+        assert!(is_record(verified.clone(), state));
+        verified.insert("pid".into(), json!(8));
+        assert!(!is_record(verified, state));
+    }
 
     #[test]
     fn an_absent_daemon_hands_off_without_writing_recovery_state() {

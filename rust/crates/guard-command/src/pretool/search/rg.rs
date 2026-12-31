@@ -161,6 +161,11 @@ fn config_option_present(arguments: &[String]) -> bool {
     false
 }
 
+/// `rg` over files that exist, none of them missing.
+pub(super) fn safe_named_files(arguments: &[String], context: ReadContext<'_>) -> bool {
+    safe_rg_arguments_inner(arguments, context, false, true, false)
+}
+
 fn safe_rg_arguments_inner(
     arguments: &[String],
     context: ReadContext<'_>,
@@ -269,7 +274,8 @@ fn rg_arguments_pass(
             let role = options::rg_value_role(name);
             config_disabled |= name == "--no-config";
             if name == "--files" {
-                if stdin_only {
+                // A later `--json` turns the listing back into a search.
+                if stdin_only || arguments.iter().any(|word| word == "--json") {
                     return false;
                 }
                 paths_only = true;
@@ -673,8 +679,8 @@ mod tests {
             ffreport_absent: false,
             ..Default::default()
         };
-        let r = repo.display();
-        let h = home.display();
+        let r = crate::test_shell_paths::shell_word(&repo);
+        let h = crate::test_shell_paths::shell_word(&home);
         for (command, allowed) in [
             (format!("rg -ln x {r}/src"), true),
             // The operand is not there: the search prints an error and

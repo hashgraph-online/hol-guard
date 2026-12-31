@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,6 +14,7 @@ from .guard.mdm.runtime_request import runtime_answer
 from .guard.schemas.release_scan import measured_scan
 from .models import ScanOptions, ScanResult
 from .policy import build_rule_inventory, evaluate_policy
+from .release_skill_tools import skill_tools
 from .rules import list_rule_specs
 from .score_registry import ReleaseFacts
 from .suppressions import compute_effective_score
@@ -27,9 +29,55 @@ from .version import __version__
 _SCHEMA = "guard.scanner-release-scans.v1"
 
 
-def _scan(tree: Path, commit: Path, revision: str) -> tuple[ScanResult, dict[str, object], int]:
-    options = ScanOptions()
-    result, measurement, root = measured_scan(tree, revision, commit, options, stable_name=True)
+_DECLARATIONS = "guard.release-declarations.v1"
+_GROUPS = {"commands", "dependencies", "endpoints", "hooks", "lockfiles", "other", "scopes", "scripts", "tools"}
+
+
+def _fingerprints(source: dict[str, object]) -> dict[str, str] | None:
+    try:
+        answer = runtime_answer(
+            "native-scanner-release-declarations-v1",
+            "scanner-release-declarations",
+            json.dumps({"schema": _DECLARATIONS, **source}, ensure_ascii=False, separators=(",", ":")),
+            output_limit=2048,
+            timeout_seconds=5,
+            bounded_input=True,
+        )
+    except (OSError, ValueError, RuntimeError):
+        return None
+    if not answer or answer.get("schema") != _DECLARATIONS or answer.get("digest") != source["digest"]:
+        return None
+    groups = answer.get("groups")
+    if not isinstance(groups, dict) or not all(
+        key in _GROUPS and isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value)
+        for key, value in groups.items()
+    ):
+        return None
+    try:
+        tools = skill_tools(cast(str, source["snapshot"]))
+    except (ValueError, RecursionError):
+        return None
+    if tools:
+        groups["tools"] = json_hash([groups.get("tools"), tools])
+    return groups
+
+
+def _changes(inputs: list[dict[str, object]]) -> dict[str, object]:
+    # Each verified tree fits the native request budget independently.
+    before, after = map(_fingerprints, inputs)
+    if before is None or after is None:
+        return {"schema": _DECLARATIONS, "status": "unavailable", "changedGroups": []}
+    changed = sorted(key for key in _GROUPS if before.get(key) != after.get(key))
+    status = "changes_detected" if changed else "none_detected"
+    return {"schema": _DECLARATIONS, "status": status, "changedGroups": changed}
+
+
+def _scan(
+    tree: Path, commit: Path, revision: str, checkout_name: str, inputs: list[dict[str, object]] | None = None
+) -> tuple[ScanResult, dict[str, object], int]:
+    # The comparison uses static findings and coverage, not trust report scores.
+    options = ScanOptions(include_trust=False)
+    result, measurement, root = measured_scan(tree, revision, commit, options, checkout_name=checkout_name)
     coverage = _coverage(result, "static")
 
     def relative(value: str | None) -> str:
@@ -39,11 +87,16 @@ def _scan(tree: Path, commit: Path, revision: str) -> tuple[ScanResult, dict[str
         return str(path.relative_to(root) if path.is_absolute() else path)
 
     packages: dict[tuple[str, ...], bool] = {}
+    declarations: set[tuple[str, tuple[str, ...]]] = set()
     pending = [result]
     skipped = 0
     while pending:
         scan = pending.pop()
         pending.extend(scan.plugin_results)
+        # Repository labels are a capped union of the entries visited below.
+        # Keep leaf-only declarations, including embedded skills and MCP servers.
+        if scan.declared_capabilities and not scan.plugin_results and len(scan.packages) <= 1:
+            declarations.add((json_hash(["scan", relative(scan.plugin_dir)]), scan.declared_capabilities))
         skipped += len(scan.skipped_targets)
         for package in scan.packages:
             key = (
@@ -55,6 +108,7 @@ def _scan(tree: Path, commit: Path, revision: str) -> tuple[ScanResult, dict[str
                 relative(package.marketplace_manifest_path),
                 package.marketplace_entry_name or "",
             )
+            declarations.add((json_hash(key), package.declared_capabilities))
             packages[key] = packages.get(key, False) or package.dependencies_incomplete
     row: dict[str, object] = {
         "revision": revision,
@@ -73,6 +127,14 @@ def _scan(tree: Path, commit: Path, revision: str) -> tuple[ScanResult, dict[str
             for f in result.findings
         ],
     }
+    if inputs is not None:
+        inputs.append(
+            {
+                "snapshot": measurement.package_bytes.decode("utf-8"),
+                "digest": row["snapshot"],
+                "packages": sorted(declarations),
+            }
+        )
     return result, row, coverage["pointsCovered"]
 
 
@@ -157,10 +219,15 @@ def _assessment(
     return {**payload, "resultHash": json_hash(payload)}
 
 
-def compare_sources(history: dict[str, object], paths: list[Path]) -> dict[str, object]:
+def compare_sources(history: dict[str, object], paths: list[Path], checkout_name: str) -> dict[str, object]:
     try:
-        prior, previous, prior_points = _scan(paths[0], paths[1], str(history["previousRevision"]))
-        result, current, current_points = _scan(paths[2], paths[3], str(history["currentRevision"]))
+        inputs: list[dict[str, object]] = []
+        prior, previous, prior_points = _scan(
+            paths[0], paths[1], str(history["previousRevision"]), checkout_name, inputs
+        )
+        result, current, current_points = _scan(
+            paths[2], paths[3], str(history["currentRevision"]), checkout_name, inputs
+        )
         request = {
             "schema": _SCHEMA,
             "checked": history["checkedAt"],
@@ -212,6 +279,7 @@ def compare_sources(history: dict[str, object], paths: list[Path]) -> dict[str, 
                 ):
                     raise ValueError
                 summary = {**expected, **{key: answer[key] for key in fields}}
+                summary["declarationChanges"] = _changes(inputs)
                 facts = ReleaseFacts(
                     added,
                     prior_points,

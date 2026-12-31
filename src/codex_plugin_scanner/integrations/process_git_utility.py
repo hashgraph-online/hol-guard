@@ -3,6 +3,55 @@
 from __future__ import annotations
 
 import ast
+from collections import Counter
+from dataclasses import replace
+
+from ..models import Finding, FindingReviewGap
+
+_GIT_REVIEW_GUIDANCE = {
+    FindingReviewGap.GIT_CALLERS: (
+        "Check who supplies Git arguments",
+        "The scanner could not verify every caller that can supply additional arguments.",
+        "Trace calls and imports of this helper across the package. Limit the Git subcommands and options it accepts.",
+    ),
+    FindingReviewGap.GIT_BINDINGS: (
+        "Check bindings around the Git launch",
+        "The scanner could not verify the surrounding Python bindings.",
+        "Review imports, assignments and calls that can change the launch or its arguments.",
+    ),
+    FindingReviewGap.GIT_ENVIRONMENT: (
+        "Check the Git child environment",
+        "The scanner could not verify the environment passed to this Git process.",
+        "Trace the values supplied to env, including executable lookup and Git configuration variables.",
+    ),
+}
+
+
+def git_review_lines(calls: list[ast.Call], nodes: list[ast.AST]) -> set[int]:
+    """Keep annotations off lines shared with another candidate or raw string match."""
+    checked_nodes = {node for call in calls for node in ast.walk(call)}
+    literal_ranges = [
+        (node.lineno, node.end_lineno or node.lineno)
+        for node in nodes
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, (str, bytes))
+        and (node not in checked_nodes or node.lineno != node.end_lineno)
+    ]
+    counts = Counter(call.lineno for call in calls)
+    return {line for line, count in counts.items() if count == 1 and not any(a <= line <= b for a, b in literal_ranges)}
+
+
+def annotate_git_review_gap(finding: Finding, gap: FindingReviewGap) -> Finding:
+    title, explanation, remediation = _GIT_REVIEW_GUIDANCE[gap]
+    return replace(
+        finding,
+        title=title,
+        description="This Git launch pattern uses a list of arguments and does not request a shell. "
+        f"{explanation} Review the launch for possible argument injection.",
+        remediation=remediation,
+        review_gap=gap,
+    )
+
 
 _MODULES = {
     "os",

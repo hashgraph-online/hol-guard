@@ -10,8 +10,7 @@ from collections import OrderedDict
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from ..approval_gate import (
     ApprovalGateError,
@@ -31,10 +30,11 @@ from ..native_extension_control import (
     mutation_bounds,
     request_digest,
     request_json,
-    validate_mutation,
 )
-from ..runtime import command_inspection
+from ..native_extension_control_mutation_prepare import prepare_or_legacy_mutation
+from ..runtime import command_inspection as command_inspection
 from ..runtime.command_extensions import CommandSafetyExtensionRegistry
+from ..runtime.command_inspection_terminal_wire import TerminalInspection
 from ..runtime.extension_control_authority import (
     AuthorityHealth,
     ExtensionControlAuthorityError,
@@ -312,38 +312,32 @@ class ExtensionControlApiService:
         return self.effective()
 
     def test_command(self, payload: dict[str, object]) -> dict[str, object]:
-        from .extension_control_test_api import evaluate_extension_control_test
+        from .extension_control_test_api import evaluate_extension_control_test, matching_controls
 
+        registry, snapshot = matching_controls(self.recommendation_inputs)
         return evaluate_extension_control_test(
-            registry=self._registry,
+            registry=registry,
             runtime=self._runtime,
             payload=payload,
+            snapshot=snapshot,
         )
 
     def inspect_command(self, payload: dict[str, object]) -> dict[str, object]:
-        raw_command = payload.get("command")
-        command = raw_command.strip() if isinstance(raw_command, str) else ""
-        if not command or command_inspection.exceeds_inspection_limit(command) or "\x00" in command:
-            raise ExtensionControlApiError(400, "invalid_inspection_command")
-        paths: dict[str, Path] = {}
-        for field in ("cwd", "home_dir"):
-            raw_path = payload.get(field)
-            if not isinstance(raw_path, str) or not raw_path or "\x00" in raw_path:
-                raise ExtensionControlApiError(400, f"invalid_{field}")
-            path = Path(raw_path)
-            if not path.is_absolute():
-                raise ExtensionControlApiError(400, f"invalid_{field}")
-            paths[field] = path
-        try:
-            return command_inspection.inspect_command(
-                command,
-                cwd=paths["cwd"],
-                home_dir=paths["home_dir"],
-                guard_home=self._store.guard_home,
-                extension_control_snapshot=self._runtime.current(),
-            )
-        except ValueError as exc:
-            raise ExtensionControlApiError(400, "invalid_inspection_command") from exc
+        from .extension_control_inspection import inspect_command
+
+        return cast(
+            "dict[str, object]",
+            inspect_command(payload, guard_home=self._store.guard_home, read=self.recommendation_inputs),
+        )
+
+    def inspect_command_terminal(
+        self, payload: dict[str, object], *, offer: str
+    ) -> dict[str, object] | TerminalInspection:
+        from .extension_control_inspection import inspect_command
+
+        return inspect_command(
+            payload, guard_home=self._store.guard_home, read=self.recommendation_inputs, terminal_offer=offer
+        )
 
     def history(self) -> dict[str, object]:
         current = self._runtime.current()
@@ -700,24 +694,19 @@ class ExtensionControlApiService:
             idempotency_key = required_request_string(payload, "idempotency_key")
             nonce = required_request_string(payload, "nonce")
             layers = layers_from_json(json.dumps(raw_layers, separators=(",", ":")))
-            verdict = validate_mutation(
+            mutation = prepare_or_legacy_mutation(
                 registry,
                 overlay,
                 catalog_digest=self._registry.catalog_digest,
                 requested_catalog_digest=catalog_digest,
                 current_layers=self._runtime.current().layers,
                 layers=layers,
-                guard_home=self._store.guard_home,
-            )
-            if verdict.refusal is not None:
-                raise _refusal(verdict.refusal)
-            mutation = ExtensionControlMutation(
                 previous_revision=previous_revision,
-                catalog_digest=catalog_digest,
-                layers=verdict.layers,
                 actor_id=actor_id,
                 idempotency_key=idempotency_key,
                 nonce=nonce,
+                refusal_error=_refusal,
+                guard_home=self._store.guard_home,
             )
         except ExtensionControlApiError:
             raise
@@ -743,7 +732,12 @@ class ExtensionControlApiService:
         persisted_signed_layers = tuple(
             layer for layer in raw_authority.layers if layer.kind is ControlLayerKind.SIGNED_CLOUD
         )
-        return replace(mutation, layers=(*local_layers, *persisted_signed_layers))
+        final_layers = (*local_layers, *persisted_signed_layers)
+        # The resident already bound the digest to these exact layers. Only
+        # a changed authority composition needs a fresh digest before proof.
+        if final_layers == mutation.layers:
+            return mutation
+        return replace(mutation, layers=final_layers)
 
     def _effective_layers_for_local_mutation(
         self,

@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING, cast
 
 from . import codex_hook_runtime_trust
 from .codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
-from .codex_hook_integrity import manifest_refusal
 from .native_daemon_peer import DaemonArtifactBinding
 from .native_owned import _OWNER, _bound
 from .native_process_stop_scope import native_process_stop_requested
@@ -114,9 +113,11 @@ def _observe(
         "legacy_store": _legacy_store(receipt_store),
         "config": str(config_path),
         "long_paths": {},
-        "runtime_path": str(Path(codex_hook_runtime_trust.__file__)),
-        "frozen": codex_hook_runtime_trust.frozen_artifact_facts(artifact_binding),
     }
+    if artifact_binding is None:
+        request["runtime_path"] = str(Path(codex_hook_runtime_trust.__file__))
+    else:
+        request["expected_artifact"] = artifact_binding.request()
     try:
         answer = publication(
             "observe",
@@ -126,8 +127,8 @@ def _observe(
         )
     except CodexHookIntegrityError as exc:
         if exc.message == exc.reason and exc.reason != "codex_hook_transaction_owner_missing":
-            # The runtime names a manifest refusal by its reason alone.
-            raise manifest_refusal(exc.reason) from exc
+            # Earlier residents returned only the manifest refusal reason.
+            raise CodexHookIntegrityError.from_reason("manifest", exc.reason) from exc
         raise
     except OSError as exc:
         raise TransitionError("admission_hook_binding_invalid") from exc

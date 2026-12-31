@@ -53,6 +53,7 @@ use crate::policy_store::PolicySnapshotStore;
 #[path = "hook_direct_lifecycle_question.rs"]
 mod question;
 pub(crate) use question::claude_question_answer;
+pub(super) use question::QUESTION_TOOL;
 
 /// The daemon's `reason_code` when the edge does not review an event.
 const UNAVAILABLE_REASON_CODE: &str = "native_hook_event_unavailable";
@@ -138,11 +139,14 @@ pub(super) fn answer(
     payload: &Map<String, Value>,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Value, HookDirectDefer> {
-    // The Cursor client renders lifecycle hooks through Guard's Python.
-    if harness == CURSOR {
-        return Err(HookDirectDefer::EventUnsupported);
+    if let Ok(event) = event_name(payload) {
+        crate::browser_leak::clean::on_lifecycle_event(harness, event, payload);
     }
     let event = event_name(payload)?;
+    // The Cursor client renders every other lifecycle hook through Guard's Python.
+    if harness == CURSOR && !event.eq_ignore_ascii_case("sessionstart") {
+        return Err(HookDirectDefer::EventUnsupported);
+    }
     if event.len() > MAX_EVENT_NAME_BYTES
         || !event
             .bytes()
@@ -200,6 +204,10 @@ pub(super) fn answer(
         .map_err(|_| HookDirectDefer::HarnessUnmanaged)?;
     if store.harness_unmanaged {
         return Err(HookDirectDefer::HarnessUnmanaged);
+    }
+    // Watched for the clean state alone: Cursor's client answers it with `{}`.
+    if harness == CURSOR {
+        return Ok(json!({ "harness_response": {} }));
     }
     if claude_permission {
         return claude_permission_answer(guard_home, payload, policy_store);

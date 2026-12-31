@@ -20,11 +20,25 @@ use crate::caps::{SCRIPT_HASHES_PER_TARGET, TRACKED_FRAMES_PER_TARGET, TRACKED_T
 /// The URL Chromium commits for its own error page. A web page cannot navigate to it.
 const ERROR_PAGE: &str = "chrome-error://";
 
+/// Where the browser said the main frame's load is going.
+#[derive(Debug, Default, PartialEq, Eq)]
+enum Heading {
+    /// It named nothing yet.
+    #[default]
+    Unnamed,
+    Site(String),
+    /// It named two sites, or one that cannot be read.
+    Unclear,
+}
+
 #[derive(Debug, Default)]
 struct Target {
+    /// It can never show a page.
+    pageless: bool,
     /// The main frame's origin, `None` while unknown or opaque.
     origin: Option<String>,
     navigating: bool,
+    heading: Heading,
     /// The driver turned the `Page` domain off, so navigations go unreported until the browser
     /// reports a main-frame navigation again.
     blind: bool,
@@ -39,6 +53,8 @@ struct Target {
     scripts: BTreeSet<String>,
     /// More scripts ran than the cap: the inventory is not reported.
     scripts_overflowed: bool,
+    /// How many documents with content it and its frames came to show.
+    documents: u64,
 }
 
 #[derive(Debug, Default)]
@@ -55,6 +71,9 @@ pub struct Scope<'a> {
     pub frame_id: Option<&'a str>,
     pub context_id: Option<i64>,
 }
+
+#[path = "targets_pages.rs"]
+mod pages;
 
 /// Target and frame state for one relayed connection.
 #[derive(Debug, Default)]
@@ -88,6 +107,34 @@ impl Tracker {
     pub fn error_page(&self, session_id: Option<&str>) -> bool {
         self.target(session_id)
             .is_some_and(|target| target.error_page && !target.navigating && !target.blind)
+    }
+
+    /// The site the page of `scope` is leaving and the site it is moving to, while a load is
+    /// under way and both are known. A command that names another frame than the page's own, or a
+    /// context whose frame is not known, has neither.
+    pub fn moving(&self, scope: Scope<'_>) -> Option<(String, String)> {
+        let target = self.target(scope.session_id)?;
+        if !target.navigating || target.blind {
+            return None;
+        }
+        let context_frame =
+            |context_id| target.contexts.get(&context_id).map(|(id, _)| id.as_str());
+        let named = [
+            scope.frame_id.map(Some),
+            scope.context_id.map(context_frame),
+        ];
+        let main = target.main_frame.as_deref();
+        if named
+            .into_iter()
+            .flatten()
+            .any(|frame| frame.is_none() || frame != main)
+        {
+            return None;
+        }
+        match (&target.origin, &target.heading) {
+            (Some(from), Heading::Site(to)) => Some((from.clone(), to.clone())),
+            _ => None,
+        }
     }
 
     /// The origin a command in `scope` acts on, or `None` when it has no site.
@@ -211,11 +258,13 @@ impl Tracker {
                 let (Some(frame_id), Some(url)) = (text(frame, "id"), text(frame, "url")) else {
                     return;
                 };
+                target.documents += u64::from(url != "about:blank");
                 if frame.get("parentId").is_none() {
                     target.main_frame = Some(frame_id.to_owned());
                     target.origin = origin(url);
                     target.error_page = url.starts_with(ERROR_PAGE);
                     target.navigating = false;
+                    target.heading = Heading::Unnamed;
                     target.scripts.clear();
                     target.scripts_overflowed = false;
                     target.blind = false;
@@ -236,6 +285,7 @@ impl Tracker {
                     .is_none_or(|main| main == frame_id)
                 {
                     target.navigating = true;
+                    note_heading(target, text(params, "url").and_then(origin));
                 } else if let Some(entry) = frame_entry(target, frame_id) {
                     entry.navigating = true;
                 }
@@ -287,6 +337,7 @@ impl Tracker {
             return;
         }
         let target = self.targets.entry(target_id.to_owned()).or_default();
+        target.pageless = text(info, "type").is_some_and(crate::turn::is_pageless);
         let reported = text(info, "url").and_then(origin);
         if target.main_frame.is_none() {
             // Before the first committed navigation the target's own URL is all there is.
@@ -313,6 +364,16 @@ impl Tracker {
         };
         self.targets.get_mut(target_id)
     }
+}
+
+/// Keeps the one site the browser names for a load. A second, different one leaves it unclear until
+/// the browser reports which page it committed.
+fn note_heading(target: &mut Target, site: Option<String>) {
+    target.heading = match (&target.heading, site) {
+        (Heading::Unnamed, Some(site)) => Heading::Site(site),
+        (Heading::Site(known), Some(site)) if *known == site => Heading::Site(site),
+        _ => Heading::Unclear,
+    };
 }
 
 /// Adds a script the main document's page world ran. A script in a child frame, in an isolated

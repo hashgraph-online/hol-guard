@@ -69,6 +69,72 @@ fn run(request: &ProtectRequestRequestV1) -> ProtectRequestResultV1 {
 }
 
 #[test]
+fn blood_without_a_store_reports_unavailable_index() {
+    let workspace = Workspace::new("blood-no-store");
+    let result = run(&request(
+        &workspace,
+        None,
+        &["blood", "pkg", "add", "github:example/demo@v1.0.0"],
+    ));
+    let verdict = result.verdict.unwrap();
+    assert!(verdict.reason.contains("No verified Blood index"));
+    assert!(verdict
+        .risk_signals
+        .iter()
+        .any(|signal| signal.contains("No verified Blood index")));
+}
+
+#[test]
+fn anonymous_blood_update_requires_configured_workspace_policy_refresh() {
+    let workspace = Workspace::new("blood-workspace-policy");
+    workspace.write_cache(&[]);
+    let connection = rusqlite::Connection::open(workspace.store()).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE sync_state (state_key TEXT PRIMARY KEY, payload_json TEXT NOT NULL);",
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO sync_state VALUES ('oauth_local_credentials', ?1)",
+            [serde_json::json!({"workspace_id":"synthetic-workspace"}).to_string()],
+        )
+        .unwrap();
+    let update = ["blood", "pkg", "update"];
+    let held = run(&request(&workspace, Some(workspace.store()), &update));
+    assert_eq!(held.request.unwrap().install_kind, "package_update");
+    let verdict = held.verdict.unwrap();
+    assert_eq!(verdict.action, "block");
+    assert!(verdict
+        .reason
+        .contains("Refresh the authenticated workspace policy"));
+    for command in [
+        vec!["blood", "pkg", "update", "--help"],
+        vec!["blood", "pkg", "update", "--frozen"],
+        vec!["blood", "pkg", "remove", "csv"],
+        vec!["npm", "install", "lodash"],
+    ] {
+        let verdict = run(&request(&workspace, Some(workspace.store()), &command))
+            .verdict
+            .unwrap();
+        assert!(
+            !verdict
+                .reason
+                .contains("Refresh the authenticated workspace policy"),
+            "{command:?}"
+        );
+    }
+    connection.execute("DELETE FROM sync_state", []).unwrap();
+    let unconfigured = run(&request(&workspace, Some(workspace.store()), &update))
+        .verdict
+        .unwrap();
+    assert_eq!(unconfigured.action, "review");
+    assert!(!unconfigured
+        .reason
+        .contains("Refresh the authenticated workspace policy"));
+}
+
+#[test]
 fn parses_without_a_store_and_allows_a_registry_install() {
     let workspace = Workspace::new("no-store");
     let result = run(&request(&workspace, None, &["npm", "install", "lodash@4"]));

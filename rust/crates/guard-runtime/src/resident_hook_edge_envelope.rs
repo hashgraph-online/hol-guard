@@ -13,6 +13,147 @@ pub(crate) const CLIENT_SCHEMA: &str = "guard-hook-edge-client.v1";
 pub(crate) const BASH_FEATURE: &str = "native-bound-bash-envelope-v1";
 pub(crate) const BASH_COMMAND: &str = "bound-bash-envelope";
 
+const RECEIPT_ACTIVITY: [&str; 2] = ["record_activity", "record_pre_tool_activity"];
+const NATIVE_SINK_HARNESS: &str = "cursor";
+
+/// An earlier client needs the materialized fields on the wire. A current
+/// client derives them itself and rejects caller-supplied sink and rule stamps.
+fn frames() -> Value {
+    let external = crate::hook_direct::pi::PI_HARNESSES;
+    let mut receipt = json!({"record_receipt": true});
+    for key in RECEIPT_ACTIVITY {
+        receipt[key] = json!(true);
+    }
+    json!([
+        {
+            "schema": GUARD_HOOK_ENVELOPE_V2_SCHEMA,
+            "snapshot": {"policy_generation": "generation"},
+            "receipt": receipt,
+            "sink": {(NATIVE_SINK_HARNESS): {"native_sink": true}},
+            "review": {"review_payload_facts": true},
+            "external": [external, external],
+            "prefix": [[[], []], [[], []]]
+        },
+        {
+            "schema": CLIENT_SCHEMA,
+            "snapshot": {},
+            "receipt": {"record_receipt": true},
+            "sink": {},
+            "review": {},
+            "external": [external, null],
+            "prefix": [[[], []], [["worker_handoff"], ["worker_handoff", "queue_delivery"]]]
+        }
+    ])
+}
+
+/// Admission requirements for clients negotiating an earlier resident.
+pub(crate) fn transport() -> Value {
+    let context = "git-execution-context-v1";
+    let authority = "pre-tool-generic-authority-v1";
+    json!({
+        "aliases": crate::edge::HARNESS_ALIASES.iter().copied().collect::<std::collections::BTreeMap<_,_>>(),
+        "probe": crate::transition_hook_observation::probe_transport(),
+        "default_ms": 750,
+        "max_ms": 9000,
+        "reply": reply_contract(),
+        "required": ["hook-envelope-v2", "native-resident-client-v1",
+                     "hook-harness-response-v1", "edge-self-check-v1"],
+        "events": {
+            "PreToolUse": {"requires": [authority, context], "tool": true},
+            "UserPromptSubmit": {"requires": [authority]},
+            "PostToolUse": {"requires": []}
+        },
+        "rules": [guard_contracts::EDGE_LOCAL_CLI_RULE_FEATURE,
+                  guard_contracts::EDGE_LOCAL_CLI_RULE_STAMP_FEATURE],
+        "review": [guard_contracts::EDGE_REVIEW_EVIDENCE_FEATURE,
+                   guard_contracts::EDGE_REVIEW_PAYLOAD_FACTS_FEATURE],
+        "rule_seconds": 5,
+        "binding": crate::edge_structured::DIRECT_LANE_FEATURE,
+        "view": "edge-structured-output-v1",
+        "channels": {
+            "binding": ["structured"],
+            "view": ["unstructured", "configured"],
+            "rules": ["tool", "local"],
+            "review": ["tool", "local", "digest"],
+            "sink": ["tool", "containment"],
+            "handoff": ["tool", "containment", "envelope", "handoff"],
+            "queue": ["tool", "containment", "envelope", "handoff", "queue"]
+        },
+        "frames": frames(),
+        "optional": {
+            "envelope": FEATURE,
+            "source": SOURCE_ROUTE_FEATURE,
+            "request_id": crate::edge::REQUEST_BINDING_FEATURE,
+            "context": context,
+            "activity": crate::edge_receipt::EDGE_ACTIVITY_RECORD_FEATURE,
+            "pre_activity": crate::edge_receipt::EDGE_PRE_TOOL_ACTIVITY_RECORD_FEATURE,
+            "handoff": crate::resident_hook_handoff::FEATURE,
+            "queue": crate::resident_hook_handoff::QUEUE_FEATURE
+        }
+    })
+}
+
+/// Validate legacy and current frames before transporting their stamps.
+/// The retired grant route may still arrive from an older peer.
+fn reply_contract() -> Value {
+    use guard_contracts::GuardHookPayloadKindV2::{EncryptedPayloadRef, Inline, SourceFileRef};
+    let stamps = crate::resident_hook_handoff::project_routes(
+        &[
+            ("post_tool_discovery_recorded", json!([true])),
+            ("event_name", json!(["PostToolUse"])),
+            ("containment_rewrite", json!(["routed", "kept"])),
+            ("containment_route", json!(["sink"])),
+        ],
+        &mut json!({}),
+        |reply| {
+            if (reply["post_tool_discovery_recorded"] == true
+                && reply["event_name"] != "PostToolUse")
+                || (!reply["containment_rewrite"].is_null() && reply["containment_route"] != "sink")
+            {
+                "reject"
+            } else {
+                "accept"
+            }
+        },
+    );
+    json!({
+        "required": {
+            "schema": [guard_contracts::GUARD_HOOK_EDGE_RESULT_V2_SCHEMA],
+            "authority": ["rust"],
+            "harness": "string",
+            "event_name": ["PreToolUse", "UserPromptSubmit", "PostToolUse"],
+            "payload_kind": [Inline, SourceFileRef, EncryptedPayloadRef],
+            "result": "object",
+            "receipt": "object",
+            "harness_response": "object",
+            "requires_approval": "boolean",
+            "recording_only_response": "boolean",
+            "containment_route": ["none", "sink", "grant"]
+        },
+        "optional": {
+            "request_id": "string",
+            "local_cli_rule_blocked": "boolean",
+            "containment_rewrite": ["routed", "kept"],
+            "local_cli_rule": "object",
+            "review_evidence": "object",
+            "receipt_recorded": "boolean",
+            "activity_recorded": "boolean",
+            "post_tool_discovery_recorded": "boolean",
+            "transition_hook_observation": "object",
+            "exact_command_block": "boolean"
+        },
+        "nullable": ["local_cli_rule_blocked", "containment_rewrite", "local_cli_rule",
+                     "review_evidence", "transition_hook_observation"],
+        "stamps": stamps,
+        "rules": ([false, true].map(|blocked| json!({
+            "local_cli_rule": {"blocked": blocked, "harness_response": "object"},
+            "local_cli_rule_blocked": blocked
+        }))),
+        "no_rule": {"local_cli_rule": "null", "local_cli_rule_blocked": "null"},
+        "max_harness": 64
+    })
+}
+
 /// The sink has already applied the tool cwd. Keep the review and execution
 /// payloads identical, using only the environment observed at the sink.
 pub(crate) fn bash_envelope(input: &[u8]) -> Result<Value, String> {
@@ -123,7 +264,7 @@ pub(crate) fn materialize(value: &mut Value) -> Result<bool, String> {
     }
 
     if wire.get("record_receipt") == Some(&Value::Bool(true)) {
-        for field in ["record_activity", "record_pre_tool_activity"] {
+        for field in RECEIPT_ACTIVITY {
             if wire.get(field).is_some_and(|flag| !flag.is_boolean()) {
                 return Err(invalid());
             }
@@ -131,7 +272,7 @@ pub(crate) fn materialize(value: &mut Value) -> Result<bool, String> {
         }
     }
 
-    let cursor = wire.get("harness").and_then(Value::as_str) == Some("cursor");
+    let cursor = wire.get("harness").and_then(Value::as_str) == Some(NATIVE_SINK_HARNESS);
     if let Some(sink) = wire
         .get_mut("containment_sink")
         .and_then(Value::as_object_mut)

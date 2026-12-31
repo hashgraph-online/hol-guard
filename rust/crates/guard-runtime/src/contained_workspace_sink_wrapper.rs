@@ -25,7 +25,8 @@ enum Peel {
     Bare,
     /// A wrapper the sink does not peel.
     Refused,
-    Wrapped(ContainedWrapperCore),
+    /// The core, and the project inside the workspace its `cd` enters.
+    Wrapped(Box<ContainedWrapperCore>, Option<PathBuf>),
 }
 
 /// Run the call `receipt` authorized for `payload` from `workspace`.
@@ -39,6 +40,10 @@ pub(super) fn contained(
     let input = payload.get("tool_input").and_then(Value::as_object);
     if input.is_some_and(|input| input.contains_key("cwd")) {
         return directory::contained(payload, workspace, authority, receipt, signals);
+    }
+    // The write runs before anything is peeled off the text that follows it.
+    if workspace_chain(receipt) == Some("written") {
+        return written::run(payload, workspace, authority, receipt, signals);
     }
     if let Some(projected) = projected(payload, workspace, &authority.arguments.home) {
         // A trailing group runs the list inside it, and a virtualenv
@@ -56,7 +61,10 @@ pub(super) fn contained(
         return contained(&asked, workspace, authority, &receipt, signals);
     }
     match peel(payload, workspace, &authority.arguments.home) {
-        Peel::Wrapped(peeled) => wrapped(payload, workspace, authority, receipt, peeled, signals),
+        Peel::Wrapped(peeled, nested) => {
+            let from = (&*peeled, nested.as_deref());
+            wrapped(payload, workspace, authority, receipt, from, signals)
+        }
         Peel::Refused if !receipt_matches(receipt) => {
             Err(Failure::unauthorized_at("wrapper_refused_unmatched"))
         }
@@ -99,7 +107,7 @@ fn peel(payload: &Map<String, Value>, workspace: &Path, home: &Path) -> Peel {
     let plan = contained_wrapper_plan(command, workspace, None, Some(home), None);
     match (plan.refusal, plan.plan) {
         (Some(_), _) => Peel::Refused,
-        (None, Some(peeled)) => Peel::Wrapped(peeled),
+        (None, Some(peeled)) => Peel::Wrapped(Box::new(peeled), plan.nested_project),
         (None, None) => Peel::Bare,
     }
 }
@@ -114,7 +122,7 @@ fn plain(
     signals: &process::Signals,
 ) -> Outcome<i32> {
     if let Some(route) = readonly::readonly_route(receipt) {
-        return readonly::run(payload, workspace, authority, route, signals);
+        return readonly::run(None, payload, workspace, authority, route, signals);
     }
     if !receipt_matches(receipt) {
         return Err(Failure::unauthorized_at("plain_receipt_mismatch"));
@@ -129,14 +137,15 @@ fn wrapped(
     workspace: &Path,
     authority: &Authority<'_>,
     receipt: &Map<String, Value>,
-    peeled: ContainedWrapperCore,
+    (peeled, nested): (&ContainedWrapperCore, Option<&Path>),
     signals: &process::Signals,
 ) -> Outcome<i32> {
     if !contained_receipt(receipt) {
         return Err(Failure::unauthorized_at("peeled_no_receipt"));
     }
     let home = authority.arguments.home.to_str();
-    let Some((root, at_root)) = home.and_then(|home| rooted(&peeled.directory, workspace, home))
+    let Some((root, at_root)) =
+        home.and_then(|home| rooted(&peeled.directory, workspace, home, nested))
     else {
         // A `cd` into no workspace or repository has no root to run the core
         // from, so the text runs whole in the box, as issued.
@@ -151,6 +160,21 @@ fn wrapped(
         // classified the whole text, so the `cd` runs inside it as issued.
         if receipt_matches(receipt) {
             return run_workspace_contained(payload, &root, authority, receipt, signals);
+        }
+        if let Some(route) = readonly::readonly_route(receipt) {
+            if route.1 == readonly::NODE_TOOL_PROFILE
+                && root == workspace
+                && readonly::nested::eligible(&peeled.core, &root, &peeled.directory)
+            {
+                let asked = with_core(payload, &peeled.core, &path_text(&peeled.directory)?);
+                let nested = readonly::nested::Nested {
+                    original: payload,
+                    directory: &peeled.directory,
+                };
+                return bounded(peeled.output.as_ref(), signals, || {
+                    readonly::run(Some(nested), &asked, &root, authority, route, signals)
+                });
+            }
         }
         return Err(Failure::unauthorized_at("cd_receipt_mismatch"));
     }
@@ -173,12 +197,20 @@ fn unrooted_runs_whole(receipt: &Map<String, Value>, guard_home: &Path, harness:
 }
 
 /// The root a peeled `directory` runs from, and whether it is that root as
-/// spelled: the workspace when the directory lies in it, else the root of
-/// the sibling repository holding it. `None` when it is in neither.
-fn rooted(directory: &Path, workspace: &Path, home: &str) -> Option<(PathBuf, bool)> {
+/// spelled: the project `nested` in the workspace, the workspace when the
+/// directory lies in it, else the root of the sibling repository holding it.
+/// `None` when it is in neither.
+fn rooted(
+    directory: &Path,
+    workspace: &Path,
+    home: &str,
+    nested: Option<&Path>,
+) -> Option<(PathBuf, bool)> {
     let inside = std::fs::canonicalize(workspace).ok()?;
     let resolved = std::fs::canonicalize(directory).ok()?;
-    let root = if resolved.starts_with(&inside) {
+    let root = if let Some(nested) = nested {
+        nested.to_path_buf()
+    } else if resolved.starts_with(&inside) {
         inside
     } else {
         let query = directory.to_str()?;
@@ -323,13 +355,13 @@ fn status(kind: &str, exit_code: i32, chain: Option<i32>) -> i32 {
     }
 }
 
-/// The command the native sink plans for a read-only call issued from
-/// `workspace`: the call itself when nothing is wrapped, or the core of a
-/// wrapper it peels, run from the root of the workspace or of a sibling
-/// repository. `None` for any other call, which keeps Guard's own sink: a
-/// wrapper refused, a directory below a root, a core wrapped again or read
-/// through to another command.
-pub(super) fn native_core(command: &str, workspace: &str, home: &str) -> Option<String> {
+/// A nested read-only tool must pass the same directory check at launch.
+pub(super) fn route_core(
+    command: &str,
+    workspace: &str,
+    home: &str,
+    nested_tool: bool,
+) -> Option<String> {
     let workspace = std::fs::canonicalize(workspace).unwrap_or_else(|_| PathBuf::from(workspace));
     let plan = contained_wrapper_plan(command, workspace.to_str()?, None, Some(home), None);
     if plan.refusal.is_some() || plan.worktree_add.is_some() {
@@ -338,8 +370,20 @@ pub(super) fn native_core(command: &str, workspace: &str, home: &str) -> Option<
     let Some(peeled) = plan.plan else {
         return Some(command.to_owned());
     };
-    let (root, at_root) = rooted(&peeled.directory, &workspace, home)?;
-    let root = root.to_str()?;
+    let (root, at_root) = rooted(
+        &peeled.directory,
+        &workspace,
+        home,
+        plan.nested_project.as_deref(),
+    )?;
+    let nested = nested_tool
+        && root == workspace
+        && readonly::nested::eligible(&peeled.core, &root, &peeled.directory);
+    let root = if nested {
+        peeled.directory.to_str()?
+    } else {
+        root.to_str()?
+    };
     let inner = contained_wrapper_plan(&peeled.core, root, None, Some(home), None);
     let context = guard_command::pretool::PathContext {
         home_dir: Some(home),
@@ -347,7 +391,7 @@ pub(super) fn native_core(command: &str, workspace: &str, home: &str) -> Option<
         ..Default::default()
     };
     let projected = guard_command::pretool::generic::contained_target(&peeled.core, context);
-    (at_root && inner.refusal.is_none() && inner.plan.is_none() && projected.is_none())
+    ((at_root || nested) && inner.refusal.is_none() && inner.plan.is_none() && projected.is_none())
         .then_some(peeled.core)
 }
 

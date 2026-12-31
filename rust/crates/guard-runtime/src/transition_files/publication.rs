@@ -278,14 +278,46 @@ pub(super) fn path_present(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
+/// Identify the three ordered snapshots without returning private file contents.
+/// The authenticated journal remains the authority for both ownership and bytes.
+pub(super) fn repair_identity(config: &Value, manifest: &Value, receipt: &Value) -> Step<String> {
+    use sha2::{Digest, Sha256};
+
+    let mut hash = Sha256::new();
+    for snapshot in [config, manifest, receipt] {
+        let bytes = decode(Some(snapshot))?.ok_or_else(|| recovery("receipt_invalid"))?;
+        hash.update((bytes.len() as u64).to_be_bytes());
+        hash.update(bytes);
+    }
+    Ok(format!("{:x}", hash.finalize()))
+}
+
 /// `assert_owned_hook_repair_publication`: only the authenticated, exact
 /// provisional record owned now.
 pub(super) fn assert_repair(call: &mut Call<'_>) -> Step<Value> {
     let home = call.home()?;
     let config = call.path("config")?;
     let payload = call.load(&home, false)?;
-    let config_bytes = encode(call.bytes("config_bytes")?.as_deref())?;
-    let receipt_bytes = encode(call.bytes("receipt_bytes")?.as_deref())?;
+    let (config_bytes, manifest_bytes, receipt_bytes) =
+        if let Some(identity) = call.args.get("repair_identity") {
+            let config = field(&payload, "after_config");
+            let manifest = field(&payload, "after_manifest");
+            let receipt = field(&payload, "after_receipt");
+            if ["config_bytes", "manifest_bytes", "receipt_bytes"]
+                .iter()
+                .any(|key| call.args.contains_key(*key))
+                || identity != &json!(repair_identity(config, manifest, receipt)?)
+            {
+                return Err(recovery("repair_owner_mismatch"));
+            }
+            (config.clone(), manifest.clone(), receipt.clone())
+        } else {
+            (
+                encode(call.bytes("config_bytes")?.as_deref())?,
+                encode(call.bytes("manifest_bytes")?.as_deref())?,
+                encode(call.bytes("receipt_bytes")?.as_deref())?,
+            )
+        };
     let expected = [
         ("operation_id", json!(call.text("operation_id")?)),
         ("config_path", json!(call.canonical(&config)?)),
@@ -299,10 +331,7 @@ pub(super) fn assert_repair(call: &mut Call<'_>) -> Step<Value> {
         ("before_config", config_bytes.clone()),
         ("after_config", config_bytes),
         ("before_manifest", Value::Null),
-        (
-            "after_manifest",
-            encode(call.bytes("manifest_bytes")?.as_deref())?,
-        ),
+        ("after_manifest", manifest_bytes),
         ("before_receipt", receipt_bytes.clone()),
         ("after_receipt", receipt_bytes),
     ];
@@ -312,6 +341,7 @@ pub(super) fn assert_repair(call: &mut Call<'_>) -> Step<Value> {
     {
         return Err(recovery("repair_owner_mismatch"));
     }
+    call.budget.hook()?;
     Ok(Value::Null)
 }
 

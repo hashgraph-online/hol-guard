@@ -37,7 +37,7 @@ use winapi::um::winnt::{FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE
 
 #[path = "owned_browser_child.rs"]
 mod owned_browser_child;
-pub use owned_browser_child::spawn_owned_browser_child;
+pub use owned_browser_child::{spawn_owned_browser_child, OwnedBrowserChild};
 
 #[path = "bound_open.rs"]
 mod bound_open;
@@ -195,7 +195,12 @@ impl ManagedChild {
         if process_lifecycle::process_is_running(&self.process)? {
             // SAFETY: The process handle is owned and termination is followed by a wait.
             if unsafe { TerminateProcess(self.process.as_raw_handle() as HANDLE, 1) } == FALSE {
-                return Err(io::Error::last_os_error());
+                let error = io::Error::last_os_error();
+                // Windows refuses to end a process that is already ending, as it is once its job
+                // was terminated above. The wait below says whether it did end.
+                if self.job.is_none() || error.kind() != io::ErrorKind::PermissionDenied {
+                    return Err(error);
+                }
             }
         }
         let millis = process_lifecycle::duration_to_wait_millis(timeout);
@@ -318,13 +323,14 @@ pub(crate) fn create_suspended_managed_child(
         &executable_w,
         &mut command_line_w,
         &handles,
+        &[],
         job_list.as_ref().map(|list| &list[..]),
     );
     let mut in_job = job_list.is_some();
     if created.is_err() && in_job {
         // Older Windows releases refuse the job-list attribute; fall back to
         // assigning the job right after creation.
-        created = create_suspended_process(&executable_w, &mut command_line_w, &handles, None);
+        created = create_suspended_process(&executable_w, &mut command_line_w, &handles, &[], None);
         in_job = false;
     }
     let (process, thread) = created?;
@@ -351,14 +357,18 @@ pub(crate) fn create_suspended_managed_child(
     Ok(suspended)
 }
 
+/// Starts the program with `standard` as its standard handles. It inherits those and `extra`,
+/// and no other handle.
 fn create_suspended_process(
     executable_w: &[u16],
     command_line_w: &mut [u16],
-    handles: &[HANDLE; 3],
+    standard: &[HANDLE; 3],
+    extra: &[HANDLE],
     job_list: Option<&[HANDLE]>,
 ) -> io::Result<(OwnedHandle, OwnedHandle)> {
     let mut attributes = AttributeList::new(if job_list.is_some() { 2 } else { 1 })?;
-    attributes.set_handle_list(handles)?;
+    let inherited = [standard, extra].concat();
+    attributes.set_handle_list(&inherited)?;
     if let Some(job_list) = job_list {
         attributes.set_job_list(job_list)?;
     }
@@ -367,9 +377,9 @@ fn create_suspended_process(
     let mut startup = unsafe { zeroed::<STARTUPINFOEXW>() };
     startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as DWORD;
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    startup.StartupInfo.hStdInput = handles[0];
-    startup.StartupInfo.hStdOutput = handles[1];
-    startup.StartupInfo.hStdError = handles[2];
+    startup.StartupInfo.hStdInput = standard[0];
+    startup.StartupInfo.hStdOutput = standard[1];
+    startup.StartupInfo.hStdError = standard[2];
     startup.lpAttributeList = attributes.as_mut_ptr();
 
     // SAFETY: PROCESS_INFORMATION is a plain C struct where an all-zero value is valid.

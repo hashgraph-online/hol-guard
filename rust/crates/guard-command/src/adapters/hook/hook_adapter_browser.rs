@@ -68,6 +68,8 @@ const LAUNCHER_OPTIONS: [&str; 3] = ["-y", "--yes", "--quiet"];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerLaunch {
     pub package: String,
+    /// The version, range or tag a launcher was given, when it names one.
+    pub version: Option<String>,
     pub args: Vec<String>,
 }
 
@@ -79,14 +81,16 @@ pub struct ServerLaunch {
 pub fn server_launch(command: &str, args: &[String]) -> Option<ServerLaunch> {
     let command = command.trim();
     let program = command.rsplit(['/', '\\']).next()?;
-    let program = program
-        .strip_suffix(".cmd")
-        .or_else(|| program.strip_suffix(".exe"))
-        .unwrap_or(program);
+    // Windows spells the ending either way: its own list of them says `.CMD`.
+    let program = match program.rsplit_once('.') {
+        Some((name, end)) if ["cmd", "exe"].iter().any(|it| end.eq_ignore_ascii_case(it)) => name,
+        _ => program,
+    };
     if !LAUNCHERS.contains(&program) {
         let bare = !command.contains(['/', '\\']) && !program.is_empty();
         return bare.then(|| ServerLaunch {
             package: program.to_owned(),
+            version: None,
             args: args.to_vec(),
         });
     }
@@ -122,6 +126,7 @@ pub fn server_launch(command: &str, args: &[String]) -> Option<ServerLaunch> {
     }
     Some(ServerLaunch {
         package: package.to_owned(),
+        version: version_at.map(|index| spec[index + 1..].to_owned()),
         args: words.cloned().collect(),
     })
 }
@@ -394,7 +399,7 @@ fn cursor_launch(prepared: &crate::hook_adapter_value::OMap) -> Option<(String, 
 
 /// Plain JSON for a hook value. `OValue::to_wire` is the tagged-array form the Python bridge reads,
 /// which the profile pointers cannot walk.
-fn plain_json(value: &OValue) -> Value {
+pub(crate) fn plain_json(value: &OValue) -> Value {
     match value {
         OValue::Null => Value::Null,
         OValue::Bool(flag) => Value::Bool(*flag),

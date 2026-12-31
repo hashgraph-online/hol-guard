@@ -193,8 +193,8 @@ fn contain(
 /// `platform_contains(response)`: whether this host's sink runs the profile,
 /// read from the table the resident's `containment_sink` answers from. macOS
 /// runs every contained profile, Linux the workspace sandbox and each
-/// read-only profile under a bubblewrap mount, Windows installed Python and
-/// Node scripts, a project's own pytest, Vite builds and local lint,
+/// read-only profile under a bubblewrap mount, Windows the workspace sandbox,
+/// installed Python and Node scripts, a project's own pytest, Vite builds and local lint,
 /// typecheck and format checks in an AppContainer.
 fn platform_contains(profile: Option<&str>) -> bool {
     contains_on(host_platform(), profile)

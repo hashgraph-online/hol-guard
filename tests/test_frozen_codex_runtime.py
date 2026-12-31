@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import shlex
 import sys
 import time
 from collections.abc import Iterator
@@ -26,7 +25,10 @@ from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_daemon_peer import DaemonArtifactBinding
 from tests import codex_hook_integrity_fixtures as hook_integrity
 from tests import harness_ops_support as harness_support
+from tests.codex_hook_line_support import guarded_hook_argv
+from tests.codex_install_flow_support import native_hook_argv
 from tests.codex_legacy_roles import without_package_roles
+from tests.codex_manifest_support import manifest_spec
 from tests.codex_toml_support import read_toml_payload
 from tests.native_runtime_stamp import stamp_native_runtime
 
@@ -44,9 +46,8 @@ def frozen_codex_contract(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pyt
 def _installed_bridge(config: Path) -> list[str]:
     hooks = read_toml_payload(config)["hooks"]
     assert isinstance(hooks, dict)
-    tokens = shlex.split(hooks["PreToolUse"][-1]["hooks"][0]["command"])
-    # On macOS and Linux a shell guard runs Guard's own argv.
-    return tokens[6:] if tokens[3:4] == ["hol-guard-hook"] else tokens
+    # On macOS and Linux a shell guard runs Guard's own argv, on Windows a batch file does.
+    return guarded_hook_argv(hooks["PreToolUse"][-1]["hooks"][0]["command"])
 
 
 def _context(tmp_path: Path) -> HarnessContext:
@@ -265,11 +266,11 @@ def test_frozen_codex_contract_binds_commands_and_roles_to_one_executable(
 ) -> None:
     context = _context(tmp_path)
 
-    bridge_argv = codex_adapter._hook_command_parts(context)
+    bridge_argv = native_hook_argv(context)
     bridge_config = json.loads(bridge_argv[2])
     fallback_argv = bridge_config["fallback_command"]
     daemon_argv = bridge_config["start_command"]
-    package_paths = codex_adapter._hook_manifest_spec(context).packaged_file_paths
+    package_paths = manifest_spec(context).packaged_file_paths
     invocation = str(Path(sys.executable).expanduser().resolve(strict=True))
     executable_target = Path(sys.executable).expanduser().resolve(strict=True)
 
@@ -390,7 +391,7 @@ def test_retained_frozen_hook_can_be_validated_against_exact_transition_artifact
     monkeypatch.setattr(sys, "executable", str(previous))
     with without_package_roles(monkeypatch, {"native_receipt"} if legacy_roles else set()):
         harness_support.install("codex", context)
-    argv = codex_adapter._hook_command_parts(context)
+    argv = native_hook_argv(context)
     bridge = json.loads(argv[2])
     kwargs = dict(
         manifest_path=bridge["manifest_path"],

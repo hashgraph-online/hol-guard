@@ -15,8 +15,9 @@ The Rust runtime resolves verdict exit codes in `hook_decision_directive::exit_c
 Claude Code reads printed CLI documents only on exit zero, including denials.
 
 When rendering fails, the CLI consults `hook-fail-closed-envelopes.v1.json`.
-Harnesses without a `cli_bridge_outage` entry use `cli_document_pause_status`
-for events that pause and exit `0` for passive events. The `render_failure`
+Harnesses without a `cli_bridge_outage` entry use the Rust exit codes in
+`cli_failure_delivery.documents.statuses`. A null status suppresses output
+and exits successfully. The `render_failure`
 and `block_document` modes request a native failure document. The
 `block_stderr` mode requests a refusal on stderr. If that native request
 also fails, all three modes exit `2` for tool, permission and prompt decisions
@@ -45,6 +46,7 @@ Current Guard support in this repo:
   - detects Guard-managed native hook entries in `.codex/config.toml` and migrates legacy `.codex/hooks.json` entries
   - parses configured MCP servers
   - installs Guard-owned Codex `PreToolUse` and `PermissionRequest` hooks as the authoritative complete-command boundary, so native shell commands can be denied before execution even when Codex itself is running in YOLO mode
+  - installs a Guard-owned Codex `SessionStart` hook for new sessions, so Guard knows that a browser session starts with nothing private in it; the hook cannot stop a session, and a session Guard did not see start keeps every browser question
   - does not install Bash DEBUG traps, zsh debug traps, fish preexec handlers, `BASH_ENV`, or shell profile blocks; install and repair remove previously managed copies without changing unrelated profile bytes
   - refuses wrapper-mode launch when the authoritative native hooks are missing or disabled
   - serializes package-manager shell intent, package metadata, and the final pre-execution Guard result into the shared runtime envelope before Guard queues or blocks the action

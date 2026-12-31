@@ -75,6 +75,7 @@ def validation_base(request, compiler, *, installed, directory, fixture=False, a
             "root": policy["root"],
             "transport": policy["transport"],
             "source_context": bundle.digest,
+            "read_ahead": True,
         }
         objects = directory / "packs"
     elif (staging := development or _staging) is None:
@@ -98,6 +99,13 @@ def validation_base(request, compiler, *, installed, directory, fixture=False, a
             raise ValueError("authoring object identity invalid")
         return read_bytes(objects / (identity + ".json"), limit=64 * 1024)
 
+    def fetch_group(references):
+        # One verified read answers a whole group; a read per object starts the
+        # runtime hundreds of times for each authoring context.
+        if bundle is None:
+            raise ValueError("located authoring data requires a verified bundle")
+        return bundle.fetch_objects([(reference["location"], reference["length"]) for reference in references])
+
     def archive(reference):
         from ..catalog_delivery.cache_io import stage_archive
 
@@ -119,6 +127,7 @@ def validation_base(request, compiler, *, installed, directory, fixture=False, a
                 [native_request],
                 directory / "authoring-index",
                 fetch=fetch,
+                fetch_group=fetch_group,
                 archive=archive,
             )
         except NativeSourceCompilerError as exc:

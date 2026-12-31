@@ -11,6 +11,8 @@
 
 #[path = "lockfile_install_scan.rs"]
 mod scan;
+#[path = "lockfile_install_yaml_lines.rs"]
+mod yaml_lines;
 
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use guard_contracts::{GuardExecutionEnvironmentV1, PreToolActionTypeV1, PreToolResultV1};
@@ -178,7 +180,7 @@ fn install(
     let directory = match moved {
         None => shell_directory.clone(),
         Some(target) if !leading_cd => {
-            super::directory_targets::verified_cwd_target(&target, context)?
+            super::directory_targets::verified_option_target(&target, context)?
         }
         Some(_) => return None,
     };

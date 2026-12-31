@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.cursor_hook_ops import cursor_native_hook_state, install_cursor_hooks
+from codex_plugin_scanner.guard.cursor_hook_ops import cursor_native_hook_state
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from tests.cursor_test_support import managed_cursor_hook_script
+from tests.cursor_test_support import install_native_cursor_fixture, managed_cursor_hook_script
 
 _MANAGED_HOOK_EVENTS = (
     "beforeShellExecution",
@@ -20,6 +20,7 @@ _MANAGED_HOOK_EVENTS = (
     "preToolUse",
     "afterShellExecution",
     "afterMCPExecution",
+    "sessionStart",
 )
 _MANAGED_HOOK_TIMEOUT_SECONDS = 45
 
@@ -71,7 +72,7 @@ def test_install_replaces_legacy_pretooluse_entry(tmp_path: Path) -> None:
     other = {"command": "lean-ctx hook rewrite", "matcher": "Shell"}
     legacy = {"command": str(_script_path(tmp_path)), "failClosed": True, "matcher": "Shell|Read", "timeout": 35}
     hooks_path = _write_hooks(tmp_path, {"preToolUse": [other, legacy]})
-    result = install_cursor_hooks(context)
+    result = install_native_cursor_fixture(context)
     installed = json.loads(hooks_path.read_text(encoding="utf-8"))["hooks"]
     assert installed["preToolUse"][0] == other
     managed = [entry for entry in installed["preToolUse"] if "hol-guard-cursor-hook.py" in str(entry["command"])]
@@ -87,7 +88,7 @@ def test_install_replaces_legacy_pretooluse_entry(tmp_path: Path) -> None:
 def test_reinstall_removes_guard_entries_under_unsupported_events(event_name: str, tmp_path: Path) -> None:
     context = _context(tmp_path)
     hooks_path = _write_hooks(tmp_path, {event_name: [{"command": str(_script_path(tmp_path)), "failClosed": True}]})
-    install_cursor_hooks(context)
+    install_native_cursor_fixture(context)
     hooks = json.loads(hooks_path.read_text(encoding="utf-8"))["hooks"]
     assert event_name not in hooks
     [managed] = hooks["preToolUse"]
@@ -103,13 +104,13 @@ def test_install_refuses_third_party_entry_under_unsupported_event(tmp_path: Pat
     )
     before = hooks_path.read_text(encoding="utf-8")
     with pytest.raises(RuntimeError, match="guard_cursor_hook_unsupported_events:beforeWriteFile"):
-        install_cursor_hooks(context)
+        install_native_cursor_fixture(context)
     assert hooks_path.read_text(encoding="utf-8") == before
 
 
 def test_native_state_rejects_unsupported_event_after_install(tmp_path: Path) -> None:
     context = _context(tmp_path)
-    install_cursor_hooks(context)
+    install_native_cursor_fixture(context)
     assert cursor_native_hook_state(context)["protection_active"] is True
     hooks_path = tmp_path / "home" / ".cursor" / "hooks.json"
     payload = json.loads(hooks_path.read_text(encoding="utf-8"))
@@ -122,7 +123,7 @@ def test_native_state_rejects_unsupported_event_after_install(tmp_path: Path) ->
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps the file-mutation matcher")
 def test_install_from_the_file_only_matcher_adds_shell(tmp_path: Path) -> None:
     context = _context(tmp_path)
-    install_cursor_hooks(context)
+    install_native_cursor_fixture(context)
     hooks_path = tmp_path / "home" / ".cursor" / "hooks.json"
     payload = json.loads(hooks_path.read_text(encoding="utf-8"))
     [managed] = payload["hooks"]["preToolUse"]
@@ -131,7 +132,7 @@ def test_install_from_the_file_only_matcher_adds_shell(tmp_path: Path) -> None:
     managed["matcher"] = _FILE_MATCHER
     hooks_path.write_text(json.dumps(payload), encoding="utf-8")
     assert cursor_native_hook_state(context)["protection_active"] is False
-    install_cursor_hooks(context)
+    install_native_cursor_fixture(context)
     [reinstalled] = json.loads(hooks_path.read_text(encoding="utf-8"))["hooks"]["preToolUse"]
     assert reinstalled["matcher"] == _WRITE_MATCHER
     assert cursor_native_hook_state(context)["protection_active"] is True
@@ -148,7 +149,7 @@ def test_install_retires_project_local_hooks_an_older_install_wrote(tmp_path: Pa
         json.dumps({"version": 1, "hooks": {"beforeShellExecution": [{"command": str(legacy_script.resolve())}]}}),
         encoding="utf-8",
     )
-    install_cursor_hooks(context)
+    install_native_cursor_fixture(context)
     assert not legacy_script.exists()
     assert "hol-guard-cursor-hook.py" not in (legacy_hooks.read_text(encoding="utf-8") if legacy_hooks.exists() else "")
     assert _script_path(tmp_path).is_file()

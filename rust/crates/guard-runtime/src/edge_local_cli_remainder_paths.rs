@@ -54,12 +54,19 @@ impl Known {
             path.push_str(self.home.as_deref()?);
             rest = below;
         }
+        let mut quote = None;
         let mut characters = rest.chars().peekable();
         while let Some(character) = characters.next() {
-            if character == '"' {
+            if quote == Some(character) {
+                quote = None;
                 continue;
             }
-            if character != '$' {
+            if quote.is_none() && matches!(character, '"' | '\'') {
+                quote = Some(character);
+                continue;
+            }
+            // Single quotes keep a `$` as it is written.
+            if character != '$' || quote == Some('\'') {
                 path.push(character);
                 continue;
             }
@@ -76,7 +83,8 @@ impl Known {
                 name => self.values.get(name)?,
             });
         }
-        let plain = !path.is_empty()
+        let plain = quote.is_none()
+            && !path.is_empty()
             && path
                 .chars()
                 .all(|c| c.is_alphanumeric() || "/._-+@%:,".contains(c));
@@ -182,6 +190,21 @@ pub(super) fn leading(
         }
     }
     Some((known, None))
+}
+
+/// Whether the shell looks a bare program name up in the directory it is in:
+/// `PATH` is unknown, or one of its entries is empty or relative.
+pub(super) fn path_follows_directory(envelope: &GuardHookEnvelopeV2) -> bool {
+    let stamp = envelope.source.execution_environment.as_ref();
+    let rules = envelope.local_cli_rules.as_ref();
+    let mut paths = [
+        stamp.map(|stamp| &stamp.path),
+        rules.and_then(|rules| rules.env.get("PATH")),
+    ]
+    .into_iter()
+    .flatten()
+    .peekable();
+    paths.peek().is_none() || paths.any(|path| path.split(':').any(|entry| !entry.starts_with('/')))
 }
 
 /// The words of `segment`.

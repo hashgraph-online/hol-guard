@@ -193,6 +193,75 @@ fn a_terminated_daemon_records_why_and_a_killed_one_is_named_by_the_next() {
     );
 }
 
+fn start_with_interrupt_disposition(home: &Path, ignored: bool) -> Daemon {
+    // Match the existing isolated shell fixture: exec keeps the synthetic
+    // child's PID and changes no signal disposition in the test runner.
+    // A shell that inherited an ignored INT may not reset it to default;
+    // the default-exit assertion then fails rather than claiming success.
+    let trap = if ignored {
+        "trap '' INT; exec \"$@\""
+    } else {
+        "trap - INT; exec \"$@\""
+    };
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", trap, "interrupt-fixture"])
+        .arg(runtime_binary());
+    launch_daemon(home, command)
+}
+
+fn assert_health(daemon: &Daemon) {
+    let mut socket = std::net::TcpStream::connect(("127.0.0.1", daemon.port)).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    socket
+        .write_all(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(socket).read_line(&mut line).unwrap();
+    assert!(line.contains(" 200 "), "{line}");
+}
+
+#[test]
+fn default_process_interrupt_exits_cleanly_and_records_its_reason() {
+    let home = private_home();
+    let daemon = start_with_interrupt_disposition(home.path(), false);
+    assert_health(&daemon);
+    let pid = daemon.pid();
+    let status = daemon.stop(Signal::SIGINT);
+    assert_eq!(status.code(), Some(0), "{status:?}");
+    let exits = events_of(home.path(), pid, "exiting");
+    assert_eq!(exits.len(), 1, "{:?}", journal(home.path()));
+    assert_eq!(exits[0]["reason"], "signal_int");
+
+    // A successor sees a recorded clean exit, not a vanished predecessor.
+    let restarted = start(home.path());
+    assert_health(&restarted);
+    assert!(events_of(home.path(), pid, "unclean_exit_detected").is_empty());
+    let status = restarted.stop(Signal::SIGTERM);
+    assert_eq!(status.signal(), Some(Signal::SIGTERM as i32), "{status:?}");
+}
+
+#[test]
+fn inherited_ignored_process_interrupt_preserves_intake() {
+    let home = private_home();
+    let daemon = start_with_interrupt_disposition(home.path(), true);
+    assert_health(&daemon);
+    let pid = daemon.pid();
+    kill(Pid::from_raw(pid as i32), Signal::SIGINT).unwrap();
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(50));
+        assert_health(&daemon);
+    }
+    assert!(events_of(home.path(), pid, "exiting").is_empty());
+    let status = daemon.stop(Signal::SIGTERM);
+    assert_eq!(status.signal(), Some(Signal::SIGTERM as i32), "{status:?}");
+    let exits = events_of(home.path(), pid, "exiting");
+    assert_eq!(exits.len(), 1, "{:?}", journal(home.path()));
+    assert_eq!(exits[0]["reason"], "signal_term");
+}
+
 #[test]
 fn a_launch_that_names_another_daemon_records_its_failure() {
     let home = private_home();

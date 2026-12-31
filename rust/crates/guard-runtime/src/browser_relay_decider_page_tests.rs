@@ -19,6 +19,8 @@ fn load(url: &str) -> PageLoad {
         method: "GET".to_owned(),
         source: None,
         redirected: false,
+        context: String::new(),
+        body: Default::default(),
     }
 }
 
@@ -228,4 +230,65 @@ fn a_guard_page_never_loads() {
     let decision = decider.page_load(&load(&format!("{GUARD}/approvals")));
     assert!(is_held(&decision), "{decision:?}");
     assert!(asked(&mut decider).is_empty());
+}
+
+#[test]
+fn a_load_that_would_send_private_text_away_is_asked_even_during_an_allowed_navigation() {
+    let mut decider = gate(&[], &["block", "forward"], true);
+    decider.authority.leaves = Some(true);
+    assert!(is_held(&decider.page_load(&load(OPENED))));
+    // The question is the driver's own call, so an approval of it lets the same load go on.
+    assert_eq!(decider.page_load(&load(OPENED)), RelayDecision::Forward);
+    let call = json!({"name": "browser_navigate", "arguments": {"url": OPENED}});
+    assert_eq!(asked(&mut decider), vec![call.clone(), call]);
+}
+
+#[test]
+fn a_leaking_load_no_call_covers_is_asked_about_once() {
+    let mut decider = gate(&[], &["forward"], false);
+    decider.authority.leaves = Some(true);
+    assert_eq!(decider.page_load(&load(OPENED)), RelayDecision::Forward);
+    assert_eq!(asked(&mut decider).len(), 1);
+}
+
+#[test]
+fn a_load_nothing_could_check_in_time_is_held() {
+    let mut decider = gate(&[], &[], true);
+    decider.authority.leaves = None;
+    assert_eq!(decider.page_load(&load(OPENED)), hold(LEAVES));
+    // With no driver call to ask with, a leaking load is held too.
+    let mut decider = super::tests::decider(&[]);
+    decider.authority.leaves = Some(true);
+    assert!(is_held(&decider.page_load(&load(OPENED))));
+}
+
+#[test]
+fn a_page_of_this_computer_needs_no_answer_from_the_resident() {
+    let mut decider = gate(&[], &["forward"], false);
+    decider.authority.leaves = None;
+    assert_eq!(
+        decider.page_load(&load("http://localhost:3000/")),
+        RelayDecision::Forward
+    );
+}
+
+#[test]
+fn the_persons_pages_load_unasked_and_carry_no_private_text() {
+    let mut decider = gate(&[], &["block"], false);
+    decider.persons_turn = || true;
+    decider.authority.leaves = Some(false);
+    // A sign-in moves between sites and sends forms, and none of it is a review.
+    assert_eq!(decider.page_load(&load(OTHER)), RelayDecision::Forward);
+    let sent = form(OTHER, Some("https://docs.example.test"));
+    assert_eq!(decider.page_load(&sent), RelayDecision::Forward);
+    for leaves in [Some(true), None] {
+        decider.authority.leaves = leaves;
+        assert_eq!(decider.page_load(&load(OTHER)), hold(LEAVES));
+    }
+    assert!(decider.authority.decided.is_empty());
+    assert!(asked(&mut decider).is_empty());
+    // Afterwards the same move is asked about again.
+    decider.persons_turn = || false;
+    decider.authority.leaves = Some(false);
+    assert!(is_held(&decider.page_load(&load(OTHER))));
 }

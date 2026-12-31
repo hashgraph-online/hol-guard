@@ -87,7 +87,13 @@
       "neg-written-script-replaced-before-a-project-script",
       "neg-written-script-loop-prints-over-the-script",
       "neg-stdin-program-prints-over-a-written-script",
-      "neg-stdin-program-and-written-script-then-an-unread-program"
+      "neg-stdin-program-and-written-script-then-an-unread-program",
+      "neg-script-beside-lookup-eval",
+      "neg-script-beside-lookup-inline-shell",
+      "neg-script-beside-lookup-exit-trap",
+      "neg-script-beside-lookup-piped-to-a-shell",
+      "neg-script-beside-lookup-rewrites-the-script",
+      "neg-script-beside-lookup-search-path"
     ],
     "D2": [
       "dot-version-manager-then-use",

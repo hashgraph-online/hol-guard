@@ -6,12 +6,20 @@ use super::credentials::seatbelt_string;
 use super::profiles::workspace_profile::{self, bounded, ci};
 use crate::host_trigger_catalog;
 use crate::restricted_command::RestrictedPytestError;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 /// More than this and the box is refused: each takes its own profile rules.
 const MAX_GIT_FOLDERS: usize = 256;
+
+/// How many entries, folders included, the walk of one root listed.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Counts {
+    pub(super) all: usize,
+    /// Those inside the root's own `.git` folder.
+    pub(super) in_git: usize,
+}
 
 /// What the launch walk found.
 #[derive(Default)]
@@ -22,6 +30,8 @@ pub(super) struct Found {
     pub(super) git_folders: BTreeSet<PathBuf>,
     /// Folders whose `.git` is a pointer file or a link.
     pub(super) pointer_holders: BTreeSet<PathBuf>,
+    /// How many entries each root holds, by its resolved path.
+    pub(super) counts: BTreeMap<PathBuf, Counts>,
 }
 
 impl Found {

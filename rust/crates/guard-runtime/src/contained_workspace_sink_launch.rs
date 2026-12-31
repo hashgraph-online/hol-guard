@@ -20,6 +20,9 @@ pub(super) use environment_setup::{restricted_environment, session_environment};
 
 /// Everything one contained run needs besides its argv.
 pub(super) struct Launch<'a> {
+    /// Rebind a widened plan after preparing each backend, including a
+    /// command that follows an earlier prefix in the same workspace.
+    pub(super) recheck_grant: &'a dyn Fn() -> Outcome<()>,
     pub(super) plan: &'a Plan,
     pub(super) workspace: &'a Path,
     pub(super) workspace_text: &'a str,
@@ -141,6 +144,15 @@ impl Launch<'_> {
                     )
                 })?;
         }
+        #[cfg(target_os = "macos")]
+        environment.extend(
+            guard_command::restricted_pytest::server_setting(
+                argv,
+                Some(self.workspace_text),
+                std::env::var("HOME").ok().as_deref(),
+            )
+            .map(|(name, value)| (name.to_owned(), value)),
+        );
         // Last, so the time between this look and the box is as short as it
         // can be: the profile names a path, not the file behind it.
         if !super::plan_check::reads_unchanged(&self.plan.pinned_reads) {
@@ -191,6 +203,7 @@ impl Launch<'_> {
                 "derive_roots": self.derive_roots,
                 "command": argv,
                 "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
+                "withhold_served_ports": !guard_command::restricted_pytest::carries_server_setting(environment),
                 "broker_port": self.egress.map(|egress| egress.port),
                 "denial_tag": self.run_id.map(|id| format!(
                     "{}{id}",
@@ -211,6 +224,7 @@ impl Launch<'_> {
             "--".to_owned(),
         ];
         backend.extend(argv.iter().cloned());
+        (self.recheck_grant)()?;
         // Probes write nothing there, so they have no Git data to check.
         let watch = match journal {
             Some(_) => Some(super::git_watch::Watch::begin(
@@ -329,6 +343,7 @@ impl Launch<'_> {
         let backend = process::limits::backend(words, &workspace, argv)
             .ok_or_else(|| unavailable("invalid_reply"))?;
         drop(preparing);
+        (self.recheck_grant)()?;
         let ran = process::run_backend(
             &backend,
             environment,

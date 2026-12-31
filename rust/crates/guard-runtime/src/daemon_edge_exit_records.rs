@@ -8,11 +8,9 @@
 //! SIGKILL and crashes cannot record anything; the next daemon reports those
 //! as `unclean_exit_detected`.
 //!
-//! SIGINT and SIGHUP are not watched. The daemon leaves its launcher's
-//! session, so no terminal sends them, and a launcher may start it with
-//! either ignored: blocking an ignored signal to wait for it would make the
-//! daemon stop on a signal it used to survive. A daemon they end still
-//! surfaces through the next daemon's `unclean_exit_detected`.
+//! An explicit SIGINT requests a graceful stop. Watch only signals with
+//! default dispositions so a launcher can still leave interrupts ignored.
+//! SIGHUP remains unwatched.
 
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -129,7 +127,22 @@ fn observe_settled(reads: &NativeReads, deadline: Instant) -> DrainObservation {
 pub(super) fn drain_settled(reads: &NativeReads) {
     let deadline = drain_deadline();
     reads.close_intake();
-    let _ = observe_settled(reads, deadline);
+    if observe_settled(reads, deadline) == DrainObservation::PendingAtDeadline {
+        report_unsent(reads);
+    }
+    crate::browser_live::queue::finish();
+}
+
+/// Say in the daemon log that this exit left evidence unsent, so a tool call
+/// missing from the history has a recorded cause.
+fn report_unsent(reads: &NativeReads) {
+    if let Some(config) = reads.config().filter(|_| reads.evidence_unsent()) {
+        let _ = super::super::reads::record_diagnostic(
+            config.guard_home(),
+            "daemon_evidence_unsent",
+            Some("exit_deadline"),
+        );
+    }
 }
 
 /// Query the inherited/current disposition without changing it. A process
@@ -140,10 +153,9 @@ fn default_term_disposition() -> bool {
     guard_contained_process::termination_signal_is_default()
 }
 
-/// Records `exiting` with reason `signal_term` when SIGTERM arrives, then
-/// lets the signal end the process as it always did.
+/// Drain before a clean interrupt exit or before re-raising SIGTERM.
 ///
-/// If SIGTERM has its default disposition, it is blocked on the calling
+/// Each watched signal is blocked on the calling
 /// thread, which every thread spawned after it inherits, and one watcher
 /// waits for it. Call this before the daemon starts any thread. Child
 /// processes do not inherit the block: the standard library clears the
@@ -152,11 +164,19 @@ fn default_term_disposition() -> bool {
 pub(super) fn record_termination(home: PathBuf, reads: Arc<NativeReads>) {
     use nix::sys::signal::{raise, SigSet, Signal};
 
-    if !default_term_disposition() {
+    let term = default_term_disposition();
+    let interrupt = guard_contained_process::interrupt_signal_is_default()
+        && SigSet::thread_get_mask().is_ok_and(|mask| !mask.contains(Signal::SIGINT));
+    if !term && !interrupt {
         return;
     }
     let mut watched = SigSet::empty();
-    watched.add(Signal::SIGTERM);
+    if term {
+        watched.add(Signal::SIGTERM);
+    }
+    if interrupt {
+        watched.add(Signal::SIGINT);
+    }
     if watched.thread_block().is_err() {
         return;
     }
@@ -167,11 +187,21 @@ pub(super) fn record_termination(home: PathBuf, reads: Arc<NativeReads>) {
                 std::thread::sleep(std::time::Duration::from_millis(50));
                 continue;
             };
-            if default_term_disposition() {
+            if signal == Signal::SIGINT && guard_contained_process::interrupt_signal_is_default() {
+                reads.close_intake();
+                exiting(&home, "signal_int");
+                drain_settled(&reads);
+                crate::contained_denial_collector::stop();
+                std::process::exit(0);
+            }
+            if signal == Signal::SIGTERM && default_term_disposition() {
                 let deadline = drain_deadline();
                 reads.close_signal_intake();
                 exiting(&home, "signal_term");
-                let _ = observe_settled(&reads, deadline);
+                if observe_settled(&reads, deadline) == DrainObservation::PendingAtDeadline {
+                    report_unsent(&reads);
+                }
+                crate::browser_live::queue::finish();
                 // The denial collector's log stream would outlive the resident.
                 crate::contained_denial_collector::stop();
             }
@@ -207,6 +237,31 @@ mod tests {
         drain_settled(&reads);
         assert_eq!(reads.active_connections(), 0);
         assert!(!reads.begin_connection());
+    }
+
+    #[test]
+    fn an_exit_that_leaves_evidence_unsent_says_so_in_the_log() {
+        let home = tempfile::tempdir().unwrap();
+        let handshake = serde_json::json!({
+            "schema": super::super::super::reads::HANDSHAKE_SCHEMA,
+            "auth_token": "exit-test-value",
+            "guard_home": home.path(),
+            "store_path": home.path().join("guard.db"),
+            "source": "default",
+            "busy_timeout_ms": 2000,
+        });
+        let reads = NativeReads::new(None);
+        reads.accept_handshake(&serde_json::to_vec(&handshake).unwrap());
+        let log = home.path().join("logs/daemon.log");
+        let logged = || std::fs::read_to_string(&log).unwrap_or_default();
+        report_unsent(&reads);
+        assert!(!logged().contains("daemon_evidence_unsent"));
+        let stuck = super::super::super::library::EvidenceDispatch::stuck();
+        let config = reads.config().unwrap();
+        assert!(config.evidence_dispatch.set(stuck).is_ok());
+        drain_settled(&reads);
+        assert!(logged().contains("daemon_evidence_unsent"));
+        assert!(logged().contains("exit_deadline"));
     }
 
     #[test]

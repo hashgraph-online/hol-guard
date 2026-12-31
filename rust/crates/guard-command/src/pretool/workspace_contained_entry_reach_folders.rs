@@ -236,3 +236,37 @@ pub(super) fn find_starts<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
     }
     Some(found)
 }
+
+/// How many entries the search for a link reads before it gives up.
+const LINK_SEARCH_ENTRIES: usize = 20_000;
+
+/// Whether `start` is a link or a link lies below it. Also true when that
+/// cannot be told: a folder that cannot be read, too many entries, or no time.
+pub(super) fn may_hold_a_link(start: &std::path::Path) -> bool {
+    let Ok(metadata) = start.symlink_metadata() else {
+        return true;
+    };
+    if !metadata.is_dir() {
+        return metadata.is_symlink();
+    }
+    let mut left = LINK_SEARCH_ENTRIES;
+    let mut folders = vec![start.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = folder.read_dir() else {
+            return true;
+        };
+        for entry in entries {
+            let Some(kind) = entry.as_ref().ok().and_then(|entry| entry.file_type().ok()) else {
+                return true;
+            };
+            if kind.is_symlink() || left == 0 || super::super::super::super::budget::spent() {
+                return true;
+            }
+            left -= 1;
+            if let (true, Ok(entry)) = (kind.is_dir(), entry) {
+                folders.push(entry.path());
+            }
+        }
+    }
+    false
+}

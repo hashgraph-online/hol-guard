@@ -12,7 +12,7 @@ import pytest
 
 from ci.native_runtime.post_tool_review import response_from_payload
 from ci.native_runtime.receipt_store_fixtures import write_native_receipt_fixture
-from codex_plugin_scanner.guard.native_hook_review_input import native_review_input
+from codex_plugin_scanner.guard.native_hook_adapter import native_review_input
 from codex_plugin_scanner.guard.runtime.actions import (
     GuardActionEnvelope,
     normalize_harness_payload,

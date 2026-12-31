@@ -59,6 +59,26 @@ const SAVED: &str = "HOL Guard saved this contained run failure and will record 
 its local service catches up. Follow the note above; if the action fails the same way \
 again, run `hol-guard doctor` and report the reason code.";
 
+pub(crate) fn client_contract() -> Value {
+    json!({
+        "command": RECORD_COMMAND,
+        "feature": RECORD_FEATURE,
+        "diagnosis": RECORD_DIAGNOSIS_FEATURE,
+        "budget_ms": 3000,
+        "output_limit": 2048,
+        "codes": ["cause", "direct_defer"],
+        "code_pattern": "[a-z0-9_.:-]{1,64}",
+        "max_elapsed_ms": MAX_ELAPSED_MS,
+        "legacy": {
+            "action": "submit_contained_failure",
+            "timeout_ms": RECORD_BUDGET_MS,
+            "fields": ["harness", "kind", "reason_code", "exit_code", "payload"],
+            "unauthorized": UNAUTHORIZED_KIND,
+            "notes": [recording_note(false), recording_note(true)]
+        }
+    })
+}
+
 pub(crate) fn recording_note(recorded: bool) -> &'static str {
     if recorded {
         RECORDED
@@ -204,6 +224,38 @@ pub(crate) fn run_record_command(reader: impl Read) -> Result<Vec<u8>, String> {
         Recording::LegacyRoute => json!({"use_legacy_route": true}),
     };
     serde_json::to_vec(&answer).map_err(|_| INVALID.to_owned())
+}
+
+/// A contained run the runtime itself refused, recorded from the process that
+/// refused it: the note to print under the failure's own text.
+#[cfg(windows)]
+pub(crate) fn record_refusal(
+    guard_home: &Path,
+    source: &str,
+    [harness, kind, reason_code]: [&str; 3],
+    exit_code: i32,
+    message: &str,
+    payload: Map<String, Value>,
+) -> &'static str {
+    let request = RecordRequest {
+        guard_home: guard_home.to_string_lossy().into_owned(),
+        source: source.to_owned(),
+        harness: harness.to_owned(),
+        required_execution_profile: Some(json!(kind)),
+        reason_code: reason_code.to_owned(),
+        exit_code,
+        payload: Some(payload),
+        budget_ms: RECORD_BUDGET_MS,
+        diagnosis: Diagnosis {
+            message_digest: Some(message_digest(message)),
+            ..Diagnosis::default()
+        },
+    };
+    match report(request, send_to_live_resident_reporting) {
+        Recording::Recorded => recording_note(true),
+        Recording::Saved => saved_note(true),
+        Recording::Unrecorded | Recording::LegacyRoute => recording_note(false),
+    }
 }
 
 /// Submit the already-settled failure at most once. Lost or unbound replies

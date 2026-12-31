@@ -101,7 +101,7 @@ fn has(capabilities: &[String], name: &str) -> bool {
 /// `~/.<name>` for a plain lowercase CLI name that is not a shared or
 /// credential directory: inside the canonical home, never the home itself,
 /// and never a link. It need not exist yet.
-pub(super) fn state_dir(name: &str, home: &Path) -> Option<PathBuf> {
+pub fn state_dir(name: &str, home: &Path) -> Option<PathBuf> {
     let plain = (2..=40).contains(&name.len())
         && name.as_bytes()[0].is_ascii_lowercase()
         && name
@@ -255,7 +255,8 @@ pub(super) const TCP_BIND_ONLY: &str = "(allow network-bind (local tcp \"localho
 /// Bind, accept and connect on any port, with outbound limited to
 /// `localhost`. macOS does not limit the first two to loopback: a program that
 /// binds a wildcard address also accepts connections made to the machine's
-/// other addresses, and no filter on the peer changes that.
+/// other addresses, and no filter on the peer changes that. The workspace box
+/// keeps its Node servers on loopback another way (`server_setting`).
 pub(super) fn loopback_any_port() -> Vec<String> {
     vec![
         "(allow network-bind (local ip \"localhost:*\"))".to_owned(),

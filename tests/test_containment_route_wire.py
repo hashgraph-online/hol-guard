@@ -6,7 +6,7 @@ sink takes a rendered receipt on this host. The hooks read the route stamped
 on the edge answer and the sink's choice inside ``containment_rewrite``; these
 ask both directly. They pin the transport the rewrite shares (the facts it
 sends, the reply it accepts, and that anything else is a
-``NativeHookDecisionError`` the hook answers with the host outage response)
+``ResidentDecisionError`` the hook answers with the host outage response)
 and replay the retired Python tables against the resident on every host.
 """
 
@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from codex_plugin_scanner.guard import native_resident_decision as shared
-from codex_plugin_scanner.guard.native_hook_decision import NativeHookDecisionError
+from codex_plugin_scanner.guard.native_resident_decision import ResidentDecisionError
 from tests import containment_resident as probe
 from tests import containment_rewrite_client as route_module
 
@@ -106,11 +106,11 @@ def test_a_bound_route_is_decoded_behind_its_capability(monkeypatch: pytest.Monk
 def test_a_spent_hook_deadline_is_an_outage_without_asking(monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[Any] = []
     _resident_answering(monkeypatch, {"kind": "containment_route", "route": "none"}, asked)
-    with pytest.raises(NativeHookDecisionError):
+    with pytest.raises(ResidentDecisionError):
         probe.native_containment_route(
             {}, event_name="PreToolUse", recording_only=False, guard_home=None, deadline=time.monotonic() - 1
         )
-    with pytest.raises(NativeHookDecisionError):
+    with pytest.raises(ResidentDecisionError):
         probe.native_containment_sink(
             _PYTEST, harness="claude-code", bridge=False, payload=_SHELL_CALL, guard_home=None, deadline=0.0
         )
@@ -178,7 +178,7 @@ def test_the_sink_query_sends_the_receipt_call_and_host(monkeypatch: pytest.Monk
 )
 def test_a_malformed_sink_answer_is_an_outage(monkeypatch: pytest.MonkeyPatch, payload: dict[str, Any]) -> None:
     _resident_answering(monkeypatch, payload, [])
-    with pytest.raises(NativeHookDecisionError):
+    with pytest.raises(ResidentDecisionError):
         probe.native_containment_sink(
             _PYTEST, harness="claude-code", bridge=False, payload=_SHELL_CALL, guard_home=None
         )
@@ -187,7 +187,7 @@ def test_a_malformed_sink_answer_is_an_outage(monkeypatch: pytest.MonkeyPatch, p
 def test_a_harness_that_is_not_text_is_never_sent(monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[Any] = []
     _resident_answering(monkeypatch, {"kind": "containment_sink", "profile": None, "kept_because": "x"}, asked)
-    with pytest.raises(NativeHookDecisionError):
+    with pytest.raises(ResidentDecisionError):
         probe.native_containment_sink(
             _PYTEST,
             harness=None,  # type: ignore[arg-type]
@@ -290,6 +290,7 @@ def test_macos_and_linux_both_run_every_profile(
         ("native_node_build_output_containment_required", "node-build-output-v1"),
         ("native_node_tool_readonly_containment_required", "node-tool-readonly-v1"),
         ("native_pytest_readonly_containment_required", "pytest-readonly-v2"),
+        ("native_workspace_containment_required", "workspace-contained-v1"),
     ],
 )
 def test_windows_routes_the_profiles_it_has_a_runner_for(
@@ -308,7 +309,7 @@ def test_a_host_without_a_sink_keeps_the_receipt_and_says_so(
 ) -> None:
     home = native_approval_reuse_runtime
     package = _receipt("native_package_test_readonly_containment_required", "package-test-readonly-v1")
-    for host, receipt in (("windows", _WORKSPACE), ("other", _PYTEST), ("other", _WORKSPACE)):
+    for host, receipt in (("other", _PYTEST), ("other", _WORKSPACE)):
         assert _sink(home, monkeypatch, host, receipt) == (None, "platform_has_no_sink"), (host, receipt)
     # A package test re-plans as the runner its script spells, on Windows too.
     assert _sink(home, monkeypatch, "windows", package) == ("package-test-readonly-v1", None)

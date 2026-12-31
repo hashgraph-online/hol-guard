@@ -13,7 +13,7 @@ for (const devicePicker of [true, false]) test(`Swarm opens the agent picker wit
   await page.getByRole("button", { name: "Add an agent" }).click();
   if (devicePicker) {
     await expect(page).toHaveURL(/\/clusters\/alpha(?:[?#]|$)/);
-    await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Choose your agents" })).toBeFocused();
     await expect(page.getByRole("button", { name: "Register or link a cloud identity" })).toBeVisible();
   } else {
     await expect(page.getByRole("heading", { name: "Add an agent to a Cluster" })).toBeFocused();
@@ -47,7 +47,6 @@ test("messaging finish sends both approvals for the compared pair", async ({ pag
   });
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
   await page.getByRole("button", { name: "Connect devices" }).click();
-  await page.getByRole("button", { name: "Set up messaging" }).click();
   const contact = page.getByRole("group", { name: "Other device’s contact card", exact: true });
   await contact.getByText("Paste text instead", { exact: true }).click();
   const contactText = contact.getByRole("textbox", { name: "Other device’s contact card" });
@@ -370,13 +369,15 @@ for (const outcome of ["success", "device", "reconnect", "wrong address", "blur"
   const connectedNotice = panel.getByText("Connected. You can now set up messaging in your Cluster.");
   if (device) {
     await expect(panel).toContainText("This device · Labs");
-    await expect(panel.getByRole("combobox")).toHaveCount(0);
+    await expect(panel.getByLabel(/Link an existing agent/)).toBeChecked();
+    await expect(panel.getByLabel("Managed agent")).toHaveCount(0);
+    await expect(panel.getByLabel("Cluster for registration")).toHaveCount(0);
     await expect(panel).not.toContainText("Open Swarm");
   } else {
     await expect(panel.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
     await expect(panel.getByLabel("Cluster for registration")).toHaveValue("alpha");
   }
-  await panel.getByLabel(/Link an existing agent/).check();
+  if (!device) await panel.getByLabel(/Link an existing agent/).check();
   await expect(panel.getByRole("combobox", { name: "Registered agent" })).toHaveValue(uaid);
   await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
   await panel.getByRole("button", { name: "Review existing identity" }).click();

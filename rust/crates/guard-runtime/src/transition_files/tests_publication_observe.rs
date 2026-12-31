@@ -225,6 +225,28 @@ fn ask(home: &std::path::Path, extra: Value) -> Value {
 }
 
 #[test]
+fn an_invalid_manifest_returns_the_repair_message_before_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().canonicalize().unwrap();
+    let config = home.join("config.toml");
+    std::fs::write(&config, b"").unwrap();
+    let path = crate::codex_hook_paths_op::manifest_path(&home, &config);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"{").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let error = fault(&ask(&home, json!({})));
+    assert_eq!(error["integrity"], "codex_hook_manifest_invalid");
+    assert_eq!(
+        error["message"],
+        crate::codex_hook_manifest_refusal::refusal("codex_hook_manifest_invalid").1
+    );
+}
+
+#[test]
 fn an_observation_refuses_before_it_launches_anything() {
     let home = tempfile::tempdir().unwrap();
     let transition = |reason: &str| json!({ "transition": reason });
@@ -415,7 +437,8 @@ fn a_store_failure_is_named_by_what_the_caller_can_do_about_it() {
 
 #[test]
 fn the_desktop_proxy_crosses_into_the_hook_only_when_explicit_and_absolute() {
-    const PROXY: &str = "/Applications/HOL Guard.app/Contents/MacOS/HOL Guard";
+    let proxy = crate::test_paths::absolute("/Applications/HOL Guard.app/Contents/MacOS/HOL Guard");
+    let installed = proxy.as_str();
     let source = |desktop: Option<&str>, proxy: &str| {
         let mut source = BTreeMap::new();
         if let Some(desktop) = desktop {
@@ -429,16 +452,16 @@ fn the_desktop_proxy_crosses_into_the_hook_only_when_explicit_and_absolute() {
         source
     };
     for (desktop, proxy) in [
-        (None, PROXY),
-        (Some("0"), PROXY),
+        (None, installed),
+        (Some("0"), installed),
         (Some("1"), "relative/proxy"),
     ] {
         assert!(desktop_hook_proxy_context(&source(desktop, proxy)).is_empty());
     }
-    let context = desktop_hook_proxy_context(&source(Some("1"), PROXY));
+    let context = desktop_hook_proxy_context(&source(Some("1"), installed));
     assert_eq!(context.len(), 2);
     assert_eq!(context["HOL_GUARD_DESKTOP"], "1");
-    assert_eq!(context["HOL_GUARD_DESKTOP_HOOK_PROXY"], PROXY);
+    assert_eq!(context["HOL_GUARD_DESKTOP_HOOK_PROXY"], installed);
 }
 
 #[cfg(unix)]

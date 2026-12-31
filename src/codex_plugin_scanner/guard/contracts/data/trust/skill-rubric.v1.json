@@ -1,0 +1,249 @@
+{
+  "schema": "guard.skill-trust-rubric.v1",
+  "description_thresholds": [
+    10,
+    30,
+    80,
+    160
+  ],
+  "cisco_weights": [
+    30,
+    12,
+    4,
+    1
+  ],
+  "adapters": [
+    {
+      "id": "verification.review-status",
+      "scores": [
+        null
+      ],
+      "rationales": [
+        "A manifest cannot verify its own release. No independent version review was checked."
+      ]
+    },
+    {
+      "id": "verification.publisher-bound",
+      "scores": [
+        null
+      ],
+      "rationales": [
+        "Author metadata alone cannot establish publisher control of this release."
+      ]
+    },
+    {
+      "id": "verification.repo-commit-integrity",
+      "scores": [
+        null
+      ],
+      "rationales": [
+        "The local scan did not match the installed files to a verified repository revision."
+      ]
+    },
+    {
+      "id": "verification.manifest-integrity",
+      "scores": [
+        null,
+        100
+      ],
+      "rationales": [
+        "At least one bundled SKILL.md is missing required frontmatter or failed to parse.",
+        "Every bundled SKILL.md parsed successfully and includes the required frontmatter fields."
+      ]
+    },
+    {
+      "id": "verification.domain-proof",
+      "scores": [
+        null
+      ],
+      "rationales": [
+        "Matching homepage and repository hosts cannot establish domain ownership."
+      ]
+    },
+    {
+      "id": "metadata.links",
+      "scores": [
+        null,
+        60,
+        60,
+        100
+      ],
+      "rationales": [
+        "HCS-28 metadata.links awards 100 for homepage+repo, 60 for either one, and 0 otherwise."
+      ]
+    },
+    {
+      "id": "metadata.description",
+      "scores": [
+        null,
+        40,
+        65,
+        85,
+        100
+      ],
+      "rationales": [
+        "HCS-28 metadata.description uses the published description-length thresholds."
+      ]
+    },
+    {
+      "id": "metadata.taxonomy",
+      "scores": [
+        0,
+        35,
+        55,
+        85,
+        55,
+        85,
+        70,
+        100
+      ],
+      "rationales": [
+        "HCS-28 metadata.taxonomy follows the published tag-count and language-count matrix."
+      ]
+    },
+    {
+      "id": "metadata.provenance",
+      "scores": [
+        null,
+        40,
+        70,
+        100
+      ],
+      "rationales": [
+        "HCS-28 metadata.provenance awards 100 for repo+commit, 70 for repo only, and 40 for commit only."
+      ]
+    },
+    {
+      "id": "upvotes",
+      "scores": [
+        0,
+        5,
+        10,
+        14,
+        18,
+        22,
+        26,
+        30,
+        33,
+        36,
+        39,
+        42,
+        45,
+        48,
+        50,
+        53,
+        55,
+        57,
+        59,
+        61,
+        63,
+        65,
+        67,
+        68,
+        70,
+        71,
+        73,
+        74,
+        75,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        83,
+        84,
+        85,
+        86,
+        86,
+        87,
+        88,
+        88,
+        89,
+        89,
+        90,
+        90,
+        91,
+        91,
+        92,
+        92,
+        93,
+        93,
+        93,
+        94,
+        94,
+        94,
+        94,
+        95,
+        95,
+        95,
+        95,
+        96,
+        96,
+        96,
+        96,
+        96,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        98,
+        98,
+        98,
+        98,
+        98,
+        98,
+        98,
+        98,
+        98,
+        98,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        99,
+        100,
+        null
+      ],
+      "rationales": [
+        "The HCS-28 upvotes adapter is conditional and only contributes when a local upvote count is available."
+      ]
+    },
+    {
+      "id": "safety.cisco-scan",
+      "scores": [],
+      "rationales": [
+        "No Cisco scan result is available in read mode, so HCS-28 treats the universal safety adapter as 0."
+      ]
+    },
+    {
+      "id": "repository.health",
+      "scores": [
+        null
+      ],
+      "rationales": [
+        "Repository health is conditional in HCS-28 and is omitted in local read mode unless a persisted external score exists."
+      ]
+    }
+  ]
+}

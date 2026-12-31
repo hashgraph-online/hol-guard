@@ -23,6 +23,7 @@ guard-contracts = { path = "../guard-contracts" }
 guard-hook-payload = { path = "../guard-hook-payload" }
 guard-runtime-pyjson = { path = "../guard-runtime-pyjson" }
 guard-runtime-windows-process = { path = "../guard-runtime-windows-process" }
+saphyr-parser.workspace = true
 regex.workspace = true
 fancy-regex.workspace = true
 serde.workspace = true
@@ -61,6 +62,7 @@ nix = { workspace = true, features = ["user"] }
 rustix = { workspace = true, features = ["process"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+guard-folder-read = { path = "../guard-folder-read" }
 security-framework = "3.7.0"
 
 [build-dependencies]

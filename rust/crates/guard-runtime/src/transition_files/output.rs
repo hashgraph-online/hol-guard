@@ -111,6 +111,8 @@ fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
 
 /// `atomic_write_bytes(path, payload, mode=mode, private=False)`.
 pub(crate) fn managed_write(path: &Path, payload: &[u8], mode: u32) -> Step<Value> {
+    #[cfg(test)]
+    faults::hit(path, faults::When::Before)?;
     let parent = path.parent().ok_or(Fault::Transition("files_invalid"))?;
     fs::create_dir_all(parent)?;
     match fs::symlink_metadata(path) {
@@ -146,6 +148,8 @@ pub(crate) fn managed_write(path: &Path, payload: &[u8], mode: u32) -> Step<Valu
     })();
     let _ = fs::remove_file(&temporary);
     published?;
+    #[cfg(test)]
+    faults::hit(path, faults::When::After)?;
     Ok(mutation("publish", path, before.as_deref(), Some(payload)))
 }
 
@@ -183,3 +187,79 @@ mod posix;
 #[cfg(windows)]
 #[path = "output_windows.rs"]
 mod windows;
+
+/// Failures a test plans for `managed_write` on its own thread.
+#[cfg(test)]
+pub(crate) mod faults {
+    use std::cell::RefCell;
+    use std::path::Path;
+
+    /// Before the file is replaced, once it has been, or once it has been
+    /// and something else wrote to it.
+    #[derive(Clone, Copy, PartialEq)]
+    pub(crate) enum When {
+        Before,
+        After,
+        Changed,
+        BeforeCompareChanged,
+        BeforeCompareAfter,
+        #[cfg(unix)]
+        BeforeCompareMode,
+    }
+
+    thread_local! {
+        static PLANNED: RefCell<Vec<(String, When)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// The writes of files named `file` fail in this order.
+    pub(crate) fn plan(file: &str, order: &[When]) {
+        let planned = order.iter().map(|when| (file.to_owned(), *when));
+        PLANNED.with(|list| list.replace(planned.collect()));
+    }
+
+    /// How many planned failures did not happen.
+    pub(crate) fn left() -> usize {
+        PLANNED.with(|list| list.borrow().len())
+    }
+
+    /// Put another writer's bytes in place after preflight and before the
+    /// real per-file comparison. This does not inject a comparison failure.
+    pub(crate) fn before_compare(path: &Path) -> std::io::Result<()> {
+        PLANNED.with(|list| {
+            let mut list = list.borrow_mut();
+            let bytes: &[u8] = match list.first() {
+                #[cfg(unix)]
+                Some((file, When::BeforeCompareMode)) if path.ends_with(file) => {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o400))?;
+                    list.remove(0);
+                    return Ok(());
+                }
+                Some((file, When::BeforeCompareChanged)) if path.ends_with(file) => b"changed",
+                Some((file, When::BeforeCompareAfter)) if path.ends_with(file) => b"b",
+                _ => return Ok(()),
+            };
+            std::fs::write(path, bytes)?;
+            list.remove(0);
+            Ok(())
+        })
+    }
+
+    pub(super) fn hit(path: &Path, now: When) -> std::io::Result<()> {
+        PLANNED.with(|list| {
+            let mut list = list.borrow_mut();
+            let due = list
+                .first()
+                .map(|(file, when)| (path.ends_with(file), *when));
+            let changed = due == Some((true, When::Changed)) && now == When::After;
+            if changed {
+                std::fs::write(path, "changed")?;
+            }
+            if changed || due == Some((true, now)) {
+                list.remove(0);
+                return Err(std::io::Error::other("planned failure"));
+            }
+            Ok(())
+        })
+    }
+}

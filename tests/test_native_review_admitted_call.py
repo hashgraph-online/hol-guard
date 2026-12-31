@@ -263,6 +263,8 @@ def test_a_pause_that_may_not_claim_hands_the_relay_no_launch(tmp_path: Path) ->
     from codex_plugin_scanner.guard.native_hook_review_binding import relay_launch
 
     home = tmp_path / "home"
-    assert relay_launch(tmp_path, home, final=False) is None
-    assert relay_launch(tmp_path, None, final=True) is None
-    assert relay_launch(tmp_path, home, final=True) == {"workspace": str(tmp_path), "home_dir": str(home)}
+    assert relay_launch(tmp_path, home, claim=False) is None
+    assert relay_launch(tmp_path, None, claim=True) is None
+    assert relay_launch(tmp_path, home, claim=True) == {"workspace": str(tmp_path), "home_dir": str(home)}
+    assert relay_launch(None, home, claim=False, claimed=True) == {"workspace": None, "home_dir": str(home)}
+    assert relay_launch(None, None, claim=False, claimed=True) is None

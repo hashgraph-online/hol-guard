@@ -23,7 +23,7 @@ const PRESENTATION_NAMES: &[&str] = &[
 ];
 
 /// Pager variables, which name a program and so are proven by value only.
-const PAGER_NAMES: &[&str] = &["GIT_PAGER", "PAGER"];
+const PAGER_NAMES: &[&str] = &["GH_PAGER", "GIT_PAGER", "PAGER"];
 
 /// The pagers that run no more than Git's own default. An empty value
 /// disables paging outright.

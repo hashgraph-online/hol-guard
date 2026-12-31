@@ -2,22 +2,23 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 import uuid
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import NoReturn, overload
+from typing import TypeVar
 
 from .native_execution import _resident_request
-from .native_payload_facts import native_hook_facts_payload
+from .native_hook_availability import offline_availability
+from .native_payload_facts import project_fact_inputs
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
-_FEATURE = "hook-review-binding-v1"
-_REQUEST_SCHEMA = "guard-hook-review-binding-request.v1"
-_RESULT_SCHEMA = "guard-hook-review-binding-result.v1"
+_TRANSPORT = offline_availability()["resident_transport"]
+_BINDING = _TRANSPORT["binding"]
 
 
 def native_hook_review_binding(
@@ -27,31 +28,40 @@ def native_hook_review_binding(
     guard_home: Path,
     *,
     deadline: float | None = None,
-) -> tuple[object, ...] | None:
+) -> str | None:
     """Validate and project one committed binding through the resident."""
 
-    revision = cli_revision if isinstance(cli_revision, int) and not isinstance(cli_revision, bool) else None
+    if cli_revision is not None and type(cli_revision) is not int:
+        return None
     status = native_runtime_status(deadline_monotonic=deadline)
     if status.identity is None:
         return None
-    timeout_seconds = 0.25 if deadline is None else min(0.25, deadline - time.monotonic())
+    timeout_seconds = _BINDING["timeout_ms"] / 1000
+    if deadline is not None:
+        timeout_seconds = min(timeout_seconds, deadline - time.monotonic())
     if timeout_seconds <= 0:
         return None
+    snapshot = dict(marker)
     request: dict[str, object] = {
-        "schema": _REQUEST_SCHEMA,
+        "schema": _BINDING["schema"],
         "request_id": f"hook-review-binding-{uuid.uuid4().hex}",
-        "marker": dict(marker),
+        "marker": snapshot,
         "business_identity_hex": business_identity.hex(),
-        "cli_revision": revision,
+        "cli_revision": cli_revision,
     }
     try:
+        expected = [snapshot.get(key) for key in _BINDING["marker"]]
+        expected.extend(request[key] for key in _BINDING["suffix"])
+        # Freeze the request before transport. Comparing JSON keeps boolean
+        # stamps distinct from integers both here and across the review.
+        binding = json.dumps(expected, sort_keys=True, allow_nan=False)
         response = _resident_request(
             operation="hook_review_binding",
             request=request,
             guard_home=guard_home,
             timeout_seconds=timeout_seconds,
-            required_feature=_FEATURE,
-            response_schema=_RESULT_SCHEMA,
+            required_feature=_BINDING["feature"],
+            response_schema=_TRANSPORT["schemas"]["hook_review_binding"],
             record_success=False,
             status=status,
         )
@@ -61,24 +71,20 @@ def native_hook_review_binding(
         return None
     result = response.get("result") if isinstance(response, Mapping) else None
     token = result.get("token") if isinstance(result, Mapping) else None
+    try:
+        matches = isinstance(token, list) and json.dumps(token, sort_keys=True, allow_nan=False) == binding
+    except (ValueError, TypeError, RecursionError):
+        matches = False
     if (
         not isinstance(result, Mapping)
         or set(result) != {"request_id", "token"}
         or result.get("request_id") != request["request_id"]
-        or not isinstance(token, list)
-        or len(token) != 8
-        or token[6] != business_identity.hex()
-        or token[7] != revision
+        or not matches
     ):
         native_record_resident_failure(status.identity.sha256, guard_home, reason="native_hook_review_binding_result")
         return None
-    try:
-        identity = bytes.fromhex(token[6])
-    except (TypeError, ValueError):
-        native_record_resident_failure(status.identity.sha256, guard_home, reason="native_hook_review_binding_result")
-        return None
     native_record_resident_success(status.identity.sha256, guard_home)
-    return (*token[:6], identity, token[7])
+    return binding
 
 
 __all__ = ["native_hook_review_binding"]
@@ -111,57 +117,24 @@ def native_review_settle(
     peek: bool = False,
     spend_before_ms: int | None = None,
 ) -> str | None:
-    """Settle a native review retry through the resident-owned store facade.
+    from .native_hook_review_pause import _exchange_pause
 
-    With ``peek`` and no ``spend``, an approve-once allow the retry would spend
-    answers ``"pending"`` and stays unspent, so a retry that can no longer
-    deliver its answer in time leaves the approval for the next one. A spend
-    with ``spend_before_ms`` is answered the same way when
-    the store only reaches it after that Unix time.
-    """
-
-    method = "settle_native_review_reuse"
-    settle = getattr(store, method, None)
-    pause_effect = getattr(store, "native_review_pause_effect", None)
-    if identity is None or not launch_target or (not callable(settle) and not callable(pause_effect)):
-        if require_confirmation:
-            _unconfirmed_spend()
-        return None
-    identity_args = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
-    identity_args.update(artifact_hash=identity, spend=spend)
-    if peek and not spend:
-        identity_args["peek"] = True
-    if spend and spend_before_ms is not None:
-        identity_args["spend_before_ms"] = spend_before_ms
-    try:
-        if callable(pause_effect):
-            try:
-                settled = pause_effect(action="reuse", method=method, args=identity_args)
-            except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
-                if not callable(settle) or getattr(error, "reason", None) != "native_guard_store_method_unknown":
-                    raise
-                settled = settle(**identity_args)
-        else:
-            if not callable(settle):
-                return None
-            settled = settle(**identity_args)
-    except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
-        if not require_confirmation:
-            return None
-    else:
-        if settled is None or settled in ("blocked", "allowed", "pending"):
-            return settled
-        if not require_confirmation:
-            return None
-    _unconfirmed_spend()
-
-
-def _unconfirmed_spend() -> NoReturn:
-    # A lost spend acknowledgement is not a confirmed empty grant. NoReturn
-    # continue into the no-grant action after an uncertain store operation.
-    from .native_hook_review_pause import NativeHookReviewReuseCompletionError
-
-    raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
+    result = _exchange_pause(
+        store,
+        harness=harness,
+        artifact_id=artifact_id,
+        tool_name=tool_name,
+        launch_target=launch_target,
+        workspace=workspace,
+        identity=identity,
+        inputs={},
+        only="scalar",
+        claim_saved_approval=spend,
+        peek=peek,
+        confirm=require_confirmation,
+        spend_before_ms=spend_before_ms,
+    )
+    return result["reuse"]
 
 
 def native_review_settle_claimed_payload(
@@ -179,13 +152,15 @@ def native_review_settle_claimed_payload(
 ) -> str | dict[str, object] | None:
     """Transport a claimed retry to Rust, which derives its identity facts."""
 
+    from .hook_review.hook_fail_closed import PAUSE_DELIVERY
+
     settle = getattr(store, "settle_claimed_native_review_payload", None)
     if not callable(settle):
         return None
     args: dict[str, object] = {
         "harness": harness,
         # Keep the Rust-owned identity facts within the resident transport bound.
-        "payload": native_hook_facts_payload(payload, harness=harness),
+        "payload": project_fact_inputs(payload, harness=harness),
         "workspace": str(workspace) if workspace is not None else None,
         "identity": identity,
         "claimed_saved_allow_hash": claimed_saved_allow_hash,
@@ -207,55 +182,28 @@ def native_review_settle_claimed_payload(
         from .hook_review.hook_fail_closed import kept_for_retry
 
         return settled if settled == kept_for_retry(harness) else None
-    return settled if settled in ("blocked", "allowed", "pending") else None
+    return settled if (isinstance(settled, str) and settled in PAUSE_DELIVERY["replies"]["terminal"]["reuse"]) else None
 
 
-def relay_launch(workspace: Path | None, home_dir: Path | None, *, final: bool) -> dict[str, object] | None:
-    """The launch a pause admission hands Guard's relay, or ``None`` when it may hand none.
+def relay_launch(
+    workspace: Path | None, home_dir: Path | None, *, claim: bool, claimed: bool = False
+) -> dict[str, object] | None:
+    from .hook_review.hook_fail_closed import PAUSE_DELIVERY
+    from .native_hook_availability import projected_route
 
-    A browser call allowed here meets the relay next. Its first admission records the call's witness,
-    so it carries the launch too, or the relay never gets the approved-call handoff. A pause that may
-    not claim (``final`` false) answers a review the worker can still reject, so it hands none: only
-    a final accepted review may authorize the relay. A claimed saved-allow retry counts as final: it
-    is only peeked here, and the route spends it right after the final binding check.
-    """
-    if home_dir is None or not final:
+    facts = {"home": home_dir is not None, "claim": claim, "claimed": claimed}
+    if projected_route(PAUSE_DELIVERY["admission"]["relay"], facts, {}) != "launch":
         return None
     return {"workspace": workspace and str(workspace), "home_dir": str(home_dir)}
 
 
 def admitted_call_payload(payload: Mapping[str, object]) -> dict[str, object]:
-    return {key: payload[key] for key in ("tool_name", "tool_use_id", "tool_call_id", "toolUseId") if key in payload}
+    from .hook_review.hook_fail_closed import PAUSE_DELIVERY
+
+    return {key: payload[key] for key in PAUSE_DELIVERY["admission"]["witness"] if key in payload}
 
 
-@overload
-def admit_accepted_call(
-    store: object,
-    *,
-    harness: str,
-    payload: Mapping[str, object],
-    response: dict[str, object],
-    relay_launch: Mapping[str, object] | None = None,
-    pause_action: str | None = None,
-    claim_saved_approval: bool = True,
-    claimed: bool = False,
-    live_result: Mapping[str, object] | None = None,
-) -> dict[str, object]: ...
-
-
-@overload
-def admit_accepted_call(
-    store: object,
-    *,
-    harness: str,
-    payload: Mapping[str, object],
-    response: dict[str, object] | None,
-    relay_launch: Mapping[str, object] | None = None,
-    pause_action: str | None = None,
-    claim_saved_approval: bool = True,
-    claimed: bool = False,
-    live_result: Mapping[str, object] | None = None,
-) -> dict[str, object] | None: ...
+_Response = TypeVar("_Response", dict[str, object], None)
 
 
 def admit_accepted_call(
@@ -263,13 +211,13 @@ def admit_accepted_call(
     *,
     harness: str,
     payload: Mapping[str, object],
-    response: dict[str, object] | None,
+    response: _Response,
     relay_launch: Mapping[str, object] | None = None,
     pause_action: str | None = None,
     claim_saved_approval: bool = True,
     claimed: bool = False,
     live_result: Mapping[str, object] | None = None,
-) -> dict[str, object] | None:
+) -> _Response:
     """Give the resident the final review evidence before the hook returns.
 
     ``relay_launch`` (the launch's ``workspace`` and ``home_dir``) also hands the reviewed payload to
@@ -277,49 +225,41 @@ def admit_accepted_call(
     relayed. The resident owns that decision.
     """
 
-    from .native_hook_review_admission import admission_plan
-
     if response is None or "approval_reuse_status" not in response:
+        return response
+    from .hook_review.hook_fail_closed import PAUSE_DELIVERY
+    from .native_hook_availability import projected_route
+
+    plan = PAUSE_DELIVERY["admission"]
+    status = response["approval_reuse_status"]
+    stamps: dict[str, object] = {
+        "harness": harness,
+        "status": status,
+        "claim": claim_saved_approval,
+        "claimed": claimed,
+    }
+    if live_result is not None:
+        tree = plan["live"]
+        stamps.update(
+            completed=live_result.get("completed"),
+            action=live_result.get("action"),
+            handled=live_result.get("review_admission_handled", False),
+        )
+    elif pause_action is not None:
+        if not isinstance(claim_saved_approval, bool) or not isinstance(claimed, bool):
+            return response
+        tree = plan["pause"].get(pause_action)
+    else:
+        tree = plan["worker"]
+    family = projected_route(tree, stamps, {})
+    if family not in plan["routes"] or not isinstance(harness, str):
         return response
     direct = getattr(store, "record_native_review_admission", None)
     bridge = getattr(store, "native_review_pause_effect", None)
     legacy = getattr(store, "record_native_admitted_call", None)
-    stage: dict[str, object]
-    if live_result is not None:
-        stage = {
-            "stage": "live",
-            "completed": live_result.get("completed"),
-            "action": live_result.get("action"),
-            "handled": live_result.get("review_admission_handled", False),
-        }
-    elif pause_action is not None:
-        stage = {
-            "stage": "pause",
-            "action": pause_action,
-            "claim_saved_approval": claim_saved_approval,
-            "claimed": claimed,
-        }
-    else:
-        stage = {"stage": "worker", "claim_saved_approval": claim_saved_approval}
-
-    # No payload, approval secret or continuation enters the read-only planner.
-    status = response["approval_reuse_status"]
-    try:
-        plan = admission_plan(
-            store,
-            {
-                "harness": harness,
-                "approval_reuse_status": status if isinstance(status, str) else None,
-                "stage": stage,
-                "bridge": callable(bridge),
-                "direct": callable(direct),
-                "legacy": callable(legacy),
-            },
-        )
-    except (OSError, RuntimeError, TypeError, ValueError):
-        return response
-    routes = plan.get("routes") if plan and plan.get("ok") is True else None
-    if not isinstance(routes, list) or not routes or routes[0] not in ("pause", "direct"):
+    mask = 4 * callable(bridge) + 2 * callable(direct) + callable(legacy)
+    routes = plan["routes"][family][mask]
+    if not routes:
         return response
     witness = {
         "harness": harness,

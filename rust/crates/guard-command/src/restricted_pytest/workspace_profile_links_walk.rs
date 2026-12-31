@@ -6,8 +6,20 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use super::{Bounds, FileId, LINKED_PROTECTED_REASON_CODE, LINK_CHECK_BUDGET_REASON_CODE};
+use ahead::{Folder, Folders};
+use listing::{Kind, Lister};
+
+use super::{
+    Bounds, FileId, LINKED_PROTECTED_REASON_CODE, LINK_CHECK_BUDGET_REASON_CODE,
+    LINK_CHECK_SLOW_REASON_CODE,
+};
 use crate::restricted_command::RestrictedPytestError;
+use crate::restricted_pytest::git_folders::Counts;
+
+#[path = "workspace_profile_links_ahead.rs"]
+mod ahead;
+#[path = "workspace_profile_links_listing.rs"]
+mod listing;
 
 /// What reading one entry's metadata found.
 pub(super) enum Stat {
@@ -26,6 +38,11 @@ pub(super) struct Entry<'a> {
     /// Inside a package tree or a `.git` folder's `objects`, where a store
     /// links files on purpose.
     pub(super) package: bool,
+    /// The identity of a regular file whose folder listing said that it has
+    /// no other name. Such a file need not be read to learn that. `None` says
+    /// nothing, and only macOS listings ever say more. Asked only when needed,
+    /// since each answer looks at the folder once more.
+    pub(super) single: &'a dyn Fn() -> Option<FileId>,
     /// The entry's own metadata, read only when asked for.
     pub(super) metadata: &'a dyn Fn() -> Stat,
 }
@@ -50,15 +67,33 @@ pub(super) fn walk(
     root: &Path,
     bounds: Bounds,
     sensitive: &dyn Fn(&str, bool) -> bool,
-    mut visit: impl FnMut(&Path, &str, Entry<'_>),
+    visit: impl FnMut(&Path, &str, Entry<'_>),
 ) -> Result<bool, RestrictedPytestError> {
+    counting(root, bounds, sensitive, visit).map(|(stable, _)| stable)
+}
+
+/// [`walk`], also saying how much it listed.
+pub(super) fn counting(
+    root: &Path,
+    bounds: Bounds,
+    sensitive: &dyn Fn(&str, bool) -> bool,
+    mut visit: impl FnMut(&Path, &str, Entry<'_>),
+) -> Result<(bool, Counts), RestrictedPytestError> {
     let started = Instant::now();
-    let mut seen = 0usize;
+    let mut counts = Counts::default();
     let mut stable = true;
-    let mut pending = vec![(root.to_path_buf(), String::new(), false)];
-    while let Some((directory, relative, package)) = pending.pop() {
-        let entries = match std::fs::read_dir(&directory) {
-            Ok(entries) => entries,
+    let mut lister = Lister::default();
+    let mut pending = Folders::new(Folder {
+        directory: root.to_path_buf(),
+        relative: String::new(),
+        package: false,
+    });
+    while let Some((folder, opened)) = pending.next(&mut lister, counts.all) {
+        let Folder {
+            relative, package, ..
+        } = folder;
+        match opened {
+            Ok(()) => {}
             // Removed after its parent was listed. The root itself must be
             // there: it was resolved before the search began.
             // One the box withholds by name refuses, like a file so named.
@@ -70,11 +105,16 @@ pub(super) fn walk(
                 continue;
             }
             Err(_) => return Err(unfound()),
-        };
-        for entry in entries {
-            seen += 1;
-            if seen > bounds.entries || started.elapsed() > bounds.time {
+        }
+        let in_git = relative == ".git" || relative.starts_with(".git/");
+        while let Some(entry) = lister.next_entry() {
+            counts.all += 1;
+            counts.in_git += usize::from(in_git);
+            if counts.all > bounds.entries {
                 return Err(budget());
+            }
+            if started.elapsed() > bounds.time {
+                return Err(slow());
             }
             let entry = match entry {
                 Ok(entry) => entry,
@@ -87,13 +127,13 @@ pub(super) fn walk(
             };
             // Matched as text; a name that is not text keeps every character
             // it can, and a protected suffix such as `/.env` stays intact.
-            let name = entry.file_name().to_string_lossy().into_owned();
+            let name = entry.name().to_string_lossy().into_owned();
             let path = if relative.is_empty() {
                 name.clone()
             } else {
                 format!("{relative}/{name}")
             };
-            let kind = match entry.file_type() {
+            let kind = match entry.kind() {
                 Ok(kind) => kind,
                 // Removed after it was listed, as what is not known: a
                 // directory renamed away must be looked for again.
@@ -108,14 +148,24 @@ pub(super) fn walk(
             };
             #[cfg(test)]
             super::race::seen(root, &path);
-            if kind.is_dir() {
+            if kind == Kind::Folder {
                 let store = name == "node_modules"
                     || (name == "objects" && (relative == ".git" || relative.ends_with("/.git")));
-                pending.push((entry.path(), path, package || store));
+                pending.push(Folder {
+                    directory: entry.path(),
+                    relative: path,
+                    package: package || store,
+                });
                 continue;
             }
-            if kind.is_file() || kind.is_symlink() {
+            if kind == Kind::File || kind == Kind::Link {
                 let full = entry.path();
+                let single = || {
+                    let single = lister.single(&entry);
+                    #[cfg(test)]
+                    let single = single.filter(|_| !super::race::each_read());
+                    single
+                };
                 let metadata = || match entry.metadata() {
                     Ok(metadata) if metadata.is_file() => Stat::File(metadata),
                     Err(error) if gone(&error) => Stat::Gone,
@@ -125,15 +175,16 @@ pub(super) fn walk(
                     &full,
                     &path,
                     Entry {
-                        link: kind.is_symlink(),
+                        link: kind == Kind::Link,
                         package,
+                        single: &single,
                         metadata: &metadata,
                     },
                 );
             }
         }
     }
-    Ok(stable)
+    Ok((stable, counts))
 }
 
 /// An entry removed after its directory was listed.
@@ -154,6 +205,16 @@ pub(super) fn budget() -> RestrictedPytestError {
         LINK_CHECK_BUDGET_REASON_CODE,
         "HOL Guard did not run this command in its workspace sandbox: the workspace is too large \
          to check its protected files for hard links.",
+    )
+}
+
+/// The search ran out of time, which says how busy the machine is and not
+/// that the workspace is too large.
+fn slow() -> RestrictedPytestError {
+    RestrictedPytestError::new(
+        LINK_CHECK_SLOW_REASON_CODE,
+        "HOL Guard did not run this command in its workspace sandbox: checking the workspace's \
+         protected files for hard links took too long.",
     )
 }
 
@@ -192,7 +253,8 @@ pub(super) fn every_name(
         let (mut stable, mut identified) = (true, true);
         for root in roots {
             stable &= walk(root, bounds, &|_, _| false, |path, _, entry| {
-                if entry.link {
+                // A file with one name that no one looks for needs no reading.
+                if entry.link || (entry.single)().is_some_and(|id| !wanted(&id)) {
                     return;
                 }
                 match (entry.metadata)() {

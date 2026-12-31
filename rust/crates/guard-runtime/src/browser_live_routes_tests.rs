@@ -12,7 +12,8 @@ fn store() -> Connection {
     store
         .execute_batch(
             "create table policy_decisions (decision_id integer primary key, harness text,
-               scope text, artifact_id text, action text, source text, expires_at text)",
+               scope text, artifact_id text, action text, source text, expires_at text,
+               updated_at text)",
         )
         .expect("policy table");
     for session in ["s", "t"] {
@@ -232,4 +233,64 @@ fn a_store_without_the_tables_lists_no_session() {
     let store = Connection::open_in_memory().expect("store");
     let answer = done(send(&store, "GET", LIVE, Value::Null));
     assert_eq!(answer.body, json!({"sessions": []}));
+}
+
+#[test]
+fn a_turn_is_listed_and_only_its_own_session_gives_the_browser_back() {
+    let store = store();
+    let held = turn::Held {
+        id: "now".to_owned(),
+        site: Some("a.example.com".to_owned()),
+        reason: turn::Reason::SecondFactor,
+        started_unix: NOW,
+        expires_unix: NOW + 600,
+    };
+    turn::begin(&store, ("s", "codex"), &held).expect("turn");
+    let listed = done(send(&store, "GET", LIVE, Value::Null));
+    for row in listed.body["sessions"].as_array().expect("sessions") {
+        let turn = match row["session"].as_str() {
+            Some("s") => json!({
+                "id": "now", "reason": "second-factor", "site": "a.example.com",
+                "expires_unix": NOW + 600,
+            }),
+            _ => Value::Null,
+        };
+        assert_eq!(row["turn"], turn);
+    }
+    let back = |session: &str, turn: &str| {
+        let answer = done(control(
+            &store,
+            json!({"action": "give-back", "session": session, "turn": turn}),
+        ));
+        (answer.status, answer.body["error"].clone())
+    };
+    assert_eq!(back("t", "now"), (409, json!(NO_TURN)));
+    assert_eq!(back("other", "now"), (404, json!(SESSION_NOT_FOUND)));
+    let all = done(control(&store, json!({"action": "give-back", "all": true})));
+    assert_eq!(all.status, 400);
+    // The card of an earlier turn ends nothing, and one that names no turn is no answer.
+    assert_eq!(back("s", "before"), (409, json!(NO_TURN)));
+    let unnamed = done(control(
+        &store,
+        json!({"action": "give-back", "session": "s"}),
+    ));
+    assert_eq!(unnamed.status, 400);
+    assert_eq!(back("s", "now"), (200, Value::Null));
+    assert_eq!(back("s", "now"), (409, json!(NO_TURN)));
+    // Nobody was asked to keep a sign-in, so there is nothing to say yes to.
+    for action in ["keep", "no-keep"] {
+        let answer = done(control(
+            &store,
+            json!({"action": action, "session": "s", "offer": "none"}),
+        ));
+        assert_eq!(
+            (answer.status, &answer.body["error"]),
+            (409, &json!(NO_OFFER))
+        );
+        // An answer that does not say which offer it is for is none.
+        let answer = done(control(&store, json!({"action": action, "session": "s"})));
+        assert_eq!(answer.status, 400);
+    }
+    // The session runs on as it was.
+    assert_eq!(states(&store), pairs([("s", "running"), ("t", "running")]));
 }

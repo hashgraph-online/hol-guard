@@ -31,9 +31,9 @@ UNVERIFIED = "Unverified"
 
 PLATFORM_NAMES = {"macos": "macOS", "linux": "Linux", "windows": "Windows"}
 
-# The platforms where Guard has a workspace-write box at all. This mirrors
-# `platform_has_box` in rust/crates/guard-command/src/enforcement_mode.rs:
-# Windows has none until the AppContainer box ships (GSB-T200).
+# The platforms where Guard has a workspace-write box for a whole shell command.
+# This mirrors `platform_has_box` in rust/crates/guard-command/src/enforcement_mode.rs.
+# The Windows box starts single programs and serves two harnesses only (ADR 0031).
 BOX_PLATFORMS = ("macos", "linux")
 
 # Open items from the parent plan (GSB-T174, GSB-T176) that a profile cannot
@@ -177,7 +177,9 @@ def generate() -> str:
         "",
         'Each row is computed from the harness\'s built-in profile. "Can be routed to the box"',
         "describes capability, not what runs there today: the harness has a direct delivery",
-        "route, and the platform has a workspace box (macOS and Linux; Windows has none yet).",
+        "route, and the platform has a box that takes a whole shell command (macOS and Linux).",
+        "The Windows box has no shell in it and takes the calls of Claude Code and Codex only;",
+        "it is not counted in these tables.",
         "A shell call is routed into the box only when the box is turned on for the harness",
         "and Guard's verdict for that call is sandbox-required. A call Guard allows runs as",
         "the agent issued it. The box is on by default only for the pairs in",

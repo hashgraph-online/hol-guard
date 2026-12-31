@@ -324,7 +324,12 @@ pub(crate) fn delegate_with_request_id(
                 .unwrap_or_else(|| crate::blocked_request_mode::SAFE_ALTERNATIVE_MODE.to_owned());
             let ask = mode == ASK_MODE;
             let unbound = query.review_binding.is_none() && query.exact_token.is_none();
-            if ask && !unbound {
+            // A hold that has a safe other way interrupts nobody, whatever the mode is.
+            let held = query
+                .result
+                .as_object()
+                .is_some_and(crate::browser_leak::is_quiet_hold);
+            if ask && !unbound && !held {
                 Some(RespondAsk::PausedReview(PausedAsk {}))
             } else {
                 silent = true;
@@ -491,6 +496,8 @@ pub(crate) fn delegate_with_request_id(
     });
     if silent && !silent_links {
         delegated.remove(crate::codex_live_wait_build::FACTS_KEY);
+        delegated.remove(crate::codex_live_wait_build::PAYLOAD_KEY);
+        delegated.remove("codex_live_wait");
     }
     let connector_setup = connector.as_ref().map(|connector| {
         let mut setup = json!({
@@ -500,9 +507,7 @@ pub(crate) fn delegate_with_request_id(
         });
         // A readback may lack the rendered response. Include its presentation
         // fields now so a second process isn't needed after the write.
-        if let Some(reason) = setup["setup_reason"].as_str() {
-            setup["verdict_fields"] = json!({"reason": reason});
-        }
+        crate::resident_hook_handoff::stamp_setup(&mut setup);
         setup
     });
     // The envelope's payload is wire-tagged; `built.fields` is plain JSON.
@@ -511,15 +516,20 @@ pub(crate) fn delegate_with_request_id(
         &built.fields,
     );
     let call = crate::mcp_tool_policy_provider::hook::call_id_of(&built.fields);
-    let live = crate::browser_live::hook::call(
-        Path::new(&query.guard_home),
-        &query.envelope.harness,
-        &built.fields,
-        crate::hook_direct::saved_decision::review_request::browser::HookLaunch {
-            workspace: query.envelope.workspace.as_deref(),
-            home_dir: query.envelope.home_dir.as_deref(),
-        },
-    );
+    // A quiet hold asked nobody, so it takes none of the session's asks.
+    let live = if crate::browser_leak::is_quiet_hold(paused) {
+        None
+    } else {
+        crate::browser_live::hook::call(
+            Path::new(&query.guard_home),
+            &query.envelope.harness,
+            &built.fields,
+            crate::hook_direct::saved_decision::review_request::browser::HookLaunch {
+                workspace: query.envelope.workspace.as_deref(),
+                home_dir: query.envelope.home_dir.as_deref(),
+            },
+        )
+    };
     Ok(Delegated {
         live,
         shown: (session, call, reason_code.map(str::to_owned)),

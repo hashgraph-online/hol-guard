@@ -5,15 +5,35 @@ use crate::policy_integrity_resolver::key_mint;
 pub(crate) mod claude_question_save_command;
 #[path = "runtime_cli_hook_commands.rs"]
 mod hook_commands;
+#[path = "plugin_release_evidence.rs"]
+pub(crate) mod plugin_release_evidence;
+#[path = "runtime_cli_release_commands.rs"]
+mod release_commands;
 
 pub(super) fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
-    if let Some(result) =
-        hook_commands::route(&args).or_else(|| claude_question_save_command::route(&args))
+    if let Some(result) = hook_commands::route(&args)
+        .or_else(|| claude_question_save_command::route(&args))
+        .or_else(|| release_commands::route(&args))
+        .or_else(|| managed_resident::client_stream_route(&args))
     {
         return result;
     }
     match args.as_slice() {
+        #[cfg(feature = "agent_network_mls")]
+        [command, flag, home, input]
+            if command == "cluster-inbox" && flag == "--guard-home" && input == "--stdin" =>
+        {
+            let result = agent_network_local::inbox_setup::run(
+                std::path::Path::new(home),
+                &read_stdin_bounded()?,
+            );
+            write_json(&result)?;
+            if result.get("error").is_some() {
+                std::process::exit(1);
+            }
+            Ok(())
+        }
         [command, flag] if command == abom_export::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_bytes_response(&abom_export::run(&bytes)?)
@@ -96,6 +116,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == contained_workspace_sink::LAUNCH_COMMAND => {
             std::process::exit(contained_workspace_sink::launch(rest))
         }
+        [command, op, rest @ ..]
+            if command == browser_driver_builder_command::COMMAND
+                && op == browser_driver_live_draft::DRAFT =>
+        {
+            std::process::exit(browser_driver_live_draft::run(rest))
+        }
         [command, rest @ ..] if command == browser_cli::COMMAND => {
             std::process::exit(browser_cli::run(rest))
         }
@@ -176,11 +202,11 @@ pub(super) fn run() -> Result<(), String> {
         {
             std::process::exit(cursor_hook_bridge::run(python_argv))
         }
-        [command, python_argv @ ..] if command == cursor_hook_bridge::FROZEN_BRIDGE_COMMAND => {
+        [command, python_argv @ ..]
+            if command == cursor_hook_bridge::FROZEN_BRIDGE_COMMAND
+                || command == cursor_hook_bridge::FROZEN_MANAGED_COMMAND =>
+        {
             std::process::exit(cursor_hook_bridge::run_frozen(python_argv))
-        }
-        [command, python_argv @ ..] if command == cursor_hook_bridge::FROZEN_MANAGED_COMMAND => {
-            std::process::exit(cursor_hook_bridge::run_frozen_managed(python_argv))
         }
         [command, config] if command == cline_hook_worker::WORKER_COMMAND => {
             std::process::exit(cline_hook_worker::run(config))
@@ -287,7 +313,9 @@ pub(super) fn run() -> Result<(), String> {
             let response = harness_version_compat::discovery::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
-        [command, flag] if command == hook_removal_presence::COMMAND && flag == "--scope-stdin" => {
+        [command, flag]
+            if command == hook_removal_presence::COMMAND && flag == hook_removal_presence::SCOPE_FLAG =>
+        {
             let scope = hook_removal_presence::read_scope(io::stdin().lock())?;
             io::stdout()
                 .write_all(scope.as_bytes())
@@ -297,7 +325,7 @@ pub(super) fn run() -> Result<(), String> {
             std::process::exit(hook_removal_presence::run(affected))
         }
         [command, flag, payload]
-            if command == hook_removal_presence::COMMAND && flag == "--plan" =>
+            if command == hook_removal_presence::COMMAND && flag == hook_removal_presence::PLAN_FLAG =>
         {
             std::process::exit(hook_removal_presence::run_planned(payload))
         }
@@ -636,6 +664,10 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_integration_summary::project(&bytes)?)
         }
+        [command, flag] if command == crate::scanner_cisco_security::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_cisco_security::project(&bytes)?)
+        }
         [command, flag] if command == scanner_artifact_graph::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&scanner_artifact_graph::run(&bytes)?)
@@ -650,10 +682,31 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_dsh_validation::project(&bytes)?)
         }
+        [command, flag]
+            if command == crate::scanner_mcp_manifest_trust::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_mcp_manifest_trust::project(&bytes)?)
+        }
+        [command, flag]
+            if command == crate::scanner_skill_trust_rubric::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_skill_trust_rubric::project(&bytes)?)
+        }
+        [command, flag] if command == scanner_category_validation::COMMAND && flag == "--stdin" => {
+            let response = scanner_category_validation::run(io::stdin().lock())
+                .map_err(|error| error.to_string())?;
+            write_bytes_response(&response)
+        }
         [command, flag] if command == scanner_manifest_validation::COMMAND && flag == "--stdin" => {
             let response = scanner_manifest_validation::run(io::stdin().lock())
                 .map_err(|error| error.to_string())?;
             write_bytes_response(&response)
+        }
+        [command, flag] if command == scanner_rule_guidance::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&scanner_rule_guidance::run(&bytes)?)
         }
         [command, flag] if command == scanner_sarif_projection::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
@@ -688,6 +741,10 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if guard_repair_report::is_command(command) && flag == "--stdin" => {
             let response = guard_repair_report::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
+        }
+        [command, flag] if command == "durable-runtime-publish" && flag == "--stdin" => {
+            let response = crate::harness_adapter::durable_runtime::publish_self(io::stdin().lock())?;
+            write_json(&response)
         }
         [command, flag] if durable_runtime_collapse::is_command(command) && flag == "--stdin" => {
             let response = durable_runtime_collapse::run_command(io::stdin().lock())?;
@@ -790,11 +847,6 @@ pub(super) fn run() -> Result<(), String> {
             )?;
             write_bytes_response(&response)
         }
-        [command, flag, state_dir]
-            if command == "resident-client-stream" && flag == "--stdin" =>
-        {
-            managed_resident::client_stream(std::path::Path::new(state_dir))
-        }
         [command, flag, state_dir, retire_flag, hold_flag, guard_home]
             if command == "resident-stop"
                 && flag == "--state-dir"
@@ -820,15 +872,18 @@ pub(super) fn run() -> Result<(), String> {
             managed_resident::stop_managed(std::path::Path::new(state_dir), false)
         }
         [command, flag, state_dir] if command == "resident-recover" && flag == "--state-dir" => {
-            let recovery =
-                managed_resident_recover::recover_stuck(std::path::Path::new(state_dir), false)?;
-            write_json(&recovery)
+            write_json(&managed_resident_recover::recover(
+                std::path::Path::new(state_dir),
+                managed_resident_recover::Action::Repair,
+            )?)
         }
         [command, flag, state_dir, dry_run]
             if command == "resident-recover" && flag == "--state-dir" && dry_run == "--dry-run" =>
         {
-            let recovery = managed_resident_recover::recover_stuck(std::path::Path::new(state_dir), true)?;
-            write_json(&recovery)
+            write_json(&managed_resident_recover::recover(
+                std::path::Path::new(state_dir),
+                managed_resident_recover::Action::Report,
+            )?)
         }
         [command, flag, state_dir] if command == "resident-prewarm" && flag == "--state-dir" => {
             managed_resident::prewarm(std::path::Path::new(state_dir), None)
@@ -836,9 +891,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag, state_dir, session_flag, session]
             if command == "resident-prewarm"
                 && flag == "--state-dir"
-                && session_flag == claude_session_start::RESTARTED_SESSION_FLAG =>
+                && claude_session_start::warm_key(session_flag).is_some() =>
         {
-            managed_resident::prewarm(std::path::Path::new(state_dir), Some(session.as_str()))
+            managed_resident::prewarm(
+                std::path::Path::new(state_dir),
+                claude_session_start::warm_key(session_flag).map(|key| (key, session.as_str())),
+            )
         }
         [command, flag, state_dir]
             if command == "resident-reset-restart-budget" && flag == "--state-dir" =>
@@ -874,6 +932,12 @@ pub(super) fn run() -> Result<(), String> {
         {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::harness_scanner_coverage::project_report(&bytes)?)
+        }
+        [command, flag]
+            if command == crate::scanner_plugin_trust_rubric::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_plugin_trust_rubric::project(&bytes)?)
         }
         [command, flag] if command == "command-model" && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
@@ -990,30 +1054,6 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
         }
-        [command, flag] if command == crate::scanner_release_scans::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_release_scans::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_release_history::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_release_history::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_release_binding::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_release_binding::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_runtime_comparison::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_runtime_comparison::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_analyzer_availability::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_analyzer_availability::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_score_dimensions::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_score_dimensions::project(&bytes)?)
-        }
         [command, flag] if command == crate::submit_quality_verification::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::submit_quality_verification::project(&bytes)?)
@@ -1129,7 +1169,7 @@ pub(super) fn run() -> Result<(), String> {
             )
         }
         _ => Err(
-            "usage: hol-guard-runtime compile-business-policy --stdin | capabilities --json | rule-contract --json | self-test --json | hook --stdin | migrate-policy --state-dir STATE_DIR | prepare-approval-enrollment --state-dir STATE_DIR | enroll-approval-authority --state-dir STATE_DIR --record RECORD | prepare-approval-v4-enrollment --state-dir STATE_DIR --rp-id RP_ID --origin ORIGIN | enroll-approval-v4-authority --state-dir STATE_DIR --record RECORD | enroll-workspace-review-authority --state-dir STATE_DIR --record RECORD | workspace-review-decision --stdin STATE_DIR --request-id REQUEST_ID | hook-client --stdin STATE_DIR | resident-client --stdin STATE_DIR | resident-client-stream --stdin STATE_DIR | command-model --stdin | pre-tool --stdin | archive-inspect --stdin | content-decode --stdin | secrets-cli --stdin | context-digest --stdin | serve --socket PATH | serve --tcp-loopback 127.0.0.1:PORT | resident-stop --state-dir STATE_DIR [--retire-clients] | resident-recover --state-dir STATE_DIR [--dry-run] | resident-prewarm --state-dir STATE_DIR [--restarted-session ID] | resident-reset-restart-budget --state-dir STATE_DIR | resident-health --state-dir STATE_DIR | serve-managed --state-dir STATE_DIR --generation N --owner-process-id PID --runtime-sha256 SHA | supervise-managed --state-dir STATE_DIR --generation N --owner-process-id PID --runtime-sha256 SHA"
+            "usage: hol-guard-runtime compile-business-policy --stdin | capabilities --json | rule-contract --json | self-test --json | hook --stdin | migrate-policy --state-dir STATE_DIR | prepare-approval-enrollment --state-dir STATE_DIR | enroll-approval-authority --state-dir STATE_DIR --record RECORD | prepare-approval-v4-enrollment --state-dir STATE_DIR --rp-id RP_ID --origin ORIGIN | enroll-approval-v4-authority --state-dir STATE_DIR --record RECORD | enroll-workspace-review-authority --state-dir STATE_DIR --record RECORD | workspace-review-decision --stdin STATE_DIR --request-id REQUEST_ID | hook-client --stdin STATE_DIR | resident-client --stdin STATE_DIR | resident-client-stream --stdin STATE_DIR | command-model --stdin | pre-tool --stdin | archive-inspect --stdin | content-decode --stdin | secrets-cli --stdin | context-digest --stdin | serve --socket PATH | serve --tcp-loopback 127.0.0.1:PORT | resident-stop --state-dir STATE_DIR [--retire-clients] | resident-recover --state-dir STATE_DIR [--dry-run] | resident-prewarm --state-dir STATE_DIR [--restarted-session ID | --started-session ID] | resident-reset-restart-budget --state-dir STATE_DIR | resident-health --state-dir STATE_DIR | serve-managed --state-dir STATE_DIR --generation N --owner-process-id PID --runtime-sha256 SHA | supervise-managed --state-dir STATE_DIR --generation N --owner-process-id PID --runtime-sha256 SHA"
                 .into(),
         ),
     }

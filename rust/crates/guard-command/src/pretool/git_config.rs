@@ -721,6 +721,11 @@ fn probe(
         && effective
             .iter()
             .any(|(key, value)| key.starts_with("filter.") && !value.is_empty());
+    // The filter proof waits on Git several times over, and none of the
+    // repository checks at the end depend on what it finds. A monitor is
+    // switched off and no missing object is fetched, as established above.
+    let ahead =
+        has_filters.then(|| super::git_probe::ahead::ask(&command, operation, remaining, deadline));
     let filters_unused = !has_filters
         || filters::unused(
             &binary,
@@ -737,6 +742,7 @@ fn probe(
             },
             diff_tracked::tracked_only(operation, &remaining[1..]).as_deref(),
         )?;
+    drop(ahead);
     // A child told to page with no program of its own reads `core.pager`
     // itself, so the setting is read before the loop takes the map.
     let core_pager = effective
@@ -882,9 +888,13 @@ fn probe(
             "grep.fallbacktonoindex" => operation == "grep" && !disabled,
             // A `.gitattributes` rule can select a configured merge driver,
             // which a merge-tree check starts for each path it merges. Only
-            // Git's built-in drivers run in a proven check.
+            // Git's built-in drivers, and one that keeps the current side,
+            // run in a proven check.
             key if key.starts_with("merge.") && key.ends_with(".driver") => {
-                operation == "merge-tree" && !value.is_empty()
+                operation == "merge-tree"
+                    && !value.is_empty()
+                    && !(super::git_merge_driver::keeps_the_current_side(value)
+                        && super::git_merge_driver::system_true(&home, &cwd, execution_environment))
             }
             // A configured verification program (a very common developer
             // setting) runs only when signature verification is requested:

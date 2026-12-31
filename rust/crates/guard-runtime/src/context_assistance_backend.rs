@@ -78,6 +78,8 @@ pub(super) struct Backend {
     network_workspace_id: Option<String>,
     #[cfg(feature = "agent_network_mls")]
     network_sources: BTreeSet<String>,
+    #[cfg(feature = "agent_network_mls")]
+    pub(super) note_networks: BTreeSet<String>,
     restored: bool,
     deferred_scope: Option<(
         std::sync::Arc<guard_context_assistance::PreparedEvidenceGeneration>,
@@ -133,6 +135,8 @@ impl Backend {
             network_workspace_id: None,
             #[cfg(feature = "agent_network_mls")]
             network_sources: BTreeSet::new(),
+            #[cfg(feature = "agent_network_mls")]
+            note_networks: BTreeSet::new(),
             restored: false,
             deferred_scope: None,
         }
@@ -149,6 +153,22 @@ impl Backend {
     }
     pub(super) fn access(&self) -> NotesAccess {
         self.access
+    }
+    #[cfg(feature = "agent_network_mls")]
+    pub(super) fn cluster_notes(&self, permitted: BTreeSet<String>) -> Result<Value, RuntimeError> {
+        self.check_cache_read()?;
+        let allowed = self.include_notes(permitted);
+        if !self.is_shared()
+            || !self.access.read
+            || self.note_revision.is_none()
+            || !self
+                .note_basis
+                .iter()
+                .all(|s| allowed.contains(s) || self.network_sources.contains(s))
+        {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        Ok(json!({"revision":self.note_revision,"notes":self.notes}))
     }
     pub(super) fn include_notes(&self, mut sources: BTreeSet<String>) -> BTreeSet<String> {
         if self.access.read {

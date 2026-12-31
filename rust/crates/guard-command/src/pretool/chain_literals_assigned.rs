@@ -37,9 +37,10 @@
 //!   heredoc, spans lines or holds an unquoted pattern with no `/` before it;
 //! - the name appears anywhere except as `$NAME` or `${NAME}` after the
 //!   assignment and while it holds: assigned again (other than by a later
-//!   standalone assignment of a substitution, which ends it), modified,
-//!   sliced, escaped, inside a heredoc body, or inside another substitution
-//!   other than as output handed to a filter (see the `filtered` module);
+//!   standalone assignment of a substitution, which ends it), modified or
+//!   sliced other than as printed text (see the `printed` module), escaped,
+//!   inside a heredoc body, or inside another substitution other than as
+//!   output handed to a filter (see the `filtered` module);
 //! - after `&&` ran it, the name is read past the end of that list by
 //!   anything but `echo`, as `cd src && P=$(ls); cat $P`;
 //! - the text has a comment or `$'...'` quoting, whose quotes this scan does
@@ -53,11 +54,15 @@ mod exported;
 mod filtered;
 #[path = "chain_literals_assigned_number.rs"]
 pub(super) mod number;
+#[path = "chain_literals_assigned_printed.rs"]
+mod printed;
+pub(in crate::pretool) use printed::names_a_part;
 #[path = "chain_literals_assigned_scan.rs"]
 mod scan;
 #[path = "chain_literals_assigned_word.rs"]
 mod word;
 use exported::exported_name_unread;
+pub(super) use scan::globs::only_files;
 use scan::{
     assignment_name, command_begins, commented_or_dollar_quoted, echoed, expands, expansion,
     list_end, listed, occurrences, one_pipeline, operator_after, operator_before, plain_ahead,
@@ -180,6 +185,9 @@ fn inline_span(
     let substitution = format!("$({})", assignment.body);
     let begins = command_begins(masked, spans);
     let literal = single_quoted(masked, spans);
+    if word::stored_by_joined_option(chars, &assignment.name) {
+        return None;
+    }
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut last_inlined = assignment.value_end;
     for at in occurrences(chars, &assignment.name) {
@@ -199,6 +207,8 @@ fn inline_span(
         if at == assignment.name_start
             || own_word
             || quoted_escape(masked, spans, at)
+            // `echo "n=$n"` prints the name beside the value.
+            || word::printed_text(chars, spans, begins[at], at)
             || (at > assignment.value_end && word::plain(chars, spans, begins[at], at))
             || rebound.is_some_and(|start| at >= start)
         {
@@ -225,7 +235,8 @@ fn inline_span(
         if at <= assignment.value_end || literal[at] {
             return None;
         }
-        let (start, end) = expansion(chars, at, assignment.name.len())?;
+        let whole = expansion(chars, at, assignment.name.len());
+        let (start, end) = whole.or_else(|| printed::part(chars, at, assignment.name.len()))?;
         // Past the `&&` list the assignment may not have run, so the name
         // may still hold the value it came in with. Printed by `echo`, that
         // value is shown and never read as a program, an operand or a
@@ -235,7 +246,7 @@ fn inline_span(
         if echoed(masked, spans, begins[start], start) {
             edits.push((start, end, display::DISPLAY_VALUE.to_owned()));
             last_inlined = last_inlined.max(end);
-        } else if at >= scope_end {
+        } else if whole.is_none() || at >= scope_end {
             return None;
         } else {
             edits.push((start, end, substitution.clone()));
@@ -251,12 +262,18 @@ fn inline_span(
     }
     // A capitalised name may already be exported, and then the assignment
     // reaches every program the rest of the chain starts. The rewrite drops
-    // it, so it holds only when none of them could read it.
+    // it, so it holds only when none of them could read it. A commit hash
+    // steers nothing, so the hooks and filters a Git read may start can have it.
     if assignment
         .name
         .bytes()
         .any(|byte| byte.is_ascii_uppercase())
-        && !exported_name_unread(masked, spans, assignment.value_end)
+        && !exported_name_unread(
+            masked,
+            spans,
+            assignment.value_end,
+            super::git_value::only_a_commit(&assignment.body),
+        )
     {
         return None;
     }

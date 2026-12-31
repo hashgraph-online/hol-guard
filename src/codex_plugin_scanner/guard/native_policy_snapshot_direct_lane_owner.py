@@ -26,11 +26,14 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from .contracts.evidence import EVIDENCE_DELIVERY
+
 AckTarget = tuple[int, str] | tuple[int, str, str]
 
 
-WORKSPACE_READINESS_LEASE_FEATURE = "hook-workspace-publication-lease-v1"
-WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE = "hook-workspace-publication-lease-windows-v1"
+_LEASES = EVIDENCE_DELIVERY["publication"]["leases"]
+WORKSPACE_READINESS_LEASE_FEATURE = _LEASES["workspace_readiness_lease"]
+WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE = _LEASES["windows_workspace_readiness_lease"]
 
 
 class WorkspaceReadinessLease:
@@ -59,10 +62,12 @@ def stage_workspace_readiness(ack_path: Path) -> WorkspaceReadinessLease | None:
     """Hold a private lease while the resident considers the publication."""
 
     if os.name == "nt":
-        from .native_windows_hook_readiness import open_windows_hook_readiness
+        from .native_process_stop_scope import native_binding_lease
 
         try:
-            native = open_windows_hook_readiness(ack_path.parent.parent.parent, deadline=time.monotonic() + 2)
+            native = native_binding_lease(
+                EVIDENCE_DELIVERY["publication"]["windows_pipe"], ack_path.parent.parent.parent
+            )
         except (OSError, RuntimeError):
             return None
         if native is None:

@@ -128,8 +128,8 @@ from ..native_daemon_manage import (
 from ..native_harness_client import canonical_harness as resolve_harness
 from ..native_harness_ops import detect as harness_detect
 from ..native_harness_ops import diagnostics as harness_diagnostics
-from ..native_hook_artifact_compose import NativeHookComposeError
 from ..native_prompt import extract_prompt_requests
+from ..native_resident_query import ResidentQueryError
 from ..package_firewall_entitlement import (
     PACKAGE_FIREWALL_AUTHORITY_UNAVAILABLE,
     PACKAGE_FIREWALL_AUTHORITY_UNAVAILABLE_MESSAGE,

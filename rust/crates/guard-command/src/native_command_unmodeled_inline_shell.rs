@@ -13,6 +13,9 @@ use crate::pretool::PathContext;
 use crate::shell_secret_read_support::{OTHER_READERS, SEARCH_READERS};
 use crate::CanonicalCommandV1;
 
+#[path = "native_command_unmodeled_alarm.rs"]
+mod alarm;
+
 /// Runs nothing and prints nothing, so it can stand where a launch stood.
 const STAND_IN: &str = "true";
 const MAX_LAUNCHES: usize = 8;
@@ -54,6 +57,19 @@ impl CompiledNativeCommandControls {
             || self.owned_program(&std::iter::once(name.to_owned()).collect())
     }
 
+    /// What the command observes when what a launch spells is judged as the
+    /// command it is.
+    pub(super) fn launch_observations(
+        &self,
+        command: &CanonicalCommandV1,
+        deadline: Option<std::time::Instant>,
+        context: PathContext<'_>,
+        environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    ) -> Option<(NativeCommandObservationBatchV1, Option<&'static str>)> {
+        self.inline_shell_observations(command, deadline, context, environment)
+            .or_else(|| self.alarm_launch_observations(command, deadline, context, environment))
+    }
+
     /// What the command observes when each literal `bash -c` script is judged
     /// as the command it is, and the text around it with `true` in its place.
     ///
@@ -64,7 +80,7 @@ impl CompiledNativeCommandControls {
     /// matched rule hold for all of it. The floor is never less than review,
     /// and a part that fails evaluation fails the command, so this can only
     /// make the failure answerable.
-    pub(super) fn inline_shell_observations(
+    fn inline_shell_observations(
         &self,
         command: &CanonicalCommandV1,
         deadline: Option<std::time::Instant>,
@@ -156,15 +172,22 @@ fn runs_after_a_failed_cd(outer: &str, listed: &[&str]) -> Option<bool> {
         .filter(|command| command.split_whitespace().next() == Some("cd"));
     let first = entries.next()?;
     let end = first.as_ptr() as usize - outer.as_ptr() as usize + first.len();
-    let rest = outer.get(end..)?.trim_start_matches([' ', '\t']);
+    let continues = goes_on_after_a_failure(outer.get(end..)?);
+    (!continues || entries.next().is_none()).then_some(continues)
+}
+
+/// Whether a step in `rest`, what follows a step that failed, can still run.
+pub(crate) fn goes_on_after_a_failure(rest: &str) -> bool {
+    let rest = rest.trim_start_matches([' ', '\t']);
     let leaves = rest
         .strip_prefix("||")
         .map(str::trim_start)
         .and_then(|rest| rest.strip_prefix("exit"))
+        // `exit42` is a program of that name.
+        .filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t', '\n', ';', '&']))
         .map(|rest| rest.trim_start_matches(|c: char| c == ' ' || c.is_ascii_digit()))
         .is_some_and(|rest| rest.starts_with([';', '\n']) || rest.starts_with("&&"));
-    let continues = !leaves && rest.replace("&&", "").contains([';', '\n', '|', '&']);
-    (!continues || entries.next().is_none()).then_some(continues)
+    !leaves && rest.replace("&&", "").contains([';', '\n', '|', '&'])
 }
 
 /// The launches in `text` that name a plain shell and spell their script as
@@ -411,6 +434,30 @@ fn with_variable(word: &str, name: &str, value: &str) -> Option<String> {
         };
         Some(format!("{}{value}{after}", &word[..at]))
     })
+}
+
+/// Whether `written` names a protected path more often than `text` does:
+/// `D=~/.hol-guard; cat > $D/x <<'E'` with `$D` written out. The same path in
+/// a comment or another argument of `text` accounts for itself only.
+pub(crate) fn writes_out_a_protected_path(text: &str, written: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| c.is_whitespace() || ";&|()<>{}`'\"".contains(c))
+            .map(str::to_owned)
+            .collect()
+    };
+    let mut before = std::collections::HashMap::<String, usize>::new();
+    for word in words(text) {
+        *before.entry(word).or_default() += 1;
+    }
+    words(written)
+        .iter()
+        .any(|word| match before.get_mut(word) {
+            Some(left) if *left > 0 => {
+                *left -= 1;
+                false
+            }
+            _ => protected(word),
+        })
 }
 
 fn protected(word: &str) -> bool {

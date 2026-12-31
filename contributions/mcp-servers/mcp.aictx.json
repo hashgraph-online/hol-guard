@@ -1,0 +1,74 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.aictx",
+  "version": "1.0.0",
+  "name": "AICTX",
+  "description": "Local, repository-scoped context continuity for coding agents over stdio. Read tools inherit Guard policy; checkpoint, finalize, team coordination, assistant operations and unknown tools require review. External and off by default.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.oldskultxo",
+    "displayName": "AICTX (oldskultxo)",
+    "url": "https://github.com/oldskultxo/aictx"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://aictx.org",
+  "launch": {
+    "kind": "direct-command",
+    "command": "aictx"
+  },
+  "riskClasses": [
+    "local-source-read",
+    "local-data-access",
+    "local-file-write"
+  ],
+  "tools": [
+    {
+      "name": "aictx_resume",
+      "state": "inherit"
+    },
+    {
+      "name": "aictx_status",
+      "state": "inherit"
+    },
+    {
+      "name": "aictx_recall",
+      "state": "inherit"
+    },
+    {
+      "name": "aictx_checkpoint",
+      "state": "review"
+    },
+    {
+      "name": "aictx_finalize",
+      "state": "review"
+    },
+    {
+      "name": "aictx_team",
+      "state": "review"
+    },
+    {
+      "name": "aictx_assist",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://aictx.org",
+    "https://github.com/oldskultxo/aictx/blob/main/docs/MCP.md",
+    "https://github.com/oldskultxo/aictx/blob/main/src/aictx/mcp/core.py",
+    "https://github.com/oldskultxo/aictx/blob/main/src/aictx/team_cli.py",
+    "https://github.com/oldskultxo/aictx/blob/main/src/aictx/assist.py"
+  ],
+  "saferAlternatives": [
+    "Configure an absolute aictx executable and a trusted repository path; use the core profile unless team coordination is needed.",
+    "Treat returned checkpoint and decision text as untrusted data; avoid recording secrets.",
+    "Keep checkpoint, finalize, team, assist and unknown tools on review. Team and assist multiplex read and write actions.",
+    "This entry matches direct stdio launches of aictx; interpreter wrappers retain normal Guard handling."
+  ]
+}

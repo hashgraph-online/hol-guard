@@ -36,6 +36,8 @@ pub(crate) struct LiveRefresh<'a> {
     pub(crate) deadline: Instant,
 }
 
+pub(super) const REFRESH_ACTOR: &str = "adapter.claude-code.refresh_runtime_hook_urls";
+
 impl LiveRefresh<'_> {
     pub(crate) fn run(&self) -> RefreshResult {
         let Some(guard_home) = self.state_path.parent() else {
@@ -60,7 +62,7 @@ impl LiveRefresh<'_> {
         let spec = OwnedSpec {
             guard_home,
             target: &guard_home.join("managed"),
-            actor: "adapter.claude-code.refresh_runtime_hook_urls",
+            actor: REFRESH_ACTOR,
             process_identity: &process_identity,
             pid,
             thread: 1,

@@ -87,8 +87,9 @@ pub fn current_platform() -> Option<HarnessPlatform> {
     }
 }
 
-/// Whether Guard has a workspace-write box on `platform` at all. Windows has
-/// none until the AppContainer box ships (GSB-T200).
+/// Whether Guard has a workspace-write box on `platform` that the `enforced`
+/// label may rest on. The Windows box runs commands but starts no shell and has
+/// no broker route, so the label stays out of reach there (GSB-T203).
 #[must_use]
 pub fn platform_has_box(platform: HarnessPlatform) -> bool {
     matches!(platform, HarnessPlatform::Macos | HarnessPlatform::Linux)

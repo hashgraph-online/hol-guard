@@ -24,6 +24,7 @@ try:
     from extension_claim_authority import ClaimProvenanceError as ClaimProvenanceError
     from extension_claim_authority import accepted_claimant_ids as verified_claimant_ids
     from extension_claim_authority import external_contribution
+    from extension_claim_notice_event import event_lines
     from extension_claim_notice_trial import trial_lines
 finally:
     sys.path.remove(_helper_dir)
@@ -606,6 +607,7 @@ def build_comment(items: list[NoticeItem], studio_url: str) -> str:
                 "Open your link and continue with GitHub using an account named above. "
                 "Claiming creates a public publisher page that credits your GitHub account."
             ),
+            *event_lines(),
             "",
             (
                 "After claiming, Extension Studio lets you shape a launch story, prepare a setup guide "
@@ -616,7 +618,7 @@ def build_comment(items: list[NoticeItem], studio_url: str) -> str:
             (
                 "Contributor perk: verified extension publishers who connect an installed HOL Guard "
                 "(`pipx install hol-guard`, see the [HOL Guard setup guide](https://hol.org/guard/install)) "
-                "unlock a 7-day free HOL Guard Pro contributor trial after their first local check, "
+                "unlock a 7-day free HOL Gold contributor trial after their first local check, "
                 "alongside their free verified publisher profile and README badge."
             ),
         ]

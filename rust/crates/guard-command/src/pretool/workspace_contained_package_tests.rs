@@ -149,3 +149,35 @@ fn a_version_probe_is_not_read_as_a_selector_hiding_an_option() {
         );
     }
 }
+
+/// A step that only names a literal starts nothing, so the package command
+/// after it is the one it would be alone, whichever way the literal is used.
+#[test]
+fn a_plain_setting_before_a_package_command_leaves_it_as_it_is() {
+    let ws = workspace("package-after-setting", true);
+    for command in [
+        "A=1; npm test",
+        "A=1 && pnpm run build",
+        "S=build; pnpm run $S",
+        "A=1; pnpm exec vitest run",
+        "OUT=out.txt; npm test > $OUT",
+    ] {
+        let got = reason("omp", command, &ws, true);
+        if host() {
+            assert!(claimed(&got, command), "{command}: {got}");
+        } else {
+            assert!(!contained(&got), "{command}");
+        }
+    }
+    for command in [
+        "A=1; npm install",
+        "P=left-pad; npm install $P",
+        "A=1; npm exec foo",
+        "npm_config_registry=https://registry.example; npm test",
+        "NODE_OPTIONS=--require=./x.js; npm test",
+        "S=$(cat name.txt); pnpm run $S",
+    ] {
+        let got = reason("omp", command, &ws, true);
+        assert!(!contained(&got), "{command}: {got}");
+    }
+}

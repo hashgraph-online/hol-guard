@@ -13,8 +13,8 @@ import pytest
 
 from codex_plugin_scanner.guard import codex_hook_launch_runtime as launch_runtime
 from codex_plugin_scanner.guard.codex_hook_launch_runtime import (
-    isolated_daemon_start_command,
     isolated_hook_environment,
+    native_launcher_call,
     run_isolated_hook_process,
 )
 from tests.daemon_recovery_lock_support import hold_recovery_lock
@@ -27,7 +27,19 @@ def test_concurrent_daemon_start_commands_do_not_wait_behind_active_recovery(tmp
     guard_home.mkdir()
     home_dir.mkdir()
     package_root = Path(launch_runtime.__file__).resolve().parents[2]
-    command = isolated_daemon_start_command(sys.executable, package_root, guard_home, home_dir)
+    answer = native_launcher_call(
+        {
+            "op": "daemon_start_command",
+            "python": sys.executable,
+            "package_root": str(package_root),
+            "guard_home": str(guard_home),
+            "home_dir": str(home_dir),
+        }
+    )
+    assert answer is not None
+    command = answer["command"]
+    assert isinstance(command, list) and all(isinstance(part, str) for part in command)
+    assert f"home_dir=Path({str(home_dir)!r})" in command[3]
     # A live recovery reservation, as a scheduled worker leaves it.
     (guard_home / "daemon-recovery-reservation.json").write_text(
         json.dumps({"created_at": time.time(), "token": "f" * 32}), encoding="utf-8"

@@ -41,11 +41,22 @@ mod windows;
 /// An unavailable query is not evidence of a default disposition.
 #[cfg(unix)]
 pub fn termination_signal_is_default() -> bool {
+    signal_is_default(libc::SIGTERM)
+}
+
+/// An inherited ignored interrupt must stay ignored when a daemon starts.
+#[cfg(unix)]
+pub fn interrupt_signal_is_default() -> bool {
+    signal_is_default(libc::SIGINT)
+}
+
+#[cfg(unix)]
+fn signal_is_default(signal: libc::c_int) -> bool {
     let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
     // SAFETY: a null new action queries the disposition without mutation.
     // The zeroed old-action storage remains valid even if the query fails.
     unsafe {
-        libc::sigaction(libc::SIGTERM, std::ptr::null(), &mut action) == 0
+        libc::sigaction(signal, std::ptr::null(), &mut action) == 0
             && action.sa_sigaction == libc::SIG_DFL
     }
 }
@@ -95,6 +106,9 @@ pub struct Isolation {
     pub completion_report: bool,
     pub resources: Option<ResourceLimits>,
     pub output_per_stream: bool,
+    /// The program's errors go to its output, as `2>&1` sends them.
+    #[cfg(windows)]
+    pub errors_to_output: bool,
     pub node_virtual_address_space: bool,
     #[cfg(unix)]
     pub inherited_files: Vec<File>,
@@ -404,12 +418,17 @@ pub fn process_ceiling(additional: u64) -> io::Result<u64> {
 }
 
 #[cfg(windows)]
+pub use windows::box_layer;
+#[cfg(windows)]
 pub use windows::publish_changes::WorkspaceWrites;
 #[cfg(windows)]
 pub use windows::readonly::{
-    run_readonly_snapshot, BuildRun, GitMetadata, ReadonlySnapshotRun, StagedEnvironment,
-    ENVIRONMENT_FOLDER, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
+    run_readonly_snapshot, run_readonly_snapshot_noted, BuildRun, GitMetadata, NodePreload,
+    ReadonlySnapshotRun, StagedEnvironment, StagedPython, ENVIRONMENT_FOLDER, PYTHON_FOLDER,
+    REFUSAL_FILE, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
 };
+#[cfg(windows)]
+pub use windows::withheld_left::{PROTECTED_LEFT, WITHHELD_LEFT};
 #[cfg(windows)]
 pub use windows::AppContainer;
 

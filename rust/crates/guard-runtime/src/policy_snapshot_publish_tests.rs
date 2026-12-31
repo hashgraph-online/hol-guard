@@ -476,6 +476,9 @@ fn direct_lane_observations_bind_only_an_unambiguous_proof() {
     let input = json!({"path": root.join("config.toml"), "stat": null});
     let lane = json!({
         "workspaces": [root, root, "relative", ""],
+        "home_dir": "relative",
+        "harness_postures": {"host": "watch"},
+        "contained_sink_command": [root.join("sink"), ""],
         "inputs": [
             input,
             {"path": root.join("guard.db-wal"), "stat": null},
@@ -492,6 +495,7 @@ fn direct_lane_observations_bind_only_an_unambiguous_proof() {
         pushes[0]["request"]["direct_lane"],
         json!({
             "workspaces": [root],
+            "harness_postures": {"host": "watch"},
             "inputs": [input]
         })
     );
@@ -527,3 +531,6 @@ fn an_unknown_settings_schema_is_refused() {
     input.extend(serde_json::to_vec(&request(&root)).unwrap());
     assert_eq!(run(input.as_slice(), Vec::new()), Err(ERROR.to_owned()));
 }
+
+#[path = "policy_snapshot_publish_hook_observations_tests.rs"]
+mod hook_observations;

@@ -44,6 +44,9 @@ mod managed_resident_transport;
 #[cfg(windows)]
 #[path = "managed_resident_windows.rs"]
 mod managed_resident_windows;
+#[path = "managed_resident_unresponsive.rs"]
+mod unresponsive;
+pub(crate) use unresponsive::{end_unresponsive, has_exited};
 #[path = "managed_resident_owner_lock.rs"]
 mod owner_lock;
 #[path = "managed_resident_prewarm.rs"]
@@ -74,15 +77,13 @@ use crate::resident_state::{
     token_from_state,
 };
 
-pub(crate) fn client_stream(state_base: &Path) -> Result<(), String> {
-    client_stream::run(state_base)
-}
+pub(crate) use client_stream::route as client_stream_route;
 
 /// Start this runtime's resident, if no client is already holding one, and
 /// keep it up for a bounded window so a session's first hook does not pay
 /// for the start. `managed_resident_prewarm.rs` has the whole contract.
-pub(crate) fn prewarm(state_base: &Path, restarted: Option<&str>) -> Result<(), String> {
-    prewarm_lane::run(state_base, restarted)
+pub(crate) fn prewarm(state_base: &Path, named: Option<(&str, &str)>) -> Result<(), String> {
+    prewarm_lane::run(state_base, named)
 }
 
 const MANAGED_IDLE_TIMEOUT: Duration = Duration::from_secs(60 * 60);

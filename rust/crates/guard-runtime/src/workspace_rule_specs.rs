@@ -267,8 +267,11 @@ fn is_plugin_file(value: Option<&Value>) -> bool {
 }
 
 fn workflow_fields(item: &Row) -> Option<Row> {
-    const RULE_IDS: [&str; 3] = [
+    const RULE_IDS: [&str; 6] = [
         "ci.workflow.untrusted-checkout",
+        "ci.workflow.release-cache",
+        "ci.workflow.external-environment",
+        "ci.workflow.public-publish",
         "ci.workflow.write-all-permissions",
         "ci.workflow.unpinned-action",
     ];
@@ -314,8 +317,10 @@ static INSTRUCTION_PATH: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 fn instruction_fields(item: &Row) -> Option<Row> {
-    const RULE_IDS: [&str; 4] = [
+    const RULE_IDS: [&str; 6] = [
         "instruction.approval-bypass",
+        "instruction.override",
+        "instruction.download-run",
         "instruction.guard-bypass",
         "instruction.hide-actions",
         "instruction.unicode-controls",

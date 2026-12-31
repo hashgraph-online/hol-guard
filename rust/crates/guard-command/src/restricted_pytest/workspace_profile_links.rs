@@ -78,19 +78,19 @@ use names::{
     credential_file, credential_named, git_object_index, holds_git_index, index_lists, keep_count,
     keep_seen, untracked,
 };
-use walker::{every_name, gone, nested_repository, unfound, walk, Stat};
+use walker::{counting, every_name, gone, nested_repository, unfound, Stat};
 
 /// Reason code for a protected file whose other names could not all be found.
 pub(super) const LINKED_PROTECTED_REASON_CODE: &str = "workspace_contained_protected_file_linked";
-/// Reason code for a workspace too large to search.
+/// Reason codes for a workspace too large, or too slow, to search.
 pub(in crate::restricted_pytest) const LINK_CHECK_BUDGET_REASON_CODE: &str =
     "workspace_contained_link_check_budget";
+pub(in crate::restricted_pytest) const LINK_CHECK_SLOW_REASON_CODE: &str =
+    "workspace_contained_link_check_slow";
 /// The most directory entries one root's search reads.
 const MAX_ENTRIES: usize = 600_000;
-/// The longest one root's search may take. The entry count bounds the size
-/// of a tree; this only stops a search the host has slowed too far, and it
-/// runs when the command starts, not while the hook decides. A repository with
-/// a few hundred thousand entries on a busy machine needs several seconds.
+/// The longest one root's search may take. It stops a search the host slowed
+/// too far, when the command starts, not while the hook decides.
 const MAX_WALK: Duration = Duration::from_secs(8);
 /// Reason code for a workspace with more credential-named files than the box
 /// withholds by name.
@@ -126,15 +126,14 @@ pub(in crate::restricted_pytest) fn linked_protected_aliases(
     Ok([names.closed, names.unwritable].concat())
 }
 
-/// The repositories nested below `roots`, found by the search
-/// [`linked_protected_aliases`] runs. An error where that one errs.
-pub(in crate::restricted_pytest) fn nested_repositories_within(
+/// What that search finds. An error where [`linked_protected_aliases`] errs.
+pub(in crate::restricted_pytest) fn found_within(
     roots: &[&Path],
     bounds: Bounds,
-) -> Result<BTreeSet<PathBuf>, RestrictedPytestError> {
+) -> Result<Found, RestrictedPytestError> {
     let mut found = Found::default();
     protected_names_within(roots, bounds, &mut found)?;
-    Ok(found.nested)
+    Ok(found)
 }
 
 /// [`linked_protected_aliases`], also naming every repository below `roots`.
@@ -235,7 +234,7 @@ fn withheld(
                             },
                         ))
             };
-            stable = walk(root, bounds, &sensitive, |path, relative, entry| {
+            let (whole, counts) = counting(root, bounds, &sensitive, |path, relative, entry| {
                 found.nested.extend(nested_repository(path, relative));
                 found.visit(path, relative);
                 let protected = set.is_match(&format!("{PLACEHOLDER_ROOT}/{relative}"));
@@ -272,7 +271,7 @@ fn withheld(
                     // In a package tree only protected names are examined; a
                     // store links the rest on purpose, and the second pass
                     // still finds them as other names of a file seen here.
-                    if entry.link || entry.package {
+                    if entry.link || entry.package || (entry.single)().is_some() {
                         return;
                     }
                     match (entry.metadata)() {
@@ -333,6 +332,8 @@ fn withheld(
                     }
                 }
             })?;
+            stable = whole;
+            found.counts.insert(root.clone(), counts);
             if !stable {
                 break;
             }
@@ -396,8 +397,7 @@ fn withheld(
     ordinary.retain(|id, (count, names)| {
         (names.len() as u64) < *count && !linked.contains_key(id) && !stored.contains_key(id)
     });
-    // An index that is also a protected file, or has an ordinary name, is
-    // judged as that.
+    // An index also protected, or with an ordinary name, is judged as that.
     indexes.retain(|id, _| {
         !linked.contains_key(id) && !stored.contains_key(id) && !ordinary.contains_key(id)
     });

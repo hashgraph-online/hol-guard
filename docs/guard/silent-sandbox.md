@@ -114,8 +114,11 @@ where the box refuses ordinary work.
 - A test in the macOS test box cannot create a Git repository inside the workspace.
 - A Python kept outside the project by a tool such as `uv`, and some system Pythons reached through
   a link, cannot start in the box.
-- On Linux, projects whose packages are hard links into a shared store fail in the box. Contained
-  entry there also needs bubblewrap 0.11 or later.
+- On Linux the box needs bubblewrap, and on Ubuntu 24.04 an administrator has to allow it first
+  ([What Linux needs](contained-entry.md#what-linux-needs)). Tests and type checks in projects whose
+  packages are hard links into a shared store, as pnpm and Bun may install them, can fail in the
+  stricter read-only box because those aliases are withheld. Guard does not grant workspace writes
+  to work around this; linked packages need verified read-only staging.
 
 **Where the hook cannot answer**
 

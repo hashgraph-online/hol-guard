@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import ast
+import bisect
 import re
 from dataclasses import dataclass
 from pathlib import Path
+
+from .code_syntax import code_before_tags, script_text_spans
+from .security_test_values import ends_a_value
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +63,13 @@ FIELD_NAME_MAP_RE = re.compile(
 )
 FIELD_NAME_ENTRY_RE = re.compile(r"""\s*([A-Za-z][A-Za-z0-9_]*)\s*:\s*(["'])([A-Za-z][A-Za-z0-9_]*)\2\s*""")
 GENERATED_TOKEN_RE = re.compile(r'\$\(openssl rand -(?:hex|base64) [1-9][0-9]{0,3}\)"(?=$|[\s;])')
+PIPELINE_VARIABLE_RE = re.compile(
+    r"\$\((?:[A-Z]{2,24}|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z][A-Za-z]*(?:\.[A-Z][A-Za-z]*)+)\)"
+)
+# Another option or attribute, or the end of a tag, so nothing is added to the value.
+NEXT_SETTING_RE = re.compile(
+    r"[ \t]+(?:\\\r?\n[ \t]*)?(?:--[A-Za-z]|[A-Za-z_][\w.:-]{0,127}=(?!=))|[ \t]*/?>(?=\s|<|\Z)"
+)
 SYMBOLIC_REFERENCE_RE = re.compile(r"\$[A-Z_][A-Z0-9_]*")
 KNOWN_TEMPLATE_MARKERS = frozenset({"$ARGUMENTS"})
 PASSWORD_NAVIGATION_KEYS = frozenset({"ForgotPassword", "ResetPassword", "ChangePassword"})
@@ -77,6 +88,16 @@ _TOKEN_INTERFACE = re.compile(
     r"(?:readonly\s+)?token\s*:\s*"
     rf"{_TOKEN_KIND}(?:\s*\|\s*{_TOKEN_KIND}){{1,15}}"
     r"\s*(?:;\s*)?\}[ \t]*(?=\r?\n|\Z)"
+)
+_UNION_WORDS = r"(?:[a-z]{1,24}(?:[_-][a-z]{1,24}){0,4}|[A-Z]{1,24}(?:[_-][A-Z]{1,24}){0,4})"
+_UNION_MEMBER = rf"""(?:'{_UNION_WORDS}'|"{_UNION_WORDS}")"""
+# Only a type can follow ``type Name =`` or ``readonly name:`` when it lists words with ``|``.
+_WORD_UNION = re.compile(
+    r"^[ \t]*(?:(?:export[ \t]+)?type[ \t]+[A-Za-z_$][\w$]{0,127}[ \t]*="
+    r"|readonly[ \t]+[A-Za-z_$][\w$]{0,127}[ \t]*\??:)"
+    rf"\s*(?:\|\s*)?{_UNION_MEMBER}(?:\s*\|\s*{_UNION_MEMBER}){{1,31}}[ \t]*"
+    r"(?:;|\Z|(?=\r?\n\s*(?:[}\w@/]|\Z)))",
+    re.MULTILINE,
 )
 
 
@@ -150,7 +171,33 @@ def _token_union_spans(relative_path: Path, content: str) -> tuple[tuple[int, in
     while match := _TOKEN_INTERFACE.match(content, offset):
         spans.append(match.span())
         offset = match.end()
+    spans.extend(_word_union_spans(content, tags=relative_path.suffix.lower() == ".tsx"))
     return tuple(spans)
+
+
+def _word_union_spans(content: str, *, tags: bool) -> list[tuple[int, int]]:
+    """Find type unions of plain words in code, never in a string, template or comment."""
+    unions = [match.span() for match in _WORD_UNION.finditer(content)]
+    if not unions:
+        return []
+    if tags:
+        read = code_before_tags(content)
+        if read is None:
+            return []
+        limit, other = read
+        unions = [span for span in unions if span[1] <= limit]
+    else:
+        spans = script_text_spans(content)
+        if spans is None:
+            return []
+        other = spans
+    starts = [start for start, _ in other]
+    found = []
+    for start, end in unions:
+        index = bisect.bisect_right(starts, start) - 1
+        if index < 0 or other[index][1] <= start:
+            found.append((start, end))
+    return found
 
 
 def _python_symbolic_reference_spans(relative_path: Path, content: str) -> frozenset[tuple[int, int]]:
@@ -283,6 +330,21 @@ def _field_name_map_spans(relative_path: Path, content: str) -> tuple[tuple[int,
         else:
             spans.append(mapping.span("body"))
     return tuple(spans)
+
+
+def is_pipeline_variable(content: str, start: int, end: int) -> bool:
+    """Whether a quoted value is only a pipeline variable: ``"$(API_KEY)"`` or ``"$(System.AccessToken)"``."""
+    if start < 1 or content[start - 1] not in "\"'" or content[end : end + 1] != content[start - 1]:
+        return False
+    if PIPELINE_VARIABLE_RE.fullmatch(content, start, end) is None:
+        return False
+    after = end + 1
+    outer = content[after : after + 1]
+    line_start = content.rfind("\n", 0, start) + 1
+    # The whole setting may itself be quoted: ``'TOKEN: "$(TOKEN)"'``.
+    if outer and outer in "\"'`" and content.count(outer, line_start, start - 1) % 2:
+        after += 1
+    return NEXT_SETTING_RE.match(content, after) is not None or ends_a_value(content, after)
 
 
 def _is_generated_token_expression(relative_path: Path, content: str, match: re.Match[str]) -> bool:

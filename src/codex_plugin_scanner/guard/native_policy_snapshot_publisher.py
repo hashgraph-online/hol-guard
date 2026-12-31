@@ -25,6 +25,7 @@ from .native_policy_snapshot_publisher_inputs import NativePolicySnapshotPublish
 from .native_policy_snapshot_publisher_transport import (
     _publish_snapshot_v3 as _publish_snapshot_v3,
 )
+from .native_policy_snapshot_reconcile import _same_resident_paths
 from .native_policy_snapshot_resident_recovery import NativePolicySnapshotResidentRecoveryMixin
 from .native_policy_snapshot_windows_key import provision_native_policy_verifier_key
 from .native_policy_snapshot_workspace_readiness import NativePolicySnapshotWorkspaceReadinessMixin
@@ -40,16 +41,6 @@ def _snapshot_api() -> Any:
     from . import native_policy_snapshot
 
     return native_policy_snapshot
-
-
-def _same_resident_paths(left, right) -> bool:
-    """True when the resident file set is unchanged.
-
-    Matching paths with new mtimes are hook traffic, not a new resident.
-    A restart adds or removes a generation path and must withdraw Watch.
-    """
-
-    return {path for path, _mtime, _size in left} == {path for path, _mtime, _size in right}
 
 
 def provision_native_verifier_key_for_store(store: GuardStore) -> None:
@@ -157,6 +148,9 @@ class NativePolicySnapshotPublisher(
         self._observe_extension_refresh = False
         self._renewal_due_monotonic: float | None = None
         self._renewal_after_generation: int | None = None
+        # Unlike a renewal, this outlives a new publish request: only a
+        # completed publish shows that the refused generation is behind us.
+        self._refused_posture_generation: int | None = None
         self._retry_not_before_monotonic: float | None = None
         self._failure_count = 0
         self._init_resident_recovery()
@@ -214,13 +208,17 @@ class NativePolicySnapshotPublisher(
         if not windows:
             self.enable_direct_evidence_drain(False)
         remaining = max(0.0, deadline_monotonic - time.monotonic())
+        # A publication that waits for its turn gives up, so this does not wait for it.
+        self._evidence_quiesce_requested = True
         if not self._direct_evidence_publish_lock.acquire(timeout=remaining):
+            self._evidence_quiesce_requested = False
             return False
         try:
             if windows and not self._quiesce_windows_evidence_ack(deadline_monotonic=deadline_monotonic):
                 return False
             return stop(timeout_seconds=max(0.0, deadline_monotonic - time.monotonic()))
         finally:
+            self._evidence_quiesce_requested = False
             self._direct_evidence_publish_lock.release()
 
     def close_contained(self, *, timeout_seconds: float = 1.0, deadline_monotonic: float | None = None) -> bool:
@@ -346,14 +344,15 @@ class NativePolicySnapshotPublisher(
         are not an observe command-control refresh withdraw readiness first.
         """
 
-        if self._input_fingerprint is None:
+        previous = self._input_fingerprint  # Another thread may clear it.
+        if previous is None:
             self._input_fingerprint = fingerprint
             return
-        same_resident = _same_resident_paths(self._input_fingerprint[1], fingerprint[1])
+        same_resident = _same_resident_paths(previous[1], fingerprint[1])
         if not same_resident:
             with self._condition:
                 self._resident_startup_required = True
-        previous_inputs = dict(self._input_fingerprint[0])
+        previous_inputs = dict(previous[0])
         current_inputs = dict(fingerprint[0])
         changed_paths = {
             path

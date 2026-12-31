@@ -1,4 +1,5 @@
-import { buildDaemonErrorCopy, buildHomeRuntimeErrorCopy } from "./home-runtime-error";
+import { connectionLostCopy, runtimeErrorKind, sessionLostCopy } from "./home-runtime-error";
+import { automaticSignInDue } from "./runtime-error-state";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) {
@@ -6,28 +7,21 @@ function assert(condition: boolean, message: string): void {
   }
 }
 
-const daemonErrorCopy = buildDaemonErrorCopy();
-assert(
-  daemonErrorCopy.primaryCta === "Retry connection" && daemonErrorCopy.secondaryCta === "Troubleshoot",
-  "daemon error copy gives connection retry and recovery actions",
-);
+assert(runtimeErrorKind("unauthorized (401)") === "session", "a 401 is a lost session, not a stopped Guard");
+assert(runtimeErrorKind("Failed to fetch") === "daemon", "an unreachable Guard is a lost connection");
 
-const sessionErrorCopy = buildHomeRuntimeErrorCopy("unauthorized (401)");
-assert(
-  sessionErrorCopy.kind === "session" &&
-    sessionErrorCopy.primaryCta === "Reconnect" &&
-    sessionErrorCopy.secondaryCta === "Open review queue",
-  "home 401 errors reconnect the signed session instead of claiming Guard is down",
-);
-assert(
-  !sessionErrorCopy.body.toLowerCase().includes("not reachable"),
-  "home 401 copy must not tell the operator the local service is down",
-);
+for (const reconnecting of [true, false]) {
+  const copy = sessionLostCopy(reconnecting);
+  assert(copy.body.includes("still running"), "a lost session says Guard still runs");
+  assert(!/not reachable|can't connect/i.test(copy.title + copy.body), "a lost session never claims Guard is down");
+}
 
-const unreachableErrorCopy = buildHomeRuntimeErrorCopy("Failed to fetch");
-assert(
-  unreachableErrorCopy.kind === "daemon" && unreachableErrorCopy.primaryCta === "Retry connection",
-  "unreachable Home errors keep a Retry action",
-);
+const waiting = connectionLostCopy(false);
+assert(waiting.body.includes("don't need to do anything"), "the first tries ask nothing of the person");
+assert(connectionLostCopy(true).body.includes("restart"), "after several tries the copy names the next step");
+
+assert(automaticSignInDue(1_000, null), "the first lost session signs in by itself");
+assert(!automaticSignInDue(60_999, 1_000), "a refused session is not retried in a loop");
+assert(automaticSignInDue(61_000, 1_000), "a later lost session signs in by itself again");
 
 console.log("home-runtime-error.test.ts: all assertions passed");

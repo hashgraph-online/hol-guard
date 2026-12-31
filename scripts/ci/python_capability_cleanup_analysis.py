@@ -39,7 +39,8 @@ def _module_analyses(root: Path) -> dict[str, tuple[Path, ast.Module, _StaticSco
     for path in (root / "src").rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         module = module_name(root, path)
-        analyses[module] = (path, tree, _StaticScopeAnalysis(tree, module))
+        # Callsites need the exports of every module, so they are computed once below.
+        analyses[module] = (path, tree, _StaticScopeAnalysis(tree, module, compute_callsites=False))
     exports: dict[str, dict[str, _FunctionIdentity | None]] = {}
     for module, (_path, _tree, analysis) in analyses.items():
         module_exports: dict[str, _FunctionIdentity | None] = {}

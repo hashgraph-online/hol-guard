@@ -21,11 +21,12 @@ use super::{caller, Ctx, Step};
 use crate::pyjson::PyVal;
 
 const MAX_REPORT_BYTES: usize = 8192;
-const EVENTS: [&str; 4] = [
+const EVENTS: [&str; 5] = [
     "PreToolUse",
     "PermissionRequest",
     "UserPromptSubmit",
     "PostToolUse",
+    "SessionStart",
 ];
 const HOOKS_UNAVAILABLE: [&str; 5] = [
     "unreadable",

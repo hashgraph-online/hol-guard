@@ -23,15 +23,17 @@ pub(super) fn unsafe_search_value(
                 value,
                 context.home_dir,
                 context.cwd,
-            ) && !super::super::read_paths::home_hidden_content_read(
-                value,
-                context.home_dir,
-                context.cwd,
-            ) && (rooted_operand(value)
-                || value.split(['/', '\\']).any(|part| part == "..")
-                || sensitive_path_argument(value)
-                || glob_can_select_sensitive_path(value)
-                || link_reaches_outside(value, context))
+            ) && !super::super::chain_temporary::saved_in_missing_folder(value, context)
+                && !super::super::read_paths::home_hidden_content_read(
+                    value,
+                    context.home_dir,
+                    context.cwd,
+                )
+                && (rooted_operand(value)
+                    || value.split(['/', '\\']).any(|part| part == "..")
+                    || sensitive_path_argument(value)
+                    || glob_can_select_sensitive_path(value)
+                    || link_reaches_outside(value, context))
         }
         SearchValueRole::RgGlob if value.starts_with('!') => false,
         SearchValueRole::Glob | SearchValueRole::RgGlob | SearchValueRole::Path => {
@@ -65,12 +67,44 @@ pub(super) fn unsafe_search_value(
         // A pattern whose glob characters are all quoted is past the shell
         // already: `grep -o "FAILED tests/[^ ]*" log` hands `grep` that text
         // and no file name, whatever files sit in the directory.
+        //
+        // An unquoted brace list always becomes several words, whatever the
+        // folder holds. `grep {x,notes.md} README.md` opens `notes.md`, which
+        // no operand check has seen, so it is not a pattern either.
         SearchValueRole::Pattern => {
             !quoted_pattern(context.literal_words, value)
-                && literal_glob_names_sensitive_path(value)
+                && (names_files_in_braces(context.literal_words, value)
+                    || literal_glob_names_sensitive_path(value))
         }
         SearchValueRole::Other => false,
     }
+}
+
+/// Whether an unquoted pattern holds a brace list, `{a,b}` or `{1..3}`, that
+/// the shell turns into words of its own.
+///
+/// `literal_words` is empty when the command holds an expansion or an escape
+/// its reader does not follow, as `"$name{1,3}"` does. The quoting is unknown then,
+/// so a repetition count such as `{1,3}` is still read as one, unless the
+/// word starts the way a path outside the folder does.
+fn names_files_in_braces(literal_words: &[String], value: &str) -> bool {
+    let Some((_, rest)) = value.split_once('{') else {
+        return false;
+    };
+    let lists = rest
+        .rsplit_once('}')
+        .is_some_and(|(inner, _)| inner.contains(',') || inner.contains(".."));
+    let counts = || {
+        !value.starts_with(['/', '~', '.'])
+            && value.split('{').skip(1).all(|part| {
+                part.split_once('}').is_some_and(|(inner, _)| {
+                    inner
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || byte == b',')
+                })
+            })
+    };
+    lists && !(literal_words.is_empty() && counts())
 }
 
 /// Whether a relative operand passes through a link whose target lies

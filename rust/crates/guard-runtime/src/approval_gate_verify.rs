@@ -480,7 +480,10 @@ pub(crate) fn verify_or_raise_locked(
 ) -> Result<ApprovalGateGrantV1, ApprovalGateErrorV1> {
     let now_epoch = epoch(now);
     raise_if_locked(state, now_epoch)?;
-    let gate_input = approval_gate_input.cloned().unwrap_or_default();
+    let mut gate_input = approval_gate_input.cloned().unwrap_or_default();
+    if action == Some(crate::hook_removal_sweep::control::ACTION) {
+        gate_input.require_fresh_totp = true;
+    }
     if verifier(state).is_none() {
         return Err(err(
             "approval_gate_recovery_required",

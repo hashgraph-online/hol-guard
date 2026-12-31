@@ -345,7 +345,7 @@ fn arguments(value: &BrowserMcpArgumentsV1) -> Result<Arguments<'_>, &'static st
     }
 }
 
-fn tool_operation(artifact: &BrowserMcpArtifactV1) -> &str {
+pub(crate) fn tool_operation(artifact: &BrowserMcpArtifactV1) -> &str {
     if let Some(command) = artifact
         .command
         .as_deref()
@@ -366,8 +366,10 @@ fn tool_operation(artifact: &BrowserMcpArtifactV1) -> &str {
 
 fn target_url<'a>(values: &'a ArgumentValues<'_>) -> Option<&'a str> {
     for key in URL_ARGUMENT_KEYS {
-        if let Some(url) = optional_str(values.get(key)) {
-            return Some(url);
+        let address = optional_str(values.get(key))
+            .filter(|text| !crate::browser_element_target::is_element_address(key, text));
+        if address.is_some() {
+            return address;
         }
     }
     if let Some(url) = values

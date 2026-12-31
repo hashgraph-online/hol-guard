@@ -37,7 +37,9 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         parser = FriendlyArgumentParser(
             prog=program_name,
             description="Protect local harnesses before tools run.",
-            epilog=build_cli_epilog(program_name, include_guard=False),
+            epilog=build_cli_epilog(
+                f"{program_name} scanner" if program_mode == "hol-guard" else program_name, include_guard=False
+            ),
             formatter_class=argparse.RawDescriptionHelpFormatter,
         )
         parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -133,7 +135,8 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         "--mcp-discovery",
         nargs=2,
         metavar=("URL", "VERSION"),
-        help="Authorize anonymous discovery POSTs to one exact .mcp.json HTTPS URL (2026-07-28 or 2025-11-25).",
+        help="Authorize anonymous discovery POSTs to one exact .mcp.json HTTPS URL "
+        "(2026-07-28, 2025-11-25, 2025-06-18 or 2025-03-26).",
     )
     verify_parser.add_argument(
         "--behavior",

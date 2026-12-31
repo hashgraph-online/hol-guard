@@ -9,6 +9,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -86,7 +87,7 @@ def test_an_unset_optional_flag_is_left_out() -> None:
 def test_without_a_relaying_runtime_the_command_refuses_and_names_the_repair(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(launch, "native_hook_bridge_executable", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(launch, "persistent_executable", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(launch, "_previous_stable_relay_executable", lambda *_args: None)
 
     def no_exec(*_args: object) -> None:
@@ -99,13 +100,53 @@ def test_without_a_relaying_runtime_the_command_refuses_and_names_the_repair(
     assert "hol-guard repair" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("mode", "override", "launches"),
+    [
+        ("force", "unusable-runtime", False),
+        ("force", "bundled-runtime", True),
+        # An update can remove the file an old setting names.
+        ("force", "removed-runtime", True),
+        ("auto", "unusable-runtime", True),
+        ("auto", "~no-such-account/runtime", True),
+    ],
+)
+def test_another_runtime_does_not_stand_in_for_the_forced_one(
+    mode: str, override: str, launches: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("unusable-runtime", "bundled-runtime"):
+        (tmp_path / name).touch()
+    selected = (tmp_path / "bundled-runtime").resolve()
+    status = SimpleNamespace(
+        mode=mode,
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=selected),
+        capabilities=SimpleNamespace(features=(launch.RELAY_FEATURE,), runtime_version="0.0.0"),
+    )
+    asked: list[object] = []
+
+    def selection(**_kwargs: object) -> SimpleNamespace:
+        asked.append(status)
+        return status
+
+    monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", override if override.startswith("~") else str(tmp_path / override))
+    monkeypatch.setattr(native_runtime, "native_runtime_status", selection)
+    monkeypatch.setattr(launch, "_previous_stable_relay_executable", lambda *_args: None)
+    launched: list[list[str]] = []
+    monkeypatch.setattr(launch, "os", SimpleNamespace(name="posix", execv=lambda _, argv: launched.append(argv)))
+
+    assert launch.run_relay([], guard_home=Path("/synthetic/guard-home")) == 1
+    assert [argv[0] for argv in launched] == ([str(selected)] if launches else [])
+    # The runtime that is checked is the one that was selected.
+    assert len(asked) == 1
+
+
 @pytest.mark.parametrize("platform", ["posix", "nt"])
 def test_a_runtime_that_cannot_start_names_the_repair(
     platform: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(
-        launch, "native_hook_bridge_executable", lambda *_args, **_kwargs: Path("/opt/guard/hol-guard-runtime")
-    )
+    monkeypatch.setattr(launch, "persistent_executable", lambda *_args, **_kwargs: Path("/opt/guard/hol-guard-runtime"))
 
     def missing(*_args: object) -> None:
         raise FileNotFoundError("hol-guard-runtime")
@@ -130,7 +171,7 @@ def test_the_command_hands_its_argv_to_the_relay(monkeypatch: pytest.MonkeyPatch
         assert path == str(runtime)
         launched.append(argv)
 
-    monkeypatch.setattr(launch, "native_hook_bridge_executable", executable)
+    monkeypatch.setattr(launch, "persistent_executable", executable)
     monkeypatch.setattr(launch, "os", SimpleNamespace(name="posix", execv=exec_relay))
 
     launch.run_relay(["-m", "codex_plugin_scanner.cli", "guard"], guard_home=Path("/guard/home"))
@@ -348,12 +389,18 @@ def test_a_previous_no_handoff_relay_requires_its_verified_release_manifest(
     monkeypatch.setattr(native_command_control_binding, "load_native_command_program_metadata", installed_metadata)
     status = NativeRuntimeStatus("auto" if defect == "mode" else "force", True, True, "native_ready", identity, caps)
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: status)
-    monkeypatch.setattr(launch, "native_hook_bridge_executable", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(launch, "persistent_executable", lambda *_args, **_kwargs: None)
     launched: list[list[str]] = []
     monkeypatch.setattr(launch, "os", SimpleNamespace(name="posix", execv=lambda _, argv: launched.append(argv)))
     result = launch.run_relay(["-m", "codex_plugin_scanner.cli", "guard"], guard_home=tmp_path)
     if defect is None:
         assert launched == [[str(binary), "mcp-relay", sys.executable, "-m", "codex_plugin_scanner.cli", "guard"]]
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        child = Mock(return_value=7)
+        monkeypatch.setattr(launch.subprocess, "call", child)
+        assert launch.run_relay(["-m", "codex_plugin_scanner.cli", "guard"], guard_home=tmp_path) == 7
+        child.assert_called_once_with(launched[0])
+        assert len(launched) == 1
     else:
         assert result == 1 and launched == []
         error = capsys.readouterr().err

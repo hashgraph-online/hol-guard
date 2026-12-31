@@ -6,6 +6,7 @@
 //! of these are not read, so the list keeps its review.
 use super::{plain, python_resolved, within};
 use crate::pretool::sink_peel::{operator, Token};
+use crate::pretool::workspace_contained::entry::budget;
 use std::path::{Component, Path, PathBuf};
 
 /// The most entries one `rm` step may name.
@@ -85,7 +86,8 @@ pub(super) fn removable(
     };
     let parent = std::fs::canonicalize(current.join(parts.as_path())).ok()?;
     let entry = parent.join(name);
-    if !within(&parent, root) || entry == root {
+    // Some systems resolve `file/` to the file, which holds no entry.
+    if !parent.is_dir() || !within(&parent, root) || entry == root {
         return None;
     }
     let inside = entry.strip_prefix(root).ok()?;
@@ -131,7 +133,8 @@ pub(super) fn linked(found: &std::fs::Metadata) -> bool {
 }
 
 /// Whether a directory tree holds no Git directory (a nested repository's
-/// history) and no link or reparse point, within a bounded walk.
+/// history) and no link or reparse point, within a bounded walk that ends with
+/// the time the hook's screens have.
 fn plain_tree(directory: &Path) -> bool {
     let mut pending = vec![directory.to_path_buf()];
     let mut seen = 0usize;
@@ -147,7 +150,11 @@ fn plain_tree(directory: &Path) -> bool {
             let Ok(found) = std::fs::symlink_metadata(entry.path()) else {
                 return false;
             };
-            if seen > MAX_TREE_ENTRIES || git_name(&entry.file_name()) || linked(&found) {
+            if seen > MAX_TREE_ENTRIES
+                || budget::spent()
+                || git_name(&entry.file_name())
+                || linked(&found)
+            {
                 return false;
             }
             if found.is_dir() {

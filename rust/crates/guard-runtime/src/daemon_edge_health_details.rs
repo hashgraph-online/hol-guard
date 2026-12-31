@@ -72,6 +72,7 @@ pub(super) fn respond(config: &ReadConfig, reads: &NativeReads) -> Option<Value>
         "quarantined_store": crate::storage_retention::quarantine_summary(guard_home),
         "onefile_extraction": Value::Null,
         "repair_self_check": repair_self_check,
+        "policy_publication": crate::daemon_edge::publication_watch::shared().health(std::time::Instant::now()),
         "uptime_seconds": uptime,
         "pid": reads.daemon_pid(),
         "tables": tables,

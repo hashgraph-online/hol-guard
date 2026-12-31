@@ -27,6 +27,56 @@ use sha2::{Digest, Sha256};
 const DIRECTORY: &str = "native-runtime";
 const CHUNK_BYTES: usize = 1024 * 1024;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PublishRequest {
+    schema: String,
+    guard_home: PathBuf,
+    sha256: String,
+    size: u64,
+}
+
+/// Frozen callers can request a durable copy of this verified executable.
+/// Neither the source nor a destination filename is accepted over stdin.
+pub(crate) fn publish_self(reader: impl Read) -> Result<serde_json::Value, String> {
+    let source = std::env::current_exe().map_err(|_| "durable_runtime_unavailable".to_owned())?;
+    publish_request(reader, &source)
+}
+
+fn publish_request(reader: impl Read, source: &Path) -> Result<serde_json::Value, String> {
+    const LIMIT: u64 = 16 * 1024;
+    let invalid = || "durable_runtime_publish_invalid".to_owned();
+    let mut bytes = Vec::new();
+    reader
+        .take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| invalid())?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(invalid());
+    }
+    let request: PublishRequest = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    if request.schema != "durable-runtime-publish.v1"
+        || !request.guard_home.is_absolute()
+        || request.guard_home.file_name().is_none()
+        || request
+            .guard_home
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+        || !is_digest(&request.sha256)
+        || request.size == 0
+    {
+        return Err(invalid());
+    }
+    let identity = Identity {
+        path: source,
+        size: request.size,
+        sha256: &request.sha256,
+    };
+    let path = hook_runtime(&identity, &request.guard_home)
+        .ok_or_else(|| "durable_runtime_unavailable".to_owned())?;
+    Ok(serde_json::json!({"path": path}))
+}
+
 /// The validated native runtime a copy is made from.
 pub(super) struct Identity<'a> {
     pub(super) path: &'a Path,
@@ -61,14 +111,16 @@ pub(super) fn hook_runtime(identity: &Identity<'_>, guard_home: &Path) -> Option
         return None;
     }
     let target = copy_path(identity, guard_home)?;
+    let parent = target.parent()?;
+    // Validate the directory chain even on a cache hit. A valid copy
+    // reached through a redirected directory cannot be pinned safely.
+    private_directory(guard_home).ok()?;
+    private_directory(parent.parent()?).ok()?;
+    private_directory(parent).ok()?;
     if trusted(&target, identity) {
         return Some(target);
     }
-    let parent = target.parent()?;
-    let published = private_directory(guard_home)
-        .and_then(|()| private_directory(parent.parent().unwrap_or(parent)))
-        .and_then(|()| private_directory(parent))
-        .and_then(|()| publish(identity, &target, parent));
+    let published = publish(identity, &target, parent);
     match published {
         Ok(()) if trusted(&target, identity) => Some(target),
         _ => None,
@@ -254,5 +306,105 @@ fn file_sha256(path: &Path) -> io::Result<String> {
             return Ok(hex::encode(digest.finalize()));
         }
         digest.update(&chunk[..read]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    fn fixture() -> (tempfile::TempDir, PathBuf, Value) {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("hol-guard-runtime");
+        fs::write(&source, b"runtime").unwrap();
+        let request = json!({
+            "schema": "durable-runtime-publish.v1",
+            "guard_home": root.path().join("guard"),
+            "sha256": file_sha256(&source).unwrap(),
+            "size": 7
+        });
+        (root, source, request)
+    }
+
+    fn run(source: &Path, request: &Value) -> Option<PathBuf> {
+        let reply = publish_request(request.to_string().as_bytes(), source).ok()?;
+        Some(PathBuf::from(reply["path"].as_str()?))
+    }
+
+    #[test]
+    fn verifies_and_reuses_a_copy_until_its_metadata_changes() {
+        let (root, source, request) = fixture();
+        let path = run(&source, &request).unwrap();
+        assert_eq!(
+            path,
+            root.path()
+                .join("guard/native-runtime")
+                .join(request["sha256"].as_str().unwrap())
+                .join("hol-guard-runtime")
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"runtime");
+        assert!(verified().lock().unwrap().contains_key(&path));
+        fs::remove_file(&source).unwrap();
+        assert_eq!(run(&source, &request).as_ref(), Some(&path));
+        fs::write(&path, b"changed").unwrap();
+        assert!(run(&source, &request).is_none());
+        fs::write(&source, b"runtime").unwrap();
+        assert_eq!(run(&source, &request).as_ref(), Some(&path));
+        assert_eq!(fs::read(path).unwrap(), b"runtime");
+    }
+
+    #[test]
+    fn refuses_unbound_requests_and_changed_bundle_bytes() {
+        let (root, source, request) = fixture();
+        for (key, value) in [
+            ("sha256", json!("A".repeat(64))),
+            ("sha256", json!(format!("../{}", "0".repeat(61)))),
+            ("sha256", json!("")),
+            ("source", json!(source)),
+            ("guard_home", json!("relative")),
+            ("guard_home", json!(root.path().join("guard/../other"))),
+            ("schema", json!("v2")),
+            ("size", json!(0)),
+        ] {
+            let mut invalid = request.clone();
+            invalid[key] = value;
+            assert!(run(&source, &invalid).is_none());
+        }
+        let oversized = request.to_string() + &" ".repeat(16384);
+        assert!(publish_request(oversized.as_bytes(), &source).is_err());
+        assert!(!root.path().join("guard").exists());
+        fs::write(&source, b"changed").unwrap();
+        assert!(run(&source, &request).is_none());
+        let dir = root
+            .path()
+            .join("guard/native-runtime")
+            .join(request["sha256"].as_str().unwrap());
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replaces_links_and_unsafe_modes_but_never_follows_a_linked_directory() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let (root, source, request) = fixture();
+        let path = run(&source, &request).unwrap();
+        fs::remove_file(&path).unwrap();
+        symlink(&source, &path).unwrap();
+        assert_eq!(run(&source, &request).as_ref(), Some(&path));
+        assert!(fs::symlink_metadata(&path).unwrap().is_file());
+        for mode in [0o775, 0o600] {
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+            assert_eq!(run(&source, &request).as_ref(), Some(&path));
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+        }
+        let dir = root.path().join("guard/native-runtime");
+        let moved = root.path().join("elsewhere");
+        fs::rename(&dir, &moved).unwrap();
+        symlink(moved, dir).unwrap();
+        assert!(run(&source, &request).is_none());
     }
 }

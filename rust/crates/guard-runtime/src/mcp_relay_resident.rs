@@ -51,7 +51,9 @@ use zeroize::Zeroizing;
 
 const STATE_DIRECTORY: &str = "native-runtime";
 const RESULT_SCHEMA: &str = "guard-mcp-relay-decide-result.v1";
-const DECIDE_TIMEOUT: Duration = Duration::from_millis(1_000);
+/// A resident that may have seen a call is never asked about it twice, so this is all the time its
+/// answer gets. The first call of a session takes longer than a second on a busy Windows machine.
+const DECIDE_TIMEOUT: Duration = Duration::from_millis(if cfg!(windows) { 3_000 } else { 1_000 });
 const COMMIT_TIMEOUT: Duration = Duration::from_millis(250);
 /// The resident rolls a claim back unless it can commit well before this.
 const CLAIM_TIMEOUT: Duration = Duration::from_millis(3_000);
@@ -98,7 +100,7 @@ impl ProcessFacts {
     pub(crate) fn current() -> Self {
         Self {
             path: std::env::var_os("PATH"),
-            home: std::env::var_os("HOME"),
+            home: crate::mcp_relay_args::user_home(),
             cwd: std::env::current_dir().ok(),
         }
     }
@@ -123,8 +125,17 @@ pub(crate) struct ResidentRelayAuthority {
     /// The lane was not ready at startup and the first call has not waited
     /// for it yet.
     warming: bool,
+    /// Decides the page loads of a browser Guard started, so no answer it takes is read by the
+    /// agent (`browser_driver_page_load.rs`).
+    page_loads: bool,
     /// The relayed catalog's report, until the resident records it.
     report: Option<report::CatalogReport>,
+    /// The last browser answer, on its way to the resident.
+    feed: Option<leak::Feed>,
+    /// Answers the resident has not confirmed yet, oldest first.
+    unfed: std::collections::VecDeque<Vec<u8>>,
+    clean: clean::CleanSession,
+    first_click: first_click::FirstClick,
     /// `_inline_prompt_available`: the client declared the `elicitation`
     /// capability in its `initialize`, so a route may ask for the prompt.
     inline_available: bool,
@@ -153,6 +164,8 @@ struct Commits {
     due: Vec<String>,
     /// Tickets whose record may still be held, oldest first.
     retained: VecDeque<String>,
+    /// The tickets among them in whose calls Guard typed a saved password.
+    filled: Vec<String>,
 }
 
 impl Commits {
@@ -166,7 +179,15 @@ impl Commits {
     /// After a forward, commit the retained tickets and then the due ones,
     /// stopping at the first the resident did not take; each ticket is
     /// single-use, so a retry never records a call twice.
-    fn settle(&mut self, mut send: impl FnMut(&str) -> Sent) {
+    /// Adds the ticket of the answered call `message`.
+    fn add(&mut self, ticket: Option<String>, message: &Value) {
+        if crate::browser_fill_relay::typed(message) {
+            self.filled.extend(ticket.clone());
+        }
+        self.due.extend(ticket);
+    }
+
+    fn settle(&mut self, mut send: impl FnMut(&str, bool) -> Sent) {
         if self.due.is_empty() {
             return;
         }
@@ -174,12 +195,19 @@ impl Commits {
         work.append(&mut self.due);
         let mut open = true;
         for ticket in work {
-            let sent = if open { send(&ticket) } else { Sent::Retained };
+            let filled = self.filled.contains(&ticket);
+            let sent = if open {
+                send(&ticket, filled)
+            } else {
+                Sent::Retained
+            };
             if sent == Sent::Retained {
                 open = false;
                 self.retain(ticket);
             }
         }
+        let kept = &self.retained;
+        self.filled.retain(|ticket| kept.contains(ticket));
     }
 }
 
@@ -192,7 +220,14 @@ impl ResidentRelayAuthority {
             commits: Commits::default(),
             kick: None,
             warming: false,
+            page_loads: false,
             report: None,
+            feed: None,
+            unfed: Default::default(),
+            clean: clean::CleanSession::of_launch(&args.args, &launch.launch_env),
+            first_click: first_click::FirstClick::of_launch(
+                clean::CleanSession::of_launch(&args.args, &launch.launch_env).holds(),
+            ),
             inline_available: false,
             inline_answer: None,
             page: Default::default(),
@@ -200,14 +235,15 @@ impl ResidentRelayAuthority {
     }
 
     /// Queue a completed forward's evidence for the daemon's drain.
-    fn commit(&self, ticket: &str) -> Sent {
+    fn commit(&self, ticket: &str, filled: bool) -> Sent {
         let (Some(facts), Some(resident)) = (self.facts.as_ref(), self.resident.as_ref()) else {
             return Sent::Retained;
         };
-        let payload = json!({
-            "operation": "mcp_relay_commit",
-            "request": {"guard_home": facts.guard_home, "ticket": ticket},
-        });
+        let mut request = json!({"guard_home": facts.guard_home, "ticket": ticket});
+        if filled {
+            request["filled"] = json!(true);
+        }
+        let payload = json!({"operation": "mcp_relay_commit", "request": request});
         let Ok(payload) = serde_json::to_vec(&payload) else {
             return Sent::Retained;
         };
@@ -220,45 +256,6 @@ impl ResidentRelayAuthority {
 
     fn exchange(&mut self, guard_home: &Path, payload: &[u8]) -> Option<Vec<u8>> {
         self.exchange_until(guard_home, payload, Instant::now() + DECIDE_TIMEOUT)
-    }
-
-    fn exchange_until(
-        &mut self,
-        guard_home: &Path,
-        payload: &[u8],
-        deadline: Instant,
-    ) -> Option<Vec<u8>> {
-        let state_base = guard_home.join(STATE_DIRECTORY);
-        let previous = match self.resident.take() {
-            Some(resident) => match send(&resident, payload, deadline) {
-                Ok(output) => {
-                    self.resident = Some(resident);
-                    return Some(output);
-                }
-                Err(retryable) => Some((resident.state, retryable)),
-            },
-            None => None,
-        };
-        let fresh = discover(&state_base)?;
-        // A resident that may have seen the request is never asked again: a
-        // retry goes only to a restarted resident or follows a teardown
-        // before authentication.
-        if let Some((state, retryable)) = previous {
-            let same = state.process_id == fresh.state.process_id
-                && state.process_start_marker == fresh.state.process_start_marker;
-            if same && !retryable {
-                self.resident = Some(fresh);
-                return None;
-            }
-        }
-        // The fresh resident is held whether or not its send landed: it is the
-        // one this round went to, so it is the one a caller reading the lane's
-        // runtime records the round against. A send that failed because the
-        // resident is gone fails the same way on the next call, which
-        // rediscovers from there.
-        let output = send(&fresh, payload, deadline);
-        self.resident = Some(fresh);
-        output.ok()
     }
 
     /// Build the claim request one round sends.
@@ -394,12 +391,11 @@ fn discover(state_base: &Path) -> Option<Resident> {
     })
 }
 
-/// Send once; `Err(true)` when the connection was torn down before the
-/// resident could read the request.
-fn send(resident: &Resident, payload: &[u8], deadline: Instant) -> Result<Vec<u8>, bool> {
+/// Send once.
+fn send(resident: &Resident, payload: &[u8], deadline: Instant) -> Result<Vec<u8>, delivery::Miss> {
     let timeout = remaining(deadline);
     if timeout < MINIMUM_TIMEOUT {
-        return Err(false);
+        return Err(delivery::Miss::Unsent);
     }
     let identity = crate::resident_client::ExpectedProcessIdentity {
         process_id: resident.state.process_id,
@@ -417,17 +413,29 @@ fn send(resident: &Resident, payload: &[u8], deadline: Instant) -> Result<Vec<u8
         timeout,
         &identity,
     )
-    .map_err(|error| error.retryable_teardown)
+    .map_err(|error| delivery::Miss::of(&error))
 }
 
 #[path = "mcp_relay_resident_authority.rs"]
 mod authority;
+#[path = "mcp_relay_resident_browser.rs"]
+mod browser;
+#[path = "mcp_relay_resident_clean.rs"]
+mod clean;
 #[path = "mcp_relay_resident_defer.rs"]
 pub(crate) mod defer;
+#[path = "mcp_relay_resident_delivery.rs"]
+mod delivery;
+#[path = "mcp_relay_resident_first_click.rs"]
+mod first_click;
 #[path = "mcp_relay_resident_lane.rs"]
 mod lane;
+#[path = "mcp_relay_resident_leak.rs"]
+mod leak;
 #[path = "mcp_relay_python_wire.rs"]
 mod python_wire;
+#[path = "mcp_relay_resident_reclaim.rs"]
+mod reclaim;
 #[path = "mcp_relay_resident_report.rs"]
 mod report;
 #[path = "mcp_relay_resident_request.rs"]

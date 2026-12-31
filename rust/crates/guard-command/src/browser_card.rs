@@ -143,15 +143,21 @@ fn action_phrase(request: &BrowserCardRequestV1) -> Cow<'static, str> {
     if !request.facts.permissions.is_empty() {
         return Cow::Owned(grant_phrase(&request.facts.permissions));
     }
+    if request.facts.page_tool.is_some() {
+        return Cow::Borrowed(crate::browser_card_page_tool::PHRASE);
+    }
     Cow::Borrowed(verb_or_secret_phrase(&request.action))
 }
+
+/// The headline phrase for a tool that reads cookies and sign-in headers.
+pub(crate) const COOKIES_OR_HEADERS: &str = "read cookies or sign-in headers";
 
 fn verb_or_secret_phrase(action: &BrowserActionV2) -> &'static str {
     let headers = action
         .sensitive_surface_flags
         .contains(&BrowserSensitiveSurfaceV1::AuthHeaders);
     if action.verb == BrowserVerbV1::CookieRead && headers {
-        return "read cookies or sign-in headers";
+        return COOKIES_OR_HEADERS;
     }
     if let Some(kind) = action.secret_kind {
         return crate::browser_card_text::secret_phrase(kind);
@@ -309,7 +315,8 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         Some(_) => None,
         None => site.as_deref(),
     };
-    let if_you_allow = crate::browser_card_text::if_you_allow(
+    let page_tool = crate::browser_card_page_tool::texts(request, site.as_deref());
+    let mut if_you_allow = crate::browser_card_text::if_you_allow(
         action.verb,
         action.step_kind,
         action.secret_kind,
@@ -317,13 +324,16 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         site.as_deref(),
         &phrase,
     );
-    let always_allow_label = crate::browser_card_text::always_allow_label(
+    let mut always_allow_label = crate::browser_card_text::always_allow_label(
         action.verb,
         action.step_kind,
         action.secret_kind,
         &risk_chips,
         site.as_deref(),
     );
+    if let Some(texts) = page_tool {
+        (if_you_allow, always_allow_label) = texts;
+    }
     let card = BrowserCardV1 {
         headline: headline(&agent, action.verb, &phrase, phrase_site),
         verb: action.verb,

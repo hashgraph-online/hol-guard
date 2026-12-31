@@ -342,17 +342,19 @@ mod tests {
 
     #[test]
     fn null_and_missing_fields_round_trip_as_sent() {
+        // `/tmp` names no drive, so it is not a full path on Windows.
+        let folder = if cfg!(windows) { r"C:\work" } else { "/tmp" };
         for sent in [
             serde_json::json!({"request_id":"a", "epoch":"e", "harness":"codex",
-                "workspace":"/tmp", "task":"hello", "model":null}),
+                "workspace":folder, "task":"hello", "model":null}),
             serde_json::json!({"request_id":"a", "epoch":"e", "harness":"codex",
-                "workspace":"/tmp", "task":"hello"}),
+                "workspace":folder, "task":"hello"}),
             serde_json::json!({"request_id":"a", "epoch":"e", "harness":"codex",
-                "workspace":"/tmp", "task":"hello", "model":"gpt-5"}),
+                "workspace":folder, "task":"hello", "model":"gpt-5"}),
             serde_json::json!({"request_id":"a", "epoch":"e", "harness":"claude-code",
-                "workspace":"/tmp", "task":"hello", "blocked":["private"]}),
+                "workspace":folder, "task":"hello", "blocked":["private"]}),
             serde_json::json!({"request_id":"a", "epoch":"e", "harness":"codex",
-                "workspace":"/tmp", "task":"hello", "blocked":null}),
+                "workspace":folder, "task":"hello", "blocked":null}),
         ] {
             let launch: Launch = serde_json::from_value(sent.clone()).unwrap();
             assert!(launch.validate().is_ok(), "{sent}");

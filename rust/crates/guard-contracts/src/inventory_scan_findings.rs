@@ -7,7 +7,7 @@
 //! it moves the inventory by, and which recorded symlink states are worth a
 //! finding of their own. Each is a protection decision — a `critical` that
 //! normalizes to `info`, a failed scanner that reports as merely missing, or an
-//! escaped symlink that reports nothing at all all understate what the scan
+//! escaped symlink that reports nothing would each understate what the scan
 //! found. `guard_command::inventory_contract` already owns the grammar, so
 //! Python asks for the answers instead of keeping a second copy of the rules.
 //!

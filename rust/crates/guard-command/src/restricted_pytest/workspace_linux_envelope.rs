@@ -253,6 +253,7 @@ fn envelope_argv_in(
     {
         return Err(invalid());
     }
+    let mut overlays = Overlays::new(route::route());
     let mut argv = base_argv(&backend, &exec_roots);
     for root in &exec_roots {
         argv.extend(tree_masks(root)?);
@@ -287,7 +288,7 @@ fn envelope_argv_in(
                 ids.gid.to_string(),
             ]);
         }
-        None => argv.extend(overlay_argv(&workspace, &input.upper, &input.work)),
+        None => argv.extend(overlays.mount(&workspace, &input.upper, &input.work)),
     }
     argv.extend(masks::mount_argv(found, documents));
     if let Some(hook) = &input.hook_socket {
@@ -344,6 +345,7 @@ fn envelope_argv_in(
     if !holds_no_host_network(&argv) {
         return Err(invalid());
     }
+    let argv = overlays.launched(argv);
     masks::fits(&argv)
         .then_some(argv)
         .ok_or_else(|| unavailable(masks::TOO_LONG))

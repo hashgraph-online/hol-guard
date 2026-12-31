@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -55,6 +56,8 @@ ACTIVE_RUST_FILES: Final = (
 DECODER = Path("src/codex_plugin_scanner/guard/native_transport_error.py")
 PROTOCOL = Path("tests/native_approval_protocol_support.py")
 ERRORS = Path("src/codex_plugin_scanner/guard/native_approval_errors.py")
+HOST_REFUSAL_LOADER = Path("src/codex_plugin_scanner/guard/native_refusal_catalog.py")
+HOST_REFUSAL_ASSET = Path("src/codex_plugin_scanner/guard/contracts/data/runtime/host-refusal-codes.v1.json")
 APPROVAL_CONTRACT = Path("rust/crates/guard-contracts/src/approval_contracts.rs")
 AUTHORITY = Path("rust/crates/guard-runtime/src/approval_authority.rs")
 RUNTIME_APPROVAL = Path("rust/crates/guard-runtime/src/approval.rs")
@@ -177,6 +180,66 @@ def _python_key_set(text: str, assignment: str) -> frozenset[str]:
     return value
 
 
+def _packaged_approval_codes(root: Path, errors: str) -> frozenset[str]:
+    """Statically bind the exact packaged catalog to the Python approval vocabulary."""
+    tree = ast.parse(errors, filename=str(ERRORS))
+    imports = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom)
+        and node.level == 1
+        and node.module == "native_refusal_catalog"
+        and any(item.name == "HOST_REFUSAL_CATALOG" and item.asname is None for item in node.names)
+    ]
+    assignments = [
+        node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "NATIVE_APPROVAL_ERROR_CODES" for target in node.targets)
+    ]
+    if (
+        len(imports) != 1
+        or len(assignments) != 1
+        or ast.dump(assignments[0]) != ast.dump(ast.parse("HOST_REFUSAL_CATALOG.approval", mode="eval").body)
+    ):
+        raise RuntimeError("Python approval vocabulary is not bound to the packaged native catalog")
+
+    loader = ast.parse(_read(root / HOST_REFUSAL_LOADER), filename=str(HOST_REFUSAL_LOADER))
+    digests = [
+        node.value
+        for node in loader.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "_CATALOG_SHA256" for target in node.targets)
+    ]
+    try:
+        raw = (root / HOST_REFUSAL_ASSET).read_bytes()
+    except OSError as exc:
+        raise RuntimeError("required packaged native host refusal catalog is missing") from exc
+    if (
+        len(raw) > 64 * 1024
+        or len(digests) != 1
+        or not isinstance(digests[0], ast.Constant)
+        or digests[0].value != hashlib.sha256(raw).hexdigest()
+    ):
+        raise RuntimeError("packaged native host refusal catalog is not digest-bound")
+    try:
+        value = json.loads(raw)
+    except (UnicodeError, ValueError) as exc:
+        raise RuntimeError("packaged native host refusal catalog is invalid") from exc
+    if (
+        not isinstance(value, dict)
+        or set(value) != {"schema", "approval", "lifecycle", "command_control", "generic"}
+        or value["schema"] != "guard.native-host-refusal-catalog.v1"
+    ):
+        raise RuntimeError("packaged native host refusal catalog has an invalid shape")
+    codes = value["approval"]
+    if not isinstance(codes, list) or not codes or any(not isinstance(code, str) for code in codes):
+        raise RuntimeError("packaged native approval vocabulary is invalid")
+    if len(set(codes)) != len(codes):
+        raise RuntimeError("packaged native approval vocabulary contains duplicates")
+    return frozenset(codes)
+
+
 def _error_codes(text: str, marker: str) -> frozenset[str]:
     start = text.find(marker)
     if start < 0:
@@ -272,9 +335,7 @@ def _check_contracts(root: Path) -> None:
         raise RuntimeError("Python challenge decoder does not bind the resident epoch")
     if not _uses_canonical_approval_error_import(decoder):
         raise RuntimeError("Python response decoder does not use the canonical approval error vocabulary")
-    if _error_codes(rust_contract, "NATIVE_APPROVAL_ERROR_CODES") != _python_key_set(
-        errors, "NATIVE_APPROVAL_ERROR_CODES"
-    ):
+    if _error_codes(rust_contract, "NATIVE_APPROVAL_ERROR_CODES") != _packaged_approval_codes(root, errors):
         raise RuntimeError("native and Python approval error allowlists differ")
     resident = _read(root / RESIDENT_PROTOCOL)
     if "NATIVE_APPROVAL_ERROR_CODES.contains(&code)" not in resident:

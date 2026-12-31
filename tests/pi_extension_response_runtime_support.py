@@ -297,6 +297,7 @@ const GUARD_STRUCTURED_MAX_FIELDS = 64;
 const GUARD_SOURCE_REF_ALLOWED_TOOL_NAMES = new Set([
   "read", "read_file", "open_file", "view", "view_file", "cat_file", "Read", "View"
 ]);
+const GUARD_SHORTENED_OUTPUT_NOTICE = 'HOL Guard shortened this result. Part of it is missing. Read it again in smaller parts.';
 const blockedToolResults = new Map();
 const handlers = {{}};
 const notifications = [];
@@ -320,7 +321,15 @@ function blockedToolResult(reason, details) {{
   return {{ content: [{{ type: "text", text: reason }}], details, isError: true }};
 }}
 function reviewedToolResult(content, details, isError) {{
-  const result = {{ content, details }};
+  let body = '';
+  if (Array.isArray(content)) {{
+    body = boundedOutputText(content).value;
+  }} else if (typeof content === "string") {{
+    body = content;
+  }} else if (content !== undefined && content !== null) {{
+    try {{ body = JSON.stringify(content); }} catch {{}}
+  }}
+  const result = {{ content: body.length > 0 ? [{{ type: "text", text: body }}] : [], details }};
   if (isError) result.isError = true;
   return result;
 }}

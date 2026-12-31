@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -26,6 +27,7 @@ from .native_context import (
 )
 from .native_execution import _resident_request
 from .native_resident_prerequisite_reason import prerequisite_unavailable_code
+from .native_runtime import NativeRuntimeStatus
 
 REQUEST_CONTEXT_FEATURE = "request-context-v1"
 _REQUEST_SCHEMA = "guard-request-context-request.v1"
@@ -61,8 +63,14 @@ def _call(
     source: RequestContextSource,
     guard_home: Path | None,
     budget_ms: int,
+    deadline: float | None = None,
+    selected: NativeRuntimeStatus | None = None,
 ) -> dict[str, Any] | NativeRequestContextFailure:
     home = _resolve_digest_home(guard_home)
+    if deadline is not None:
+        budget_ms = min(budget_ms, int((deadline - time.monotonic()) * 1000))
+        if budget_ms <= 0:
+            return NativeRequestContextFailure(_UNAVAILABLE)
     request: dict[str, Any] = {
         "schema": _REQUEST_SCHEMA,
         "request_id": f"request-context-{uuid4().hex}",
@@ -80,16 +88,25 @@ def _call(
         return NativeRequestContextFailure(
             prerequisite_unavailable_code("native_request_context_prerequisite_unavailable", home)
         )
+    options: dict[str, Any] = {}
+    timeout = _TIMEOUT_SECONDS
+    if deadline is not None:
+        timeout = min(timeout, deadline - time.monotonic())
+        if timeout <= 0 or selected is None:
+            return NativeRequestContextFailure(_UNAVAILABLE)
+        options.update(status=selected, deadline_monotonic=deadline)
     response = _resident_request(
         operation="request_context_build",
         request=request,
         guard_home=home,
-        timeout_seconds=_TIMEOUT_SECONDS,
+        timeout_seconds=timeout,
         required_feature=REQUEST_CONTEXT_FEATURE,
         response_schema=_RESULT_SCHEMA,
+        **options,
     )
     if (
-        response is None
+        (deadline is not None and time.monotonic() >= deadline)
+        or response is None
         or response.get("schema") != _RESULT_SCHEMA
         or response.get("request_id") != request["request_id"]
         or response.get("request_sha256") != digest

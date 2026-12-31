@@ -13,6 +13,10 @@ use guard_contracts::{
 };
 use serde_json::{json, Map, Value};
 
+#[path = "blood_approval_evidence.rs"]
+mod blood;
+pub(crate) use blood::{blood_reuse_action, blood_reuse_fact, raise_blood_floor, BloodReuseFact};
+
 const APPROVAL_GATE_SOURCE: &str = "approval-gate";
 const LOCAL_ONCE_SOURCE: &str = "approval-gate-once";
 const NO_SAVED_DECISION: &str = "approval_reuse_no_saved_decision";

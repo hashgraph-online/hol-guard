@@ -55,7 +55,7 @@ pub(crate) fn request_evidence_owner(
 }
 
 // Ordinary startup may use the caller's remaining budget, never more than nine
-// seconds. Daemon lifecycle cold start may use the caller's budget up to the
+// seconds, or twenty for a package launcher. Daemon lifecycle cold start may use the caller's budget up to the
 // thirty-second ceiling in the parent module.
 const CLIENT_START_TIMEOUT: Duration = Duration::from_millis(9_000);
 const DAEMON_LIFECYCLE_START_TIMEOUT: Duration =
@@ -74,6 +74,9 @@ fn startup_limit(payload: &[u8]) -> Duration {
         .and_then(|value| value.get("operation")?.as_str())
     {
         Some("daemon_lifecycle_decide") => DAEMON_LIFECYCLE_START_TIMEOUT,
+        // A package launcher waits for a service that is only starting; its
+        // own budget says how long.
+        Some("package_intent_parse") => super::client_timeout(payload).max(CLIENT_START_TIMEOUT),
         _ => CLIENT_START_TIMEOUT,
     }
 }
@@ -104,14 +107,17 @@ fn swarm_lookup(envelope: &serde_json::Value) -> bool {
         )
 }
 
+fn context_tool_watch(envelope: &serde_json::Value) -> bool {
+    envelope["operation"] == "context_agent"
+        && envelope["request"]["query"]["input"]["action"] == "watch"
+}
+
 /// Diagnostics and publication handoffs need the existing resident. Config
 /// and policy commands can fall back to their one-shot equivalents.
-fn requires_live_resident(payload: &[u8]) -> bool {
-    crate::strict_json_value(payload).is_ok_and(|envelope| {
-        envelope["operation"] == "resident_health"
-            || needs_same_live_runtime(&envelope)
-            || swarm_lookup(&envelope)
-    })
+fn requires_live_resident(envelope: &serde_json::Value) -> bool {
+    envelope["operation"] == "resident_health"
+        || needs_same_live_runtime(envelope)
+        || swarm_lookup(envelope)
 }
 
 fn retain_live_failure(
@@ -227,6 +233,8 @@ pub(super) fn client_request_with_deadline(
     overall_deadline: Instant,
     client_lease: &lease::ClientLease,
 ) -> Result<Vec<u8>, String> {
+    let grant = crate::local_cli_hook_grant_plan::prepare(payload);
+    let payload = grant.as_deref().unwrap_or(payload);
     let handoff = crate::resident_hook_handoff::prepare(payload)?;
     let payload = handoff
         .as_ref()
@@ -257,6 +265,12 @@ pub(super) fn client_request_with_deadline(
     }
     if let Some(plan) = &handoff {
         result = result.and_then(|reply| plan.project(reply));
+    }
+    if grant.is_some() {
+        result = result.map(|reply| {
+            crate::local_cli_hook_grant_plan::project(payload, &reply)
+                .unwrap_or_else(crate::local_cli_hook_grant_plan::rejected)
+        });
     }
     let result = result.map(|reply| {
         crate::codex_request_resume_worker::project(payload, &reply, overall_deadline)
@@ -300,6 +314,9 @@ fn client_request_with_deadline_inner(
     if let Some(answer) = crate::runner_authority_op::client_identity(state_base, payload) {
         return answer;
     }
+    if let Some(answer) = crate::hook_adapter_op::codex_live_input::client_projection(payload) {
+        return answer;
+    }
     let mut ask_owner = || {
         retain_live_failure(
             try_home_states(
@@ -316,10 +333,17 @@ fn client_request_with_deadline_inner(
     if let Some(response) = observe(Phase::ClientDiscovery, &mut ask_owner)? {
         return Ok(response);
     }
-    if requires_live_resident(payload) {
-        // Nothing is serving, which is the answer. Stop before the startup
-        // lock, the restart budget and the spawn below them.
-        return Err("native_resident_not_serving".to_owned());
+    if let Ok(envelope) = crate::strict_json_value(payload) {
+        if context_tool_watch(&envelope) {
+            // A metadata poll cannot start a resident. Keep an uncertain
+            // delivery distinct from absence so it can retry silently.
+            return Err(last_failure
+                .take()
+                .unwrap_or_else(|| "native_resident_not_serving".to_owned()));
+        }
+        if requires_live_resident(&envelope) {
+            return Err("native_resident_not_serving".to_owned());
+        }
     }
     if Instant::now() >= overall_deadline {
         return Err("native_client_deadline_exceeded".to_owned());

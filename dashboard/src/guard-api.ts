@@ -73,6 +73,8 @@ import type {
   SupplyChainRepairResult,
   SupplyChainSnapshot,
   GuardSettingsPayload,
+  GuardPulseConfirmation,
+  GuardPulseSettingsPayload,
   GuardSettingsExport,
   GuardHarnessPosturePatch,
   GuardSettings,
@@ -101,6 +103,7 @@ import { normalizeApprovalExtensionCoverage } from "./approval-extension-coverag
 import { normalizeApprovalExtensionRecommendation } from "./approval-extension-recommendation";
 import { normalizeRuntimeUpgradeAdvice } from "./runtime-upgrade-advice";
 import { observeDashboardBuild } from "./dashboard-build";
+import { withDeadline } from "./use-automatic-retry";
 import {
   decisionRefusedSession,
   decisionSessionCandidates,
@@ -244,6 +247,30 @@ async function readJson<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
     throw new Error(await requestErrorMessage(response, `Request failed with ${response.status}`));
   }
   return (await response.json()) as T;
+}
+
+/** Longer than a busy Guard needs for these reads, so only one that hangs runs into it. */
+export const STATE_READ_LIMIT_MS = 20_000;
+
+/**
+ * A read that ends even when Guard takes the request and never answers. The
+ * dashboard polls one read at a time, so a hung one would stop it for good.
+ */
+export async function readJsonInTime<T>(
+  input: RequestInfo,
+  init: Pick<RequestInit, "signal"> = {},
+  limitMs = STATE_READ_LIMIT_MS,
+): Promise<T> {
+  const request = new AbortController();
+  const cancel = () => request.abort();
+  if (init.signal?.aborted) cancel();
+  init.signal?.addEventListener("abort", cancel);
+  try {
+    return await withDeadline(readJson<T>(input, { signal: request.signal }), limitMs);
+  } finally {
+    init.signal?.removeEventListener("abort", cancel);
+    request.abort();
+  }
 }
 
 export class GuardOperationTimeoutError extends Error {
@@ -1314,7 +1341,13 @@ export async function fetchReleaseFeedApi(input: RequestInfo, init?: RequestInit
 
 /** The browser protection routes (BP-T073, BP-T074): reads, and previewed proof-bound changes. */
 export async function fetchBrowserProtectionApi(input: string, init?: RequestInit): Promise<Response> {
-  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
+  if (input === "/v1/browser/drivers/unlisted") {
+    if ((init?.method ?? "GET").toUpperCase() !== "GET" || init?.body != null) {
+      throw new Error("Invalid browser protection API path");
+    }
+    return fetchWithGuardAuth(input, init);
+  }
+  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|weekly-note|secrets(?:\/remove)?|signed-in(?:\/forget)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
@@ -1682,6 +1715,8 @@ export function parseDecisionV2(raw: unknown): GuardDecisionV2 | null {
 type LegacyPackageActionMetadata = Readonly<{
   recognized: boolean;
   action: GuardAction | null;
+  /** Set for a start the package launcher held itself, which names no agent tool. */
+  start?: { targets: string[]; command: string };
 }>;
 
 /** Recognize the historical package-receipt metadata shape without treating it as a typed action envelope. */
@@ -1700,7 +1735,60 @@ function parseLegacyPackageActionMetadata(raw: unknown): LegacyPackageActionMeta
     return { recognized: false, action: null };
   }
   const action = raw["policy_action"];
-  return { recognized: true, action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null };
+  return {
+    recognized: true,
+    action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null,
+    ...(raw["tool_name"] == null
+      ? { start: { targets: raw["package_targets"], command: raw["redacted_command"] } }
+      : {}),
+  };
+}
+
+/**
+ * A tool call that Guard's relay judged has no hook event. Its envelope holds the exact version an
+ * Always allow binds to, and names no action, so nothing in it can contradict the row's decision.
+ */
+function isExactToolTargetEnvelope(raw: unknown): boolean {
+  return isRecord(raw)
+    && raw["exact_identity_kind"] === "tool-target"
+    && typeof raw["exact_context_token"] === "string"
+    && raw["schema_version"] === undefined
+    && raw["event_name"] === undefined
+    && !Object.keys(raw).some(isActionBearingKey);
+}
+
+/** The tool such an envelope names, in the shape the page reads for a hook's MCP call, or null when it names none. */
+function parseRelayedToolEnvelope(raw: unknown, harness: string): GuardActionEnvelope | null {
+  if (!isRecord(raw) || !isExactToolTargetEnvelope(raw)) return null;
+  const server = raw["mcp_server"];
+  const tool = raw["mcp_tool"];
+  const payload = raw["raw_payload_redacted"] ?? {};
+  if (typeof server !== "string" || typeof tool !== "string" || !isRecord(payload)) return null;
+  return {
+    schema_version: 1,
+    action_id: "",
+    harness,
+    event_name: "",
+    action_type: "mcp_tool",
+    workspace: null,
+    workspace_hash: null,
+    tool_name: tool,
+    command: null,
+    prompt_excerpt: null,
+    prompt_text: null,
+    target_paths: [],
+    network_hosts: [],
+    mcp_server: server,
+    mcp_tool: tool,
+    package_manager: null,
+    package_name: null,
+    command_category: null,
+    package_intent_kind: null,
+    package_targets: [],
+    pre_execution_result: null,
+    script_name: null,
+    raw_payload_redacted: payload,
+  };
 }
 
 const DECISION_SCOPE_VALUES: ReadonlySet<string> = new Set([
@@ -1746,13 +1834,15 @@ export function normalizeApprovalRequest(item: RawGuardApprovalRequest): GuardAp
   const extensionCoverage = normalizeApprovalExtensionCoverage(rawExtensionCoverage);
   const policyAction = normalizeGuardAction(item.policy_action);
   const decisionV2 = parseDecisionV2(item.decision_v2_json);
-  const actionEnvelope = parseActionEnvelope(item.action_envelope_json);
+  const actionEnvelope = parseActionEnvelope(item.action_envelope_json)
+    ?? parseRelayedToolEnvelope(item.action_envelope_json, item.harness);
   const legacyActionMetadata = parseLegacyPackageActionMetadata(item.action_envelope_json);
   const hasUnknownPolicyAction = !isRecognizedGuardActionInput(item.policy_action);
   const hasMalformedActionEnvelope =
     item.action_envelope_json !== undefined &&
     item.action_envelope_json !== null &&
     actionEnvelope === null &&
+    !isExactToolTargetEnvelope(item.action_envelope_json) &&
     !(legacyActionMetadata.recognized && legacyActionMetadata.action !== null);
   const hasContradictoryActionEnvelope =
     (actionEnvelope !== null &&
@@ -1840,6 +1930,7 @@ export function normalizeApprovalRequest(item: RawGuardApprovalRequest): GuardAp
     scope_restrictions: hasScopeContract ? scopeRestrictions ?? [] : undefined,
     task_capability_eligibility: hasScopeContract ? taskCapabilityEligibility : undefined,
     action_envelope_json: hasDecisionContractError ? null : actionEnvelope,
+    package_start: hasDecisionContractError ? null : legacyActionMetadata.start ?? null,
     decision_v2_json: hasDecisionContractError ? null : decisionV2,
     ...(extensionRecommendation !== null && !hasDecisionContractError
       ? { extension_recommendation: extensionRecommendation }
@@ -2279,7 +2370,7 @@ export async function fetchInboxState(input: { activeRequestId?: string } = {}):
     return { snapshot, items: snapshot.items };
   }
   const [snapshotPayload, items] = await Promise.all([
-    readJson<RuntimeSnapshotPayload>(
+    readJsonInTime<RuntimeSnapshotPayload>(
       queuePath("/v1/runtime", runtimeSnapshotSearchParams({ ...input, includeItems: false, includeReceipts: false })),
     ),
     fetchAllPendingRequests(),
@@ -2305,12 +2396,13 @@ export async function fetchApprovalPage(input: GuardApprovalPageFilters = {}): P
       status: input.status ?? "pending"
     };
   }
-  const payload = await readJson<ApprovalRequestListPayload>(queuePath("/v1/requests", queueSearchParams(input)));
+  const payload = await readJsonInTime<ApprovalRequestListPayload>(queuePath("/v1/requests", queueSearchParams(input)));
   return normalizeApprovalPage(payload, input.status ?? "pending");
 }
 
 export async function fetchRuntimeSnapshot(
   input: { includeItems?: boolean; includeReceipts?: boolean } = {},
+  init: Pick<RequestInit, "signal"> = {},
 ): Promise<GuardRuntimeSnapshot> {
   if (isGuardDemoMode()) {
     return buildDemoRuntimeSnapshot();
@@ -2318,7 +2410,7 @@ export async function fetchRuntimeSnapshot(
   const params = runtimeSnapshotSearchParams(input);
   const query = params.toString();
   const path = query.length > 0 ? `/v1/runtime?${query}` : "/v1/runtime";
-  const snapshot = await readJson<RuntimeSnapshotPayload>(path);
+  const snapshot = await readJsonInTime<RuntimeSnapshotPayload>(path, init);
   return normalizeRuntimeSnapshot(snapshot);
 }
 
@@ -2465,6 +2557,8 @@ export function buildDemoRuntimeSnapshot(): GuardRuntimeSnapshot {
       },
       workspace_id: "demo-workspace-282f6ff2",
       plan_id: "team",
+      plan_name: "HOL Gold",
+      plan_credits: "26% of plan usage used, checked 5 min ago",
       dashboard_url: dashboardUrl,
       inbox_url: inboxUrl,
       fleet_url: fleetUrl,
@@ -2493,11 +2587,11 @@ export function buildDemoRuntimeSnapshot(): GuardRuntimeSnapshot {
   };
 }
 
-export async function fetchInventory(): Promise<GuardInventoryItem[]> {
+export async function fetchInventory(signal?: AbortSignal): Promise<GuardInventoryItem[]> {
   if (isGuardDemoMode()) {
     return [];
   }
-  const payload = await readJson<{ items: RawGuardInventoryItem[] }>("/v1/inventory");
+  const payload = await readJson<{ items: RawGuardInventoryItem[] }>("/v1/inventory", { signal });
   return normalizeInventory(payload.items);
 }
 
@@ -2540,7 +2634,16 @@ export async function fetchSettings(init?: Pick<RequestInit, "signal">): Promise
   return readJson<GuardSettingsPayload>("/v1/settings", init);
 }
 
-export type AgentNetworkContextRecipient = { key_id: string; uaid: string };
+export async function cancelAgentNetworkContextSend(digest: string) {
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error();
+  const response = await fetchWithGuardAuth(`/v1/agent-network/hooks/effect/${digest}/cancel`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+  });
+  const result = response.ok && await response.json();
+  if (result?.state !== "canceled" || result.effect_digest !== digest) throw new Error();
+}
+
+export type AgentNetworkContextRecipient = { key_id: string; uaid: string; owner_questions?: boolean; local_label?: string };
 export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
 export type AgentNetworkPendingContextSend = {
   can_cancel?: boolean;
@@ -2565,6 +2668,8 @@ export type AgentNetworkLocalStatus = {
     network_id: string;
     device_enrollment_ref?: string;
     local_app_setup?: boolean;
+    can_start_codex?: boolean;
+    can_start_omp?: boolean;
     display_name: string;
     can_invite: boolean;
     membership_removed?: boolean;
@@ -2630,7 +2735,7 @@ export type AgentNetworkPreparedInvite = {
   relayQueued: boolean;
 };
 
-export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string };
+export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string; device_key_id?: string };
 
 export async function connectAgentNetworkRelay(pairingCode: string): Promise<{ relay_uaid: string | null }> {
   return readJson("/v1/agent-network/connect-relay", {
@@ -2653,6 +2758,8 @@ export async function prepareAgentNetworkInvite(
   keyPackage: string,
   confirmedRelayUaid?: string,
   mode: "approve" | "lookup" = "approve",
+  ownerQuestions = false,
+  localLabel?: string,
 ): Promise<AgentNetworkPreparedInvite | "queue_full" | "invalid_request" | "already_member" | "connect_owner"> {
   type Prepared = AgentNetworkMembershipUpdate & {
     mls_epoch?: number;
@@ -2672,6 +2779,8 @@ export async function prepareAgentNetworkInvite(
       [mode === "lookup" ? "receipt_for_package" : "key_package"]: keyPackage,
       confirmed_relay_uaid: confirmedRelayUaid,
       deliver_invite: confirmedRelayUaid ? true : undefined,
+      owner_questions: ownerQuestions || undefined,
+      local_label: localLabel,
     }),
   });
   if (mode === "lookup" && result.status !== 200) throw new Error("Invite unavailable");
@@ -2798,7 +2907,7 @@ export type NetworkSenderSelection = { scope: string; profile_id: string; name: 
 
 export function prepareAgentNetworkContext(input: {
   sender?: NetworkSenderSelection;
-  disclosure?: "work-request-v1";
+  disclosure?: "work-request-v1" | "question-v1" | "owner-question-v1";
   networkId: string;
   recipientKeyId: string;
   packageId: string;
@@ -3233,11 +3342,11 @@ function normalizeInventory(items: RawGuardInventoryItem[] | null | undefined): 
   });
 }
 
-export async function fetchReceipts(): Promise<GuardReceipt[]> {
+export async function fetchReceipts(signal?: AbortSignal): Promise<GuardReceipt[]> {
   if (isGuardDemoMode()) {
     return getDemoReceipts();
   }
-  const payload = await readJson<{ items: RawGuardReceipt[] }>("/v1/receipts");
+  const payload = await readJson<{ items: RawGuardReceipt[] }>("/v1/receipts", { signal });
   return normalizeReceipts(payload.items);
 }
 
@@ -3371,11 +3480,14 @@ function buildReceiptAnalyticsFromSample(receipts: GuardReceipt[]): GuardReceipt
   };
 }
 
+/** Shared by every page that shows it, so it ends by itself instead of with one of those pages. */
+const ANALYTICS_READ_LIMIT_MS = 30_000;
+
 export async function fetchReceiptAnalytics(): Promise<GuardReceiptAnalytics> {
   if (isGuardDemoMode()) {
     return buildReceiptAnalyticsFromSample(getDemoReceipts());
   }
-  const payload = await readJson<unknown>("/v1/receipts/analytics?activity_days=90&trend_days=7&top_limit=8");
+  const payload = await readJsonInTime<unknown>("/v1/receipts/analytics?activity_days=90&trend_days=7&top_limit=8", {}, ANALYTICS_READ_LIMIT_MS);
   const normalized = normalizeReceiptAnalytics(payload);
   if (!normalized) {
     throw new Error("Invalid receipt analytics payload");
@@ -3622,11 +3734,11 @@ export async function createCommandPolicyExceptionRequest(
   });
 }
 
-export async function fetchPolicies(): Promise<GuardPolicyDecision[]> {
+export async function fetchPolicies(signal?: AbortSignal): Promise<GuardPolicyDecision[]> {
   if (isGuardDemoMode()) {
     return getDemoPolicy("codex");
   }
-  const payload = await readJson<{ items: GuardPolicyDecision[] }>("/v1/policy");
+  const payload = await readJson<{ items: GuardPolicyDecision[] }>("/v1/policy", { signal });
   return payload.items;
 }
 
@@ -4048,7 +4160,10 @@ export async function repairApprovalCenter(): Promise<{ repaired: boolean; clear
   if (isGuardDemoMode()) {
     return { repaired: true, cleared: ["locator", "daemon_state"] };
   }
-  const response = await fetchWithGuardAuth("/v1/daemon/repair", { method: "POST" });
+  const response = await fetchWithGuardAuth("/v1/daemon/repair", {
+    method: "POST",
+    signal: AbortSignal.timeout(15_000),
+  });
   if (!response.ok) {
     throw new Error(`Repair failed with ${response.status}`);
   }
@@ -5418,7 +5533,7 @@ export async function pollApprovalGatePulse(requestId: string): Promise<{ status
 export async function confirmApprovalGatePulseEnrollment(payload: {
   request_id: string;
   cooldown_seconds: 0 | 900 | 3600;
-}): Promise<GuardSettingsPayload & { pulse_recovery_code: string }> {
+}): Promise<GuardPulseConfirmation> {
   return readJson("/v1/approval-gate/pulse/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -5430,7 +5545,7 @@ export async function confirmApprovalGatePulseEnrollment(payload: {
  * Return to the approval password. The Pulse layer asks the YID app first;
  * aborting `signal` stops waiting for it.
  */
-export async function disableApprovalGatePulse(signal?: AbortSignal): Promise<GuardSettingsPayload> {
+export async function disableApprovalGatePulse(signal?: AbortSignal): Promise<GuardPulseSettingsPayload> {
   return readJson("/v1/approval-gate/pulse/disable", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -5460,7 +5575,7 @@ export async function setApprovalGatePulseShowCommand(
 export async function recoverApprovalGatePulse(payload: {
   approval_password: string;
   pulse_recovery_code: string;
-}): Promise<GuardSettingsPayload> {
+}): Promise<GuardPulseSettingsPayload> {
   return readJson("/v1/approval-gate/pulse/recover", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

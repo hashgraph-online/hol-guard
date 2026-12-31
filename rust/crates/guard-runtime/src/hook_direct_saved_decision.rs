@@ -39,10 +39,10 @@ use crate::connector_setup::grant_lifts;
 use crate::local_store_read::{open_read_only, STORE_FILE_NAME};
 use crate::policy_store::policy_store_direct_lane::DirectLaneBinding;
 use crate::policy_store::PolicySnapshotStore;
+use custom::custom_grant;
 use guard_command::hook_responses::Object;
 use guard_contracts::{HOOK_RENDER_MAX_BYTES, NATIVE_EXACT_ACTION_MAX_BYTES};
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
@@ -88,6 +88,14 @@ pub(super) struct HintScope<'a> {
 /// The edge result with the daemon's response, for a review the daemon
 /// answers from a saved exact-action decision or an approve-once retry.
 pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDirectDefer> {
+    answer_once(edge, context, false)
+}
+
+fn answer_once(
+    edge: &[u8],
+    context: &Context<'_>,
+    settled: bool,
+) -> Result<Value, HookDirectDefer> {
     let mut parsed = reviewed_edge(edge, PRE_TOOL_USE)?;
     let result = parsed
         .get("result")
@@ -131,6 +139,7 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
     // The driver is recorded before the read snapshot opens (BP-T065).
     let site_selectors = site_grant::selectors(context, &result);
     let custom;
+    let left;
     let store_path = Path::new(context.guard_home).join(STORE_FILE_NAME);
     {
         let connection = open_read_only(&store_path)
@@ -168,8 +177,8 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
             Ok(token) if store.decided(Some(token))? => {
                 let saved = saved_response(context, &store, &result, token)?;
                 if let Some(response) = saved {
-                    admit_if_accepted(context, &response);
-                    hand_approval_to_relay(context, &response);
+                    let handed = hand_approval_to_relay(context, &response);
+                    admit_if_accepted(context, &response, !handed);
                     parsed["harness_response"] = response;
                     return Ok(parsed);
                 }
@@ -180,13 +189,24 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
             Err(_) if store.decided(None)? => return Err(HookDirectDefer::SavedDecision),
             Err(_) => {}
         }
+        // Text the person lets go from this place to this site is no reason to ask.
+        left = (!settled)
+            .then(|| leaving::settled(context, &connection, &result))
+            .flatten();
         // A site grant answers the review a saved exact decision left standing.
-        if let Some(response) = site_grant::answer(context, &connection, &result, &site_selectors)?
-        {
-            admit_if_accepted(context, &response);
-            parsed["harness_response"] = response;
-            return Ok(parsed);
+        if left.is_none() {
+            if let Some(response) =
+                site_grant::answer(context, &connection, &result, &site_selectors)?
+            {
+                admit_if_accepted(context, &response, !site_selectors.relay);
+                parsed["harness_response"] = response;
+                return Ok(parsed);
+            }
         }
+    }
+    // Out of the snapshot, as an approve-once spend writes.
+    if let Some(left) = left {
+        return leaving::answer(context, parsed, left);
     }
     // The custom allow lifts only an overridable review due to non-recognition,
     // so it never weakens a block, a floor or a risk signal on the operands.
@@ -198,15 +218,15 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
         }
         let response =
             render(context.harness, &allowed, "accepted").ok_or(HookDirectDefer::SavedDecision)?;
-        admit_if_accepted(context, &response);
+        admit_if_accepted(context, &response, true);
         parsed["harness_response"] = response;
         return Ok(parsed);
     }
     let (response, notice) = match consume::answer(context, &result, &exact, receipt, &artifact_id)?
     {
         Some(response) => {
-            admit_if_accepted(context, &response);
-            hand_approval_to_relay(context, &response);
+            let handed = hand_approval_to_relay(context, &response);
+            admit_if_accepted(context, &response, !handed);
             (response, None)
         }
         None => {
@@ -231,43 +251,6 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
         parsed[crate::hook_direct::CONNECTOR_NOTICE_FIELD] = notice;
     }
     Ok(parsed)
-}
-
-/// `native_local_cli_grant_response` for this review: the custom rule the
-/// daemon reads before any saved decision, or `None` when none applies. The
-/// daemon reads it only for a review it holds at a review action, and
-/// resolves the launch against `Path.home()` and `os.environ`, which it
-/// published as `environment`.
-fn custom_grant(
-    context: &Context<'_>,
-    result: &Object,
-    environment: &BTreeMap<String, String>,
-) -> Option<ReviewVerdict> {
-    if !result
-        .get("policy_action")
-        .and_then(Value::as_str)
-        .is_some_and(|action| REVIEW_ACTIONS.contains(&action))
-    {
-        return None;
-    }
-    let user_home = review_request::expanded_home(environment);
-    super::local_cli::review_grant(&super::local_cli::RuleCheck {
-        // The recorded payload keeps the execution environment the hook
-        // stamped, whose `PATH` the launch resolves with.
-        payload: Some(context.recorded_payload),
-        harness: context.harness,
-        workspace: context.workspace,
-        home_dir: context.home_dir,
-        guard_home: context.guard_home,
-        // The daemon pauses no review in Watch, so this lane never records.
-        recording_only: false,
-        launch_env: user_home
-            .as_deref()
-            .map(|user_home| super::local_cli::LaunchEnv {
-                user_home,
-                env: environment,
-            }),
-    })
 }
 
 /// `native_saved_decision_response` for a token with an exact decision: the
@@ -355,11 +338,12 @@ fn blocked_verdict(result: &Object, reason_code: &str, reason: &str) -> Object {
 /// (`native_admitted_call`).
 /// An answer that rests on an Allow once records it only once that approval
 /// is spent ([`consume::after_spend`]).
-fn admit_if_accepted(context: &Context<'_>, response: &Value) {
+/// Guard's relay records the step of a call left or handed to it, which is not `decided` here.
+fn admit_if_accepted(context: &Context<'_>, response: &Value, decided: bool) {
     if crate::native_admitted_call::accepted(response.get("approval_reuse_status")) {
         let (guard_home, harness) = (context.guard_home.to_owned(), context.harness.to_owned());
         let payload = context.payload.clone();
-        let live = live::call(context);
+        let live = decided.then(|| live::call(context)).flatten();
         consume::after_spend(move || {
             if let Some(call) = live {
                 call.acted_soon();
@@ -373,22 +357,17 @@ fn admit_if_accepted(context: &Context<'_>, response: &Value) {
 /// harness runs the server inside it (`relay_approved_call.rs`). Like the admission, a handoff
 /// resting on an Allow once waits for its spend, so a call the daemon answered first is never
 /// left claimable for the relay a second time.
-fn hand_approval_to_relay(context: &Context<'_>, response: &Value) {
+fn hand_approval_to_relay(context: &Context<'_>, response: &Value) -> bool {
     if !crate::native_admitted_call::accepted(response.get("approval_reuse_status")) {
-        return;
+        return false;
     }
     let launch = review_request::browser::HookLaunch {
         workspace: Some(context.workspace),
         home_dir: Some(context.home_dir),
     };
-    if let Some(approved) = site_grant::relay::approved_call(
-        context.harness,
-        context.payload,
-        context.guard_home,
-        launch,
-    ) {
-        consume::after_spend(move || approved.record());
-    }
+    site_grant::relay::approved_call(context.harness, context.payload, context.guard_home, launch)
+        .map(|approved| consume::after_spend(move || approved.record()))
+        .is_some()
 }
 
 pub(crate) fn render(harness: &str, verdict: &Object, status: &str) -> Option<Value> {
@@ -474,6 +453,11 @@ mod lookup;
 pub(crate) mod root_grant;
 #[path = "hook_direct_site_grant.rs"]
 pub(crate) mod site_grant;
+
+#[path = "hook_direct_saved_custom.rs"]
+mod custom;
+#[path = "hook_direct_leaving.rs"]
+mod leaving;
 
 #[path = "hook_direct_saved_exact_command.rs"]
 mod exact_command;

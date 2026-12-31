@@ -39,6 +39,10 @@ pub struct WorkspaceWrites {
     pub max_entries: usize,
     /// Bytes of file content the snapshot may hold and a publish may write.
     pub max_bytes: usize,
+    /// Refuse a run that left a withheld name, not just drop it.
+    pub refuse_withheld: bool,
+    /// The names a run may read but not make, change or remove.
+    pub protected: fn(&Path) -> bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -90,7 +94,7 @@ fn survey(
     Ok(walk.nodes)
 }
 
-fn linked(metadata: &std::fs::Metadata) -> bool {
+pub(super) fn linked(metadata: &std::fs::Metadata) -> bool {
     metadata.file_type().is_symlink() || metadata.file_attributes() & REPARSE_POINT != 0
 }
 
@@ -105,7 +109,7 @@ fn exceeded() -> io::Error {
 /// alternate data stream, a short `~1` alias such as `GIT~1`, or a trailing
 /// dot or space that the Win32 layer drops. Writing one into the live
 /// workspace could land on a withheld name, so a copy holding one is refused.
-fn aliased(name: &std::ffi::OsStr) -> bool {
+pub(super) fn aliased(name: &std::ffi::OsStr) -> bool {
     let name = name.to_string_lossy();
     if name.contains(':') || name.ends_with('.') || name.ends_with(' ') {
         return true;
@@ -224,7 +228,7 @@ fn missing(error: &io::Error) -> bool {
 /// from. A change in a withheld path never reaches this point, because the
 /// walk of the snapshot skips withheld names.
 pub(super) fn publish_changes(
-    workspace: &Path,
+    live: &Directory,
     snapshot: &Path,
     before: &Manifest,
     withhold: &dyn Fn(&Path) -> bool,
@@ -232,9 +236,9 @@ pub(super) fn publish_changes(
 ) -> io::Result<()> {
     let after = survey(snapshot, withhold, writes)?;
     let changes = changes(&before.nodes, &after);
-    let live = Directory::open(workspace)?;
+    live.verify()?;
     let staged = Directory::open(snapshot)?;
-    apply(&live, &staged, &changes, &after, withhold, writes)
+    apply(live, &staged, &changes, &after, withhold, writes)
 }
 
 fn apply(
@@ -275,6 +279,7 @@ fn apply(
         if withhold(path) {
             return Err(bound_fs::changed());
         }
+        super::withheld_left::refuse_protected(path, writes.protected)?;
     }
     // Check the live side for everything that could conflict.
     for (path, digest) in &changes.removed_files {

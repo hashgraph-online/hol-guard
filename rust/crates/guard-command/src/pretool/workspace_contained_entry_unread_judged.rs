@@ -96,8 +96,27 @@ fn runs_alone(
     if parsed_in_full(parts).is_none() {
         return !named;
     }
+    // The payload still holds a first `cd` into the folder the box starts in.
+    // The parts are sent behind that same step, so their paths are read there.
+    let folder = call
+        .context
+        .cwd
+        .and_then(|cwd| std::fs::canonicalize(cwd).ok());
+    let home = call.context.home_dir.map(Path::new);
+    let whole = (call.payload.pointer("/tool_input/command"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|whole| {
+            folder.as_deref().is_some_and(|folder| {
+                super::launch_folder::without_entering(whole, folder, home) == Some(text)
+            })
+        });
+    let step = whole.and_then(|whole| whole.strip_suffix(text));
+    let (text, parts) = match (whole, step) {
+        (Some(whole), Some(step)) => (whole, format!("{step}{parts}")),
+        _ => (text, parts.to_owned()),
+    };
     let mut payload =
-        crate::pretool::generic::command_rewrite::payload_with_command(call.payload, text, parts);
+        crate::pretool::generic::command_rewrite::payload_with_command(call.payload, text, &parts);
     if payload == *call.payload {
         return text == parts;
     }

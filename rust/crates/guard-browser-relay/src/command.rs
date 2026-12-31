@@ -83,6 +83,10 @@ pub struct CommandFacts {
     /// The command's session shows the browser's own error page, which holds no site's content.
     /// Always false for a URL-bearing command.
     pub error_page: bool,
+    /// The site the session's page is leaving and the one site the browser said it is moving to,
+    /// while that load is under way: the command acts on one of the two. `None` when no load is
+    /// under way, either site is unknown, or the browser named more than one destination.
+    pub moving: Option<(String, String)>,
 }
 
 /// Longest destination URL carried into a decision; a longer one is decided with none.
@@ -106,6 +110,12 @@ pub trait RelayDecider {
     /// script, a timer, a form, a redirect or the driver. A hold fails the load at once.
     fn page_load(&mut self, load: &PageLoad) -> RelayDecision {
         self.decide(&load.facts())
+    }
+
+    /// The cookies the browser gets before the forwarded page load `load` leaves, as
+    /// `Network.setCookie` takes each of them.
+    fn sign_in_for(&mut self, _load: &PageLoad) -> Vec<Value> {
+        Vec::new()
     }
 
     /// Decides a download of a browser the relay started, once it is complete in the holding
@@ -206,6 +216,7 @@ pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
         page_site,
         input_release: input_release(command),
         error_page: !url_bearing && tracker.error_page(command.session_id.as_deref()),
+        moving: (!url_bearing).then(|| tracker.moving(scope)).flatten(),
     }
 }
 

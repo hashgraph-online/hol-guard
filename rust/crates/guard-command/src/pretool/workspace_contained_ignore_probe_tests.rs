@@ -122,3 +122,39 @@ fn an_untracked_go_build_cache_holds_no_work() {
     git(&repo, &["add", "--force", ".gocache/trim.txt"]);
     assert!(!ignores(".gocache"));
 }
+
+/// A tracked file renamed only in its letters' case is listed under its old
+/// name, and on a disk that ignores case both names open the same file.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_tracked_file_is_found_under_a_name_in_another_case() {
+    let fixture = tempfile::TempDir::new().unwrap();
+    let (home, repo) = (fixture.path().join("home"), fixture.path().join("repo"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&repo).unwrap();
+    let (home, repo) = (home.canonicalize().unwrap(), repo.canonicalize().unwrap());
+    git(&repo, &["init", "--quiet"]);
+    write(&repo.join(".gitignore"), "*.log\n");
+    write(&repo.join("Kept.log"), "work");
+    write(&repo.join("free.log"), "output");
+    git(&repo, &["add", "--force", "Kept.log"]);
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap(),
+        environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],
+        environment_digest: "0".repeat(64),
+        home: home.to_str().map(str::to_owned),
+        git_config_no_system: true,
+        ..Default::default()
+    };
+    let ignores = |operand: &str| {
+        let context = PathContext {
+            home_dir: home.to_str(),
+            cwd: repo.to_str(),
+            ..PathContext::default()
+        };
+        IgnoreProbe::new(context, Some(&environment)).ignores(operand)
+    };
+    assert!(ignores("free.log"));
+    assert!(!ignores("Kept.log"));
+    assert!(!ignores("kept.log"));
+}

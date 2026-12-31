@@ -26,6 +26,7 @@
 
 use std::path::{Path, PathBuf};
 
+use guard_command::browser_first_party_drivers::first_party_profile_mode;
 use guard_command::hook_adapter_browser::{server_launch, LaunchLookup, ServerLaunch};
 use serde_json::{Map, Value};
 
@@ -62,7 +63,7 @@ fn home(reported: Option<&str>) -> Option<PathBuf> {
     }
     #[cfg(not(test))]
     {
-        std::env::var_os("HOME")
+        crate::mcp_relay_args::user_home()
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
     }
@@ -156,9 +157,37 @@ pub(super) fn declared_entries(
     (!entries.is_empty()).then_some(entries)
 }
 
+/// Whether the user's or a project's configuration declares a server that Claude Code would name
+/// `server` in a tool name, where every character outside letters, digits, `_` and `-` reads as
+/// `_`. `None` when the session directory is unknown or a file cannot be read.
+pub(super) fn claude_code_declares(
+    server: &str,
+    cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> Option<bool> {
+    let home = home(home_dir)?;
+    let cwd = Path::new(cwd?);
+    if !cwd.is_absolute() {
+        return None;
+    }
+    let select = Select::ToolName(tool_name_token(server));
+    Some(!claude_code_entries(&home, cwd, &select)?.is_empty())
+}
+
+/// `name` as Claude Code spells it in a tool name, without regard to case.
+fn tool_name_token(name: &str) -> String {
+    name.chars()
+        .map(|ch| match ch {
+            '-' => '_',
+            ch if ch.is_ascii_alphanumeric() => ch.to_ascii_lowercase(),
+            _ => '_',
+        })
+        .collect()
+}
+
 /// Every server entry `harness` reads in a session at `cwd`, from the user's settings and from
 /// the project's. `None` when one of those files cannot be read.
-pub(crate) fn every_entry(
+pub(crate) fn every_server_entry(
     harness: &str,
     home: &Path,
     cwd: &Path,
@@ -211,6 +240,15 @@ fn local_launch(entry: &Map<String, Value>) -> Option<ServerLaunch> {
     server_launch(&command, &args)
 }
 
+/// Whether an entry launches a browser of its own rather than one the person uses.
+pub(crate) fn starts_own_browser(entry: &Map<String, Value>) -> bool {
+    use guard_contracts::BrowserProfileModeV1::{RemoteDebugging, Shared};
+    local_launch(entry).is_some_and(|launch| {
+        let mode = first_party_profile_mode(launch.args.iter().map(String::as_str));
+        !matches!(mode, RemoteDebugging | Shared)
+    })
+}
+
 /// Whether an entry's launch is Guard's own relay, and the launch it wraps.
 pub(crate) enum Relayed {
     /// Not a relay launch: the entry's own command runs.
@@ -236,7 +274,7 @@ pub(crate) fn relayed_launch(command: &str, args: &[String]) -> Relayed {
 }
 
 /// Whether `command` resolves to the executable this process runs from.
-fn own_executable(command: &str) -> bool {
+pub(crate) fn own_executable(command: &str) -> bool {
     let command = Path::new(command);
     if !command.is_absolute() {
         return false;
@@ -384,6 +422,8 @@ enum Select<'a> {
     Name(&'a str),
     /// Every entry whose name, with its dashes turned into underscores, is this token.
     Token(String),
+    /// Every entry whose name reads as this token in a Claude Code tool name.
+    ToolName(String),
     /// Every entry.
     Every,
     /// Every entry whose command and arguments, joined by spaces, are this command line.
@@ -404,6 +444,7 @@ fn push_entries(
         let selected = match select {
             Select::Name(server) => name == server,
             Select::Token(token) => name.replace('-', "_") == *token,
+            Select::ToolName(token) => tool_name_token(name) == *token,
             Select::Every | Select::Command(_) => true,
         };
         if !selected {

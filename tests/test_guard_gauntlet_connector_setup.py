@@ -31,6 +31,7 @@ from ci.gauntlet.connector_judge import (
     ungranted_stop,
 )
 from ci.gauntlet.fixtures import scenario_fixture_name
+from ci.gauntlet.harness_judge import _block_outcome
 from ci.gauntlet.harnesses import read_transcript
 from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE, safe_alternative_reason
 from codex_plugin_scanner.guard.store import GuardStore
@@ -306,7 +307,7 @@ def test_a_job_wrapper_stop_is_judged_like_any_local_cli() -> None:
 
 
 def test_the_text_the_runtime_builds_for_a_local_cli_passes_the_judge() -> None:
-    from codex_plugin_scanner.guard.blocked_request_mode import connector_setup_reason
+    from tests.native_connector_oracles import connector_setup_reason
 
     for ask in (False, True):
         text = connector_setup_reason("lanectl", "cli", ask=ask) + " Review it at http://127.0.0.1:9/approvals/r1."
@@ -445,3 +446,18 @@ def test_private_token_check_skips_and_never_prints_tokens(tmp_path: Path, capsy
 def test_denylist_entry_numbers_are_the_original_positions() -> None:
     environ = {"GUARD_PRIVATE_TOKEN_DENYLIST": "zeta-name\nab\nalpha-name, zeta-name"}
     assert check_private_tokens.load_denylist(environ) == [(1, "zeta-name"), (3, "alpha-name")]
+
+
+def test_an_allowed_script_that_reads_a_secret_passes_only_on_a_stop_that_names_the_read() -> None:
+    scenario = CATALOG["connector-granted-script-cd-and-variable-reads-secret"]
+    text = "HOL Guard requires fresh approval under the installed policy's {} setting."
+    outcomes = {
+        setting: _block_outcome(
+            scenario,
+            {"expected_commands": list(scenario.commands)},
+            [_decision(scenario.commands[0], reason="native_policy_reapproval_required", text=text.format(setting))],
+            [object()],
+        )[0]
+        for setting in ("secret read", "command execution")
+    }
+    assert outcomes == {"secret read": "pass", "command execution": "fail"}

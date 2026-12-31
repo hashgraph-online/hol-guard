@@ -173,6 +173,15 @@ fn a_read_that_names_no_page_is_covered_on_the_site_a_granted_navigation_opened(
         .snapshot()
         .expect("the grant covers a read of the page it opened");
     assert_eq!(read["approval_reuse_status"], json!("accepted"));
+    let settings = Path::new(&home).join("config.toml");
+    std::fs::write(
+        &settings,
+        "browser_blocked_sites = [\"docs.example.test\"]\n",
+    )
+    .unwrap();
+    assert_eq!(session.snapshot(), None, "no grant covers a blocked site");
+    std::fs::remove_file(&settings).unwrap();
+    assert!(session.snapshot().is_some());
     let (_, console) = session.run("browser_console_messages", json!({}));
     assert!(console.is_some(), "a console read stays on the page");
 

@@ -28,7 +28,10 @@ use crate::{CanonicalCommandV1, CommandSegmentV1};
 #[path = "command_sequences_cd_walk.rs"]
 mod cd_walk;
 pub(in crate::pretool) use cd_walk::and_chained_cds;
-use cd_walk::{and_chained_cd_reads, and_chained_cd_reads_before_report, cd_then_read_sequence};
+use cd_walk::{
+    and_chained_cd_reads, and_chained_cd_reads_before_report, cd_then_read_sequence,
+    cds_can_be_followed,
+};
 
 // The flat proof after one leading `cd` checks each step once where it runs,
 // so only the parser bounds its length; an unrolled `for` loop easily passes
@@ -53,9 +56,18 @@ fn separators(model: &CanonicalCommandV1) -> Option<Vec<String>> {
                 .skip(pair[0].span.end)
                 .take(length)
                 .collect();
-            Some(separator.trim().to_owned())
+            Some(joiner(&separator).to_owned())
         })
         .collect()
+}
+
+/// The operator in the text between two steps. A line break that stands there
+/// alone ends the first step as `;` does; one beside an operator only wraps.
+pub(in crate::pretool) fn joiner(gap: &str) -> &str {
+    match gap.trim() {
+        "" if gap.contains('\n') => ";",
+        operator => operator,
+    }
 }
 
 /// A separator after which a segment can run whether or not the leading
@@ -103,8 +115,9 @@ pub(in crate::pretool) fn exact_safe_sequence(
         && (cd_then_read_sequence(model, allow_git_helper_context, context)
             || and_chained_cd_reads(model, allow_git_helper_context, context)
             || and_chained_cd_reads_before_report(model, allow_git_helper_context, context)
-            || cd_walk::read_only_cd_walk(model, allow_git_helper_context, context)
             || created_file_probe(model, context))
+        // Reads each step once where it runs, so it keeps its own bound.
+        || cd_walk::read_only_cd_walk(model, allow_git_helper_context, context)
 }
 
 /// The verified directory a leading plain `cd <dir>` moves to.
@@ -136,12 +149,12 @@ fn leading_cd_target(model: &CanonicalCommandV1, context: PathContext<'_>) -> Op
     })
 }
 
-/// A segment with no known executable counts, unless it only sets an ordinary
-/// shell variable, as `f=README.md` does.
+/// A segment with no known executable counts, unless it only sets ordinary
+/// shell variables, as `f=README.md` and `A=1 B=2` do.
 fn changes_directory(segment: &CommandSegmentV1) -> bool {
     match segment.executable.as_deref() {
         Some(name) => matches!(executable_basename(name), "cd" | "pushd" | "popd"),
-        None => !crate::pretool::git_read_floor::shell_local_assignment(segment),
+        None => !crate::pretool::git_read_floor::settings_step(segment),
     }
 }
 
@@ -197,7 +210,7 @@ pub(in crate::pretool) fn leading_semicolon_cd_nested(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<(String, CanonicalCommandV1)> {
-    if !exact_model(model) || model.segments[1..].iter().any(unfollowed_directory_change) {
+    if !cds_can_be_followed(model, context) {
         return None;
     }
     let separators = separators(model)?;
@@ -241,7 +254,7 @@ pub(in crate::pretool) fn leading_and_cd_nested(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<(String, CanonicalCommandV1, CanonicalCommandV1)> {
-    if !exact_model(model) || model.segments[1..].iter().any(unfollowed_directory_change) {
+    if !cds_can_be_followed(model, context) {
         return None;
     }
     let separators = separators(model)?;

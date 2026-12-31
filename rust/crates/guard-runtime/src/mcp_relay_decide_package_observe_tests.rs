@@ -89,6 +89,7 @@ fn resolved(artifact_hash: Option<&str>) -> Resolved {
         noise: None,
         live: None,
         fill: None,
+        used: None,
     }
 }
 

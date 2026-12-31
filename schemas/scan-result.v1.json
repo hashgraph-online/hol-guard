@@ -23,6 +23,27 @@
     "universal"
   ],
   "properties": {
+    "workspace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["coverage", "findings"],
+      "properties": {
+        "coverage": { "enum": ["complete", "partial", "unavailable"] },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rule_id", "path", "title"],
+            "properties": {
+              "rule_id": { "type": "string" },
+              "path": { "type": "string" },
+              "title": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
     "schema_version": {
       "const": "scan-result.v1"
     },
@@ -347,6 +368,9 @@
         }
       }
     },
+    "findingReviewGap": {
+      "enum": ["git-callers", "git-bindings", "git-environment", "credential-destination"]
+    },
     "findingRef": {
       "type": "object",
       "additionalProperties": false,
@@ -360,6 +384,7 @@
         "filePath": {"type": ["string", "null"]},
         "lineNumber": {"type": ["integer", "null"], "minimum": 1},
         "source": {"type": "string", "minLength": 1},
+        "reviewGap": {"$ref": "#/$defs/findingReviewGap"},
         "explanation": {"$ref": "#/$defs/findingExplanation"}
       }
     },
@@ -377,6 +402,7 @@
         "lineNumber": {"type": ["integer", "null"], "minimum": 1},
         "source": {"type": "string", "minLength": 1},
         "category": {"type": "string", "minLength": 1},
+        "reviewGap": {"$ref": "#/$defs/findingReviewGap"},
         "explanation": {"$ref": "#/$defs/findingExplanation"}
       }
     },

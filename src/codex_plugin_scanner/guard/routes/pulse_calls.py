@@ -45,21 +45,31 @@ def _settings_with_gate(guard_home: Path, gate: dict[str, object]) -> dict[str, 
     return settings_response_payload(guard_home, settings)
 
 
-def _confirmed_reply(guard_home: Path, confirmed: dict[str, object]) -> dict[str, object]:
-    """Answer a confirmed setup. Pulse is on now and the recovery code exists only here.
+def _committed_reply(
+    guard_home: Path, gate: dict[str, object], *, extra: dict[str, object] | None = None
+) -> dict[str, object]:
+    """A successful resident mutation must not become a failed settings read.
 
-    If the full settings response cannot be built or encoded, the gate state
-    the resident returned and the recovery code are sent instead, so the user
-    never loses the code.
+    Send the exact committed public gate even when the optional settings view
+    is unavailable or cannot be encoded. Never re-run the mutation.
     """
-    recovery_code = confirmed.pop("recovery_code", None)
+    extra = extra or {}
     try:
-        response = _settings_with_gate(guard_home, dict(confirmed))
-        response["pulse_recovery_code"] = recovery_code
+        response = _settings_with_gate(guard_home, dict(gate))
+        settings = response.get("settings")
+        if not isinstance(settings, dict) or settings.get("approval_gate") != gate:
+            raise ValueError("settings view lost committed gate")
+        response.update(extra)
         json.dumps(response)  # the reply's encoding; a failure falls back below
-    except Exception:  # the code must reach the user whatever failed
-        response = {"approval_gate": confirmed, "pulse_recovery_code": recovery_code}
+    except Exception:  # only the post-commit projection is optional
+        response = {"approval_gate": gate, **extra}
     return _reply(response)
+
+
+def _confirmed_reply(guard_home: Path, confirmed: dict[str, object]) -> dict[str, object]:
+    """Pulse is on now, and the recovery code exists only in this reply."""
+    recovery_code = confirmed.pop("recovery_code", None)
+    return _committed_reply(guard_home, confirmed, extra={"pulse_recovery_code": recovery_code})
 
 
 def _run(guard_home: Path, action: str, payload: dict[str, object]) -> dict[str, object]:
@@ -116,7 +126,8 @@ def _run(guard_home: Path, action: str, payload: dict[str, object]) -> dict[str,
             approval_gate_input=gate_input,
             settings_change={"kind": "pulse_disable"},
         )
-        return _reply(_settings_with_gate(guard_home, disable_pulse(guard_home, approval_gate_grant=grant).to_dict()))
+        gate = disable_pulse(guard_home, approval_gate_grant=grant)
+        return _committed_reply(guard_home, gate.to_dict())
     # recover
     gate_input = gate_input_from_mapping(payload)
     if gate_input is None:
@@ -125,7 +136,7 @@ def _run(guard_home: Path, action: str, payload: dict[str, object]) -> dict[str,
         guard_home,
         approval_gate_input=replace(gate_input, pulse_recovery_code=_text(payload, "pulse_recovery_code")),
     )
-    return _reply(_settings_with_gate(guard_home, gate.to_dict()))
+    return _committed_reply(guard_home, gate.to_dict())
 
 
 def approval_gate_pulse(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:

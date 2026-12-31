@@ -54,7 +54,16 @@ pub(super) fn grant_line(grant: &Map<String, Value>) -> String {
         first_present(grant, &["site"]),
         show(grant.get("harness")),
         remaining(grant.get("remaining_seconds")),
-    )
+    ) + &unused(grant)
+}
+
+/// Names a grant nobody uses, so the user can remove it.
+fn unused(grant: &Map<String, Value>) -> String {
+    let days = grant.get("unused_days").and_then(Value::as_i64);
+    match days.filter(|_| is_true(grant, "unused")) {
+        Some(days) => format!("  not used for {days} days"),
+        None => String::new(),
+    }
 }
 
 pub(super) fn site_row_line(row: &Map<String, Value>) -> String {
@@ -82,10 +91,37 @@ pub(super) fn site_row_line(row: &Map<String, Value>) -> String {
     )
 }
 
+/// The one status line, then each browser Guard does not protect with the step that fixes it.
+fn protection(read: Option<&Value>) -> String {
+    let headline = read.and_then(|read| read.get("headline"));
+    if !present(headline) {
+        return "Browser protection: status not known. Run hol-guard doctor.\n".to_owned();
+    }
+    let mut text = show(headline) + "\n";
+    for route in rows(read.and_then(|read| read.get("routes"))) {
+        if route.get("state").and_then(Value::as_str) != Some("not_protected") {
+            continue;
+        }
+        text.push_str(&format!(
+            "  Not protected: {} in {}\n",
+            show(route.get("driver_name")),
+            show(route.get("harness_name")),
+        ));
+        let fix = route.get("fix");
+        for (name, lead) in [("label", "  "), ("command", "  Run: ")] {
+            let step = fix.and_then(|fix| fix.get(name));
+            if present(step) {
+                text.push_str(&format!("  {lead}{}\n", show(step)));
+            }
+        }
+    }
+    text
+}
+
 pub(super) fn status(answer: &Map<String, Value>) -> String {
     let sessions = rows(answer.get("sessions"));
     let live = rows(answer.get("live"));
-    let mut text = String::new();
+    let mut text = protection(answer.get("protection"));
     if sessions.is_empty() && live.is_empty() {
         text.push_str("No live browser sessions.\n");
     }
@@ -204,4 +240,9 @@ pub(super) fn forget_preview(preview: &Map<String, Value>) -> String {
         text.push_str(&format!("  {}\n", site_row_line(&row)));
     }
     text
+}
+
+pub(super) fn weekly_note(answer: &Map<String, Value>) -> String {
+    let on = answer.get("on").and_then(Value::as_bool) == Some(true);
+    format!("The weekly note is {}.\n", if on { "on" } else { "off" })
 }

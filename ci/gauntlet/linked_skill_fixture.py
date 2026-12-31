@@ -11,11 +11,13 @@ from __future__ import annotations
 from pathlib import Path
 
 LINKED_SKILL_CASE = "omp-native-search-linked-home-skill-folder"
+SKILL_SEARCH_CASE = "omp-native-shell-searches-an-entered-skill-folder-and-a-tool-log"
 HOME_SKILL_HELPERS_CASE = "omp-native-runs-home-skill-helpers"
 LINKED_SKILL_CASES = (
     LINKED_SKILL_CASE,
     "omp-native-shell-enters-skill-folder-then-reads",
     HOME_SKILL_HELPERS_CASE,
+    SKILL_SEARCH_CASE,
 )
 LINKED_SKILL_ROOT = ".review-cli/skills/review-loop"
 
@@ -42,6 +44,11 @@ def add_linked_skill(home: Path, scenario_id: str | None) -> None:
         path = shared / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8", newline="\n")
+    if scenario_id == SKILL_SEARCH_CASE:
+        # A log a tool wrote in its own folder of the user cache.
+        log = home / ".cache" / "release-check" / "run.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("check started\ncheck finished\n", encoding="utf-8", newline="\n")
     link = home / LINKED_SKILL_ROOT
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(shared, target_is_directory=True)

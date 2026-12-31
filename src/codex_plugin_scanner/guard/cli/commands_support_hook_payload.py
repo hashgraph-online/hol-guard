@@ -9,11 +9,17 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import time
+from contextlib import suppress
+from copy import deepcopy
 from typing import TYPE_CHECKING
 
 from ..approvals import approval_prompt_plan
+from ..native_approval_scope import ApprovalScopeUnavailableError
+from ..native_hook_availability import offline_availability
 from ..native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
-from ..native_hook_render import native_evaluation_has_terminal_policy_action
+from ..native_hook_render import native_posture_granted
+from ..native_stdio import session as native_session
 
 
 def _managed_install_for(store: GuardStore, harness: str) -> dict[str, object] | None:
@@ -55,10 +61,7 @@ def _headless_approval_resolver(
         # user, and the resident that produced the evaluation decides that. A
         # resident that cannot answer leaves the verdict standing rather than
         # opening an approval flow that could only reach the wrong outcome.
-        terminal = native_evaluation_has_terminal_policy_action(
-            args.harness, payload, guard_home=context.guard_home
-        )
-        if terminal is None or terminal:
+        if not native_posture_granted("approval", payload, args.harness, guard_home=context.guard_home):
             return payload
         managed_install = _managed_install_for(store, args.harness)
         approval_flow = approval_prompt_flow(args.harness, managed_install=managed_install)
@@ -68,139 +71,101 @@ def _headless_approval_resolver(
             home_dir=context.home_dir,
         )
 
-        def deliver(queued, *, client=None):
-            payload["approval_requests"] = queued
-            _attach_primary_approval_link(
-                payload, harness=args.harness, approval_center_url=approval_center_url,
-            )
-            payload["approval_center_url"] = approval_center_url
-            payload["review_hint"] = approval_center_hint(
-                context=context,
-                harness=args.harness,
-                approval_center_url=approval_center_url,
-                queued=queued,
-                managed_install=managed_install if client is not None else None,
-                review_url=_preferred_approval_review_url(payload, harness=args.harness),
-            )
-            payload["approval_delivery"] = prompt.get("delivery", {})
-            _localize_pending_approval_copy(payload, harness=args.harness)
-            request_ids = [item.get("request_id") if isinstance(item, dict) else None for item in queued]
-            request = {
-                "request_ids": request_ids,
-                "complete": "approval_queue_unavailable" not in payload,
-                "json": bool(getattr(args, "json", False)),
-                "tier": approval_flow["tier"],
-                "center_url": approval_center_url,
-            }
-            result = None
-            try:
-                plan = native_runner_authority("hook_launch_approval", request, guard_home=context.guard_home)
-                if not plan["wait"]:
-                    payload.update(plan["patch"])
-                    return payload
-                result = wait_for_approval_requests(
-                    store=store,
-                    request_ids=plan["request_ids"],
-                    timeout_seconds=config.approval_wait_timeout_seconds,
-                )
-                # Send only settlement fields, never the full store records.
-                rows = result.get("items")
-                settlement = {
-                    "resolved": result.get("resolved"),
-                    "pending_request_ids": result.get("pending_request_ids"),
-                    "items": [
-                        {key: row.get(key) for key in ("request_id", "status", "resolution_action")}
-                        if isinstance(row, dict) else None
-                        for row in (rows if isinstance(rows, list) else [])
-                    ],
-                }
-                decision = native_runner_authority(
-                    "hook_launch_approval", {**request, "result": settlement}, guard_home=context.guard_home,
-                )
-            except NativeRunnerAuthorityError:
-                payload["blocked"] = True
-                payload["approval_wait"] = {
-                    "resolved": False,
-                    "pending_request_ids": [item for item in request_ids if isinstance(item, str) and item.strip()],
-                    "items": [],
-                    "reason": "approval_authority_unavailable",
-                }
-                if client is not None and result is not None:
-                    with suppress(RuntimeError):
-                        client.update_operation_status(operation_id=payload["operation_id"], status="blocked")
-                return payload
-            payload["approval_wait"] = result
-            payload.update(decision["patch"])
-            if client is not None:
-                with suppress(RuntimeError):
-                    client.update_operation_status(operation_id=payload["operation_id"], **decision["operation"])
-            return payload
+        client = result = None
+        queued = []
+        request_ids = []
 
-        def resolve_from_local_queue():
+        def perform(step):
+            nonlocal client, queued, result, request_ids
+            op = step["op"]
+            if op == "daemon":
+                try:
+                    daemon = load_guard_surface_daemon_client(context.guard_home)
+                    started = daemon.start_session(**step["session"])
+                    key = str(started["session_id"])
+                    reply = daemon.queue_blocked_operation(
+                        **step["operation"], session_id=key, detection=detection.to_dict(), evaluation=payload,
+                        approval_center_url=approval_center_url, approval_surface_policy=_prompt_policy(prompt),
+                        redaction_level=config.receipt_redaction_level,
+                    )
+                except RuntimeError as error:
+                    payload["daemon_queue_unavailable"] = _daemon_failure_reason(error)
+                    return {"unavailable": True}
+                client = daemon
+                rows = reply.get("approval_requests")
+                queued = rows if isinstance(rows, list) else []
+                payload.update(session_id=key, operation_id=str(reply["operation"]["operation_id"]))
+                return {"queued": True}
+            if op == "local":
+                try:
+                    queued = queue_blocked_approvals(
+                        redaction_level=config.receipt_redaction_level, detection=detection,
+                        evaluation=payload, store=store, approval_center_url=approval_center_url, now=_now(),
+                    )
+                except (sqlite3.Error, OSError) as error:
+                    logging.getLogger(__name__).warning("Guard approval queue unavailable: %s", error, exc_info=True)
+                    queued = approvals_queued_before(error)
+                    payload["approval_queue_unavailable"] = type(error).__name__
+                return True
+            if op == "deliver":
+                payload["approval_requests"] = queued
+                _attach_primary_approval_link(payload, harness=args.harness, approval_center_url=approval_center_url)
+                payload["approval_center_url"] = approval_center_url
+                payload["review_hint"] = approval_center_hint(
+                    context=context, harness=args.harness, approval_center_url=approval_center_url,
+                    queued=queued, managed_install=managed_install if step["remote"] else None,
+                    review_url=_preferred_approval_review_url(payload, harness=args.harness),
+                )
+                payload["approval_delivery"] = prompt.get("delivery", {})
+                _localize_pending_approval_copy(payload, harness=args.harness)
+                request_ids = [item.get("request_id") if isinstance(item, dict) else None for item in queued]
+                return {"request_ids": request_ids, "complete": "approval_queue_unavailable" not in payload}
             try:
-                queued = queue_blocked_approvals(
-                    redaction_level=config.receipt_redaction_level,
-                    detection=detection,
-                    evaluation=payload,
-                    store=store,
-                    approval_center_url=approval_center_url,
-                    now=_now(),
-                )
-            except (sqlite3.Error, OSError) as queue_error:
-                # A fatal store/IO error (e.g. a quarantined SQLite store) must
-                # not abort the deny path: still emit an explicit, empty approval
-                # queue so callers always find the key and the action stays
-                # blocked pending manual resolution. Programming errors
-                # (TypeError/ValueError/AttributeError) still propagate.
-                logging.getLogger(__name__).warning(
-                    "Guard approval queue unavailable: %s", queue_error, exc_info=True
-                )
-                queued = approvals_queued_before(queue_error)
-                payload["approval_queue_unavailable"] = type(queue_error).__name__
-            return deliver(queued)
+                if op == "authority":
+                    return native_runner_authority(
+                        "hook_launch_approval", step["request"], guard_home=context.guard_home,
+                    )
+                if op == "wait":
+                    result = store.wait_launch_approvals(
+                        request_ids=step["request_ids"], timeout_seconds=config.approval_wait_timeout_seconds,
+                    )
+                    fields = offline_availability()["launch_settlement_fields"]
+                    rows = result.get("items")
+                    return {
+                        "resolved": result.get("resolved"),
+                        "pending_request_ids": result.get("pending_request_ids"),
+                        "items": [{key: row.get(key) for key in fields} if isinstance(row, dict) else None
+                                  for row in (rows if isinstance(rows, list) else [])],
+                    }
+            except (NativeRunnerAuthorityError, ApprovalScopeUnavailableError, sqlite3.Error, OSError):
+                return None
+            raise ValueError("Unknown launch review operation")
 
-        try:
-            daemon_client = load_guard_surface_daemon_client(context.guard_home)
-        except RuntimeError as daemon_load_error:
-            # Preserve the daemon-failure category and message through the
-            # local-queue fallback so the unresolved launch-validation reason
-            # is evidence, not a silently absorbed error.
-            payload["daemon_queue_unavailable"] = _daemon_failure_reason(daemon_load_error)
-            return resolve_from_local_queue()
-        try:
-            session = daemon_client.start_session(
-                harness=args.harness,
-                surface="cli",
-                workspace=str(context.workspace_dir) if context.workspace_dir is not None else None,
-                client_name="hol-guard",
-                client_title="HOL Guard CLI",
-                client_version=_GUARD_CLIENT_VERSION,
-                capabilities=["approval-resolution", "receipt-view"],
-            )
-            blocked_operation = daemon_client.queue_blocked_operation(
-                session_id=str(session["session_id"]),
-                operation_type="run",
-                harness=args.harness,
-                metadata={"command": f"hol-guard run {args.harness}"},
-                detection=detection.to_dict(),
-                evaluation=payload,
-                approval_center_url=approval_center_url,
-                approval_surface_policy=_prompt_policy(prompt),
-                open_key=None,
-                redaction_level=config.receipt_redaction_level,
-            )
-        except RuntimeError as daemon_operation_error:
-            payload["daemon_queue_unavailable"] = _daemon_failure_reason(daemon_operation_error)
-            return resolve_from_local_queue()
-        operation = blocked_operation["operation"] if isinstance(blocked_operation.get("operation"), dict) else {}
-        queued = (
-            blocked_operation["approval_requests"]
-            if isinstance(blocked_operation.get("approval_requests"), list)
-            else []
+        request = {
+            "harness": args.harness, "version": _GUARD_CLIENT_VERSION, "center_url": approval_center_url,
+            "workspace": str(context.workspace_dir) if context.workspace_dir is not None else None,
+            "json": bool(getattr(args, "json", False)), "tier": approval_flow["tier"],
+        }
+        # No retry after a lost reply. Either queue may already contain the request.
+        decision = native_session(
+            "launch-review-session", time.monotonic() + 660, request,
+            lambda step: {"value": perform(step)}, limit=4 * 1024 * 1024,
         )
-        payload["session_id"] = str(session["session_id"])
-        payload["operation_id"] = str(operation["operation_id"])
-        return deliver(queued, client=daemon_client)
+        if decision is None:
+            payload["approval_requests"] = queued
+            patch = deepcopy(offline_availability()["launch_approval_outage"]["patch"])
+            patch["approval_wait"]["pending_request_ids"] = [
+                item for item in request_ids if isinstance(item, str) and item.strip()
+            ]
+            payload.update(patch)
+            return payload
+        if decision.get("attach_wait"):
+            payload["approval_wait"] = result
+        payload.update(decision["patch"])
+        if client is not None and decision.get("operation"):
+            with suppress(RuntimeError):
+                client.update_operation_status(operation_id=payload["operation_id"], **decision["operation"])
+        return payload
 
     return resolve
 

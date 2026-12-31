@@ -17,53 +17,14 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from .native_policy_publisher_transitions import LANE_REFRESH, view_transition
+from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _validate_json_limits_v3
+from .native_policy_snapshot_constants import NativePolicySnapshotError
 from .runtime.extension_control_runtime import current_extension_control_binding_digest
 from .store_base import _now
 
 if TYPE_CHECKING:
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
-
-# Mirrors the resident limits in guard-policy-snapshot's direct_lane module.
-_MAX_ENVIRONMENT_ENTRIES = 1024
-_MAX_ENVIRONMENT_BYTES = 262_144
-_MAX_STATE_FIELD_BYTES = 256
-_MAX_DEGRADED_REASONS = 16
-_U64_MAX = (1 << 64) - 1
-_STATE_FIELDS = frozenset(
-    {"backend", "cutover_complete", "degraded_reasons", "enforcement", "generation", "key_id", "mode"}
-)
-
-
-def _utf8_len(value: str) -> int | None:
-    try:
-        return len(value.encode("utf-8"))
-    except UnicodeEncodeError:
-        return None
-
-
-def _environment() -> dict[str, str] | None:
-    # The edge's review evidence query sends every text entry of ``os.environ``.
-    environment = {name: value for name, value in os.environ.items() if isinstance(value, str)}
-    if len(environment) > _MAX_ENVIRONMENT_ENTRIES:
-        return None
-    total = 0
-    for name, value in environment.items():
-        name_len, value_len = _utf8_len(name), _utf8_len(value)
-        if name_len is None or value_len is None or not name or "=" in name or "\0" in name or "\0" in value:
-            return None
-        total += name_len + value_len
-    return environment if total <= _MAX_ENVIRONMENT_BYTES else None
-
-
-def _state_field_valid(value: object) -> bool:
-    if not isinstance(value, str):
-        return False
-    length = _utf8_len(value)
-    return (
-        length is not None
-        and length <= _MAX_STATE_FIELD_BYTES
-        and not any(ord(char) < 0x20 or 0x7F <= ord(char) <= 0x9F for char in value)
-    )
 
 
 def _integrity_state(store: object) -> dict[str, object] | None:
@@ -76,22 +37,7 @@ def _integrity_state(store: object) -> dict[str, object] | None:
             state = load(connection)
     except (OSError, RuntimeError, ValueError, sqlite3.Error):
         return None
-    if not isinstance(state, Mapping) or set(state) != _STATE_FIELDS:
-        return None
-    generation = state["generation"]
-    key_id = state["key_id"]
-    reasons = state["degraded_reasons"]
-    if (
-        not isinstance(state["cutover_complete"], bool)
-        or not all(_state_field_valid(state[field]) for field in ("backend", "enforcement", "mode"))
-        or not (key_id is None or _state_field_valid(key_id))
-        or not (generation is None or (type(generation) is int and 0 <= generation <= _U64_MAX))
-        or not isinstance(reasons, list)
-        or len(reasons) > _MAX_DEGRADED_REASONS
-        or not all(_state_field_valid(reason) for reason in reasons)
-    ):
-        return None
-    return dict(state)
+    return dict(state) if isinstance(state, Mapping) else None
 
 
 def refresh_integrity_state(store: object) -> bool:
@@ -128,33 +74,41 @@ def _refresh_integrity_state(store: object) -> bool | None:
         return None
 
 
-def with_saved_decision_state(
-    binding: Mapping[str, object] | None,
-    *,
-    store: object,
-) -> dict[str, object] | None:
-    """Add the exact-action state, for a resident that answers saved decisions."""
+def saved_observations(store: object) -> dict[str, object]:
+    """Collect transportable inputs. Rust selects which fields can bind together."""
 
-    if binding is None:
-        return None
-    bound = dict(binding)
-    environment = _environment()
-    if environment is None:
-        return bound
-    # The environment binds on its own, because every resident lane that
-    # resolves a command against the daemon's home and PATH needs it, not only
-    # a saved decision: without it a workspace with a custom block rule sends
-    # back every allowed PreToolUse. A saved decision still needs the control
-    # digest, the integrity state and the integrity key before the resident
-    # answers one, so publishing the environment alone allows nothing new.
-    bound["exact_action_environment"] = environment
-    digest = current_extension_control_binding_digest()
+    try:
+        environment = {name: value for name, value in os.environ.items() if isinstance(value, str)}
+        _validate_json_limits_v3(environment)
+    except (KeyError, NativePolicySnapshotError):
+        # A variable disappeared during enumeration or cannot travel on the wire.
+        return {}
+    observed: dict[str, object] = {"exact_action_environment": environment}
     state = _integrity_state(store)
-    if state is None or not _state_field_valid(digest):
-        return bound
-    bound["exact_action_control_digest"] = digest
-    bound["policy_integrity_state"] = state
-    return bound
+    if state is not None:
+        fields = {
+            "exact_action_control_digest": current_extension_control_binding_digest(),
+            "policy_integrity_state": state,
+        }
+        try:
+            _canonical_json_bytes_v3(fields)
+        except NativePolicySnapshotError:
+            return observed
+        observed.update(fields)
+    return observed
+
+
+def saved_metadata(observed: Mapping[str, object]) -> dict[str, object]:
+    """Describe the environment for the older publisher without disclosing it."""
+
+    metadata = dict(observed)
+    environment = metadata.pop("exact_action_environment", None)
+    if isinstance(environment, dict):
+        metadata["entries"] = [
+            (len(name.encode()), len(value.encode()), "=" in name, "\0" in name, "\0" in value)
+            for name, value in environment.items()
+        ]
+    return metadata
 
 
 def _database_stamp(guard_home: Path) -> tuple[tuple[int, int] | None, ...]:
@@ -201,10 +155,10 @@ class NativePolicySnapshotSavedStateMixin:
         if bound is None or publisher._direct_lane_ack_target is None:
             return
         stamp = _database_stamp(publisher.guard_home)
-        if os.name != "nt" and stamp == self._integrity_checked_stamp:
+        if LANE_REFRESH[os.name == "nt", stamp == self._integrity_checked_stamp] != "refresh":
             return
         if _refresh_integrity_state(publisher.store) is None:
             return
         self._integrity_checked_stamp = stamp
-        if _integrity_state(publisher.store) != bound:
+        if view_transition(bound, publisher._direct_lane_ack_target, _integrity_state(publisher.store)) == "rebind":
             publisher._rebind_direct_lane()

@@ -65,8 +65,8 @@ use super::runner_authority_signature as signature;
 use super::zcode_detect;
 use super::zcode_hook_surface;
 use super::{
-    cloud_receipt_payload as receipt, cloud_request_snapshot as snapshot,
-    cloud_sync_privacy as privacy,
+    browser_route_status as route_status, cloud_receipt_payload as receipt,
+    cloud_request_snapshot as snapshot, cloud_sync_privacy as privacy,
 };
 use super::{runner_authority_detector as detector, runner_authority_evaluation as evaluation};
 use super::{
@@ -342,6 +342,9 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
     }
 }
 
+pub(crate) const SNAPSHOT_KINDS: [&str; 2] =
+    ["continuation_correlation", "continuation_validate_snapshot"];
+
 /// Project continuation fields in the pinned client before discovery, including
 /// transient evidence for a pending claim. Store and delivery calls stay resident.
 pub(crate) fn client_identity(
@@ -349,13 +352,14 @@ pub(crate) fn client_identity(
     payload: &[u8],
 ) -> Option<Result<Vec<u8>, String>> {
     let wire = std::str::from_utf8(payload).ok()?;
-    if !wire.contains("continuation_correlation")
-        && !wire.contains("continuation_validate_snapshot")
-        && !wire.contains("continuation_public_offer")
-        && !wire.contains("continuation_pending_claim")
-        && !wire.contains("continuation_application")
-        && !wire.contains("continuation_legacy_frozen_offer")
-    {
+    const OTHER_KINDS: [&str; 4] = [
+        "continuation_public_offer",
+        "continuation_pending_claim",
+        "continuation_application",
+        "continuation_legacy_frozen_offer",
+    ];
+    let mut kinds = SNAPSHOT_KINDS.iter().chain(&OTHER_KINDS);
+    if !kinds.any(|kind| wire.contains(kind)) {
         return None;
     }
     let mut envelope = crate::strict_json_value(payload).ok()?;
@@ -364,15 +368,8 @@ pub(crate) fn client_identity(
     }
     let request: RunnerAuthorityRequestV1 =
         serde_json::from_value(envelope.get_mut("request")?.take()).ok()?;
-    if !matches!(
-        request.kind.as_str(),
-        "continuation_correlation"
-            | "continuation_validate_snapshot"
-            | "continuation_public_offer"
-            | "continuation_pending_claim"
-            | "continuation_application"
-            | "continuation_legacy_frozen_offer"
-    ) {
+    let kind = request.kind.as_str();
+    if !SNAPSHOT_KINDS.contains(&kind) && !OTHER_KINDS.contains(&kind) {
         return None;
     }
     let home = std::path::Path::new(&request.guard_home);
@@ -414,6 +411,7 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
         }
         // The usage meter keeps how far it read each record in that home.
         "context_usage" => crate::context_usage_meter::dispatch(&request.args, &request.guard_home),
+        "browser_route_status" => route_status::dispatch(&request.args, &request.guard_home),
         // The Codex config switches take the Codex install lock as that home's owner.
         "codex_config" => crate::codex_config_switch::dispatch(&request.args, &request.guard_home),
         // The detector debug trace is written under that home.

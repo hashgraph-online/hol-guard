@@ -39,10 +39,14 @@ from tests import harness_ops_support as harness_support
 home = Path(sys.argv[1])
 phase = sys.argv[2]
 context = HarnessContext(home_dir=home, guard_home=home / ".hol-guard", workspace_dir=None)
+# Stepwise fault injection must render with the same executable as fresh installation.
+owner = codex.recovery_context(context)["caller"]["native_runtime"]
+if owner["bundled"]:
+    os.environ["HOL_GUARD_NATIVE_BINARY"] = owner["path"]
 if phase == "commit_cleanup":
-    from codex_plugin_scanner.guard import codex_hook_recovery
+    from tests import codex_publication_steps
     _stepwise_publication()
-    codex_hook_recovery._remove_record = lambda *_: os._exit(17)
+    codex_publication_steps._remove_record = lambda *_: os._exit(17)
     harness_support.install("codex", context)
     raise RuntimeError("commit cleanup was not reached")
 if phase == "manifest":

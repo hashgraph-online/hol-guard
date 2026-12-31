@@ -1,7 +1,4 @@
-export const QUEUE_CONNECTION_ERROR_HEADLINE =
-  "Guard daemon not reachable: approval links work when Guard is running on this device.";
-export const QUEUE_CONNECTION_ERROR_INSTRUCTION =
-  "Start Guard on this machine, then reload to continue approving or blocking.";
+export const QUEUE_CONNECTION_NOTE = "Approval links and waiting requests open again when Guard is back.";
 export const QUEUE_SESSION_ERROR_HEADLINE = "This approval link needs a signed local session";
 export const QUEUE_SESSION_ERROR_DETAIL =
   "Guard is still running on this device. This browser is not signed in to the local dashboard.";

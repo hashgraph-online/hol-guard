@@ -158,6 +158,7 @@ def _run_backend_process(
     timeout_seconds: int,
     cwd: Path | None = None,
     stdout_capture: bytearray | None = None,
+    stdout_cut: Callable[[], object] | None = None,
     node_virtual_address_space: bool = False,
     merge_stderr: bool = False,
     write_denial_note: str | Callable[[Iterable[bytes]], str | None] | None = None,
@@ -176,6 +177,8 @@ def _run_backend_process(
         _write_sandbox_text(result["stdout"]["text"], sys.stdout)
     else:
         stdout_capture.extend(result["stdout"]["bytes"])
+        if stdout_cut is not None and result["stdout"]["truncated"]:
+            stdout_cut()
     if not merge_stderr:
         _write_sandbox_text(result["stderr"]["text"], sys.stderr)
     if result["timed_out"]:

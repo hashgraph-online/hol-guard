@@ -3,7 +3,7 @@
 //! sink does with its output.
 use super::home_bun::{self, HOME_BUN, HOME_BUN_MARK};
 use super::scratch::scratch_target;
-use super::{plain, remove, within, Program, Run, Stderr};
+use super::{files, inline, plain, remove, within, Program, Run, Stderr};
 use crate::pretool::contained_wrapper_plan::ContainedOutput;
 use crate::pretool::sink_peel::{
     filter_chain, operator, passthrough, python_resolved, stderr_redirect, word, Token,
@@ -21,6 +21,7 @@ pub(super) fn run(
     current: &Path,
     root: &Path,
     home: Option<&str>,
+    wide: bool,
 ) -> Option<Run> {
     let (command, filters) = match tokens.iter().position(|token| operator(token) == Some("|")) {
         Some(index) => (&tokens[..index], Some(&tokens[index + 1..])),
@@ -57,19 +58,44 @@ pub(super) fn run(
         return None;
     }
     let words: Vec<&str> = words.iter().map(word).collect();
-    if words
+    let (program, rest) = program(&words, current, root, home)?;
+    // The program text ends the words of a `python3 -c` and goes to the
+    // interpreter as one argument, so a `;` or `>` inside it is Python, not
+    // the shell's. A run whose output goes to a file keeps the whole screen.
+    let typed = wide && file.is_none() && inline::typed(&program);
+    let screened = &words[..words.len() - usize::from(typed)];
+    if screened
         .iter()
         .any(|word| word.chars().any(|c| CORE_ARGUMENT_REJECT.contains(c)))
     {
         return None;
     }
-    let (program, rest) = program(&words, current, root, home)?;
     // An inline Python run is read only when `> file` takes its output or a
     // workspace `PYTHONPATH` setting is carried in front of it, which the
     // read-only route does not take; any other `python3 -c` keeps the route
-    // it had.
+    // it had, unless only the workspace sandbox reads the list.
     if matches!(&program, Program::Python { environment, .. } if environment.is_empty())
         && file.is_none()
+        && !wide
+    {
+        return None;
+    }
+    if matches!(program, Program::PythonScript { .. })
+        && !rest.is_empty()
+        && (!wide || rest.iter().any(|argument| steps_up(argument)))
+    {
+        return None;
+    }
+    // A setting in front of a script is read for the workspace sandbox alone,
+    // and not with a saved file, which nothing binds until the run ends.
+    if (!wide || file.is_some())
+        && matches!(
+            program,
+            Program::PythonScript {
+                python_path: Some(_),
+                ..
+            }
+        )
     {
         return None;
     }
@@ -77,7 +103,14 @@ pub(super) fn run(
     // temporary folder; any other `/tmp` word keeps its review.
     let (redirect_file, scratch_log) = match file {
         Some(file) if file.starts_with("/tmp/") => (Some(scratch_target(file, home)?), true),
-        Some(file) => (Some(redirect_target(file, current, root)?), false),
+        Some(file) => {
+            let target = redirect_target(file, current, root).or_else(|| {
+                // Only the sandbox makes a folder and saves into it in one list.
+                files::save_in_new_folder(file, current, root)
+                    .filter(|entry| wide && !withheld(entry, root))
+            });
+            (Some(target?), false)
+        }
         None => (None, false),
     };
     let arguments = rest
@@ -100,12 +133,23 @@ pub(super) fn run(
     })
 }
 
+/// Whether an argument names a folder above the one the run starts in.
+fn steps_up(argument: &str) -> bool {
+    argument
+        .split(['/', '\\', '=', ':', ','])
+        .any(|part| part == "..")
+}
+
 /// The file a `> target` names, as the entry the sink writes inside `root`.
 ///
 /// The word is a plain relative name: no drive, stream or device name, no
 /// expansion, and nothing that starts like an option. Its directory resolves
 /// inside `root`, and the entry is not Git's own directory, a link or a
 /// directory, by the same reading as the operand of `rm`.
+///
+/// The sink writes the file itself, in the live folder, so no sandbox stands
+/// between the save and a file the sandbox withholds: a credential name keeps
+/// its review, whether the file exists yet or not.
 fn redirect_target(target: &str, current: &Path, root: &Path) -> Option<PathBuf> {
     let target = target.strip_prefix("./").unwrap_or(target);
     if !plain(target)
@@ -115,7 +159,30 @@ fn redirect_target(target: &str, current: &Path, root: &Path) -> Option<PathBuf>
     {
         return None;
     }
-    remove::removable(target, current, root, false)
+    remove::removable(target, current, root, false).filter(|entry| !withheld(entry, root))
+}
+
+/// Whether the sandbox withholds `entry` or a folder it is in, by its name as
+/// written or as stored: Windows also opens a file by its short name and with
+/// dots after it.
+pub(super) fn withheld(entry: &Path, root: &Path) -> bool {
+    let named = |path: &Path| {
+        let path = path.to_string_lossy().replace('\\', "/");
+        let trimmed: Vec<&str> = path
+            .split('/')
+            .map(|part| part.trim_end_matches(['.', ' ']))
+            .collect();
+        crate::credential_patterns::withholds(&path)
+            || crate::credential_patterns::withholds(&trimmed.join("/"))
+    };
+    let below = |path: &Path, root: &Path| {
+        path.strip_prefix(root)
+            .map_or(true, |inside| inside.ancestors().any(named))
+    };
+    below(entry, root)
+        || std::fs::canonicalize(entry).is_ok_and(|stored| {
+            std::fs::canonicalize(root).map_or(true, |root| below(&stored, &root))
+        })
 }
 
 /// Whether Windows opens `segment` as a device (`NUL`, `CON.log`, `COM1`)
@@ -188,21 +255,6 @@ fn program<'a>(
                 },
                 &[],
             )),
-            // One script of the workspace and nothing after it: the file is a
-            // plain `.py` entry inside the root, not a link or Git's own
-            // directory, named by a path that stays below the directory it
-            // runs from.
-            [script] => {
-                script_entry(script, current, root)?;
-                Some((
-                    Program::PythonScript {
-                        interpreter: (*first).to_owned(),
-                        runtime_arguments,
-                        script: script.clone(),
-                    },
-                    &[],
-                ))
-            }
             // The standard library test runner and its own arguments. No
             // other module: `-m pip`, `-m http.server` and the rest keep the
             // review they have.
@@ -214,6 +266,23 @@ fn program<'a>(
                 },
                 &rest[runtime_arguments.len() + 2..],
             )),
+            // One script of the workspace: the file is a plain `.py` entry
+            // inside the root, not a link or Git's own directory, named by a
+            // path that stays below the directory it runs from. [`run`]
+            // decides whether arguments may follow it.
+            [script, ..] => {
+                script_entry(script, current, root)?;
+                let after = runtime_arguments.len() + 1;
+                Some((
+                    Program::PythonScript {
+                        interpreter: (*first).to_owned(),
+                        runtime_arguments,
+                        script: script.clone(),
+                        python_path: None,
+                    },
+                    &rest[after..],
+                ))
+            }
             _ => None,
         };
     }
@@ -300,7 +369,7 @@ fn program<'a>(
     if !first.contains(['/', '\\']) {
         return None;
     }
-    if let Some(launcher) = pytest_launcher(first, current, root) {
+    if let Some(launcher) = pytest_launcher(first, current, root, home) {
         return Some((
             Program::Pytest {
                 launcher,
@@ -325,10 +394,11 @@ const ENVIRONMENT_BINARIES: &[&str] = &["bin", "Scripts"];
 
 /// The launcher a `<environment>/<bin|Scripts>/pytest` word names, when it is
 /// a plain relative path to a file inside `root` whose folder belongs to a
-/// virtual environment (`pyvenv.cfg` beside it). Which interpreter that
-/// environment runs, and whether the profile can contain it, is decided by the
-/// sink's pytest planner, as for the same command on its own.
-fn pytest_launcher(first: &str, current: &Path, root: &Path) -> Option<String> {
+/// virtual environment (`pyvenv.cfg` beside it). One whose base Python is on
+/// this machine and could not start in the sandbox keeps its review. Anything
+/// else about that interpreter is decided by the sink's pytest planner, as for
+/// the same command on its own.
+fn pytest_launcher(first: &str, current: &Path, root: &Path, home: Option<&str>) -> Option<String> {
     let name = first.rsplit('/').next()?;
     if !PYTEST_LAUNCHERS
         .iter()
@@ -354,7 +424,12 @@ fn pytest_launcher(first: &str, current: &Path, root: &Path) -> Option<String> {
         && within(environment, root)
         && python_resolved(environment, environment.to_path_buf())
             != python_resolved(root, root.to_path_buf())
-        && std::fs::metadata(environment.join("pyvenv.cfg")).is_ok_and(|entry| entry.is_file()))
+        && std::fs::metadata(environment.join("pyvenv.cfg")).is_ok_and(|entry| entry.is_file())
+        && !super::super::windows_pytest_base::records_refused_base(
+            environment,
+            root,
+            home.map(Path::new),
+        ))
     .then(|| first.to_owned())
 }
 

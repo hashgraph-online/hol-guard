@@ -18,7 +18,8 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -29,6 +30,8 @@ from .native_context import (
     _resolve_digest_home,
     ensure_resident_prerequisite,
 )
+from .native_ordered_json import OrderedJson as OrderedJson
+from .native_ordered_json import OrderedValueTooLargeError as OrderedValueTooLargeError
 from .native_resident_client import native_resident_client_ready, native_resident_client_request
 from .native_resident_prerequisite_reason import prerequisite_unavailable_code
 from .native_runtime import NativeRuntimeStatus, _isolated_environment, _native_error, native_runtime_status
@@ -41,6 +44,38 @@ from .native_runtime_resilience import (
 
 _RESIDENT_PROTOCOL_FEATURE = "resident-protocol-v2"
 _MAX_DEADLINE_BUDGET_MS = 9_000
+_MAX_REQUEST_BYTES = 6 * 1024 * 1024
+
+
+class ResidentDecisionError(RuntimeError):
+    """An unavailable or malformed bound decision."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def resident_document(
+    plan: Mapping[str, Any], kind: str, inputs: Mapping[str, object], *, guard_home: Path, deadline: float | None = None
+) -> dict[str, Any]:
+    """Fetch a document using a packaged operation and its strict reply shape."""
+    from .native_execution import _matches_variant, _resident_request
+
+    spec = ResidentOperation(**plan["operation"], error=ResidentDecisionError)
+    timeout = spec.timeout_seconds
+    if deadline is not None:
+        timeout = min(timeout, deadline - time.monotonic())
+    if timeout <= 0:
+        raise ResidentDecisionError(spec.unavailable)
+
+    def validate(payload: dict[str, Any]) -> None:
+        if not _matches_variant(payload, plan["reply"]):
+            raise ResidentDecisionError(spec.invalid)
+
+    operation = replace(spec, feature=plan["feature"], timeout_seconds=timeout)
+    query = {"kind": kind, "inputs": dict(inputs)}
+    request = partial(_resident_request, max_request_bytes=_MAX_REQUEST_BYTES)
+    return dict(resident_decide(operation, request, query, guard_home, validate)["response"])
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +154,8 @@ def resident_decide(
     query: Mapping[str, object],
     guard_home: Path | None,
     validate: Callable[[dict[str, Any]], None],
+    *,
+    selected_status: NativeRuntimeStatus | None = None,
 ) -> dict[str, Any]:
     """Ask the resident and return its payload once ``validate`` accepts it.
 
@@ -128,6 +165,17 @@ def resident_decide(
     of resetting the failure streak on every reply.
     """
 
+    # A caller choosing a versioned operation from an exact capability
+    # probe can pin that status. Never resolve another executable for it.
+    # Ordinary callers keep their original ambient transport semantics.
+    if selected_status is not None and (
+        not selected_status.available
+        or not selected_status.compatible
+        or selected_status.identity is None
+        or selected_status.capabilities is None
+        or spec.feature not in selected_status.capabilities.features
+    ):
+        raise spec.fail(spec.unavailable)
     try:
         home = _resolve_digest_home(guard_home)
     except (OSError, RuntimeError, ValueError):
@@ -143,13 +191,13 @@ def resident_decide(
         digest = "sha256:" + _canonical_request_sha256(request)
     except (OSError, TypeError, ValueError):
         raise spec.fail(f"{spec.prefix}_request_invalid") from None
-    # This status is a starting point for the transport, not a gate. The daemon
+    # An ordinary status is a starting point for transport, not a gate. The daemon
     # route transport pins the runtime for the duration of its own call and
     # re-resolves the status under that pin, so every read outside the transport
     # -- including this one -- reports the ambient mode. Refusing here on that
     # ambient read, as an entry gate would, fails a pinned route closed; the
     # transport applies the protocol and feature gate against the pinned status.
-    runtime_status = native_runtime_status()
+    runtime_status = native_runtime_status() if selected_status is None else selected_status
     response = transport(
         operation=spec.operation,
         request=request,

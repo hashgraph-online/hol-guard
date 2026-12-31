@@ -61,11 +61,6 @@ pub(crate) struct Options {
     pub(crate) json: bool,
 }
 
-/// What this host offers the sandbox.
-pub(crate) struct Host {
-    pub(crate) box_available: bool,
-}
-
 /// The piece a check belongs to, named in a refusal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Piece {
@@ -109,12 +104,7 @@ pub(crate) fn run(argv: &[String]) -> i32 {
             let _ = out.write_all(format!("{USAGE}{HELP}").as_bytes());
             0
         }
-        Ok(Some(options)) => {
-            let host = Host {
-                box_available: guard_command::pretool::workspace_sandbox_available(),
-            };
-            execute(&options, &host, &mut out, &mut err)
-        }
+        Ok(Some(options)) => execute(&options, &Host::here(), &mut out, &mut err),
         Err(message) => {
             let _ = writeln!(err, "{USAGE}");
             let _ = writeln!(err, "hol-guard sandbox: error: {message}");
@@ -316,10 +306,7 @@ fn note_rung_change(home: &Path, harness: &str, rung: u64) {
 /// the box self-check passing lifts a harness that was switched on, and a
 /// failing one drops it. Best effort, run when a metrics report is read.
 pub(crate) fn note_rungs(home: &Path) {
-    let host = Host {
-        box_available: guard_command::pretool::workspace_sandbox_available(),
-    };
-    note_rungs_for(home, &host);
+    note_rungs_for(home, &Host::here());
 }
 
 fn note_rungs_for(home: &Path, host: &Host) {
@@ -372,6 +359,7 @@ fn status_row(home: &Path, host: &Host, harness: &str) -> Value {
         "broker": broker_on,
         "journal": if journal_ready(home) { "ready" } else { "created on the first contained run" },
         "box_available": host.box_available,
+        "box_outage": host.outage.map(|outage| json!({"code": outage.code, "message": outage.sentence})),
         "self_check": self_check,
         "mode": label.as_ref().map_or("unsupported", |label| enforcement_mode::mode_text(label.mode)),
         "reasons": reasons,
@@ -473,6 +461,10 @@ fn report_failures(
         );
     }
 }
+
+#[path = "sandbox_switch_host.rs"]
+mod host;
+pub(crate) use host::Host;
 
 #[path = "sandbox_switch_gates.rs"]
 mod gates;

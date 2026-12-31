@@ -24,6 +24,9 @@ pub enum BrokerOperation<'a> {
     StartPairing {
         owner: OwnerAuthorization<'a>,
     },
+    RecipientInbox {
+        owner: OwnerAuthorization<'a>,
+    },
     Pair,
     MembershipInbox {
         token: &'a str,
@@ -69,6 +72,7 @@ pub fn is_uuid(value: &str) -> bool {
 pub enum BrokerResponse {
     Accepted(Vec<u8>),
     Refused(u16),
+    EnrollmentUnavailable,
     Unavailable,
 }
 
@@ -82,6 +86,7 @@ pub fn request(operation: BrokerOperation<'_>, capability: &str, body: Vec<u8>) 
         BrokerOperation::Quote { owner }
         | BrokerOperation::Register { owner }
         | BrokerOperation::StartPairing { owner }
+        | BrokerOperation::RecipientInbox { owner }
         | BrokerOperation::RegistrationStatus { owner, .. } => {
             let (path, method, payload) = match operation {
                 BrokerOperation::Quote { .. } => ("runtimes/quote".to_owned(), "POST", Some(body)),
@@ -90,6 +95,9 @@ pub fn request(operation: BrokerOperation<'_>, capability: &str, body: Vec<u8>) 
                 }
                 BrokerOperation::StartPairing { .. } => {
                     ("connections".to_owned(), "POST", Some(body))
+                }
+                BrokerOperation::RecipientInbox { .. } => {
+                    ("connections/recipient".to_owned(), "POST", Some(body))
                 }
                 BrokerOperation::RegistrationStatus { runtime_id, .. } if is_uuid(runtime_id) => {
                     (format!("runtimes/{runtime_id}/registration"), "GET", None)

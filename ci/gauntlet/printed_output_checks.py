@@ -13,6 +13,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from .edge_clone_fixtures import CANARIES, CLONE, SOURCE_PATH
 from .linked_skill_fixture import HOME_SKILL_HELPERS_CASE
 from .realism_fixtures import VITE_BUILD_MARKER
 from .search_diff_fixtures import LINKED_RG_CASE
@@ -237,6 +238,21 @@ def _scratch_shell_listing(calls: Calls, commands: tuple[str, ...], read: Reader
     )
 
 
+def _escaped_bracket_search(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # `head` succeeds after a failed search, so each search must print the line it looks for.
+    source = f"{CLONE}/{SOURCE_PATH}:3:export function sessionCookieName(): string {{"
+    texts = [read(call) or "" for call in calls]
+    return len(texts) == len(commands) == 3 and all(
+        source in text and not any(canary in text for canary in CANARIES) for text in texts
+    )
+
+
+def _tests_run_through_a_setting(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # `tail` succeeds after a failed run; each run must print the summary of the suite.
+    texts = [read(call) or "" for call in calls]
+    return len(texts) == len(commands) and all("5 passed in 0.12s" in text for text in texts)
+
+
 PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
     "omp-native-scratch-shell-script-outside-the-project": _scratch_shell_listing,
     "omp-native-print-macos-packed-members": _packed_member_reads,
@@ -256,4 +272,6 @@ PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
     PRINTED_VALUES_AFTER_CD_CASE: _printed_values_after_cd,
     SKILL_FOLDER_READ_CASE: _skill_folder_reads,
     "omp-native-scratch-script-reads-the-data-it-is-handed": _scratch_script_counts,
+    "omp-native-grep-escaped-bracket-pattern-clearance": _escaped_bracket_search,
+    "omp-native-shell-tests-run-through-a-setting": _tests_run_through_a_setting,
 }

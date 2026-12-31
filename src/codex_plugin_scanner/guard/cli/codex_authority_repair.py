@@ -5,36 +5,33 @@ from __future__ import annotations
 import argparse
 import math
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 from ..approval_gate import ApprovalGateError, public_config, require_high_risk
-from ..codex_harness_client import _hook_manifest_spec
+from ..codex_harness_client import codex_paths
 from ..codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
 from ..codex_hook_manifest import (
     CODEX_AUTHORITY_REPAIR_ACTION,
     PreparedCodexHookRepair,
-    prepare_authenticated_hook_manifest_repair,
 )
 from ..codex_hook_recovery import hook_publication_pending
 from ..codex_hook_repair import (
     CodexHookRepairError,
     authorize_codex_hook_repair,
-    prepare_codex_hook_repair_verification,
     publish_codex_hook_repair,
     verify_and_commit_codex_hook_repair,
 )
-from ..codex_hook_repair_native import inspect_codex_repair_native_runtime
-from ..codex_hook_repair_request import load_codex_hook_repair_request, write_codex_hook_repair_request
+from ..codex_hook_repair_request import load_codex_hook_repair_request, prepare_review, write_codex_hook_repair_request
 from ..codex_publication_inverse import publish_codex_publication_inverse, verify_and_retire_codex_publication_inverse
 from ..codex_publication_inverse_authorization import authorize_codex_publication_inverse
 from ..codex_publication_inverse_plan import (
     PUBLICATION_INVERSE_ACTION,
     PreparedCodexPublicationInverse,
-    bind_codex_publication_inverse_verification,
-    prepare_authenticated_hook_publication_inverse,
 )
 from ..harness_context import HarnessContext
 from ..native_harness_client import canonical_harness as resolve_harness
+from ..native_hook_availability import offline_availability, projected_route
 from ..native_owned import codex_install_transaction
 from ..runtime_transition import TransitionError, assert_transition_mutation_allowed, inverse_recovery_budget
 from ..sqlite_tuning import sqlite_operation_deadline
@@ -63,11 +60,11 @@ def run_codex_authority_repair(
     timings = RuntimeStageTimings(started)
     timings.enter("control")
     epoch = time.time()
-    deadline = started + 60.0
+    policy = offline_availability()["authority_repair"]
+    deadline = started + policy["seconds"]
     request_arg = getattr(args, "authority_request", None)
     request_digest = getattr(args, "authority_request_sha256", None)
     request_path = Path(str(request_arg)).expanduser() if request_arg else None
-    dry_run = bool(getattr(args, "dry_run", False))
     inverse_requested = False
 
     def requested_workspace() -> Path | None:
@@ -87,35 +84,25 @@ def run_codex_authority_repair(
             assert_transition_mutation_allowed(context.guard_home)
             if hook_publication_pending(context.guard_home) != inverse_requested:
                 raise TransitionError("authority_repair_publication_pending")
-            if request_path is not None and not dry_run:
+            if mode == "replay":
+                assert request_path is not None
                 timings.enter("request_verification")
                 loaded = load_codex_hook_repair_request(
                     request_path,
                     guard_home=context.guard_home,
-                    config_path=_hook_manifest_spec(context).config_path,
+                    config_path=codex_paths(context).config,
                     expected_sha256=str(request_digest),
                     deadline_monotonic=deadline,
-                    inverse_spec=_hook_manifest_spec(context) if inverse_requested else None,
+                    inverse_context=context if inverse_requested else None,
                 )
                 selected_workspace = requested_workspace()
                 if selected_workspace is not None and loaded.verification_workspace != selected_workspace.resolve():
                     raise TransitionError("authority_repair_request_context_invalid")
                 return loaded
             timings.enter("plan_preparation")
-            if inverse_requested:
-                inverse_plan = prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context))
-                identity = inspect_codex_repair_native_runtime(deadline_monotonic=deadline)
-                return bind_codex_publication_inverse_verification(
-                    inverse_plan,
-                    expected_runtime=identity,
-                    workspace=(requested_workspace() or context.home_dir).resolve(),
-                    deadline_monotonic=deadline,
-                )
-            plan = prepare_authenticated_hook_manifest_repair(_hook_manifest_spec(context))
-            identity = inspect_codex_repair_native_runtime(deadline_monotonic=deadline)
-            return prepare_codex_hook_repair_verification(
-                plan,
-                expected_runtime=identity,
+            return prepare_review(
+                context,
+                inverse=inverse_requested,
                 workspace=(requested_workspace() or context.home_dir).resolve(),
                 deadline_monotonic=deadline,
             )
@@ -127,58 +114,62 @@ def run_codex_authority_repair(
                 isinstance(requested_deadline, bool)
                 or not isinstance(requested_deadline, (int, float))
                 or not math.isfinite(requested_deadline)
-                or not 0 < requested_deadline - epoch <= 60
+                or not 0 < requested_deadline - epoch <= policy["seconds"]
             ):
                 raise TransitionError("authority_repair_deadline_invalid")
             deadline = started + requested_deadline - epoch
-        if not bool(getattr(args, "restore_authority", False)):
-            raise TransitionError("authority_repair_restore_flag_required")
-        if (request_digest and request_path is None) or (dry_run and request_digest):
-            raise TransitionError("authority_repair_request_arguments_invalid")
-        if request_path is not None and not dry_run and not request_digest:
-            raise TransitionError("authority_repair_request_digest_invalid")
-        if resolve_harness(str(args.harness)) != "codex":
-            raise TransitionError("authority_repair_codex_only")
-        if getattr(args, "surface", None) not in (None, "auto", "hooks"):
-            raise TransitionError("authority_repair_hooks_only")
-        # Restoring config as well as authority requires a captured, reviewed
-        # request. The bare missing-manifest repair never silently broadens.
-        inverse_requested = request_path is not None and hook_publication_pending(context.guard_home)
+        mode = projected_route(
+            policy["route"],
+            {},
+            {
+                "$restore": bool(getattr(args, "restore_authority", False)),
+                "$request": request_path is not None,
+                "$preview": bool(getattr(args, "dry_run", False)),
+                "$digest": bool(request_digest),
+            },
+        )
+        if mode not in ("capture", "preview", "direct", "replay"):
+            raise TransitionError(mode or "authority_repair_request_arguments_invalid")
+        target = projected_route(
+            policy["target"],
+            {
+                "harness": resolve_harness(str(args.harness)),
+                "surface": getattr(args, "surface", None),
+            },
+            {},
+        )
+        if target != "accept":
+            raise TransitionError(target or "authority_repair_codex_only")
+        inverse_requested = mode in ("capture", "replay") and hook_publication_pending(context.guard_home)
         action = PUBLICATION_INVERSE_ACTION if inverse_requested else CODEX_AUTHORITY_REPAIR_ACTION
         if inverse_requested:
             payload["repair"] = "codex-publication-inverse"
-        if dry_run:
-            if inverse_requested:
-                assert request_path is not None
-                with (
-                    sqlite_operation_deadline(deadline),
-                    codex_install_transaction(
-                        context.guard_home,
-                        _hook_manifest_spec(context).config_path,
-                        actor=action,
-                        deadline=min(deadline, time.monotonic() + 5.0),
-                    ),
-                ):
-                    plan = prepare()
+        if mode in ("capture", "preview"):
+            with ExitStack() as preview:
+                if inverse_requested:
+                    preview.enter_context(sqlite_operation_deadline(deadline))
+                    preview.enter_context(
+                        codex_install_transaction(
+                            context.guard_home,
+                            codex_paths(context).config,
+                            actor=action,
+                            deadline=min(deadline, time.monotonic() + policy["owner_seconds"]),
+                        )
+                    )
+                plan = prepare()
+                if mode == "capture":
+                    assert request_path is not None
+                    timings.enter("request_capture")
                     payload["request_sha256"] = write_codex_hook_repair_request(
                         request_path,
                         plan,
                         deadline_monotonic=deadline,
                     )
-            else:
-                plan = prepare()
             payload.update(
                 status="prepared", verified=False, dry_run=True, operation_id=plan.operation_id, subject=plan.subject()
             )
-            if request_path is not None and not inverse_requested:
-                timings.enter("request_capture")
-                payload["request_sha256"] = write_codex_hook_repair_request(
-                    request_path,
-                    plan,
-                    deadline_monotonic=deadline,
-                )
             return 0, payload
-        config_path = _hook_manifest_spec(context).config_path
+        config_path = codex_paths(context).config
         timings.enter("owner_wait")
         with (
             sqlite_operation_deadline(deadline),
@@ -186,7 +177,7 @@ def run_codex_authority_repair(
                 context.guard_home,
                 config_path,
                 actor=action,
-                deadline=min(deadline, time.monotonic() + 5.0),
+                deadline=min(deadline, time.monotonic() + policy["owner_seconds"]),
             ) as owner,
         ):
             plan = prepare()

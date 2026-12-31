@@ -8,11 +8,18 @@ use serde_json::{json, Value};
 
 const NUDGE_INTERVAL: Duration = Duration::from_millis(500);
 pub(crate) const MAX_PUBLICATION_WAIT: Duration = Duration::from_secs(25);
+/// The shortest wait a step can ask for. With less than this left, `select`
+/// refuses because the time is used up, not because the publisher failed.
+pub(crate) const MIN_PUBLICATION_WAIT: Duration = Duration::from_millis(1);
 pub(crate) const DRIVER_FEATURE: &str = "native-hook-workspace-convergence-driver-v3";
 pub(crate) const LEGACY_DRIVER_FEATURE: &str = "native-hook-workspace-convergence-driver-v2";
 pub(crate) const DRIVER_COMMAND: &str = "hook-workspace-convergence";
 const DRIVER_INVALID: &str = "hook_workspace_convergence_driver_invalid";
 const MAX_FRAME: u64 = 32 * 1024;
+pub(crate) const MAX_FAILURE_STREAK: u64 = 1_000_000;
+pub(crate) const MAX_ERROR_LENGTH: usize = 128;
+const BEGIN: &str = "begin";
+const CONFIRM: &str = "confirm";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -105,7 +112,7 @@ pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Res
     }
     let deadline =
         Instant::now() + Duration::from_millis(request.remaining_ms).min(MAX_PUBLICATION_WAIT);
-    let mut step = json!({"action": "begin"});
+    let mut step = json!({"action": BEGIN});
     let mut after_begin = true;
     let mut expected = None;
     let outcome = loop {
@@ -131,7 +138,7 @@ pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Res
             RegistrationStep::Begin => {
                 after_begin = true;
                 expected = None;
-                step = json!({"action": "begin"});
+                step = json!({"action": BEGIN});
                 continue;
             }
         };
@@ -139,7 +146,7 @@ pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Res
             if Instant::now() >= deadline {
                 break "refused";
             }
-            write_frame(&mut output, &json!({"action": "confirm"}))?;
+            write_frame(&mut output, &json!({"action": CONFIRM}))?;
             let confirmation: BindingConfirmation = read_frame(&mut input)?;
             if confirmation.acknowledged && Instant::now() < deadline {
                 break "acknowledged";
@@ -276,11 +283,10 @@ pub(crate) struct DirectWorkspaceStep {
 impl DirectWorkspaceStep {
     pub(crate) fn response(&self) -> Result<Value, String> {
         let progress = &self.workspace_convergence;
-        if progress.resident_failure_streak > 1_000_000
-            || progress
-                .last_error
-                .as_ref()
-                .is_some_and(|error| error.len() > 128 || error.chars().any(char::is_control))
+        if progress.resident_failure_streak > MAX_FAILURE_STREAK
+            || progress.last_error.as_ref().is_some_and(|error| {
+                error.len() > MAX_ERROR_LENGTH || error.chars().any(char::is_control)
+            })
         {
             return Err("hook_workspace_convergence_payload_invalid".to_owned());
         }
@@ -303,138 +309,77 @@ impl DirectWorkspaceStep {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn publisher_calls_match_the_packaged_step_contract() {
-        let mut actions = json!({"begin": ["register", "nudge"]});
-        for step in [Step::Wait { wait_ms: 1 }, Step::Retry { wait_ms: 1 }] {
-            let operations = match step {
-                Step::Wait { .. } => json!(["check", "wait"]),
-                Step::Retry { .. } => json!(["check", "nudge", "wait"]),
-                _ => unreachable!(),
-            };
-            actions[json!(step)["action"].as_str().unwrap()] = operations;
-        }
-        assert_eq!(
-            crate::hook_fail_closed_envelopes::contract()["workspace_steps"],
-            json!({
-                "max_wait_ms": MAX_PUBLICATION_WAIT.as_millis(),
-                "actions": actions,
-            })
-        );
+// Publish the call order for hosts that own the publisher condition variable.
+// Re-entry into either Rust driver while a publisher lock is held can deadlock.
+fn publisher_program(begin: bool, retry: bool, receipts: bool) -> Vec<&'static str> {
+    let mut calls = Vec::new();
+    if begin {
+        calls.push("register_with_probe");
+    } else if !receipts {
+        calls.push("register");
     }
-
-    #[test]
-    fn driver_cannot_confirm_a_missing_or_invalid_registration() {
-        for receipt in [
-            Value::Null,
-            json!({"publisher": "invalid", "workspace": "/project"}),
-        ] {
-            let mut input = Vec::new();
-            writeln!(
-                input,
-                "{}",
-                json!({"remaining_ms": 5000, "binding_required": true})
-            )
-            .unwrap();
-            writeln!(
-                input,
-                "{}",
-                json!({
-                    "workspace_registration": {"receipt": receipt},
-                    "workspace_preparation": {
-                        "acknowledged": true, "covered_by_ack": true, "overlay_pending": false
-                    },
-                    "workspace_convergence": {
-                        "closed": false, "can_wait": true, "can_nudge": true,
-                        "resident_failure_streak": 0, "remaining_ms": 5000
-                    }
-                })
-            )
-            .unwrap();
-            let mut output = Vec::new();
-            let result = run_driver(input.as_slice(), &mut output);
-            assert!(!String::from_utf8(output).unwrap().contains("confirm"));
-            assert_eq!(result.is_ok(), receipt.is_null());
-        }
+    if receipts {
+        calls.push(if begin { "capture" } else { "verify" });
     }
-
-    #[test]
-    fn driver_frames_are_bounded_utf8() {
-        let too_large = json!({"workspace": "a".repeat(MAX_FRAME as usize)});
-        assert!(write_frame(&mut Vec::new(), &too_large).is_err());
-        let mut line = serde_json::to_vec(&too_large).unwrap();
-        line.push(b'\n');
-        assert!(read_frame::<Value>(&mut line.as_slice()).is_err());
-        let bad_utf8 = [b'"', 0xff, b'"', b'\n'];
-        assert!(read_frame::<Value>(&mut bad_utf8.as_slice()).is_err());
-        let too_long = RegistrationReceipt {
-            publisher: "a".repeat(32),
-            workspace: "a".repeat(guard_policy_snapshot::DIRECT_LANE_MAX_PATH_BYTES + 1),
-        };
-        assert!(!too_long.valid());
+    calls.extend(["start", "coverage"]);
+    if begin || retry {
+        calls.push("nudge");
     }
-
-    #[test]
-    fn driver_slices_waits_and_recovers_a_stale_workspace_registration() {
-        let mut input = Vec::new();
-        writeln!(
-            input,
-            "{}",
-            json!({"remaining_ms": 25000, "binding_required": true})
-        )
-        .unwrap();
-        let registration = |publisher: &str, component: &str| json!({"receipt": {"publisher": publisher.repeat(32), "workspace": format!("/{}", vec![component; 16].join("/"))}});
-        let first = registration("a", &"a".repeat(255));
-        let second = registration("b", &"文".repeat(84));
-        let mut observation = json!({
-            "workspace_preparation": {
-                "acknowledged": false, "covered_by_ack": false, "overlay_pending": true
-            },
-            "workspace_convergence": {
-                "closed": false, "can_wait": true, "can_nudge": true, "last_error": null,
-                "resident_failure_streak": 0, "remaining_ms": 5000
-            },
-            "workspace_registration": first,
-        });
-        writeln!(input, "{observation}").unwrap();
-        // The replacement publisher can already have an ACK. Its receipt
-        // cannot confirm a wait issued against the previous publisher.
-        observation["workspace_preparation"]["acknowledged"] = json!(true);
-        observation["workspace_preparation"]["overlay_pending"] = json!(false);
-        observation["workspace_registration"] = second.clone();
-        writeln!(input, "{observation}").unwrap();
-        observation["workspace_preparation"]["acknowledged"] = json!(false);
-        observation["workspace_preparation"]["overlay_pending"] = json!(true);
-        writeln!(input, "{observation}\n{observation}").unwrap();
-        observation["workspace_preparation"]["acknowledged"] = json!(true);
-        observation["workspace_preparation"]["overlay_pending"] = json!(false);
-        writeln!(input, "{observation}\n{}", json!({"acknowledged": false})).unwrap();
-        writeln!(input, "{observation}\n{}", json!({"acknowledged": true})).unwrap();
-
-        let mut output = Vec::new();
-        run_driver(input.as_slice(), &mut output).unwrap();
-        let frames: Vec<Value> = output
-            .split(|byte| *byte == b'\n')
-            .filter(|frame| !frame.is_empty())
-            .map(|frame| serde_json::from_slice(frame).unwrap())
-            .collect();
-        assert_eq!(
-            frames,
-            [
-                json!({"action": "begin"}),
-                json!({"action": "wait", "wait_ms": 500, "workspace_registration": first}),
-                json!({"action": "begin"}),
-                json!({"action": "wait", "wait_ms": 500, "workspace_registration": second}),
-                json!({"action": "retry", "wait_ms": 500, "workspace_registration": second}),
-                json!({"action": "confirm"}),
-                json!({"action": "retry", "wait_ms": 500, "workspace_registration": second}),
-                json!({"action": "confirm"}),
-                json!({"outcome": "acknowledged"}),
-            ]
-        );
+    if !begin {
+        calls.push("wait_uncovered_overlay");
     }
+    calls
 }
+
+pub(crate) fn publisher_steps() -> Value {
+    let mut actions = json!({});
+    for step in [
+        None,
+        Some(Step::Wait { wait_ms: 1 }),
+        Some(Step::Retry { wait_ms: 1 }),
+    ] {
+        let begin = step.is_none();
+        let retry = matches!(step, Some(Step::Retry { .. }));
+        let frame = step.map_or_else(|| json!({"action": BEGIN}), |s| json!(s));
+        actions[frame["action"].as_str().unwrap()] = json!({
+            "fields": frame.as_object().unwrap().keys().collect::<Vec<_>>(),
+            "legacy": publisher_program(begin, retry, false),
+            "registered": publisher_program(begin, retry, true),
+        });
+    }
+    json!({
+        "protocol": crate::daemon_edge::workspace_library_protocol(),
+        "failure": {
+            "max_streak": MAX_FAILURE_STREAK,
+            "max_error_chars": MAX_ERROR_LENGTH,
+            "invalid": {"refusal": null, "observation": "native_workspace_publication_error"}
+        },
+        // A lost driver reply can follow registration. Recover only by
+        // reading an existing binding, never by replaying an observation.
+        "driver": {
+            "feature": DRIVER_FEATURE, "command": [DRIVER_COMMAND, "--stdio"],
+            "max_frame": MAX_FRAME, "reply_limit": MAX_FRAME, "helper_probe_ms": 50,
+            "result": "outcome", "ack": "acknowledged",
+            "start": ["remaining_ms", "binding_required"],
+            "begin": {"action": BEGIN}, "confirm": {"action": CONFIRM},
+            "fields": ["workspace_preparation", "workspace_convergence", "workspace_registration"],
+            "facts": ["workspace_preparation", "direct_lane_proof"],
+            "terminal": ["acknowledged", "refused", "ready", "unavailable"],
+            "binding": {
+                "probe_ms": 150, "backoff": false, "initial": [false, true],
+                "result": {"acknowledged":"acknowledged","refused":"refused","ready":"recover","unavailable":"recover"}
+            },
+            "observe": {
+                "probe_ms": 50, "backoff": true, "initial": [false, false],
+                "result": {"acknowledged":"refused","refused":"refused","ready":"ready","unavailable":"refused"}
+            },
+            "recovered": ["refused", "acknowledged"]
+        },
+        "max_wait_ms": MAX_PUBLICATION_WAIT.as_millis(),
+        "actions": actions,
+    })
+}
+
+#[cfg(test)]
+#[path = "hook_workspace_convergence_tests.rs"]
+mod tests;

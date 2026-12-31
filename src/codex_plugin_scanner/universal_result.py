@@ -16,6 +16,7 @@ from .evidence_lifetime import evidence_expiry, evidence_freshness, parse_timest
 from .models import ScanResult
 from .scanner_analyzer_availability import analyzer_availability
 from .score_registry import RELEASE_SCORE_VERSION, ReleaseFacts, ScoreCoverage, evaluate_security_score
+from .task_coverage import task_absence_measured
 from .verification_case import AuthorizationMetadata
 from .verification_evidence import failed_stdio_case, redacted_verification_traces, successful_stdio_trace
 from .version import __version__
@@ -451,7 +452,11 @@ def build_universal_result(
             **score_decision,
             "profile": profile,
         },
-        "drift": observed_capability_drift(capability_snapshot, previous_capability_snapshot),
+        "drift": observed_capability_drift(
+            capability_snapshot,
+            previous_capability_snapshot,
+            current_task_absence=lambda: task_absence_measured(capability_snapshot, evidence_entries, identity),
+        ),
         "coverage": coverage,
         "artifactGraph": artifact_graph,
     }

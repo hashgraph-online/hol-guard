@@ -17,8 +17,9 @@ from types import SimpleNamespace
 import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval, hook_native_review_pause_selection
-from codex_plugin_scanner.guard.native_hook_review_pause import PausePlan, PauseSelection
+from codex_plugin_scanner.guard.native_hook_review_pause import PauseSelection
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.hook_transport_support import bind_scalar
 from tests.native_review_evidence_support import resident_review_evidence
 from tests.test_native_review_exact_action_always import _HARNESS, _verdict, _wrangler_workspace
 
@@ -50,16 +51,9 @@ def _pause(
         return {"action": "reuse", "reuse": claimed_reply, "without_reuse": "queue"}
 
     monkeypatch.setattr(store, "settle_claimed_native_review", claimed_selection)
-    monkeypatch.setattr(hook_native_review_approval, "native_review_settle", _settle)
+    bind_scalar(monkeypatch, _settle)
     monkeypatch.setattr(
         hook_native_review_pause_selection, "native_hook_review_pause_preview", preview or (lambda *_a, **_k: None)
-    )
-    # The plan transport is covered separately. Keep this timing test focused
-    # on the non-spending peek and the later deadline-aware settle.
-    monkeypatch.setattr(
-        hook_native_review_approval,
-        "native_hook_review_pause",
-        lambda inputs, **_k: PausePlan("reuse", "queue") if inputs["reuse"] else PausePlan("queue"),
     )
     result, receipt = _verdict()
     review = {
@@ -88,7 +82,7 @@ def test_a_retry_past_its_deadline_keeps_the_once_approval(
     # Only the settle step sees the hook deadline as passed; the steps before
     # it run as they would on a slow host that has just run out of time.
     monkeypatch.setattr(
-        hook_native_review_pause_selection, "time", SimpleNamespace(monotonic=lambda: float("inf"), time=lambda: 0.0)
+        hook_native_review_pause_selection, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.0)
     )
     response, calls = _pause(tmp_path, monkeypatch)
     assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [(False, True, None)]

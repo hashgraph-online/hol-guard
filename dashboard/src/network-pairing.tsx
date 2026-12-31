@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
+import { TrustQuestions, CloudConfirmation } from "./network-owner-questions";
 import { NetworkProfiles } from "./network-profiles";
+import { InboxRequests, stillAvailable, type CloudOffer } from "./network-inbox-requests";
+import { PrivateInbox } from "./network-private-inbox";
 import { InviteCheck, OwnerCheck, OwnerCode, RequestCheck } from "./network-request-check";
-import { joinAgentNetwork, maxInviteLength, NetworkInviteProfileMismatch, NetworkInviteRejected, previewClusterInvite, readInvite } from "./network-enrollment-api";
+import { joinAgentNetwork, maxInviteLength, NetworkInviteProfileMismatch, NetworkInviteRejected, readInvite } from "./network-enrollment-api";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { useNetworkDraft } from "./use-network-draft";
 import { ActionButton } from "./approval-center-primitives";
 import {
-  applyAgentNetworkMembershipUpdate,
   connectAgentNetworkRelay,
   createAgentNetworkJoinRequest,
-  listAgentNetworkMembershipUpdates,
   prepareAgentNetworkInvite,
-  refreshAgentNetworkKeys,
-  type AgentNetworkJoinRequest, type AgentNetworkMembershipUpdate, type AgentNetworkPreparedInvite,
+  type AgentNetworkJoinRequest, type AgentNetworkPreparedInvite,
 } from "./guard-api";
+export { NetworkMembershipUpdatePanel, NetworkMembershipUpdateHistory } from "./network-membership-updates";
 
 const fieldClass = "mt-2 w-full rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-sm text-brand-dark";
 const labelClass = "block text-sm font-semibold text-brand-dark";
@@ -43,8 +44,7 @@ export function readNetworkJoinRequest(text: string): AgentNetworkJoinRequest | 
   }
 }
 
-function NetworkRelayConnect({ onConnected, onPending }: {
-  onConnected?: (address: string) => void;
+function NetworkRelayConnect({ onPending }: {
   onPending?: (pending: boolean) => void;
 }) {
   const id = useId();
@@ -62,7 +62,6 @@ function NetworkRelayConnect({ onConnected, onPending }: {
     setResult(undefined);
     try {
       const { relay_uaid } = await connectAgentNetworkRelay(submitted);
-      if (relay_uaid) onConnected?.(relay_uaid);
       setResult({
         text: relay_uaid ? "Relay connected." : "Device paired. Share membership updates manually until a relay address is available.",
         failed: false,
@@ -105,18 +104,19 @@ function useExpired(deadline: number) {
   return expired;
 }
 
-export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
+export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }: {
+  inactive?: boolean;
   onJoined: (networkId: string) => void;
   onUnconfirmed: () => void;
-  profiles?: { cloudProfile?: GuardCloudUserProfile | null };
+  profiles?: { cloudProfile?: GuardCloudUserProfile | null; canConnect?: boolean };
 }) {
   const [request, setRequest] = useState<AgentNetworkJoinRequest | null>(null);
-  const [connectedAddress, setConnectedAddress] = useState<string>();
+  const [setup, setSetup] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [inviteText, setInviteText] = useState("");
   const [confirmed, setConfirmed] = useState(false);
-  const [pending, setPending] = useState<"request" | "check" | "join" | null>(null);
-  const [waiting, setWaiting] = useState<boolean | "more">(false);
+  const [pending, setPending] = useState<"request" | "join" | null>(null);
+  const [manual, setManual] = useState(false);
   const [received, setReceived] = useState(false);
   const [profilePending, setProfilePending] = useState(false);
   const onInviteSetup = useCallback((saving: boolean) => {
@@ -136,44 +136,25 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
     node.focus();
     if (node instanceof HTMLButtonElement) returnToInvite.current = false;
   }, []);
-  const relayAddress = request?.relay_uaid ?? connectedAddress;
-  const requestHint = request && relayAddress && !request.relay_uaid
-    ? "Your join request changed. Share the updated request privately and compare the new code with the owner."
-    : relayAddress ? "Automatic updates are available. Send your request privately to the owner. Open their reply here, on this device."
+  const relayAddress = request?.relay_uaid;
+  const requestHint = relayAddress ? "Send your request privately to the owner. Keep this page open to receive their invite."
     : "Send this request privately to the owner. You can join without a pairing code. To share notes later, open Shared context → Set up messaging on both devices.";
 
-  async function checkInvite() {
-    if (!request || !relayAddress || busy || inviteText) return;
-    setPending("check");
+  const receiveInvite = useCallback((text: string) => {
     setConfirmed(false);
-    setWaiting(false);
     setError("");
-    try {
-      let result = await previewClusterInvite(request.key_package, relayAddress);
-      for (let page = 1; page < 3 && !result.invite && result.more === true; page++) {
-        result = await previewClusterInvite(request.key_package, relayAddress);
-      }
-      if (!result.invite) {
-        setWaiting(result.more === true ? "more" : true);
-        return;
-      }
-      const text = JSON.stringify(result.invite);
-      if (!readInvite(text)) throw new Error("Invalid invitation");
-      setReceived(true);
-      setInviteText(text);
-    } catch {
-      setError("Couldn’t check for an invite. Try again or ask the owner to share it privately.");
-    } finally {
-      setPending(null);
-    }
-  }
+    setReceived(true);
+    setInviteText(text);
+  }, []);
 
   async function requestInvite() {
+    setManual(false);
     setPending("request");
     setError("");
     try {
       const reply = await createAgentNetworkJoinRequest();
-      setRequest({ key_package: reply.key_package, relay_uaid: reply.relay_uaid ?? connectedAddress });
+      setRequest(reply);
+      setSetup(Boolean(profiles?.canConnect && reply.device_key_id && !reply.relay_uaid));
     } catch {
       setError("Guard could not create a join request. Try again.");
     } finally {
@@ -203,6 +184,25 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
     }
   }
 
+  if (setup && request?.device_key_id) return (
+    <div className="mt-6 space-y-4">
+      <PrivateInbox device={request.device_key_id} signIn={profiles?.cloudProfile === null}
+        suggestion={profiles?.cloudProfile?.display_name ?? undefined} inactive={inactive}
+        skip={() => setSetup(false)} profilePending={profilePending}
+        recover={async () => {
+          const current = await createAgentNetworkJoinRequest();
+          return current.device_key_id === request.device_key_id ? current.relay_uaid : undefined;
+        }}
+        done={address => {
+          if (!address) return;
+          setRequest({ ...request, relay_uaid: address });
+          setSetup(false);
+        }}>
+        <NetworkProfiles cloudProfile={profiles?.cloudProfile} onInviteSetup={onInviteSetup} />
+      </PrivateInbox>
+    </div>
+  );
+
   return (
     <div className="mt-6 space-y-5">
       {!hasInvite && !received && <section aria-labelledby="network-request-title">
@@ -222,8 +222,8 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
             }}>I already have an invite</ActionButton>
           </div>}
         {request && !invite && <RequestCheck request={{ key_package: request.key_package, relay_uaid: relayAddress }} />}
-        {!pending && !profilePending && !invite && !relayAddress &&
-          <NetworkRelayConnect onConnected={setConnectedAddress} onPending={setConnecting} />}
+        {!profiles?.canConnect && !pending && !profilePending && !request && !invite &&
+          <NetworkRelayConnect onPending={setConnecting} />}
         {request && relayAddress ? (
           <details className="mt-4 text-sm text-brand-dark">
             <summary className="cursor-pointer font-medium">Share a manual join request</summary>
@@ -234,11 +234,12 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
         ) : null}
       </section>}
       {(request || hasInvite) && <section ref={focusInvite} tabIndex={-1} className="border-t border-brand-dark/15 pt-5" aria-label="Check the owner’s invite">
-        {request && relayAddress && !inviteText && <InviteCheck checking={pending === "check"}
-          waiting={waiting} disabled={busy} onCheck={() => void checkInvite()} />}
-        {!received && pending !== "check" && <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}
+        {request && relayAddress && !manual && !inviteText && <InviteCheck inactive={inactive}
+          keyPackage={request.key_package} address={relayAddress} onReceive={receiveInvite}
+          onManual={() => setManual(true)} />}
+        {!received && (manual || !request || !relayAddress || !!inviteText) && <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}
           value={inviteText} disabled={busy}
-          onChange={text => { setInviteText(text); setConfirmed(false); setWaiting(false); setError(""); }} />}
+          onChange={text => { setManual(true); setInviteText(text); setConfirmed(false); setError(""); }} />}
         {inviteText && !invite ? <p className="mt-2 text-sm text-brand-dark/80" role="status">Paste the complete invite from the owner.</p> : null}
         {invite && expired ? <p className="mt-2 text-sm text-brand-dark/80" role="status">This invite has expired. Ask the owner for a fresh one.</p> : null}
         {invite && !expired && <OwnerCheck received={received} name={invite.display_name}
@@ -250,7 +251,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
           </ActionButton>
           <ActionButton variant="quiet" disabled={busy} onClick={() => {
             setRequest(null); setHasInvite(false); setConfirmed(false); setInviteText(""); setError("");
-            setReceived(false); setWaiting(false);
+            setReceived(false);
           }}>Stop and discard</ActionButton>
         </div>
         {invite && profiles && !pending && <div className="mt-4">
@@ -273,6 +274,7 @@ If we join without messaging, we can set it up later in Shared context on both d
 export function reviewClusterRequest() {
   document.querySelector<HTMLDetailsElement>("#cluster-requests")?.setAttribute("open", "");
   document.getElementById("network-invite-title")?.focus();
+  document.getElementById("cluster-cloud-setup")?.scrollIntoView({ block: "nearest" });
 }
 
 export function InviteShortcut() {
@@ -291,6 +293,9 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
   networkId: string; name: string; connectOwner?: () => void; onPrepared: () => void; epoch?: number | null;
 }) {
   const [request, setRequest] = useState("");
+  const [cloud, setCloud] = useState<CloudOffer>();
+  const [trustedOffer, setTrustedOffer] = useState<CloudOffer>();
+  const ownerQuestions = !!cloud && trustedOffer === cloud;
   const [delivery, setDelivery] = useState<"send" | "manual">();
   const deliveryGroup = useId();
   const [connecting, setConnecting] = useState(false);
@@ -318,7 +323,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
     } else if (expired) {
       inviteStatus = "This invite expired. Check membership before inviting the device again.";
     } else if (prepared.inviteQueued) {
-      inviteStatus = "Encrypted invite queued. Ask the member to choose Check for invite before " + deadline + ".";
+      inviteStatus = "Encrypted invite queued. Ask the member to keep their join request open until the invite arrives. It expires at " + deadline + ".";
     } else {
       inviteStatus = "Send this invite privately to the member before " + deadline + ".";
     }
@@ -330,17 +335,28 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
     setNeedsConnection(false);
     setPending(true);
     setError("");
+    if (cloud && !(await stillAvailable(cloud).catch(() => false))) {
+      setCloud(undefined);
+      setRequest("");
+      setVerified(false);
+      setDelivery(undefined);
+      setPending(false);
+      setRetryHint("Couldn’t confirm the current request. Check the agent again. No invite was sent.");
+      return;
+    }
     try {
       const reply = await prepareAgentNetworkInvite(networkId, joinRequest.key_package,
-        delivery === "send" ? joinRequest.relay_uaid : undefined);
+        delivery === "send" ? joinRequest.relay_uaid : undefined, "approve", ownerQuestions, cloud?.name);
       if (typeof reply === "string") {
-        setDelivery(undefined);
+        setDelivery(cloud ? "send" : undefined);
         setVerified(false);
         if (reply === "connect_owner") {
           setNeedsConnection(true);
         } else if (reply === "queue_full") {
-          setRetryHint("The delivery queue is full. No member was added. Check the code again to create an invite you can share privately, or retry delivery later.");
+          setRetryHint(cloud ? "The delivery queue is full. No agent was added. Try again later."
+            : "The delivery queue is full. No member was added. Check the code again to create an invite you can share privately, or retry delivery later.");
         } else {
+          setCloud(undefined);
           setRequest("");
           setRetryHint(reply === "already_member"
             ? "This device already belongs to the Cluster. To add another device, create the request on that device."
@@ -362,7 +378,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
     setPending(true);
     try {
       const reply = await prepareAgentNetworkInvite(networkId, joinRequest.key_package,
-        delivery === "send" ? joinRequest.relay_uaid : undefined, "lookup");
+        delivery === "send" ? joinRequest.relay_uaid : undefined, "lookup", ownerQuestions, cloud?.name);
       if (typeof reply === "string") return;
       setError("");
       setPrepared(reply);
@@ -379,26 +395,43 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
       <h3 id="network-invite-title" tabIndex={-1} className={labelClass}>Invite a member</h3>
       {prepared ? (
         <>
-          <p role="status" className="mt-2 text-sm text-slate-700">{inviteStatus}</p>
+          {cloud && !expired && prepared.inviteQueued ? <CloudConfirmation name={cloud.name} invite={prepared.invite} /> : <p role="status" className="mt-2 text-sm text-slate-700">{inviteStatus}</p>}
           {!expired && <details open={!prepared.inviteQueued} className="mt-3 text-sm">
             <summary className="cursor-pointer font-medium">Share the invite manually</summary>
             <CopyValue id="network-signed-invite" label="Signed invite" value={JSON.stringify(prepared.invite)} />
           </details>}
-          {!stale && <>
+          {!stale && (!cloud || !prepared.inviteQueued) && <>
           <p className="mt-4 text-sm text-slate-700">On a trusted call, read this code to the member. Ask them to check every group before joining.</p>
           <OwnerCode fingerprint={prepared.invite.owner_fingerprint_sha256} />
-          <p className="mt-4 text-sm text-brand-dark/80">If the Cluster already has members, send them this membership update so they can continue receiving messages.</p>
+          </>}
+          {!stale && <>
+          <p className="mt-4 text-sm text-brand-dark/80">Send this update to existing members who receive updates manually so they can keep receiving messages.</p>
           <CopyValue id="network-membership-update" label="Membership update" value={JSON.stringify(prepared.membershipUpdate)} />
           {!prepared.relayQueued ? (
-            <p className="mt-3 text-sm text-brand-dark" role="status">The relay queue is full. Share this membership update with existing members.</p>
+            <p className="mt-3 text-sm text-brand-dark" role="status">Automatic delivery wasn’t confirmed. Share this update with all existing members.</p>
           ) : null}
           {prepared.relayEnabled ? <p className="mt-3 text-sm text-brand-dark" role="status">Future membership updates will be sent to this member through the relay.</p> : null}
           </>}
-          <ActionButton variant="quiet" onClick={() => { setPrepared(null); setRequest(""); setDelivery(undefined); setVerified(false); }}>Invite another member</ActionButton>
+          <ActionButton variant="quiet" onClick={() => { setPrepared(null); setCloud(undefined); setRequest(""); setDelivery(undefined); setVerified(false); }}>Invite another member</ActionButton>
         </>
       ) : (
         <>
-          <p className="mt-3 text-sm text-slate-700">Send these steps privately. They don’t grant access.</p>
+          {!request && <InboxRequests disabled={locked} select={offer => {
+            setTrustedOffer(undefined); setCloud(offer);
+            setRequest(JSON.stringify(offer.request));
+            setVerified(false);
+            setDelivery("send");
+            setNeedsConnection(false);
+            setRetryHint("");
+          }} />}
+          {cloud ? <div className="my-3 text-sm">
+            <p role="status">Add <bdi className="font-semibold">{cloud.name}</bdi> to <bdi>{name}</bdi>? This agent will be able to read new messages.</p>
+            <ActionButton variant="quiet" disabled={locked} onClick={() => {
+              setCloud(undefined); setRequest(""); setDelivery(undefined); setVerified(false);
+              setNeedsConnection(false); setRetryHint("");
+            }}>Choose another agent</ActionButton>
+          </div> : <>
+          <p className="mt-3 text-sm text-slate-700">Inviting someone else? Send these steps privately. They don’t grant access.</p>
           <CopyValue id="network-invite-steps" label="Join instructions" value={joinInstructions} />
           <p className="my-2 text-sm text-slate-700">Only accept a request from someone you’ve verified. Approval adds their device to <bdi className="break-all">{name}</bdi> immediately, even if they never receive the invite. They can read new messages once connected.</p>
           <TransferInput id="network-peer-request" label="Member’s join request" limit={maxJoinRequestLength}
@@ -409,6 +442,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
               setVerified(false);
               setDelivery(undefined);
             }} />
+          </>}
           {request && !joinRequest ? <p className="mt-2 text-sm text-brand-dark/80" role="status">Paste the complete join request.</p> : null}
           {retryHint && <p role="alert" className="mt-3 text-sm">{retryHint}</p>}
           {needsConnection && <div className="mt-3 space-y-2">
@@ -417,13 +451,14 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
               : "Use a messaging-enabled alpha or choose Without messaging to share an invite yourself."}</p>
             {connectOwner && <ActionButton variant="outline" disabled={locked} onClick={() => {
               setVerified(false);
-              setDelivery(undefined);
+              setDelivery(cloud ? "send" : undefined);
               setNeedsConnection(false);
               connectOwner();
             }}>Set up messaging on this device</ActionButton>}
           </div>}
-          {joinRequest && <RequestCheck request={joinRequest} onConfirm={setVerified} verified={verified} disabled={locked} />}
-          {joinRequest?.relay_uaid ? (
+          {joinRequest && <RequestCheck cloud={!!cloud} request={joinRequest} onConfirm={setVerified} verified={verified} disabled={locked} />}
+          {cloud && joinRequest && <TrustQuestions disabled={locked} checked={ownerQuestions} onChange={value => setTrustedOffer(value ? cloud : undefined)} />}
+          {!cloud && joinRequest?.relay_uaid && (
             <div className="mt-3 rounded-lg bg-surface-2 p-3">
               <details><summary>Member’s relay address</summary>
                 <code className="mt-1 block break-all text-xs">{joinRequest.relay_uaid}</code>
@@ -441,7 +476,8 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
               </fieldset>
               {delivery === "send" && !pending && !error && <NetworkRelayConnect onPending={setConnecting} />}
             </div>
-          ) : joinRequest && <p className="mt-3 text-sm text-slate-700">This request adds a member without messaging. Send them the invite privately. Once they join, open Shared context → Set up messaging on both devices to exchange notes.</p>}
+          )}
+          {!cloud && joinRequest && !joinRequest.relay_uaid && <p className="mt-3 text-sm text-slate-700">This request adds a member without messaging. Send them the invite privately. Once they join, open Shared context → Set up messaging on both devices to exchange notes.</p>}
           <div className="mt-3">
             <ActionButton variant="outline" disabled={!canApprove} onClick={() => void prepare()}>
               {approveLabel}
@@ -457,121 +493,5 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
         </ActionButton>
       </div>}
     </section>
-  );
-}
-
-export function NetworkMembershipUpdatePanel({ networkId, epoch, onApplied }: { networkId: string; epoch?: number | null; onApplied?: () => void }) {
-  const [text, setText] = useState("");
-  const [pending, setPending] = useState(false);
-  const [result, setResult] = useState("");
-  useNetworkDraft(!!text);
-  async function applyUpdate() {
-    setPending(true);
-    setResult("");
-    let submitted = false;
-    try {
-      const value: Partial<AgentNetworkMembershipUpdate> | null = JSON.parse(text);
-      if (!value || value.network_id !== networkId || typeof value.commit !== "string" ||
-          typeof value.mls_commit_signature !== "string") {
-        setResult("Paste a complete membership update for this Cluster.");
-        return;
-      }
-      const { network_id, commit, mls_commit_signature } = value;
-      submitted = true;
-      const applied = await applyAgentNetworkMembershipUpdate({ network_id, commit, mls_commit_signature });
-      setText("");
-      setResult(applied.deduplicated ? "This device already has that update." : "Membership updated.");
-      onApplied?.();
-    } catch {
-      if (!submitted) {
-        setResult("Choose the complete update file or paste its full text.");
-      } else {
-        setResult("Guard couldn’t confirm this update. Ask the owner for the next update in order.");
-        onApplied?.();
-      }
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <details className="mt-5 border-t border-brand-dark/15 pt-5 text-sm text-brand-dark">
-      <summary className="cursor-pointer font-medium">Apply a membership update</summary>
-      <p className="my-3 text-slate-700">
-        {epoch != null && `Ask the owner for update ${epoch + 1}. `}If you missed several updates, apply them in order.
-      </p>
-      <TransferInput id="network-update-input" label="Signed update from the owner" limit={176 * 1024}
-        value={text} disabled={pending} onChange={value => { setText(value); setResult(""); }} />
-      <div className="mt-3">
-        <ActionButton variant="outline" disabled={pending || !text.trim()} onClick={() => void applyUpdate()}>
-          {pending ? "Applying update…" : "Apply update"}
-        </ActionButton>
-      </div>
-      {result ? <p className="mt-3" role="status">{result}</p> : null}
-    </details>
-  );
-}
-
-export function NetworkMembershipUpdateHistory({ networkId, rekeyEpoch, rekeyRequired, onRekey }: {
-  networkId: string;
-  rekeyEpoch?: number | null;
-  rekeyRequired?: boolean;
-  onRekey?: () => void;
-}) {
-  const [updates, setUpdates] = useState<(AgentNetworkMembershipUpdate & { mls_epoch: number })[] | null>(null);
-  const [error, setError] = useState(false);
-  const [rekeyPending, setRekeyPending] = useState(false);
-  const [rekeyMessage, setRekeyMessage] = useState("");
-
-  async function refresh() {
-    setUpdates(null);
-    setError(false);
-    try {
-      const response = await listAgentNetworkMembershipUpdates(networkId);
-      setUpdates(response.items);
-    } catch {
-      setError(true);
-    }
-  }
-
-  async function rekey(epoch: number) {
-    setRekeyPending(true);
-    setRekeyMessage("");
-    try {
-      const result = await refreshAgentNetworkKeys(networkId, epoch);
-      setRekeyMessage(result.relay_queued
-        ? "The relay queued the update for connected members. Share it from Recent membership updates with other members."
-        : "Copy the latest membership update below and share it with each member.");
-    } catch {
-      setRekeyMessage("Guard could not confirm the key update. Check Recent membership updates before trying again.");
-    } finally {
-      onRekey?.();
-      await refresh();
-      setRekeyPending(false);
-    }
-  }
-
-  return (
-    <>
-    {typeof rekeyEpoch === "number" && <div className="mt-4 flex flex-wrap items-center gap-3">
-      {rekeyRequired && <p className="text-sm text-slate-700">Refresh the Cluster keys to keep sending context.</p>}
-      <ActionButton variant="outline" disabled={rekeyPending} onClick={() => void rekey(rekeyEpoch)}>
-        {rekeyPending ? "Refreshing keys…" : "Refresh Cluster keys"}
-      </ActionButton>
-    </div>}
-    {rekeyMessage && <p className="mt-3 text-sm text-slate-700" role="status">{rekeyMessage}</p>}
-    <details className="mt-4 text-sm text-brand-dark" onToggle={(event) => {
-      if (event.currentTarget.open) void refresh();
-    }}>
-      <summary className="cursor-pointer font-medium">Recent membership updates</summary>
-      {error ? <p role="alert" className="mt-3">Guard could not read these updates. Close and reopen this section to retry.</p> : null}
-      {!error && updates === null ? <p role="status" className="mt-3">Loading updates…</p> : null}
-      {updates?.length === 0 ? <p className="mt-3">No membership updates yet.</p> : null}
-      {updates?.map(({ mls_epoch, ...update }) => (
-        <CopyValue key={mls_epoch} id={`network-update-${mls_epoch}`}
-          label={`Membership update ${mls_epoch}`} value={JSON.stringify(update)} />
-      ))}
-    </details>
-    </>
   );
 }

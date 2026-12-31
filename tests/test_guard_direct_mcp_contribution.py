@@ -46,6 +46,62 @@ def test_validates_runnable_example():
 
 
 @pytest.mark.parametrize(
+    "tool",
+    [
+        "debug_breakpoint_delete",
+        "debug_detach",
+        "debug_continue",
+        "debug_interrupt",
+        "debug_step_into",
+        "debug_step_line",
+        "debug_step_over",
+        "debug_step_out",
+        "debug_read_memory",
+        "debug_registers",
+        "debug_status",
+        "debug_disassemble",
+        "debug_variables",
+        "debug_globals",
+        "debug_fields",
+        "debug_eval",
+        "debug_switch_thread",
+        "debug_stack",
+    ],
+)
+def test_delphi_sensitive_debugger_operations_require_review_after_local_enable(tool):
+    catalog_id = "command.mcp-delphi-debugger"
+    call = artifact("delphi-debugger-mcp", tool=tool)
+    decide = extension_driver.apply_contributed_mcp_decision
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    disabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.DISABLED),))
+
+    for store in (_AuthorityStore(), cloud, disabled):
+        assert decide(store, call, "allow") is None
+    assert decide(local, call, "allow")[:2] == ("review", "catalog-mcp-extension")
+    assert decide(local, call, "block") is None
+    assert decide(local, artifact("delphi-debugger-mcp", tool="debug_breakpoint_list"), "allow") is None
+
+
+@pytest.mark.parametrize(
+    "tool",
+    ["recall", "read_session", "save_note", "search_sessions", "search_notes", "delete_note", "future_tool"],
+)
+def test_bowyer_tools_require_review_only_after_local_enable(tool):
+    catalog_id = "command.mcp-bowyer"
+    call = artifact("bowyer", args=("mcp",), tool=tool)
+    decide = extension_driver.apply_contributed_mcp_decision
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    disabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.DISABLED),))
+
+    for store in (_AuthorityStore(), cloud, disabled):
+        assert decide(store, call, "allow") is None
+    assert decide(local, call, "allow")[:2] == ("review", "catalog-mcp-extension")
+    assert decide(local, call, "block") is None
+
+
+@pytest.mark.parametrize(
     "command",
     [
         "",
@@ -115,6 +171,22 @@ def test_rejects_duplicate_direct_commands(tmp_path):
     (tmp_path / "mcp.two.json").write_text(json.dumps(value))
     with pytest.raises(ValueError, match="duplicate MCP direct command"):
         load_mcp_contribution_payloads(tmp_path)
+
+
+def test_aictx_checkpoint_requires_review_after_local_enable():
+    catalog_id = "command.mcp-aictx"
+    call = artifact("aictx", tool="aictx_checkpoint")
+    decide = extension_driver.apply_contributed_mcp_decision
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+
+    assert decide(_AuthorityStore(), call, "allow") is None
+    assert decide(cloud, call, "allow") is None
+    decision = decide(local, call, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
+    assert decide(local, call, "block") is None
+    assert decide(local, artifact("aictx", tool="aictx_status"), "allow") is None
 
 
 def test_komodo_inherits_inventory_and_reviews_operations_after_local_enable():

@@ -14,6 +14,52 @@ pub(crate) fn contract() -> &'static Value {
     PARSED.get_or_init(|| serde_json::from_str(ENVELOPES).expect("hook fail-closed contract"))
 }
 
+/// Bind only Rust-selected leaves when no renderer is reachable. Never scan
+/// caller text for placeholders, even if a reason resembles a field name.
+pub(crate) fn frozen(document: &Value) -> Value {
+    fn visit(value: &Value, path: &mut Vec<Value>, slots: &mut Vec<Value>) {
+        match value {
+            Value::Object(fields) => {
+                for (key, child) in fields {
+                    path.push(json!(key));
+                    visit(child, path, slots);
+                    path.pop();
+                }
+            }
+            Value::Array(items) => {
+                for (index, child) in items.iter().enumerate() {
+                    path.push(json!(index));
+                    visit(child, path, slots);
+                    path.pop();
+                }
+            }
+            Value::String(key)
+                if matches!(key.as_str(), "$reason" | "$reason_code" | "$event_name") =>
+            {
+                slots.push(json!([&key[1..], path]));
+            }
+            _ => {}
+        }
+    }
+    let mut slots = Vec::new();
+    visit(document, &mut Vec::new(), &mut slots);
+    json!({"body":document, "slots":slots})
+}
+
+pub(crate) fn frozen_families() -> Value {
+    let mut families = contract()["envelopes"].clone();
+    for hosts in families
+        .as_object_mut()
+        .expect("envelope families")
+        .values_mut()
+    {
+        for document in hosts.as_object_mut().expect("envelope hosts").values_mut() {
+            *document = frozen(document);
+        }
+    }
+    families
+}
+
 /// The envelope with its whole-string placeholders filled.
 pub(crate) fn envelope(kind: &str, harness: &str, values: &[(&str, &str)]) -> Value {
     let table = &contract()["envelopes"][kind];

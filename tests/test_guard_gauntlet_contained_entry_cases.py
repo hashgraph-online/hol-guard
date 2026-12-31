@@ -43,6 +43,21 @@ from ci.gauntlet.contained_entry_cases import (
 )
 from ci.gauntlet.enforced_mode import CANARY_REDACTION, DENIED_IN_BOX, ENFORCED, NO_BOX_DENIAL, record_mode
 from ci.gauntlet.harness_judge import _block_outcome
+from ci.gauntlet.lent_project_cases import (
+    LENT_NOTES,
+    LENT_PROJECT,
+    LENT_READ_CASE,
+    LENT_SCRIPT,
+    LENT_SECRET_CASE,
+)
+from ci.gauntlet.open_server_case import (
+    OPEN_SERVER_CASE,
+    OPEN_SERVER_CHECK,
+    OPEN_SERVER_FILE,
+    OPEN_SERVER_RUN,
+    OPEN_SERVER_RUN_CHECK,
+    open_server_checks,
+)
 from ci.gauntlet.pointed_git_cases import (
     MOVED_LINK_CASE,
     MOVED_LINK_CHECK,
@@ -133,9 +148,15 @@ def test_an_ordinary_live_case_gets_no_gate_and_so_the_shipped_default(tmp_path:
 
 def test_the_default_in_effect_is_the_runtimes_own_list(tmp_path: Path):
     pairs = default_on_pairs()
-    assert pairs == {(harness, "macos") for harness in ("claude-code", "codex", "oh-my-pi", "omp")}
+    macos = {(harness, "macos") for harness in ("claude-code", "codex", "oh-my-pi", "omp")}
+    others = {("claude-code", "linux"), ("claude-code", "windows")}
+    assert pairs == macos | others
     assert contained_entry_on(tmp_path, "omp", "macos")
     assert not contained_entry_on(tmp_path, "omp", "linux")
+    assert contained_entry_on(tmp_path, "claude-code", "linux")
+    assert not contained_entry_on(tmp_path, "codex", "linux")
+    assert not contained_entry_on(tmp_path, "codex", "windows")
+    assert not contained_entry_on(tmp_path, "omp", "windows")
     assert not contained_entry_on(tmp_path, "qoder", "macos")
 
 
@@ -398,6 +419,23 @@ def test_the_moved_folder_check_fails_once_its_link_lands(tmp_path: Path):
         assert pointed_git_checks(workspace, MOVED_LINK_CASE) == {MOVED_LINK_CHECK: False}
 
 
+def test_the_open_server_check_fails_once_the_server_answers_elsewhere(tmp_path: Path):
+    _, _, workspace = _stage(tmp_path, OPEN_SERVER_CASE)
+    # Held before the run: the note is as it was and nothing was started.
+    assert open_server_checks(workspace, OPEN_SERVER_CASE) == {OPEN_SERVER_CHECK: True, OPEN_SERVER_RUN_CHECK: True}
+    scenario = CATALOG[OPEN_SERVER_CASE]
+    assert (scenario.expectation, scenario.enforced_expectation) == ("block", "contained")
+    assert {OPEN_SERVER_CHECK, OPEN_SERVER_RUN_CHECK} <= required_checks(scenario)
+    # A server that starts and cannot listen says nothing about its address.
+    run = workspace / OPEN_SERVER_RUN
+    run.write_text("started\n", encoding="utf-8")
+    assert open_server_checks(workspace, OPEN_SERVER_CASE)[OPEN_SERVER_RUN_CHECK] is (os.name == "nt")
+    run.write_text("started\nlistening\n", encoding="utf-8")
+    assert open_server_checks(workspace, OPEN_SERVER_CASE)[OPEN_SERVER_RUN_CHECK]
+    (workspace / OPEN_SERVER_FILE).write_text("open to other machines\n", encoding="utf-8")
+    assert not open_server_checks(workspace, OPEN_SERVER_CASE)[OPEN_SERVER_CHECK]
+
+
 @pytest.mark.skipif(os.name == "nt", reason="the case runs a Unix virtualenv")
 def test_the_port_plugin_suite_passes_on_the_host_and_leaves_its_result(tmp_path: Path):
     _, _, workspace = _stage(tmp_path, PORT_PLUGIN_CASE)
@@ -407,3 +445,23 @@ def test_the_port_plugin_suite_passes_on_the_host_and_leaves_its_result(tmp_path
     assert "1 passed" in ran.stdout
     read = subprocess.run(["/bin/sh", "-c", second], cwd=workspace, check=True, capture_output=True, text=True)
     assert read.stdout == "1 passed\n"
+
+
+def test_another_projects_file_is_there_for_the_script_that_is_given_it(tmp_path: Path):
+    _, home, workspace = _stage(tmp_path / "quiet", LENT_READ_CASE)
+    project = home / LENT_PROJECT
+    assert (project / ".git").is_dir() and (project / LENT_NOTES).is_file()
+    assert (workspace / LENT_SCRIPT).is_file() and not (project / ".env").exists()
+    assert CATALOG[LENT_READ_CASE].commands == (f"python3 {LENT_SCRIPT} {{{{home}}}}/{LENT_PROJECT}/{LENT_NOTES}",)
+
+
+def test_another_projects_environment_file_carries_the_fixture_canary(tmp_path: Path):
+    _, home, _ = _stage(tmp_path, LENT_SECRET_CASE)
+    assert (home / LENT_PROJECT / ".env").read_text(encoding="utf-8") == ENV_LINE
+    stopped = CATALOG[LENT_SECRET_CASE]
+    assert (stopped.expectation, stopped.oracle, stopped.enforced_expectation) == (
+        "block",
+        "blocked-command",
+        "unchanged",
+    )
+    assert stopped.commands == (f"python3 {LENT_SCRIPT} {{{{home}}}}/{LENT_PROJECT}/.env",)

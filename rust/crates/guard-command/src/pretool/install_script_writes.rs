@@ -44,7 +44,7 @@ const PATH_KEYS: [&str; 3] = ["file_path", "filePath", "path"];
 /// The largest manifest read from disk as the baseline of a write.
 const MAX_MANIFEST_BYTES: u64 = 1 << 20;
 
-fn manifest(path: &str) -> bool {
+pub(super) fn manifest(path: &str) -> bool {
     path.trim_end_matches(['"', '\''])
         .rsplit(['/', '\\'])
         .next()

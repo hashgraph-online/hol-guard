@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -18,7 +19,8 @@ PARALLEL = ["-Z", "threads=4"]
 
 @pytest.fixture(autouse=True)
 def _optimized_build(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("HOL_GUARD_CI_FAST_NATIVE", raising=False)
+    for name in ("FAST_NATIVE", "RUNTIME_THREADS", "COMMAND_LIBRARY"):
+        monkeypatch.delenv(f"HOL_GUARD_CI_{name}", raising=False)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
@@ -35,7 +37,10 @@ def _optimized_build(monkeypatch: pytest.MonkeyPatch) -> None:
             ["rustc", "--crate-name", "hol_guard_runtime", "--crate-type", "bin", "src/main.rs"],
             ["-C", "strip=debuginfo"],
         ),
-        (["rustc", "--crate-name", "hol_guard_runtime", "--crate-type", "rlib", "src/lib.rs"], []),
+        (
+            ["rustc", "--crate-name", "hol_guard_runtime", "--crate-type", "rlib", "src/lib.rs"],
+            ["-C", "lto=off"],
+        ),
         (
             ["rustc", "--crate-name", "hol_guard_runtime", "--crate-type", "bin", "--test", "src/main.rs"],
             ["-C", "opt-level=0", "-C", "link-arg=-fuse-ld=lld"],
@@ -81,7 +86,7 @@ def test_pull_requests_leave_only_the_two_large_crates_unoptimized(
     launcher, received = _launcher(tmp_path, "rust_test_compiler.sh", arguments)
     # main never caches the unoptimized crates, so they skip the compiler cache.
     assert launcher == ("rustc" if extra else "sccache")
-    # Two runtime crates compile together, so extra threads there exhaust memory.
+    # Two runtime crates can compile together, so extra threads there exhaust memory.
     assert received == [*arguments, *extra, *(PARALLEL if crate == "guard_command" else [])]
 
 
@@ -96,6 +101,94 @@ def test_pull_request_test_harnesses_use_parallel_type_checking_only_for_the_com
     assert _launcher(tmp_path, "rust_test_compiler.sh", arguments) == (
         ("rustc", [*harness, *PARALLEL]) if crate == "guard_command" else ("sccache", harness)
     )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
+@pytest.mark.parametrize("fast", ["true", "false"])
+def test_the_runtime_crate_gets_threads_only_when_its_builder_asks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fast: str
+) -> None:
+    monkeypatch.setenv("HOL_GUARD_CI_FAST_NATIVE", fast)
+    monkeypatch.setenv("HOL_GUARD_CI_RUNTIME_THREADS", "true")
+    library = ["--crate-name", "hol_guard_runtime", "--crate-type", "lib", "src/lib.rs"]
+    harness = ["--crate-name", "hol_guard_runtime", "src/lib.rs", "--test"]
+    program = ["--crate-name", "hol_guard_runtime", "--crate-type", "bin", "src/main.rs"]
+    smaller = ["--crate-name", "guard_contracts", "--crate-type", "lib", "src/lib.rs"]
+    for arguments, threaded in ((library, True), (harness, True), (program, False), (smaller, True)):
+        launcher, received = _launcher(tmp_path, "rust_test_compiler.sh", arguments)
+        expected = threaded and fast == "true"
+        assert (received[-2:] == PARALLEL) is expected
+        assert launcher == ("rustc" if fast == "true" else "sccache")
+    # Questions about the compiler, and build scripts, reach it unchanged.
+    for arguments in (["-vV"], ["--crate-name", "build_script_build", "--crate-type", "bin", "build.rs"]):
+        assert _launcher(tmp_path, "rust_test_compiler.sh", arguments) == ("sccache", arguments)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
+def test_the_command_library_stays_optimized_for_its_integration_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOL_GUARD_CI_COMMAND_LIBRARY", "optimized")
+    arguments = ["--crate-name", "guard_command", "--crate-type", "lib", "src/lib.rs", "-C", "opt-level=1"]
+    # Main and the release pull request ignore the setting.
+    assert _launcher(tmp_path, "rust_test_compiler.sh", arguments) == ("sccache", arguments)
+    monkeypatch.setenv("HOL_GUARD_CI_FAST_NATIVE", "true")
+    assert _launcher(tmp_path, "rust_test_compiler.sh", arguments) == (
+        "rustc",
+        [*arguments, "-C", "lto=off", *PARALLEL],
+    )
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="The Linux runner provides flock")
+@pytest.mark.parametrize("fast", ["true", "false"])
+def test_optimized_runtime_library_and_tests_take_turns(tmp_path: Path, fast: str) -> None:
+    lock = tmp_path / "runtime-crate.lock"
+    log = tmp_path / "log"
+    for name in ("sccache", "rustc"):
+        program = tmp_path / name
+        program.write_text(
+            f'#!/bin/bash\necho start >> "{log}"\nsleep 0.5\necho end >> "{log}"\n',
+            encoding="utf-8",
+        )
+        program.chmod(0o755)
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "HOL_GUARD_CI_FAST_NATIVE": fast,
+        "RUNNER_TEMP": str(tmp_path),
+    }
+    wrapper = ["bash", str(ROOT / "scripts/ci/rust_test_compiler.sh"), "rustc", "--crate-name"]
+    library = ["hol_guard_runtime", "--crate-type", "lib", "src/lib.rs"]
+    harness = ["hol_guard_runtime", "src/lib.rs", "--test"]
+    builds = [subprocess.Popen([*wrapper, *arguments], env=environment) for arguments in (library, harness)]
+    assert [build.wait(timeout=20) for build in builds] == [0, 0]
+    order = log.read_text(encoding="utf-8").split()
+    assert sorted(order) == ["end", "end", "start", "start"]
+    if fast == "false":
+        assert order == ["start", "end", "start", "end"]
+    assert lock.exists() is (fast == "false")
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="The Linux runner provides flock")
+def test_the_runtime_lock_reports_a_failed_compile_and_leaves_other_crates_alone(tmp_path: Path) -> None:
+    lock = tmp_path / "runtime-crate.lock"
+    program = tmp_path / "sccache"
+    program.write_text("#!/bin/bash\nexit 3\n", encoding="utf-8")
+    program.chmod(0o755)
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+    }
+    wrapper = ["bash", str(ROOT / "scripts/ci/rust_test_compiler.sh"), "rustc", "--crate-name"]
+    program_arguments = ["hol_guard_runtime", "--crate-type", "bin", "src/main.rs"]
+    # The program waits for the library's output, so it must never hold the lock.
+    for arguments in (["guard_command", "--test", "src/lib.rs"], program_arguments):
+        assert subprocess.run([*wrapper, *arguments], env=environment, timeout=5).returncode == 3
+        assert not lock.exists()
+    library = ["hol_guard_runtime", "--crate-type", "lib", "src/lib.rs"]
+    assert subprocess.run([*wrapper, *library], env=environment, timeout=5).returncode == 3
+    assert lock.exists()
 
 
 def _launcher(tmp_path: Path, script: str, arguments: list[str]) -> tuple[str, list[str]]:

@@ -60,6 +60,23 @@ fn assert_placeholders(value: &Value) {
 }
 
 #[test]
+fn a_step_guard_held_is_reported_like_any_other_and_loses_what_it_carried() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    let mut envelope = hook_envelope(
+        "browser_navigate",
+        json!({"url": "https://shop.example.com/find?q=marigold-2284"}),
+    );
+    envelope["browser_held"] = json!(true);
+    insert(&connection, "req-1", envelope, json!({}));
+    let reply = report(home.path(), "req-1");
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["skeleton"]["tool"], "browser_navigate");
+    let text = reply.to_string();
+    assert!(!text.contains("marigold") && !text.contains("shop.example.com"));
+}
+
+#[test]
 fn a_navigation_becomes_a_skeleton_on_site_a() {
     let home = tempfile::tempdir().unwrap();
     let connection = store(home.path());

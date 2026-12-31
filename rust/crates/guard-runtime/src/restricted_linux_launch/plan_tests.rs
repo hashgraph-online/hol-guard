@@ -39,3 +39,45 @@ fn a_link_swapped_after_approval_is_not_the_approved_image() {
     std::os::unix::fs::symlink(&other, &link).unwrap();
     assert!(parse(payload(&link, &approved, records)).is_err());
 }
+
+/// Inode evidence names each read file once, in any order, and no other file.
+#[test]
+fn inode_evidence_names_every_read_file_once() {
+    let listed = [PathBuf::from("/lib/a"), PathBuf::from("/lib/b")];
+    let accepts = |records: Value, paths: &[PathBuf]| identities(&records, paths).is_ok();
+    assert!(accepts(
+        json!([["/lib/a", 1, 2], ["/lib/b", 1, 3]]),
+        &listed
+    ));
+    assert!(accepts(
+        json!([["/lib/b", 1, 3], ["/lib/a", 1, 2]]),
+        &listed
+    ));
+    assert!(!accepts(json!([["/lib/a", 1, 2]]), &listed), "one missing");
+    assert!(
+        !accepts(json!([["/lib/a", 1, 2], ["/lib/c", 1, 3]]), &listed),
+        "another file"
+    );
+    let repeated = [listed[0].clone(), listed[0].clone()];
+    let records = json!([["/lib/a", 1, 2], ["/lib/a", 1, 3]]);
+    assert!(!accepts(records, &repeated), "one path, two identities");
+}
+
+/// A folder is granted with the identity discovery proved, once, and never by name alone.
+#[test]
+fn a_whole_folder_needs_its_identity_and_is_named_once() {
+    let folder = json!(["/usr/lib/synthetic", 1, 2]);
+    let known = read_roots(&json!([folder])).unwrap();
+    assert_eq!(known[0].path, PathBuf::from("/usr/lib/synthetic"));
+    assert_eq!(known[0].identity, (1, 2));
+    for refused in [
+        json!(["/usr/lib/synthetic"]),
+        json!([["/usr/lib/synthetic"]]),
+        json!([["/usr/lib/synthetic", 1]]),
+        json!([["usr/lib/synthetic", 1, 2]]),
+        json!([folder, ["/usr/lib/synthetic", 1, 3]]),
+        json!(null),
+    ] {
+        assert!(read_roots(&refused).is_err(), "{refused}");
+    }
+}

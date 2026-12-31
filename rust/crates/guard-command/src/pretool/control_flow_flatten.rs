@@ -57,6 +57,9 @@ mod loops;
 #[path = "control_flow_flatten_poll.rs"]
 mod poll;
 
+#[path = "control_flow_flatten_watch.rs"]
+pub(super) mod watch;
+
 /// Enough room for a conditional with a handful of `elif` arms.
 const MAX_ITEMS: usize = 48;
 pub(super) const MAX_FLATTENED_BYTES: usize = 8192;
@@ -75,16 +78,20 @@ pub(super) fn flatten(command: &str) -> Option<String> {
         return flatten_conditional(rest);
     }
     if let Some(rest) = keyword(text, "while") {
-        return loops::flatten_loop(rest).or_else(|| poll::flatten_poll(rest, false));
+        return loops::flatten_loop(rest)
+            .or_else(|| poll::flatten_poll(rest, false))
+            .or_else(|| watch::flatten_watch(rest, false));
     }
     if let Some(rest) = keyword(text, "until") {
-        return loops::flatten_wait(rest).or_else(|| poll::flatten_poll(rest, true));
+        return loops::flatten_wait(rest)
+            .or_else(|| poll::flatten_poll(rest, true))
+            .or_else(|| watch::flatten_watch(rest, true));
     }
     if let Some(rest) = keyword(text, "case") {
         return flatten_case(rest);
     }
     if keyword(text, "for").is_some() {
-        return poll::flatten_counted_poll(text);
+        return poll::flatten_counted_poll(text).or_else(|| watch::flatten_counted_watch(text));
     }
     None
 }
@@ -434,7 +441,19 @@ fn negated_state_change(text: &str) -> bool {
 
 /// Whether this stage's command word changes what a later command sees, or is
 /// written so the shell rewrites the word before its name is known.
+///
+/// `command git status` runs the program past any function of that name, so
+/// with a program no shell builds in it changes nothing. Any other word behind
+/// `command`, one joined to a redirect included, leaves `command` to answer.
 pub(super) fn command_word_changes_shell_state(stage: &str) -> bool {
+    const PROGRAMS: [&str; 9] = [
+        "git", "ls", "cat", "grep", "rg", "head", "tail", "wc", "find",
+    ];
+    let mut words = stage.split_whitespace().skip_while(|word| *word == "!");
+    if words.next() == Some("command") && words.next().is_some_and(|word| PROGRAMS.contains(&word))
+    {
+        return false;
+    }
     let head = command_head(stage);
     STATE_CHANGING.contains(&head)
         || head.contains(['\'', '"', '\\', '$'])
@@ -454,6 +473,9 @@ pub(super) fn keyword<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
         .then(|| rest.trim_start_matches([' ', '\t', '\n']))
 }
 
+#[cfg(test)]
+#[path = "control_flow_flatten_command_tests.rs"]
+mod command_tests;
 #[cfg(test)]
 #[path = "control_flow_flatten_tests.rs"]
 mod tests;

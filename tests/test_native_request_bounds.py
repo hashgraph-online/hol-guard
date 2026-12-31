@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import functools
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -165,6 +166,12 @@ def _bound_expressions(path: Path) -> list[tuple[int, ast.expr]]:
     """Every expression this module offers the transport as a request bound."""
 
     found: list[tuple[int, ast.expr]] = []
+    # Parsing every module takes seconds, and each run that collects this file
+    # pays for it. A module that never spells the keyword offers no bound. Python
+    # also accepts other Unicode spellings of a name, so only ASCII is skipped.
+    source = path.read_text(encoding="utf-8")
+    if source.isascii() and _BOUND_KEYWORD not in source:
+        return found
     for node in ast.walk(_parse(path)):
         if isinstance(node, ast.Call):
             found.extend(
@@ -193,6 +200,13 @@ def _sites() -> list[_Site]:
                     value=_literal_int(node, path),
                 )
             )
+    # The native driver now supplies these bounds to the shared transport.
+    contract = _GUARD / "contracts" / "hook-offline-availability.v1.json"
+    wire = json.loads(contract.read_text(encoding="utf-8"))["resident_transport"]["artifact"]
+    default = wire[_BOUND_KEYWORD]
+    bounds = [default, *(q.get(_BOUND_KEYWORD, default) for q in wire["queries"].values())]
+    assert wire["queries"] and all(type(bound) is int and bound > 0 for bound in bounds)
+    sites.append(_Site(module=contract.name, line=1, source="artifact", value=max(bounds)))
     return sites
 
 

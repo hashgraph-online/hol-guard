@@ -1,4 +1,4 @@
-use super::prints_count;
+use super::{prints_count, prints_one_count};
 
 #[test]
 fn a_pipeline_ending_in_a_counter_prints_only_a_count() {
@@ -90,6 +90,47 @@ fn a_pipeline_that_can_print_other_text_is_not_a_count() {
         "grep -c ok ^out.log",
         "grep -c ok o#ut.log",
         "wc -l < ^out.log",
+    ] {
+        assert!(!prints_count(body), "{body}");
+    }
+}
+
+/// A pattern names the files an earlier stage reads. The last stage counts
+/// what that one prints, whichever files they are.
+#[test]
+fn an_earlier_stage_may_name_its_files_by_a_pattern() {
+    for body in [
+        "ls *.html | wc -l",
+        "ls src/**/*.rs | wc -l",
+        "ls notes-?.md 2>/dev/null | wc -l",
+        "grep -l tours *.html | wc -l",
+        "grep -l 'tours' *.html | wc -l | tr -d ' '",
+        "cat *.csv | grep -c 'a*b'",
+        "cat logs/*.txt | sort | awk 'END { print NR }'",
+    ] {
+        assert!(prints_count(body), "{body}");
+        assert!(prints_one_count(body), "{body}");
+    }
+    for body in [
+        // The stage that prints names each of several files.
+        "grep -c ok *.log | tr -d ' '",
+        "cat a.log | grep -c ok *.log",
+        "cat *.txt | wc -l *.log",
+        "wc -l < *.log | tr -d ' '",
+        "ls *.html",
+        "ls *.html | cat",
+        // The first file could be a program, or its name one.
+        "awk *.awk | wc -l",
+        "sed s/*/y/e notes.md | wc -l",
+        "*.sh | wc -l",
+        "X=1 ls *.html | wc -l",
+        // Other forms the shell expands keep the old reading.
+        "ls {a,b}*.html | wc -l",
+        "ls [ab]*.html | wc -l",
+        "ls ~/*.html | wc -l",
+        "ls ^*.html | wc -l",
+        "ls *(e:id:) | wc -l",
+        "ls *.html | wc -l > out*.txt",
     ] {
         assert!(!prints_count(body), "{body}");
     }

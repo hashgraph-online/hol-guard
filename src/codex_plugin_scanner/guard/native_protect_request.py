@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from . import native_execution
@@ -57,6 +57,23 @@ class NativeProtectRequestError(RuntimeError):
     """The native owner could not supply a complete, request-bound protect answer."""
 
 
+def _possible_blood_update(command: Sequence[str]) -> bool:
+    """Refuse an unresolved literal package update on an older native route."""
+    if not command:
+        return False
+    executable = PureWindowsPath(command[0].replace("\\", "/").rsplit("/", 1)[-1]).name.lower()
+    if executable not in {"blood", "blood.exe"}:
+        return False
+    # This is only a refusal guard for an unsupported runtime, not another
+    # package parser. Never infer a package identity or an allow from argv.
+    if "pkg" not in command[1:]:
+        return False
+    args = list(command[command.index("pkg", 1) + 1 :])
+    if args == ["remove", "update"] or args in (["update", "--help"], ["update", "-h"]):
+        return False
+    return "update" in args
+
+
 def native_protect_request(
     command: Sequence[str],
     *,
@@ -97,7 +114,7 @@ def native_protect_request(
         request,
         guard_home=guard_home,
         operation=_OPERATION,
-        feature=_FEATURE,
+        feature=("package-blood-fresh-review-v1" if _possible_blood_update(command) else _FEATURE),
         result_schema=_RESULT_SCHEMA,
         result_keys=_RESULT_KEYS,
         max_request_bytes=_MAX_REQUEST_BYTES,

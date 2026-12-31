@@ -36,7 +36,15 @@ pub(super) fn next_step(
     rung: u8,
 ) -> String {
     if !host.box_available {
-        return "the workspace sandbox does not run on this host; nothing here turns it on".into();
+        return match host.outage {
+            Some(outage) => format!(
+                "the workspace sandbox does not run on this host: {}",
+                outage.sentence
+            ),
+            None => {
+                "the workspace sandbox does not run on this host; nothing here turns it on".into()
+            }
+        };
     }
     if !entry || !broker_on {
         return format!("run: hol-guard sandbox on --harness {harness}");

@@ -60,6 +60,7 @@ fn parses_the_installed_codex_proxy_argv() {
 #[test]
 fn harness_defaults_follow_the_proxy_command() {
     for (proxy, harness, transport, elicitation) in [
+        ("claude-code-mcp-proxy", "claude-code", "stdio", true),
         ("cline-mcp-proxy", "cline", "stdio", true),
         ("codex-mcp-proxy", "codex", "stdio", true),
         ("copilot-mcp-proxy", "copilot", "stdio", true),
@@ -249,4 +250,27 @@ fn normalizing_a_windows_workspace_uses_the_lane_spelling() {
     let expected = crate::mcp_relay_ready::settled_directory(&explicit).unwrap();
     assert_eq!(normalized.to_str(), Some(expected.as_str()));
     assert!(expected.starts_with(r"\\?\"), "{expected}");
+}
+
+#[test]
+fn the_user_profile_stands_in_only_for_a_missing_home() {
+    let absolute = if cfg!(windows) {
+        r"C:\Users\example"
+    } else {
+        "/home/example"
+    };
+    let profile = || Some(PathBuf::from(absolute));
+    let home = |value: &str| Some(OsString::from(value));
+    assert_eq!(home_or_profile(None, profile()), home(absolute));
+    assert_eq!(home_or_profile(home(""), profile()), home(absolute));
+    assert_eq!(home_or_profile(home("/set"), profile()), home("/set"));
+    // Nothing usable stays nothing, so the relay still refuses to guess.
+    assert_eq!(home_or_profile(None, None), None);
+    assert_eq!(home_or_profile(None, Some(PathBuf::from("example"))), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_names_a_home_without_the_home_variable() {
+    assert!(user_home().is_some_and(|home| Path::new(&home).is_absolute()));
 }

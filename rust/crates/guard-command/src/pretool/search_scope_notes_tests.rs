@@ -35,8 +35,8 @@ fn fixture() -> (PathBuf, PathBuf, Folders) {
     write(&home.join(".grok/auth.json"), "{}\n");
     write(&home.join(".codex/plans/queue/plan.md"), "# Queue\n");
     (
-        std::fs::canonicalize(home).unwrap(),
-        std::fs::canonicalize(work).unwrap(),
+        crate::runtime_read_paths::canonicalize_text(&home).unwrap(),
+        crate::runtime_read_paths::canonicalize_text(&work).unwrap(),
         Folders { root },
     )
 }

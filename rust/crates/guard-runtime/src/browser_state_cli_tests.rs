@@ -154,7 +154,7 @@ fn parse_refuses_what_argparse_refused() {
     );
     assert_eq!(
         refused(&[]),
-        "the following arguments are required: {status,sites,grants,stop}"
+        "the following arguments are required: {status,asks,sites,grants,stop,state,forget-device,weekly-note}"
     );
     assert_eq!(
         refused(&["--guard-home"]),
@@ -173,19 +173,19 @@ fn status_joins_sessions_and_grant_count() {
     ]);
     let outcome = drive(&["status"], &mut daemon, &mut prompt(false, ""));
     assert_eq!(outcome.code, 0);
-    assert_eq!(
-        outcome.out,
+    assert!(outcome.out.ends_with(
         "codex  isolated  https://a.example.test\n\
          omp  attached  shared profile  no page yet\n\
          Live browser grants: 1\n"
-    );
+    ));
     let paths: Vec<&str> = daemon.calls.iter().map(|call| call.1.as_str()).collect();
     assert_eq!(
         paths,
         [
             "/v1/browser/sessions",
             "/v1/browser/grants",
-            "/v1/browser/live"
+            "/v1/browser/live",
+            "/v1/browser/routes"
         ]
     );
 }

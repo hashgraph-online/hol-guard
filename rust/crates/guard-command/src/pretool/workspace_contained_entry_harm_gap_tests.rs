@@ -415,3 +415,36 @@ fn a_launched_script_reviewed_by_its_text_is_not_boxed() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// A project file handed to a fed program is judged as one handed to a script:
+/// where it leads, and what the code does with it.
+#[test]
+fn a_file_handed_to_a_fed_program_is_judged_with_the_code() {
+    const SHOWS: &str = "import sys\nprint(open(sys.argv[1]).read())\nPY";
+    let fed = |operands: &str, code: &str| format!("python3 - {operands} <<'PY'\n{code}");
+    let held = [
+        fed(
+            "out/kept.txt",
+            "import sys\nopen(sys.argv[1], 'w').write('')\nPY",
+        ),
+        fed("out/kept.txt", "import os, sys\nos.remove(sys.argv[1])\nPY"),
+        fed(
+            "notes.txt",
+            "import sys\nexec(open(sys.argv[1]).read())\nPY",
+        ),
+        fed("sub/shared/x.txt", SHOWS),
+        fed("../../x.txt", SHOWS),
+        fed("/etc/hosts", SHOWS),
+        fed(".env", SHOWS),
+    ];
+    let quiet = [
+        fed("notes.txt", SHOWS),
+        fed("notes.txt --limit=5", SHOWS),
+        format!("python3 - <<'PY' notes.txt | tail -5\n{SHOWS}"),
+    ];
+    check(
+        "gaps-fed-operand",
+        &held.each_ref().map(String::as_str),
+        &quiet.each_ref().map(String::as_str),
+    );
+}

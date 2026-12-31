@@ -10,7 +10,7 @@ fn store(home: &std::path::Path) -> Connection {
         .execute_batch(
             "create table approval_requests (request_id text primary key, harness text, \
              policy_action text, status text, resolution_action text, created_at text, \
-             browser_intent_json text)",
+             browser_intent_json text, risk_summary text, action_envelope_json text)",
         )
         .unwrap();
     connection
@@ -20,7 +20,7 @@ fn insert(connection: &Connection, request_id: &str, created_at: &str, intent: O
     connection
         .execute(
             "insert into approval_requests values (?1, 'claude-code', 'review', 'pending', \
-             null, ?2, ?3)",
+             null, ?2, ?3, null, null)",
             params![
                 request_id,
                 created_at,
@@ -239,4 +239,73 @@ fn a_site_with_a_backslash_shows_no_site() {
     let facts = reply["facts"].as_array().unwrap();
     assert!(facts.iter().all(|fact| fact["name"] != "site"), "{facts:?}");
     assert!(!reply.to_string().contains("shop.example.test"));
+}
+
+fn hold(connection: &Connection, request_id: &str, envelope: &str) {
+    connection
+        .execute(
+            "update approval_requests set action_envelope_json = ?2, risk_summary = \
+             'Guard did not run this step. The address holds text from a workspace file.' \
+             where request_id = ?1",
+            params![request_id, envelope],
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_held_step_says_what_it_was_held_for_and_that_nobody_was_asked() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    let at = "2026-12-01T10:00:00Z";
+    insert(&connection, "req-1", at, Some(interaction_intent()));
+    hold(&connection, "req-1", r#"{"browser_held": true}"#);
+    // A web fetch has no browser facts. Its hold is explained all the same, and is the newest.
+    insert(&connection, "req-2", "2026-12-01T11:00:00Z", None);
+    hold(&connection, "req-2", r#"{"browser_held": true}"#);
+    for id in ["req-1", "req-2", super::LAST] {
+        let held = why(home.path(), id)["held"].clone();
+        assert_eq!(held["why"], "The address holds text from a workspace file.");
+        assert_eq!(held["interrupted"], false);
+    }
+    assert_eq!(why(home.path(), super::LAST)["request_id"], "req-2");
+}
+
+#[test]
+fn a_held_step_offers_buttons_only_while_it_can_still_be_answered() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    insert(&connection, "req-1", "2026-12-01T10:00:00Z", None);
+    hold(&connection, "req-1", r#"{"browser_held": true}"#);
+    for (status, action, opening) in [
+        ("pending", None, "Open the Browser area"),
+        ("resolved", Some("allow"), "You allowed this step."),
+        ("resolved", Some("block"), "You blocked this step."),
+        ("expired", None, "This step is too old to allow."),
+    ] {
+        connection
+            .execute(
+                "update approval_requests set status = ?1, resolution_action = ?2",
+                params![status, action],
+            )
+            .unwrap();
+        let held = why(home.path(), "req-1")["held"].clone();
+        let change = held["change"].as_str().unwrap();
+        assert!(change.starts_with(opening), "{status}: {change}");
+    }
+}
+
+#[test]
+fn only_guards_own_mark_makes_a_review_a_hold() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    let at = "2026-12-01T10:00:00Z";
+    insert(&connection, "req-1", at, Some(interaction_intent()));
+    insert(&connection, "req-2", at, None);
+    for envelope in ["not json", r#"{"arguments": {"browser_held": true}}"#] {
+        hold(&connection, "req-1", envelope);
+        hold(&connection, "req-2", envelope);
+        assert_eq!(why(home.path(), "req-1")["held"], Value::Null);
+        let other = why(home.path(), "req-2");
+        assert_eq!(other["error"]["code"], "not_a_browser_call");
+    }
 }

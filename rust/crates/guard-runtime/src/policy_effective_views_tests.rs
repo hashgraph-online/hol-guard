@@ -122,7 +122,15 @@ fn harnesses_bind_only_where_every_config_agrees() {
     assert!(views.get("codex").is_none());
     let mut bound: Vec<&str> = views.keys().map(String::as_str).collect();
     bound.sort_unstable();
-    assert_eq!(bound, ["cline", "copilot", "cursor", "hermes", "opencode"]);
+    let expected = [
+        "claude-code",
+        "cline",
+        "copilot",
+        "cursor",
+        "hermes",
+        "opencode",
+    ];
+    assert_eq!(bound, expected);
     assert_eq!(views["cline"][REDACTION_LEVEL_KEY], json!("full"));
     assert!(uniform_harness_views(&[]).is_empty());
 }

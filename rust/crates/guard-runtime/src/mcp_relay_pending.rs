@@ -26,6 +26,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::browser_live::call::Call;
+use crate::browser_live::grant_uses::Use;
 use crate::hook_direct_evidence::{DirectEvidenceQueue, MAX_RECORD_BYTES};
 
 pub(crate) const COMMIT_RESULT_SCHEMA: &str = "guard-mcp-relay-commit-result.v1";
@@ -39,12 +41,19 @@ const HOLD_TTL: Duration = Duration::from_secs(3_600);
 pub(crate) struct McpRelayCommitRequestV1 {
     pub(crate) guard_home: String,
     pub(crate) ticket: String,
+    /// Whether Guard typed a saved password in the call.
+    #[serde(default)]
+    pub(crate) filled: bool,
 }
 
 struct Held {
     seq: u64,
     held_at: Instant,
     record: Value,
+    /// The saved grants that let the forward through, noted as used once it was made.
+    used: Option<Use>,
+    /// The call in which Guard is to type a saved password, counted once it was typed.
+    fill: Option<Call>,
 }
 
 struct HeldState {
@@ -68,6 +77,8 @@ impl HeldState {
             seq,
             held_at: now,
             record,
+            used: None,
+            fill: None,
         });
         format!("{epoch}:{seq}")
     }
@@ -115,6 +126,28 @@ impl PendingRelayEvidence {
         Some(state.push(&self.epoch, record, now))
     }
 
+    /// Keeps `used` with the held forward `ticket` names, to be noted once the relay commits it.
+    pub(crate) fn note_use(&self, ticket: &str, used: Use) {
+        self.note(ticket, |held| held.used = Some(used));
+    }
+
+    /// Keeps `call` with the held forward `ticket` names, to be counted as made safe once the relay
+    /// says that Guard typed the password.
+    pub(crate) fn note_fill(&self, ticket: &str, call: Call) {
+        self.note(ticket, |held| held.fill = Some(call));
+    }
+
+    fn note(&self, ticket: &str, change: impl FnOnce(&mut Held)) {
+        let Some(seq) = self.sequence(ticket) else {
+            return;
+        };
+        if let Ok(mut state) = self.state.lock() {
+            if let Some(held) = state.records.iter_mut().find(|held| held.seq == seq) {
+                change(held);
+            }
+        }
+    }
+
     /// Whether nothing can still reach `queue`: no held ticket, no promised
     /// slot, and no queued record or registered producer. Both reads happen
     /// under this store's lock, which `hold`, `reserve` and `commit_into`
@@ -144,6 +177,7 @@ impl PendingRelayEvidence {
     pub(crate) fn commit_into(
         &self,
         ticket: &str,
+        filled: bool,
         queue: &DirectEvidenceQueue,
         now: Instant,
     ) -> Commit {
@@ -162,6 +196,12 @@ impl PendingRelayEvidence {
         if now.saturating_duration_since(held.held_at) >= HOLD_TTL {
             return Commit::Unknown;
         }
+        if let Some(used) = held.used {
+            used.soon();
+        }
+        if let Some(call) = held.fill.filter(|_| filled) {
+            call.filled_soon();
+        }
         match queue.try_offer(held.record) {
             Ok(()) => Commit::Committed,
             // The call ran: keep its record, in place and still TTL-bounded,
@@ -173,6 +213,8 @@ impl PendingRelayEvidence {
                         seq: held.seq,
                         held_at: held.held_at,
                         record,
+                        used: None,
+                        fill: None,
                     },
                 );
                 Commit::Retained
@@ -234,7 +276,7 @@ pub(crate) fn commit(
     pending: &PendingRelayEvidence,
     queue: &DirectEvidenceQueue,
 ) -> Result<Vec<u8>, String> {
-    let outcome = pending.commit_into(&request.ticket, queue, Instant::now());
+    let outcome = pending.commit_into(&request.ticket, request.filled, queue, Instant::now());
     serde_json::to_vec(&json!({
         "schema": COMMIT_RESULT_SCHEMA,
         "committed": outcome == Commit::Committed,

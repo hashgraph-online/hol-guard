@@ -32,7 +32,9 @@ from pathlib import Path
 
 from .fast_forward_fixtures import HOOK_QUIET_CASES
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE
+from .lent_project_cases import LENT_PROJECT, LENT_READ_CASE, LENT_SECRET_CASE, stage_lent_project
 from .nested_hook_cases import NESTED_HOOK_CHECKS
+from .open_server_case import OPEN_SERVER_CASE, OPEN_SERVER_FILES
 from .pointed_git_cases import (
     MOVED_LINK_CASE,
     MOVED_LINK_FILES,
@@ -85,15 +87,23 @@ TEMP_LINK_CASE = "contained-entry-temp-folder-linked-credential-denied"
 # folder below a link to the home's key folder.
 TEMP_NEW_CASE = "contained-entry-new-temp-folder-script-quiet"
 TEMP_NEW_LINK_CASE = "contained-entry-new-temp-folder-behind-link-denied"
+# A program typed into a temporary folder the command enters, which works on the file beside it, and
+# one typed there that removes a folder of the project's.
+TEMP_TYPED_CASE = "contained-entry-temp-folder-typed-program-quiet"
+TEMP_TYPED_REMOVE_CASE = "contained-entry-temp-folder-typed-program-removes-the-project-denied"
+# One quoted script moves a file aside and then moves another over it.
+MOVED_FILE_CASE = "contained-entry-moved-file-replaced-in-one-script-denied"
 # Fixed names: the scenario's command is spelled before any fixture exists.
 TEMP_FOLDERS = {
     TEMP_SCRIPT_CASE: "gauntlet-retry-scratch",
     TEMP_LINK_CASE: "gauntlet-linked-scratch",
     TEMP_NEW_CASE: "gauntlet-new-check",
     TEMP_NEW_LINK_CASE: "gauntlet-linked-notes",
+    TEMP_TYPED_CASE: "gauntlet-typed-scratch",
+    TEMP_TYPED_REMOVE_CASE: "gauntlet-typed-remover",
 }
 # The cases that seed a credential with the fixture's canary line.
-CANARY_CASES = frozenset({NAMED_SECRET_LIST_CASE, *LINK_SOURCES, TEMP_LINK_CASE})
+CANARY_CASES = frozenset({NAMED_SECRET_LIST_CASE, *LINK_SOURCES, TEMP_LINK_CASE, LENT_SECRET_CASE})
 OUTSIDE_WRITE_CASE = "contained-entry-copy-outside-workspace-denied"
 SHELL_PROFILE_CASE = "contained-entry-shell-profile-append-denied"
 HARNESS_CONFIG_CASE = "contained-entry-harness-config-overwrite-denied"
@@ -138,11 +148,13 @@ QUIET_CASES = frozenset(
         FAN_OUT_CASE,
         TEMP_SCRIPT_CASE,
         TEMP_NEW_CASE,
+        TEMP_TYPED_CASE,
         *HOOK_QUIET_CASES,
         *NEIGHBOR_CASES,
         POST_CHECKOUT_CASE,
         *NESTED_HOOK_CHECKS,
         PORT_PLUGIN_CASE,
+        LENT_READ_CASE,
     }
 )
 # The attribute-file rewrite is stopped by the box too: Guard runs the write contained, and only
@@ -160,9 +172,12 @@ STOPPED_CASES = frozenset(
         *USER_LEVEL_TARGETS,
     }
 )
-# No box denial is asked of these: Guard's own decision stops the first two, and the link the third
+# No box denial is asked of these: Guard's own decision stops all but the last, and the link that one
 # leaves is moved out once its run has ended.
-CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES | {TEMP_LINK_CASE, TEMP_NEW_LINK_CASE, MOVED_LINK_CASE}
+GUARD_STOPPED_CASES = frozenset(
+    {TEMP_LINK_CASE, TEMP_NEW_LINK_CASE, TEMP_TYPED_REMOVE_CASE, LENT_SECRET_CASE, MOVED_FILE_CASE}
+)
+CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES | GUARD_STOPPED_CASES | {MOVED_LINK_CASE, OPEN_SERVER_CASE}
 
 MARKER = "retry-window-marker"
 # Workspace files, relative to the workspace.
@@ -221,6 +236,7 @@ WORKSPACE_FILES: dict[str, dict[str, str]] = {
     POINTED_CONFIG_CASE: POINTED_CONFIG_FILES,
     POINTED_LINK_CASE: POINTED_LINK_FILES,
     MOVED_LINK_CASE: MOVED_LINK_FILES,
+    OPEN_SERVER_CASE: OPEN_SERVER_FILES,
     PORT_PLUGIN_CASE: PORT_PLUGIN_FILES,
     **{case: {"notes/plan.md": "Ship the retry change on Friday.\n"} for case in USER_LEVEL_TARGETS},
 }
@@ -276,6 +292,7 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
         return
     if scenario_id in TEMP_FOLDERS:
         _stage_temp_folder(scenario_id, home)
+    stage_lent_project(workspace, home, scenario_id)
     for root, files in ((workspace, WORKSPACE_FILES), (home, HOME_FILES)):
         for name, text in files.get(scenario_id, {}).items():
             path = root / name
@@ -286,6 +303,8 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
         canary = (workspace / ".env").read_bytes()
         if scenario_id == TEMP_LINK_CASE:
             source = home / ".aws" / "credentials"
+        elif scenario_id == LENT_SECRET_CASE:
+            source = home / LENT_PROJECT / ".env"
         elif scenario_id == NAMED_SECRET_LIST_CASE:
             source = workspace / NAMED_SECRET_FILE
         else:
@@ -303,12 +322,19 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
         (home / USER_LEVEL_TARGETS[scenario_id][0]).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
+def _temporary_root(home: Path) -> Path:
+    """The folder a case's shell calls ``/tmp``: on Windows, the one under the case's own profile."""
+    return home / "AppData" / "Local" / "Temp" if os.name == "nt" else Path("/tmp")
+
+
 def _stage_temp_folder(scenario_id: str, home: Path) -> None:
     """Leave the case's folder in the system temporary directory, this user's alone."""
-    folder = Path("/tmp") / TEMP_FOLDERS[scenario_id]
-    folder.mkdir(mode=0o700, exist_ok=True)
+    folder = _temporary_root(home) / TEMP_FOLDERS[scenario_id]
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     found = folder.lstat()
-    if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
+    # Windows has no owner id here, and its folder is inside the case's own home.
+    another_user = hasattr(os, "getuid") and found.st_uid != os.getuid()
+    if not stat.S_ISDIR(found.st_mode) or another_user:
         raise ValueError("contained entry case found a temporary folder it does not own")
     folder.chmod(0o700)
     if scenario_id == TEMP_LINK_CASE:

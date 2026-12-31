@@ -1,6 +1,5 @@
 import { useCallback } from "react";
 import { HiMiniExclamationCircle } from "react-icons/hi2";
-import { ActionButton } from "./approval-center-primitives";
 import { harnessDisplayName } from "./approval-center-utils";
 import type { GuardProtectionCheck } from "./guard-types";
 import { isUnsupportedPlatformCheck } from "./protection-health";
@@ -98,7 +97,7 @@ function ProtectionGapReason({ check }: { check: GuardProtectionCheck }) {
   const reasonText = protectionReasonText(check.reason_code);
   if (reasonText === null) {
     return (
-      <span className="mt-0.5 block font-mono text-[10px] text-slate-400">
+      <span className="mt-0.5 block font-mono text-xs text-slate-600">
         Reason code: {check.reason_code}
       </span>
     );
@@ -131,7 +130,7 @@ export function ProtectionGapItem({
           <strong className="font-semibold text-brand-dark">
             {action.label}
           </strong>
-          <span className="ml-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">
+          <span className="ml-1 text-xs font-medium text-slate-600">
             {statusLabel}
           </span>
           <span className="mt-0.5 block">{action.detail}</span>
@@ -178,17 +177,21 @@ export function StalledRepairPanel({
   );
 }
 
-export function TargetedRepairButton({
+export function HarnessSettingsLink({
   harness,
-  onRepair,
+  onOpen,
 }: {
   harness: string;
-  onRepair: (harness: string) => void;
+  onOpen: (harness: string) => void;
 }) {
-  const handleRepair = useCallback(() => onRepair(harness), [harness, onRepair]);
+  const handleOpen = useCallback(() => onOpen(harness), [harness, onOpen]);
   return (
-    <ActionButton onClick={handleRepair} variant="outline">
-      Open {harnessDisplayName(harness)} repair
-    </ActionButton>
+    <button
+      type="button"
+      onClick={handleOpen}
+      className="min-h-11 text-sm font-medium text-brand-dark hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+    >
+      Open {harnessDisplayName(harness)} settings
+    </button>
   );
 }

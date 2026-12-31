@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import shutil
 import subprocess
@@ -38,12 +37,11 @@ from .restricted_workspace_grant_lookup import (
     link_state_dir,
     require_unchanged,
 )
-from .restricted_workspace_grants import PLAN_FIELDS, ExpectedGrant, grant_script_roots, read_grants_valid
+from .restricted_workspace_grants import BACKENDS, ExpectedGrant, plan_binding
 
 WORKSPACE_REASON = "native_workspace_containment_required"
 WORKSPACE_PROFILE = "workspace-contained-v1"
 _IDENTITY_KEYS = {"user.name": "NAME", "user.email": "EMAIL"}
-_BACKENDS = {"darwin": "macos-seatbelt", "linux": "linux-bubblewrap"}
 # The Linux overlay probe proves this filesystem, so overlays live here too.
 _OVERLAY_PARENT = "/tmp"
 _BOOTSTRAP_SECONDS = 30
@@ -55,22 +53,11 @@ def receipt_matches(receipt: object) -> bool:
 
 
 def _host_backend() -> str | None:
-    return _BACKENDS.get(sys.platform)
+    return BACKENDS.get(sys.platform)
 
 
 def _reject(message: str) -> RestrictedPytestError:
     return RestrictedPytestError(PYTEST_INVALID_COMMAND_REASON_CODE, message)
-
-
-def _checks(command: str, suffix: object) -> str | None:
-    """The checks that `command` runs before `&& suffix`, as Rust split it."""
-    body = command.strip()
-    if not isinstance(suffix, str) or not suffix or not body.endswith(suffix):
-        return None
-    head = body[: len(body) - len(suffix)].rstrip()
-    if not head.endswith("&&"):
-        return None
-    return head[:-2].rstrip() or None
 
 
 def _validated_plan(
@@ -82,56 +69,13 @@ def _validated_plan(
     grant: ExpectedGrant | None = None,
     home: Path | None = None,
 ) -> dict[str, object]:
-    # A base plan without a decided grant; with one, a plan widened by exactly it.
-    if not isinstance(plan, dict) or set(plan) != PLAN_FIELDS:
-        raise _reject("Invalid workspace sandbox plan.")
-    scripts = grant_script_roots(plan, grant)
-    if scripts is None:
-        raise _reject("Invalid workspace sandbox plan.")
-    argv = plan["command"]
-    prefix = plan["prefix_command"]
-    if publish:
-        checks = _checks(command, plan["native_suffix"])
-        if checks is None or prefix is not None or plan["bootstrap_git"] is not None:
+    if isinstance(plan, dict):
+        binding = plan_binding(plan, command, publish, _host_backend(), workspace, home, grant)
+        if binding == "accepted":
+            return plan
+        if binding == "mismatch":
             raise _reject("The workspace sandbox plan does not match the authorized command.")
-        command = checks
-    elif plan["native_suffix"] is not None:
-        raise _reject("The workspace sandbox plan does not match the authorized command.")
-    if (
-        plan["backend"] != _host_backend()
-        or not isinstance(argv, list)
-        or len(argv) != 3
-        or argv[:2] != ["/bin/sh", "-c"]
-        or not isinstance(argv[2], str)
-        or plan["command_sha256"] != hashlib.sha256(argv[2].encode()).hexdigest()
-        or not (argv[2] == command if plan["bootstrap_git"] is None else command.endswith(argv[2]))
-        or not (
-            prefix is None
-            or (
-                isinstance(prefix, str)
-                and plan["bootstrap_git"] is not None
-                and command.startswith(prefix)
-                and len(prefix) + len(argv[2]) < len(command)
-            )
-        )
-        or Path(str(plan["workspace"])) != workspace.resolve(strict=True)
-        or plan["allowed_executables"] != []
-        or not read_grants_valid(scripts, command, workspace=workspace.resolve(strict=True), home=home)
-        or not (plan["linked_git"] is None or _linked_git(plan["linked_git"]))
-    ):
-        raise _reject("The workspace sandbox plan does not match the authorized command.")
-    return plan
-
-
-def _linked_git(value: object) -> dict[str, str] | None:
-    """A linked worktree's shared `.git` and admin entry, as the plan names them."""
-    if (
-        isinstance(value, dict)
-        and set(value) == {"common", "admin"}
-        and all(isinstance(item, str) and Path(item).is_absolute() for item in value.values())
-    ):
-        return value
-    return None
+    raise _reject("Invalid workspace sandbox plan.")
 
 
 def _plan_paths(value: object) -> list[Path]:
@@ -264,8 +208,20 @@ def run_workspace_contained(
         raise _reject("Guard could not re-authorize this workspace sandbox execution.")
     if result != "same":
         raise _reject("The command evidence changed before launch.")
+
+    def recheck() -> None:
+        require_unchanged(grant, command, workspace=workspace, home=home, expected=expected)
+
+    state = None
     if not publish:
-        require_unchanged(grant, command, workspace=workspace, home=home)
+        state = require_unchanged(
+            grant,
+            command,
+            workspace=workspace,
+            home=home,
+            expected=expected,
+            effective_capabilities=plan.get("capabilities"),
+        )
     sandbox_command = plan["command"]
     prefix = plan["prefix_command"]
     if not isinstance(sandbox_command, list):
@@ -286,7 +242,7 @@ def run_workspace_contained(
         private_tmp = private_root / "tmp"
         private_home.mkdir(mode=0o700)
         private_tmp.mkdir(mode=0o700)
-        link_state_dir(private_home, plan, expected)
+        link_state_dir(private_home, state)
         link_private_caches(private_tmp, exec_roots)
 
         git_data = GitDataWatch()
@@ -322,6 +278,7 @@ def run_workspace_contained(
                     timeout_seconds=timeout_seconds,
                     merge_stderr=merge_stderr,
                     hidden_home=hidden_home,
+                    recheck_grant=recheck if grant is not None else None,
                 )
             with watched_git_data(git_data, plan, workspace=workspace, guard_home=guard_home) as box_marks:
                 profile = restricted_native(
@@ -347,6 +304,8 @@ def run_workspace_contained(
                     str,
                 )
                 argv = [str(plan["backend_executable"]), "-p", profile, "--", *argv_to_run]
+                if grant is not None:
+                    recheck()
                 return _run_backend_process(
                     argv,
                     env=launch_env,
@@ -358,13 +317,13 @@ def run_workspace_contained(
 
         if isinstance(prefix, str):
             # `prefix && git init && rest`: a failed prefix ends the command.
-            exit_code = contained(["/bin/sh", "-c", prefix])
+            exit_code = contained([*sandbox_argv[:-1], prefix])
             if exit_code != 0:
                 return exit_code
         if plan["bootstrap_git"] is not None:
             git_data.require()
             _bootstrap_init(plan["bootstrap_git"], workspace=workspace, private_root=private_root)
-            if not sandbox_argv[2]:
+            if not sandbox_argv[-1]:
                 return 0
         exit_code = contained(sandbox_argv)
     suffix = plan["native_suffix"]
@@ -374,6 +333,7 @@ def run_workspace_contained(
     return _run_publish_steps(
         payload,
         suffix,
+        shell=sandbox_argv[:-1],
         workspace=workspace,
         authorize=authorize,
         timeout_seconds=timeout_seconds,
@@ -385,6 +345,7 @@ def _run_publish_steps(
     payload: dict[str, object],
     suffix: str,
     *,
+    shell: list[str],
     workspace: Path,
     authorize: Callable[[dict[str, object]], object],
     timeout_seconds: int,
@@ -410,6 +371,7 @@ def _run_publish_steps(
         raise _reject(refusal)
     return run_on_host(
         suffix,
+        shell=shell,
         cwd=workspace,
         workspace=workspace,
         timeout_seconds=timeout_seconds,
@@ -438,6 +400,7 @@ def _run_overlay(
     timeout_seconds: int,
     merge_stderr: bool,
     hidden_home: Mapping[str, object] | None = None,
+    recheck_grant: Callable[[], None] | None = None,
 ) -> int:
     """Run in a bubblewrap overlay, then apply the changes Guard admits."""
     overlay_root = Path(tempfile.mkdtemp(prefix="hol-guard-overlay-", dir=_OVERLAY_PARENT))
@@ -470,6 +433,8 @@ def _run_overlay(
             },
             list,
         )
+        if recheck_grant is not None:
+            recheck_grant()
         status = _run_backend_process(
             [str(item) for item in argv],
             env=env,

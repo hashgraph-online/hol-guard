@@ -26,19 +26,23 @@ fn fixture() -> PathBuf {
     std::fs::create_dir_all(&stage).unwrap();
     // The access list Python's `mkdir(mode=0o700)` writes on Windows: a
     // protected list granting `OWNER RIGHTS`, LocalSystem and Administrators.
-    let status = std::process::Command::new("icacls")
-        .arg(&stage)
-        .args([
-            "/inheritance:r",
-            "/grant:r",
-            "*S-1-3-4:(OI)(CI)F",
-            "*S-1-5-18:(OI)(CI)F",
-            "*S-1-5-32-544:(OI)(CI)F",
-        ])
-        .stdout(std::process::Stdio::null())
-        .status()
-        .unwrap();
-    assert!(status.success());
+    // A real profile is as closed, while a build folder on a shared drive
+    // lets every account write.
+    for folder in [root.join("home"), stage.clone()] {
+        let status = std::process::Command::new("icacls")
+            .arg(&folder)
+            .args([
+                "/inheritance:r",
+                "/grant:r",
+                "*S-1-3-4:(OI)(CI)F",
+                "*S-1-5-18:(OI)(CI)F",
+                "*S-1-5-32-544:(OI)(CI)F",
+            ])
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
     std::fs::write(stage.join("funnel.ts"), "export {};\n").unwrap();
     std::fs::create_dir_all(root.join("workspace")).unwrap();
     std::fs::create_dir_all(root.join("home/.ssh")).unwrap();

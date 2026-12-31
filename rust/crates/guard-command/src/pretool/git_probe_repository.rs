@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-const PATH_LIMIT: u64 = 3 * 4096;
+pub(super) const PATH_LIMIT: u64 = 3 * 4096;
 const CONFIG_LIMIT: u64 = 8 * 1024 * 1024;
 
 /// Whether the repository `base` points at cannot start a hook for this read
@@ -215,15 +215,8 @@ fn toplevel(base: &Command, deadline: Instant) -> Option<Option<PathBuf>> {
     paths.pop().filter(|path| path.is_absolute()).map(Some)
 }
 
-/// The absolute Git and common directories, then the `post-index-change` hook
-/// path for a refreshing read: `Some(None)` when Git cannot answer, `None`
-/// when the probe itself fails or an answer is not an absolute path.
-fn lookup(
-    base: &Command,
-    refreshes: bool,
-    normalized: bool,
-    deadline: Instant,
-) -> Option<Option<Vec<PathBuf>>> {
+/// The query [`lookup`] asks.
+pub(super) fn paths_query(base: &Command, refreshes: bool, normalized: bool) -> Option<Command> {
     let mut command = super::copy_command(base)?;
     command.args(["--no-pager", "rev-parse"]);
     if refreshes && !normalized {
@@ -233,6 +226,19 @@ fn lookup(
     if refreshes && normalized {
         command.args(["--git-path", "hooks/post-index-change"]);
     }
+    Some(command)
+}
+
+/// The absolute Git and common directories, then the `post-index-change` hook
+/// path for a refreshing read: `Some(None)` when Git cannot answer, `None`
+/// when the probe itself fails or an answer is not an absolute path.
+fn lookup(
+    base: &Command,
+    refreshes: bool,
+    normalized: bool,
+    deadline: Instant,
+) -> Option<Option<Vec<PathBuf>>> {
+    let mut command = paths_query(base, refreshes, normalized)?;
     let (status, bytes) = super::output(&mut command, deadline, PATH_LIMIT)?;
     if !status.success() {
         return Some(None);

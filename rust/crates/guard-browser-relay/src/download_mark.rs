@@ -15,6 +15,12 @@ pub(crate) fn carry(from: &Path, to: &Path) -> io::Result<()> {
     platform::carry(from, to)
 }
 
+/// Whether the file carries the mark the system reads before it opens a file. Linux has no such
+/// check, so no file lacks one there.
+pub(crate) fn marked(path: &Path) -> io::Result<bool> {
+    platform::marked(path)
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod platform {
     use std::io;
@@ -34,6 +40,18 @@ mod platform {
     const MARKS: &[&str] = &["user.xdg.origin.url", "user.xdg.referrer.url"];
     /// The largest extended attribute value Linux stores.
     const MAX_MARK: usize = 64 * 1024;
+
+    pub(super) fn marked(path: &Path) -> io::Result<bool> {
+        if !cfg!(target_os = "macos") {
+            return Ok(true);
+        }
+        let mut value = vec![0_u8; MAX_MARK];
+        match getxattr(path, MARKS[0], &mut value[..]) {
+            Ok(length) => Ok(length > 0),
+            Err(error) if error == NO_MARK || error == Errno::NOTSUP => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
 
     pub(super) fn carry(from: &Path, to: &Path) -> io::Result<()> {
         let mut value = vec![0_u8; MAX_MARK];
@@ -64,6 +82,14 @@ mod platform {
         PathBuf::from(name)
     }
 
+    pub(super) fn marked(path: &Path) -> io::Result<bool> {
+        match fs::read(stream(path)) {
+            Ok(mark) => Ok(!mark.is_empty()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     pub(super) fn carry(from: &Path, to: &Path) -> io::Result<()> {
         match fs::read(stream(from)) {
             Ok(mark) => fs::write(stream(to), mark),
@@ -77,6 +103,10 @@ mod platform {
 mod platform {
     use std::io;
     use std::path::Path;
+
+    pub(super) fn marked(_path: &Path) -> io::Result<bool> {
+        Ok(false)
+    }
 
     pub(super) fn carry(_from: &Path, _to: &Path) -> io::Result<()> {
         Ok(())

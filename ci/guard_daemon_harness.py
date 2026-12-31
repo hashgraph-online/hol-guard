@@ -252,6 +252,7 @@ class GuardDaemonServer:
         self._server = _NativeServerView(self._daemon)
         self._hosts_retired = False
         self._pending_host_retirement: list[Any] = []
+        self.unfinished_stop_steps: tuple[str, ...] = ()
 
     @property
     def auth_token(self) -> str:
@@ -269,17 +270,34 @@ class GuardDaemonServer:
 
     def stop(self) -> None:
         self._hosts_retired = False
+        self.unfinished_stop_steps = ()
         self._daemon.stop()
         deadline = time.monotonic() + _HOST_RETIRE_SECONDS
         if not self._library.close(deadline_monotonic=deadline):
+            self.unfinished_stop_steps = ("library-calls",)
             return
+        unfinished: list[str] = []
         extra_hosts = list(getattr(self, "_pending_host_retirement", ()))
         if (view := getattr(self, "_server", None)) is not None and (
             request_host := view._take_request_host()
         ) is not None:
             extra_hosts.append(request_host)
-        self._pending_host_retirement = _retire_resident_hosts(self.store.guard_home, extra_hosts, deadline)
-        self._hosts_retired = not self._pending_host_retirement
+        self._pending_host_retirement = _retire_resident_hosts(self.store.guard_home, extra_hosts, deadline, unfinished)
+        packs_released = _retire_extension_control_hosts(self.store.guard_home, deadline)
+        if not packs_released:
+            unfinished.append("command-packs")
+        self.unfinished_stop_steps = tuple(unfinished)
+        self._hosts_retired = packs_released and not self._pending_host_retirement
+
+    def retire_unfinished(self) -> None:
+        """Ask once more for what the last ``stop`` left running.
+
+        A worker gives its own evidence drain one second of the five this stop
+        has. A busy machine can need longer, and only another request finds out
+        that the drain ended. ``_finish_service`` still decides.
+        """
+        if not self._finish_service():
+            self.stop()
 
     def hook_capacity(self) -> dict[str, Any]:
         """The daemon's hook scheduler counters, as its health details report them."""
@@ -315,14 +333,17 @@ class GuardDaemonServer:
 _HOST_RETIRE_SECONDS = 5.0
 
 
-def _retire_resident_hosts(guard_home: Path, extra_hosts: list[Any], deadline: float) -> list[Any]:
+def _retire_resident_hosts(
+    guard_home: Path, extra_hosts: list[Any], deadline: float, unfinished: list[str]
+) -> list[Any]:
     """Stop all daemon-owned hosts, including the view's private request host.
 
     In production the library host is its own process and ends with the
     daemon. Here it lives in the test process, so its policy publisher and
     evidence threads would outlive ``stop`` and keep calling the resident,
     restarting it while cleanup tries to stop it. Keep hosts whose threads
-    failed to stop so a subsequent cleanup must verify them again.
+    failed to stop so a subsequent cleanup must verify them again, and add the
+    fixed name of each step that did not end to ``unfinished``.
     """
 
     from codex_plugin_scanner.guard.routes import hook_calls
@@ -333,23 +354,65 @@ def _retire_resident_hosts(guard_home: Path, extra_hosts: list[Any], deadline: f
         servers = [hook_calls._SERVERS.pop(key) for key in keys]
     pending = []
     for server in {id(host): host for host in (*servers, *extra_hosts)}.values():
-        retired = True
+        left_running: list[str] = []
+        step = "hook-worker"
         try:
             state = server.__dict__
             worker = state.get("hook_worker")
             if worker is not None and worker.close(deadline_monotonic=deadline) is False:
-                retired = False
+                draining = getattr(worker, "_direct_evidence_drain", None) is not None
+                left_running.append("evidence-drain" if draining else step)
+            step = "evidence-writer"
             stop_writer = getattr(state.get("runtime_hook_evidence_writer"), "stop", None)
             if callable(stop_writer) and stop_writer(timeout_seconds=max(0.0, deadline - time.monotonic())) is False:
-                retired = False
+                left_running.append(step)
+            step = "request-host"
             if server.server_close(timeout_seconds=max(0.0, deadline - time.monotonic())) is False:
-                retired = False
+                left_running.append(step)
         except Exception:
             # Keep ownership when a worker cannot prove it stopped.
-            retired = False
-        if not retired:
+            left_running.append(step)
+        if left_running:
             pending.append(server)
+            unfinished.extend(left_running)
     return pending
+
+
+def _retire_extension_control_hosts(guard_home: Path, deadline: float) -> bool:
+    """Drop the extension-control service this process kept for ``guard_home``.
+
+    A preview pins the pack cache with an open lease file until its service
+    goes away. In production that is when the library process ends with the
+    daemon; Windows cannot delete a Guard home while the lease is open. A
+    service still busy with a request keeps its leases and its place here, so
+    the next ``stop`` tries again. Returns whether every service let go.
+    """
+
+    from codex_plugin_scanner.guard import extension_control_host
+    from codex_plugin_scanner.guard.extension_controls.extension_control_prepared import release_all_leases
+
+    def left() -> float:
+        return max(0.0, deadline - time.monotonic())
+
+    wanted = os.path.realpath(guard_home)
+    # The lock is held while another home's service starts, which can outlast this stop.
+    lock = extension_control_host._HOSTS_LOCK
+    if not lock.acquire(timeout=left()):
+        return False
+    try:
+        hosts = {key: host for key, host in extension_control_host._HOSTS.items() if os.path.realpath(key) == wanted}
+    finally:
+        lock.release()
+    released = True
+    for key, host in hosts.items():
+        if release_all_leases(host.api, timeout=left()) is False or not lock.acquire(timeout=left()):
+            released = False
+            continue
+        try:
+            extension_control_host._HOSTS.pop(key, None)
+        finally:
+            lock.release()
+    return released
 
 
 __all__ = ["GuardDaemonServer"]

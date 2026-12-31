@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.structured_output_mediation_support import OUTAGE_WITHHOLD
 from tests.support import legacy_content_sensitivity_client as client
 
 
@@ -174,7 +175,7 @@ def test_harness_presentation_is_available_without_native_runtime(monkeypatch, t
         overlay = structured.structured_outage_overlay(
             harness=harness, event_name="PostToolUse", guard_home=tmp_path, deadline=None
         )
-        assert overlay == structured.withhold_structured_destination({})
+        assert overlay == OUTAGE_WITHHOLD
 
 
 def test_status_probe_has_request_deadline_and_memo_expires_on_binary_or_manifest_change(monkeypatch, tmp_path):

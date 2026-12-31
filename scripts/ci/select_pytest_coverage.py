@@ -25,6 +25,8 @@ CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 Fetch = Callable[[str, float], object]
+# Coverage is current only when it started after both of these jobs finished.
+_PREREQUISITES = ("native-command-evaluators", "pytest-shard-plan")
 
 
 class _InventoryPendingError(ValueError):
@@ -37,17 +39,19 @@ def _time(value: object) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def _pages(path: str, field: str, fetch: Fetch) -> list[dict]:
+def _pages(path: str, field: str, fetch: Fetch, *, page_size: int = 100, timeout_seconds: float = 10.0) -> list[dict]:
+    if type(page_size) is not int or not 1 <= page_size <= 100:
+        raise ValueError("Invalid coverage API page size")
     result: list[dict] = []
     seen: set[int] = set()
     maximum = 20_000 if field == "artifacts" else 1000
     expected_total: int | None = None
-    for page in range(1, maximum // 100 + 1):
-        payload = fetch(f"{path}?per_page=100&page={page}", 10.0)
+    for page in range(1, (maximum + page_size - 1) // page_size + 1):
+        payload = fetch(f"{path}?per_page={page_size}&page={page}", timeout_seconds)
         if not isinstance(payload, dict) or type(payload.get("total_count")) is not int:
             raise ValueError("Invalid coverage API inventory")
         total, entries = payload["total_count"], payload.get(field)
-        if not 0 <= total <= maximum or not isinstance(entries, list) or len(entries) > 100:
+        if not 0 <= total <= maximum or not isinstance(entries, list) or len(entries) > page_size:
             raise ValueError("Coverage API inventory exceeds its bound")
         if expected_total is not None and total != expected_total:
             raise _InventoryPendingError("Coverage API inventory changed during pagination")
@@ -61,7 +65,7 @@ def _pages(path: str, field: str, fetch: Fetch) -> list[dict]:
             result.append(item)
         if len(result) == total:
             return result
-        if len(result) > total or len(entries) != 100:
+        if len(result) > total or len(entries) != page_size:
             raise _InventoryPendingError("Incomplete coverage API inventory")
     raise ValueError("Coverage API inventory exceeds pagination bound")
 
@@ -80,17 +84,30 @@ def _execution(job: dict, run_id: int, attempt: int, head_sha: str) -> tuple[dat
 
 
 def _original_executions(
-    base: str, run_id: int, attempt: int, head_sha: str, fetch: Fetch,
-    *, required: frozenset[str] | None = None,
+    base: str,
+    run_id: int,
+    attempt: int,
+    head_sha: str,
+    fetch: Fetch,
+    *,
+    required: frozenset[str] | None = None,
+    jobs_page_size: int = 100,
+    jobs_timeout_seconds: float = 10.0,
 ) -> dict:
     """Prove inherited jobs against their real source attempts, not cloned IDs."""
     shard_names = [f"coverage (3.12, {index})" for index in range(barrier.SHARD_COUNT)]
     if required is None:
-        required = frozenset({*shard_names, "native-command-evaluators"})
+        required = frozenset({*shard_names, *_PREREQUISITES})
     current: dict[str, dict] = {}
     intervals: dict[str, tuple[datetime, datetime]] = {}
     origins: dict[str, tuple[int, dict]] = {}
-    for job in _pages(f"{base}/attempts/{attempt}/jobs", "jobs", fetch):
+    for job in _pages(
+        f"{base}/attempts/{attempt}/jobs",
+        "jobs",
+        fetch,
+        page_size=jobs_page_size,
+        timeout_seconds=jobs_timeout_seconds,
+    ):
         name = job.get("name")
         if name not in required:
             continue
@@ -107,7 +124,13 @@ def _original_executions(
         if origins.keys() == required:
             break
         candidates: dict[str, dict] = {}
-        for job in _pages(f"{base}/attempts/{earlier}/jobs", "jobs", fetch):
+        for job in _pages(
+            f"{base}/attempts/{earlier}/jobs",
+            "jobs",
+            fetch,
+            page_size=jobs_page_size,
+            timeout_seconds=jobs_timeout_seconds,
+        ):
             name = job.get("name")
             if name not in required or name in origins:
                 continue
@@ -129,7 +152,7 @@ def _original_executions(
 def _coverage_artifacts(base: str, run_id: int, head_sha: str, origins: dict, fetch: Fetch) -> list[dict]:
     """Bind one immutable coverage artifact to each successful producer."""
     shard_names = [f"coverage (3.12, {index})" for index in range(barrier.SHARD_COUNT)]
-    prerequisite_finished = _time(origins["native-command-evaluators"][1]["completed_at"])
+    prerequisite_finished = max(_time(origins[name][1]["completed_at"]) for name in _PREREQUISITES)
     artifacts = _pages(f"{base}/artifacts", "artifacts", fetch)
     selected = []
     for index, name in enumerate(shard_names):
@@ -279,7 +302,10 @@ def main(argv: list[str] | None = None) -> int:
         # Each inventory spans several API pages. Polling every second exhausts
         # the repository's shared Actions quota while other shards are running.
         barrier.wait_for_shards(
-            repository, run_id, attempt, poll_seconds=30,
+            repository,
+            run_id,
+            attempt,
+            poll_seconds=30,
             execution_validator=lambda _job, _label: None,
             plan_skippable=os.environ.get("GITHUB_EVENT_NAME", "") != "pull_request",
         )

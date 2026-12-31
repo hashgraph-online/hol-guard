@@ -15,7 +15,6 @@
 //! template against this digest, so a template change fails CI until this
 //! reader is reviewed and the digest updated.
 
-use std::io::Read;
 use std::path::Path;
 
 use crate::pyjson::{self, PyVal};
@@ -23,9 +22,9 @@ use crate::pyjson::{self, PyVal};
 /// SHA-256 of the current template with its placeholders in place.
 #[cfg(test)]
 pub(crate) const CURSOR_SCRIPT_SHA256: &str =
-    "c8101988ee68f6dc09365054a346cd29275e4e6690b098254b671e4b67b734a3";
+    "69a8a00c7ea451f2c9674192478bbc15e593fc75da744bd97d7d922c7c815356";
 
-const MAX_SCRIPT_BYTES: u64 = 256 * 1024;
+const MAX_SCRIPT_BYTES: usize = 256 * 1024;
 /// Each constant line the renderer writes, as `<name> = <value>`.
 const CONSTANT_NAMES: [&str; 6] = [
     "GUARD_HOME",
@@ -129,18 +128,12 @@ pub(crate) fn normalize(text: &str) -> Option<(String, ScriptConstants)> {
 /// Read the client the installer wrote and return the constants it was
 /// rendered with.
 pub(crate) fn read_client_constants(path: &Path) -> Option<ScriptConstants> {
-    let metadata = std::fs::metadata(path).ok()?;
-    if !metadata.is_file() || metadata.len() > MAX_SCRIPT_BYTES {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(MAX_SCRIPT_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 > MAX_SCRIPT_BYTES {
-        return None;
-    }
-    normalize(std::str::from_utf8(&bytes).ok()?).map(|(_, constants)| constants)
+    // Older installations may use a linked hooks directory.
+    let contents = guard_secure_fs::read_stable(path, MAX_SCRIPT_BYTES, false).ok()?;
+    normalize(std::str::from_utf8(&contents.bytes).ok()?).map(|(_, constants)| constants)
+}
+
+pub(crate) fn read_unlinked_client(path: &Path) -> Option<ScriptConstants> {
+    let contents = guard_secure_fs::read_bounded(path, MAX_SCRIPT_BYTES).ok()?;
+    normalize(std::str::from_utf8(&contents.bytes).ok()?).map(|(_, constants)| constants)
 }

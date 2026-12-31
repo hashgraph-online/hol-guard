@@ -265,8 +265,9 @@ def test_selected_cli_projection_failure_does_not_compile_or_replay_python(
     review = default_review(discovery)
     native = kit_module.run_source_compiler
 
-    def projection(operation: str, request: dict[str, object]) -> dict[str, object]:
-        assert operation == "authoring-kit-projection"
+    def projection(operation: str, request: dict[str, object], **_options: object) -> dict[str, object]:
+        if operation != "authoring-kit-projection":
+            pytest.fail("an unavailable or incomplete projection entered compilation")
         if failure == "unavailable":
             raise NativeSourceCompilerError("fixture unavailable")
         result = native(operation, request)
@@ -276,11 +277,7 @@ def test_selected_cli_projection_failure_does_not_compile_or_replay_python(
             result["cases"] = []
         return result
 
-    def unexpected_compile(_request: object) -> None:
-        pytest.fail("an unavailable or incomplete projection entered compilation")
-
     monkeypatch.setattr(kit_module, "run_source_compiler", projection)
-    monkeypatch.setattr(kit_module, "compile_source", unexpected_compile)
     with pytest.raises(BuilderError) as caught:
         build_kit(discovery, review)
     assert caught.value.code == "native_source"

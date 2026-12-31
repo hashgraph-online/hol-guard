@@ -100,7 +100,7 @@ static CONSTANT_CALL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"\A\s*\(\s*(?:"[\w.]+"|'[\w.]+')\s*\)"#).unwrap());
 
 /// Whether `program` may run code that no reading of its imports opened.
-pub(super) fn may_run(program: &str) -> bool {
+pub(in crate::pretool) fn may_run(program: &str) -> bool {
     RUNS_AN_UNREAD_FILE.is_match(program)
         || RUNS_CODE_UNDER_ANOTHER_NAME.is_match(program)
         || LOADS_A_NAMED_MODULE.is_match(program)

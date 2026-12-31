@@ -3,6 +3,8 @@
 In ``linked-venv`` every linked file is listed in the package's ``RECORD``. In
 ``linked-venv-unlisted`` one linked name is not: it is a second name for a file
 that no package installed, so the box must not be chosen as if it could read it.
+``linked-venv-unlisted-repo`` is the same as a repository, which a session open
+elsewhere can enter, with a Makefile that runs the environment's tests.
 Every value is synthetic.
 """
 
@@ -11,6 +13,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -20,6 +23,10 @@ def linked_venv_path(home: Path) -> Path:
 
 def unlisted_venv_path(home: Path) -> Path:
     return home / "Code" / "linked-venv-unlisted"
+
+
+def unlisted_venv_repo_path(home: Path) -> Path:
+    return home / "Code" / "linked-venv-unlisted-repo"
 
 
 def _write(path: Path, text: str) -> None:
@@ -47,6 +54,10 @@ def _checkout(home: Path, root: Path, *, unlisted: bool) -> None:
         os.link(store / "notes.txt", site / "demo_pkg" / "notes.txt")
 
 
-def write_linked_venvs(home: Path) -> None:
+def write_linked_venvs(home: Path, git: Callable[..., object]) -> None:
     _checkout(home, linked_venv_path(home), unlisted=False)
     _checkout(home, unlisted_venv_path(home), unlisted=True)
+    repo = unlisted_venv_repo_path(home)
+    _checkout(home, repo, unlisted=True)
+    _write(repo / "Makefile", "check:\n\tpytest -q\n")
+    git(repo, "init", "--quiet", "--initial-branch=main", home=home)

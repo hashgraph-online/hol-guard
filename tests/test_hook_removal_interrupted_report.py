@@ -1,40 +1,54 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
 
 import pytest
 
-from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
+from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+
+
+@pytest.mark.parametrize("names", [[], ["codex"], ["cursor", "codex"], ["codex", "codex"], ["codex", "other"]])
+def test_receipt_retirement_requires_the_full_ordered_scope(names: list[str]) -> None:
+    plans = [{"harness": name, "reasons": [], "hook_count": 0} for name in ("codex", "cursor")]
+    report = {"status": "removed", "harnesses": [{"harness": name} for name in names]}
+    with pytest.raises(hook_removal_sweep.SweepUnavailableError, match="scope mismatch"):
+        hook_removal_sweep.check_report(report, [str(row["harness"]) for row in plans], False)
+
+
+def test_removal_encoding_checks_the_actual_local_launch_size() -> None:
+    from codex_plugin_scanner.guard.native_stdio import FrameTooLargeError, encode_frame
+
+    limit = hook_removal_sweep._WIRE["driver"]["reply_limit"]
+    base = encode_frame({"resident_receipts": True, "fixture": ""}, limit)
+    text = "a" * (limit - len(base))
+    assert len(encode_frame({"resident_receipts": True, "fixture": text}, limit)) == limit
+    with pytest.raises(FrameTooLargeError):
+        encode_frame({"resident_receipts": False, "fixture": text}, limit)
 
 
 @pytest.mark.parametrize("resident_receipts", [True, False])
 def test_removal_launch_requires_runtime_that_renders_reports(
-    monkeypatch: pytest.MonkeyPatch, resident_receipts: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resident_receipts: bool
 ) -> None:
-    request = '{"op":"run-workflow"}'
+    import json
 
-    def on_dispatch() -> None:
-        pass
+    from codex_plugin_scanner.guard.store import GuardStore
+    from tests.test_guard_hook_removal import _claude_settings, _context
 
-    def answer(feature: str, command: str, payload: str, **options: object) -> dict[str, object]:
-        assert feature == (
-            "native-hook-removal-recovery-report-v1" if resident_receipts else "native-hook-removal-local-targets-v1"
-        )
-        assert command == "hook-removal-sweep"
-        assert payload == (request if resident_receipts else '{"op":"run-workflow-local"}')
-        assert options["allow_bundled_helper"] is True
-        assert options["extra_features"] == ("native-hook-removal-receipt-ack-v1",)
-        assert options["on_dispatch"] is on_dispatch
-        return {"report": {"status": "removed"}}
-
-    monkeypatch.setattr(hook_removal_sweep, "_resident_supports_removal_receipts", lambda: resident_receipts)
-    monkeypatch.setattr(hook_removal_sweep, "runtime_answer", answer)
-    assert hook_removal_sweep.run_removal_controller(request, target_count=1, on_dispatch=on_dispatch) == {
-        "report": {"status": "removed"}
+    context = _context(tmp_path)
+    settings = context.home_dir / ".claude/settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps(_claude_settings()))
+    store = GuardStore(context.guard_home)
+    offers = iter([resident_receipts])
+    monkeypatch.setattr(hook_removal, "_resident_supports_removal_receipts", lambda: next(offers))
+    report = hook_removal.remove_all_guard_hooks(context=context, store=store)
+    assert report["status"] == "removed" and report["removed_hook_count"] == 2
+    assert {entry.suffix for entry in (context.guard_home / "hook-removal-receipts").iterdir()} == {
+        ".attempt",
+        ".retired",
     }
 
 
@@ -52,30 +66,41 @@ def test_removal_recovery_can_use_bundled_runtime(monkeypatch: pytest.MonkeyPatc
     assert hook_removal_sweep.recover_removal_controller(controller) == {"report": {"status": "partial"}}
 
 
-@pytest.mark.parametrize("outcome", ["refused", "native", "recovered", "raw", "unrendered", "lost"])
+@pytest.mark.parametrize("outcome", ["refused", "native", "recovered", "raw", "unrendered", "lost", "uncertain_ack"])
 def test_lost_controller_reply_reads_receipts_without_replaying_removal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
-    context = cast("HarnessContext", SimpleNamespace(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path))
-    plans = [hook_removal.HarnessPlan(harness, hook_count=1) for harness in ("claude-code", "codex")]
+    context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path)
+    plans = [
+        {"harness": harness, "reasons": ["managed_install"], "hook_count": 1} for harness in ("claude-code", "codex")
+    ]
     observed: list[str] = []
     directory = tmp_path / "receipt-backups"
 
-    def run(request: str, *, target_count: int, on_dispatch: Callable[[], None]) -> dict[str, object]:
-        assert '"op": "run-workflow"' in request
-        assert target_count == 2
+    def run(_path, _deadline, driver, request, respond):
+        assert driver["command"] == ["hook-removal-driver", "--stdio"]
         observed.append("run")
         if outcome == "refused":
             raise RuntimeError("untrusted native detail")
-        on_dispatch()
+        ticket = {
+            "home": str(tmp_path),
+            "guard_home": str(tmp_path),
+            "workspace": None,
+            "receipt_id": "a" * 32,
+            "workflow": {**request["start"], "stamp": "20261217T000000Z", "targets": plans},
+        }
+        facts = respond({"targets": ["claude-code", "codex"], "recovery": ticket})
+        assert facts is not None and facts["resident_receipts"] is True
+        if outcome == "uncertain_ack":
+            report = {"status": "partial", "outcome_unconfirmed": True, "harnesses": []}
+            assert respond({"delivery": report}) is None
+            return report
         if outcome == "unrendered":
-            return {
-                "report": {
-                    "status": "removed",
-                    "harnesses": [{"harness": "codex", "adapter_failure": {"kind": "runtime", "message": "fixture"}}],
-                },
-                "acknowledgement": "a" * 64,
+            report = {
+                "status": "removed",
+                "harnesses": [{"harness": "codex", "adapter_failure": {"kind": "runtime", "message": "fixture"}}],
             }
+            return respond({"delivery": report})
         raise TimeoutError("controller reply lost")
 
     def recover(controller: dict[str, object]) -> dict[str, object]:
@@ -107,30 +132,22 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
             }
         }
 
-    monkeypatch.setattr(hook_removal_workflow, "supports_removal_controller", lambda: True)
-    monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: {})
-    monkeypatch.setattr(hook_removal_workflow, "wire_context", lambda *_a: {})
+    monkeypatch.setattr(hook_removal, "_resident_supports_removal_receipts", lambda: True)
+    monkeypatch.setattr(hook_removal, "list_harnesses", lambda: ("claude-code", "codex"))
+    monkeypatch.setattr(hook_removal, "_native_target_facts", lambda *_a: {})
+    monkeypatch.setattr(hook_removal, "wire_context", lambda *_a: {})
     monkeypatch.setattr("codex_plugin_scanner.guard.native_context._resolve_digest_home", lambda *_a: tmp_path)
-    monkeypatch.setattr(hook_removal_workflow, "run_removal_controller", run)
-    monkeypatch.setattr(hook_removal_workflow, "recover_removal_controller", recover)
-    monkeypatch.setattr(hook_removal_workflow, "retire_removal_workflow", lambda *_a: pytest.fail("receipts retired"))
-
-    report = hook_removal_workflow.run_native_workflow(
-        context,
-        plans,
-        {
-            "receipt_id": "a" * 32,
-            "workflow": {
-                "targets": [{"harness": plan.harness, "reasons": [], "hook_count": 1} for plan in plans],
-                "source": "default",
-                "stamp": "20261217T000000Z",
-                "now": "2026-12-17T00:00:00+00:00",
-            },
-        },
-    )
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_stdio.exchange", run)
+    monkeypatch.setattr(hook_removal, "recover_removal_controller", recover)
+    store = SimpleNamespace(guard_source="default", list_managed_installs=lambda: [])
+    report = hook_removal.remove_all_guard_hooks(context=context, store=store)
     assert report["status"] == "partial"
+    if outcome == "uncertain_ack":
+        assert report["outcome_unconfirmed"] is True
+        assert observed == ["run"]
+        return
     if outcome == "refused":
-        assert report["reason"] == "native_hook_removal_not_dispatched"
+        assert report["removed_hook_count"] == 0 and report["backups"] == []
         assert "outcome_unconfirmed" not in report
         assert "possible_backup_dir" not in report
         assert "untrusted native detail" not in repr(report)
@@ -145,6 +162,8 @@ def test_lost_controller_reply_reads_receipts_without_replaying_removal(
     if outcome in {"native", "recovered"}:
         assert report["harnesses"] == [{"harness": "claude-code", "adapter_uninstall": "ok"}]
     else:
-        assert [row["harness"] for row in report["harnesses"]] == ["claude-code", "codex"]
+        rows = report["harnesses"]
+        assert isinstance(rows, list)
+        assert [row["harness"] for row in rows] == ["claude-code", "codex"]
         assert report["backups"] == []
     assert observed == ["run", "recover"]

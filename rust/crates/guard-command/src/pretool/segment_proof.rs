@@ -14,14 +14,17 @@ pub(crate) use super::stderr_merge::{without_quiet_stderr, without_stderr_merge}
 #[path = "segment_proof_cwd.rs"]
 mod cwd;
 pub(crate) use cwd::{git_read_cwd_compound_context, verified_leading_cd_target};
+#[path = "segment_proof_cd_list.rs"]
+mod cd_list;
+pub(crate) use cd_list::reads_safe_after_leading_cd;
 #[path = "github_metadata_text.rs"]
 mod github_metadata_text;
 #[path = "jq_filter_text.rs"]
 mod jq_filter_text;
 pub(super) use cwd::{
     after_read_prefix, cwd_read_executable, exact_safe_absolute_cd_chain, exact_safe_cwd_compound,
-    sequenced_list_cwd_context, verified_cd_step_target, verified_cwd_compound_context,
-    verified_cwd_list_context,
+    makes_absolute_folders, sequenced_list_cwd_context, verified_cd_step_target,
+    verified_cwd_compound_context, verified_cwd_list_context,
 };
 
 /// The leading `cd <dir>` of a list whose separators leave the steps after it
@@ -774,7 +777,8 @@ pub(super) fn exact_safe_segment_with_context(
                     && super::headless_browser_peers::dump_beside_directory_makes(model))
                 || (matches!(basename, "mkdir" | "touch" | "rm")
                     && super::chain_temporary::removal_chain(model, context))
-                || (basename == "ln" && super::symlink_writes::link_chain(model, context)))
+                || (basename == "ln" && super::symlink_writes::link_chain(model, context))
+                || (basename == "mv" && super::chain_temporary::lone_file_step(model, segment, context)))
                 && (basename != "ln" && basename != "rm"
                     || super::directory_targets::home_targets_unquoted(segment))
                 // In a chain the link must join two checkouts of one

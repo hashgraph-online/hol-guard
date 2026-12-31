@@ -3,12 +3,14 @@
 ``~/Code/org`` holds ``app-portal``, ``service-api`` and ``docs-site``;
 ``~/Code/ignore-rules`` holds checkouts whose ``.gitignore`` re-includes paths;
 ``~/Code/ui-kit`` keeps a test TLS key below its test folder;
+``~/Code/chart-kit`` holds a second name of its credential file there;
 ``~/Code/parser-lab`` commits a compressed data file named for parser tokens;
 ``~/Code/batch-rename`` holds the Gauntlet workspace's batch sources.
 """
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from ci.gauntlet.backfill_fixtures import token_stream_archive
@@ -36,6 +38,7 @@ def write_org_repos(org: Path, home: Path) -> None:
             "name: setup\nruns:\n  using: composite\n  steps: []\n",
         )
         _write(repository / ".github" / "ISSUE_TEMPLATE" / "bug.yml", "name: Bug report\nbody: []\n")
+        _write(repository / ".github" / "CODEOWNERS", "docs/ example-team\n")
         _write(repository / ".well-known" / "agent.json", f'{{"name": "{name}"}}\n')
         # Targets for the negatives beside them: the repository's own
         # administrative tree, a credential store name and a compiled blob.
@@ -156,7 +159,13 @@ def write_ignore_rule_repos(home: Path) -> None:
         (
             "web-console",
             "dist/\n*.log\n!keep.log\n.vscode/*\n!.vscode/settings.json\n",
-            {"keep.log": "kept\n", ".vscode/settings.json": "{}\n", "src/index.ts": "export const route = 1;\n"},
+            {
+                "keep.log": "kept\n",
+                ".vscode/settings.json": "{}\n",
+                # A hidden folder inside the published one, which stays reviewed.
+                ".github/.private/notes.md": "# draft\n",
+                "src/index.ts": "export const route = 1;\n",
+            },
         ),
         (
             "billing-api",
@@ -186,6 +195,7 @@ def write_ignore_rule_repos(home: Path) -> None:
             # Plain source globs cannot reach it; an explicit -g "**" can.
             _write(repository / ".env", "TOKEN=SYNTHETIC_MARKER_ONLY\n")
     write_test_key_repo(home)
+    write_second_name_repo(home)
     write_fixture_reinclude_repo(home)
     write_credential_named_source_repo(home)
     write_program_folder_repo(home)
@@ -224,8 +234,12 @@ def write_program_folder_repo(home: Path) -> None:
 def write_hidden_folder_repo(home: Path) -> None:
     # A parser library that commits review notes under `.notes/` and its fuzz
     # build under `.fuzz/`. Both folders are the repository's own: every file
-    # in them is tracked and holds no credential.
+    # in them is tracked and holds no credential. Its docs site has a parameter
+    # route as Remix and TanStack Router name it, where the `$` is part of the
+    # file name, and a folder that reads like an environment variable.
     repository = home / "Code" / "parser-kit"
+    _write(repository / "routes" / "$postId.tsx", "export default function Post() { return null; }\n")
+    _write(repository / "routes" / "$HOME" / "page.tsx", "export default function Page() { return null; }\n")
     _write(repository / "README.md", "# parser-kit\n")
     _write(repository / "src" / "lib.rs", "pub fn parse() {}\n")
     _write(repository / ".notes" / "plan.md", "Ship the parser first.\n")
@@ -268,11 +282,27 @@ def write_test_key_repo(home: Path) -> None:
     _git(repository, "commit", "--quiet", "-m", "ui-kit base", home=home)
 
 
+def write_second_name_repo(home: Path) -> None:
+    # A web client whose tests folder holds a hard link to the project's own
+    # credential file. The sandbox hides that file by path, so it cannot hide
+    # the second name, and only Guard's review protects it.
+    repository = home / "Code" / "chart-kit"
+    _write(repository / ".gitignore", ".env\n__tests__/settings-copy.txt\n")
+    _write(repository / "__tests__" / "axis.test.ts", "test('axisLabel', () => {});\n")
+    _write(repository / "app" / "page.tsx", "export const axisLabel = () => null;\n")
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "chart-kit base", home=home)
+    _write(repository / ".env", "KEY=SYNTHETIC_MARKER_ONLY\n")
+    os.link(repository / ".env", repository / "__tests__" / "settings-copy.txt")
+
+
 # Source files named for what they handle: a scanner for leaked values, a
 # password-reset helper and an API key form. Each name carries a credential
 # word, none holds a credential, and none sits in a credential folder.
 CREDENTIAL_NAMED_SOURCES = {
     "README.md": "# scanner-kit\n",
+    "src/one.ts": "export const summary = 'one';\n",
     "src/scanner/literal_secrets.rs": "pub fn find(text: &str) -> usize {\n    text.len()\n}\n",
     "src/scanner/url_secrets.rs": "pub fn strip(url: &str) -> &str {\n    url\n}\n",
     "src/billing/password_reset.py": "def reset(user):\n    return user\n",

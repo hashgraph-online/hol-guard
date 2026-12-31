@@ -33,6 +33,14 @@ class CloudStatusRows:
     last_sync_at: str | None = None
     latest_cloud_sync: dict[str, object] = field(default_factory=dict)
 
+    @property
+    def account_details_stale(self) -> bool:
+        """Whether Guard Cloud refused the sign-in, including a refusal Cloud Review is still retrying."""
+        return self.cloud_auth_expired or self.guard_cloud_review_sync_state.get("last_error_code") in {
+            "cloud_auth_expired",
+            "cloud_connect_required",
+        }
+
     @classmethod
     def from_native(cls, answer: object) -> CloudStatusRows:
         rows = answer.get("rows") if isinstance(answer, dict) else None

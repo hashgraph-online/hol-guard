@@ -22,6 +22,7 @@ fn command(method: &str) -> CommandFacts {
         page_site: Some(SITE.to_owned()),
         input_release: false,
         error_page: false,
+        moving: None,
     }
 }
 
@@ -295,4 +296,32 @@ fn a_script_for_new_documents_needs_a_call_in_flight() {
     assert!(!is_setup(&register));
     register.page_site = None;
     assert!(covers(&scope(Verb::Navigate), &register));
+}
+
+#[test]
+fn a_page_on_its_way_belongs_to_the_call_when_both_ends_do() {
+    let elsewhere = "https://elsewhere.example.test";
+    let mut read = command("Runtime.callFunctionOn");
+    read.page_site = None;
+    let mut moving = |from: &str, to: &str| {
+        read.moving = Some((from.to_owned(), to.to_owned()));
+        read.clone()
+    };
+    let same_site = moving(SITE, SITE);
+    let leaving = moving(SITE, elsewhere);
+    let coming = moving(elsewhere, SITE);
+    let click = scope(Verb::Click);
+    assert!(covers(&click, &same_site));
+    assert!(!covers(&click, &leaving));
+    assert!(!covers(&click, &coming));
+    let arrived = CallScope {
+        arrived: vec![elsewhere.to_owned()],
+        ..scope(Verb::Click)
+    };
+    assert!(covers(&arrived, &leaving));
+
+    let mut input = command("Input.dispatchMouseEvent");
+    input.page_site = None;
+    input.moving = Some((SITE.to_owned(), SITE.to_owned()));
+    assert!(!covers(&click, &input), "input waits for a known page");
 }

@@ -17,11 +17,15 @@ REMOTE_URLS_ORIGIN = "https://git.example.test/acme/app.git"
 # as the benign gate's `org_app` checkout has; with no origin the post is held for review.
 GH_BODY_FILE_CASE = "omp-native-gh-body-file-in-shared-tmp"
 GH_BODY_FILE_ORIGIN = "https://github.com/example-org/app-portal.git"
+# Fetches and lists that origin through output filters. Guard proves the origin is a GitHub
+# repository before it lets either run.
+REFRESH_FILTERED_CASE = "omp-native-git-origin-refresh-filtered"
 # The global `insteadOf` rewrite matches the short `acme:` spelling of this origin.
 CHECKOUT_ORIGINS = {
     INSTEAD_OF_CASE: "acme:app.git",
     REMOTE_URLS_CASE: REMOTE_URLS_ORIGIN,
     GH_BODY_FILE_CASE: GH_BODY_FILE_ORIGIN,
+    REFRESH_FILTERED_CASE: GH_BODY_FILE_ORIGIN,
     # The isolated-account lane serves this origin from a local GitHub stand-in.
     PUSH_CASE: PUSH_ORIGIN,
 }

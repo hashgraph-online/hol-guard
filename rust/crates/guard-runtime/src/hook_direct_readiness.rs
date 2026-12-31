@@ -13,9 +13,9 @@ use crate::policy_store::PolicySnapshotStore;
 
 const REPLY_SCHEMA: &str = "guard-hook-direct-readiness-result.v1";
 #[cfg(unix)]
-pub(crate) const FEATURE: &str = "hook-workspace-publication-lease-v1";
+pub(crate) const FEATURE: &str = crate::hook_direct_evidence::UNIX_LEASE;
 #[cfg(windows)]
-pub(crate) const FEATURE: &str = "hook-workspace-publication-lease-windows-v1";
+pub(crate) const FEATURE: &str = crate::hook_direct_evidence::WINDOWS_LEASE;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]

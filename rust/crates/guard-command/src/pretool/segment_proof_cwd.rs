@@ -125,7 +125,7 @@ fn cwd_list_context(
             .skip(pair[0].span.end)
             .take(length)
             .collect();
-        let separator = separator.trim();
+        let separator = super::super::safe_reads::joiner(&separator);
         let allowed = if index == 0 {
             separator == "&&" || (sequence_after_cd && separator == ";")
         } else if index + 1 + reported >= model.segments.len() {
@@ -312,9 +312,24 @@ fn read_in_context(
     context: PathContext<'_>,
 ) -> bool {
     let segment = &model.segments[index];
-    !cwd_effectful_segment(segment)
+    (!cwd_effectful_segment(segment) || makes_absolute_folders(segment))
         && exact_safe_segment_with_context(model, segment, allow_git_helper_context, context)
         && operands::named_here(segment, context)
+}
+
+/// `mkdir -p /tmp/run`: every folder is named from the root, so the step makes
+/// the same folders whichever directory the shell is in.
+pub(in crate::pretool) fn makes_absolute_folders(segment: &crate::CommandSegmentV1) -> bool {
+    let folders = match segment.arguments.as_slice() {
+        [flag, rest @ ..] if matches!(flag.as_str(), "-p" | "--parents") => rest,
+        words => words,
+    };
+    let folders = match folders {
+        [separator, rest @ ..] if separator == "--" => rest,
+        words => words,
+    };
+    segment.executable.as_deref() == Some("mkdir")
+        && folders.iter().all(|folder| folder.starts_with('/'))
 }
 
 fn gap_closes_subshell(model: &CanonicalCommandV1, index: usize) -> bool {
@@ -349,6 +364,9 @@ fn separator_operator(model: &CanonicalCommandV1, index: usize) -> Option<String
         .take(length)
         .collect();
     let mut operator = String::new();
+    if gap.contains(&'\n') && gap.iter().all(|value| value.is_whitespace()) {
+        operator.push(';');
+    }
     for (position, character) in gap.iter().enumerate() {
         match character {
             value if value.is_whitespace() => {}
@@ -429,7 +447,8 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
             model.segments[1].executable.as_deref(),
             Some("cp" | "mkdir" | "touch" | "mv" | "ln" | "rm" | "rustfmt")
         );
-    let cwd = if writes {
+    // A folder is never made on the word of a `cd` that climbs out.
+    let cwd = if writes || model.segments[1..].iter().any(makes_absolute_folders) {
         verified_cwd_compound_context(model, context)
     } else {
         verified_read_cwd_compound_context(model, context)
@@ -485,7 +504,7 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
         );
     }
     model.segments[1..].iter().all(|segment| {
-        !cwd_effectful_segment(segment)
+        (!cwd_effectful_segment(segment) || makes_absolute_folders(segment))
             && exact_safe_segment_with_context(
                 model,
                 segment,
@@ -521,7 +540,7 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
 /// its executable is one of the effectful names below, or its own proof is
 /// one of the few that authorize an effect for a program whose other shapes
 /// only read.
-fn cwd_effectful_segment(segment: &crate::CommandSegmentV1) -> bool {
+pub(super) fn cwd_effectful_segment(segment: &crate::CommandSegmentV1) -> bool {
     if cwd_effectful_executable(segment.executable.as_deref()) {
         return true;
     }

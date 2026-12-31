@@ -209,6 +209,7 @@ def test_writerless_daemon_binds_a_self_recovering_resident(tmp_path: Path, cloc
     "readiness,consumer,lost_reply,lane_omitted",
     [
         (False, False, False, False),
+        (False, True, False, False),
         (True, False, False, False),
         (True, True, False, False),
         (True, True, True, False),
@@ -231,6 +232,13 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
         for name, supported in ((WORKSPACE_READINESS_LEASE_FEATURE, readiness), (EVIDENCE_CONSUMER_FEATURE, consumer))
         if supported
     )
+    if consumer and not readiness:
+        from codex_plugin_scanner.guard.resident_evidence_drain import WINDOWS_EVIDENCE_CONSUMER_FEATURE
+
+        # A Windows-only compiler cannot attest a Unix publication, even
+        # after its unsupported lease field has been stripped.
+        features = features | {WINDOWS_EVIDENCE_CONSUMER_FEATURE}
+    consumer_expected = consumer and readiness
     readiness_receipts: list[object] = []
     consumer_receipts: list[object] = []
     attempts: list[tuple[str | None, int | None]] = []
@@ -254,9 +262,9 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
         head, _ = make_head(features)
         binding = json.loads(head.splitlines()[0])["direct_lane"]
         assert ("workspace_readiness_lease" in binding) is readiness
-        assert ("evidence_consumer" in binding) is consumer
+        assert ("evidence_consumer" in binding) is consumer_expected
         request = {} if lane_omitted else {"direct_lane": binding}
-        active_consumer = consumer and not lane_omitted
+        active_consumer = consumer_expected and not lane_omitted
         relay(json.dumps({"request": request}).encode(), 10, 17 if active_consumer else None)
         if lost_reply:
             raise transport.NativePolicySnapshotError("native_policy_snapshot_deadline_exceeded")
@@ -265,7 +273,7 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
         return {}, 17
 
     def client(**_values: object) -> None:
-        assert attempts == ([(publication, 17)] if consumer and not lane_omitted else [(None, None)])
+        assert attempts == ([(publication, 17)] if consumer_expected and not lane_omitted else [(None, None)])
 
     monkeypatch.setattr(transport, "_run_publish", publish)
 
@@ -296,7 +304,7 @@ def test_evidence_consumer_requires_selected_compiler_capability_and_publication
     else:
         publish_snapshot()
         assert readiness_receipts == [publication if readiness and not lane_omitted else None]
-        assert consumer_receipts == ([publication] if consumer and not lane_omitted else [])
+        assert consumer_receipts == ([publication] if consumer_expected and not lane_omitted else [])
 
 
 @pytest.mark.parametrize("windows_supported", [False, True])

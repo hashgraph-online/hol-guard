@@ -22,7 +22,14 @@ use crate::restricted_command::RestrictedPytestError;
 
 /// `search_path` rides on every restricted request the Python transport sends;
 /// this operation never reads it.
-const FIELDS: [&str; 5] = ["check", "kind", "plan_profile", "command", "search_path"];
+const FIELDS: [&str; 6] = [
+    "check",
+    "kind",
+    "plan_profile",
+    "command",
+    "search_path",
+    "step",
+];
 const INVALID: &str = "contained_expectation_invalid";
 
 fn invalid() -> RestrictedPytestError {
@@ -60,11 +67,21 @@ pub fn workspace_receipt(receipt: &Map<String, Value>) -> bool {
 }
 
 /// The execution boundary named by a live workspace receipt.
+///
+/// Windows also steps a list on the live tree, each run in its own sandbox. A
+/// list that entered unproven never runs that way: `boxed` says it runs whole
+/// on a private copy or not at all.
 pub fn workspace_chain(receipt: &Map<String, Value>) -> Option<&'static str> {
-    use crate::pretool::{CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON};
+    use crate::contained_entry::UNFINISHED_ENTRY_REASON;
+    use crate::pretool::{
+        CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRITTEN_SCRIPT_REASON,
+        ENTRY_REASON_TEXT,
+    };
     workspace_receipt(receipt).then(|| match receipt.get("reason").and_then(Value::as_str) {
         Some(CONTAINED_PUBLISH_REASON) => "publish",
         Some(CONTAINED_WORKTREE_ADD_REASON) => "worktree",
+        Some(ENTRY_REASON_TEXT | UNFINISHED_ENTRY_REASON) if cfg!(windows) => "boxed",
+        Some(CONTAINED_WRITTEN_SCRIPT_REASON) => "written",
         _ => "sandbox",
     })
 }
@@ -83,7 +100,13 @@ pub fn evidence_changed(first: &Map<String, Value>, current: &Map<String, Value>
 
 /// Recheck both receipts, including the boundary around any host steps.
 pub fn same_chain(current: &Map<String, Value>, first: &Map<String, Value>) -> bool {
-    workspace_chain(first).is_some_and(|kind| workspace_chain(current) == Some(kind))
+    let (kind, now) = (workspace_chain(first), workspace_chain(current));
+    // An unfinished first check only ran out of time before it could prove the
+    // classifier's own route; the finished one here proves it, and the launch
+    // still runs under the first receipt's stricter boundary.
+    let settled = unfinished(first) && kind == Some("boxed") && now == Some("sandbox");
+    kind.is_some()
+        && (kind == now || settled)
         && !unfinished(current)
         && !evidence_changed(first, current)
 }
@@ -91,7 +114,10 @@ pub fn same_chain(current: &Map<String, Value>, first: &Map<String, Value>) -> b
 // The packaged client forwards a digest instead of arbitrary reason text.
 // Reconstruct only public constants affecting the launch decision.
 fn projected(value: &Value) -> Result<Map<String, Value>, RestrictedPytestError> {
-    use crate::pretool::{CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON};
+    use crate::pretool::{
+        CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRITTEN_SCRIPT_REASON,
+        ENTRY_REASON_TEXT,
+    };
     use sha2::{Digest, Sha256};
     let mut receipt = value.as_object().ok_or_else(invalid)?.clone();
     if receipt.contains_key("reason") {
@@ -109,7 +135,9 @@ fn projected(value: &Value) -> Result<Map<String, Value>, RestrictedPytestError>
         for reason in [
             CONTAINED_PUBLISH_REASON,
             CONTAINED_WORKTREE_ADD_REASON,
+            CONTAINED_WRITTEN_SCRIPT_REASON,
             crate::contained_entry::UNFINISHED_ENTRY_REASON,
+            ENTRY_REASON_TEXT,
         ] {
             if hash == format!("{:x}", Sha256::digest(reason.as_bytes())) {
                 receipt.insert("reason".into(), json!(reason));
@@ -135,20 +163,21 @@ fn evidence(input: &Value) -> Result<&'static str, RestrictedPytestError> {
                 "changed"
             })
         }
-        // Only Windows reader steps may proceed under an explicit warning.
+        // Only Windows reader steps may proceed under any other stated warning.
         Some(role @ ("host" | "windows_reader")) if fields.len() == 2 => {
-            let action = current.get("policy_action").and_then(Value::as_str);
-            let allowed = active(&current)
-                && current.get("decision").and_then(Value::as_str) == Some("allow")
-                && (action == Some("allow")
-                    || (role == "windows_reader" && action == Some("warn")));
+            let text = |name: &str| current.get(name).and_then(Value::as_str);
+            let warned = role == "windows_reader"
+                && text("decision") == Some("allow")
+                && text("policy_action") == Some("warn");
+            let allowed = active(&current) && (permitted(&current) || warned);
             Ok(if allowed { "allow" } else { "reject" })
         }
         _ => Err(invalid()),
     }
 }
 
-fn route(receipt: &Map<String, Value>) -> &'static str {
+/// Classify a projected live receipt before resolving any contained directory.
+pub fn route(receipt: &Map<String, Value>) -> &'static str {
     if workspace_receipt(receipt) {
         "workspace"
     } else if contained_receipt(receipt) {
@@ -212,6 +241,9 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
     let reason = reason(kind, plan_profile, program).ok_or_else(invalid)?;
     let profile = crate::hook_responses::contained_execution_profile(reason).ok_or_else(invalid)?;
     let Some(check) = fields.get("check") else {
+        if fields.contains_key("step") {
+            return Err(invalid());
+        }
         return Ok(json!({"reason": reason, "profile": profile}));
     };
     let check = check.as_object().ok_or_else(invalid)?;
@@ -243,9 +275,8 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
         "planned" => matches_route(reason),
         "package" => matches_route("native_package_test_readonly_containment_required"),
         "capability" => {
-            let transform = kind == "vitest"
-                || (kind == "node_tool" && plan_profile == Some("node-build-output-v1"));
-            (decision == Some("allow") && action == Some("allow"))
+            let transform = transforms_sources(reason);
+            permitted(receipt)
                 || (transform && matches_route("native_vitest_readonly_containment_required"))
         }
         _ => return Err(invalid()),
@@ -265,7 +296,134 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
     } else {
         "reject"
     };
-    Ok(json!({"outcome": outcome}))
+    let Some(step) = fields.get("step") else {
+        return Ok(json!({"outcome": outcome}));
+    };
+    receipt_step(step, role, outcome)
+}
+
+fn receipt_step(step: &Value, role: &str, outcome: &str) -> Result<Value, RestrictedPytestError> {
+    let step = step
+        .as_object()
+        .filter(|map| map.len() == 2)
+        .ok_or_else(invalid)?;
+    let mode = step
+        .get("mode")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
+    let issued = step
+        .get("issued")
+        .and_then(Value::as_bool)
+        .ok_or_else(invalid)?;
+    let transitions = receipt_transitions();
+    let routes = if issued {
+        &transitions["issued"]
+    } else {
+        &transitions
+    };
+    let edges = routes
+        .get(mode)
+        .and_then(Value::as_object)
+        .ok_or_else(invalid)?;
+    if mode == "issued"
+        || (role == "capability" && mode != "live")
+        || (role == "package" && !matches!(mode, "initial" | "live"))
+    {
+        return Err(invalid());
+    }
+    let action = edges
+        .get(outcome)
+        .and_then(Value::as_str)
+        .unwrap_or("reject");
+    Ok(json!({"action": action}))
+}
+
+/// Dispatch a checked receipt using the plan's mode. An absent edge refuses
+/// the run. Both callbacks end in "live", so a retry cannot authorize another
+/// retry. A nested tool must satisfy its parent even on a local match.
+pub fn receipt_transitions() -> Value {
+    json!({
+        "initial": {"accept": "finish", "retry_wrapped": "original"},
+        "live": {"accept": "finish"},
+        "carry": {"accept": "finish"},
+        "anchor": {"accept": "finish", "retry_wrapped": "anchor"},
+        "anchor_required": {"accept": "anchor", "retry_wrapped": "anchor"},
+        // Removing settings adds a parent check without granting a retry
+        // for a pending local decision, even if the original wrapper matched.
+        "issued": {
+            "initial": {"accept": "finish"},
+            "live": {"accept": "finish"},
+            "carry": {"accept": "finish"},
+            "anchor": {"accept": "finish"},
+            "anchor_required": {"accept": "anchor"}
+        }
+    })
+}
+
+/// Whether a fresh answer lets a helper question such as `node --help` run in
+/// its box, or a Git step run on the host: an outright allow, or the silent
+/// warning a `warn` default puts over an action the evaluator proved safe.
+/// Guard ships with that default, so on a new install every proven-safe action
+/// answers with it. Claude Code and Codex state an allow only as the hook's
+/// permission decision, which counts when no other verdict is given. Watch
+/// gives that warning only over the same proved allow; a call it would have
+/// stopped keeps the reason of the stop, or `native_policy_observed_floor`.
+fn permitted(receipt: &Map<String, Value>) -> bool {
+    let text = |name: &str| receipt.get(name).and_then(Value::as_str);
+    let verdict = match receipt.get("decision") {
+        Some(decision) => decision.as_str(),
+        None => text("permission_decision"),
+    };
+    verdict == Some("allow")
+        && match text("policy_action") {
+            Some("allow") => true,
+            Some("warn") => text("reason_code") == Some("native_policy_warning"),
+            _ => false,
+        }
+}
+
+fn transforms_sources(reason: &str) -> bool {
+    matches!(
+        reason,
+        "native_vitest_readonly_containment_required"
+            | "native_node_build_output_containment_required"
+    )
+}
+
+/// Recheck the executable behind a runner before entering its sandbox.
+/// Only inline evaluation can carry the issued receipt through a plain reply.
+/// A wrapped tool may retry from the session directory with anchored operands.
+/// Git and pytest already checked the exact command in the first receipt.
+pub fn runner_rechecks() -> Value {
+    json!({
+        "inline_eval": {"argv": "route", "scope": "caller", "receipt": "carry"},
+        "node_tool": {"argv": "planned", "scope": "caller", "receipt": "anchor"},
+        "node_test": {"argv": "route", "scope": "caller", "receipt": "live"},
+        "vitest": {"argv": "planned", "scope": "capabilities", "receipt": "live"},
+        "git": null,
+        "pytest": null
+    })
+}
+
+/// A transform must also satisfy the policy in the planner's resolved directory.
+/// Always retain the original workspace even when the command selects a subdirectory.
+pub fn capability_contexts() -> Value {
+    let mut contexts = json!({});
+    for (kind, profile) in [
+        ("inline_eval", Some("node-eval-readonly-v1")),
+        ("inline_eval", Some("python-eval-readonly-v1")),
+        ("node_tool", Some("node-build-output-v1")),
+        ("node_tool", Some("node-tool-readonly-v1")),
+        ("vitest", None),
+        ("node_test", None),
+    ] {
+        let mut directories = vec!["workspace", "cwd"];
+        if reason(kind, profile, "node").is_some_and(transforms_sources) {
+            directories.push("plan");
+        }
+        contexts[kind][profile.unwrap_or_default()] = json!(directories);
+    }
+    contexts
 }
 
 fn reason(kind: &str, plan_profile: Option<&str>, program: &str) -> Option<&'static str> {

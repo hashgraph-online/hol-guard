@@ -77,7 +77,7 @@ const SECRET_REVIEWS: [&str; 2] = [
 /// The review of a Git command after a program Guard does not know, which
 /// could have changed what Git runs. The grant names that program, and a Git
 /// command with a review of its own keeps it in the rest of the line.
-const GIT_AFTER_PROGRAM: &str = "native_git_execution_context_review";
+pub(super) const GIT_AFTER_PROGRAM: &str = "native_git_execution_context_review";
 
 /// One command of the line, as the grant and the rest of the line read it.
 struct Launch {
@@ -298,13 +298,19 @@ fn read(command: &str, envelope: &GuardHookEnvelopeV2) -> Option<Line> {
         let names_file = |value: &str| names_file(value, &bases);
         let launch = read_segment(&model, &text, segment, &known, &names_file)?;
         // If the change fails, a relative program is looked up where the line
-        // started, so that directory must not hold another one.
+        // started, so that directory must not hold another one. A bare name is
+        // looked up there too when `PATH` names the directory the shell is in.
         if change.as_ref().is_some_and(|change| change.unconditional)
             && launch.as_ref().is_some_and(|launch| {
                 let program = launch.program.as_str();
-                program.contains('/')
-                    && !program.starts_with('/')
-                    && cwd.is_none_or(|cwd| Path::new(cwd).join(program).symlink_metadata().is_ok())
+                if program.contains('/') {
+                    !program.starts_with('/')
+                        && cwd.is_none_or(|cwd| {
+                            Path::new(cwd).join(program).symlink_metadata().is_ok()
+                        })
+                } else {
+                    paths::path_follows_directory(envelope)
+                }
             })
         {
             return None;

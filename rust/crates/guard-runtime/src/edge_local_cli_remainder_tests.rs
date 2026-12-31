@@ -2,8 +2,8 @@
 //! command passes Guard's own verdict chain without it.
 
 use guard_contracts::{
-    GuardExecutionEnvironmentV1, GuardHookEnvelopeV2, GuardHookLocalCliRulesV1,
-    GuardHookSourceMetadataV2, GUARD_HOOK_ENVELOPE_V2_SCHEMA,
+    GuardExecutionEnvironmentV1, GuardHookEnvelopeV2, GuardHookLocalCliRuleV1,
+    GuardHookLocalCliRulesV1, GuardHookSourceMetadataV2, GUARD_HOOK_ENVELOPE_V2_SCHEMA,
 };
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -179,6 +179,15 @@ const ALL: [(&str, &str); 6] = [
 /// Guard's own verdict for `command`, and whether the grant lifts it. A
 /// verdict of `allow` already runs.
 fn settles(fixture: &Fixture, command: &str) -> (Map<String, Value>, bool) {
+    let (result, rule) = settled(fixture, command);
+    (result, rule.is_some_and(|rule| !rule.blocked))
+}
+
+/// Guard's own verdict for `command` and what the grant makes of it.
+fn settled(
+    fixture: &Fixture,
+    command: &str,
+) -> (Map<String, Value>, Option<GuardHookLocalCliRuleV1>) {
     let mut envelope = fixture.envelope.clone();
     let command = command
         .replace("@TOOL@", &fixture.tool)
@@ -199,7 +208,7 @@ fn settles(fixture: &Fixture, command: &str) -> (Map<String, Value>, bool) {
         )
     };
     let result = step(&envelope.raw_payload, 20_000).unwrap();
-    let lifted = super::super::settle_within(
+    let rule = super::super::settle_within(
         &envelope,
         "claude-code",
         "PreToolUse",
@@ -207,9 +216,8 @@ fn settles(fixture: &Fixture, command: &str) -> (Map<String, Value>, bool) {
         &step,
         WAIT,
     )
-    .unwrap()
-    .is_some_and(|rule| !rule.blocked);
-    (result, lifted)
+    .unwrap();
+    (result, rule)
 }
 
 fn why(result: &Map<String, Value>) -> String {
@@ -365,6 +373,38 @@ fn a_failed_change_cannot_reach_another_script_of_the_same_name() {
         assert!(!settles(&fixture, line).1, "{line}");
     }
     assert!(settles(&fixture, "cd ~/tools && ./tool.sh 12 | tail -3").1);
+}
+
+#[test]
+fn a_bare_name_after_a_change_that_can_fail_needs_an_absolute_path_list() {
+    let mut fixture = fixture("allowed", &ALL);
+    let tools = Path::new(&fixture.tool).parent().unwrap().to_owned();
+    let mut use_path = |path: String| {
+        let source = &mut fixture.envelope.source;
+        source.execution_environment.as_mut().unwrap().path = path.clone();
+        let rules = fixture.envelope.local_cli_rules.as_mut().unwrap();
+        rules.env.insert("PATH".to_owned(), path);
+        ["cd ~/other; tool.sh 12", "cd ~/other && tool.sh 12"].map(|line| settles(&fixture, line).1)
+    };
+    let tools = tools.to_str().unwrap();
+    assert_eq!(
+        use_path(format!("{tools}:/usr/bin:/bin")),
+        [true, true],
+        "absolute entries"
+    );
+    for entry in ["", ".", "bin"] {
+        let [after_failure, _] = use_path(format!("{tools}:/usr/bin:/bin:{entry}"));
+        assert!(!after_failure, "{entry:?}");
+    }
+}
+
+#[test]
+fn a_git_command_after_an_allowed_script_is_not_recorded_as_a_git_review() {
+    let fixture = fixture("allowed", &ALL);
+    let (result, rule) = settled(&fixture, "@TOOL@ 12 && git log -3 --format=%h");
+    assert_eq!(result["reason_code"], super::GIT_AFTER_PROGRAM);
+    let answer = rule.unwrap().harness_response;
+    assert_eq!(answer["reason_code"], "native_command_review_required");
 }
 
 #[test]

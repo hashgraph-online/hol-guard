@@ -157,6 +157,38 @@ fn the_event_carries_stage_counts_and_microseconds_only() {
 }
 
 #[test]
+fn the_event_carries_the_box_counts_and_never_a_folder() {
+    use crate::contained_box_facts::{BoxFacts, RootClass};
+    let facts = BoxFacts {
+        preparations: 1,
+        mapped_files: 12,
+        mapped_bytes: 3_400,
+        runtime_roots: [RootClass::UsrLocal].into(),
+    };
+    let home = tempfile::tempdir().unwrap();
+    let boxed = timed_run().with_box_facts(facts);
+    assert!(record(home.path(), &boxed));
+    let mut seen = Vec::new();
+    spool::claim_with_of::<ContainedRun>(
+        home.path(),
+        |_| Handling::Submit,
+        |saved| {
+            seen.push(saved.clone());
+            true
+        },
+    );
+    assert_eq!(seen, [boxed]);
+    assert_eq!(
+        seen[0].event_with(&unavailable())["box_facts"],
+        serde_json::json!({"preparations": 1, "mapped_files": 12, "mapped_bytes": 3_400,
+            "runtime_roots": ["usr_local"]})
+    );
+    assert!(!timed_run()
+        .event_with(&unavailable())
+        .contains_key("box_facts"));
+}
+
+#[test]
 fn stage_timers_survive_the_saved_copy() {
     let home = tempfile::tempdir().unwrap();
     assert!(record(home.path(), &timed_run()));

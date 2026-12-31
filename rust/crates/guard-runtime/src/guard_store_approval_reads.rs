@@ -28,6 +28,99 @@ const SUPERSEDED_PREFIX: &str = "superseded_by_fresh_review:";
 const PAGE_ROWS: i64 = 128;
 pub(crate) const PAGE_BYTES: usize = 1536 * 1024;
 
+// Status reads return only the IDs already in the request. Bound the
+// number of index lookups independently of the page size for full rows.
+pub(crate) const LAUNCH_POLL_LIMIT: usize = 4096;
+pub(crate) const LAUNCH_ROWS_FEATURE: &str = "native-launch-approval-rows-v1";
+
+/// Read only the IDs selected by the completed poll. Use the resident's
+/// policy owner and the same scope derivation as an individual queue read.
+/// If a selected row disappeared or reopened, never poll for a replacement.
+pub(crate) fn launch_rows(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+    owner: Option<&crate::policy_store::PolicySnapshotStore>,
+) -> StoreResult<Value> {
+    let ids = args.strings("request_ids")?.ok_or_else(unavailable)?;
+    let taken = usize::try_from(args.opt_int("taken")?.unwrap_or(0)).map_err(|_| unavailable())?;
+    let mut seen = std::collections::HashSet::new();
+    if ids.len() > LAUNCH_POLL_LIMIT
+        || taken >= ids.len()
+        || args.opt_str("after")? != taken.checked_sub(1).map(|index| ids[index])
+        || ids
+            .iter()
+            .any(|id| id.trim().is_empty() || !seen.insert(*id))
+    {
+        return Err(unavailable());
+    }
+    let cwd = args.opt_str("cwd")?;
+    let mut items = Vec::new();
+    let mut bytes = 0usize;
+    for &id in ids[taken..].iter().take(PAGE_ROWS as usize) {
+        let fields = json!({"request_id": id, "derive_scope": true, "cwd": cwd});
+        let row = get_approval_request(
+            connection,
+            guard_home,
+            &Args(fields.as_object().ok_or_else(unavailable)?),
+            owner,
+        )?;
+        if row["request_id"] != id || row["status"] != "resolved" {
+            return Err(unavailable());
+        }
+        bytes = bytes.saturating_add(serde_json::to_vec(&row).map_err(|_| unavailable())?.len());
+        if bytes > PAGE_BYTES && !items.is_empty() {
+            break;
+        }
+        items.push(row);
+    }
+    let next = taken + items.len();
+    if next == ids.len() {
+        return Ok(json!({"items":items, "complete":true}));
+    }
+    Ok(json!({"items":items, "complete":false, "after":ids[next - 1]}))
+}
+
+/// Read all statuses in one snapshot. Keep missing requests pending and
+/// leave the approval details in the store until the caller stops waiting.
+pub(crate) fn poll_launch_approvals(
+    connection: &Connection,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    use crate::guard_store_db::StoreError;
+
+    let invalid = StoreError::Invalid("native_guard_store_args_invalid");
+    let ids = args.strings("request_ids")?.unwrap_or_default();
+    if ids.is_empty() || ids.len() > LAUNCH_POLL_LIMIT {
+        return Err(invalid);
+    }
+    let mut seen = std::collections::HashSet::new();
+    if ids
+        .iter()
+        .any(|id| id.trim().is_empty() || !seen.insert(*id))
+    {
+        return Err(invalid);
+    }
+    let mut query = connection.prepare_cached(
+        "select request_id from approval_requests where request_id in \
+         (select value from json_each(?)) and status = 'resolved'",
+    )?;
+    let mut ready = std::collections::HashSet::new();
+    for page in ids.chunks(PAGE_ROWS as usize) {
+        let rows = query.query_map([json!(page).to_string()], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            ready.insert(row?);
+        }
+    }
+    // SQL may return keys in index order. Both partitions follow the launch.
+    let (resolved, pending): (Vec<_>, Vec<_>) = ids.into_iter().partition(|id| ready.contains(*id));
+    Ok(json!({
+        "resolved": pending.is_empty(),
+        "pending_request_ids": pending,
+        "resolved_request_ids": resolved
+    }))
+}
+
 /// `get_approval_request(request_id, derive_scope=...)`.
 pub(crate) fn get_approval_request(
     connection: &Connection,
@@ -136,6 +229,7 @@ pub(crate) fn list_approval_requests(
     filter.after(args.strings("cursor")?)?;
     filter.continue_after(args.raw("after"))?;
     filter.search(args.opt_str("search")?);
+    filter.exclude_quiet_holds(args.flag("exclude_quiet_holds")?);
     let (filter, mut params) = filter.finish();
     params.push(Value::from(page));
     let rows = query_all(

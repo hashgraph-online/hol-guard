@@ -22,7 +22,9 @@ mod workspace_fix_proposals;
 
 #[path = "guard_store_workspace_assessment_reads.rs"]
 mod workspace_assessment;
+pub(crate) use workspace_assessment::summary as assessment_summary;
 pub(crate) use workspace_assessment::CODEBASE_REPORT_FEATURE;
+pub(crate) use workspace_fix_proposals::VERIFY_FEATURE as WORKSPACE_FIX_VERIFY_FEATURE;
 
 #[path = "guard_store_catalog_writer_version.rs"]
 mod catalog_writer_version;
@@ -59,6 +61,24 @@ pub(crate) fn handles(method: &str) -> bool {
         || catalog_writer_version::handles(method)
         || cloud_workspace_id::handles(method)
         || native_schema::handles(method)
+}
+
+// The summary also needs the actual authenticated request home for its
+// compatibility proof of the old runner frame, not a caller-supplied alias.
+pub(crate) fn scopes(method: &str) -> bool {
+    method == assessment_summary::METHOD || handles(method)
+}
+
+pub(crate) fn scoped(
+    connection: &Connection,
+    method: &str,
+    args: &Args,
+    request: &guard_contracts::GuardStoreRequestV1,
+) -> StoreResult<Value> {
+    if method == assessment_summary::METHOD {
+        return assessment_summary::summarize(connection, args, &request.guard_home);
+    }
+    dispatch(connection, method, args)
 }
 
 pub(crate) fn dispatch(connection: &Connection, method: &str, args: &Args) -> StoreResult<Value> {

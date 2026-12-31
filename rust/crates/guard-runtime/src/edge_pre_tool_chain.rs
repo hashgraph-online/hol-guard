@@ -98,8 +98,12 @@ fn judge_pre_tool_with_observation(
         evaluated,
         runtime_risk::apply_to_envelope,
     );
+    let evaluated = crate::browser_team_hook::apply_to_envelope(envelope, harness, evaluated);
     let (evaluated, observation) =
         crate::browser_live::hook::evaluate_for_envelope(envelope, harness, evaluated);
+    // Last, so that nothing after it clears a review for private text that is leaving.
+    let evaluated =
+        crate::browser_leak::hook::apply_to_envelope(envelope, harness, event_name, evaluated);
     let evaluated = crate::policy_enforcement::deferred_prompt_review(evaluated);
     Ok((evaluated, observation))
 }
@@ -134,6 +138,7 @@ pub(crate) fn evaluate_pre_tool_chain(
     // Record the allowed CLI start before a best-effort strip writer for the
     // same call can take the SQLite write reservation.
     crate::browser_cli_command::note_verdict(envelope, harness, &evaluated);
+    crate::browser_leak::hook::note_verdict(envelope, harness, event_name, &evaluated);
     if let Some(observation) = observation {
         observation.enqueue();
     }

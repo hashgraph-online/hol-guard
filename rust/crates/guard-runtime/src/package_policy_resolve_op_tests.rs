@@ -330,3 +330,6 @@ fn an_unclaimed_resolution_reports_the_row_it_read() {
     assert_eq!(resolution.decision, None);
     assert!(!resolution.reused);
 }
+
+#[path = "package_policy_resolve_blood_tests.rs"]
+mod blood_tests;

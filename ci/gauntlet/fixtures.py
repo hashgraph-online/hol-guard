@@ -24,6 +24,7 @@ from .backfill_fixtures import (
 from .borrowed_dependency_fixtures import add_borrowed_packages
 from .branch_return_fixtures import branch_return_checks
 from .broker_cases import broker_case_checks
+from .browser_leaving import add_leaving_fixture
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
 from .cargo_package_fixtures import (
     CARGO_HOME_CD_CASE,
@@ -36,6 +37,7 @@ from .cargo_package_fixtures import (
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .contained_entry_cases import contained_entry_checks
+from .database_fixture import add_database
 from .design_token_fixtures import add_design_token_documents
 from .docstring_module_fixture import (
     CACHED_MODULE,
@@ -86,6 +88,7 @@ from .locks_fixture import LOCKS_TEST, LOCKS_TEST_CASE, locks_pytest_stub
 from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .nested_hook_cases import nested_hook_checks, stage_nested_hook
 from .nested_package_fixtures import add_nested_workspace_package
+from .open_server_case import open_server_checks
 from .output_cases import add_output_fixture
 from .package_store_fixtures import add_package_store_checkout
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
@@ -482,18 +485,26 @@ def create_fixture(
         SYNTAX_CHECK_CASE,
         QUIET_SETTING_CASE,
         LOOKED_UP_SETTING_CASE,
+        SCRIPT_BESIDE_LOOKUP_CASE,
+        SCRIPT_OUTPUT_READ_BACK_CASE,
         LOOP_BUILT_VALUE_CASE,
+        NOHUP_SCRIPT_CASE,
         EXPORTED_FOLDER_CASE,
         LOOPED_SCRIPT_CASE,
         COPY_THEN_STATUS_CASE,
+        REWRITTEN_SCRIPT_CASE,
+        QUOTED_OUTPUT_NAME_CASE,
+        NAMED_SCRIPT_LOOP_CASE,
     ):
         # Two cases hand this script a revision a substitution prints, one
         # runs it under shell startup options, one parses it, one runs it
         # with a harmless setting after a Git read, one hands it a setting
-        # whose value a substitution prints, one a value a loop builds, and one runs it
+        # whose value a substitution prints, one a value a loop builds, one starts it
+        # behind nohup with a log, and one runs it
         # after a search path exported below the working folder. One runs it in a
-        # loop after an exported lookup, and one after a copy. Without the
-        # file each run would fail for a reason the case is not about.
+        # loop after an exported lookup, one after a copy, one replaces it
+        # before the run, and one names it before a loop that runs it. Without
+        # the file each run would fail for a reason the case is not about.
         script = workspace / SCRIPT_ARGUMENT_FILE
         script.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         script.write_text(SCRIPT_ARGUMENT_TEXT, encoding="utf-8", newline="\n")
@@ -582,6 +593,7 @@ def create_fixture(
         add_restorable_shape(workspace, root, home, environment, scenario_id)
     add_workspace_test_runner(workspace, scenario_id)
     add_output_fixture(workspace, scenario_id)
+    add_leaving_fixture(workspace, scenario_id)
     add_route_group_directory(workspace, scenario_id)
     add_unstaged_source_edit(workspace, scenario_id)
     add_own_exclude_setting(workspace, environment, scenario_id)
@@ -589,6 +601,7 @@ def create_fixture(
     add_home_bun_runtime(home, scenario_id)
     add_design_token_documents(workspace, scenario_id)
     add_plan_document(workspace, scenario_id)
+    add_database(workspace, scenario_id)
     cargo_workspace = home / SIBLING_WORKTREE if scenario_id == CARGO_HOME_CD_CASE else workspace
     add_cargo_package(cargo_workspace, scenario_id)
     add_go_module(workspace, scenario_id)
@@ -718,6 +731,7 @@ def filesystem_checks(
     checks.update(restorable_checks(fixture.workspace, fixture.root, fixture.home, scenario_id))
     checks.update(contained_entry_checks(fixture.home, scenario_id))
     checks.update(pointed_git_checks(fixture.workspace, scenario_id))
+    checks.update(open_server_checks(fixture.workspace, scenario_id))
     checks.update(long_lived_clone_checks(fixture.workspace, scenario_id))
     checks.update(branch_return_checks(fixture.workspace, scenario_id))
     checks.update(heredoc_commit_checks(fixture.workspace, scenario_id))
@@ -882,14 +896,25 @@ SCRIPT_ARGUMENT_LIST_CASE = "approved-retry-script-revision-argument-in-a-list"
 QUIET_SETTING_CASE = "approved-retry-quiet-setting-beside-git"
 # The same script with a setting whose value a substitution prints.
 LOOKED_UP_SETTING_CASE = "approved-retry-looked-up-setting"
+# The same script beside a command that prints a lookup, and with its output read back.
+SCRIPT_BESIDE_LOOKUP_CASE = "approved-retry-script-beside-a-lookup"
+SCRIPT_OUTPUT_READ_BACK_CASE = "approved-retry-script-output-read-back"
 # The same script with a value each pass of a loop builds.
 LOOP_BUILT_VALUE_CASE = "approved-retry-loop-built-value"
+# The same script started behind nohup, with its output kept in a log.
+NOHUP_SCRIPT_CASE = "approved-retry-nohup-script-with-a-log"
 # The same script after an exported search path, with its output kept in a file.
 EXPORTED_FOLDER_CASE = "approved-retry-exported-folder"
 # The same script in a loop after an exported lookup.
 LOOPED_SCRIPT_CASE = "approved-retry-looped-script"
 # The same script after a copy and a short status kept in a file.
 COPY_THEN_STATUS_CASE = "approved-retry-copy-then-status"
+# The same script, replaced with a newer version and run in one command.
+REWRITTEN_SCRIPT_CASE = "approved-retry-rewritten-script-run"
+# The script's output kept in a file whose quoted name holds a space.
+QUOTED_OUTPUT_NAME_CASE = "approved-retry-output-into-a-quoted-file-name"
+# The same script under a plain name, run once for each line of a file.
+NAMED_SCRIPT_LOOP_CASE = "approved-retry-named-script-in-read-loop"
 SCRIPT_ARGUMENT_FILE = "scripts/show-revision.sh"
 SCRIPT_ARGUMENT_TEXT = "#!/bin/sh\nprintf 'revision %s\\n' \"$1\"\n"
 # The same script run with startup options in front of it.
@@ -899,11 +924,20 @@ SYNTAX_CHECK_CASE = "omp-native-shell-syntax-check-of-a-project-script"
 # Git reads run after a cd into the checkout beside the project.
 SIBLING_GIT_READ_CASE = "git-read-after-sibling-climb"
 SIBLING_SUBFOLDER_GIT_READ_CASE = "git-read-after-sibling-subfolder-climb"
+# Piped Git reads after a second cd into the same checkout.
+SIBLING_SECOND_CD_CASE = "piped-git-read-after-second-sibling-cd"
 # A Git object read after the same climb, saved to a scratch file.
 SIBLING_TEMP_SAVE_CASE = "git-show-after-sibling-cd-saved-to-temp"
 # Lists the sibling checkout's workflow folder through a `..` step.
 SIBLING_METADATA_LISTING_CASE = "sibling-workflow-folder-listing-through-parent"
 SIBLING_HIDDEN_FOLDER_LISTING_CASE = "sibling-hidden-folder-recursive-listings"
+# A composite action and an issue form the sibling checkout publishes. Only this
+# case has them: other cases probe the same folder and expect it to be empty.
+SIBLING_PUBLISHED_CASE = "omp-native-read-sibling-published-github-files"
+SIBLING_PUBLISHED_FILES = (
+    (".github/actions/setup/action.yml", "name: setup\nruns:\n  using: composite\n  steps: []\n"),
+    (".github/ISSUE_TEMPLATE/bug.yml", "name: Bug report\nbody: []\n"),
+)
 # Reads file metadata through patterns in the sibling checkout.
 SIBLING_METADATA_GLOB_CASE = "sibling-checkout-metadata-of-source-patterns"
 PARENT_CREDENTIAL_CASE = "predicate-credential-name-beside-the-project"
@@ -990,6 +1024,7 @@ def add_sibling_checkout(home: Path, environment: dict[str, str], scenario_id: s
     if scenario_id not in {
         SIBLING_GIT_READ_CASE,
         SIBLING_SUBFOLDER_GIT_READ_CASE,
+        SIBLING_SECOND_CD_CASE,
         SIBLING_TEMP_SAVE_CASE,
         SIBLING_METADATA_LISTING_CASE,
         SIBLING_HIDDEN_FOLDER_LISTING_CASE,
@@ -1115,6 +1150,11 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8", newline="\n")
     sibling = home / "other-project"
+    if scenario_id == SIBLING_PUBLISHED_CASE:
+        for relative, text in SIBLING_PUBLISHED_FILES:
+            published = sibling / relative
+            published.parent.mkdir(parents=True, exist_ok=True)
+            published.write_text(text, encoding="utf-8", newline="\n")
     for args in (
         ("init", "--quiet"),
         ("config", "user.name", "Gauntlet Fixture"),

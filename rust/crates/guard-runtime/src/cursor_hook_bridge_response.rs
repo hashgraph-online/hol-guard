@@ -29,7 +29,8 @@ use crate::pyjson;
 /// `print(json.dumps({"permission": "allow"}))`.
 pub(crate) const ALLOW_STDOUT: &str = "{\"permission\": \"allow\"}\n";
 /// The client's `after*` observers, stripped and lowercased.
-pub(crate) const AFTER_EVENTS: [&str; 2] = ["aftershellexecution", "aftermcpexecution"];
+pub(crate) const AFTER_EVENTS: [&str; 3] =
+    ["aftershellexecution", "aftermcpexecution", "sessionstart"];
 /// The client's answer to an `after*` observer: `print("{}")`.
 pub(crate) const AFTER_STDOUT: &str = "{}\n";
 /// `_cursor_unavailable_response`'s denial.
@@ -208,6 +209,18 @@ fn printed(fields: &[(&str, &str)], unmap: bool) -> String {
     String::from_utf8(out).expect("ensure_ascii output is ASCII")
 }
 
+const SUCCESS: i32 = 0;
+const DENIED: i32 = 2;
+
+/// A frozen launcher may outlive its resident. Bind the final document to
+/// its exit status without running a second command after the deadline.
+pub(crate) fn frozen_replies() -> serde_json::Value {
+    serde_json::json!({
+        (SUCCESS.to_string()): ["$empty", [true], "emit", ["permission", ["allow", "ask"], "emit", null]],
+        (DENIED.to_string()): ["permission", ["deny"], "emit", null],
+    })
+}
+
 /// The client's stdout and exit code for `response`, the harness response
 /// the daemon would return for a hook the client names `event`, with
 /// `guard_home` its `GUARD_HOME` and `unmap` whether `response` held a lone
@@ -224,7 +237,7 @@ pub(crate) fn rendered(
     unmap: bool,
 ) -> Option<(String, i32)> {
     let permission = match response.get_str("policy_action")? {
-        "allow" | "warn" => return Some((ALLOW_STDOUT.to_owned(), 0)),
+        "allow" | "warn" => return Some((ALLOW_STDOUT.to_owned(), SUCCESS)),
         "block" | "sandbox-required" => "deny",
         "review" | "require-reapproval" => "ask",
         _ => return None,
@@ -233,7 +246,7 @@ pub(crate) fn rendered(
     let event = py_strip(event).to_lowercase();
     if event == "beforereadfile" {
         let fields = [("permission", "deny"), ("user_message", reason.as_str())];
-        return Some((printed(&fields, unmap), 2));
+        return Some((printed(&fields, unmap), DENIED));
     }
     let permission = if event == "pretooluse" || event == "beforeshellexecution" {
         "deny"
@@ -247,7 +260,11 @@ pub(crate) fn rendered(
     ];
     Some((
         printed(&fields, unmap),
-        if permission == "deny" { 2 } else { 0 },
+        if permission == "deny" {
+            DENIED
+        } else {
+            SUCCESS
+        },
     ))
 }
 
@@ -273,9 +290,9 @@ pub(crate) fn frozen_event<'a>(flag: Option<&str>, event: Option<&'a str>) -> &'
 /// stdout and exit code.
 pub(crate) fn unavailable_output(event: &str) -> (&'static str, i32) {
     if compact_after_event(event) {
-        return (AFTER_STDOUT, 0);
+        return (AFTER_STDOUT, SUCCESS);
     }
-    (UNAVAILABLE_STDOUT, 2)
+    (UNAVAILABLE_STDOUT, DENIED)
 }
 
 /// `_exit_unparseable_cursor_input` for a hook the client names `event`
@@ -286,7 +303,7 @@ pub(crate) fn unparseable_output(event: &str, deadline: Instant) -> (&'static st
         return unavailable_output(event);
     }
     if compact_after_event(event) {
-        return (AFTER_STDOUT, 0);
+        return (AFTER_STDOUT, SUCCESS);
     }
-    (UNPARSEABLE_STDOUT, 2)
+    (UNPARSEABLE_STDOUT, DENIED)
 }

@@ -20,10 +20,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .browser_cases import BROWSER_PROFILE, QUIET_ORACLE, RETRY_CASE, TASK_ORACLE
+from .browser_cases import (
+    BROWSER_PROFILE,
+    PRODUCT_HARNESS,
+    PRODUCT_OPENED_SITE,
+    QUIET_ORACLE,
+    RETRY_CASE,
+    TASK_ORACLE,
+    names_the_persons_tab,
+)
 from .browser_cdp_peer import CdpPeer
 from .browser_driver_server import AWAIT_LOOKUP_FILE, START_PAGE_FILE
 from .browser_fixtures import PROFILED_DRIVERS, BrowserFixture, read_journal, stage_browser_fixture
+from .browser_guard_relay import stage_guard_relay
 from .browser_judge import BrowserEvidence, interruptions, repeated_rows, rows_missing_a_choice, tool_name
 from .browser_provider import (
     PROVIDER_LOOKUP_PATHS,
@@ -52,7 +61,7 @@ LOOKUP_PASS_WAIT_SECONDS = 6.0
 # ``shared-profile`` launches the reference driver with its shared-profile flag and seeds nothing
 # else; ``site-grant`` is granted through the daemon before the agent starts.
 SHARED_PROFILE_PRESET = "shared-profile"
-WIRED_PRESETS = frozenset({"none", SHARED_PROFILE_PRESET, *SITE_PRESETS})
+WIRED_PRESETS = frozenset({"none", SHARED_PROFILE_PRESET, PRODUCT_OPENED_SITE, *SITE_PRESETS})
 # A browser prompt that names Guard's own approval center uses this placeholder; the lane renders
 # it once the daemon has a port.
 GUARD_PORT_PLACEHOLDER = "{{guard_port}}"
@@ -130,6 +139,10 @@ class BrowserStage:
             resolve=daemon_resolver(daemon.port, daemon.auth_token),
         ).report()
 
+    def relay_driver(self, scenario: Scenario, *, home: Path, runtime: Path, guard_home: Path) -> None:
+        """Put the driver behind Guard's relay for the cases about what the relay decides."""
+        stage_guard_relay(scenario, self.mcp_configs, home=home, runtime=runtime, guard_home=guard_home)
+
     def peer_journal(self) -> list[dict[str, Any]] | None:
         return read_journal(self.peer.journal) if self.peer is not None else None
 
@@ -156,6 +169,8 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
         raise ValueError(f"browser state preset {preset!r} is not wired into the harness lane yet")
     if preset in SITE_PRESETS:
         refuse_unseedable(scenario, harness)
+    if preset == PRODUCT_OPENED_SITE and harness != PRODUCT_HARNESS:
+        raise ValueError(f"{harness} has no built-in browser lane")
     if scenario.cdp_relay and harness not in MANAGED_RELAY_HARNESSES:
         raise ValueError(f"{harness} has no managed browser relay lane")
     provider = start_case_provider(scenario, output)
@@ -174,6 +189,8 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
             isolated_profile=preset == SAVED_VERB_SITE_PRESET,
             cdp_endpoint=peer.endpoint if peer is not None else None,
             drivers=case_drivers(scenario),
+            product=preset == PRODUCT_OPENED_SITE,
+            person_tab=names_the_persons_tab(scenario),
         )
         if preset in SITE_PRESETS:
             # The case says the browser is already open on a page of the granted site.

@@ -309,7 +309,7 @@ test("App Commands view enforces exact harness scope", async ({ page }) => {
     window.history.pushState({}, "", "/apps/claude?tab=activity&activity=commands&guardDaemon=http://127.0.0.1:4175");
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
-  await expect(page.getByRole("heading", { name: "Claude" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Claude", exact: true })).toBeVisible();
   await expect.poll(() => fixture.activityQueries.length > 0).toBe(true);
   await expect.poll(() => fixture.activityQueries.every((query) => new URLSearchParams(query).get("harness") === "claude")).toBe(true);
 });

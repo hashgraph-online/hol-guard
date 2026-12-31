@@ -35,3 +35,20 @@ fn a_backup_suffix_that_leaves_the_file_is_not_an_in_place_edit() {
     assert!(!edit(&["-Ei*.bak", "d", "notes.txt"]));
     assert!(!edit(&["-ibackup/", "d", "notes.txt"]));
 }
+
+#[test]
+fn only_missing_metadata_proves_a_removal_target_absent() {
+    use std::io::{Error, ErrorKind};
+    assert!(!super::metadata_error_keeps_review(&Error::from(
+        ErrorKind::NotFound
+    )));
+    for kind in [
+        ErrorKind::PermissionDenied,
+        ErrorKind::NotADirectory,
+        ErrorKind::InvalidData,
+        ErrorKind::Interrupted,
+        ErrorKind::Other,
+    ] {
+        assert!(super::metadata_error_keeps_review(&Error::from(kind)));
+    }
+}

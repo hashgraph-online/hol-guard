@@ -81,6 +81,8 @@ class StoreOAuthConnectMixin:
         if not isinstance(oauth_payload, dict) and self.repair_oauth_local_credential_storage_from_primary():
             oauth_payload = self.get_sync_payload(self._oauth_local_credentials_state_key)
         if isinstance(oauth_payload, dict):
+            if str(oauth_payload.get("runtime_id", "")).startswith("cluster-"):
+                return None
             oauth_health = self.get_oauth_local_credential_health()
             if not isinstance(oauth_health, dict) or oauth_health.get("state") != "healthy":
                 return None
@@ -175,7 +177,17 @@ class StoreOAuthConnectMixin:
         access_token: str | None = None,
         access_token_expires_at: str | None = None,
         force_primary_secret_rewrite: bool = False,
+        require_empty: bool = False,
     ) -> None:
+        # Check under the credential lock, including a sign-in completed while
+        # the other device's approval page was open.
+        storage = self._oauth_secret_store
+        stores = (storage.primary, storage.fallback) if isinstance(storage, FallbackSecretStore) else (storage,)
+        if require_empty and (
+            self.get_sync_payload(self._oauth_local_credentials_state_key) is not None
+            or any(backend.get_secret(self._oauth_local_credentials_ref) is not None for backend in stores)
+        ):
+            raise ValueError("Use a separate Guard profile to keep the existing sign-in.")
         normalized_issuer = resolve_guard_oauth_client_config(issuer).issuer
         secret_payload = {
             "refresh_token": refresh_token,
@@ -235,12 +247,20 @@ class StoreOAuthConnectMixin:
             and isinstance(self._oauth_secret_store.primary, SystemKeyringSecretStore)
             and isinstance(self._oauth_secret_store.fallback, EncryptedFileSecretStore)
         )
-        if not skip_primary_secret_rewrite:
-            self._oauth_secret_store.set_secret(self._oauth_local_credentials_ref, secret_json)
-        self._mirror_oauth_secret_to_fallback(self._oauth_local_credentials_ref, secret_json)
-        self._assert_oauth_secret_persisted(self._oauth_local_credentials_ref, secret_json)
-        self._remember_oauth_secret_payload(self._oauth_local_credentials_ref, secret_hash, secret_json)
-        self.set_sync_payload(self._oauth_local_credentials_state_key, payload, now)
+        ref = self._oauth_local_credentials_ref
+        try:
+            if not skip_primary_secret_rewrite:
+                self._oauth_secret_store.set_secret(ref, secret_json)
+            self._mirror_oauth_secret_to_fallback(ref, secret_json)
+            self._assert_oauth_secret_persisted(ref, secret_json)
+            self.set_sync_payload(self._oauth_local_credentials_state_key, payload, now)
+        except Exception:
+            if require_empty and self.get_sync_payload(self._oauth_local_credentials_state_key) is None:
+                for backend in stores:
+                    if backend.get_secret(ref) == secret_json:
+                        backend.delete_secret(ref)
+            raise
+        self._remember_oauth_secret_payload(ref, secret_hash, secret_json)
 
     set_oauth_local_credentials = _with_oauth_credential_lock(_set_oauth_local_credentials_unlocked)
 
@@ -258,6 +278,11 @@ class StoreOAuthConnectMixin:
         if secret_payload is None:
             return None
         return self._build_oauth_local_credentials_result(metadata=metadata, secret_payload=secret_payload)
+
+    def get_cloud_account_metadata(self) -> dict[str, object] | None:
+        """Return the connected account's saved plan and profile without reading its secret."""
+        payload = self.get_sync_payload(self._oauth_local_credentials_state_key)
+        return self._oauth_local_credentials_metadata(payload) if isinstance(payload, dict) else None
 
     def get_recoverable_oauth_local_credentials(self) -> dict[str, object] | None:
         payload = self.get_sync_payload(self._oauth_local_credentials_state_key)

@@ -47,7 +47,7 @@
           "known_blind_spots": [
             "A source declaration does not prove that a live Codex process honored a deny response."
           ],
-          "source_reference": "src/codex_plugin_scanner/guard/codex_harness_client.py:_managed_hook_groups"
+          "source_reference": "rust/crates/guard-runtime/src/adapters/harness_adapter/codex.rs:groups"
         },
         {
           "event": "PreToolUse",
@@ -122,7 +122,7 @@
           "known_blind_spots": [
             "Native approval UX and Guard evidence still require a live host/version check."
           ],
-          "source_reference": "src/codex_plugin_scanner/guard/codex_harness_client.py:_permission_request_hook_group"
+          "source_reference": "rust/crates/guard-runtime/src/adapters/harness_adapter/codex.rs:EVENTS"
         },
         {
           "event": "UserPromptSubmit",
@@ -143,7 +143,7 @@
           "known_blind_spots": [
             "Prompt screening does not prove downstream model or host request rewriting."
           ],
-          "source_reference": "src/codex_plugin_scanner/guard/codex_harness_client.py:_prompt_hook_group"
+          "source_reference": "rust/crates/guard-runtime/src/adapters/harness_adapter/codex.rs:EVENTS"
         },
         {
           "event": "PostToolUse",
@@ -162,7 +162,26 @@
           "known_blind_spots": [
             "Native post-tool observation does not prove model-visible output replacement."
           ],
-          "source_reference": "src/codex_plugin_scanner/guard/codex_harness_client.py:_post_tool_hook_group"
+          "source_reference": "rust/crates/guard-runtime/src/adapters/harness_adapter/codex.rs:EVENTS"
+        },
+        {
+          "event": "SessionStart",
+          "transport": "native_hook",
+          "mode": "observe",
+          "surface": "foreground",
+          "failure_behavior": "observe_only",
+          "claim": {
+            "state": "observe_only"
+          },
+          "declared_actions": [
+            "observe"
+          ],
+          "error_behavior": "A failed session hook is recorded and cannot stop the session. Guard then treats the session as one that has already read private text, so no browser step becomes quieter.",
+          "mandatory_compatibility": "Codex must invoke the managed SessionStart hook when a new session starts.",
+          "known_blind_spots": [
+            "The hook covers new sessions only. A resumed, cleared or compacted session does not count as clean."
+          ],
+          "source_reference": "rust/crates/guard-runtime/src/adapters/harness_adapter/codex.rs:EVENTS"
         }
       ]
     },
@@ -565,6 +584,25 @@
           "mandatory_compatibility": "Cursor must load the managed afterMCPExecution observer when post-action evidence is requested.",
           "known_blind_spots": [
             "Observation does not block or replace a result already returned by Cursor."
+          ],
+          "source_reference": "rust/crates/guard-runtime/src/adapters/cursor_hook_config.rs:SUPPORTED_EVENTS"
+        },
+        {
+          "event": "sessionStart",
+          "transport": "native_hook",
+          "mode": "observe",
+          "surface": "editor",
+          "failure_behavior": "observe_only",
+          "claim": {
+            "state": "observe_only"
+          },
+          "declared_actions": [
+            "observe"
+          ],
+          "error_behavior": "A failed session hook is recorded and cannot stop the session. Guard then treats the session as one that has already read private text, so no browser step becomes quieter.",
+          "mandatory_compatibility": "Cursor must invoke the managed sessionStart hook when a new conversation starts.",
+          "known_blind_spots": [
+            "A conversation that began before Guard was installed or updated does not count as clean."
           ],
           "source_reference": "rust/crates/guard-runtime/src/adapters/cursor_hook_config.rs:SUPPORTED_EVENTS"
         },

@@ -2,13 +2,15 @@
 //!
 //! A managed requirement is composed into the local payload and can only
 //! make it stricter. Action settings take the most restrictive action,
-//! mode-like strings the stronger mode, and every other managed value
-//! replaces the local one.
+//! mode-like strings the stronger mode, the browser team keys whatever either
+//! side restricts, and every other managed value replaces the local one.
 
 use guard_command::action_lattice::{most_restrictive_guard_action, normalize_guard_action};
 use guard_command::effect_decision::GuardAction;
 use serde::Deserialize;
 use serde_json::{Map, Value};
+
+use crate::guard_config_load::compose_managed;
 
 /// The effective managed policy as resolved by the caller; never read here.
 #[derive(Deserialize)]
@@ -150,6 +152,10 @@ pub(crate) fn apply_managed_policy(
             composed.insert(key.clone(), restricted);
             continue;
         }
+        if let Some(both) = compose_managed(key, composed.get(key), managed_value) {
+            composed.insert(key.clone(), both);
+            continue;
+        }
         let next = if is_action_setting_path(key) {
             strongest_actions(composed.get(key), managed_value)
         } else if composed.contains_key(key) {
@@ -169,7 +175,9 @@ pub(crate) fn apply_managed_policy(
             continue;
         };
         let local_value = get_path(&composed, path);
-        let strongest = if is_action_setting_path(path) {
+        let strongest = if let Some(both) = compose_managed(path, local_value, managed_value) {
+            both
+        } else if is_action_setting_path(path) {
             strongest_actions(local_value, managed_value)
         } else {
             strongest_security_value(local_value, managed_value)

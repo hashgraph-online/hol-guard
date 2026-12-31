@@ -24,8 +24,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// Programs that only read the files they are handed. `sort -o`, `uniq`'s
-/// second operand, `sed -i` and `find -delete` write, so none of those
-/// programs is here.
+/// second operand and `find -delete` write, so none of those programs is here.
+/// `sed` is, but [`granted`] takes it only beside steps that write nothing.
 const READERS: &[&str] = &[
     "cat",
     "cmp",
@@ -40,6 +40,7 @@ const READERS: &[&str] = &[
     "md5sum",
     "nl",
     "rg",
+    "sed",
     "sha1sum",
     "sha256sum",
     "shasum",
@@ -74,25 +75,35 @@ fn grantable(program: &str, operand: &str, workspace: &Path) -> Option<PathBuf> 
         guard_home.as_deref(),
     )?;
     // No link anywhere on the way: a swapped link would move the grant.
-    if canonical != written && canonical != behind_root_alias(written) {
+    if canonical != written && canonical != super::scratch::behind_root_alias(written) {
         return None;
     }
     if !under_home_or_temp(&canonical, home.as_deref()) {
         return None;
     }
-    let metadata = std::fs::symlink_metadata(&canonical).ok()?;
+    plain_text_of_one_name(&canonical).then_some(canonical)
+}
+
+/// Whether the file at `canonical` is this user's, has one name, and is
+/// bounded text that holds no credential.
+pub(super) fn plain_text_of_one_name(canonical: &Path) -> bool {
+    let Ok(metadata) = std::fs::symlink_metadata(canonical) else {
+        return false;
+    };
     // A second name for the file could be a credential's own.
     if !metadata.is_file()
         || metadata.nlink() != 1
         || metadata.uid() != nix::unistd::geteuid().as_raw()
         || metadata.len() > MAX_BYTES
     {
-        return None;
+        return false;
     }
-    let read = guard_secure_fs::read_bounded(&canonical, MAX_BYTES as usize).ok()?;
-    let text = std::str::from_utf8(&read.bytes).ok()?;
-    (!holds_key_header(text) && !super::super::literal_secrets::holds_literal_secret(text))
-        .then_some(canonical)
+    guard_secure_fs::read_bounded(canonical, MAX_BYTES as usize)
+        .ok()
+        .and_then(|read| String::from_utf8(read.bytes.to_vec()).ok())
+        .is_some_and(|text| {
+            !holds_key_header(&text) && !super::super::literal_secrets::holds_literal_secret(&text)
+        })
 }
 
 /// Whether any line opens a private key, however little of the key follows.
@@ -161,6 +172,12 @@ pub(super) fn granted(
     program: &str,
     workspace: &Path,
 ) -> Vec<(String, PathBuf)> {
+    // The read proof also admits an edit in place of a workspace file, and it
+    // reads this segment alone: in `sed -n 1p LOG | sed 's/a/b/w OUT'` the
+    // later step names a file to write that no reach check sees.
+    if program == "sed" && !model.segments.iter().all(script_writes_nothing) {
+        return Vec::new();
+    }
     let found: Vec<(String, PathBuf)> = segment
         .arguments
         .iter()
@@ -176,6 +193,19 @@ pub(super) fn granted(
         return Vec::new();
     }
     found
+}
+
+/// Whether `segment` is not a `sed` or an `awk` whose script could write a
+/// file or start a program. Their scripts name such a file inside one word.
+fn script_writes_nothing(segment: &CommandSegmentV1) -> bool {
+    let program = segment.executable.as_deref().unwrap_or_default();
+    match program.rsplit('/').next().unwrap_or_default() {
+        "sed" | "gsed" => crate::pretool::safe_reads::sed_writes_nothing(&segment.arguments),
+        "awk" | "gawk" | "mawk" | "nawk" => {
+            crate::pretool::awk_reads::prints_only(&segment.arguments)
+        }
+        _ => true,
+    }
 }
 
 fn read_proof_accepts(
@@ -206,20 +236,6 @@ fn read_proof_accepts(
         ..crate::pretool::PathContext::default()
     };
     crate::pretool::segment_proof::exact_safe_segment_with_context(&alone, &local, false, context)
-}
-
-/// `path` with the root links macOS keeps (`/tmp`, `/var`) resolved.
-fn behind_root_alias(path: &Path) -> PathBuf {
-    if cfg!(target_os = "macos") {
-        for alias in ["/tmp", "/var"] {
-            if let Ok(rest) = path.strip_prefix(alias) {
-                return Path::new("/private")
-                    .join(alias.trim_start_matches('/'))
-                    .join(rest);
-            }
-        }
-    }
-    path.to_path_buf()
 }
 
 /// Whether `path` lies under the account home, outside the macOS `Library`

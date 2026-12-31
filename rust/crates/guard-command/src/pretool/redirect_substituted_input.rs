@@ -11,14 +11,52 @@
 //! command it feeds stays an operand-free filter judged as a command of its
 //! own, so `$(bash < script.sh)` still reads as a shell fed a script.
 //!
-//! A body is rewritten only when it is one command with exactly one plain
-//! `<` after its words and a literal path for a target. A separator, a pipe,
-//! a nested substitution, a variable, a backtick, an escape, another
-//! redirect, `<<`, `<&`, `<>` or `<(`, or quoting this scan cannot follow
+//! A body is rewritten only when its first command has exactly one plain `<`
+//! after its words and a literal path for a target. A target with a name in
+//! it, `$f`, is left to the reader that checks the command binds the name, and
+//! one below `/dev` too, since the shell opens a network connection for some of
+//! those and `cat` does not. What follows that
+//! command, `| sort -u` or `|| echo 0`, is kept as written when the command is
+//! a filter that changes nothing in the shell around it (`FILTERS`), so
+//! `read x < f; $x` and `exec < f; sh` are not rewritten. A nested
+//! substitution, a backtick, an escape, another redirect than `2>/dev/null`,
+//! `<<`, `<&`, `<>` or `<(` in the body, or quoting this scan cannot follow
 //! leaves the whole text as sent, which keeps the fail-closed path.
+//!
+//! A heredoc elsewhere in the text is copied as it stands, body included, and
+//! the judge reads it as it reads any other.
 
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
+
+/// Programs that only turn their input into output. The shell runs each as a
+/// process of its own, so feeding one through a pipe changes nothing for the
+/// commands after it.
+const FILTERS: &[&str] = &[
+    "awk",
+    "base64",
+    "cat",
+    "cut",
+    "grep",
+    "egrep",
+    "fgrep",
+    "head",
+    "jq",
+    "md5",
+    "md5sum",
+    "nl",
+    "rev",
+    "sed",
+    "sha256sum",
+    "shasum",
+    "sort",
+    "tac",
+    "tail",
+    "tr",
+    "uniq",
+    "wc",
+];
+const QUIET: &str = "2>/dev/null";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Quote {
@@ -66,7 +104,18 @@ pub(super) fn rejudge(
 /// spelled as `cat path | cmd`, or `None` when no body was rewritten or a
 /// substitution could not be read.
 pub(super) fn rewrite(raw: &str) -> Option<String> {
-    if raw.contains("<<") || raw.contains('`') {
+    let heredocs = if raw.contains("<<") {
+        crate::shell_structure::extract_heredocs(raw)
+    } else {
+        Vec::new()
+    };
+    // The shell joins a line ending in a backslash with the next one before it
+    // looks for an unquoted delimiter, and the extractor does not, so such a
+    // body may end elsewhere and the lines behind it may be commands.
+    if heredocs
+        .iter()
+        .any(|found| !found.quoted && found.body.contains("\\\n"))
+    {
         return None;
     }
     let chars: Vec<char> = raw.chars().collect();
@@ -76,6 +125,18 @@ pub(super) fn rewrite(raw: &str) -> Option<String> {
     let mut index = 0;
     while index < chars.len() {
         let current = chars[index];
+        if let Some(heredoc) = heredocs.iter().find(|found| found.body_start == index) {
+            // A quote still open here means the two scans disagree.
+            if quote != Quote::None || heredoc.end <= index {
+                return None;
+            }
+            out.extend(&chars[index..heredoc.end]);
+            index = heredoc.end;
+            continue;
+        }
+        if current == '`' {
+            return None;
+        }
         match quote {
             Quote::Single => {
                 if current == '\'' {
@@ -88,6 +149,15 @@ pub(super) fn rewrite(raw: &str) -> Option<String> {
             Quote::Double if current == '"' => quote = Quote::None,
             Quote::None if current == '\'' => quote = Quote::Single,
             Quote::None if current == '"' => quote = Quote::Double,
+            Quote::None if current == '<' && chars.get(index + 1) == Some(&'<') => {
+                // A here-string, or a heredoc the extractor did not follow.
+                if !heredocs.iter().any(|found| found.operator_start == index) {
+                    return None;
+                }
+                out.push_str("<<");
+                index += 2;
+                continue;
+            }
             _ => {}
         }
         if current == '\\' {
@@ -127,31 +197,55 @@ pub(super) fn rewrite(raw: &str) -> Option<String> {
 }
 
 /// The body that starts at `start` and the index of the `)` closing it. A
-/// body may hold single-quoted text and double-quoted text without `$`, but
-/// no `(`, `$`, backslash or newline of its own, so the first unquoted `)`
-/// is the one that closes it.
+/// body may hold quoted text and plain names such as `$f`, but no `(`, other
+/// `$`, backslash, backtick or newline of its own, so the first unquoted `)` is
+/// the one that closes it.
 fn body(chars: &[char], start: usize) -> Option<(String, usize)> {
     let mut quote = Quote::None;
     let mut index = start;
     while let Some(&current) = chars.get(index) {
+        if current == '$' && quote != Quote::Single {
+            plain_name(&chars[index + 1..])?;
+            index += 1;
+            continue;
+        }
         match quote {
+            _ if current == '`' => return None,
             Quote::Single if current == '\'' => quote = Quote::None,
             Quote::Single if current == '\n' => return None,
             Quote::Single => {}
             Quote::Double if current == '"' => quote = Quote::None,
-            Quote::Double if matches!(current, '$' | '\\' | '\n') => return None,
+            Quote::Double if matches!(current, '\\' | '\n') => return None,
             Quote::Double => {}
             Quote::None => match current {
                 ')' => return Some((chars[start..index].iter().collect(), index)),
                 '\'' => quote = Quote::Single,
                 '"' => quote = Quote::Double,
-                '(' | '$' | '\\' | '\n' => return None,
+                '(' | '\\' | '\n' => return None,
                 _ => {}
             },
         }
         index += 1;
     }
     None
+}
+
+/// How many characters `NAME` or `{NAME}` takes at the start of `after`, or
+/// `None` for any other text behind a `$`.
+fn plain_name(after: &[char]) -> Option<usize> {
+    let braced = after.first() == Some(&'{');
+    let name = &after[usize::from(braced)..];
+    if !name.first()?.is_ascii_alphabetic() && name[0] != '_' {
+        return None;
+    }
+    let length = name
+        .iter()
+        .take_while(|value| value.is_ascii_alphanumeric() || **value == '_')
+        .count();
+    match braced {
+        false => Some(length),
+        true => (name.get(length) == Some(&'}')).then_some(length + 2),
+    }
 }
 
 /// `cmd args < path` as `cat path | cmd args`, and `< path` as `cat path`.
@@ -161,8 +255,20 @@ fn read_body(body: &str) -> Option<String> {
     if after.starts_with(['<', '&', '>', '(']) {
         return None;
     }
-    let target = after.trim();
-    if !literal_target(target) {
+    let (after, rest) = after.split_at(command_end(after));
+    let mut quiet = false;
+    let mut without_quiet = |text: &str| -> String {
+        let text = text.trim();
+        match text.strip_suffix(QUIET) {
+            Some(kept) if kept.ends_with(' ') => {
+                quiet = true;
+                kept.trim_end().to_owned()
+            }
+            _ => text.to_owned(),
+        }
+    };
+    let target = without_quiet(after);
+    if !literal_target(&target) || below_dev(&target) {
         return None;
     }
     // `wc -l 0< log` names standard input by number; any other word glued
@@ -172,14 +278,77 @@ fn read_body(body: &str) -> Option<String> {
         _ if before.is_empty() || before.ends_with([' ', '\t']) => before,
         _ => return None,
     };
-    let command = before.trim();
+    let command = without_quiet(before);
     if command.is_empty() {
-        return Some(format!("cat {target}"));
+        return (rest.is_empty() && !quiet).then(|| format!("cat {target}"));
     }
-    if command.starts_with('!') || command.contains([';', '&', '|', '>', '{', '}', '#', '\t']) {
+    if command.starts_with('!')
+        || without_braced_names(&command).contains([';', '&', '|', '>', '{', '}', '#', '\t'])
+    {
         return None;
     }
-    Some(format!("cat {target} | {command}"))
+    let program = command.split(' ').next().unwrap_or_default();
+    if !rest.is_empty() && (rest.contains('#') || !FILTERS.contains(&program)) {
+        return None;
+    }
+    let (space, quiet) = if quiet { (" ", QUIET) } else { ("", "") };
+    let gap = if rest.is_empty() { "" } else { " " };
+    Some(format!(
+        "cat {target}{space}{quiet} | {command}{space}{quiet}{gap}{rest}"
+    ))
+}
+
+/// `text` with each `${NAME}` dropped, so only braces that group commands or
+/// expand to several words are left.
+fn without_braced_names(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while let Some(&current) = chars.get(index) {
+        if current == '$' && chars.get(index + 1) == Some(&'{') {
+            if let Some(length) = plain_name(&chars[index + 1..]) {
+                index += 1 + length;
+                continue;
+            }
+        }
+        out.push(current);
+        index += 1;
+    }
+    out
+}
+
+/// Whether `target` is a device other than `/dev/null`, however its slashes
+/// and dots are written. A project may keep a folder named `dev`, so a
+/// relative path counts only when it climbs and could reach the root.
+fn below_dev(target: &str) -> bool {
+    let target = target.trim_matches(['"', '\'']);
+    let parts: Vec<&str> = target
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    let climbs = parts.contains(&"..");
+    let device = match target.starts_with('/') {
+        true => parts.first() == Some(&"dev") || climbs && parts.contains(&"dev"),
+        false => climbs && parts.contains(&"dev"),
+    };
+    device && !(target.starts_with('/') && parts == ["dev", "null"])
+}
+
+/// Where the simple command at the start of `text` ends: at the first
+/// unquoted separator, or at the end of the text.
+fn command_end(text: &str) -> usize {
+    let mut quote = Quote::None;
+    for (offset, value) in text.char_indices() {
+        match quote {
+            Quote::Single if value == '\'' => quote = Quote::None,
+            Quote::Double if value == '"' => quote = Quote::None,
+            Quote::None if value == '\'' => quote = Quote::Single,
+            Quote::None if value == '"' => quote = Quote::Double,
+            Quote::None if matches!(value, '|' | '&' | ';') => return offset,
+            _ => {}
+        }
+    }
+    text.len()
 }
 
 /// The byte offset of the only unquoted `<` in `body`.

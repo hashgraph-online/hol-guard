@@ -28,11 +28,16 @@ pub mod attestation_verify;
 mod attestation_verify_tests;
 pub mod bash_approval;
 pub mod benign_request_api;
+pub mod blood_index;
+mod blood_releases;
+pub mod box_layer_paths;
 pub mod browser_action_project;
 pub(crate) mod browser_action_target;
 pub mod browser_address;
+pub mod browser_batch;
 pub mod browser_call_facts;
 pub mod browser_card;
+mod browser_card_page_tool;
 pub mod browser_card_provider;
 mod browser_card_site;
 pub mod browser_card_text;
@@ -44,28 +49,51 @@ pub mod browser_driver_compile;
 pub mod browser_driver_enablement;
 pub mod browser_driver_match;
 pub mod browser_driver_observe;
+pub mod browser_driver_pages;
+pub mod browser_driver_step;
+mod browser_element_target;
 pub mod browser_first_party_drivers;
+pub mod browser_frame_scope;
 pub mod browser_guard_origin;
 pub mod browser_hook_mcp;
+pub mod browser_hook_route;
 pub(crate) mod browser_launch_args;
+pub mod browser_leak_address;
+pub mod browser_leak_check;
+mod browser_leak_finding;
+pub mod browser_leak_index;
+mod browser_leak_memory;
+pub mod browser_leak_pages;
+mod browser_leak_pieces;
+mod browser_leak_random;
+pub mod browser_leak_step;
+mod browser_leak_values;
 pub mod browser_local_reach;
 pub mod browser_lookalike;
 pub(crate) mod browser_loopback_quiet;
 pub mod browser_mcp_intent;
 mod browser_new_tab;
 pub mod browser_omp_eval_action;
+pub mod browser_opened_tabs;
 pub mod browser_page_origin;
+pub mod browser_page_tool;
 pub mod browser_permission;
 pub mod browser_product_prompt;
+pub mod browser_product_step;
 pub mod browser_provider_switches;
 mod browser_quiet_step;
 pub mod browser_relay_action;
 mod browser_relay_intent;
+mod browser_script_lex;
+pub mod browser_script_reads;
 pub mod browser_script_scan;
 pub mod browser_secret_kind;
 pub mod browser_sign_in_state;
 pub mod browser_step_kind;
+mod browser_tab_elements;
+pub mod browser_tab_report;
 pub mod browser_upload_files;
+pub mod browser_upload_ordinary;
 mod bundle_metadata;
 pub mod business_gmail_plain;
 pub mod business_gmail_wire;
@@ -199,6 +227,7 @@ mod command_evaluation_lattice_tests;
 pub(crate) mod command_evaluation_support;
 #[cfg(test)]
 mod command_evaluation_tests;
+pub mod command_inspection_presentation;
 mod command_launcher_floors;
 pub mod command_model;
 pub mod command_native_factors;
@@ -258,14 +287,16 @@ mod github_workflow_lineage_tests;
 pub mod github_workflow_operations;
 pub mod harness_attribution;
 mod harness_config_names;
-pub use harness_config_names::steers_harness;
+pub use harness_config_names::{
+    sandbox_write_protected, saved_file_steers_harness, steers_harness,
+};
 pub mod harness_identity;
 mod home_path_text;
 #[cfg(test)]
 mod home_path_text_parity_tests;
 pub mod homebrew_intent;
 pub mod hook_config_risk;
-#[cfg(unix)]
+#[cfg_attr(windows, allow(dead_code))]
 mod host_trigger_catalog;
 mod inline_shell_quoting;
 pub mod jsonc;
@@ -280,6 +311,9 @@ mod launch_identity_common;
 pub mod launch_identity_environment;
 #[cfg(windows)]
 mod launch_identity_windows;
+// Windows declares it below `launch_identity_windows`; its tests run anywhere.
+#[cfg(all(test, not(windows)))]
+mod launch_identity_windows_launcher;
 pub mod launch_screen;
 pub mod lifecycle_scripts_flag;
 pub mod local_tool_eligibility;
@@ -306,7 +340,7 @@ pub mod npm_source_spec;
 pub mod ordered_json;
 pub mod output_endpoint_lure;
 pub mod output_injection;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub mod package_context_build;
 pub mod package_execution_context;
 mod package_extension_ids;
@@ -364,7 +398,10 @@ pub mod runtime_artifact_identity;
 #[cfg(test)]
 mod runtime_artifact_identity_tests;
 mod runtime_read_paths;
+mod sandbox_write_rule;
 pub mod secret_path_probe;
+pub mod secret_path_walk;
+pub use sandbox_write_rule::sandbox_write_rule;
 mod sed_substitution;
 pub mod sensitive_request;
 mod sfrs_agent_guidance;
@@ -547,6 +584,8 @@ pub mod shell_secret_reads;
 mod shell_structure;
 mod shell_template_reads;
 pub mod source_cli;
+#[cfg(test)]
+mod test_shell_paths;
 pub mod tool_action_identity;
 #[cfg(test)]
 mod tool_action_identity_tests;
@@ -613,6 +652,7 @@ pub mod redacted_command_tokens;
 pub mod supply_chain_package_eval;
 pub mod target_identities;
 pub mod workspace_inventory;
+pub mod workspace_launch;
 #[cfg(test)]
 mod workspace_path_guard_tests;
 #[cfg(unix)]
@@ -626,6 +666,7 @@ pub mod composition_rules;
 pub mod contained_argv;
 #[cfg(unix)]
 pub mod contained_box_fit;
+pub mod contained_box_refusal;
 pub mod contained_box_view;
 pub mod contained_entry;
 #[cfg(test)]
@@ -635,6 +676,7 @@ pub mod contained_execution;
 pub mod contained_expectation;
 mod contained_git;
 mod contained_inline_target;
+pub mod contained_program_kind;
 pub mod contained_stage_clock;
 
 /// Whether `argv` is a protected Git read the contained planner admits, for
@@ -706,6 +748,7 @@ mod harness_profile_decision_tests;
 pub mod harness_profile_set;
 #[path = "adapters/hook/hook_adapter_redact.rs"]
 mod hook_adapter_redact;
+pub use hook_adapter_redact::redacted_tool_input;
 #[path = "adapters/hook/hook_adapter_secret_path.rs"]
 mod hook_adapter_secret_path;
 #[cfg(all(test, unix))]
@@ -728,6 +771,8 @@ pub mod js_semver;
 pub mod linux_artifact_supply_chain;
 #[cfg(any(unix, windows))]
 pub mod local_mcp_stdio;
+#[cfg(all(unix, test))]
+mod local_mcp_stdio_launch_tests;
 #[cfg(all(unix, test))]
 mod local_mcp_stdio_tests;
 pub mod mcp_decision;

@@ -26,6 +26,42 @@ use guard_contracts::{
 use serde::Serialize;
 use serde_json::{json, Value};
 
+const RESPONSE_TOO_LARGE: &str = "native_hook_adapter_response_too_large";
+
+/// The sender must fit the wire cap before the resident can inspect a query.
+/// Drop optional environment facts before substituting output blobs. Never
+/// retry a reduced payload with a different connector environment.
+pub(crate) fn transport() -> Value {
+    use guard_command::hook_adapter_envelope::{OUTPUT_BLOBS, REDACTION};
+    let substitutions: serde_json::Map<String, Value> = OUTPUT_BLOBS
+        .iter()
+        .map(|key| ((*key).into(), json!(REDACTION)))
+        .collect();
+    let ordinary = json!([false, false]);
+    let compact = json!([true, false]);
+    let attempts = json!([ordinary, compact]);
+    json!({
+        "live": {
+            "input": codex_live_input::FEATURE,
+            "projection": codex_live_input::PROJECTION_FEATURE,
+            "legacy_rows": crate::hook_artifact_compose_codex_live_allow::legacy_row_layout(),
+            "split_on": ["native_hook_adapter_request_too_large", codex_live_input::INPUT_UNREPRESENTABLE, RESPONSE_TOO_LARGE],
+            "reserve": 64 * 1024,
+        },
+        "result": HOOK_ADAPTER_RESULT_SCHEMA,
+        "feature": guard_contracts::HOOK_ADAPTER_FEATURE,
+        "envelope_fields": guard_command::hook_adapter_envelope::envelope_fields(),
+        "wire": guard_command::hook_adapter_value::wire_contract(),
+        "limit": 4 * 1024 * 1024,
+        "overhead": 256,
+        "adapter": {"frame": {"schema": HOOK_ADAPTER_REQUEST_SCHEMA, "request_id": ""}, "reserve": 0, "attempts": attempts},
+        "review": {"frame": {}, "reserve": 64 * 1024, "attempts": attempts},
+        "connector": {"frame": {}, "reserve": 64 * 1024, "attempts": [[false, true], ordinary, compact]},
+        "substitutions": substitutions,
+        "review_event": "PreToolUse",
+    })
+}
+
 /// A typed failure: `code` plus an optional detail the Python side maps back
 /// to the exception the old in-process path raised.
 pub(crate) struct Failure {
@@ -92,7 +128,7 @@ fn evaluate_response(
         Ok(bytes) => Ok(bytes),
         Err(_) => crate::resident_protocol::encode_response(&result(
             "error",
-            "native_hook_adapter_response_too_large".to_owned(),
+            RESPONSE_TOO_LARGE.to_owned(),
             None,
         )),
     }
@@ -263,6 +299,9 @@ fn envelope_for(query: &ActionEnvelopeQueryV1, payload: &OMap) -> Result<OMap, F
     };
     normalize_harness_envelope(&request, &mut provider).map_err(Failure::from)
 }
+
+#[path = "hook_adapter_client.rs"]
+pub(crate) mod client;
 
 #[path = "hook_adapter_codex_live_input.rs"]
 pub(crate) mod codex_live_input;

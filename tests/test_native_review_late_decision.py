@@ -46,7 +46,7 @@ def _worker(tmp_path: Any, monkeypatch: Any, action: str, *, leased: bool = True
     # The posture question is its own resident call; with no runtime to spawn
     # inside this test's 0.2 s budget it would spend the deadline under test.
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_native_review.native_recording_only_for_binding",
+        "codex_plugin_scanner.guard.hook_review.hook_worker_native_review.native_posture_granted",
         lambda *_a, **_k: False,
     )
     if leased:
@@ -151,6 +151,7 @@ def test_durable_control_token_changes_without_a_publisher_generation_change(mon
             identity,
             revision,
         )
+
     monkeypatch.setattr(fence, "native_hook_review_binding", published)
     published_binding_token = fence.published_binding_token
 
@@ -207,9 +208,11 @@ def test_a_marker_frozen_mid_mutation_leaves_no_token(monkeypatch) -> None:
     monkeypatch.setattr(
         fence,
         "native_hook_review_binding",
-        lambda marker, identity, revision, _home, **_kwargs: None
-        if marker.get("phase") != "committed"
-        else (marker.get("epoch"), marker.get("mutation_revision"), marker.get("phase"), identity, revision),
+        lambda marker, identity, revision, _home, **_kwargs: (
+            None
+            if marker.get("phase") != "committed"
+            else (marker.get("epoch"), marker.get("mutation_revision"), marker.get("phase"), identity, revision)
+        ),
     )
     published_binding_token = fence.published_binding_token
 
@@ -217,6 +220,7 @@ def test_a_marker_frozen_mid_mutation_leaves_no_token(monkeypatch) -> None:
 
     class Publisher:
         guard_home = Path("guard-home")
+
         def _committed_control_authority(self) -> dict[str, object]:
             return dict(marker)
 
@@ -235,6 +239,50 @@ def test_a_marker_frozen_mid_mutation_leaves_no_token(monkeypatch) -> None:
     assert published_binding_token(publisher) is not None
 
 
+def test_unleased_binding_requires_the_full_committed_projection(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import native_hook_review_binding as binding
+
+    marker = {
+        "epoch": 1,
+        "mutation_revision": 2,
+        "phase": "committed",
+        "effective_digest": "digest",
+        "authority_key_id": "key",
+        "pack_program_digest": "pack",
+    }
+    expected = [*marker.values(), "ab", 1]
+    reply = list(expected)
+    outcomes = []
+
+    def resident(*, request, **kwargs):
+        return {"result": {"request_id": request["request_id"], "token": reply}}
+
+    monkeypatch.setattr(binding, "_resident_request", resident)
+    monkeypatch.setattr(
+        binding, "native_runtime_status", lambda **kwargs: SimpleNamespace(identity=SimpleNamespace(sha256="runtime"))
+    )
+    monkeypatch.setattr(binding, "native_record_resident_success", lambda *args: outcomes.append(True))
+    monkeypatch.setattr(binding, "native_record_resident_failure", lambda *args, **kwargs: outcomes.append(False))
+
+    def sample():
+        return binding.native_hook_review_binding(marker, bytes.fromhex("ab"), 1, tmp_path)
+
+    before = sample()
+    assert before is not None
+    for i, replacement in enumerate([True, 2.0, "pending", "stale", "old", None, "cd", True]):
+        reply[:] = expected
+        reply[i] = replacement
+        assert sample() is None
+    assert outcomes == [True] + [False] * len(expected)
+    reply[:] = expected
+    assert sample() == before
+    marker["epoch"] = reply[0] = 3
+    after = sample()
+    assert after is not None and after != before
+
+
 def test_a_home_without_control_authority_still_has_a_token(monkeypatch) -> None:
     import codex_plugin_scanner.guard.native_policy_fence_window as fence
 
@@ -247,6 +295,7 @@ def test_a_home_without_control_authority_still_has_a_token(monkeypatch) -> None
 
     class Publisher:
         guard_home = Path("guard-home")
+
         def _committed_control_authority(self) -> None:
             # A fresh install has no control authority at all.
             return None

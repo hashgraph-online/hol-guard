@@ -65,6 +65,7 @@ const TARGET_LABELS: Record<string, string> = {
   "own-browser-session": "Your own browser, this agent session only",
   "own-browser": "Your own browser, until you remove it",
   "session-site-read": "Opening and reading one site, this browser session only",
+  "session-site-delegate": "Handing work on one site to the tool's own agent, this browser session only",
   "site-verb": "One action on one site",
   "deny-site": "Blocked on one site",
   "deny-site-group": "Blocked on a site and its related sites",
@@ -195,6 +196,10 @@ export function previewQuestion(preview: BrowserChangePreview): string {
       return `Forget ${preview.subject}? This removes ${preview.rowCount} remembered ${preview.rowCount === 1 ? "choice" : "choices"} and any grant there.`;
     case "block":
       return `Block ${preview.subject} for every agent and driver until you forget it?`;
+    case "history":
+      return "Forget the recent sessions? Your grants and blocked sites stay.";
+    case "device":
+      return `Forget this device? This removes ${plural(preview.rowCount, "live grant", "live grants")}, the recent sessions, and every connected browser provider with its key.`;
   }
 }
 
@@ -203,6 +208,13 @@ export function settledMessage(preview: BrowserChangePreview): string {
 }
 
 const ERROR_COPY: Record<string, string> = {
+  browser_secret_exists: "That name is already saved. Choose another name, or remove the saved one first.",
+  browser_secret_name_invalid: "Use small letters, digits, - and _ in the name.",
+  browser_secret_not_found: "It is no longer saved. Reload the page.",
+  browser_secret_site_invalid: "Enter one site, such as shop.example.com.",
+  browser_secret_value_invalid: "A password needs 8 to 1,024 characters on one line.",
+  browser_secrets_full: "Too many passwords are saved. Remove one first.",
+  browser_secrets_unreadable: "Guard could not read the list of saved passwords.",
   browser_proof_invalid: "That confirmation expired or was already used. Try again.",
   browser_grant_not_found: "That grant has already ended.",
   browser_store_unavailable: "Guard could not read its browser records. Try again in a moment.",
@@ -210,6 +222,11 @@ const ERROR_COPY: Record<string, string> = {
   invalid_request: "Guard could not read that site. Use a full origin such as https://shop.example.test.",
   browser_session_not_found: "That session is no longer listed. It may have ended.",
   browser_session_already_stopped: "That session is already stopped.",
+  browser_sign_in_offer_not_found: "That sign-in was already answered, or its browser closed.",
+  browser_signed_in_site_not_found: "Guard no longer keeps that sign-in.",
+  browser_signed_in_unreadable: "Guard could not read the list of signed-in sites.",
+  browser_signed_in_unwritable: "Guard could not change the list of signed-in sites.",
+  browser_turn_not_found: "Your turn in that browser is already over.",
   browser_ask_not_found: "That card is no longer waiting. It was answered or asked again already.",
   browser_ask_already_asked_again: "Guard already asked again once. Ask the agent to try the action again.",
 };

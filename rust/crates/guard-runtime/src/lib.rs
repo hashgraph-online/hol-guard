@@ -124,6 +124,7 @@ mod browser_connect_cli;
 mod browser_connect_guidance;
 mod browser_connect_link;
 mod browser_debug_ports;
+mod browser_delegated_task;
 mod browser_doctor;
 mod browser_driver_builder_command;
 mod browser_driver_connect;
@@ -131,8 +132,11 @@ mod browser_driver_connect_receipt;
 mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
+mod browser_driver_live_draft;
 mod browser_driver_other_reason;
 mod browser_driver_page_load;
+#[cfg(test)]
+mod browser_driver_pages_tests;
 mod browser_driver_pin;
 mod browser_driver_record;
 mod browser_driver_running;
@@ -145,11 +149,24 @@ mod browser_grant_eligibility;
 mod browser_grant_scope;
 mod browser_grant_shape;
 mod browser_hold_text;
+mod browser_holds_routes;
+mod browser_kept_sites;
+mod browser_leak;
+mod browser_leak_key;
 mod browser_live;
 mod browser_live_routes;
+mod browser_memory_routes;
+mod browser_notice_state;
+mod browser_notices;
 mod browser_open;
+#[cfg(test)]
+mod browser_opened_pages_tests;
+#[cfg(test)]
+mod browser_outbound_tests;
 mod browser_own_gate;
+mod browser_own_last;
 mod browser_page_scope;
+mod browser_page_tool_mark;
 mod browser_prompt_counts;
 mod browser_prompt_stats;
 mod browser_read_sites;
@@ -160,19 +177,32 @@ mod browser_relay_cover;
 mod browser_relay_decider;
 mod browser_relay_download;
 mod browser_report_prompt_command;
+mod browser_route_status;
 mod browser_routes;
 mod browser_secrets;
 mod browser_secrets_cli;
+mod browser_secrets_routes;
+mod browser_session_end;
 mod browser_session_schema;
 pub mod browser_session_store;
+mod browser_signed_in_routes;
 mod browser_site_block_routes;
 mod browser_site_deny;
 mod browser_site_grant;
+mod browser_site_upload;
 mod browser_sites_routes;
 mod browser_state_cli;
+mod browser_team_hook;
+mod browser_team_policy;
+mod browser_turn;
+mod browser_turn_loads;
+mod browser_unlisted_tools;
 mod browser_user_request;
+mod browser_weekly_note;
 mod browser_why_command;
 mod browser_why_text;
+#[cfg(test)]
+mod browser_work_mix_tests;
 #[cfg(test)]
 mod bundle_parse_reuse_tests;
 mod business_document_compile;
@@ -202,6 +232,9 @@ mod claude_code_config;
 mod claude_code_detect;
 #[cfg(all(test, unix))]
 mod claude_code_vectors_tests;
+mod claude_compact_note;
+mod claude_compact_note_hook;
+mod claude_direct_browsers;
 mod claude_guard_question;
 mod claude_hook_bridge;
 mod claude_hook_bridge_auth;
@@ -227,6 +260,7 @@ mod claude_hook_config_tests;
 mod claude_hook_fail_closed;
 #[path = "adapters/claude_hook_plan.rs"]
 mod claude_hook_plan;
+mod claude_mcp_commands;
 mod claude_session_start;
 mod claude_session_start_contract;
 mod claude_session_start_live;
@@ -287,6 +321,7 @@ mod codex_hook_artifacts;
 mod codex_hook_authority_record;
 mod codex_hook_bridge;
 mod codex_hook_bridge_direct;
+mod codex_hook_bridge_direct_paths;
 mod codex_hook_bridge_direct_resident;
 mod codex_hook_bridge_transport;
 mod codex_hook_bridge_trust_files;
@@ -349,6 +384,7 @@ mod command_effect;
 mod command_effect_pack_security;
 mod command_envelope_op;
 mod command_expression_validate_op;
+mod command_inspection_projection_candidate;
 mod command_job_plan_op;
 mod command_policy_decide_op;
 mod command_policy_repair;
@@ -388,6 +424,8 @@ mod consumer_mode_contract;
 mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
+mod contained_authorization_plan;
+mod contained_box_facts;
 mod contained_denial_collector;
 #[cfg(target_os = "macos")]
 mod contained_denial_collector_relay;
@@ -402,6 +440,8 @@ mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
+#[cfg(unix)]
+mod contained_overlay_box;
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod contained_pin_check;
@@ -514,6 +554,7 @@ mod custom_extension_suggestion;
 mod daemon_cli_reply;
 mod daemon_client;
 mod daemon_edge;
+mod daemon_edge_request_offers;
 mod daemon_handler_digits;
 mod daemon_handler_fields;
 mod daemon_handler_headless;
@@ -603,6 +644,7 @@ mod exact_cloud_review;
 mod extension_allow_hint_op;
 mod extension_control_authority_op;
 mod extension_control_mutation_op;
+mod extension_control_mutation_prepare;
 mod extension_control_op;
 mod extension_control_prepared_op;
 mod extension_control_preview_op;
@@ -669,6 +711,7 @@ mod guard_config_iso;
 mod guard_config_load;
 mod guard_config_managed;
 mod guard_config_resolve;
+mod guard_config_settings_view;
 mod guard_config_update;
 mod guard_config_update_coerce;
 mod guard_config_update_harness;
@@ -950,6 +993,7 @@ mod hook_artifact_compose_policy_lookup;
 mod hook_artifact_compose_policy_tail;
 mod hook_artifact_compose_prompt;
 mod hook_artifact_compose_reuse;
+mod hook_artifact_compose_transport;
 mod hook_artifact_facts_op;
 mod hook_authority_state_op;
 mod hook_bridge_daemon_start;
@@ -1019,6 +1063,8 @@ mod runtime_output;
 mod runtime_output_directory;
 mod sandbox_mode_cli;
 mod sandbox_switch_cli;
+mod scanner_cisco_security;
+mod scanner_plugin_trust_rubric;
 #[allow(dead_code)]
 mod secret_audit;
 mod secret_broker;
@@ -1096,6 +1142,9 @@ mod hook_evidence_store_wire;
 mod hook_evidence_writer_op;
 mod hook_launch_approval;
 mod hook_launch_cli;
+mod hook_launch_groups;
+mod hook_launch_session;
+mod hook_launch_sessions;
 mod hook_package_review_settlement;
 mod hook_path_rules;
 mod hook_payload_facts_op;
@@ -1138,10 +1187,12 @@ mod local_authority_integrity_op;
 mod local_cli_catalog_presentation;
 mod local_cli_change_request;
 mod local_cli_discover;
+mod local_cli_grant_driver;
 mod local_cli_grant_op;
 mod local_cli_help;
 mod local_cli_help_probe;
 mod local_cli_hook_contained;
+mod local_cli_hook_grant_plan;
 mod local_cli_hook_op;
 mod local_cli_identify;
 mod local_cli_observer;
@@ -1207,6 +1258,7 @@ mod mcp_relay_box_failure;
 mod mcp_relay_browser_managed;
 mod mcp_relay_browser_page;
 mod mcp_relay_browser_probe_report;
+mod mcp_relay_browser_tab;
 mod mcp_relay_catalog;
 mod mcp_relay_claims;
 mod mcp_relay_core;
@@ -1360,6 +1412,7 @@ mod pi_hook_bridge;
 #[cfg(all(test, unix))]
 mod pi_vectors_tests;
 mod relay_approved_call;
+mod relay_row_browser_call;
 mod relay_session_handoff;
 mod scanner_action_report;
 mod scanner_artifact_graph;
@@ -1367,10 +1420,10 @@ mod scanner_dsh_validation;
 mod scanner_integration_summary;
 mod scanner_pr_comment_projection;
 mod scanner_release_diff;
+mod scanner_rule_guidance;
 mod scanner_sarif_projection;
 mod update_release_candidate_plan;
 mod upgrade_nudge_state;
-#[cfg(windows)]
 mod windows_hook_readiness_lease;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
@@ -1430,6 +1483,7 @@ mod protect_guidance;
 mod protect_request_op;
 mod protection_health_report_op;
 mod provider_integration_allowed;
+pub mod provider_integration_compared;
 pub mod provider_integration_decide;
 mod provider_integration_decide_bench;
 pub mod provider_integration_fixture;
@@ -1473,6 +1527,7 @@ mod release_manifest_verify_command;
 mod release_sbom_admission;
 mod remote_mcp_origins;
 mod removal_evidence;
+mod repair_driver;
 mod request_context_op;
 mod request_context_shell;
 mod resident_client;
@@ -1490,6 +1545,7 @@ mod resident_ops;
 mod resident_peer_identity;
 mod resident_process_identity;
 mod resident_protocol;
+mod resident_query_driver;
 mod resident_runtime_verification;
 mod resident_state;
 mod resident_state_encoding;
@@ -1536,12 +1592,16 @@ mod runtime_known_vulnerable_source;
 mod runtime_transition_record;
 mod runtime_upgrade_advice;
 mod scanner_analyzer_availability;
+mod scanner_category_validation;
 mod scanner_manifest_validation;
+mod scanner_mcp_manifest_trust;
 mod scanner_release_binding;
+mod scanner_release_declarations;
 mod scanner_release_history;
 mod scanner_release_scans;
 mod scanner_runtime_comparison;
 mod scanner_score_dimensions;
+mod scanner_skill_trust_rubric;
 mod secrets_cli;
 mod secrets_reference_cli;
 mod sensitive_request_op;
@@ -1567,8 +1627,26 @@ mod skill_identity_inspect;
 mod skill_identity_platform;
 mod skill_identity_walk;
 mod skill_workflow_preflight_op;
+mod sqlite_store_approval_schema;
+mod sqlite_store_auxiliary_schema;
+mod sqlite_store_command_activity_schema;
+mod sqlite_store_complete_schema_engine;
+mod sqlite_store_general_schema;
+#[cfg(test)]
+mod sqlite_store_local_cli_legacy_oracle;
+#[cfg(test)]
+mod sqlite_store_local_cli_regroup;
+mod sqlite_store_local_cli_schema;
+mod sqlite_store_maintenance_schema;
 mod sqlite_store_probe;
+mod sqlite_store_receipt_schema;
 mod sqlite_store_salvage;
+#[cfg(test)]
+mod sqlite_store_schema_extended_phase_tests;
+#[cfg(test)]
+mod sqlite_store_schema_phase_tests;
+mod sqlite_store_shadow_schema;
+mod sqlite_store_workspace_workflow_schema;
 #[cfg(unix)]
 mod state_directory_lock;
 mod storage_retention;
@@ -1589,6 +1667,8 @@ mod supply_chain_eval_transport;
 mod surface_server_handshake;
 mod system_proxies;
 mod temporary_mcp_grant;
+#[cfg(test)]
+mod test_paths;
 mod tool_action_identity_op;
 mod totp;
 mod transition_files;
@@ -1609,6 +1689,10 @@ mod verified_read_execute_op;
 #[cfg(unix)]
 mod verified_read_lines;
 #[cfg(windows)]
+mod windows_box;
+#[cfg(all(test, windows))]
+mod windows_box_activation_tests;
+#[cfg(windows)]
 mod windows_node_build;
 #[cfg(windows)]
 mod windows_node_test;
@@ -1626,9 +1710,11 @@ mod windows_workspace;
 mod windows_workspace_python;
 #[cfg(any(windows, test))]
 mod windows_workspace_read;
+mod worker_delivery;
 mod workspace_assessment_sync;
 mod workspace_audit_batch_metadata;
 mod workspace_audit_sync;
+mod workspace_command_binding;
 mod workspace_findings_carry;
 mod workspace_fix;
 mod workspace_fix_diff;
@@ -1800,6 +1886,10 @@ pub fn launch() {
     if windows_readonly::is_command(&arguments) {
         std::process::exit(windows_readonly::main(&arguments));
     }
+    #[cfg(windows)]
+    if windows_box::is_command(&arguments) {
+        std::process::exit(windows_box::main(&arguments));
+    }
     if guard_command::source_cli::is_command(&arguments) {
         std::process::exit(guard_command::source_cli::main(arguments));
     }
@@ -1821,6 +1911,12 @@ pub fn launch() {
     #[cfg(unix)]
     if contained_pin_check::is_command(&arguments) {
         std::process::exit(contained_pin_check::main(&arguments));
+    }
+    // So does the step that mounts a run's overlays for an older bubblewrap,
+    // while this process still has one thread, as a new namespace needs.
+    #[cfg(unix)]
+    if contained_overlay_box::is_command(&arguments) {
+        std::process::exit(contained_overlay_box::main(&arguments));
     }
     // The session envelope's conformance probe runs the same way, as the
     // harness of the envelope it checks.

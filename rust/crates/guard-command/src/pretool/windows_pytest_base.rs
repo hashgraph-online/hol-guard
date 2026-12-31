@@ -1,12 +1,13 @@
 //! Whether the Windows read-only pytest profile can run a command at all.
 //!
-//! The AppContainer that profile launches can read an interpreter only under
-//! the machine's Program Files folders, so the Windows planner refuses a
-//! virtual environment whose `pyvenv.cfg` names a base Python installed for
-//! one user (`%LOCALAPPDATA%\Programs\Python`, a uv-managed Python, a copy in
-//! the home directory). Routing such a run to containment replaced its review
-//! with a contained run that could only exit 126, so the run never happened
-//! and no approval could start it. This reads the same `home` line the planner
+//! The AppContainer that profile launches starts a base Python that sits under
+//! the machine's Program Files folders, or a copy of a complete one installed
+//! for one user (`windows_user_python`). The Windows planner refuses a virtual
+//! environment whose `pyvenv.cfg` names anything else: a shim, a conda
+//! environment, a program without its libraries, an installation inside the
+//! workspace. Routing such a run to containment would replace its review with
+//! a contained run that can only exit 126, so the run would never happen and
+//! no approval could start it. This reads the same `home` line the planner
 //! reads and keeps the review when it names a base the container cannot run.
 //!
 //! Only a command that names its environment's launcher by path is read: the
@@ -17,6 +18,7 @@
 // Only the Windows hook calls the reading; tests run it on every host.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+use super::windows_user_python::{distribution_root, local_absolute};
 use crate::CanonicalCommandV1;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -41,23 +43,6 @@ fn recorded_home(environment: &Path) -> Option<PathBuf> {
         .filter_map(|line| line.split_once('='))
         .find(|(key, _)| key.trim().eq_ignore_ascii_case("home"))
         .map(|(_, value)| PathBuf::from(value.trim()))
-}
-
-/// Whether `home` is an absolute path on a local drive, read without touching
-/// the filesystem: a UNC share, a device namespace or a relative path is not.
-fn local_absolute(home: &Path) -> bool {
-    use std::path::{Component, Prefix};
-    if !home.is_absolute() {
-        return false;
-    }
-    match home.components().next() {
-        Some(Component::Prefix(prefix)) => {
-            matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
-        }
-        // Hosts without drive prefixes start an absolute path at the root.
-        Some(Component::RootDir) => !cfg!(windows),
-        _ => false,
-    }
 }
 
 /// The environment a launcher path belongs to: `<environment>/<Scripts|bin>/<name>`.
@@ -94,12 +79,15 @@ fn environment_of(executable: &str, cwd: &Path) -> Option<PathBuf> {
 }
 
 /// Whether the pytest run names a virtual environment whose base Python sits
-/// outside every one of `roots`, which the Windows planner refuses.
+/// outside every one of `roots` and is not a complete installation of the
+/// user's own, which the Windows planner refuses. `context` names the session
+/// folder, the workspace of the run even behind a leading `cd`.
 ///
 /// A command whose environment cannot be found here is left to the planner.
 pub(super) fn base_outside_install_roots(
     model: &CanonicalCommandV1,
     cwd: Option<&str>,
+    context: super::PathContext<'_>,
     roots: &[PathBuf],
 ) -> bool {
     let (Some(cwd), [segment]) = (cwd, model.segments.as_slice()) else {
@@ -121,10 +109,42 @@ pub(super) fn base_outside_install_roots(
     else {
         return true;
     };
+    let home = context.home_dir.map(Path::new);
+    [cwd, context.cwd.unwrap_or(cwd)]
+        .iter()
+        .any(|folder| refused(&base, Path::new(folder), home, roots))
+}
+
+/// Whether the runner starts `base` neither in place nor from a copy.
+fn refused(base: &Path, workspace: &Path, home: Option<&Path>, roots: &[PathBuf]) -> bool {
     !roots
         .iter()
         .filter_map(|root| root.canonicalize().ok())
         .any(|root| base.starts_with(root))
+        && distribution_root(base, workspace, home).is_none()
+}
+
+/// Whether `environment` records a base Python that is on this machine and
+/// that no contained run starts. The workspace route asks this before it plans
+/// the environment's pytest. A base that is not there says nothing here and is
+/// left to the runner.
+pub(super) fn records_refused_base(
+    environment: &Path,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> bool {
+    recorded_home(environment)
+        .filter(|recorded| local_absolute(recorded))
+        .and_then(|recorded| recorded.join("python.exe").canonicalize().ok())
+        .is_some_and(|base| refused(&base, workspace, home, &install_roots()))
+}
+
+/// The machine's Program Files folders; other hosts have none.
+fn install_roots() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    return guard_runtime_windows_process::trusted_install_roots();
+    #[cfg(not(windows))]
+    Vec::new()
 }
 
 /// [`base_outside_install_roots`] for the pytest run inside a wrapped
@@ -137,7 +157,8 @@ pub(super) fn wrapped_base_outside_install_roots(
 ) -> bool {
     super::restricted_test_commands::package_script::pytest_core(model, context).is_some_and(
         |(core, cwd)| {
-            base_outside_install_roots(&core, cwd.as_deref().and_then(Path::to_str), roots)
+            let cwd = cwd.as_deref().and_then(Path::to_str);
+            base_outside_install_roots(&core, cwd, context, roots)
         },
     )
 }
@@ -149,11 +170,7 @@ pub(super) fn base_outside_program_files(
     model: &CanonicalCommandV1,
     context: super::PathContext<'_>,
 ) -> bool {
-    wrapped_base_outside_install_roots(
-        model,
-        context,
-        &guard_runtime_windows_process::trusted_install_roots(),
-    )
+    wrapped_base_outside_install_roots(model, context, &install_roots())
 }
 
 /// Only the Windows planner reads the base install; other hosts run the

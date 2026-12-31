@@ -61,6 +61,31 @@ const connections = {
   ],
 };
 
+const holds = {
+  holds: [
+    {
+      request_id: "hold-1", harness: "codex", intent: "browser.navigation", held_at: "2026-12-14T08:00:00Z", outcome: "held", report: null,
+      why: "This would send text from a page on https://crm.example.test to https://paste.example.test.",
+    },
+  ],
+};
+
+const routes = {
+  state: "on",
+  headline: "Browser protection is on.",
+  running: true,
+  routes: [
+    {
+      harness: "claude-code", harness_name: "Claude Code", driver: "browser.claude-browser-pane", driver_name: "Claude browser pane",
+      state: "protected", reason: null, fix: null, last_answered_unix: 1_795_000_060, version: "9.9.9",
+    },
+    {
+      harness: "codex", harness_name: "Codex", driver: "browser.playwright-mcp", driver_name: "Playwright MCP",
+      state: "off", reason: "You turned Guard off in Codex.", fix: null, last_answered_unix: null, version: null,
+    },
+  ],
+};
+
 const live = {
   sessions: [
     {
@@ -77,6 +102,17 @@ const live = {
 };
 
 type Posted = { path: string; body: Record<string, unknown> };
+
+const passwords = {
+  secrets: [
+    {
+      name: "shop-login", site: SHOP, placeholder: "{{guard:shop-login}}",
+      added_at: 1_765_000_000, approved: false, sign_in: true,
+    },
+  ],
+};
+
+const signedIn = { sites: [{ site: "shop.example.test", kept_unix: 1_795_000_000, used_unix: 1_795_000_060 }] };
 
 async function mount(page: Page, posted: Posted[]): Promise<void> {
   await page.route("**/v1/**", async (route) => {
@@ -95,6 +131,10 @@ async function mount(page: Page, posted: Posted[]): Promise<void> {
     else if (path === "/v1/browser/grants") body = grants;
     else if (path === "/v1/browser/sites") body = sites;
     else if (path === "/v1/browser/drivers") body = drivers;
+    else if (path === "/v1/browser/routes") body = routes;
+    else if (path === "/v1/browser/holds") body = holds;
+    else if (path === "/v1/browser/secrets") body = passwords;
+    else if (path === "/v1/browser/signed-in") body = signedIn;
     else if (path === "/v1/browser/drivers/connections") body = connections;
     else if (path === "/v1/integrations/providers") body = providers;
     else if (path.endsWith("/initialize")) body = { auth_token: "e2e-token" };
@@ -119,6 +159,21 @@ for (const width of [320, 390, 720, 800, 1024, 1440]) {
     const sessionsRegion = page.getByRole("region", { name: "Browser sessions" });
     await expect(sessionsRegion.getByText(`claude-code on ${SHOP}`)).toBeVisible();
     await expect(sessionsRegion.getByText("Your everyday profile")).toBeVisible();
+
+    // One line says whether protection is on, and a tool that is off on purpose says so.
+    const routesRegion = page.getByRole("region", { name: "Browsers your AI tools use" });
+    await expect(routesRegion.getByText("Browser protection is on.", { exact: true })).toBeVisible();
+    await expect(routesRegion.getByText("You turned Guard off in Codex.", { exact: true })).toBeVisible();
+
+    const holdsRegion = page.getByRole("region", { name: "Held by Guard" });
+    await expect(holdsRegion.getByText("https://paste.example.test", { exact: false })).toBeVisible();
+    await expect(holdsRegion.getByRole("button", { name: "This was wrong" })).toBeVisible();
+
+    const passwordsRegion = page.getByRole("region", { name: "Saved passwords" });
+    await expect(passwordsRegion.getByText("shop-login", { exact: false }).first()).toBeVisible();
+
+    const signedInRegion = page.getByRole("region", { name: "Signed-in sites" });
+    await expect(signedInRegion.getByRole("button", { name: "Forget the sign-in for shop.example.test" })).toBeVisible();
 
     // The strip names each agent's browser, sites and steps, and keeps Stop in reach.
     const strip = page.getByRole("region", { name: "Live activity" });
@@ -162,6 +217,30 @@ test("blocking a site previews it and applies only with the previewed proof", as
   await dialog.getByRole("button", { name: "Confirm" }).click();
   await expect(page.getByRole("status").filter({ hasText: `${SHOP} is blocked for every agent.` })).toBeVisible();
   expect(posted[1]).toEqual({ path: "/v1/browser/sites/block", body: { site: SHOP, proof: "proof-block" } });
+});
+
+test("a kept sign-in is forgotten with the keyboard alone, and Keep gives the focus back", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const posted: Posted[] = [];
+  await mount(page, posted);
+  await page.goto(`/extensions/browser?${DAEMON}`);
+  const region = page.getByRole("region", { name: "Signed-in sites" });
+  const forget = region.getByRole("button", { name: "Forget the sign-in for shop.example.test", exact: true });
+  const now = region.getByRole("button", { name: "Forget the sign-in for shop.example.test now" });
+
+  await forget.focus();
+  await page.keyboard.press("Enter");
+  await expect(now).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(forget).toBeFocused();
+  expect(posted.filter((sent) => sent.path.startsWith("/v1/browser/signed-in"))).toEqual([]);
+
+  await page.keyboard.press("Enter");
+  await expect(now).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(region.getByRole("status")).toContainText("Forgot shop.example.test.");
+  expect(posted).toContainEqual({ path: "/v1/browser/signed-in/forget", body: { site: "shop.example.test" } });
 });
 
 test("cancelling a revoke never applies it", async ({ page }) => {
