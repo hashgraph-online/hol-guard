@@ -42,6 +42,12 @@ pub(crate) mod aibom_extensions;
 mod artifact_metadata;
 #[path = "inventory_item_description.rs"]
 mod item_description;
+#[path = "inventory_contract_projection.rs"]
+mod contract_projection;
+
+pub(crate) const CONTRACT_PROJECTION_FEATURE: &str = "inventory-contract-projection-v1";
+const CONTRACT_KEYS: [&str; 3] = ["op", "value", "python_minor"];
+const CONTRACT_INPUT_BYTES: usize = 128 * 1024;
 
 const SAFE_JSON_KEYS: [&str; 4] = ["op", "value", "parent_key", "parent_sensitive"];
 const ASSERT_KEYS: [&str; 2] = ["op", "payload"];
@@ -66,6 +72,29 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
             );
             Ok(json!({ "value": answer }))
         }
+        Some("serialize_contract") => {
+            exact_keys(fields, &CONTRACT_KEYS)?;
+            let source = text(fields, "value")?;
+            let python_minor = fields
+                .get("python_minor")
+                .and_then(Value::as_u64)
+                .ok_or(ERR_INVALID)?;
+            if !matches!(python_minor, 12 | 13) || source.len() > CONTRACT_INPUT_BYTES {
+                return Err(ERR_INVALID);
+            }
+            let (value, mapped) = parse(source)?;
+            if !matches!(&value, PyVal::Dict(_)) || !ascii_keys(&value) {
+                return Err(ERR_INVALID);
+            }
+            let redacted = safe_json(&value, "", false);
+            let projected = contract_projection::project(&redacted, mapped);
+            if !contract_payload_safe(&projected, mapped) {
+                return Ok(json!({"safe": false}));
+            }
+            let mut answer = String::new();
+            dumps(&projected, false, mapped, &mut answer);
+            Ok(json!({"safe": true, "value": answer}))
+        }
         Some("assert_payload_safe") => {
             exact_keys(fields, &ASSERT_KEYS)?;
             let (payload, mapped) = parse(text(fields, "payload")?)?;
@@ -77,6 +106,65 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         Some("artifact_metadata") => artifact_metadata::dispatch(fields),
         _ => Err(ERR_INVALID),
     }
+}
+
+// Python versions bundle different Unicode uppercase tables. The host
+// selects this route only when key casing is entirely ASCII, while values
+// (including free-form Unicode and mapped surrogates) remain unchanged.
+fn ascii_keys(value: &PyVal) -> bool {
+    match value {
+        PyVal::Dict(entries) => entries
+            .iter()
+            .all(|(key, item)| key.is_ascii() && ascii_keys(item)),
+        PyVal::List(items) => items.iter().all(ascii_keys),
+        _ => true,
+    }
+}
+
+// Preserve the existing final safety partition, including the regex's
+// per-frame error behavior when initial redaction expands a small source.
+fn contract_payload_safe(value: &PyVal, mapped: bool) -> bool {
+    let mut text = String::new();
+    dumps_sorted_spaced(value, mapped, &mut text);
+    if text.len() <= CONTRACT_INPUT_BYTES {
+        return encoded_payload_is_safe(&text);
+    }
+    let members = match value {
+        PyVal::Dict(entries) => entries
+            .iter()
+            .flat_map(|(key, item)| [PyVal::Str(key.clone()), item.clone()])
+            .collect(),
+        PyVal::List(items) => items.clone(),
+        _ => return encoded_payload_is_safe(&text),
+    };
+    let mut batch = Vec::new();
+    let mut size = 0;
+    for member in members {
+        let mut member_text = String::new();
+        dumps_sorted_spaced(&member, mapped, &mut member_text);
+        let member_size = member_text.len() + 2;
+        if member_size > CONTRACT_INPUT_BYTES {
+            if !contract_payload_safe(&member, mapped) {
+                return false;
+            }
+            continue;
+        }
+        if !batch.is_empty() && size + member_size > CONTRACT_INPUT_BYTES {
+            if !contract_batch_safe(std::mem::take(&mut batch), mapped) {
+                return false;
+            }
+            size = 0;
+        }
+        batch.push(member);
+        size += member_size;
+    }
+    batch.is_empty() || contract_batch_safe(batch, mapped)
+}
+
+fn contract_batch_safe(batch: Vec<PyVal>, mapped: bool) -> bool {
+    let mut text = String::new();
+    dumps_sorted_spaced(&PyVal::List(batch), mapped, &mut text);
+    encoded_payload_is_safe(&text)
 }
 
 fn exact_keys(fields: &Map<String, Value>, keys: &[&str]) -> Result<(), &'static str> {

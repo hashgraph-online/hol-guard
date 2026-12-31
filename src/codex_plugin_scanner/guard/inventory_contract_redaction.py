@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
@@ -12,11 +13,13 @@ from .inventory_contract_constants import (
     _SENSITIVE_VALUE_RE,
     _is_sensitive_key,
 )
+from .strict_json_pairs import unique_json_object
 
 # One native request redacts a value whose JSON text fits this budget. A larger
 # dict or list is split by member, so neither the request nor the answer nears
 # the resident's frame limits even when every string is escaped or redacted.
 _NATIVE_VALUE_BUDGET = 128 * 1024
+_CONTRACT_PROJECTION_FEATURE = "inventory-contract-projection-v1"
 # Redaction can lengthen a value several times over; the answer must still fit.
 _METADATA_BUDGET = 256 * 1024
 # An artifact over the budget is answered alone, in windows of this many characters.
@@ -298,6 +301,60 @@ def _payload_parts(value: object) -> Iterator[str]:
         size += member_size
     if batch:
         yield _json_text(batch)
+
+
+def _ascii_contract_keys(value: object) -> bool:
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            for key, child in cast(dict[object, object], item).items():
+                if not isinstance(key, str) or not key.isascii():
+                    return False
+                pending.append(child)
+        elif isinstance(item, (list, tuple)):
+            pending.extend(cast(list[object] | tuple[object, ...], item))
+    return True
+
+
+def serialize_native_inventory_contract(value: dict[str, object]) -> dict[str, object] | None:
+    """Select the combined redaction, wire projection and safety check before dispatch."""
+    from .native_context import _native_runtime_status_memo
+    from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
+
+    if sys.implementation.name != "cpython" or sys.version_info[:2] not in ((3, 12), (3, 13)):
+        return None
+    status = _native_runtime_status_memo()
+    if (
+        not status.available
+        or not status.compatible
+        or status.identity is None
+        or status.capabilities is None
+        or _CONTRACT_PROJECTION_FEATURE not in status.capabilities.features
+    ):
+        return None
+    text = _json_text(value)
+    if len(text) > _NATIVE_VALUE_BUDGET or not _ascii_contract_keys(value):
+        return None
+    try:
+        answer = native_runner_authority(
+            "inventory_export_redaction",
+            {"op": "serialize_contract", "value": text, "python_minor": sys.version_info.minor},
+            extra_features=(_CONTRACT_PROJECTION_FEATURE,),
+        )
+    except (NativeRunnerAuthorityError, KeyError, TypeError) as error:
+        raise _native_url.NativeInventoryUrlRedactionError("native_inventory_url_redaction_unavailable") from error
+    if set(answer) == {"safe"} and answer["safe"] is False:
+        raise ValueError("Inventory snapshot serialization produced unsafe payload.")
+    if set(answer) != {"safe", "value"} or answer["safe"] is not True or not isinstance(answer["value"], str):
+        raise _native_url.NativeInventoryUrlRedactionError("native_inventory_url_redaction_unavailable")
+    try:
+        projected = cast(object, json.loads(answer["value"], object_pairs_hook=unique_json_object))
+    except (ValueError, TypeError) as error:
+        raise _native_url.NativeInventoryUrlRedactionError("native_inventory_url_redaction_unavailable") from error
+    if not isinstance(projected, dict):
+        raise _native_url.NativeInventoryUrlRedactionError("native_inventory_url_redaction_unavailable")
+    return cast(dict[str, object], projected)
 
 
 def _safe_json(

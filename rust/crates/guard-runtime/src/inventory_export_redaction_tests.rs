@@ -165,3 +165,64 @@ fn malformed_requests_are_refused() {
         Err(ERR_INVALID)
     );
 }
+
+#[test]
+fn combined_inventory_contract_redacts_projects_and_checks_in_one_answer() {
+    let value = r#"{"snapshot_id":"fixture","generated_at":"2026-12-31T12:00:00+01:00","items":[{"summary":null,"metadata":{"token":"synthetic","raw_key":"plain"},"item_id":"one"}],"redaction_report":{"rawSecretsIncluded":false,"redacted_fields":["fixture"]}}"#;
+    let reply = dispatch(&json!({"op":"serialize_contract","value":value,"python_minor":12}))
+        .expect("combined projection");
+    assert_eq!(reply["safe"], true);
+    let projected = reply["value"].as_str().unwrap();
+    assert_eq!(
+        projected,
+        r#"{"snapshotId":"fixture","generatedAt":"2026-12-31T11:00:00Z","items":[{"metadata":{"token":"[REDACTED]","raw_key":"plain"},"itemId":"one"}],"redactionReport":{"rawSecretsIncluded":false,"redactedFields":["fixture"]}}"#
+    );
+    assert!(payload_safe(projected));
+
+    // Camel casing can create a matching assignment after initial
+    // redaction. The final check still refuses the whole payload.
+    let value = r#"{"pass_word=fixture":"plain"}"#;
+    assert_eq!(safe_json_text(value, "", false), value);
+    assert_eq!(
+        dispatch(&json!({"op":"serialize_contract","value":value,"python_minor":13})),
+        Ok(json!({"safe":false}))
+    );
+}
+
+#[test]
+fn combined_inventory_contract_rejects_unsupported_and_unbounded_inputs() {
+    for value in [r#"[]"#, r#"{"é_key":1}"#] {
+        assert_eq!(
+            dispatch(&json!({"op":"serialize_contract","value":value,"python_minor":12})),
+            Err(ERR_INVALID)
+        );
+    }
+    for minor in [10, 11, 14, 15] {
+        assert_eq!(
+            dispatch(&json!({"op":"serialize_contract","value":"{}","python_minor":minor})),
+            Err(ERR_INVALID)
+        );
+    }
+    let large = format!(r#"{{"a":"{}"}}"#, "x".repeat(128 * 1024));
+    assert_eq!(
+        dispatch(&json!({"op":"serialize_contract","value":large,"python_minor":12})),
+        Err(ERR_INVALID)
+    );
+}
+
+#[test]
+fn combined_inventory_contract_checks_expanded_redaction_in_bounded_parts() {
+    let source = json!({"auth": vec!["x"; 22_000]}).to_string();
+    assert!(source.len() < super::CONTRACT_INPUT_BYTES);
+    let reply = dispatch(&json!({"op":"serialize_contract","value":source,"python_minor":12}))
+        .expect("expanded but safe contract");
+    assert_eq!(reply["safe"], true);
+    let value = reply["value"].as_str().unwrap();
+    assert!(value.len() > super::CONTRACT_INPUT_BYTES);
+    assert!(value.contains("[REDACTED]"));
+    let source = json!({"auth": vec!["x"; 22_000], "pass_word=fixture": "plain"}).to_string();
+    assert_eq!(
+        dispatch(&json!({"op":"serialize_contract","value":source,"python_minor":12})),
+        Ok(json!({"safe":false}))
+    );
+}
