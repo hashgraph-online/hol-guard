@@ -240,7 +240,9 @@ it on macOS with Seatbelt, in twelve shards, against that night's sealed arm64 w
 runs it on macOS too, in 24 shards, from `gauntlet-full-task-runtime.yml`; other pull requests do not. The same
 workflow runs it on Windows x64 in 20 shards against a wheel it builds there. Those cases run their commands in Git
 Bash, first as Guard ships on Windows, with the sandbox on. A `--protection-only` run then repeats the protection
-cases with the sandbox off and on. All of them upload each shard's `summary.json`, which names cases, outcomes and digests only.
+cases with the sandbox off and on. On Windows the hook commands ask through the daemon instead of connecting to the
+resident themselves, because the judge reads the daemon's hook worker; that direct connection is not driven here.
+All of them upload each shard's `summary.json`, which names cases, outcomes and digests only.
 
 `gauntlet-scripted` and `gauntlet-box-overhead` run only on this repository's release pull request, where
 `hol-guard / required` needs both to succeed, and on manual dispatch. They are skipped on ordinary pull
