@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
+import { TrustQuestions, CloudConfirmation } from "./network-owner-questions";
 import { NetworkProfiles } from "./network-profiles";
 import { InboxRequests, stillAvailable, type CloudOffer } from "./network-inbox-requests";
 import { PrivateInbox } from "./network-private-inbox";
@@ -292,6 +293,8 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
 }) {
   const [request, setRequest] = useState("");
   const [cloud, setCloud] = useState<CloudOffer>();
+  const [trustedOffer, setTrustedOffer] = useState<CloudOffer>();
+  const ownerQuestions = !!cloud && trustedOffer === cloud;
   const [delivery, setDelivery] = useState<"send" | "manual">();
   const deliveryGroup = useId();
   const [connecting, setConnecting] = useState(false);
@@ -342,7 +345,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
     }
     try {
       const reply = await prepareAgentNetworkInvite(networkId, joinRequest.key_package,
-        delivery === "send" ? joinRequest.relay_uaid : undefined);
+        delivery === "send" ? joinRequest.relay_uaid : undefined, "approve", ownerQuestions, cloud?.name);
       if (typeof reply === "string") {
         setDelivery(cloud ? "send" : undefined);
         setVerified(false);
@@ -374,7 +377,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
     setPending(true);
     try {
       const reply = await prepareAgentNetworkInvite(networkId, joinRequest.key_package,
-        delivery === "send" ? joinRequest.relay_uaid : undefined, "lookup");
+        delivery === "send" ? joinRequest.relay_uaid : undefined, "lookup", ownerQuestions, cloud?.name);
       if (typeof reply === "string") return;
       setError("");
       setPrepared(reply);
@@ -391,14 +394,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
       <h3 id="network-invite-title" tabIndex={-1} className={labelClass}>Invite a member</h3>
       {prepared ? (
         <>
-          {cloud && !expired && prepared.inviteQueued ? <div className="my-3 space-y-2 text-sm">
-            <p role="status">Invite queued. Send this confirmation to <bdi>{cloud.name}</bdi> in the same private chat to finish joining.</p>
-            <CopyValue id="cloud-owner-confirmation" label="Setup confirmation" value={
-              "Finish my Guard invitation with your saved join_request. Use these owner-confirmed details for the join step. " +
-              JSON.stringify({ action: "join", network_id: prepared.invite.network_id,
-                confirmed_owner_fingerprint_sha256: prepared.invite.owner_fingerprint_sha256 })
-            } />
-          </div> : <p role="status" className="mt-2 text-sm text-slate-700">{inviteStatus}</p>}
+          {cloud && !expired && prepared.inviteQueued ? <CloudConfirmation name={cloud.name} invite={prepared.invite} /> : <p role="status" className="mt-2 text-sm text-slate-700">{inviteStatus}</p>}
           {!expired && <details open={!prepared.inviteQueued} className="mt-3 text-sm">
             <summary className="cursor-pointer font-medium">Share the invite manually</summary>
             <CopyValue id="network-signed-invite" label="Signed invite" value={JSON.stringify(prepared.invite)} />
@@ -420,7 +416,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
       ) : (
         <>
           {!request && <InboxRequests disabled={locked} select={offer => {
-            setCloud(offer);
+            setTrustedOffer(undefined); setCloud(offer);
             setRequest(JSON.stringify(offer.request));
             setVerified(false);
             setDelivery("send");
@@ -460,6 +456,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
             }}>Set up messaging on this device</ActionButton>}
           </div>}
           {joinRequest && <RequestCheck cloud={!!cloud} request={joinRequest} onConfirm={setVerified} verified={verified} disabled={locked} />}
+          {cloud && joinRequest && <TrustQuestions disabled={locked} checked={ownerQuestions} onChange={value => setTrustedOffer(value ? cloud : undefined)} />}
           {!cloud && joinRequest?.relay_uaid && (
             <div className="mt-3 rounded-lg bg-surface-2 p-3">
               <details><summary>Member’s relay address</summary>

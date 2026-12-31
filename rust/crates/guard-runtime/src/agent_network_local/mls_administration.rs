@@ -1,6 +1,6 @@
 //! Local key packages and owner-authorized membership mutations.
 use super::super::broker::membership_outbox::{
-    attach_invited_peer, queue_configured_membership, valid_recipient_uaid,
+    attach_invited_peer, invite_options, queue_configured_membership, valid_recipient_uaid,
 };
 use super::super::broker::preferred_relay_address;
 use super::super::core::make_invite;
@@ -120,6 +120,10 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
         Some(Value::Bool(true)) if relay_address.is_some() => true,
         _ => return (400, json!({"error":"network_membership_route_invalid"})),
     };
+    let (owner_questions, label) = match invite_options(body, direct) {
+        Ok(options) => options,
+        Err(error) => return error,
+    };
     let mut identity = vec![
         json!(network_id),
         json!(hex::encode(Sha256::digest(&key_package_bytes))),
@@ -127,6 +131,9 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
     ];
     if direct {
         identity.push(json!(true));
+    }
+    if owner_questions {
+        identity.push(json!("owner-questions-v1"));
     }
     let request_digest = hex::encode(Sha256::digest(json!(identity).to_string()));
     state.mls_invite_receipts.retain(|receipt| {
@@ -213,18 +220,32 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
         }
         match attach_invited_peer(home, &mut state, &network_id, peer, uaid, None) {
             Err(answer) => return answer,
+            Ok(None) if owner_questions => {
+                return (409, json!({"error":"network_reply_route_invalid"}))
+            }
             Ok(None) => (),
             Ok(Some(owner)) => {
                 let device = &state.device_key_id;
                 let signature = sign_owner_mls(
                     &signer,
                     &network_id,
-                    &reply_binding(&invite_id, device, &owner, uaid),
+                    &reply_binding(&invite_id, device, &owner, uaid, owner_questions),
                 );
                 invite["reply_route"] = json!({
                     "device":device, "owner":owner, "recipient":uaid, "signature":signature
                 });
+                if owner_questions {
+                    invite["reply_route"]["owner_questions"] = json!(true);
+                }
             }
+        }
+        if owner_questions || label.is_some() {
+            let Some(route) =
+                network_mut(&mut state, &network_id).and_then(|n| n.membership_routing.as_mut())
+            else {
+                return (409, json!({"error":"network_reply_route_invalid"}));
+            };
+            route.remember_invite(peer, uaid, owner_questions, label);
         }
     }
     if let Some(network) = network_mut(&mut state, &network_id) {

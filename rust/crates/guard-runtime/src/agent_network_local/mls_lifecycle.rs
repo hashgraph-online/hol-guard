@@ -319,9 +319,14 @@ fn reply_binding<'a>(
     device: &'a str,
     owner: &'a str,
     recipient: &'a str,
+    owner_questions: bool,
 ) -> [&'a [u8]; 5] {
     [
-        b"guard-cluster-reply/v1",
+        if owner_questions {
+            b"guard-cluster-owner-questions/v1"
+        } else {
+            b"guard-cluster-reply/v1"
+        },
         invite.as_bytes(),
         device.as_bytes(),
         owner.as_bytes(),
@@ -332,6 +337,8 @@ fn reply_binding<'a>(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReplyRoute {
+    #[serde(default)]
+    owner_questions: bool,
     device: String,
     owner: String,
     recipient: String,
@@ -369,7 +376,13 @@ pub(crate) fn join_material(
         let proof = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .decode(&route.signature)
             .map_err(|_| invalid())?;
-        let binding = reply_binding(invite_id, &route.device, &route.owner, &route.recipient);
+        let binding = reply_binding(
+            invite_id,
+            &route.device,
+            &route.owner,
+            &route.recipient,
+            route.owner_questions,
+        );
         if !owner_mls_signature_valid(network, &binding, &proof)
             || !group.contains_peer(route.device.as_bytes())
             || route.device == state.device_key_id
@@ -392,6 +405,7 @@ pub(crate) fn join_material(
                 route.device,
                 route.owner,
                 route.recipient,
+                route.owner_questions,
             ));
         }
     }

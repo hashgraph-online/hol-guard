@@ -8,6 +8,11 @@ pub(crate) use questions::Endpoint;
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum Step {
     CheckQuestion {},
+    CheckOwnerQuestion {},
+    ReplyToOwner {
+        question_id: String,
+        text: String,
+    },
     AnswerQuestion {
         question_id: String,
         text: String,
@@ -46,10 +51,22 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
     let mut body =
         json!({"profile_version":1,"scope":profiles::scope(&owner),"profile_id":profile});
     match step {
-        Step::CheckQuestion {} => questions::process(home, &owner, None),
-        Step::AnswerQuestion { question_id, text } => {
-            questions::process(home, &owner, Some((question_id, text)))
+        Step::CheckQuestion {} => questions::process(home, &owner, questions::Kind::Check, None),
+        Step::CheckOwnerQuestion {} => {
+            questions::process(home, &owner, questions::Kind::Owner, None)
         }
+        Step::ReplyToOwner { question_id, text } => questions::process(
+            home,
+            &owner,
+            questions::Kind::Owner,
+            Some((question_id, text)),
+        ),
+        Step::AnswerQuestion { question_id, text } => questions::process(
+            home,
+            &owner,
+            questions::Kind::Check,
+            Some((question_id, text)),
+        ),
         Step::RequestDevice {} => {
             body["action"] = json!("request_device");
             let pending = profiles::manage(home, &body)?;

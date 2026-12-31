@@ -1,5 +1,19 @@
 use super::*;
 
+pub(super) fn received(
+    runtime_id: &str,
+    envelope: &AgentNetworkCiphertextEnvelopeV1,
+) -> ContextRelayReceipt {
+    ContextRelayReceipt {
+        runtime_id: runtime_id.to_owned(),
+        message_id: envelope.message_id.clone(),
+        received_epoch: Some(envelope.epoch),
+        expires_at: envelope.expires_at.clone(),
+        last_attempt_sequence: 0,
+        displayed: false,
+    }
+}
+
 // Bind the complete signed envelope, including both endpoint IDs, epoch and ciphertext.
 fn receipt_bytes(envelope: &AgentNetworkCiphertextEnvelopeV1) -> Option<Vec<u8>> {
     let mut bytes = b"hol-agent-network/context-receipt/v1\0".to_vec();
