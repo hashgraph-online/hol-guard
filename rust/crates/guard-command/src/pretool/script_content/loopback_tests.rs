@@ -31,9 +31,29 @@ fn project_ports(text: &str) -> Vec<u16> {
         .tempdir()
         .unwrap();
     let root = folder.path().canonicalize().unwrap();
+    // Node looks for no tests behind such a link.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("installed", root.join("node_modules")).unwrap();
+    #[cfg(unix)]
+    std::fs::create_dir(root.join("installed")).unwrap();
     std::fs::write(
         root.join("page.test.js"),
         "require('node:test')('ok', () => {});\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("smoke.js"),
+        "fetch('http://127.0.0.1:3000/').then((page) => console.log(page.status));\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("starts.js"),
+        "const { spawn } = require('child_process');\nspawn('node', ['server.js']);\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("starts-other.js"),
+        "const { spawn } = require('child_process');\nspawn('node', ['server.js']);\nfetch('http://127.0.0.1:3001/');\n",
     )
     .unwrap();
     std::fs::write(
@@ -41,7 +61,7 @@ fn project_ports(text: &str) -> Vec<u16> {
         "require('node:http').createServer().listen(3000, '127.0.0.1');\n",
     )
     .unwrap();
-    super::launch_loopback_ports(&shell(text), root.to_str(), None).0
+    super::launch_loopback_ports(&shell(text), root.to_str(), root.to_str()).0
 }
 
 fn set(ports: &[u16]) -> Option<BTreeSet<u16>> {
@@ -191,6 +211,34 @@ fn the_sandbox_reads_the_ports_from_the_command_it_runs() {
     let mut other = shell("node -e \"fetch('http://127.0.0.1:3000/')\"");
     other[0] = "/bin/zsh".into();
     assert!(launch_ports(&other).is_empty());
+}
+
+/// A script file that uses no network does not take the port from the program
+/// beside it, and a started script brings its own.
+#[cfg(unix)]
+#[test]
+fn a_script_beside_the_server_leaves_it_its_port() {
+    const SERVES: &str =
+        "node -e \"require('node:http').createServer().listen(8765, '127.0.0.1')\"";
+    for (text, expected) in [
+        (format!("node --test page.test.js && {SERVES}"), vec![8765]),
+        (format!("node page.test.js && {SERVES}"), vec![8765]),
+        ("node smoke.js".to_owned(), vec![3000]),
+        ("node smoke.js && npm test".to_owned(), vec![3000]),
+        ("node starts.js".to_owned(), vec![3000]),
+        ("node starts-other.js".to_owned(), vec![3000, 3001]),
+        // One that may be replaced first, or serves beside a step not read.
+        ("npm test && node smoke.js".to_owned(), vec![]),
+        (
+            "cp page.test.js smoke.js && node smoke.js".to_owned(),
+            vec![],
+        ),
+        ("node smoke.js && npm test > smoke.js".to_owned(), vec![]),
+        ("node smoke.js && npm start".to_owned(), vec![]),
+        ("node server.js && npm test".to_owned(), vec![]),
+    ] {
+        assert_eq!(project_ports(&text), expected, "{text}");
+    }
 }
 
 /// A smoke test of a todo API that fetches every route off one loopback base.

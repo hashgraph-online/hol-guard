@@ -19,7 +19,7 @@ use regex::Regex;
 
 use super::launch::{launched_program, Program};
 use super::loopback_bases::{loopback_bases, FETCH_BASE};
-use super::loopback_clients::{port_use, Use};
+use super::loopback_clients::{earned, runs_as_read, Use};
 use super::{
     code_lines, python_network, Entry, Language, PathContext, CREDENTIAL_STORE, NODE_NETWORK,
 };
@@ -255,7 +255,7 @@ fn members_only(masked: &str, name: &str, declared: usize) -> bool {
 /// `code` with the contents of each string literal blanked, byte for byte,
 /// so a name inside a string is not read as code. `None` when a literal is
 /// left open.
-fn mask_strings(code: &str) -> Option<String> {
+pub(super) fn mask_strings(code: &str) -> Option<String> {
     let mut bytes = code.as_bytes().to_vec();
     let (mut quote, mut escaped) = (None, false);
     for byte in &mut bytes {
@@ -335,11 +335,12 @@ pub(crate) fn launch_loopback_ports(
                 match language {
                     Language::Python if python_network(&code) => None,
                     Language::Python => continue,
-                    Language::Node if NODE_NETWORK.is_match(&code) => {
-                        port_use(&model.segments, index, &[source.to_owned()], context)
-                            .and_then(|used| Some((used, node_loopback_ports(&code, home_dir)?)))
+                    Language::Node => {
+                        match earned(&model.segments, index, &[source.to_owned()], context) {
+                            Some(found) => found,
+                            None => continue,
+                        }
                     }
-                    Language::Node => continue,
                 }
             }
             Some((Language::Node, Program::Script(script), false)) => {
@@ -355,9 +356,6 @@ pub(crate) fn launch_loopback_ports(
                 });
                 if moved && !Path::new(script).is_absolute() {
                     continue;
-                }
-                if may_rewrite(&model.segments, index) {
-                    return none();
                 }
                 match script_ports(&model.segments, index, script, context) {
                     Some(found) => found,
@@ -428,16 +426,13 @@ fn script_ports(
     }
     let path = super::resolve(script, context)?;
     let (sources, complete) = super::read_graph(Language::Node, Entry::File(path.clone()))?;
-    let network = sources
-        .iter()
-        .any(|source| NODE_NETWORK.is_match(&code_lines(Language::Node, source)));
-    network.then(|| {
-        if !complete || !in_working_directory(&path, context) {
-            return None;
-        }
-        let used = port_use(segments, launch, &sources, context)?;
-        Some((used, program_ports(&sources, context.home_dir)?))
-    })
+    // One that uses no network earns nothing, and does not stand in the way of
+    // the program beside it, which is judged with every step of the command.
+    let found = earned(segments, launch, &sources, context)?;
+    let bound = complete
+        && in_working_directory(&path, context)
+        && runs_as_read(segments, launch, &sources);
+    Some(found.filter(|_| bound))
 }
 
 /// Whether nothing the command runs could answer other machines on a port the

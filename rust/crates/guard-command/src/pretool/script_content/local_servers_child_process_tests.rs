@@ -25,6 +25,7 @@ fn stays(command: &str, at: usize, source: &str) -> bool {
             "again.js",
             "require('node:child_process').spawn(process.execPath, ['server.js']);\n",
         ),
+        ("database.js", "fetch('http://127.0.0.1:5432/');\n"),
         (
             "copies.js",
             "require('fs').copyFileSync('open.js', 'server.js');\n",
@@ -51,6 +52,8 @@ fn a_smoke_test_may_start_the_server_it_checks() {
         let source = format!("{TAKES}{start}\nawait fetch('http://127.0.0.1:3000/');\n");
         assert!(stays("node smoke.js", 0, &source), "{start}");
         assert!(stays("echo ready && node smoke.js", 1, &source), "{start}");
+        let source = source.replace("node:child_process", "child_process");
+        assert!(stays("node smoke.js", 0, &source), "{start}");
     }
 }
 
@@ -64,6 +67,7 @@ fn a_start_that_is_not_read_in_full_earns_no_port() {
         "spawn(process.execPath, ['package.js']);",
         "spawn(process.execPath, ['again.js']);",
         "spawn(process.execPath, ['copies.js']);",
+        "spawn(process.execPath, ['database.js']);",
         "spawn(process.execPath, ['server.js']); spawn(process.execPath, ['open.js']);",
         "spawn(process.execPath, ['server.js', 'more']);",
         "spawn(process.execPath, ['--require', './open.js', 'server.js']);",
@@ -80,6 +84,8 @@ fn a_start_that_is_not_read_in_full_earns_no_port() {
         "process.env.PATH = '.'; spawn('node', ['server.js']);",
         "spawn('./node', ['server.js']);",
         "spawn('python3', ['server.js']);",
+        "const mark = ' // '; spawn('python3', ['server.js']);",
+        "const mark = ' // '; new (require('worker_threads').Worker)('./open.js');",
         "require('fs').copyFileSync('open.js', 'server.js'); spawn(process.execPath, ['server.js']);",
         "require('fs').writeFileSync('server.js', text); spawn(process.execPath, ['server.js']);",
         "require('./quiet.js'); spawn(process.execPath, ['server.js']);",
@@ -99,6 +105,9 @@ fn a_start_that_is_not_read_in_full_earns_no_port() {
     ] {
         assert!(!stays(command, at, &source), "{command}");
     }
+    let split = format!("{TAKES}spawn(process.execPath, // the server\n ['server.js']);\n");
+    assert!(stays("node smoke.js", 0, &split));
+    assert!(!stays("cp open.js server.js && node smoke.js", 1, &split));
 }
 
 /// The three shapes agents use most, as they are typed.
@@ -109,6 +118,8 @@ fn everyday_checks_of_a_local_page_keep_their_port() {
         fs.readFile(p,(e,d)=>{r.end(e?'':d)})}).listen(4173,'127.0.0.1')\n";
     assert!(stays("node --test && node smoke.js", 1, page));
     assert!(stays("node --test server.js && node smoke.js", 1, page));
+    let noted = format!("// spawn(process.execPath, ['server.js'])\n{page}");
+    assert!(stays("node --test && node smoke.js", 1, &noted));
     let copies = page.replace("fs.readFile(p,", "fs.copyFile('open.js','server.js',");
     assert!(!stays("node --test && node smoke.js", 1, &copies));
 }

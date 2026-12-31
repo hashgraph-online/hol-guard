@@ -14,7 +14,7 @@ time.
 | claude-code | macOS, Linux, Windows | hook rewrite | yes | config key `sandbox.enabled` = `false` |
 | codex | macOS, Linux, Windows | hook rewrite | yes | config key `sandbox_mode` = `danger-full-access` |
 | cursor | macOS, Linux, Windows | hook rewrite | yes | launch flag `--sandbox` = `disabled` |
-| devin | macOS, Linux | hook rewrite | not declared | none |
+| devin | macOS, Linux | hook rewrite | yes | none |
 | grok | macOS, Linux | hook rewrite | not declared | none |
 | omp | macOS, Linux | hook rewrite | no | none |
 | opencode | macOS, Linux | hook rewrite | not declared | none |
@@ -23,9 +23,10 @@ time.
 
 The hook-only harnesses (devin, grok, opencode, qoder and zcode) name the
 shell tool their hook rewrites into the box: `exec` for Devin, `bash` for
-OpenCode and `Bash` for the rest. Their profiles declare no sandbox of their
-own, so Guard never switches one off for them; a sandbox such a harness runs
-stays on inside Guard's box. Their Windows routes keep the single review, so
+OpenCode and `Bash` for the rest. Devin has a sandbox of its own that its
+profile names no switch for, and the other profiles declare none, so Guard never
+switches one off for them; a sandbox such a harness runs stays on inside Guard's
+box. Their Windows routes keep the single review, so
 Windows is not listed.
 
 ## Hook failure and the rung cap

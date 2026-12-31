@@ -33,6 +33,7 @@ mod local_servers;
 mod loopback;
 mod loopback_bases;
 mod loopback_clients;
+mod node_comments;
 mod pure_urllib;
 mod python_comments;
 mod python_path_entries;
@@ -896,11 +897,7 @@ fn assess_programs(
         // A script file the sandbox runs from the workspace may earn the
         // loopback grant too; one fed on standard input does not.
         let workspace_script = match &entry {
-            Entry::File(path) => {
-                script_file
-                    && loopback::in_working_directory(path, context)
-                    && !loopback::may_rewrite(segments, index)
-            }
+            Entry::File(path) => script_file && loopback::in_working_directory(path, context),
             Entry::Text { .. } => false,
         };
         let fed_python = fed_text && language == Language::Python;
@@ -939,7 +936,9 @@ fn assess_programs(
             found.mark_unread();
         }
         let complete = complete && !paths.unread;
-        if (inline || workspace_script) && complete && language == Language::Node {
+        let bound = inline
+            || (workspace_script && loopback_clients::runs_as_read(segments, index, &sources));
+        if bound && complete && language == Language::Node {
             found.loopback = loopback_clients::port_use(segments, index, &sources, context)
                 .and_then(|_| loopback::program_ports(&sources, context.home_dir));
         }

@@ -424,15 +424,17 @@ fn a_file_of_a_checkout_in_an_ignored_folder_is_not_replaced() {
     git(&ws.join("build/inner"), &["add", "old.log"]);
     let on = super::guard_home("harm-on-inner-tracked", &["omp"]);
     let run = |file: &str| {
-        // `grep` is on every machine, and a search is boxed only where its
-        // program is installed.
-        let command = format!("grep -r kept src > {file}");
+        let command = format!("rg --no-ignore kept src > {file}");
         super::decide_with_git(&command, &ws, &on).reason_code
     };
-    // The same search with nothing to replace shows that it can run here.
-    assert_eq!(run("build/new.log"), super::CONTAINED, "no file yet");
-    assert_eq!(run("build/old.log"), super::CONTAINED, "ignored file");
-    assert_eq!(run("build/inner/new.log"), super::CONTAINED);
+    // Not every Mac has `rg`. The tracked file keeps its stop either way.
+    let installed = std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("rg").is_file()));
+    if installed || !cfg!(target_os = "macos") {
+        assert_eq!(run("build/new.log"), super::CONTAINED, "no file yet");
+        assert_eq!(run("build/old.log"), super::CONTAINED, "ignored file");
+        assert_eq!(run("build/inner/new.log"), super::CONTAINED);
+    }
     assert_ne!(run("build/inner/old.log"), super::CONTAINED);
     // Behind a wrapper the folder is weighed the same way.
     std::fs::create_dir_all(ws.join("build/plain")).unwrap();

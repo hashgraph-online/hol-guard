@@ -12,8 +12,8 @@ use regex::Regex;
 
 use super::super::{loopback, NODE_RELATIVE};
 use super::{
-    child_process, launched_program, program, read_graph, sources_stay, unmoved, writes, Entry,
-    Language, PathContext, Program, COMPUTED_MEMBER,
+    child_process, code_lines, launched_program, program, read_graph, sources_stay, unmoved,
+    writes, Entry, Language, PathContext, Program, COMPUTED_MEMBER,
 };
 
 /// A load of a module. A comment before the name hides it from the reader.
@@ -35,7 +35,7 @@ static FOLLOWED: LazyLock<Regex> = LazyLock::new(|| {
 });
 static BUILT_IN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^(?:\.{1,2}/.+|node:.+|bun:test|(?:assert|buffer|crypto|events|fs|http|http2|https|net|os|path|perf_hooks|querystring|readline|stream|string_decoder|timers|tls|tty|url|util|zlib)(?:/[a-z]+)?)$",
+        r"^(?:\.{1,2}/.+|node:.+|bun:test|(?:assert|buffer|child_process|crypto|events|fs|http|http2|https|net|os|path|perf_hooks|querystring|readline|stream|string_decoder|timers|tls|tty|url|util|zlib)(?:/[a-z]+)?)$",
     )
     .unwrap()
 });
@@ -248,17 +248,17 @@ pub(super) fn unchanged(
     sources: &[String],
 ) -> bool {
     let segment = &segments[at];
+    // Read as `sources_stay` reads it: a comment inside the call hides nothing,
+    // and a call that stands in a comment starts nothing.
+    let starts = |source: &str| child_process::starts_script(&code_lines(Language::Node, source));
     let reads = match launched_program(segment) {
         Some((Language::Node, Program::Script(_), false)) => {
             // The program at the launch is bound to its text, but a script it
             // starts is not.
-            at != launch
-                || sources
-                    .iter()
-                    .any(|source| child_process::starts_script(source))
+            at != launch || sources.iter().any(|source| starts(source))
         }
         Some((Language::Node, Program::Inline(source), false)) => {
-            NODE_RELATIVE.is_match(source) || child_process::starts_script(source)
+            NODE_RELATIVE.is_match(source) || starts(source)
         }
         Some((Language::Node, Program::Stdin, false)) => {
             segment.arguments.iter().any(|word| word == "--test")

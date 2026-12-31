@@ -456,6 +456,7 @@ fn script_sources(script: &str, context: PathContext<'_>) -> Option<Vec<String>>
 
 #[path = "local_servers_child_process.rs"]
 mod child_process;
+pub(super) use child_process::started_ports;
 #[cfg(test)]
 #[path = "local_servers_child_process_tests.rs"]
 mod child_process_tests;

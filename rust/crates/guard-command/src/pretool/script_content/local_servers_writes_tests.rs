@@ -20,6 +20,8 @@ fn a_program_that_saves_data_writes_no_code() {
         "const http = require('http'), fs = require('fs');\nfs.readFile(name, done);",
         "const a=require('http'),fs=require('node:fs'),b=require('path');fs.writeFileSync('a.txt', text);",
         "require('fs').writeFileSync('a.csv', rows);",
+        "const fs = require('fs'), fsp = require('fs/promises');\nfsp.writeFile('a.csv', rows);",
+        "const fs = require('fs'), fsp = fs.promises, http = require('http');\nfsp.unlink('a.csv');",
         "const fs = require('fs');\nawait fs.promises.writeFile('a.csv', rows);",
         "const fs = require('fs');\nconst FILE = path.join(process.cwd(), 'todos.json');\n\
          if (fs.existsSync(FILE)) { fs.readFileSync(FILE); }\nfs.writeFileSync(FILE, text);",

@@ -4,14 +4,16 @@
 //! accepted are a Git read and a Node script of the project that is read as
 //! well, and each start has to be in plain sight.
 
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
 use super::{
-    modules, script_sources, sources_stay, writes, PathContext, COMPUTED_CALL, COMPUTED_MEMBER,
-    NODE_RELATIVE,
+    code_lines, modules, script_sources, sources_stay, writes, Language, PathContext,
+    COMPUTED_CALL, COMPUTED_MEMBER, NODE_RELATIVE,
 };
+use crate::pretool::script_content::{loopback::program_ports, NODE_NETWORK};
 
 pub(super) static NAMED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bchild_process\b").unwrap());
@@ -94,9 +96,43 @@ fn scripts_stay(code: &str, folder: Option<PathContext<'_>>) -> bool {
             .filter_map(|start| start.get(2).or(start.get(3)))
             .all(|script| {
                 script_sources(script.as_str(), folder).is_some_and(|sources| {
-                    !writes::may_write_code(&sources) && sources_stay("node", &sources, None)
+                    !writes::may_write_code(&sources)
+                        && sources_stay("node", &sources, None)
+                        && (!uses_network(&sources)
+                            || program_ports(&sources, folder.home_dir).is_some())
                 })
             })
+}
+
+fn uses_network(sources: &[String]) -> bool {
+    sources
+        .iter()
+        .any(|source| NODE_NETWORK.is_match(&code_lines(Language::Node, source)))
+}
+
+/// The ports the scripts that `sources` start serve and connect to. Whether
+/// those scripts may have them is for `starts_only_read` to say.
+pub(in super::super) fn started_ports(
+    sources: &[String],
+    context: PathContext<'_>,
+) -> BTreeSet<u16> {
+    let mut ports = BTreeSet::new();
+    for source in sources {
+        let code = code_lines(Language::Node, source);
+        for start in STARTS_SCRIPT.captures_iter(&code) {
+            let read = start
+                .get(2)
+                .or(start.get(3))
+                .and_then(|script| script_sources(script.as_str(), context))
+                .filter(|read| uses_network(read));
+            ports.extend(
+                read.and_then(|read| program_ports(&read, context.home_dir))
+                    .into_iter()
+                    .flatten(),
+            );
+        }
+    }
+    ports
 }
 
 /// Whether every process the program starts is a Git command that starts no

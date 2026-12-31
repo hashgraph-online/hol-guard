@@ -108,9 +108,13 @@ fn found_files(folder: &Path) -> Option<Vec<PathBuf>> {
             let name = entry.file_name();
             let name = name.to_str()?;
             let path = entry.path();
+            // Node searches no folder of this name, a link to one included.
+            if name == "node_modules" {
+                continue;
+            }
             let kind = entry.file_type().ok()?;
             if kind.is_dir() {
-                if !matches!(name, "node_modules" | ".git") {
+                if name != ".git" {
                     folders.push((path, in_tests || name == "test"));
                 }
             } else if is_test_file(name, in_tests) {
