@@ -214,7 +214,8 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
           <bdi className="min-w-0 break-all font-semibold">{profileLabel(profile)}</bdi>
           {profile.isDefault && <span className="rounded-full bg-slate-100 px-2 py-1">Default</span>}
           {!profile.thisDevice && <span>On another device</span>}
-          {devices ? <ProfileDevices scope={page.scope} profile={{ ...profile, name: profileLabel(profile) }} refresh={() => void run()} /> :
+          {devices ? <ProfileDevices scope={page.scope} profile={{ ...profile, name: profileLabel(profile) }}
+            cloudName={profile.thisDevice && !profile.isDefault ? profile.name : undefined} refresh={() => void run()} /> :
             <ActionButton variant="quiet" disabled={pending || !!edit}
               aria-label={profile.thisDevice ? `Devices for ${profileLabel(profile)}` : `Use ${profileLabel(profile)} here`}
               onClick={() => { setDevices(profile.id); setNotice(""); }}>

@@ -8,6 +8,7 @@ use zeroize::Zeroize;
 
 pub(super) mod context_dispatch;
 mod enrollment;
+pub(crate) mod inbox_setup;
 pub(super) mod intent;
 mod link;
 pub(super) mod profiles;

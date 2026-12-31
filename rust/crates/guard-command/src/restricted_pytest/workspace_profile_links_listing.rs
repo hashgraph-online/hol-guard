@@ -107,6 +107,15 @@ impl Lister {
         Ok(())
     }
 
+    /// Goes on with a folder that was opened ahead of its turn. Says no when
+    /// `directory` is not that folder any more, or its names changed since:
+    /// then it must be opened now.
+    #[cfg(target_os = "macos")]
+    pub(super) fn resume(&mut self, directory: &Path, opened: guard_folder_read::Opened) -> bool {
+        self.ordinary = None;
+        self.batches.resume(directory, opened)
+    }
+
     /// The identity of a regular file that has this one name, for the entry
     /// listed last. `None` says nothing: such an entry must be read. So must
     /// every entry left once a name in the folder came or went, since what
@@ -140,14 +149,16 @@ mod batches {
     use std::io;
     use std::path::{Path, PathBuf};
 
+    use guard_folder_read::{Entry, Folder, Opened, Reader};
+
     use super::{Kind, Listed};
 
     #[derive(Default)]
     pub(super) struct Batches {
-        reader: guard_folder_read::Reader,
-        folder: Option<guard_folder_read::Folder>,
+        reader: Reader,
+        folder: Option<Folder>,
         directory: PathBuf,
-        batch: std::vec::IntoIter<guard_folder_read::Entry>,
+        batch: std::vec::IntoIter<Entry>,
     }
 
     impl Batches {
@@ -155,16 +166,25 @@ mod batches {
         pub(super) fn open(&mut self, directory: &Path) -> bool {
             self.folder = None;
             self.batch = Vec::new().into_iter();
-            let Ok(folder) = guard_folder_read::Folder::open(directory) else {
+            let Some(opened) = Opened::read(&mut self.reader, directory) else {
                 return false;
             };
-            let Ok(batch) = self.reader.next_batch(&folder) else {
+            self.start(directory, opened.into_parts());
+            true
+        }
+
+        pub(super) fn resume(&mut self, directory: &Path, opened: Opened) -> bool {
+            let Some(parts) = opened.unchanged_at(directory) else {
                 return false;
             };
+            self.start(directory, parts);
+            true
+        }
+
+        fn start(&mut self, directory: &Path, (folder, batch): (Folder, Vec<Entry>)) {
             self.batch = batch.into_iter();
             self.folder = Some(folder);
             self.directory = directory.to_path_buf();
-            true
         }
 
         /// Whether the folder still holds the names it held when it was opened.

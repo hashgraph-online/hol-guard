@@ -4,6 +4,8 @@ use serde_json::{json, Value};
 
 use super::{runs_tests, units, Session, LONGEST_LINE, MESSAGES_BUDGET};
 
+const ROOM: usize = 5_000;
+
 fn session(rows: &[Value]) -> Session {
     let lines: Vec<String> = rows.iter().map(Value::to_string).collect();
     Session::read(Cursor::new(lines.join("\n")))
@@ -101,7 +103,7 @@ fn the_job_note_shows_changed_lines_the_last_test_and_reads() {
         ),
         answered("4", "1 failed", true),
     ])
-    .job_note()
+    .job_note(ROOM)
     .unwrap();
     assert!(
         note.contains("- a.py:\n  -     x = 1\n  +     x = 2\n"),
@@ -121,19 +123,19 @@ fn a_record_logged_twice_counts_once() {
     let ask = "Set x to two in the module, and leave every other name in it as it is.";
     let mut rows = vec![said(ask)];
     rows.extend(edit("1"));
-    let once = session(&rows).job_note();
+    let once = session(&rows).job_note(ROOM);
     // The copy of a request, with work of a sub-agent in it.
     for mut copy in edit("1").into_iter().chain(edit("2")) {
         copy["type"] = json!("api-request-blob");
         rows.push(copy);
     }
-    assert_eq!(session(&rows).job_note(), once);
+    assert_eq!(session(&rows).job_note(ROOM), once);
     // Records kept by a summary, without and with the message before them.
     rows.extend(edit("1"));
-    assert_eq!(session(&rows).job_note(), once);
+    assert_eq!(session(&rows).job_note(ROOM), once);
     rows.push(said(ask));
     rows.extend(edit("1"));
-    assert_eq!(session(&rows).job_note(), once);
+    assert_eq!(session(&rows).job_note(ROOM), once);
 }
 
 #[test]
@@ -147,15 +149,15 @@ fn a_new_message_starts_a_new_job() {
         ),
         answered("1", "ok", false),
     ];
-    let note = session(&rows).job_note().unwrap();
+    let note = session(&rows).job_note(ROOM).unwrap();
     assert!(note.contains("- a.py: written whole, 2 lines"), "{note}");
     let mut next = rows.to_vec();
     next.push(said("yes, carry on"));
-    assert_eq!(session(&next).job_note().unwrap(), note);
+    assert_eq!(session(&next).job_note(ROOM).unwrap(), note);
     next.push(said(
         "Now something else: give the settings page a dark theme and a switch for it.",
     ));
-    assert_eq!(session(&next).job_note(), None);
+    assert_eq!(session(&next).job_note(ROOM), None);
 }
 
 #[test]
@@ -169,7 +171,7 @@ fn an_added_line_beside_equal_lines_is_shown_once() {
         ),
         answered("1", "ok", false),
     ])
-    .job_note()
+    .job_note(ROOM)
     .unwrap();
     assert!(note.ends_with("- a:\n  + x"), "{note}");
 }
@@ -186,7 +188,7 @@ fn unreadable_and_huge_lines_are_skipped() {
 fn a_session_without_messages_or_work_gives_nothing() {
     let session = session(&[]);
     assert_eq!(session.messages_note(MESSAGES_BUDGET), None);
-    assert_eq!(session.job_note(), None);
+    assert_eq!(session.job_note(ROOM), None);
 }
 
 #[test]
@@ -366,7 +368,7 @@ fn reads_alone_are_worth_a_note() {
         used("1", "Read", json!({"file_path": "a.py"})),
         answered("1", "text", false),
     ])
-    .job_note()
+    .job_note(ROOM)
     .unwrap();
     assert!(note.ends_with("\nAlready read: a.py (whole)"), "{note}");
     assert!(!note.contains("edits"), "{note}");
@@ -384,7 +386,38 @@ fn an_edit_that_does_not_fit_leaves_room_for_shorter_ones() {
         ));
         rows.push(answered(id, "ok", false));
     }
-    let note = session(&rows).job_note().unwrap();
+    let note = session(&rows).job_note(ROOM).unwrap();
     assert!(note.contains("- short.py:"), "{note}");
     assert!(note.contains("- last.py:"), "{note}");
+}
+
+#[test]
+fn edits_without_room_leave_no_heading() {
+    let edit = json!({"file_path": "/w/a.py", "old_string": "x", "new_string": "y"});
+    let rows = [
+        said("Fix it."),
+        used("t1", "Edit", edit),
+        answered("t1", "ok", false),
+    ];
+    let session = session(&rows);
+    assert!(session.job_note(ROOM).unwrap().contains("These edits"));
+    assert_eq!(session.job_note(100), None);
+}
+
+#[test]
+fn the_size_of_the_messages_is_the_budget_that_cuts_nothing() {
+    let code = format!("Keep this:\n```\nstart{}end\n```", " ".repeat(3_000));
+    let rows = [said(&code), said("Ship it on Friday.")];
+    let session = session(&rows);
+    let size = session.messages_size();
+    assert!(!session.messages_note(size).unwrap().contains('…'));
+    assert!(session.messages_note(size - 1).unwrap().contains('…'));
+}
+
+#[test]
+fn a_single_short_message_has_room_too() {
+    let rows = [said("Fix it.")];
+    let session = session(&rows);
+    let note = session.messages_note(session.messages_size()).unwrap();
+    assert!(note.ends_with("- Fix it."), "{note}");
 }

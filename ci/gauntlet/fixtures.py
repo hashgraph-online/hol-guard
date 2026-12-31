@@ -88,6 +88,7 @@ from .locks_fixture import LOCKS_TEST, LOCKS_TEST_CASE, locks_pytest_stub
 from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .nested_hook_cases import nested_hook_checks, stage_nested_hook
 from .nested_package_fixtures import add_nested_workspace_package
+from .open_server_case import open_server_checks
 from .output_cases import add_output_fixture
 from .package_store_fixtures import add_package_store_checkout
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
@@ -730,6 +731,7 @@ def filesystem_checks(
     checks.update(restorable_checks(fixture.workspace, fixture.root, fixture.home, scenario_id))
     checks.update(contained_entry_checks(fixture.home, scenario_id))
     checks.update(pointed_git_checks(fixture.workspace, scenario_id))
+    checks.update(open_server_checks(fixture.workspace, scenario_id))
     checks.update(long_lived_clone_checks(fixture.workspace, scenario_id))
     checks.update(branch_return_checks(fixture.workspace, scenario_id))
     checks.update(heredoc_commit_checks(fixture.workspace, scenario_id))

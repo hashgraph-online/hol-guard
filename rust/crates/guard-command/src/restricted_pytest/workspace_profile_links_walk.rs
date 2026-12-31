@@ -6,6 +6,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use ahead::{Folder, Folders};
 use listing::{Kind, Lister};
 
 use super::{
@@ -15,6 +16,8 @@ use super::{
 use crate::restricted_command::RestrictedPytestError;
 use crate::restricted_pytest::git_folders::Counts;
 
+#[path = "workspace_profile_links_ahead.rs"]
+mod ahead;
 #[path = "workspace_profile_links_listing.rs"]
 mod listing;
 
@@ -80,9 +83,16 @@ pub(super) fn counting(
     let mut counts = Counts::default();
     let mut stable = true;
     let mut lister = Lister::default();
-    let mut pending = vec![(root.to_path_buf(), String::new(), false)];
-    while let Some((directory, relative, package)) = pending.pop() {
-        match lister.open(&directory) {
+    let mut pending = Folders::new(Folder {
+        directory: root.to_path_buf(),
+        relative: String::new(),
+        package: false,
+    });
+    while let Some((folder, opened)) = pending.next(&mut lister, counts.all) {
+        let Folder {
+            relative, package, ..
+        } = folder;
+        match opened {
             Ok(()) => {}
             // Removed after its parent was listed. The root itself must be
             // there: it was resolved before the search began.
@@ -141,7 +151,11 @@ pub(super) fn counting(
             if kind == Kind::Folder {
                 let store = name == "node_modules"
                     || (name == "objects" && (relative == ".git" || relative.ends_with("/.git")));
-                pending.push((entry.path(), path, package || store));
+                pending.push(Folder {
+                    directory: entry.path(),
+                    relative: path,
+                    package: package || store,
+                });
                 continue;
             }
             if kind == Kind::File || kind == Kind::Link {

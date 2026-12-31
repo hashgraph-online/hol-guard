@@ -38,6 +38,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   const [recipient, setRecipient] = useState<AgentNetworkContextRecipient>();
   const [project, setProject] = useState<ContextWorkspaceScope>();
   const [text, setText] = useState(answer ?? "");
+  const [question, setQuestion] = useState(false);
   const [work, setWork] = useState<typeof initialWork | null>(null);
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
   const [expiresAt, setExpiresAt] = useState("");
@@ -117,6 +118,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   useImperativeHandle(replyRef, () => target => {
     if (busy || importing || confirm || binding || envelope || text || work || loadingNames) return false;
     setRecipient(target);
+    setQuestion(false);
     setSender(undefined);
     setError(null);
     setCanceled(false);
@@ -168,7 +170,10 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
       return;
     }
     setState(result.dispatch.state);
-    if (clearDraft && !work && result.dispatch.state !== "expired") setText("");
+    if (clearDraft && !work && result.dispatch.state !== "expired") {
+      setText("");
+      setQuestion(false);
+    }
     if (result.dispatch.state !== "accepted") finish(approved);
     onOutboxChange?.();
   }
@@ -205,6 +210,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
       }
       if (!packet) {
         const content = work ? await workDocument(work, Number(epoch), networkId, recipientKeyId) : {
+          disclosure: question ? "question-v1" as const : undefined,
           packageId: crypto.randomUUID(),
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), text,
         };
@@ -344,6 +350,9 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   let heading = "Share a context note";
   if (receipt) heading = "Delivery details";
   else if (work) heading = "Request work";
+  else if (question) heading = "Ask your agent";
+  const checking = question && /^Connection check [0-9]{8}$/.test(text);
+  const sendDescription = checking ? "this connection check" : question ? "this question and request one reply" : "this note";
   return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
     <h3 ref={title} tabIndex={-1} className="font-medium text-brand-dark">{heading}</h3>
     {importFailed && <div className="space-y-2">
@@ -373,6 +382,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
         Recipient
         <select id={`${id}-recipient`} aria-describedby={`${id}-privacy`} value={recipientKeyId} onChange={(event) => {
           setRecipient(recipients.find(r => r.key_id === event.target.value));
+          setQuestion(false);
           setSender(undefined);
           setError(null);
         }}
@@ -427,6 +437,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
           onChange={e => {
             setError(null);
             const mode = e.target.value;
+            setQuestion(false);
             setWork(mode === "plan" || mode === "run" ? { ...(work ?? initialWork), mode } : null);
           }}>
           <option value="note">Context note</option><option value="plan">Request a plan</option><option value="run">Request a run</option>
@@ -434,7 +445,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
       </label>}
       {work ? <WorkFields draft={work} onChange={change => setWork(previous => previous && { ...previous, ...change })} />
       : <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2" htmlFor={`${id}-note`}>
-        Context
+        {question ? "Question" : "Context"}
         <textarea id={`${id}-note`} value={text} rows={5} maxLength={noteByteLimit} aria-invalid={!fits}
           aria-describedby={`${id}-privacy ${id}-limit`} onChange={(event) => setText(event.target.value)}
           className="resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm" />
@@ -442,13 +453,23 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
           {fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes."}
         </span>
       </label>}
+      {!work && <label className="text-sm sm:col-span-2">
+        <input type="checkbox" checked={question} onChange={event => setQuestion(event.target.checked)} /> Ask for a reply
+        {question && <span className="block">{checking ? "The scheduled agent can return this number on its next check." : "This question needs a person to review it before replying. A scheduled check only answers connection checks."}</span>}
+      </label>}
       {!work && !text && <div className="sm:col-span-2">
         <ActionButton variant="quiet" onClick={() => {
           setError(null);
           document.getElementById(id + "-note")?.focus();
-          setText("Hello from Guard. Can you confirm you received this encrypted note?");
+          // Draw 27 bits and reject values outside the eight-digit range.
+          let number: number;
+          do {
+            number = crypto.getRandomValues(new Uint32Array(1))[0] >>> 5;
+          } while (number >= 100_000_000);
+          setText("Connection check " + String(number).padStart(8, "0"));
+          setQuestion(true);
         }}>Draft a connection check</ActionButton>
-        <p className="mt-1 text-sm text-slate-600">Review the note before sending. It requests a reply and gives no permission to run work.</p>
+        <p className="mt-1 text-sm text-slate-600">Send a random number and check that the same number comes back.</p>
       </div>}
     </fieldset>}
     {canceled && <p role="status">Send canceled before delivery started.</p>}
@@ -493,12 +514,12 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
       {binding && state === null && cancelButton(pending)}
       {binding && (state !== null || !envelope) &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => {
-          if (envelope) { setText(""); setWork(null); setSender(undefined); }
+          if (envelope) { setText(""); setWork(null); setSender(undefined); setQuestion(false); }
           resetSend(); setError(null);
         }}>{returnLabel}</ActionButton>}
     </div>
     <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"
-      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"}${sender ? " as " + sender.name : ""} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
+      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : sendDescription}${sender ? " as " + sender.name : ""} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
       confirmLabel="Approve and send" error={error} pending={busy} onCancel={() => { if (!busy) setReview(null); }}
       onConfirm={(proof) => { void send(proof); }} />
   </div>;
