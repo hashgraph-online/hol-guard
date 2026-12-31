@@ -377,7 +377,7 @@ fn start(host: &mut Host<'_, '_>, kind: Kind, request_id: &str) -> Result<Reply,
             let failure = failed(&default, "Guard Cloud sign-in could not start.");
             let _ = host.step(
                 "connect.set_state",
-                json!({ "kind": kind.name(), "state": failure }),
+                json!({ "kind": kind.name(), "request_id": request_id, "state": failure }),
             );
             return Err(stop);
         }
@@ -386,7 +386,7 @@ fn start(host: &mut Host<'_, '_>, kind: Kind, request_id: &str) -> Result<Reply,
         let failure = failed(&default, error);
         host.step(
             "connect.set_state",
-            json!({ "kind": kind.name(), "state": failure }),
+            json!({ "kind": kind.name(), "request_id": request_id, "state": failure }),
         )?;
         return Ok((500, wrap(kind, failure, Some(error))));
     }
@@ -420,7 +420,7 @@ fn start(host: &mut Host<'_, '_>, kind: Kind, request_id: &str) -> Result<Reply,
             "poll_after_ms": POLL_AFTER_MS,
         }),
     );
-    host.step(
+    let started = host.step(
         "connect.run",
         json!({
             "kind": kind.name(),
@@ -430,6 +430,9 @@ fn start(host: &mut Host<'_, '_>, kind: Kind, request_id: &str) -> Result<Reply,
             "state": running,
         }),
     )?;
+    if started.get("running") != Some(&Value::Bool(true)) {
+        return Ok((409, json!({"error":"guard_cloud_connect_superseded"})));
+    }
     Ok((202, wrap(kind, running, None)))
 }
 
