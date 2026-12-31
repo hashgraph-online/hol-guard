@@ -49,6 +49,16 @@ fn code_for(step: usize) -> &'static str {
     PHASES[step.min(PHASES.len() - 1)]
 }
 
+/// The steps that read the host's folders. They wait for the disk and write nothing.
+const READING: std::ops::RangeInclusive<usize> = 1..=5;
+
+/// Whether `message` names a preparation that ran out of budget while it read folders.
+pub(crate) fn ran_out_reading(message: &str) -> bool {
+    PHASES[READING]
+        .iter()
+        .any(|code| message.contains(&format!("({code})")))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {

@@ -97,6 +97,11 @@ fn a_program_that_may_replace_code_is_seen() {
         "const a = require('a'), { cpSync: copy } = require('fs'); copy('a.txt', 'helper.js');",
         "const a = require('a'), save = require('fs').writeFileSync; save('helper.js', text);",
         "function run(a, fs = require('fs')) { fs.copyFileSync('a.txt', 'helper.js'); }",
+        "const run = (a, io) => io.copyFileSync('a.txt', 'helper.js');\nlet fs;\nrun(0, fs = require('fs'), 0);",
+        "const a = 1; run(0, fs = require('fs'), 0); function run(a, io) { io.copyFileSync('a.txt', 'helper.js'); }",
+        "const fs = require('fs');\nrun(0, fs = require('fs'), 0); function run(a, io) { io.copyFileSync('a.txt', 'helper.js'); }",
+        "run('const a', fs = require('fs'), 0); function run(a, io) { io.copyFileSync('a.txt', 'helper.js'); }",
+        "const all = [0, fs = require('fs'), 0]; all[1].copyFileSync('a.txt', 'helper.js');",
     ] {
         assert!(writes(source), "{source}");
     }

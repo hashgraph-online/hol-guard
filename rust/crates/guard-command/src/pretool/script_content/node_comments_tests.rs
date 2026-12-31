@@ -37,6 +37,19 @@ fn text_that_only_looks_like_a_comment_hides_no_code() {
         "const page = <p>// </p>; start();",
         "const page = <p>it's // </p>; start();",
         "const open = 'left; // '\nconst mark = ' // '; start();",
+        "#!/usr/bin/env node /*\nstart(); /* b */",
+        "\u{feff}#!/usr/bin/env node /*\nstart(); /* b */",
+        "for (;;) { break\n/[/*]/.test(text); } start(); /* b */",
+        "for (;;) { continue\n/[/*]/.test(text); } start(); /* b */",
+        "each: for (;;) { break each\n/[/*]/.test(text); } start(); /* b */",
+        "each: for (;;) { break each /* a\n */ /[/*]/.test(text); } start(); /* b */",
+        "var found\n/[/*]/.test(text); start(); /* b */",
+        "var é\n/[/*]/.test(text); start(); /* b */",
+        "import 'one'\n/[/*]/.test(text); start(); /* b */",
+        "debugger\u{2028}/[/*]/.test(text); start(); /* b */",
+        "class A extends /[/*]/.constructor {} start(); /* b */",
+        "const half = 1. / 2, mark = '/ // '; start();",
+        "const half = make<Item> / 2, mark = '/ // '; start();",
     ] {
         if !read(source).contains("start()") {
             hidden.push(source);
@@ -68,6 +81,10 @@ fn an_ordinary_comment_is_left_out() {
         "const half = width / 2; // note",
         "const half = list[0] / 2; // note",
         "#!/usr/bin/env node\nrun(); // note",
+        "\u{feff}#!/usr/bin/env node\nrun(); // note",
+        "const half = width\n  / 2;\nrun(); // note",
+        "for (;;) { break\n} // note",
+        "const test = () => /'/.test(text); // note",
     ] {
         if read(source).contains("note") {
             kept.push(source);

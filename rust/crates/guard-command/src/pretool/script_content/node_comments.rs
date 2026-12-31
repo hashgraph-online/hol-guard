@@ -17,7 +17,12 @@ pub(super) fn ranges(source: &str) -> Vec<Range<usize>> {
     let mut templates: Vec<usize> = Vec::new();
     // The last byte that is no space and no comment.
     let mut before: Option<usize> = None;
-    let mut at = 0;
+    // Node leaves out a first line that names an interpreter.
+    let mut at = if source.trim_start_matches('\u{feff}').starts_with("#!") {
+        line_end(source, 0)
+    } else {
+        0
+    };
     while at < bytes.len() {
         let rest = &source.as_bytes()[at..];
         let end = match bytes[at] {
@@ -133,11 +138,22 @@ fn template_end(bytes: &[u8], mut at: usize) -> Option<(usize, bool)> {
 /// regular expression. `None` when it could be either and the line goes on to
 /// close one.
 fn slash(source: &str, before: Option<usize>, at: usize) -> Option<usize> {
+    // A line may end a statement, as in `break` or `var found`, so a `/` that
+    // begins the next one need not divide what stands before it.
+    let ended = before
+        .is_some_and(|last| source[last + 1..at].contains(['\n', '\r', '\u{2028}', '\u{2029}']));
     match place(source, before) {
+        Place::Value if ended => either(source, at),
         Place::Value => Some(at + 1),
         Place::Start => expression_end(source.as_bytes(), at + 1),
-        Place::Either => (!source[at + 1..line_end(source, at)].contains('/')).then_some(at + 1),
+        Place::Either => either(source, at),
     }
+}
+
+/// The `/` at `at` alone, where nothing on its line could close a regular
+/// expression.
+fn either(source: &str, at: usize) -> Option<usize> {
+    (!source[at + 1..line_end(source, at)].contains('/')).then_some(at + 1)
 }
 
 /// What the text before a `/` ends.
@@ -150,7 +166,7 @@ enum Place {
 }
 
 /// Words that are never a value, unless they name a member.
-const KEYWORDS: [&str; 11] = [
+const KEYWORDS: [&str; 15] = [
     "return",
     "typeof",
     "case",
@@ -162,6 +178,10 @@ const KEYWORDS: [&str; 11] = [
     "do",
     "instanceof",
     "default",
+    "break",
+    "continue",
+    "debugger",
+    "extends",
 ];
 /// Words that are a value in one program and not in another.
 const UNCLEAR: [&str; 4] = ["of", "yield", "await", "new"];
@@ -180,7 +200,9 @@ fn place(source: &str, last: Option<usize>) -> Place {
     match bytes[last] {
         b']' | b'"' | b'\'' | b'`' => Place::Value,
         // The end of a condition or of a block, `x++`, or another expression.
-        b')' | b'}' | b'+' | b'-' | b'/' | 128.. => Place::Either,
+        // `1.` is a number and `...` is not; TypeScript ends `make<Item>` so.
+        b')' | b'}' | b'+' | b'-' | b'/' | b'.' | 128.. => Place::Either,
+        b'>' if last == 0 || bytes[last - 1] != b'=' => Place::Either,
         // TypeScript writes `value!` for one that is there.
         b'!' => match place(
             source,

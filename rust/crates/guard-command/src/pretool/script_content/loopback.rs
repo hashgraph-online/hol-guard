@@ -336,7 +336,13 @@ pub(crate) fn launch_loopback_ports(
                     Language::Python if python_network(&code) => None,
                     Language::Python => continue,
                     Language::Node => {
-                        match earned(&model.segments, index, &[source.to_owned()], context) {
+                        match earned(
+                            &model.normalized_text,
+                            &model.segments,
+                            index,
+                            &[source.to_owned()],
+                            context,
+                        ) {
                             Some(found) => found,
                             None => continue,
                         }
@@ -357,7 +363,13 @@ pub(crate) fn launch_loopback_ports(
                 if moved && !Path::new(script).is_absolute() {
                     continue;
                 }
-                match script_ports(&model.segments, index, script, context) {
+                match script_ports(
+                    &model.normalized_text,
+                    &model.segments,
+                    index,
+                    script,
+                    context,
+                ) {
                     Some(found) => found,
                     None => continue,
                 }
@@ -416,6 +428,7 @@ pub(super) fn may_rewrite(segments: &[crate::CommandSegmentV1], launch: usize) -
 /// and otherwise the loopback ports it earns, if any.
 #[cfg_attr(not(unix), allow(dead_code))]
 fn script_ports(
+    text: &str,
     segments: &[crate::CommandSegmentV1],
     launch: usize,
     script: &str,
@@ -428,10 +441,10 @@ fn script_ports(
     let (sources, complete) = super::read_graph(Language::Node, Entry::File(path.clone()))?;
     // One that uses no network earns nothing, and does not stand in the way of
     // the program beside it, which is judged with every step of the command.
-    let found = earned(segments, launch, &sources, context)?;
+    let found = earned(text, segments, launch, &sources, context)?;
     let bound = complete
         && in_working_directory(&path, context)
-        && runs_as_read(segments, launch, &sources);
+        && runs_as_read(text, segments, launch, &sources);
     Some(found.filter(|_| bound))
 }
 

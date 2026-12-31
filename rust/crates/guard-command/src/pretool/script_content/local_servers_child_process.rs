@@ -67,6 +67,36 @@ static MOVES_START: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// What follows the name where it is the `process` Node gives every program,
+/// or a word of a message, as in `'the process ended'`.
+static USES_PROCESS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:\s*(?:\?\s*)?\.\s*[A-Za-z]| ([a-z]+)\b)").unwrap());
+static PROCESS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bprocess\b").unwrap());
+static TAKES_PROCESS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\bimport\s+process\s+from\s*["'](?:node:)?process["']"#).unwrap()
+});
+/// A letter of a name written as its number, as in `pr\u006fcess`.
+static SPELLED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\u(?:00|\{0*)[67]").unwrap());
+
+/// Whether `process` is Node's own wherever the program names it: a loop, a
+/// `catch` or a parameter could give it another value.
+fn process_is_nodes(code: &str) -> bool {
+    let code = TAKES_PROCESS.replace_all(code, "\n");
+    !SPELLED.is_match(&code)
+        && PROCESS.find_iter(&code).all(|name| {
+            USES_PROCESS
+                .captures(&code[name.end()..])
+                .is_some_and(|after| {
+                    after.get(1).is_none_or(|word| {
+                        !matches!(
+                            word.as_str(),
+                            "of" | "in" | "as" | "is" | "from" | "satisfies" | "instanceof"
+                        )
+                    })
+                })
+        })
+}
+
 /// Whether the program starts a script of the project.
 pub(super) fn starts_script(code: &str) -> bool {
     STARTS_SCRIPT.is_match(code)
@@ -80,12 +110,16 @@ fn scripts_stay(code: &str, folder: Option<PathContext<'_>>) -> bool {
     if starts.is_empty() {
         return true;
     }
-    let own = starts.iter().filter(|start| start.name("own").is_some());
+    let own = starts
+        .iter()
+        .filter(|start| start.name("own").is_some())
+        .count();
     let Some(folder) = folder.filter(|folder| folder.cwd.is_some()) else {
         return false;
     };
     // A file it loads could hand it a `process` of its own.
-    own.count() == EXEC_PATH.find_iter(code).count()
+    own == EXEC_PATH.find_iter(code).count()
+        && (own == 0 || process_is_nodes(code))
         && !MOVES_START.is_match(code)
         && !COMPUTED_MEMBER.is_match(code)
         && !NODE_RELATIVE.is_match(code)

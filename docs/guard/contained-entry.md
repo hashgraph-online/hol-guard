@@ -55,7 +55,9 @@ sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
   than `rev-parse`, a program or a test file Guard cannot read. When a program that only
   connects to a local port stands beside a check of the project that Guard does not read, as a
   smoke test before `npm test` does, the port opens for outgoing connections alone: nothing in the
-  sandbox can serve on it, but the check can connect to it too. The code also holds the sockets
+  sandbox can serve on it, but the check can connect to it too. It asks first when the smoke test
+  loads a file of the project and the check runs before it, in the same pipeline or beside a
+  background job, because the check could replace that file. The code also holds the sockets
   below a server's `listen` to the local address. It does not run in worker threads or in other
   programs, so Guard reads the program for those, and a program that names a module in a worked-out
   way, by a full path or by a `file:` address asks first. So does a program that changes how Node

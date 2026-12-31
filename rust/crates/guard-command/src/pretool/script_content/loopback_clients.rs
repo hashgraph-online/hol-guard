@@ -13,7 +13,7 @@ use regex::Regex;
 use super::super::executable_basename;
 use super::local_servers::{runs_nothing_else, started_ports};
 use super::loopback::{kept_on_this_machine, mask_strings, may_rewrite, program_ports};
-use super::{code_lines, Language, PathContext, NODE_NETWORK};
+use super::{code_lines, job_separators, Language, PathContext, NODE_NETWORK, NODE_RELATIVE};
 
 /// How a program uses the ports it earns.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -38,8 +38,10 @@ static CHECKS: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// How the program at `launch`, made of `sources`, may use the ports it names,
-/// or `None` when it may not use them at all.
+/// or `None` when it may not use them at all. `text` is the command that
+/// `segments` are the steps of.
 pub(super) fn port_use(
+    text: &str,
     segments: &[crate::CommandSegmentV1],
     launch: usize,
     sources: &[String],
@@ -48,7 +50,12 @@ pub(super) fn port_use(
     if kept_on_this_machine(segments, launch, sources, context) {
         return Some(Use::Serves);
     }
-    only_connects(segments, launch, sources).then_some(Use::Connects)
+    // The steps beside a client are not read, so one that loads a file of the
+    // project could be given another in its place.
+    let loads = sources.len() > 1 || sources.iter().any(|source| NODE_RELATIVE.is_match(source));
+    (only_connects(segments, launch, sources)
+        && (!loads || runs_as_read(text, segments, launch, sources)))
+    .then_some(Use::Connects)
 }
 
 /// Whether the program at `launch` serves nothing itself and no other step
@@ -69,19 +76,26 @@ fn may_serve(source: &str) -> bool {
     STARTS_OTHERS.is_match(&code) || MAY_SERVE.is_match(&mask_strings(&code).unwrap_or(code))
 }
 
-/// Whether the script file at `launch` runs as it was read. A check of the
-/// project that comes after it may write files, but the script has run by
-/// then, and the check may connect to the same ports in any case.
+/// Whether the program at `launch` runs as it was read. A check of the
+/// project that starts once it has ended may write files, and may connect to
+/// the same ports in any case. One in the same pipeline runs beside it, and so
+/// may any step of a command with a background job.
 pub(super) fn runs_as_read(
+    text: &str,
     segments: &[crate::CommandSegmentV1],
     launch: usize,
     sources: &[String],
 ) -> bool {
+    let in_turn = job_separators(text).is_some_and(|(_, jobs)| jobs.is_empty());
     let others: Vec<_> = segments
         .iter()
         .enumerate()
         .filter(|(other, segment)| {
-            *other <= launch || segment.text.contains('>') || !checks_the_project(segment)
+            *other <= launch
+                || !in_turn
+                || segment.pipeline_index > 0
+                || segment.text.contains('>')
+                || !checks_the_project(segment)
         })
         .map(|(_, segment)| segment.clone())
         .collect();
@@ -93,6 +107,7 @@ pub(super) fn runs_as_read(
 /// starts: `None` when neither needs any, and otherwise the ports it earns, if
 /// any.
 pub(super) fn earned(
+    text: &str,
     segments: &[crate::CommandSegmentV1],
     launch: usize,
     sources: &[String],
@@ -105,7 +120,7 @@ pub(super) fn earned(
     if !own && started.is_empty() {
         return None;
     }
-    let used = port_use(segments, launch, sources, context);
+    let used = port_use(text, segments, launch, sources, context);
     if !own && used.is_none() {
         return None;
     }

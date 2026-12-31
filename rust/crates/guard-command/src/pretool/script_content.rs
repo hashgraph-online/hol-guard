@@ -937,9 +937,10 @@ fn assess_programs(
         }
         let complete = complete && !paths.unread;
         let bound = inline
-            || (workspace_script && loopback_clients::runs_as_read(segments, index, &sources));
+            || (workspace_script
+                && loopback_clients::runs_as_read(&text, segments, index, &sources));
         if bound && complete && language == Language::Node {
-            found.loopback = loopback_clients::port_use(segments, index, &sources, context)
+            found.loopback = loopback_clients::port_use(&text, segments, index, &sources, context)
                 .and_then(|_| loopback::program_ports(&sources, context.home_dir));
         }
         found.sources = sources;

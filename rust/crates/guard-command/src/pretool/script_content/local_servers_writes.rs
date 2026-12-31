@@ -27,6 +27,15 @@ static TAKES: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .unwrap()
 });
+/// The start of a declaration up to the comma before its next name. Only plain
+/// values may stand before that comma: in `copy(0, fs = require("fs"))` the
+/// module goes on to the call as well.
+static DECLARES: LazyLock<Regex> = LazyLock::new(|| {
+    let name = r"(?:[\w$]+|\{[\w\s,:]*\})";
+    let value = r#"(?:require\s*\(\s*["'][\w:@./-]+["']\s*\)|[\w$]+)(?:\s*\.\s*\w+)*"#;
+    let one = format!(r"{name}(?:\s*=\s*{value})?\s*");
+    Regex::new(&format!(r"\b(?:const|let|var)\s+{one}(?:,\s*{one})*$")).unwrap()
+});
 /// More than any program needs. Each is looked for from the start of the text.
 const MAX_TAKEN: usize = 32;
 /// One entry of the list. Only the inner module may be given another name.
@@ -100,6 +109,10 @@ fn writes_only_data(code: &str) -> bool {
         if taken == MAX_TAKEN {
             return false;
         }
+        let range = found.get(0).map(|found| found.range()).unwrap_or_default();
+        if code[range.start..].starts_with(',') && !DECLARES.is_match(&code[..range.start]) {
+            return false;
+        }
         let list = found
             .get(1)
             .or(found.get(3))
@@ -110,9 +123,13 @@ fn writes_only_data(code: &str) -> bool {
             }
             listed.push(entry.to_owned());
         }
-        // Two in a row share the comma between them, so it stays for the next.
-        let kept = if found.get(2).is_some() { "\n," } else { "\n" };
-        let range = found.get(0).map(|found| found.range()).unwrap_or_default();
+        // Two in a row share the comma between them, so it stays for the next,
+        // behind the start of the declaration.
+        let kept = match (found.get(2), code[range.start..].starts_with(',')) {
+            (Some(_), true) => "\n,",
+            (Some(_), false) => "\nlet _,",
+            _ => "\n",
+        };
         code.replace_range(range, kept);
     }
     HANDLES.find_iter(&code).all(|used| {

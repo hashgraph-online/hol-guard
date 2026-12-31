@@ -48,6 +48,7 @@ fn a_smoke_test_may_start_the_server_it_checks() {
         "spawn(process.execPath, ['server.js']);",
         "spawn(process.execPath, [\"./server.js\"], { stdio: 'inherit' });",
         "const child = spawn('node', ['server.js'], { stdio: ['ignore', 'pipe', 'inherit'] });\nchild.kill();",
+        "import process from 'node:process';\nspawn(process.execPath, ['server.js']);\nprocess.on('exit', () => console.log('the process ended'));",
     ] {
         let source = format!("{TAKES}{start}\nawait fetch('http://127.0.0.1:3000/');\n");
         assert!(stays("node smoke.js", 0, &source), "{start}");
@@ -90,6 +91,17 @@ fn a_start_that_is_not_read_in_full_earns_no_port() {
         "require('fs').writeFileSync('server.js', text); spawn(process.execPath, ['server.js']);",
         "require('./quiet.js'); spawn(process.execPath, ['server.js']);",
         "Array.prototype.x = 1; spawn(process.execPath, ['server.js']);",
+        "for (const process of [{ execPath: './tool' }]) spawn(process.execPath, ['server.js']);",
+        "for (const process in tools) spawn(process.execPath, ['server.js']);",
+        "try { fail(); } catch (process) { spawn(process.execPath, ['server.js']); }",
+        "((process) => spawn(process.execPath, ['server.js']))({ execPath: './tool' });",
+        "const run = process => spawn(process.execPath, ['server.js']);",
+        "const { process } = tools; spawn(process.execPath, ['server.js']);",
+        "const { tool: process } = tools; spawn(process.execPath, ['server.js']);",
+        "const [process] = tools; spawn(process.execPath, ['server.js']);",
+        "try { fail(); } catch (pr\\u006fcess) { spawn(process.execPath, ['server.js']); }",
+        "try { fail(); } catch (pr\\u{6f}cess) { spawn(process.execPath, ['server.js']); }",
+        "import process from 'helper'; spawn(process.execPath, ['server.js']);",
     ] {
         if stays("node smoke.js", 0, &format!("{TAKES}{start}\n")) {
             missed.push(start);

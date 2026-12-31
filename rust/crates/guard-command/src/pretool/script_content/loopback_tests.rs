@@ -234,6 +234,12 @@ fn a_script_beside_the_server_leaves_it_its_port() {
             vec![],
         ),
         ("node smoke.js && npm test > smoke.js".to_owned(), vec![]),
+        ("node smoke.js; npm test".to_owned(), vec![3000]),
+        // A step of the same pipeline, or beside a background job, runs while
+        // the script does.
+        ("node smoke.js | npm test".to_owned(), vec![]),
+        ("node smoke.js & npm test".to_owned(), vec![]),
+        ("node smoke.js && npm test &".to_owned(), vec![]),
         ("node smoke.js && npm start".to_owned(), vec![]),
         ("node server.js && npm test".to_owned(), vec![]),
     ] {
@@ -347,6 +353,47 @@ fn a_dev_port_in_the_daemon_range_follows_the_daemon_state() {
     std::fs::write(guard.join("daemon-state.json"), r#"{"port": 5173}"#).unwrap();
     assert_eq!(node_loopback_ports(&vite, home_dir), None, "daemon on 5173");
     let _ = std::fs::remove_dir_all(&home);
+}
+
+/// A step that runs first, or beside it, could replace the file it loads.
+#[test]
+fn a_typed_client_that_loads_a_file_is_read_as_it_runs() {
+    let project = tempfile::Builder::new()
+        .prefix("loopback-")
+        .tempdir()
+        .unwrap();
+    std::fs::write(project.path().join("helper.js"), "exports.route = '/';\n").unwrap();
+    let cwd = project.path().to_str();
+    let context = crate::pretool::PathContext {
+        home_dir: cwd,
+        cwd,
+        ..crate::pretool::PathContext::default()
+    };
+    let alone = "node -e \"fetch('http://127.0.0.1:3000/')\"";
+    let loads = "node -e \"require('./helper.js'); fetch('http://127.0.0.1:3000/')\"";
+    for (command, granted) in [
+        (format!("npm test && {alone}"), true),
+        (format!("{alone} | npm test"), true),
+        (loads.to_owned(), true),
+        (format!("{loads} && npm test"), true),
+        (format!("npm test && {loads}"), false),
+        (format!("{loads} | npm test"), false),
+    ] {
+        let model = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.clone(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "pre-tool-generic".into(),
+        })
+        .unwrap();
+        let found = super::super::assess(&model, context)
+            .into_iter()
+            .find_map(|found| found.loopback);
+        // The Linux box has a loopback of its own, so no step there can answer
+        // another machine.
+        let granted = granted || !cfg!(target_os = "macos");
+        assert_eq!(found, set(&[3000]).filter(|_| granted), "{command}");
+    }
 }
 
 #[test]
