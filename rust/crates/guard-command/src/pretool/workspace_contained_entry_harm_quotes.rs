@@ -254,12 +254,16 @@ pub(super) fn without_ansi_c_quotes(text: &str) -> String {
     {
         return text.to_owned();
     }
-    let characters: Vec<char> = text.chars().collect();
+    let mut characters: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut open: Vec<Open> = Vec::new();
     let (mut fresh, mut at) = (true, 0);
     let (mut deep, mut from) = (false, 0);
     while let Some(&current) = characters.get(at) {
+        // What a `$` opens may stand on the next line.
+        while current == '$' && characters[at + 1..].starts_with(&['\\', '\n']) {
+            characters.drain(at + 1..at + 3);
+        }
         // A quoted word inside another one, as in `"$(printf "a # ")"`, is read
         // by nobody, and its quotes would be paired with those around it.
         let was_deep = std::mem::replace(

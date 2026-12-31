@@ -26,13 +26,16 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
     let text = super::quotes::without_heredoc_bodies(text);
     let text = super::quotes::without_ansi_c_quotes(&text);
     let sure = runs_every_step(&text).then(|| text.clone());
-    let halts = sure.is_some() && stops_at_a_failure(&text);
+    let stops = sure.is_some() && stops_at_a_failure(&text);
     let text = crate::pretool::generic::ungroup(&text).unwrap_or(text);
     let folders = [cwd.to_path_buf()];
     let mut steps = Vec::new();
     if !read_steps(&text, 0, &mut steps) {
         return true;
     }
+    // A shell may end well before its last step, as at an `exit 0`, and what
+    // follows that shell still runs.
+    let halts = stops && steps.windows(2).all(|two| two[0].shells <= two[1].shells);
     let mut moved: Vec<Spare> = Vec::new();
     // The folders each open shell may be in, the outermost shell first.
     let mut entered = vec![vec![Place {
@@ -46,7 +49,10 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
         let mut places = entered.last().cloned().unwrap_or_default();
         if changes_folder(&step.text) {
             reached += 1;
-            places = spare::after(&places, &step.text, reached, &moved, halts);
+            match spare::after(&places, &step.text, reached, &moved, halts) {
+                Some(led) => places = led,
+                None => return true,
+            }
         }
         entered.truncate(step.shells);
         entered.push(places.clone());
@@ -58,7 +64,13 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
         }) {
             return true;
         }
-        spare::follow(&step.text, &places, &mut moved, sure.as_deref());
+        spare::follow(
+            &step.text,
+            &places,
+            &mut moved,
+            sure.is_some(),
+            sure.as_deref().filter(|_| halts),
+        );
         moved.len() > spare::SPARES
     })
 }

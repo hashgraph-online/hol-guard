@@ -12,21 +12,22 @@ pub(super) struct Place {
     pub(super) path: Option<PathBuf>,
 }
 
-/// More folders than this are not told apart.
+/// A command that may be in more folders than this is asked about.
 const PLACES: usize = 32;
 /// More moved names than this are not followed.
 pub(super) const SPARES: usize = 1_000;
 
 /// The folders `own`, the `cd` with this `number`, may leave the shell in. It
 /// is only the new one when every step of the command is `sure` to run and the
-/// folder is there. Otherwise the shell may still be where it was.
+/// folder is there. Otherwise the shell may still be where it was. `None` when
+/// there are too many to follow.
 pub(super) fn after(
     places: &[Place],
     own: &str,
     number: usize,
     moved: &[Spare],
     sure: bool,
-) -> Vec<Place> {
+) -> Option<Vec<Place>> {
     let words = super::program(own).filter(|(name, _)| name == "cd");
     let target = match words.as_ref().map(|(_, words)| words.as_slice()) {
         Some([word]) if !word.starts_with('-') => Some(word.as_str()),
@@ -60,10 +61,7 @@ pub(super) fn after(
             }
         }
     }
-    if led.len() > PLACES {
-        return vec![Place { number, path: None }];
-    }
-    led
+    (led.len() <= PLACES).then_some(led)
 }
 
 impl Place {
@@ -277,8 +275,15 @@ fn read_move(words: &[String]) -> Option<Move<'_>> {
 /// folder. What a folder entered on the way holds is not looked up, and
 /// neither is a source the shell has yet to work out. A source that an earlier
 /// move put there is moved on with what it holds. It leaves its old name when
-/// the later steps run only after this one was done.
-pub(super) fn follow(own: &str, places: &[Place], moved: &mut Vec<Spare>, sure: Option<&str>) {
+/// the later steps run only after this one was done, and `halts` is then the
+/// whole command.
+pub(super) fn follow(
+    own: &str,
+    places: &[Place],
+    moved: &mut Vec<Spare>,
+    sure: bool,
+    halts: Option<&str>,
+) {
     let Some((_, words)) = super::program(own).filter(|(name, _)| name == "mv") else {
         return;
     };
@@ -346,7 +351,7 @@ pub(super) fn follow(own: &str, places: &[Place], moved: &mut Vec<Spare>, sure: 
                     .path_of(target)
                     .is_some_and(|path| path.is_dir() && !left(&path, moved));
                 // The folder itself is then what it was.
-                if !(into && sure.is_some()) {
+                if !(into && sure) {
                     if into {
                         origins = vec![None];
                     }
@@ -355,12 +360,11 @@ pub(super) fn follow(own: &str, places: &[Place], moved: &mut Vec<Spare>, sure: 
             }
         }
     }
-    if let ([place], [name], Some(text), true) = (places, names.as_slice(), sure, bare) {
+    if let ([place], [name], Some(text), true) = (places, names.as_slice(), halts, bare) {
         let (source, new) = (place.path_of(name), place.path_of(target));
         if let (Some(source), Some(new)) = (source, new) {
             // A name used once was not made by an earlier step either.
-            let free = super::stops_at_a_failure(text)
-                && !is_there(&new)
+            let free = !is_there(&new)
                 && new.parent().is_some_and(is_folder)
                 && text.matches(target).count() == 1
                 && below(&new, &source).is_none();

@@ -12,6 +12,12 @@ fn a_move_is_found_however_the_shell_is_told_of_it() {
     std::fs::write(ws.join("src/main.txt"), "three\n").unwrap();
     std::os::unix::fs::symlink("sub", ws.join("link")).unwrap();
     let both = "mv draft.txt spare.txt; printf x > spare.txt";
+    let hops: String = (1..=40)
+        .map(|number| {
+            std::fs::create_dir_all(ws.join(format!("d{number}"))).unwrap();
+            format!("cd d{number}; ")
+        })
+        .collect();
     let mut wrong = Vec::new();
     for (command, held) in [
         // The program's name, with its letters written out or in quotes.
@@ -143,6 +149,18 @@ fn a_move_is_found_however_the_shell_is_told_of_it() {
             "mv draft.txt spare.txt; mv spare.txt last.txt < absent; printf x > spare.txt".into(),
             true,
         ),
+        // A shell that ends early, and well, before its last step.
+        (
+            "bash -c 'mv draft.txt spare.txt && exit 0 && mv spare.txt sub/last.txt' && printf x > spare.txt".into(),
+            true,
+        ),
+        (
+            "bash -c 'mv draft.txt spare.txt && mv spare.txt sub/last.txt' && printf x > fresh.txt".into(),
+            false,
+        ),
+        // More folders than are followed.
+        (format!("mv src lib; {hops}printf x > lib/main.txt"), true),
+        ("mv src lib; cd d1; cd ../d2; printf x > fresh.txt".into(), false),
         // A move into the folder that an earlier one put there.
         (
             "mv src lib; mv draft.txt lib/; mv lib final; printf x > final/main.txt".into(),
@@ -175,6 +193,19 @@ fn a_move_is_found_however_the_shell_is_told_of_it() {
         ),
         (
             "mv draft.txt spare.txt && \\\nprintf x > fresh.txt".into(),
+            false,
+        ),
+        // The two characters that open such a word, on two lines.
+        (
+            "mv draft.txt spare.txt; printf x > $\\\n'\\x73pare.txt'".into(),
+            true,
+        ),
+        (
+            "mv draft.txt spare.txt; printf x > $\\\n\\\n'\\x73pare.txt'".into(),
+            true,
+        ),
+        (
+            "mv draft.txt spare.txt; printf x > $\\\n'\\x66resh.txt'".into(),
             false,
         ),
         // What moved into a folder goes along with it, and to a freed name.
