@@ -8,7 +8,6 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread::JoinHandle;
 
 use crate::{Entry, Folder, Reader};
 
@@ -75,7 +74,6 @@ impl<T> Shared<T> {
 /// The folders a walk has yet to list, and the helpers that open them.
 pub struct Ahead<T: Send + 'static> {
     shared: Arc<Shared<T>>,
-    helpers: Vec<JoinHandle<()>>,
 }
 
 impl<T: Send + 'static> Ahead<T> {
@@ -92,16 +90,21 @@ impl<T: Send + 'static> Ahead<T> {
             wanted: Condvar::new(),
             ready: Condvar::new(),
         });
-        let helpers = (0..HELPERS)
-            .map_while(|_| {
-                let shared = Arc::clone(&shared);
-                std::thread::Builder::new()
-                    .name("guard-folders".into())
-                    .spawn(move || help(&shared))
-                    .ok()
-            })
-            .collect();
-        Self { shared, helpers }
+        for _ in 0..HELPERS {
+            let shared = Arc::clone(&shared);
+            let helper = std::thread::Builder::new().name("guard-folders".into());
+            if helper.spawn(move || help(&shared)).is_err() {
+                break;
+            }
+        }
+        Self { shared }
+    }
+
+    /// Counts the helpers that have not ended, once this is dropped.
+    #[cfg(test)]
+    pub(crate) fn helpers(&self) -> impl Fn() -> usize {
+        let shared = Arc::downgrade(&self.shared);
+        move || shared.strong_count()
     }
 
     pub fn push(&self, path: PathBuf, note: T) {
@@ -136,13 +139,12 @@ impl<T: Send + 'static> Ahead<T> {
     }
 }
 
+/// Helpers end by themselves after the folder they are at. The walk does not
+/// wait for them: a slow disk may hold one long after a limit was reached.
 impl<T: Send + 'static> Drop for Ahead<T> {
     fn drop(&mut self) {
         self.shared.work().over = true;
         self.shared.wanted.notify_all();
-        for helper in self.helpers.drain(..) {
-            let _ = helper.join();
-        }
     }
 }
 

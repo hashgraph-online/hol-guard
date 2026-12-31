@@ -4,6 +4,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
 
+use super::macos::settled;
 use super::{Entry, Folder, Identity, Kind, Reader, State};
 
 pub(super) struct Scratch(pub(super) PathBuf);
@@ -165,4 +166,16 @@ fn what_is_not_a_folder_does_not_open() {
     for name in ["file", "link", "missing"] {
         assert!(Folder::open(&root.join(name)).is_err(), "{name}");
     }
+}
+
+/// A disk that keeps whole seconds cannot tell two changes in one second
+/// apart, so a folder just changed there is never taken as unchanged.
+#[test]
+fn a_folder_changed_this_second_on_a_coarse_clock_is_not_settled() {
+    let now = std::time::UNIX_EPOCH + std::time::Duration::from_millis(100_900);
+    assert!(!settled((100, 0), now));
+    assert!(!settled((99, 0), now), "the clocks may differ a little");
+    assert!(!settled((200, 0), now), "a time to come");
+    assert!(settled((98, 0), now));
+    assert!(settled((100, 1), now), "a finer clock tells them apart");
 }

@@ -8,7 +8,10 @@
 //!
 //! A folder opened ahead is used only if it is still at its path with the
 //! names it had. Otherwise, or if a helper could not read it, the walk opens
-//! it itself as if there were no helpers.
+//! it itself as if there were no helpers. A file that gains a second name in
+//! another folder does not change this one. That goes unseen just as it does
+//! right after the file's turn, and only for ordinary files: one with a
+//! protected or credential name is always read anew in its turn.
 
 use std::io;
 use std::path::PathBuf;

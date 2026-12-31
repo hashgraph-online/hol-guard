@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use crate::macos_tests::Scratch;
 use crate::{Ahead, Opened, Reader};
@@ -71,8 +72,13 @@ fn a_walk_that_ends_early_leaves_no_helper_waiting() {
         .collect();
     let ahead = Ahead::start(folders);
     assert!(ahead.next_folder().is_some());
-    // Dropping it joins every helper, so this ends only if they all do.
+    let helpers = ahead.helpers();
     drop(ahead);
+    let begun = Instant::now();
+    while helpers() > 0 {
+        assert!(begun.elapsed() < Duration::from_secs(30), "a helper waits");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// The first entries were read before the folder's turn came, so what

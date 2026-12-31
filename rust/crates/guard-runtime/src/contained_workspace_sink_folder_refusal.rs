@@ -7,7 +7,7 @@ use std::path::Path;
 use super::journal::{NOT_RUN, UNDO_JOURNAL_HELD};
 use super::{Failure, SANDBOX_UNAVAILABLE};
 
-/// The folder is too large to search. It stays refused until it is smaller.
+/// The folder is too large to search, or its Git data took too long to check.
 const TOO_LARGE: &str = "workspace_contained_link_check_budget";
 /// The search ran out of time. The folder is looked at again within minutes.
 const SLOW: &str = "workspace_contained_link_check_slow";
@@ -25,7 +25,7 @@ const UNINSPECTED: &str = "could not inspect all of the workspace";
 const UNSERVED: &str = "cannot keep this repository's gating Git hooks";
 /// The box's path check could not be set up, so nothing was started.
 const UNCHECKED: &str = "(pin_check)";
-const TOO_LARGE_MESSAGE: &str = "This folder holds more than HOL Guard can check for its workspace sandbox, so nothing ran. Run the same command again and HOL Guard will ask you about it.";
+const TOO_LARGE_MESSAGE: &str = "This folder holds more than HOL Guard can check within its limits on size and time, so nothing ran in its workspace sandbox. Run the same command again and HOL Guard will ask you about it.";
 const SLOW_MESSAGE: &str = "HOL Guard ran out of time checking this folder for its workspace sandbox, so nothing ran. Run the same command again and HOL Guard will ask you about it.";
 const MESSAGE: &str = "HOL Guard could not check this folder for its workspace sandbox, so nothing ran. Run the same command again and HOL Guard will ask you about it.";
 

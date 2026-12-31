@@ -7,6 +7,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// One batch. A name is at most 1 KiB, so many entries fit.
 const BATCH_BYTES: usize = 256 * 1024;
@@ -84,7 +85,17 @@ fn stamp(folder: &File) -> Option<Stamp> {
     folder.metadata().ok().map(Stamp::from)
 }
 
-/// An open folder, and what it was when it was opened.
+/// Whether a later change to the folder must show in its time. A disk that
+/// keeps whole seconds gives two changes within one second the same time.
+pub(super) fn settled((seconds, nanos): (i64, i64), now: SystemTime) -> bool {
+    nanos != 0
+        || now
+            .duration_since(UNIX_EPOCH)
+            .is_ok_and(|now| i64::try_from(now.as_secs()).is_ok_and(|now| now > seconds + 1))
+}
+
+/// An open folder, and what it was when it was opened. That is not known of
+/// one changed so lately that a further change might not show.
 pub struct Folder {
     file: File,
     opened: Option<Stamp>,
@@ -122,7 +133,7 @@ impl Folder {
 impl From<File> for Folder {
     fn from(file: File) -> Self {
         Self {
-            opened: stamp(&file),
+            opened: stamp(&file).filter(|stamp| settled(stamp.changed, SystemTime::now())),
             file,
         }
     }
