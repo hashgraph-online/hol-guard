@@ -1,4 +1,4 @@
-import { fetchWithGuardAuth, type AgentNetworkJoinInvite as ManualInvite } from "./guard-api";
+import { fetchWithGuardAuth, type AgentNetworkJoinRequest, type AgentNetworkJoinInvite as ManualInvite } from "./guard-api";
 
 type AgentNetworkJoinInvite = ManualInvite & {
   reply_route?: { device: string; owner: string; recipient: string; signature: string };
@@ -114,6 +114,12 @@ export type ProfileAction =
   | { action: "default"; profile_id: string; scope: string };
 
 export type DeviceRequest = { requestId: string; expiresAt: string };
+export async function inboxRequests(scope: string, profile_id: string) {
+  const result = await enrollmentRequest<{ scope: string; requests: AgentNetworkJoinRequest[] }>(
+    "pair", { profile_version: 1, action: "join_requests", scope, profile_id });
+  if (result.scope !== scope || !Array.isArray(result.requests)) throw new NetworkSelectionChanged();
+  return result.requests;
+}
 export type DeviceReview = {
   devices: { id: string; current: boolean }[];
   pending: DeviceRequest[];

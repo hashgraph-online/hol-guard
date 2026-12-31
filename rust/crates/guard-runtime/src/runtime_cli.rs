@@ -20,6 +20,20 @@ pub(super) fn run() -> Result<(), String> {
         return result;
     }
     match args.as_slice() {
+        #[cfg(feature = "agent_network_mls")]
+        [command, flag, home, input]
+            if command == "cluster-inbox" && flag == "--guard-home" && input == "--stdin" =>
+        {
+            let result = agent_network_local::inbox_setup::run(
+                std::path::Path::new(home),
+                &read_stdin_bounded()?,
+            );
+            write_json(&result)?;
+            if result.get("error").is_some() {
+                std::process::exit(1);
+            }
+            Ok(())
+        }
         [command, flag] if command == abom_export::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_bytes_response(&abom_export::run(&bytes)?)

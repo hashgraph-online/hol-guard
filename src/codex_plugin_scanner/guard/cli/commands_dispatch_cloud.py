@@ -137,6 +137,13 @@ def _run_guard_connect_command(
 ) -> int:
     store = _require_guard_store(store)
     connect_subcommand = getattr(args, "connect_command", None)
+    if getattr(args, "inbox_setup", False):
+        from .inbox_setup import run_inbox_setup
+
+        if connect_subcommand or not args.headless or args.ci_safe or store.guard_source != "default":
+            print("Use the headless connection from your Cluster invitation.", file=sys.stderr)
+            return 2
+        return run_inbox_setup(store.guard_home)
     if connect_subcommand == "repair":
         payload = run_guard_connect_repair_command(
             store=store,
