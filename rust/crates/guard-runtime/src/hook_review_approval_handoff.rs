@@ -35,7 +35,7 @@ fn binding_plan() -> Value {
     })
 }
 
-fn pause(claim: bool, claimed: bool, expired: bool) -> Value {
+pub(super) fn pause(claim: bool, claimed: bool, expired: bool) -> Value {
     // A claimed retry must carry even an expired spend deadline. Only the
     // owner can tell whether an earlier attempt already consumed the grant.
     let preview = match (claim, claimed, expired) {
@@ -60,7 +60,7 @@ fn pause(claim: bool, claimed: bool, expired: bool) -> Value {
 /// requested inspection. Only terminal intent may use that capability.
 /// A scalar settlement is permitted after a local size refusal, never after
 /// handing a terminal request to the store and losing the reply.
-fn resume(facts: &Value) -> &'static str {
+pub(super) fn resume(facts: &Value) -> &'static str {
     let preview = facts["preview"].as_str().unwrap_or_default();
     let inspected = facts["$inspected"] == true;
     let terminal = facts["$terminal"] == true;

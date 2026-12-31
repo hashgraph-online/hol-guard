@@ -30,7 +30,7 @@ pub(crate) const CONTAINMENT_CLI_COMMAND: &str = "hook-render-containment";
 pub(crate) const CONTAINMENT_CLI_FEATURE: &str = "native-hook-render-containment-v1";
 
 #[path = "hook_render_structured_outage.rs"]
-mod structured_outage;
+pub(crate) mod structured_outage;
 
 #[path = "hook_render_saved_approval.rs"]
 mod saved_approval;

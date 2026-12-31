@@ -15,7 +15,7 @@ from typing import cast
 
 from codex_plugin_scanner.guard.approval_gate_types import ApprovalGateGrant
 from codex_plugin_scanner.guard.models import PolicyDecision
-from codex_plugin_scanner.guard.native_hook_artifact_compose import native_hook_compose
+from codex_plugin_scanner.guard.native_resident_query import resident_query
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_base import (
     _REMOTE_POLICY_SOURCE_PARAMS,
@@ -42,7 +42,7 @@ def _remembered_rules_disabled(lookup: PolicyDecisionLookupResult) -> bool:
 def _most_restrictive(store: GuardStore, lookups: list[PolicyDecisionLookupResult]) -> PolicyDecisionLookupResult:
     if len(lookups) == 1 and lookups[0]["decision"] is None:
         return lookups[0]
-    composed = native_hook_compose(
+    composed = resident_query(
         "policy_lookup_select",
         {"lookups": [dict(lookup) for lookup in lookups]},
         guard_home=Path(store.guard_home),

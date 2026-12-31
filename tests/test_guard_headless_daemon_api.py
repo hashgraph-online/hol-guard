@@ -27,7 +27,7 @@ from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.local_dashboard_session import LOCAL_DASHBOARD_SESSION_AUDIENCE
 from codex_plugin_scanner.guard.models import PolicyDecision
 from codex_plugin_scanner.guard.native_daemon_manage import load_guard_daemon_auth_token
-from codex_plugin_scanner.guard.native_hook_artifact_compose import NativeHookComposeError
+from codex_plugin_scanner.guard.native_resident_query import ResidentQueryError
 from codex_plugin_scanner.guard.routes import request_handler as daemon_server
 from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
 from codex_plugin_scanner.guard.runtime.runner import (
@@ -383,9 +383,9 @@ def _refuse_package_firewall_composition(monkeypatch: pytest.MonkeyPatch) -> Non
     """Make every package-firewall composition unanswerable."""
 
     def unavailable(kind: str, fields: dict[str, object], *, guard_home: object = None) -> dict[str, object]:
-        raise NativeHookComposeError("native_hook_artifact_compose_unavailable")
+        raise ResidentQueryError("native_hook_artifact_compose_unavailable")
 
-    monkeypatch.setattr(package_firewall_entitlement_module, "native_hook_compose", unavailable)
+    monkeypatch.setattr(package_firewall_entitlement_module, "resident_query", unavailable)
 
 
 def test_supply_chain_package_firewall_status_fails_closed_when_the_resident_cannot_compose(

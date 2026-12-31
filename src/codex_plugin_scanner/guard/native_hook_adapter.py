@@ -9,16 +9,13 @@ from __future__ import annotations
 
 import copy
 import json
-import math
 import os
-import re
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from typing import TYPE_CHECKING
-from uuid import uuid4
+from typing import Any, cast
 
 from .native_context import (
     _canonical_request_sha256,
@@ -36,23 +33,17 @@ from .native_resident_client import (
     record_native_resident_client_failure_hold_key,
 )
 from .native_resident_decision import OrderedJson, OrderedValueTooLargeError
-from .native_resident_revival import RESTART_BLOCKED_CODE, restart_hold_seconds_remaining
-
-if TYPE_CHECKING:
-    from .native_runtime_values import NativeRuntimeStatus
+from .native_resident_revival import restart_hold_seconds_remaining
 
 _TRANSPORT = offline_availability()["adapter_transport"]
 HOOK_ADAPTER_FEATURE: str = _TRANSPORT["feature"]
 _WIRE = _TRANSPORT["wire"]
-_RESULT_SCHEMA = _TRANSPORT["result"]
-_RESIDENT_CODE = re.compile(r"^native_hook_adapter_[a-z_]{1,64}$")
 _UNAVAILABLE = "native_hook_adapter_unavailable"
 _INVALID = "native_hook_adapter_payload_invalid"
 _DEADLINE = "native_hook_adapter_deadline_expired"
 _REQUEST_TOO_LARGE = "native_hook_adapter_request_too_large"
 _TIMEOUT_SECONDS = 5.0
 _RETRY_MIN_SECONDS = 1.0
-_CLIENT_TIMEOUT_CODES = frozenset({"native_client_timed_out", "native_client_deadline_exceeded"})
 # The transport ceiling must be statically auditable even if a future
 # adapter projection permits larger frames.
 _MAX_REQUEST_BYTES = 4 * 1024 * 1024
@@ -86,7 +77,6 @@ class UnsupportedHarnessError(ValueError):
 
 
 _Built = tuple[dict[str, object], OrderedJson]
-_Builder = Callable[[bool], _Built | None]
 _MEMO: ContextVar[dict[str, object] | None] = ContextVar("native_hook_adapter_memo", default=None)
 
 
@@ -150,163 +140,157 @@ def _remaining_seconds(deadline: float | None) -> float:
     return min(_TIMEOUT_SECONDS, remaining)
 
 
-def _build_request(build: _Builder, mode: str = "adapter") -> _Built:
-    """Measure actual wire bytes in the order specified by the native adapter."""
-    plan = _TRANSPORT[mode]
-    limit = min(_MAX_REQUEST_BYTES, _TRANSPORT["limit"]) - plan["reserve"]
-    encoded: dict[bool, _Built] = {}
-    for compact, environment in plan["attempts"]:
-        if compact not in encoded:
-            built = build(compact)
-            if built is None:
-                if not encoded:
-                    raise NativeHookAdapterError("native_hook_adapter_request_invalid")
-                break
-            encoded[compact] = built
-        query, tagger = encoded[compact]
-        if environment:
-            query = {**query, "connector_env": dict(os.environ)}
-        request: dict[str, object] = {**plan["frame"], "query": query}
-        if _request_bytes(request) <= limit:
-            return request, tagger
-    raise NativeHookAdapterError(_REQUEST_TOO_LARGE)
+_CLIENT = {
+    "feature": "ordered-adapter-client-v3",
+    "command": ["ordered-adapter-client", "--stdio"],
+    "max_frame": _MAX_REQUEST_BYTES + 64 * 1024,
+    "reply_limit": _MAX_REQUEST_BYTES + 64 * 1024,
+    "request": "request",
+    "result": "result",
+}
 
 
 def _call(
-    build: _Builder,
+    inputs: Mapping[str, object],
     *,
     guard_home: Path | str | None,
     deadline: float | None,
     shape: str,
-    runtime_status: NativeRuntimeStatus | None = None,
-    required_feature: str = HOOK_ADAPTER_FEATURE,
-    operation: str = "hook_adapter",
+    mode: str = "adapter",
+    queue: dict[str, object] | None = None,
+    review: Mapping[str, object] | None = None,
 ) -> object:
-    try:
-        home = _resolve_digest_home(Path(guard_home) if guard_home is not None else None)
-    except (OSError, RuntimeError, ValueError):
-        raise NativeHookAdapterError("native_hook_adapter_home_unbound") from None
-    _remaining_seconds(deadline)
-    request, tagger = _build_request(build)
-    query = request["query"]
+    from .native_runtime import native_runtime_status
+    from .native_stdio import driver_exchange
+
+    limit = time.monotonic() + 2 * _TIMEOUT_SECONDS + 1 if deadline is None else deadline
+    home = None
+    if mode == "adapter":
+        try:
+            home = _resolve_digest_home(Path(guard_home) if guard_home is not None else None)
+        except (OSError, RuntimeError, ValueError):
+            raise NativeHookAdapterError("native_hook_adapter_home_unbound") from None
+    _remaining_seconds(limit)
+    status = native_runtime_status(deadline_monotonic=limit)
     memo = _MEMO.get()
     memo_key: str | None = None
-    if memo is not None:
-        try:
-            memo_request = {"shape": shape, "operation": operation, "query": query}
-            if runtime_status is not None and runtime_status.identity is not None:
-                memo_request["runtime_sha256"] = runtime_status.identity.sha256
-            memo_key = _canonical_request_sha256(memo_request)
-        except (TypeError, ValueError):
-            raise NativeHookAdapterError("native_hook_adapter_request_invalid") from None
-        if memo_key in memo:
-            return copy.deepcopy(memo[memo_key])
-    if not ensure_resident_prerequisite(home):
+    request: dict[str, object] = {}
+    tagger = OrderedJson(_WIRE)
+    response: dict[str, object] | None = None
+    encoded: dict[bool, _Built] = {}
+
+    def forward(step: dict[str, Any]) -> dict[str, object]:
+        nonlocal request, tagger, response, memo_key
+        if "build" in step:
+            compact, environment = step["build"]
+            if compact not in encoded:
+                candidate = _encode(inputs, step["layout"])
+                if candidate is None:
+                    return {"missing": True}
+                encoded[compact] = candidate
+            query, tagger = encoded[compact]
+            if queue is not None:
+                fields = step["fields"]
+                if review is None or not isinstance(fields, dict):
+                    raise NativeHookAdapterError(_INVALID)
+                selected = {name: review[name] for name in fields["copy"]}
+                query = {
+                    **query,
+                    **fields["fixed"],
+                    **{k: dict(v) if isinstance(v, Mapping) else v for k, v in selected.items()},
+                }
+            if environment:
+                query = {**query, "connector_env": dict(os.environ)}
+            request = {**step["frame"], "query": query}
+            size = _request_bytes(request)
+            if home is None or size > step["limit"]:
+                return {"bytes": size}
+            if memo is not None:
+                try:
+                    memo_key = _canonical_request_sha256(
+                        {
+                            "shape": shape,
+                            "query": query,
+                            "home": str(home),
+                            "runtime": status.identity.sha256 if status.identity is not None else None,
+                        }
+                    )
+                except (TypeError, ValueError):
+                    raise NativeHookAdapterError("native_hook_adapter_request_invalid") from None
+                if memo_key in memo:
+                    return {"bytes": size, "cached": True}
+            if not ensure_resident_prerequisite(home):
+                raise NativeHookAdapterError(_UNAVAILABLE)
+            return {"bytes": size, "query": query}
+        if home is None or "send" not in step:
+            raise NativeHookAdapterError(_INVALID)
+        if step["delay"]:
+            time.sleep(step["delay"])
+        request["request_id"] = step["send"]
+        record_native_resident_client_failure_code(None)
+        record_native_resident_client_failure_hold_key(None)
+        timeout = _remaining_seconds(limit)
+        response = _resident_request(
+            operation=step["operation"],
+            request=request,
+            guard_home=home,
+            timeout_seconds=timeout,
+            deadline_monotonic=min(limit, time.monotonic() + timeout),
+            required_feature=step["required_feature"],
+            response_schema=step["response_schema"],
+            max_request_bytes=_MAX_REQUEST_BYTES,
+            status=status,
+        )
+        if response is not None:
+            try:
+                json.dumps(response, allow_nan=False)
+            except (TypeError, ValueError):
+                raise NativeHookAdapterError(_INVALID) from None
+            return {"response": response}
+        key = native_resident_client_failure_hold_key()
+        return {
+            "code": native_resident_client_failure_code(),
+            "remaining": limit - time.monotonic(),
+            "hold": restart_hold_seconds_remaining(key) if key is not None else None,
+        }
+
+    initial: dict[str, object] = {"mode": mode, "shape": shape}
+    if queue is not None:
+        initial["queue"] = queue
+    result = driver_exchange(_CLIENT, limit, initial, forward, status=status, propagate=True)
+    _remaining_seconds(limit)
+    if not isinstance(result, dict):
         raise NativeHookAdapterError(_UNAVAILABLE)
-    response, digest = _send(
-        request, home, deadline, status=runtime_status, required_feature=required_feature, operation=operation
-    )
-    if response is None:
-        # Adapter calls have no side effects: a resident that dropped one round trip (a restart,
-        # a busy socket) gets one more inside the caller's budget. A second miss fails closed.
-        delay = _retry_delay(deadline)
-        if delay is not None:
-            if delay > 0.0:
-                time.sleep(delay)
-            response, digest = _send(
-                request, home, deadline, status=runtime_status, required_feature=required_feature, operation=operation
-            )
-    if deadline is not None and time.monotonic() > deadline:
-        # A late answer is as unusable as none: the caller's budget is spent.
-        raise NativeHookAdapterError(_DEADLINE)
-    if (
-        response is None
-        or response.get("schema") != _RESULT_SCHEMA
-        or response.get("request_id") != request["request_id"]
-        or response.get("request_sha256") != digest
-    ):
-        raise NativeHookAdapterError(_UNAVAILABLE)
-    status, code, payload = response.get("status"), response.get("code"), response.get("payload")
-    if status == "error":
-        _raise_rejection(code, payload, query)
-    if status != "ok" or code != "ok" or payload is None:
-        raise NativeHookAdapterError(_INVALID)
+    if result.get("prepared") is True:
+        if queue is not None:
+            queue.clear()
+            queue.update(result)
+        return request["query"]
+    if result.get("cached") is True and memo is not None and memo_key is not None:
+        return copy.deepcopy(memo[memo_key])
+    if "message" in result:
+        raise ClinePayloadError(result["message"])
+    if "unsupported" in result:
+        raise UnsupportedHarnessError(f"Unsupported Guard harness for action normalization: {result['unsupported']}")
+    decoder = result.get("decode")
+    if decoder not in ("ordered", "text", "plain") or response is None:
+        code = result.get("error")
+        raise NativeHookAdapterError(code if isinstance(code, str) else _UNAVAILABLE)
+    payload = response["payload"]
     try:
-        if shape in {"prepare", "envelope"}:
+        if decoder == "ordered":
             decoded = tagger.untag(payload)
-        elif shape == "text" and isinstance(payload, dict) and set(payload) == {"text"}:
-            decoded = {"text": tagger.untag(payload["text"])}
         else:
-            decoded = payload
+            if not isinstance(payload, dict):
+                raise ValueError
+            decoded = tagger.untag(payload["text"]) if decoder == "text" else payload["text"]
+            if decoded is not None and not isinstance(decoded, str):
+                raise ValueError
     except ValueError:
         raise NativeHookAdapterError(_INVALID) from None
     if memo is not None and memo_key is not None:
         memo[memo_key] = copy.deepcopy(decoded)
     return decoded
-
-
-def _send(
-    request: dict[str, object],
-    home: Path,
-    deadline: float | None,
-    *,
-    status: NativeRuntimeStatus | None = None,
-    required_feature: str = HOOK_ADAPTER_FEATURE,
-    operation: str = "hook_adapter",
-) -> tuple[dict[str, object] | None, str]:
-    request["request_id"] = f"hook-adapter-{uuid4().hex}"
-    try:
-        digest = "sha256:" + _canonical_request_sha256(request)
-    except (TypeError, ValueError):
-        raise NativeHookAdapterError("native_hook_adapter_request_invalid") from None
-    record_native_resident_client_failure_code(None)
-    record_native_resident_client_failure_hold_key(None)
-    timeout = _remaining_seconds(deadline)
-    transport_deadline = time.monotonic() + timeout
-    response = _resident_request(
-        operation=operation,
-        request=request,
-        guard_home=home,
-        timeout_seconds=timeout,
-        deadline_monotonic=transport_deadline if deadline is None else min(deadline, transport_deadline),
-        required_feature=required_feature,
-        response_schema=_RESULT_SCHEMA,
-        max_request_bytes=_MAX_REQUEST_BYTES,
-        status=status,
-    )
-    return response, digest
-
-
-def _retry_delay(deadline: float | None) -> float | None:
-    """How long to wait before one more attempt, or ``None`` to fail closed.
-
-    An older client records its local hold so this caller can wait it out
-    when there is still time. A refusal without a hold has already been
-    handled by the native restart budget.
-    """
-
-    code = native_resident_client_failure_code()
-    if code in _CLIENT_TIMEOUT_CODES:
-        return None
-    key = native_resident_client_failure_hold_key()
-    if code == RESTART_BLOCKED_CODE and key is None:
-        return None
-    remaining = math.inf if deadline is None else deadline - time.monotonic()
-    hold = restart_hold_seconds_remaining(key) if code == RESTART_BLOCKED_CODE and key is not None else 0.0
-    return hold if remaining >= hold + _RETRY_MIN_SECONDS else None
-
-
-def _raise_rejection(code: object, payload: object, query: object) -> None:
-    if code == "native_hook_adapter_cline_payload" and isinstance(payload, dict) and set(payload) == {"message"}:
-        message = payload["message"]
-        if isinstance(message, str):
-            raise ClinePayloadError(message)
-    if code == "native_hook_adapter_unsupported_harness" and isinstance(payload, dict) and set(payload) == {"harness"}:
-        harness = payload["harness"]
-        if isinstance(harness, str) and isinstance(query, Mapping) and harness == query.get("harness"):
-            raise UnsupportedHarnessError(f"Unsupported Guard harness for action normalization: {harness}")
-    reason = code if isinstance(code, str) and _RESIDENT_CODE.fullmatch(code) else _UNAVAILABLE
-    raise NativeHookAdapterError(reason)
 
 
 def _tagged(tagger: OrderedJson, value: object) -> object:
@@ -326,65 +310,70 @@ def native_review_input(
     workspace: Path | str | None,
     home_dir: Path | str | None,
     connector_candidate: bool = False,
+    queue: dict[str, object] | None = None,
+    deadline: float | None = None,
 ) -> dict[str, object]:
-    build = _envelope_builder(
-        harness,
-        _TRANSPORT["review_event"],
-        payload,
-        lambda facts: {**facts, **review},
-        workspace=workspace,
-        home_dir=home_dir,
+    if queue is not None:
+        fields = offline_availability()["pre_tool"]["queue"]["live_wait_fields"]
+        queue.update(
+            harness=harness,
+            workspace=_optional_text(workspace),
+            **{key: review[key] for key in ("exact_token", "once_only_reason")},
+            expired=False,
+            payload={key: payload[key] for _, key in fields if key in payload},
+        )
+    inputs = _inputs(harness, payload, workspace, home_dir)
+    if queue is None:
+        if review.keys() & (inputs.keys() | {"event_name", "connector_env"}):
+            raise NativeHookAdapterError(_INVALID)
+        inputs.update(review)
+    query = _call(
+        inputs,
+        guard_home=None,
+        deadline=deadline,
+        shape="review",
+        mode="connector" if connector_candidate else "review",
+        queue=queue,
+        review=review,
     )
-    request, _ = _build_request(build, "connector" if connector_candidate else "review")
-    query = request["query"]
     assert isinstance(query, dict)
     return query
 
 
-def _envelope_facts(
-    harness: str,
-    event_name: str,
-    payload: Mapping[str, object],
-    *,
-    workspace: Path | str | None,
-    home_dir: Path | str | None,
-) -> _Built:
-    """Encode the same host and payload facts for the adapter and store."""
-    tagger = OrderedJson(_WIRE)
+def _inputs(
+    harness: str, payload: Mapping[str, object], workspace: Path | str | None, home_dir: Path | str | None
+) -> dict[str, object]:
     return {
         "harness": harness,
-        "event_name": event_name,
-        "payload": _tagged(tagger, payload),
+        "payload": payload,
         "workspace": _optional_text(workspace),
         "home_dir": _optional_text(home_dir),
         "devin_project_dir": os.environ.get("DEVIN_PROJECT_DIR") or None,
         "path_env": os.environ.get("PATH") or None,
         "host": _host_facts(),
-    }, tagger
+    }
 
 
-def _envelope_builder(
-    harness: str,
-    event_name: str,
-    payload: Mapping[str, object],
-    query: Callable[[dict[str, object]], dict[str, object]],
-    *,
-    workspace: Path | str | None,
-    home_dir: Path | str | None,
-) -> _Builder:
-    """Share request framing between live revalidation and action normalization."""
-
-    def build(shrunk: bool) -> _Built | None:
-        source = payload
-        if shrunk:
-            replacements = _TRANSPORT["substitutions"]
-            if not any(key in payload for key in replacements):
+def _encode(inputs: Mapping[str, object], layout: dict[str, Any]) -> _Built | None:
+    """Apply the native field layout before a potentially oversized frame crosses the pipe."""
+    query = {**inputs, **layout["fixed"]}
+    tagger = OrderedJson(_WIRE)
+    if key := layout["tagged"]:
+        value = query[key]
+        if replacements := layout.get("replace"):
+            if not isinstance(value, Mapping) or not replacements.keys() & value.keys():
                 return None
-            source = {key: replacements.get(key, value) for key, value in payload.items()}
-        facts, tagger = _envelope_facts(harness, event_name, source, workspace=workspace, home_dir=home_dir)
-        return query(facts), tagger
-
-    return build
+            value = {name: replacements.get(name, item) for name, item in value.items()}
+        query[key] = _tagged(tagger, value)
+    else:
+        for field in query.values():
+            if (
+                isinstance(field, str)
+                and len(field) > _MAX_PLAIN_CHARS
+                and len(field.encode("utf-8", "replace")) > _MAX_PLAIN_BYTES
+            ):
+                raise NativeHookAdapterError(_REQUEST_TOO_LARGE)
+    return query, tagger
 
 
 def native_action_envelope(
@@ -399,35 +388,9 @@ def native_action_envelope(
 ) -> dict[str, object]:
     """Return the resident's typed action envelope (``GuardActionEnvelope.to_dict`` shape)."""
 
-    build = _envelope_builder(
-        harness,
-        event_name,
-        payload,
-        lambda facts: {"kind": "action_envelope", **facts},
-        workspace=workspace,
-        home_dir=home_dir,
-    )
-    result = _call(build, guard_home=guard_home, deadline=deadline, shape="envelope")
-    if not isinstance(result, dict) or set(result) != _ENVELOPE_KEYS:
-        raise NativeHookAdapterError(_INVALID)
-    return result
-
-
-def _plain(query: dict[str, object]) -> _Builder:
-    # Typed string fields cannot be chunked; one that exceeds the resident's
-    # string slot is refused here with the explicit size code, never cut.
-    for field in query.values():
-        if (
-            isinstance(field, str)
-            and len(field) > _MAX_PLAIN_CHARS
-            and len(field.encode("utf-8", "replace")) > _MAX_PLAIN_BYTES
-        ):
-            raise NativeHookAdapterError(_REQUEST_TOO_LARGE)
-
-    def build(shrunk: bool) -> _Built | None:
-        return None if shrunk else (query, OrderedJson(_WIRE))
-
-    return build
+    inputs = _inputs(harness, payload, workspace, home_dir)
+    inputs["event_name"] = event_name
+    return cast("dict[str, object]", _call(inputs, guard_home=guard_home, deadline=deadline, shape="envelope"))
 
 
 def native_command_text(
@@ -440,26 +403,8 @@ def native_command_text(
 
     if not isinstance(tool_input, Mapping):
         return None
-    name = tool_name if isinstance(tool_name, str) else None
-
-    def build(shrunk: bool) -> _Built | None:
-        if shrunk:
-            return None
-        tagger = OrderedJson(_WIRE)
-        query: dict[str, object] = {
-            "kind": "command_text",
-            "tool_name": name,
-            "tool_input": _tagged(tagger, tool_input),
-        }
-        return query, tagger
-
-    result = _call(build, guard_home=guard_home, deadline=None, shape="text")
-    if not isinstance(result, dict) or set(result) != {"text"}:
-        raise NativeHookAdapterError(_INVALID)
-    text = result["text"]
-    if text is not None and not isinstance(text, str):
-        raise NativeHookAdapterError(_INVALID)
-    return text
+    inputs = {"tool_name": tool_name if isinstance(tool_name, str) else None, "tool_input": tool_input}
+    return cast("str | None", _call(inputs, guard_home=guard_home, deadline=None, shape="text"))
 
 
 def native_workspace_label(
@@ -471,15 +416,11 @@ def native_workspace_label(
     """Return the home-relative, path-safe label for ``workspace``."""
 
     query: dict[str, object] = {
-        "kind": "workspace_label",
         "workspace": str(workspace),
         "home_dir": _optional_text(home_dir),
         "host": _host_facts(),
     }
-    result = _call(_plain(query), guard_home=guard_home, deadline=None, shape="plain")
-    if not isinstance(result, dict) or set(result) != {"text"} or not isinstance(result["text"], str):
-        raise NativeHookAdapterError(_INVALID)
-    return result["text"]
+    return cast(str, _call(query, guard_home=guard_home, deadline=None, shape="plain"))
 
 
 __all__ = [

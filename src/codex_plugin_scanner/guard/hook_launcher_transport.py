@@ -145,19 +145,28 @@ def decode_answer(payload: bytes) -> dict[str, object] | None:
     return answer if isinstance(answer, dict) else None
 
 
+def recovery_driver(deadline: float) -> Path | None:
+    """Never start a capability probe while waiting for a launch to settle."""
+    from .native_hook_direct import _DRIVER
+    from .native_runtime import native_runtime_status
+    from .native_runtime_selection import _verified_selection, verified_bundle
+
+    status = native_runtime_status(cached_only=True, deadline_monotonic=deadline)
+    selected = _verified_selection(status, str(_DRIVER["feature"])) or verified_bundle()
+    return selected[0].path if selected else None
+
+
 def inspect_reaped_sessions(reaped_leaders: list[int], deadline: float) -> dict[str, object] | None:
     """Read session membership without launching a capability probe through the held latch."""
     from .codex_hook_launch_runtime import native_launcher_call
-    from .native_runtime import _bundled_runtime_candidate, _manifest_for_bundled_identity, _validate_binary
+    from .native_runtime_selection import verified_bundle
 
     if os.name == "nt" or time.monotonic() >= deadline:
         return None
-    identity = _validate_binary(_bundled_runtime_candidate())
-    if identity is None:
+    bundle = verified_bundle()
+    if bundle is None:
         return None
-    manifest, error = _manifest_for_bundled_identity(identity)
-    if error is not None or manifest is None:
-        return None
+    identity, manifest = bundle
     return native_launcher_call(
         {
             "op": "inspect_sessions",

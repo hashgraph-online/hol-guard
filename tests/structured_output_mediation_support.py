@@ -134,6 +134,11 @@ WITHHOLD = _mediation("withhold", "structured_content_unproved")
 class _NativeRouteFixture(HookWorkerNativeMixin):
     """A daemon whose Rust edge answers with ``mediation`` already attached."""
 
+    def _native_runtime_status(self):
+        from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+        return native_runtime_status()
+
     config: object
     mediation: dict[str, object] | None = None
     captured: list[dict[str, object]] = field(default_factory=list)

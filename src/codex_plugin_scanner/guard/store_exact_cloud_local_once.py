@@ -158,9 +158,15 @@ class StoreExactCloudLocalOnceMixin:
                     # The old resident refused before dispatch, so no allow was spent.
                     fresh_review_json = None
             if fresh_review is not None:
-                from .native_hook_artifact_compose import legacy_live_allow_authorized
+                from .native_resident_query import ResidentQueryError, resident_query
 
-                fresh_allow_authorized = legacy_live_allow_authorized(fresh_review, self.guard_home)
+                try:
+                    answer = resident_query(
+                        "codex_live_allow_settle", {"fresh_review": dict(fresh_review)}, guard_home=self.guard_home
+                    )
+                    fresh_allow_authorized = answer.get("fresh_allow_authorized") is True
+                except ResidentQueryError:
+                    fresh_allow_authorized = False
                 fresh_review = None
             return call("complete_codex_live_decision", {"fresh_allow_authorized": fresh_allow_authorized})
 

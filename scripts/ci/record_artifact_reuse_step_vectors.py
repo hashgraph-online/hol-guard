@@ -15,9 +15,10 @@ walked once per claim outcome (depth first) and the paths fold into the plan
 tree the resident must answer. The resident answers the ladder asked of the
 composition queries (``saved_reuse``, ``package_reuse_settle``,
 ``trusted_override`` and ``claimed_reuse``) come from a runtime binary built at
-that commit, so the oracle keeps the compose logic it always ran:
+that commit. Use the matching Python transport from the same checkout so
+the recorder never requires a newer query driver:
 
-    HOL_GUARD_NATIVE_BINARY=<runtime at 3b8ac2e848> PYTHONPATH=src \
+    HOL_GUARD_NATIVE_BINARY=<runtime at 3b8ac2e848> PYTHONPATH=<checkout-at-3b8ac2e848>/src \
         .venv/bin/python scripts/ci/record_artifact_reuse_step_vectors.py
 
 Each vector holds the resident's inputs (``facts``) and the ``plan`` the

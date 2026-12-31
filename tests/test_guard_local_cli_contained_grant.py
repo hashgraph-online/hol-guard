@@ -13,8 +13,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard import local_cli_hook as client
+from codex_plugin_scanner.guard.native_context import _canonical_request_sha256
 from codex_plugin_scanner.guard.runtime import restricted_workspace as workspace_sink
+from codex_plugin_scanner.guard.runtime import restricted_workspace_grant_lookup as client
 from codex_plugin_scanner.guard.runtime import restricted_workspace_grant_lookup as lookup
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
 from tests import runtime_wrapper_support
@@ -59,7 +60,7 @@ def _resident(monkeypatch: pytest.MonkeyPatch, payload_value: object) -> list[di
         return {
             "schema": "guard-local-cli-hook-result.v1",
             "request_id": request["request_id"],
-            "request_sha256": "sha256:" + client._canonical_request_sha256(request),
+            "request_sha256": "sha256:" + _canonical_request_sha256(request),
             "status": "ok",
             "code": "ok",
             "payload": payload_value,

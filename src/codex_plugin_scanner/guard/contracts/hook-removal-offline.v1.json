@@ -47,6 +47,13 @@
     ]
   },
   "transport": {
+    "driver": {
+      "feature": "native-hook-removal-driver-v1",
+      "command": ["hook-removal-driver", "--stdio"],
+      "max_frame": 4194304,
+      "reply_limit": 1048576,
+      "result": "report"
+    },
     "command": "hook-removal-sweep",
     "schema": "hook-removal-sweep.v1",
     "input_limit": 1048576,

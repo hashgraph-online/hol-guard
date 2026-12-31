@@ -106,7 +106,7 @@ def test_the_latch_clears_once_the_survivor_is_confirmed_stopped(monkeypatch: py
         assert operation == {"op": "check_survivors", "pids": [pid]}
         return next(replies)
 
-    monkeypatch.setattr(launch, "native_launcher_path", lambda *_a, **_k: "validated-runtime")
+    monkeypatch.setattr(launch, "native_launcher_path", lambda *_a, **_k: sys.executable)
     monkeypatch.setattr(launch, "native_launcher_call", check)
     assert launch.hook_processes_contained() is False
     assert launch.hook_processes_contained() is False
@@ -130,15 +130,15 @@ def test_cold_launcher_resolution_can_check_the_latch(monkeypatch: pytest.Monkey
 
     def check(operation, *, launcher, deadline):
         assert operation == {"op": "check_survivors", "pids": [pid]}
-        assert launcher == "validated-runtime"
+        assert launcher == sys.executable
         calls.append(operation)
         return {"stopped": [pid]}
 
     def resolve(*, deadline, cached_only):
         assert cached_only
         assert not launch._HOOK_PROCESS_SURVIVORS_LOCK.locked()
-        assert not launch._containment_failed(deadline=deadline, launcher="validated-runtime")
-        return "validated-runtime"
+        assert not launch._containment_failed(deadline=deadline, launcher=sys.executable)
+        return sys.executable
 
     monkeypatch.setattr(launch, "native_launcher_call", check)
     monkeypatch.setattr(launch, "native_launcher_path", resolve)
@@ -154,7 +154,7 @@ def test_resolution_rechecks_the_live_latch(monkeypatch: pytest.MonkeyPatch) -> 
         assert cached_only
         assert not launch._HOOK_PROCESS_SURVIVORS_LOCK.locked()
         launch._track_survivors(None)
-        return "validated-runtime"
+        return sys.executable
 
     def unexpected(*args, **kwargs):
         raise AssertionError("must not clear an unknown survivor")
@@ -188,7 +188,7 @@ def test_resolution_miss_rechecks_a_latch_cleared_by_a_concurrent_probe(monkeypa
     def resolve(*, deadline, cached_only):
         assert cached_only
         monkeypatch.setattr(launch, "native_launcher_call", lambda *args, **kwargs: {"stopped": [731]})
-        assert not launch._containment_failed(deadline=deadline, launcher="validated-runtime")
+        assert not launch._containment_failed(deadline=deadline, launcher=sys.executable)
         return None
 
     monkeypatch.setattr(launch, "native_launcher_path", resolve)
@@ -221,7 +221,7 @@ def test_cancelled_partial_frame_cannot_commit(
     monkeypatch.setattr(subprocess, "Popen", reader)
     monkeypatch.setattr(transport, "write_to_pipe", cancel_before_commit)
     assert exchange_launch(
-        "validated-runtime",
+        sys.executable,
         {"op": "launch"},
         cwd=tmp_path,
         environment=dict(os.environ),
@@ -245,7 +245,7 @@ def test_launcher_transport_does_not_spawn_after_cancellation(monkeypatch: pytes
 
     monkeypatch.setattr(subprocess, "Popen", unexpected)
     assert exchange_launch(
-        "validated-runtime",
+        sys.executable,
         {},
         cwd=Path.cwd(),
         environment={},

@@ -10,6 +10,10 @@ pub(super) const DOMAIN: &[u8] = b"hol-guard:codex-live-prepared:v1\0";
 
 pub(crate) fn verify(input: &[u8]) -> Option<Value> {
     let envelope = crate::strict_json_value(input).ok()?;
+    verified_message(&envelope)
+}
+
+pub(super) fn verified_message(envelope: &Value) -> Option<Value> {
     let home = Path::new(envelope["guard_home"].as_str()?);
     let message = envelope["message"].as_str()?;
     let signature = envelope["signature"].as_str()?;

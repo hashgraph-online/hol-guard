@@ -1,36 +1,11 @@
-"""Authenticate a Rust Codex continuation and deliver its store notifications."""
+"""Deliver notifications for a verified store operation."""
 
 from __future__ import annotations
 
-import time
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..store import GuardStore
-
-
-def decode_prepared(store: GuardStore, args: Mapping[str, Any], deadline: float) -> dict[str, Any]:
-    from ..library_calls import LibraryCallError
-    from ..mdm.runtime_request import runtime_answer
-
-    if time.monotonic() >= deadline:
-        raise LibraryCallError("invalid_arguments")
-    try:
-        decoded = runtime_answer(
-            "codex-live-verify-v1",
-            "codex-live-verify",
-            {"guard_home": str(store.guard_home), "message": args.get("message"), "signature": args.get("signature")},
-            output_limit=6 * 1024 * 1024,
-            deadline=deadline,
-            bounded_input=True,
-            allow_bundled_helper=True,
-        )
-    except (OSError, RuntimeError, ValueError, TypeError) as exc:
-        raise LibraryCallError("invalid_arguments") from exc
-    if decoded is None or time.monotonic() >= deadline:
-        raise LibraryCallError("invalid_arguments")
-    return decoded
 
 
 def apply_store_effects(

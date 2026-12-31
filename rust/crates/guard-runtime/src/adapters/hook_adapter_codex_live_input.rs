@@ -163,6 +163,10 @@ fn precheck(
     Ok(json!({"precheck": precheck, "hook_payload": hook_payload}))
 }
 
+pub(crate) fn review_payload(input: &str) -> Option<Value> {
+    Some(OValue::Map(decode(input).ok()??).to_wire())
+}
+
 fn decode(input: &str) -> Result<Option<OMap>, Failure> {
     let parsed = match parse_mapping_lone_surrogates(input) {
         Ok(parsed) if !parsed.mapped => parsed.value,
