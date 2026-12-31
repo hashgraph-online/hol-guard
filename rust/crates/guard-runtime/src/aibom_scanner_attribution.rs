@@ -425,19 +425,30 @@ pub(crate) fn project_batch(bytes: &[u8]) -> Result<serde_json::Value, String> {
         || request.artifacts.len().saturating_mul(finding_count) > 32768
         || request.artifacts.len().saturating_mul(request.runs.len()) > 32768
         || !Path::new(&request.cwd).is_absolute()
-        || unsupported_raw(&request.cwd)
-        || request.workspace.as_deref().is_some_and(unsupported_raw)
+        || request.cwd.contains('\0')
+        || request.workspace.as_deref().is_some_and(|path| path.contains('\0'))
     {
         return Err("native_aibom_attribution_invalid_request".to_owned());
     }
-    let cwd = py_path(&request.cwd);
-    let workspace = request.workspace.as_deref().map(py_path);
-    let paths = Paths {
-        cwd: &cwd,
-        workspace: workspace.as_deref(),
-        remaining: Cell::new(100_000),
+    // A POSIX double-root spelling has different lexical semantics in Python.
+    // No projection or filesystem probe occurs in that case. The caller may
+    // take the explicit compatibility path for these request-bound rows.
+    let entries = if unsupported_raw(&request.cwd)
+        || request.workspace.as_deref().is_some_and(unsupported_raw)
+    {
+        (0..request.artifacts.len())
+            .map(|_| Entry::Unsupported)
+            .collect()
+    } else {
+        let cwd = py_path(&request.cwd);
+        let workspace = request.workspace.as_deref().map(py_path);
+        let paths = Paths {
+            cwd: &cwd,
+            workspace: workspace.as_deref(),
+            remaining: Cell::new(100_000),
+        };
+        project_entries(&request.artifacts, &request.runs, &paths, MAX_OUTPUT)?
     };
-    let entries = project_entries(&request.artifacts, &request.runs, &paths, MAX_OUTPUT)?;
     Ok(serde_json::json!({
         "schema": SCHEMA,
         "request_sha256": hex::encode(Sha256::digest(bytes)),

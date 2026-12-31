@@ -217,7 +217,27 @@ fn double_slash_root_uses_the_platform_path_grammar() {
     assert!(!unsupported_raw("example/path"));
     assert!(unsupported_raw("invalid\0path"));
     #[cfg(unix)]
-    assert!(unsupported_raw("//example/share"));
+    {
+        assert!(unsupported_raw("//example/share"));
+        let request = json!({
+            "schema": SCHEMA, "cwd": "/fixture", "workspace": "//example/share",
+            "runs": [], "artifacts": [
+                {"item_kind": "mcp_server", "artifact_type": "mcp_server", "config_path": "example/.mcp.json"},
+                {"item_kind": "agent", "artifact_type": "agent", "config_path": "example/AGENTS.md"}
+            ]
+        });
+        let wire = serde_json::to_vec(&request).unwrap();
+        let reply = project_batch(&wire).unwrap();
+        assert_eq!(reply["schema"], SCHEMA);
+        assert_eq!(reply["request_sha256"], hex::encode(Sha256::digest(&wire)));
+        assert_eq!(
+            reply["entries"],
+            json!([{"status":"unsupported"},{"status":"unsupported"}])
+        );
+        let mut malformed = request;
+        malformed["workspace"] = json!("invalid\0path");
+        assert!(project_batch(&serde_json::to_vec(&malformed).unwrap()).is_err());
+    }
     #[cfg(windows)]
     assert!(!unsupported_raw("//example/share"));
 }

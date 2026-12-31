@@ -313,3 +313,59 @@ def test_stored_export_does_not_cache_a_partial_selected_failure(
             requests, rows, SimpleNamespace(workspace_dir=tmp_path), "2026-01-01T00:00:00Z", offset=0, cached=cache
         )
     assert cache == {}
+
+
+@pytest.mark.parametrize(
+    ("command", "builder", "kind"),
+    [
+        ("inventory", "build_inventory_json_payload", "inventory"),
+        ("status", "build_aibom_status_payload", "aibom.status"),
+        ("sync", "sync_aibom_snapshots", "aibom.sync"),
+        ("export", "build_aibom_export_payload", "aibom"),
+    ],
+)
+def test_cli_selected_attribution_failure_has_structured_error(
+    monkeypatch: pytest.MonkeyPatch, command: str, builder: str, kind: str
+) -> None:
+    import argparse
+    from unittest.mock import Mock
+
+    from codex_plugin_scanner.guard.cli import commands_dispatch_records as dispatch
+
+    error = bridge.NativeAibomAttributionError("native_aibom_attribution_unavailable")
+    monkeypatch.setattr(dispatch, builder, Mock(side_effect=error))
+    monkeypatch.setattr(dispatch, "_require_guard_store", Mock())
+    monkeypatch.setattr(dispatch, "_require_guard_context", Mock())
+    emit = Mock()
+    monkeypatch.setattr(dispatch, "_emit", emit)
+    args = argparse.Namespace(json=True, aibom_command=command, sync=False)
+    if command == "inventory":
+        result = dispatch._run_guard_inventory_command(args)
+    else:
+        result = dispatch._run_guard_aibom_command(args)
+    expected: dict[str, object] = {"error": str(error)}
+    if command == "sync":
+        expected["synced"] = False
+    assert result == 1
+    emit.assert_called_once_with(kind, expected, True)
+
+
+def test_doctor_retains_other_sections_on_selected_attribution_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from unittest.mock import Mock
+
+    from codex_plugin_scanner.cli import main
+    from codex_plugin_scanner.guard.cli import commands_dispatch_admin as dispatch
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    home = tmp_path / "guard-home"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    GuardStore(home)
+    error = bridge.NativeAibomAttributionError("native_aibom_attribution_unavailable")
+    monkeypatch.setattr(dispatch, "build_aibom_status_payload", Mock(side_effect=error))
+    assert main(["guard", "doctor", "--home", str(home), "--workspace", str(workspace), "--json"]) == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output["aibom"] == {"available": False, "error": str(error)}
+    assert "native_runtime" in output and "trust" in output and "browser_protection" in output

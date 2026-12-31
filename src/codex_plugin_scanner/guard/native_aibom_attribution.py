@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import cast
 
 from .mdm.runtime_request import runtime_answer
+from .native_runner_authority import NativeRunnerAuthorityError
 
 _FEATURE = "native-aibom-scanner-attribution-v1"
 _SCHEMA = "guard.aibom-scanner-attribution.v1"
@@ -23,6 +24,10 @@ class Attribution:
     root: Path | None
     run_indices: tuple[int, ...]
     findings: tuple[tuple[int, str], ...]
+
+
+class NativeAibomAttributionError(NativeRunnerAuthorityError):
+    """Selected attribution failed; no partial inventory may be published."""
 
 
 class AttributionUnavailable(Enum):

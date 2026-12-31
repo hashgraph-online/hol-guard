@@ -41,7 +41,13 @@ from .aibom_scanner_attribution import (
     _matches_skill_cisco_run,
     _trust_root_for_artifact,
 )
-from .native_aibom_attribution import UNAVAILABLE, Attribution, Projection, materialize_attribution
+from .native_aibom_attribution import (
+    UNAVAILABLE,
+    Attribution,
+    NativeAibomAttributionError,
+    Projection,
+    materialize_attribution,
+)
 from .native_context import _native_runtime_status_memo
 from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from .trust_metadata_boundary import separate_untrusted_adapter_trust_metadata
@@ -122,7 +128,7 @@ def apply_local_trust_metadata(
 ) -> dict[str, object]:
     enriched = separate_untrusted_adapter_trust_metadata(metadata)
     if attribution is UNAVAILABLE:
-        raise NativeRunnerAuthorityError("native_aibom_attribution_unavailable")
+        raise NativeAibomAttributionError("native_aibom_attribution_unavailable")
     projection = attribution if isinstance(attribution, Attribution) else None
     domain = None
     if item_kind in _LOCAL_BASELINE_ITEM_KINDS:
