@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import time
@@ -81,12 +82,16 @@ def native_saved_decision_response(
     if token is None:
         return None
     selector: dict[str, object] = {"check": "action", "artifact_id": artifact_id, "token": token}
-    if payload is not None and native_result.get("reason_code") == _TRANSPORT["site_review"]:
+    if payload is not None and native_result.get("reason_code") in _TRANSPORT["site_review"]:
         # The resident derives a site grant's selectors from the hook itself (BP-T065), reading
         # the launch from the hook's home when no lane binds one.
-        selector.update(payload=dict(payload), review=dict(native_result))
-        if home_dir is not None:
-            selector["home_dir"] = str(home_dir)
+        # A hook too large to send is left out: the exact saved approval is still looked up.
+        # The review counts twice, since the second request repeats it as the verdict.
+        carried: dict[str, object] = {"payload": dict(payload), "review": dict(native_result)}
+        if len(json.dumps([carried, carried["review"]], default=str)) <= _TRANSPORT["limits"]["*"] - 32 * 1024:
+            selector.update(carried)
+            if home_dir is not None:
+                selector["home_dir"] = str(home_dir)
     answer = _saved_approval_response(store, harness, native_result, workspace, deadline, selector)
     return answer if isinstance(answer, dict) else None
 

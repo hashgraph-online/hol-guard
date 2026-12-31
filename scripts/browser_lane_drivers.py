@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 Call = tuple[str, dict[str, object]]
 
@@ -87,3 +88,14 @@ CHROME_DEVTOOLS = Driver(
     unseen=("--headless",),
 )
 DRIVERS = {driver.name: driver for driver in (PLAYWRIGHT, CHROME_DEVTOOLS)}
+
+
+def relay_cause(log: Path) -> str:
+    """Why the relay last had no decision: the fixed code it writes to its own error output."""
+
+    try:
+        written = log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "not written"
+    causes = re.findall(r"^hol-guard mcp-relay: no native decision: ([a-z0-9_]{1,64})\r?$", written, re.MULTILINE)
+    return causes[-1] if causes else "not named"

@@ -326,3 +326,20 @@ def test_prompt_denial_names_repair_when_the_runtime_will_not_restart(tmp_path: 
     timed_out = _unavailable_denial(tmp_path, "native_client_timed_out", "UserPromptSubmit")
     assert "hol-guard repair" not in timed_out
     assert "could not check this prompt, so it was blocked" in timed_out
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_an_unanswered_hook_logs_its_codes_and_never_the_text(monkeypatch: pytest.MonkeyPatch, expired: bool) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable as unavailable
+
+    logged: list[tuple[str, str]] = []
+    monkeypatch.setattr(unavailable, "record_reason", lambda event, detail: logged.append((event, detail)))
+    monkeypatch.setattr(unavailable, "native_resident_client_failure_code", lambda: "open /private/notes failed")
+    deadline = 0.0 if expired else None
+    unavailable.note_unanswered("native_review_deadline_exceeded", deadline)
+    unavailable.note_unanswered("could not read /private/notes", deadline)
+    late = "late=yes" if expired else "late=no"
+    assert logged == [
+        ("native_hook_unanswered", f"code=native_review_deadline_exceeded {late}"),
+        ("native_hook_unanswered", f"code=unlisted {late}"),
+    ]

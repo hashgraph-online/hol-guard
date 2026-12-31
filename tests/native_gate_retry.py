@@ -163,11 +163,14 @@ def forget_browser_sessions(store: Any) -> None:
     with closing(sqlite3.connect(store.path, timeout=5)) as connection, connection:
         # Foreign keys are off on this connection, so the ports go first and by name.
         # The asks and pauses go too, or a home's sixth ask in ten minutes is a pause instead of a card.
+        # So does what an earlier case left for Guard's relay to pair with.
         for table in (
             "guard_browser_session_ports",
             "guard_browser_sessions",
             "browser_ask_ledger",
             "browser_session_control",
+            "guard_relay_session_handoffs",
+            "guard_relay_session_pairs",
         ):
             if connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone():
                 connection.execute(f"DELETE FROM {table}")

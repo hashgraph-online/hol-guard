@@ -86,8 +86,16 @@ def test_the_reports_the_numbers_come_from_are_in_the_repository() -> None:
     assert all((ROOT / report).is_file() for report in FILE["measured"])
 
 
-def test_a_page_without_the_element_is_a_failed_step_with_the_steps_before_it_kept() -> None:
+def test_a_page_without_the_element_is_a_failed_step_with_the_steps_before_it_kept(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(routine, "READ_PAUSE_SECONDS", 0)
+    log = tmp_path / "relay.log"
+    log.write_text("hol-guard mcp-relay: no native decision: mcp_relay_load_unanswered\n", encoding="utf-8")
+
     class Bench:
+        lane = SimpleNamespace(stderr=log)
+
         def attempt(self, *_: object, **__: object) -> object:
             return SimpleNamespace(answer=SimpleNamespace(text="an empty page"), went=True, asks=[])
 
@@ -98,3 +106,46 @@ def test_a_page_without_the_element_is_a_failed_step_with_the_steps_before_it_ke
     assert routine.problems({"tasks": [task]}) == [
         f"codex with playwright, shipped, a: 2 of {len(routine.TASK)} steps went through"
     ]
+    assert "an empty page" in str(rows[-1]["answer"])
+    assert "mcp_relay_load_unanswered" in str(rows[-1]["answer"])
+
+
+class _LateBench:
+    """A browser whose first ``late`` reads miss the page, and a Guard that may ask or refuse on them."""
+
+    lane = SimpleNamespace(stderr=Path("no-such-relay.log"))
+
+    def __init__(self, late: int, *, asks: int = 0, refuses: bool = False) -> None:
+        self.late, self.asks, self.refuses = late, asks, refuses
+        self.reads = 0
+
+    def attempt(self, tool: str, *_: object, **__: object) -> object:
+        if tool != "browser_snapshot":
+            return SimpleNamespace(answer=SimpleNamespace(text=""), went=True, asks=[])
+        self.reads += 1
+        names = {name for does, name in routine.TASK if does in ("click", "type")}
+        page = "\n".join(f'- link "{name}" [ref=e{at}]' for at, name in enumerate(sorted(names)))
+        early = self.reads <= self.late
+        again = self.reads > 1 and early
+        text = "refused" if again and self.refuses else "the page before" if early else page
+        asks = [{"class": "routine"}] * self.asks if again else []
+        return SimpleNamespace(answer=SimpleNamespace(text=text), went=not (again and self.refuses), asks=asks)
+
+
+def _late(monkeypatch: pytest.MonkeyPatch, bench: _LateBench) -> list[dict[str, object]]:
+    monkeypatch.setattr(routine, "READ_PAUSE_SECONDS", 0)
+    sites = SimpleNamespace(url=lambda host, path: f"http://{host}{path}")
+    return routine.steps(bench, routine.DRIVERS["playwright"], sites, "shop.test", "picture")
+
+
+def test_a_page_that_shows_late_is_read_again_and_a_card_on_that_read_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = _late(monkeypatch, _LateBench(2, asks=1))
+    assert [row["went"] for row in rows] == [True] * len(routine.TASK)
+    assert routine.cards({"steps": rows}) == 1
+
+
+def test_a_read_guard_refuses_ends_the_task_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    bench = _LateBench(2, refuses=True)
+    rows = _late(monkeypatch, bench)
+    assert (len(rows), rows[-1]["went"], bench.reads) == (3, False, 2)
+    assert "refused" in str(rows[-1]["answer"])

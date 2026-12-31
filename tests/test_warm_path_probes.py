@@ -534,3 +534,38 @@ def test_summary_markdown_keeps_a_decision_class_from_reshaping_the_report() -> 
     assert "Reasons: `permission_deny_heading` at round 1 sample 0." in reason_line
     classes_line = next(line for line in markdown.splitlines() if line.startswith("Decision classes"))
     assert classes_line == "Decision classes baseline `ok` x2, candidate `error_-32001` x1, `ok` x1."
+
+
+def test_a_home_names_why_its_policy_was_not_published(tmp_path: Path) -> None:
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    detail = "cause=native_policy_snapshot_posture_commit_busy"
+    busy = {"event": "native_policy_posture_commit_failed", "detail": detail}
+    other = {"event": "native_policy_publication_failed", "detail": "code=native_policy_x at=module.py:1"}
+    late = {"event": "native_hook_unanswered", "detail": "code=native_review_deadline_exceeded late=yes"}
+    quiet = {"event": "daemon_started", "detail": "cause=unrelated"}
+    today = "\n".join(json.dumps(row, separators=(",", ":")) for row in (busy, quiet, busy, late))
+    (logs / "daemon.log").write_text(today, encoding="utf-8")
+    (logs / "daemon.log.2026-12-25").write_text(json.dumps(other, separators=(",", ":")), encoding="utf-8")
+    assert services.policy_causes(tmp_path) == {
+        detail: 2,
+        "code=native_policy_x": 1,
+        "unanswered code=native_review_deadline_exceeded late=yes": 1,
+    }
+    assert not services.policy_causes(tmp_path / "missing")
+
+
+def test_a_stop_that_hangs_still_ends_what_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def hang(command: list[str], *, timeout: float, **_: object) -> None:
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    alive, ended = {41}, []
+    monkeypatch.setattr(services.subprocess, "run", hang)
+    monkeypatch.setattr(services, "guard_pids", lambda *_: {41})
+    monkeypatch.setattr(services, "alive_pids", lambda: set(alive))
+    monkeypatch.setattr(services.lane_processes, "end", lambda pid, **_: (ended.append(pid), alive.discard(pid)))
+    services.stop_services(tmp_path / "hol-guard", {}, tmp_path, tmp_path / "guard", set(), tmp_path)
+    assert ended == [41]
+    assert "Guard did not stop within" in capsys.readouterr().err

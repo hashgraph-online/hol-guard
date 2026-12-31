@@ -15,6 +15,11 @@ use crate::browser_leak::relay::RESULT_SCHEMA;
 
 /// How long one answer, or the wait for it, may take.
 const LEAK_TIMEOUT: Duration = Duration::from_millis(500);
+/// How long a page load waits for an answer in all. A load that gets none is stopped, which leaves
+/// the agent on an error page, so one slow answer is not the last word: there is time for three.
+pub(super) const LOAD_TIMEOUT: Duration = DECIDE_TIMEOUT.saturating_mul(3);
+/// The pause before an unanswered load is asked about again.
+const LOAD_PAUSE: Duration = Duration::from_millis(50);
 
 impl ResidentRelayAuthority {
     /// The allowed call `message` is about to be written.
@@ -120,9 +125,6 @@ impl ResidentRelayAuthority {
         redirected: bool,
         body: &FormBody,
     ) -> Option<bool> {
-        if !self.await_feed() {
-            return None;
-        }
         let guard_home = self.facts.as_ref()?.guard_home.clone();
         let body = match body {
             FormBody::Text(text) if text.len() > MAX_FORM_BYTES => &FormBody::Unread,
@@ -136,8 +138,69 @@ impl ResidentRelayAuthority {
             "persons": crate::browser_turn::desk().is_on(),
         }});
         let payload = leak_payload(&guard_home, step)?;
-        let output = self.exchange(Path::new(&guard_home), &payload)?;
-        leaves(&output)
+        // Asking twice changes nothing: an address that takes nothing along is only noted.
+        let state_base = Path::new(&guard_home).join(STATE_DIRECTORY);
+        let Some(asked) = known(&mut self.resident, || discover(&state_base)) else {
+            defer::note(defer::LOAD_UNANSWERED);
+            return None;
+        };
+        let answer = until_answered(Instant::now() + LOAD_TIMEOUT, asked, |deadline| {
+            let answer = self.await_feed().then(|| {
+                let deadline = deadline.min(Instant::now() + DECIDE_TIMEOUT);
+                leaves(&self.exchange_until(Path::new(&guard_home), &payload, deadline)?)
+            });
+            (answer.flatten(), self.resident.as_ref().map(process))
+        });
+        if answer.is_none() {
+            defer::note(defer::LOAD_UNANSWERED);
+        }
+        answer
+    }
+}
+
+/// The process a resident runs as.
+type Process = (u32, String);
+
+pub(super) fn process(resident: &Resident) -> Process {
+    let state = &resident.state;
+    (state.process_id, state.process_start_marker.clone())
+}
+
+/// Who a page load is asked of: the `kept` resident, or else the one `find` names, which is kept.
+///
+/// It is settled before anything is sent. A resident that goes away while the load waits is then
+/// noticed, also by a relay that had talked to nobody before.
+pub(super) fn known(
+    kept: &mut Option<Resident>,
+    find: impl FnOnce() -> Option<Resident>,
+) -> Option<Process> {
+    if kept.is_none() {
+        *kept = find();
+    }
+    kept.as_ref().map(process)
+}
+
+/// The first answer `ask` gets before `deadline`; `None` when there is none in time.
+///
+/// `ask` also says who it talked to. Only `asked`, the resident from before the load, may let it go
+/// on: one that started since does not know what the agent read, and one try can already reach it.
+pub(super) fn until_answered<Who: PartialEq>(
+    deadline: Instant,
+    asked: Who,
+    mut ask: impl FnMut(Instant) -> (Option<bool>, Option<Who>),
+) -> Option<bool> {
+    loop {
+        let (answer, who) = ask(deadline);
+        if who.is_some_and(|who| who != asked) {
+            return None;
+        }
+        if answer.is_some() {
+            return answer;
+        }
+        if remaining(deadline) <= LOAD_PAUSE {
+            return None;
+        }
+        std::thread::sleep(LOAD_PAUSE);
     }
 }
 
@@ -174,6 +237,63 @@ fn leaves(output: &[u8]) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_load_is_asked_about_again_after_a_missed_answer() {
+        for answer in [true, false] {
+            let mut asked = 0;
+            let got = until_answered(Instant::now() + Duration::from_secs(5), 1, |_| {
+                asked += 1;
+                // The second try finds no resident for a moment.
+                ((asked == 3).then_some(answer), (asked != 2).then_some(1))
+            });
+            assert_eq!((got, asked), (Some(answer), 3));
+        }
+    }
+
+    #[test]
+    fn a_page_load_with_an_answer_is_asked_about_once() {
+        let mut asked = 0;
+        let got = until_answered(Instant::now() + LOAD_TIMEOUT, 1, |_| {
+            asked += 1;
+            (Some(true), Some(1))
+        });
+        assert_eq!((got, asked), (Some(true), 1));
+    }
+
+    #[test]
+    fn a_page_load_nobody_answers_stays_stopped_and_ends_in_time() {
+        let started = Instant::now();
+        let mut asked = 0;
+        let got = until_answered(started + Duration::from_secs(1), 1, |_| {
+            asked += 1;
+            (None, Some(1))
+        });
+        assert_eq!(got, None);
+        assert!(asked > 1);
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn after_a_missed_answer_a_restarted_resident_cannot_let_the_page_load() {
+        let mut asked = 0;
+        let got = until_answered(Instant::now() + Duration::from_secs(5), 1, |_| {
+            asked += 1;
+            ((asked == 2).then_some(false), (asked == 2).then_some(2))
+        });
+        assert_eq!(got, None);
+    }
+
+    #[test]
+    fn a_resident_that_restarted_before_the_first_answer_cannot_let_the_page_load() {
+        let first = |before, who| {
+            until_answered(Instant::now() + LOAD_TIMEOUT, before, |_| {
+                (Some(false), Some(who))
+            })
+        };
+        assert_eq!(first(1, 2), None);
+        assert_eq!(first(1, 1), Some(false));
+    }
 
     #[test]
     fn only_the_residents_own_word_confirms_an_answer() {
