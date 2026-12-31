@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { openNetwork, openSection } from "./network-enrollment-fixtures";
 
 const device = "device:" + "a".repeat(64);
@@ -336,4 +337,60 @@ test("reviewing a request keeps the unsent note in Context", async ({ page }) =>
   await expect(note).toBeHidden();
   await openSection(page, "Context");
   await expect(note).toHaveValue("Keep the retry limit at three");
+});
+
+test("an app note keeps its source after reviewing access", async ({ page }) => {
+  await openNetwork(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs",
+      mls_epoch: 1, can_invite: true, device_enrollment_ref: device,
+      context_recipients: [{ key_id: "peer", uaid: "uaid:aid:design" }] }],
+  } }));
+  await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
+  await page.route("**/v1/agent-network/agents", route => route.fulfill({ json: { recovery_required: false, items: [
+    { network_id: "alpha", agent_id: "local-codex", state: "local", provider: "codex", display_name: "This device", fingerprint_prefix: "" },
+  ] } }));
+  const ready = JSON.parse(readFileSync(new URL("../src/context-assistance/fixtures/intent-state.json", import.meta.url), "utf8")).native_test.ready_observation;
+  const preferences = { ...ready.preferences, features: { ...ready.preferences.features, agent_context: true, shared_agents: true },
+    storage: { ...ready.preferences.storage, mode: "sqlite" } };
+  await page.route(/\/v1\/context-assistance(?:\/installations)?$/, route => route.fulfill({ json: {
+    ...ready, preferences, effective_preferences: preferences, capabilities: { shared_agents: true, private_persistence: true },
+    runtime: { ...ready.runtime, shared_compile_verified: true, persistence_compile_verified: true },
+  } }));
+  const revision = { epoch: "e".repeat(64), version: "1" };
+  const scope = { workspace: "/projects/Design", app: "codex", scope_id: "selected", sources: [], policy_revision: "f".repeat(64),
+    sharing: { mode: "shared_broker", client_lease_seconds: 300, notes: { read: true, propose: true, documents: 1, revision } },
+    network_context_admission: true, revoked: false, retained_contexts: 0 };
+  const note = { proposal_id: "suggestion", connection_id: null, state: "admitted", basis_snapshot: "a".repeat(64),
+    expected: revision, basis: {}, data_role: true };
+  let verified = true;
+  await page.route("**/v1/context-assistance/workspace", route => {
+    const { action } = route.request().postDataJSON().input;
+    if (action === "proposal" && !verified) return route.fulfill({ status: 503, json: { code: "context_unavailable" } });
+    return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: {
+      agent_sessions: [], scopes: [scope], scope, proposals: [{ ...note, documents: 1, bytes: 12 }],
+      proposal: { ...note, documents: [{ id: "note:one", text: "Retry thrice", start_line: 1 }], current_documents: null,
+        current_revision: revision, approved_addition_id: "note:one", approval_grant: false, source_access: "available", source_states: [] },
+    } } });
+  });
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  await page.getByRole("button", { name: "Manage Codex", exact: true }).click();
+  const suggestions = page.getByRole("button", { name: "Review suggestions from Codex" });
+  const connect = page.getByRole("button", { name: "Connect Codex to a project" });
+  await expect(suggestions.or(connect)).toBeVisible();
+  if (await connect.isVisible()) await connect.click();
+  await suggestions.click();
+  await page.getByRole("button", { name: "Review suggestion 1" }).click();
+  await page.getByRole("button", { name: "Use approved note" }).click();
+  verified = false;
+  await page.getByRole("button", { name: "Draft a Cluster message" }).click();
+  const retry = page.getByRole("button", { name: "Check note again" });
+  await expect(retry).toBeVisible();
+  await openSection(page, "Access");
+  await expect(retry).toBeHidden();
+  await openSection(page, "Context");
+  await expect(page.getByText(/^Opened from Codex/)).toBeVisible();
+  verified = true;
+  await retry.click();
+  await expect(page.getByRole("textbox", { name: /^Context|Unsent note/ })).toHaveValue("Retry thrice");
 });

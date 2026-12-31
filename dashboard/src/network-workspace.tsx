@@ -120,6 +120,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   }, [onlyDestination, openAgentPicker]);
   // A failed refresh keeps the draft mounted. Only live status supplies recipients and the epoch.
   const keepContext = activeTab === "access" && !!section?.keepContext;
+  const openNote = section?.route === route && (activeTab === "context" || keepContext) ? section : undefined;
   const contextNetwork = activeTab === "context" || keepContext ? savedNetwork : undefined;
   const contextUnavailable = !!contextNetwork && statusUnavailable;
   const [destination, setDestination] = useState('');
@@ -180,13 +181,13 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
 
   // Reviewing a request must not discard an unsent note, so Context stays mounted behind Access.
   function openAccess() {
-    flushSync(() => setSection({ route, tab: "access", keepContext: activeTab === "context" || keepContext }));
+    flushSync(() => setSection({ ...openNote, route, tab: "access", keepContext: activeTab === "context" || keepContext }));
     accessTab.current?.focus();
   }
   function openTab(tab: ClusterTab) {
     if (tab !== activeTab) setMessage(null);
     if (tab === "audit") setAuditRevision(value => value + 1);
-    if (tab === "context") openContext();
+    if (tab === "context") openContext(openNote?.project, openNote?.suggestion);
     else if (tab === "access") openAccess();
     else setSection({ route, tab });
   }
@@ -194,7 +195,6 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     openAccess();
     reviewClusterRequest();
   }
-
   function openAllNetworks() {
     if (unconfirmedSetup.delete(route)) {
       setupListeners.forEach(listener => listener());
