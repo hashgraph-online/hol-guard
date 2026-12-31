@@ -269,6 +269,11 @@ fn explicit_npm_selector_allow_requires_consistent_configured_source_evidence() 
         "XDG_CONFIG_DIRS",
         "NODE_OPTIONS",
         "NODE_PATH",
+        "NODE_TLS_REJECT_UNAUTHORIZED",
+        "PREFIX",
+        "DESTDIR",
+        "pnpm_config_registry",
+        "COREPACK_NPM_REGISTRY",
         "PATH",
     ] {
         let id = identity_with_env_keys(&args, &[key.to_owned()]);
@@ -307,6 +312,22 @@ fn explicit_npm_selector_allow_requires_consistent_configured_source_evidence() 
 }
 
 #[test]
+fn a_prefixed_exact_version_needs_the_same_source_evidence() {
+    let item = program_item(
+        launch("package-launcher", Some("npx"), Some("rei-skills@v6.2.0")),
+        &[("read", "allow")],
+        "external",
+    );
+    let args = ["-y", "rei-skills@v6.2.0", "mcp"];
+    assert_eq!(
+        decide_one(&item, identity(&args), "review", "read", false),
+        Some("allow")
+    );
+    let id = identity_with_env_keys(&args, &["HOME".to_owned()]);
+    assert_eq!(decide_one(&item, id, "review", "read", false), None);
+}
+
+#[test]
 fn unversioned_and_range_allow_keep_their_prior_environment_contract() {
     let item = program_item(
         launch("package-launcher", Some("npx"), Some("rei-skills")),
@@ -335,7 +356,7 @@ fn unversioned_and_range_allow_keep_their_prior_environment_contract() {
 fn new_source_proof_guard_scope_is_exact_stable_npm_versions() {
     use crate::mcp_package_sources::exact_stable_npm_version;
 
-    for version in ["0.0.0", "1.2.3", "12.34.56"] {
+    for version in ["0.0.0", "1.2.3", "12.34.56", "v1.2.3", "=1.2.3", "=v1.2.3"] {
         assert!(exact_stable_npm_version(version), "{version}");
     }
     for version in [
@@ -350,6 +371,10 @@ fn new_source_proof_guard_scope_is_exact_stable_npm_versions() {
         "1.2.3\n",
         "1.2.3-rc.1",
         "1.2.3+build",
+        "v1.2",
+        "vv1.2.3",
+        "v=1.2.3",
+        "v^1.2.3",
     ] {
         assert!(!exact_stable_npm_version(version), "{version}");
     }

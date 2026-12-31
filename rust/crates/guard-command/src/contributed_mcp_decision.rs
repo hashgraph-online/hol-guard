@@ -475,7 +475,9 @@ fn default_package_environment(env_keys: Option<&Value>, selected_npm: bool) -> 
             .any(|prefix| normalized.starts_with(prefix))
             || normalized.ends_with(":registry")
             || (selected_npm
-                && (normalized.starts_with("bun_")
+                && (["bun_", "pnpm_config_", "corepack_"]
+                    .iter()
+                    .any(|prefix| normalized.starts_with(prefix))
                     || matches!(
                         normalized.as_str(),
                         "home"
@@ -488,6 +490,9 @@ fn default_package_environment(env_keys: Option<&Value>, selected_npm: bool) -> 
                             | "xdg_config_dirs"
                             | "node_options"
                             | "node_path"
+                            | "node_tls_reject_unauthorized"
+                            | "prefix"
+                            | "destdir"
                             | "path"
                     ))))
     })

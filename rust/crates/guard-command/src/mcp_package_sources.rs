@@ -7,10 +7,13 @@ use crate::mcp_decision::{package_launcher_name, package_token, stable_digest};
 const LEGACY_SOURCE_FLAGS: &[&str] = &["--registry", "--index-url", "--extra-index-url", "--index"];
 
 /// Whether a selector names one stable npm version, not a range or tag.
+/// npm reads `v1.2.3`, `=1.2.3` and `=v1.2.3` as that same single version.
 pub(crate) fn exact_stable_npm_version(value: &str) -> bool {
     let part = |s: &str| {
         !s.is_empty() && (s == "0" || !s.starts_with('0')) && s.bytes().all(|b| b.is_ascii_digit())
     };
+    let value = value.strip_prefix('=').unwrap_or(value);
+    let value = value.strip_prefix('v').unwrap_or(value);
     let mut parts = value.split('.');
     (0..3).all(|_| parts.next().is_some_and(part)) && parts.next().is_none()
 }
