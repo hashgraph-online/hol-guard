@@ -13,7 +13,7 @@ use regex::Regex;
 use super::super::{loopback, NODE_RELATIVE};
 use super::{
     changes_directory, launched_program, program, read_graph, sources_stay, writes, Entry,
-    Language, PathContext, Program,
+    Language, PathContext, Program, COMPUTED_MEMBER,
 };
 
 /// A load of a module. A comment before the name hides it from the reader.
@@ -64,6 +64,47 @@ static REPLACES_LOADER: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+/// `process` or the global object asked for a member whose name is worked out,
+/// or handed on under another name, so that a member that replaces code, as
+/// `getBuiltinModule`, is reached without being named.
+static HANDS_ON_PROCESS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?x)
+        \b(?:process|globalThis|global)\s*(?:\?\.\s*)?\[
+        | (?:[^=!]=|=>|[(,:?\[{]|&&|\|\||\breturn\b|\.\.\.)\s*(?:globalThis\s*\.\s*|global\s*\.\s*)?
+          (?:process|globalThis|global)\s*(?:[;,)\]}\r\n]|\|\||\?\?|$)
+        | \bimport\s+(?:\*\s*as\s+\w+|[A-Za-z_$][\w$]*|\{[^}]*\bdefault\b[^}]*\})\s*from\s*["'](?:node:)?process["']
+        | \b(?:require|import)\s*\(\s*["'](?:node:)?process["']\s*\)
+        | ["'`]\s*\.\s*concat\s*\(
+        | ["'`]\s*,?\s*\]\s*\.\s*join\s*\(\s*(?:""|''|``)\s*\)
+        "#,
+    )
+    .unwrap()
+});
+/// TypeScript's `globalThis as any`, which an ordinary program writes to keep
+/// one value of its own. Beside a member whose name is worked out, or a lookup
+/// that takes the name as an argument, it may reach any other.
+static RETYPED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?:process|globalThis|global)\s+(?:as|satisfies)\b").unwrap());
+static LOOKS_UP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bReflect\b|\bObject\s*\.\s*(?:values|entries|assign|create|getOwn\w+)\b").unwrap()
+});
+
+/// Whether the program names each member it asks of `process` and of the
+/// global object.
+fn names_process_members(code: &str) -> bool {
+    // The usual import keeps the name, so it hands nothing on.
+    let code = USUAL_IMPORT.replace_all(code, "");
+    !HANDS_ON_PROCESS.is_match(&code)
+        && !(RETYPED.is_match(&code)
+            && (LOOKS_UP.is_match(&code) || COMPUTED_MEMBER.is_match(&code)))
+}
+static USUAL_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"\bimport\s+process\s+from\s*["'](?:node:)?process["']|\bprocess\s*=\s*require\s*\(\s*["'](?:node:)?process["']\s*\)"#,
+    )
+    .unwrap()
+});
 /// The module that holds the loader.
 const LOADER: &[&str] = &["module", "node:module"];
 
@@ -90,6 +131,7 @@ fn names(code: &str) -> impl Iterator<Item = Option<&str>> {
 /// whose file is read, and the loader runs that file as it stands.
 pub(super) fn named(code: &str) -> bool {
     !REPLACES_LOADER.is_match(code)
+        && names_process_members(code)
         && names(code).all(|name| {
             name.is_some_and(|name| {
                 FOLLOWED.is_match(name) && !LOADER.contains(&name) && !writes::runs_data(name)

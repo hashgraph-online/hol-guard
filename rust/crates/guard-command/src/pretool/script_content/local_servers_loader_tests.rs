@@ -79,3 +79,62 @@ fn a_program_that_leaves_the_loader_alone_keeps_its_port() {
     }
     assert!(refused.is_empty(), "{refused:#?}");
 }
+
+#[test]
+fn a_program_that_hands_on_process_or_hides_a_name_earns_no_port() {
+    let mut missed = Vec::new();
+    for extra in [
+        "globalThis.process['getBuiltin'.concat('Module')]('module');",
+        "process?.['getBuiltin'.concat('Module')]('module');",
+        "globalThis['pro'.concat('cess')].version;",
+        "global[name].version;",
+        "const held = process; held[name]('module');",
+        "const held = globalThis.process; held[name]('module');",
+        "const held = process\nheld[name]('module');",
+        "const held = global || {}; held[name].version;",
+        "const held = { process };",
+        "const all = { ...process };",
+        "Object.values(globalThis);",
+        "Reflect.get(process, name)('module');",
+        "start(process);",
+        "const get = () => process;",
+        "import held from 'node:process'; held[name]('module');",
+        "import * as held from 'process'; held[name]('module');",
+        "import { default as held } from 'process'; held[name]('module');",
+        "const held = require('process'); held[name]('module');",
+        "const held = globalThis as any; held[name].version;",
+        "const held = Reflect.get(globalThis as any, name);",
+        "const name = 'getBuiltin'.concat('Module');",
+        "const name = ['getBuiltin', 'Module'].join('');",
+    ] {
+        let source = format!("{OPEN}{extra}\n");
+        if stays("node server.js", 0, &[&source]) || stays("node server.js", 0, &[OPEN, extra]) {
+            missed.push(extra);
+        }
+    }
+    assert!(missed.is_empty(), "{missed:#?}");
+}
+
+#[test]
+fn a_program_that_names_what_it_asks_of_process_keeps_its_port() {
+    let mut refused = Vec::new();
+    for extra in [
+        "import process from 'node:process';",
+        "const process = require('process');",
+        "const port = process.env.PORT || 3000;",
+        "const { PORT = '3000' } = process.env;",
+        "process.on('SIGINT', () => process.exit(0));",
+        "if (typeof process !== 'undefined') console.log(process.pid);",
+        "const kept = globalThis as unknown as { store?: object }; kept.store = {};",
+        "globalThis.store = globalThis.store || {};",
+        "const text = ['one', 'two'].join(' ');",
+        "const all = [1].concat([2]);",
+        "// Hand the work to another process.",
+    ] {
+        let source = format!("{OPEN}{extra}\n");
+        if !stays("node server.js", 0, &[&source]) {
+            refused.push(extra);
+        }
+    }
+    assert!(refused.is_empty(), "{refused:#?}");
+}
