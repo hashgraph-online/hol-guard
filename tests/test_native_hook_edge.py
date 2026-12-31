@@ -291,77 +291,63 @@ def test_edge_decoder_rejects_a_malformed_transition_observation_stamp(value: ob
     assert _decode_edge({**_edge_result(), "transition_hook_observation": value}) is None
 
 
-def test_readback_uses_only_the_queued_reason_without_starting_a_helper(monkeypatch) -> None:
-    from codex_plugin_scanner.guard import native_hook_edge_envelope as envelope
+def test_readback_uses_only_the_queued_reason_without_starting_a_helper(tmp_path, monkeypatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+    from tests.test_native_review_connector_setup import _pause
 
-    monkeypatch.setattr(envelope, "_completion_fields", lambda *_: pytest.fail("unexpected helper"))
-    verdict = {"decision": "deny", "reason": "original"}
-    fields = {"reason": "setup"}
-    row = {"connector_setup": {"setup_reason": "setup", "verdict_fields": fields}}
-    assert envelope.queued_review_verdict(verdict, row, None) == {"decision": "deny", "reason": "setup"}
-    fields["reason"] = "different"
-    assert envelope.queued_review_verdict(verdict, row, None) == verdict
-    fields.update(reason="setup", decision="allow")
-    assert envelope.queued_review_verdict(verdict, row, None) == verdict
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_a, **_k: pytest.fail("unexpected helper"))
+    for stamp, accepted in (
+        ({"reason": "connector setup text"}, True),
+        ({"reason": "different"}, False),
+        ({"reason": "connector setup text", "decision": "allow"}, False),
+    ):
+        setup = {"setup_reason": "connector setup text", "verdict_fields": stamp, "private": "omitted"}
+        text, writes, _ = _pause(tmp_path, monkeypatch, ask=True, setup=setup, read_back=True)
+        assert len(writes) == 1
+        assert ("connector setup text" in text) == accepted
+        assert "different" not in text and "omitted" not in text
+        assert json.loads(text).get("decision") != "allow"
+
+
+def _settled_transition(rendered, stamp, deadline=None):
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import edge_projection
+
+    facts: dict[str, object] = {
+        "edge": {"event_name": "PostToolUse", "harness_response": rendered, "transition_hook_observation": stamp},
+        "accepted": True,
+        "uncertain": True,
+        "deferred": False,
+        "combined": False,
+    }
+    return edge_projection(facts, None, deadline, lambda _: pytest.fail("unexpected callback"))
 
 
 def test_completion_cannot_change_a_settled_decision_or_leak_row_data(monkeypatch) -> None:
     from codex_plugin_scanner.guard.mdm import runtime_request
-    from codex_plugin_scanner.guard.native_hook_edge_envelope import completed_harness_response, queued_review_verdict
 
-    sent = []
-
-    def malformed(feature, command, request, **kwargs):
-        assert feature == "native-hook-completion-fields-v1"
-        assert command == "hook-edge-handoff"
-        assert kwargs["allow_bundled_helper"] is True
-        assert kwargs["deadline"] <= deadline
-        sent.append(request)
-        return {"fields": {"reason": "override", "decision": "allow", "guard_transition_observation": {}}}
-
-    monkeypatch.setattr(runtime_request, "runtime_answer", malformed)
-    deadline = time.monotonic() + 0.5
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_a, **_k: pytest.fail("unexpected helper"))
     verdict = {"decision": "deny", "reason": "original"}
-    row = {"connector_setup": {"setup_reason": "setup", "private": "omitted"}, "raw_command_text": "omitted"}
-    assert queued_review_verdict(verdict, row, deadline) == verdict
-    stamp = {"observation": {"request_id": "abc"}}
-    assert completed_harness_response(verdict, {"transition_hook_observation": stamp}, deadline) == verdict
-    assert sent == [
-        {"completion_fields": {"kind": "queued_review", "setup_reason": "setup"}},
-        {"completion_fields": {"kind": "transition", "transition": stamp}},
-    ]
+    stamp = {"observation": {"request_id": "abc"}, "decision": "allow", "private": "omitted"}
+    result = _settled_transition(verdict, stamp)
+    assert result["response"] == {**verdict, "guard_transition_observation": {"request_id": "abc"}}
 
 
-def test_a_diagnostic_observation_gets_longer_than_a_queued_reason(monkeypatch) -> None:
+def test_completion_uses_the_worker_deadline_without_a_separate_helper(monkeypatch) -> None:
     from codex_plugin_scanner.guard.mdm import runtime_request
-    from codex_plugin_scanner.guard.native_hook_edge_envelope import completed_harness_response, queued_review_verdict
 
-    limits: list[float] = []
-
-    def answer(*_args, **kwargs):
-        limits.append(kwargs["deadline"] - time.monotonic())
-
-    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_a, **_k: pytest.fail("unexpected helper"))
     stamp = {"observation": {"request_id": "abc"}}
-    queued_review_verdict({"decision": "deny"}, {"connector_setup": {"setup_reason": "setup"}}, None)
-    completed_harness_response({"decision": "deny"}, {"transition_hook_observation": stamp}, None)
-    completed_harness_response({"decision": "deny"}, {"transition_hook_observation": stamp}, time.monotonic() + 0.5)
-    assert limits[0] <= 1.0 < 3.0 < limits[1] <= 4.0
-    assert limits[2] <= 0.5
+    assert not _settled_transition({"decision": "deny"}, stamp, time.monotonic() - 1)
 
 
-def test_transition_readback_rejects_numeric_substitution_and_omits_unrelated_fields(monkeypatch) -> None:
-    from codex_plugin_scanner.guard import native_hook_edge_envelope as envelope
-
-    def changed(stamp, deadline):
-        assert stamp == {"kind": "transition", "transition": {"observation": {"verified": True}}}
-        return {"guard_transition_observation": {"verified": 1}}
-
-    monkeypatch.setattr(envelope, "_completion_fields", changed)
+def test_transition_readback_rejects_numeric_substitution_and_omits_unrelated_fields() -> None:
     rendered = {"decision": "deny", "guard_transition_observation": {"verified": 1}}
-    edge = {"transition_hook_observation": {"observation": {"verified": True}, "private": "omitted"}}
-    assert envelope.completed_harness_response(rendered, edge) == {"decision": "deny"}
-    assert "guard_transition_observation" in rendered
+    stamp = {"observation": {"verified": True}, "private": "omitted"}
+    response = _settled_transition(rendered, stamp)["response"]
+    assert response["guard_transition_observation"]["verified"] is True
+    assert set(response) == {"decision", "guard_transition_observation"}
+    original = rendered["guard_transition_observation"]
+    assert isinstance(original, dict) and type(original["verified"]) is int
 
 
 def test_harness_response_forwards_only_the_rust_transition_observation() -> None:
@@ -373,7 +359,8 @@ def test_harness_response_forwards_only_the_rust_transition_observation() -> Non
             "observation": {"schema": "hol-guard.transition-hook-observation.v1", "request_id": "request"},
         },
     }
-    assert _edge_harness_response(edge)["guard_transition_observation"] == {
+    result = _settled_transition(edge["harness_response"], edge["transition_hook_observation"])
+    assert _edge_harness_response({"harness_response": result["response"]})["guard_transition_observation"] == {
         "schema": "hol-guard.transition-hook-observation.v1",
         "request_id": "request",
     }

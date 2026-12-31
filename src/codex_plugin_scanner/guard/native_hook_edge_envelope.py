@@ -8,77 +8,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .native_hook_availability import _same_field, offline_availability, projected_route
+from .native_hook_availability import offline_availability, projected_route
 from .native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY
 from .native_stdio import NestedExchange, Responder, driver_exchange
 
 _MAX_REQUEST_BYTES = 6 * 1024 * 1024
-_COMPLETION = offline_availability()["pre_tool"]["completion"]
-
-
-def _completion_fields(stamp: Mapping[str, object], deadline: float | None) -> dict[str, object]:
-    """Project a stored stamp without replaying the operation or sending its payload."""
-    from .mdm.runtime_request import runtime_answer
-
-    now = time.monotonic()
-    if deadline is not None and now >= deadline:
-        return {}
-    limit = now + _COMPLETION[str(stamp["kind"])]["timeout_ms"] / 1000
-    try:
-        answer = runtime_answer(
-            _COMPLETION["feature"],
-            _COMPLETION["command"],
-            {"completion_fields": stamp},
-            deadline=limit if deadline is None else min(limit, deadline),
-            bounded_input=True,
-            output_limit=_MAX_REQUEST_BYTES,
-            allow_bundled_helper=True,
-        )
-    except (OSError, RuntimeError, TypeError, ValueError):
-        return {}
-    fields = answer.get("fields") if answer else None
-    return fields if isinstance(fields, dict) else {}
-
-
-def _complete(
-    kind: str, rendered: Mapping[str, object], row: Mapping[str, object], deadline: float | None
-) -> dict[str, object]:
-    from .native_execution import _matches_variant
-
-    reply = dict(rendered)
-    spec = _COMPLETION[kind]
-    source = row.get(spec["source"])
-    if not isinstance(source, dict):
-        return reply
-    key, output = spec["input"], spec["output"]
-    expected = source.get(key)
-    wrapper = spec.get("wrapper")
-    previous = reply.pop(output, None) if wrapper else None
-    if not _matches_variant(source, {key: spec["type"]}, extensible=True):
-        return reply
-    stamp = spec.get("stamp")
-    if wrapper and _same_field(previous, expected):
-        fields = {output: previous}
-    elif stamp and stamp in source:
-        fields = source[stamp]
-    else:
-        body = {key: expected}
-        fields = _completion_fields({"kind": kind, **({wrapper: body} if wrapper else body)}, deadline)
-    if isinstance(fields, dict) and fields.keys() == {output} and _same_field(fields[output], expected):
-        reply[output] = expected
-    return reply
-
-
-def queued_review_verdict(
-    verdict: Mapping[str, object], queued: Mapping[str, object], deadline: float | None
-) -> Mapping[str, object]:
-    return _complete("queued_review", verdict, queued, deadline)
-
-
-def completed_harness_response(
-    rendered: Mapping[str, object], edge: Mapping[str, object], deadline: float | None = None
-) -> dict[str, object]:
-    return _complete("transition", rendered, edge, deadline)
 
 
 def queue_delivery(harness: str, stamp: object, deadline: float | None) -> tuple[str, float] | None:

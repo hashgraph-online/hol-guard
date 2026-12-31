@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from ..native_hook_availability import offline_availability
 from ..native_hook_direct import _DRIVER as _DRIVER
 from ..native_hook_direct import dispatch_native_review
-from ..native_hook_edge_envelope import completed_harness_response
 from ..native_hook_render import (
     native_allowed_exact_command_block_response,
     native_posture_granted,
@@ -42,11 +41,11 @@ from .hook_worker_unavailable import structured_outage_overlay, unavailable_even
 
 
 def _edge_harness_response(edge: Mapping[str, object], deadline: float | None = None) -> dict[str, object]:
-    """Return the native rendering, including observations from legacy edges."""
+    """The worker completes transition observations before handing off the reply."""
     rendered = edge["harness_response"]
     if not isinstance(rendered, dict):
         raise ValueError(_OUTAGES["invalid"]["reason_code"])
-    return completed_harness_response(rendered, edge, deadline)
+    return rendered
 
 
 _OUTAGES = offline_availability()["pre_tool"]["outages"]
