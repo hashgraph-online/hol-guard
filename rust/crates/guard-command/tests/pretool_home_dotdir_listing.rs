@@ -236,7 +236,7 @@ fn claude_memory_indexes_read_across_projects() {
             absolute.as_str(),
         ] {
             assert_eq!(
-                action(&home, harness, command),
+                shell_action(&home, harness, command),
                 "allow",
                 "{harness}: {command}"
             );
@@ -269,7 +269,11 @@ fn wildcard_directories_outside_harness_notes_keep_review() {
         "cat ~/.claude/projects/[p-]*/memory/MEMORY.md",
         "cat ~/.claude/projects/*/missing/MEMORY.md",
     ] {
-        assert_ne!(action(&home, "claude-code", command), "allow", "{command}");
+        assert_ne!(
+            shell_action(&home, "claude-code", command),
+            "allow",
+            "{command}"
+        );
     }
 }
 
@@ -282,7 +286,7 @@ fn memory_index_globs_over_links_and_hidden_projects_keep_review() {
     std::fs::create_dir_all(elsewhere.join("memory")).unwrap();
     std::fs::write(elsewhere.join("memory/MEMORY.md"), "# Elsewhere\n").unwrap();
     std::os::unix::fs::symlink(&elsewhere, outside.join(".claude/projects/linked")).unwrap();
-    assert_ne!(action(&outside, "claude-code", command), "allow");
+    assert_ne!(shell_action(&outside, "claude-code", command), "allow");
 
     let transcript = memory_home("memory-glob-transcript");
     let memory = transcript.join(".claude/projects/q/memory");
@@ -292,13 +296,13 @@ fn memory_index_globs_over_links_and_hidden_projects_keep_review() {
         memory.join("MEMORY.md"),
     )
     .unwrap();
-    assert_ne!(action(&transcript, "claude-code", command), "allow");
+    assert_ne!(shell_action(&transcript, "claude-code", command), "allow");
 
     let hidden = memory_home("memory-glob-hidden");
     let memory = hidden.join(".claude/projects/.archive/memory");
     std::fs::create_dir_all(&memory).unwrap();
     std::fs::write(memory.join("MEMORY.md"), "# Hidden\n").unwrap();
-    assert_ne!(action(&hidden, "claude-code", command), "allow");
+    assert_ne!(shell_action(&hidden, "claude-code", command), "allow");
 }
 
 #[test]
@@ -375,6 +379,16 @@ fn note_folder_patterns_over_anything_else_keep_review() {
         ".ssh/config",
         "cat ~/.agents/skills/*/SKILL.md",
     );
+    // No environment is stamped here, so the shell's HOME is the runner's own
+    // and `~` names another folder than the home these files are in.
+    let home = memory_home("note-glob-other-shell-home");
+    for command in [
+        "cat ~/.codex/plans/*.md",
+        "cat ~/.claude/projects/*/memory/MEMORY.md",
+    ] {
+        let answer = action(&home, "claude-code", command);
+        assert!(answer != "allow" && answer != "warn", "{command}");
+    }
     // A quoted `~` is a folder of that name in the project, not the home.
     let home = memory_home("note-glob-quoted");
     std::fs::create_dir_all(home.join("work/project/~/.codex/plans")).unwrap();

@@ -42,7 +42,7 @@ pub(super) fn harness_directory_glob_matches(
             .iter()
             .all(|component| super::plain_component(component))
         || !super::super::verified_path_context(context.home_dir, context.cwd)
-        || !super::no_entry_named_tilde(root, context)
+        || !super::tilde_names_home(root, context)
     {
         return None;
     }
@@ -129,10 +129,6 @@ fn harness_note(word: &str, path: &Path, context: super::super::super::PathConte
     super::readable_match(word, name, base, context)
         && std::fs::canonicalize(path).is_ok_and(|canonical| {
             notes::harness_home_document(&canonical, context.home_dir)
-                || (super::tilde_names_home(word, context)
-                    && crate::pretool::read_paths::agent_skill_document(
-                        &canonical,
-                        context.home_dir,
-                    ))
+                || crate::pretool::read_paths::agent_skill_document(&canonical, context.home_dir)
         })
 }
