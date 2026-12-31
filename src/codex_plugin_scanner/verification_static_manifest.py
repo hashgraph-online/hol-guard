@@ -45,9 +45,7 @@ def _read_json(plugin_dir: Path, path: Path) -> dict[str, object] | list[object]
 
 
 def _is_safe_relative_asset(plugin_dir: Path, value: str) -> bool:
-    return is_safe_relative_path(
-        plugin_dir, value, require_prefix=True, require_exists=True
-    )
+    return is_safe_relative_path(plugin_dir, value, require_prefix=True, require_exists=True)
 
 
 def _nonempty(value: object) -> bool:
@@ -77,17 +75,11 @@ def _manifest(root: Path) -> tuple[dict[str, object], str]:
         if isinstance(screenshots, list):
             assets.extend(screenshots)
         missing_assets = [
-            value
-            for value in assets
-            if isinstance(value, str)
-            and value
-            and not _is_safe_relative_asset(root, value)
+            value for value in assets if isinstance(value, str) and value and not _is_safe_relative_asset(root, value)
         ]
         interface = {
             "state": "object",
-            "required": [
-                _nonempty(raw.get(field)) for field in INTERFACE_REQUIRED_FIELDS
-            ],
+            "required": [_nonempty(raw.get(field)) for field in INTERFACE_REQUIRED_FIELDS],
             "capabilities": isinstance(capabilities, list)
             and bool(capabilities)
             and all(_nonempty(value) for value in capabilities),
@@ -95,14 +87,12 @@ def _manifest(root: Path) -> tuple[dict[str, object], str]:
         }
     return {
         "state": "object",
-        "required": [
-            _nonempty(data.get(field)) for field in ("name", "version", "description")
-        ],
+        "required": [_nonempty(data.get(field)) for field in ("name", "version", "description")],
         "interface": interface,
     }, ", ".join(missing_assets)
 
 
-class _LegacyCapacity(Exception):
+class _LegacyCapacityError(Exception):
     """Known input outside the bounded native v1 contract, before dispatch."""
 
 
@@ -119,7 +109,7 @@ def _marketplace(root: Path) -> tuple[dict[str, object], str] | None:
     if not isinstance(plugins, list):
         plugins = []
     if len(plugins) > _MAX_ROWS:
-        raise _LegacyCapacity
+        raise _LegacyCapacityError
     rows: list[dict[str, object]] = []
     for plugin in plugins:
         if not isinstance(plugin, dict):
@@ -234,20 +224,14 @@ def _expected_cases(
                 "pass" if plugins else "schema",
             )
             if plugins:
-                discovery = all(
-                    row["kind"] == "object" and row["discovery"] is None
-                    for row in plugins
-                )
+                discovery = all(row["kind"] == "object" and row["discovery"] is None for row in plugins)
                 policy = True
                 for row in plugins:
                     if row["kind"] != "object":
                         continue
                     fields = cast(dict[str, bool] | None, row["policy"])
                     policy = policy and bool(
-                        fields
-                        and fields["installation"]
-                        and fields["authentication"]
-                        and row["category"]
+                        fields and fields["installation"] and fields["authentication"] and row["category"]
                     )
                 add(
                     "marketplace",
@@ -269,12 +253,7 @@ def _native_available() -> bool | None:
     from .guard.native_runtime import native_runtime_probe_missed, native_runtime_status
 
     status = native_runtime_status(deadline_monotonic=time.monotonic() + 20.0)
-    if (
-        status.available
-        and status.compatible
-        and status.identity is not None
-        and status.capabilities is not None
-    ):
+    if status.available and status.compatible and status.identity is not None and status.capabilities is not None:
         return _FEATURE in status.capabilities.features
     if (
         not status.available
@@ -286,9 +265,7 @@ def _native_available() -> bool | None:
     return None
 
 
-def project_static_verification(
-    root: Path, *, include_manifest: bool
-) -> list[VerificationCase]:
+def project_static_verification(root: Path, *, include_manifest: bool) -> list[VerificationCase]:
     def legacy() -> list[VerificationCase]:
         from .verification_static_manifest_legacy import (
             _check_manifest,
@@ -309,9 +286,7 @@ def project_static_verification(
                 "Static verification was unavailable",
                 "unavailable",
             )
-            for component in (
-                ("manifest", "marketplace") if include_manifest else ("marketplace",)
-            )
+            for component in (("manifest", "marketplace") if include_manifest else ("marketplace",))
         ]
 
     try:
@@ -331,8 +306,8 @@ def project_static_verification(
                 separators=(",", ":"),
             )
             if len(wire.encode("ascii")) > _MAX_WIRE_BYTES:
-                raise _LegacyCapacity
-        except _LegacyCapacity:
+                raise _LegacyCapacityError
+        except _LegacyCapacityError:
             # Historic manifests have no row limit. Preserve those reports
             # only on a known predispatch capacity boundary, never on a failed
             # probe, native rejection, timeout, or malformed reply.
@@ -391,8 +366,7 @@ def project_static_verification(
                 "asset-missing",
                 "missing-manifest",
             )
-            or row["passed"]
-            != (row["classification"] in ("pass", "optional", "compatibility"))
+            or row["passed"] != (row["classification"] in ("pass", "optional", "compatibility"))
             or not isinstance(row["message"], str)
         ):
             return unavailable()
@@ -418,9 +392,5 @@ def project_static_verification(
             message = message.replace("{marketplace}", label)
         elif "{" in message or "}" in message:
             return unavailable()
-        cases.append(
-            VerificationCase(
-                component, name, row["passed"], message, row["classification"]
-            )
-        )
+        cases.append(VerificationCase(component, name, row["passed"], message, row["classification"]))
     return cases
