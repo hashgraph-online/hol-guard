@@ -25,6 +25,8 @@ const UNINSPECTED: &str = "could not inspect all of the workspace";
 const UNSERVED: &str = "cannot keep this repository's gating Git hooks";
 /// The box's path check could not be set up, so nothing was started.
 const UNCHECKED: &str = "(pin_check)";
+const TOO_LARGE_MESSAGE: &str = "This folder holds more than HOL Guard can check for its workspace sandbox, so nothing ran. Run the same command again and HOL Guard will ask you about it.";
+const SLOW_MESSAGE: &str = "HOL Guard ran out of time checking this folder for its workspace sandbox, so nothing ran. Run the same command again and HOL Guard will ask you about it.";
 const MESSAGE: &str = "HOL Guard could not check this folder for its workspace sandbox, so nothing ran. Run the same command again and HOL Guard will ask you about it.";
 
 /// Follows the limit the undo copy reached, which the message already names.
@@ -51,13 +53,16 @@ pub(super) fn remember(mut failure: Failure, guard_home: &Path, root: &Path) -> 
             && [UNINSPECTED, UNCHECKED, UNSERVED]
                 .iter()
                 .any(|words| failure.message.contains(words)));
-    let note = match failure.reason.as_str() {
-        TOO_LARGE => guard_command::contained_box_fit::record_too_large,
-        SLOW => guard_command::contained_box_fit::record_slow,
-        _ => guard_command::contained_box_fit::record_refusal,
+    let (note, message): (fn(&Path, &Path) -> bool, _) = match failure.reason.as_str() {
+        TOO_LARGE => (
+            guard_command::contained_box_fit::record_too_large,
+            TOO_LARGE_MESSAGE,
+        ),
+        SLOW => (guard_command::contained_box_fit::record_slow, SLOW_MESSAGE),
+        _ => (guard_command::contained_box_fit::record_refusal, MESSAGE),
     };
     if caused_by_folder && note(guard_home, root) {
-        MESSAGE.clone_into(&mut failure.message);
+        message.clone_into(&mut failure.message);
     }
     failure
 }
