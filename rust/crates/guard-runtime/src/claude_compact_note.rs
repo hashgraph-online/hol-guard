@@ -170,7 +170,8 @@ impl Session {
             return 0;
         }
         let lines: usize = messages.iter().map(|message| units(message) + 3).sum();
-        units(MESSAGES_HEAD) + 1 + lines
+        // `messages_note` writes nothing into less room than one short message.
+        units(MESSAGES_HEAD) + 1 + lines.max(SHORTEST_MESSAGE + 1)
     }
 
     /// The user's messages within `budget`, the longest ones cut so that all
