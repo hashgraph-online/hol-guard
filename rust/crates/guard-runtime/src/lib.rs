@@ -1062,6 +1062,7 @@ mod runtime_output;
 mod runtime_output_directory;
 mod sandbox_mode_cli;
 mod sandbox_switch_cli;
+mod scanner_cisco_security;
 mod scanner_plugin_trust_rubric;
 #[allow(dead_code)]
 mod secret_audit;
