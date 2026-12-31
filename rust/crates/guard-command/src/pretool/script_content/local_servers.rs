@@ -15,7 +15,10 @@ use regex::Regex;
 
 use super::super::executable_basename;
 use super::launch::{changes_directory, launched_program, Program};
-use super::{code_lines, read_graph, resolve, Entry, Language, PathContext, NODE_VALUE_OPTIONS};
+use super::{
+    code_lines, read_graph, resolve, Entry, Language, PathContext, NODE_RELATIVE,
+    NODE_VALUE_OPTIONS,
+};
 
 /// Runs in each Node process before its program. It is handed over inside the
 /// option itself, so no file in the box can replace it. A connection to the
@@ -83,6 +86,8 @@ try {
     bindTo(type, "bind6", ["::1"]);
   }
 } catch {}
+// This replaces the process, and with it the code above.
+if (process.execve) process.execve = undefined;
 "#;
 
 /// The `NODE_OPTIONS` that keep a box's Node servers on this machine.
@@ -185,10 +190,10 @@ static ENV_OPTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|[\s/;&|(])env\s+-").unwrap());
 /// Ways a Node program runs a server without the start-up code: a worker
 /// thread, a UDP socket, an inspector of its own, a module loaded in a way the network check does not
-/// read, an environment it replaced, or what lies below `listen`.
+/// read, an environment or a process it replaced, or what lies below `listen`.
 static LOSES_START_UP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"NODE_OPTIONS|\bworker_threads\b|\binspector\b|\bdgram\b|\bgetBuiltinModule\b|\bcreateRequire\b|\b_(?:listen2|createServerHandle|setupListenHandle)\b|\bprocess\s*\.\s*(?:binding|_linkedBinding)\b|\bprocess\s*\.\s*env\s*=[^=]|\bprocess\s*\[|\beval\s*\(|\bnew\s+Function\b|["'](?:node:)?vm["']|\bsetup(?:Primary|Master)\b|\bmain\s*\.\s*require\b|\bmainModule\b|\b_load\b|\bdlopen\b"#,
+        r#"NODE_OPTIONS|\bworker_threads\b|\binspector\b|\bdgram\b|\bgetBuiltinModule\b|\bcreateRequire\b|\b_(?:listen2|createServerHandle|setupListenHandle)\b|\bprocess\s*\.\s*(?:binding|_linkedBinding)\b|\bprocess\s*\.\s*env\s*=[^=]|\bprocess\s*\[|\beval\s*\(|\bnew\s+Function\b|["'](?:node:)?vm["']|\bsetup(?:Primary|Master)\b|\bmain\s*\.\s*require\b|\bmainModule\b|\b_load\b|\bdlopen\b|\bexecve\b"#,
     )
     .unwrap()
 });
@@ -229,7 +234,7 @@ pub(super) fn stay_on_this_machine(
     context: PathContext<'_>,
 ) -> bool {
     segments.iter().all(keeps_start_up)
-        && (0..segments.len()).all(|at| modules::unchanged(segments, at, launch))
+        && (0..segments.len()).all(|at| modules::unchanged(segments, at, launch, sources))
         && modules::inline_stays(segments, launch, context)
         && (0..segments.len()).all(|at| test_files::stay(segments, at, at == launch, context))
         && segments
@@ -388,6 +393,11 @@ fn runs_nothing_else(segment: &crate::CommandSegmentV1) -> bool {
 }
 
 fn sources_stay(program: &str, sources: &[String]) -> bool {
+    // A program that loads no other file has none to replace.
+    let loads = sources.len() > 1 || sources.iter().any(|source| NODE_RELATIVE.is_match(source));
+    if loads && writes::may_write_code(sources) {
+        return false;
+    }
     let runs_start_up = matches!(program, "node" | "nodejs" | "tsx");
     sources.iter().all(|source| {
         let code = code_lines(Language::Node, source);
@@ -426,9 +436,15 @@ fn names_its_loopback_host(code: &str) -> bool {
 /// Whether the script at `script` and the local modules it imports are all
 /// read, and start no server that leaves this machine.
 fn script_stays(program: &str, script: &str, context: PathContext<'_>) -> bool {
-    resolve(script, context)
-        .and_then(|path| read_graph(Language::Node, Entry::File(path)))
-        .is_some_and(|(sources, complete)| complete && sources_stay(program, &sources))
+    script_sources(script, context).is_some_and(|sources| sources_stay(program, &sources))
+}
+
+/// The text of the script and of the local modules it imports, `None` unless
+/// all of it was read.
+fn script_sources(script: &str, context: PathContext<'_>) -> Option<Vec<String>> {
+    let path = resolve(script, context)?;
+    let (sources, complete) = read_graph(Language::Node, Entry::File(path))?;
+    complete.then_some(sources)
 }
 
 #[path = "local_servers_child_process.rs"]
@@ -437,7 +453,12 @@ mod child_process;
 mod modules;
 #[path = "local_servers_test_files.rs"]
 mod test_files;
+#[path = "local_servers_writes.rs"]
+mod writes;
 
 #[cfg(test)]
 #[path = "local_servers_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "local_servers_writes_tests.rs"]
+mod writes_tests;

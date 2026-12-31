@@ -12,7 +12,12 @@ fn stays(command: &str, at: usize, sources: &[&str]) -> bool {
 
 /// The same, for a command that runs in `context`. A background job is read as
 /// a step of a list, as it is when the command is judged.
-fn stays_in(command: &str, at: usize, sources: &[&str], context: super::PathContext<'_>) -> bool {
+pub(super) fn stays_in(
+    command: &str,
+    at: usize,
+    sources: &[&str],
+    context: super::PathContext<'_>,
+) -> bool {
     judged(command, at, sources, context).unwrap_or_else(|| panic!("not read: {command}"))
 }
 
@@ -187,6 +192,8 @@ fn a_program_that_leaves_the_start_up_code_behind_earns_no_port() {
     let mut missed = Vec::new();
     for extra in [
         "const { Worker } = require('worker_threads');",
+        "process.execve(process.execPath, ['node', 'helper.cjs'], {});",
+        "const { execve } = process;",
         "require('http').createServer().listen(3000); require('dgram').createSocket('udp4').bind(3000)",
         "process.getBuiltinModule('dg' + 'ram').createSocket('udp4').bind(3000)",
         "const load = require('module').createRequire(__filename); load('dg' + 'ram')",

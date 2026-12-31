@@ -54,7 +54,9 @@ sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
   than `rev-parse`, a program or a test file Guard cannot read. The code also holds the sockets
   below a server's `listen` to the local address. It does not run in worker threads or in other
   programs, so Guard reads the program for those, and a program that names a module in a worked-out
-  way, by a full path or by a `file:` address asks first. Guard does not read installed packages:
+  way, by a full path or by a `file:` address asks first. So does a program that replaces its own
+  process, one that loads project modules and may also write files other than data files, and one
+  that runs a file with a data ending as code. Guard does not read installed packages:
   the code holds the servers a package starts in Node itself, but not in a worker thread or a program
   of its own, and a Bun or Deno server that loads a package asks first. A program can still hide such
   a use from any reading.

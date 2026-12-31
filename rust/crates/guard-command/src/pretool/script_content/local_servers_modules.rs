@@ -12,8 +12,8 @@ use regex::Regex;
 
 use super::super::{loopback, NODE_RELATIVE};
 use super::{
-    changes_directory, launched_program, program, read_graph, sources_stay, Entry, Language,
-    PathContext, Program,
+    changes_directory, launched_program, program, read_graph, sources_stay, writes, Entry,
+    Language, PathContext, Program,
 };
 
 /// A load of a module. A comment before the name hides it from the reader.
@@ -62,7 +62,8 @@ fn names(code: &str) -> impl Iterator<Item = Option<&str>> {
 /// Whether every module the program loads is named in plain text, in a form
 /// whose file is read.
 pub(super) fn named(code: &str) -> bool {
-    names(code).all(|name| name.is_some_and(|name| FOLLOWED.is_match(name)))
+    names(code)
+        .all(|name| name.is_some_and(|name| FOLLOWED.is_match(name) && !writes::runs_data(name)))
 }
 
 /// Whether the program loads no installed package.
@@ -94,8 +95,14 @@ pub(super) fn inline_stays(
 }
 
 /// Whether the files read for the segment at `at` are still the ones it runs:
-/// no other step, as `cp open.js helper.js`, may have replaced one.
-pub(super) fn unchanged(segments: &[crate::CommandSegmentV1], at: usize, launch: usize) -> bool {
+/// no other step, as `cp open.js helper.js`, may have replaced one, nor the
+/// program at the launch, whose text and modules are `sources`.
+pub(super) fn unchanged(
+    segments: &[crate::CommandSegmentV1],
+    at: usize,
+    launch: usize,
+    sources: &[String],
+) -> bool {
     let segment = &segments[at];
     let reads = match launched_program(segment) {
         Some((Language::Node, Program::Script(_), false)) => at != launch,
@@ -107,6 +114,13 @@ pub(super) fn unchanged(segments: &[crate::CommandSegmentV1], at: usize, launch:
     };
     if !reads {
         return true;
+    }
+    let as_data = matches!(
+        launched_program(segment),
+        Some((_, Program::Script(script), _)) if writes::runs_data(script)
+    );
+    if as_data || (at != launch && writes::may_write_code(sources)) {
+        return false;
     }
     let others: Vec<_> = segments
         .iter()

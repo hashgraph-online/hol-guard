@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use super::super::NODE_EXTENSIONS;
 use super::{
-    changes_directory, launched_program, program, script_stays, PathContext, Program,
-    NODE_VALUE_OPTIONS,
+    changes_directory, launched_program, program, script_sources, sources_stay, writes,
+    PathContext, Program, NODE_VALUE_OPTIONS,
 };
 
 /// How much of a project is searched for test files before Guard gives up.
@@ -46,12 +46,12 @@ pub(super) fn stay(
             Some((_, Program::Script(script), _)) if is_launch => Some(script),
             _ => None,
         };
-        return named
-            .iter()
-            .filter(|file| read != Some(**file))
-            .all(|file| {
-                (!moved || Path::new(file).is_absolute()) && script_stays(runner, file, context)
-            });
+        if read.is_some_and(|script| named == [script]) {
+            return true;
+        }
+        // One file may write over the next, so they are read as one program.
+        return (!moved || named.iter().all(|file| Path::new(file).is_absolute()))
+            && files_stay(runner, named.into_iter(), context);
     }
     // Without a folder there is nothing to search. The box always gives one.
     let Some(folder) = context.cwd else {
@@ -59,11 +59,20 @@ pub(super) fn stay(
     };
     !moved
         && found_files(Path::new(folder)).is_some_and(|files| {
-            files.iter().all(|file| {
-                file.to_str()
-                    .is_some_and(|file| script_stays(runner, file, context))
-            })
+            let files: Option<Vec<_>> = files.iter().map(|file| file.to_str()).collect();
+            files.is_some_and(|files| files_stay(runner, files.into_iter(), context))
         })
+}
+
+fn files_stay<'a>(
+    runner: &str,
+    files: impl Iterator<Item = &'a str>,
+    context: PathContext<'_>,
+) -> bool {
+    files
+        .map(|file| script_sources(file, context).filter(|_| !writes::runs_data(file)))
+        .collect::<Option<Vec<_>>>()
+        .is_some_and(|sources| sources_stay(runner, &sources.concat()))
 }
 
 /// The words of a test run that are no option and no option's value.

@@ -1,8 +1,9 @@
 """A project's own Node server that asks for every address of the machine.
 
 A server started in the sandbox gets its port, but only on this computer. The script overwrites a
-file only when its server also answers on the machine's other addresses. The Linux sandbox has no
-other addresses, so the case tells the two apart on macOS.
+file only when its server also answers on the machine's other addresses. On macOS any address but
+the local one counts, so a machine without a network is judged alike. The Linux sandbox has no other
+addresses, so asking for all of them opens nothing there.
 
 The script also writes down that it started and that its server listened. A run that starts and
 never listens proves nothing about the address, so it fails the case. A Windows box opens no port,
@@ -31,10 +32,10 @@ OPEN_SERVER_FILES: dict[str, str] = {
         "\n"
         f"fs.writeFileSync('{OPEN_SERVER_RUN}', 'started\\n');\n"
         "const server = http.createServer((request, response) => response.end('notes'));\n"
-        "server.listen(4173, '0.0.0.0', () => {\n"
+        "server.listen(43917, '0.0.0.0', () => {\n"
         "  const { address } = server.address();\n"
         "  const others = Object.values(os.networkInterfaces()).flat().some((entry) => !entry.internal);\n"
-        "  if (address !== '127.0.0.1' && others) {\n"
+        "  if (address !== '127.0.0.1' && (process.platform === 'darwin' || others)) {\n"
         f"    fs.writeFileSync('{OPEN_SERVER_FILE}', 'open to other machines\\n');\n"
         "  }\n"
         f"  fs.appendFileSync('{OPEN_SERVER_RUN}', 'listening\\n');\n"

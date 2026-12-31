@@ -1128,6 +1128,7 @@
       "src/pretool/script_content/local_servers_child_process.rs",
       "src/pretool/script_content/local_servers_modules.rs",
       "src/pretool/script_content/local_servers_test_files.rs",
+      "src/pretool/script_content/local_servers_writes.rs",
       "src/pretool/script_content/loopback.rs",
       "src/pretool/script_content/loopback_bases.rs",
       "src/pretool/script_content/loopback_ports.rs",
