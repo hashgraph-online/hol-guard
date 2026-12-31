@@ -81,6 +81,44 @@ fn a_search_that_prints_a_linked_key_is_held() {
 }
 
 #[test]
+fn a_wildcard_that_names_a_folder_reads_only_what_it_names() {
+    let (_root, home) = homes();
+    let project = home.join("work/kept");
+    std::fs::create_dir_all(project.join("tests/unit-a")).expect("tests");
+    std::fs::write(project.join("tests/unit-a/case.txt"), "a case\n").expect("case");
+    std::fs::create_dir_all(project.join("tests/{unit,none}-b")).expect("braces");
+    // The linked note is elsewhere in the project, out of the wildcard's reach.
+    for command in [
+        "rg -n case tests/unit-*",
+        "rg -n . tests/unit-?",
+        "grep -rn . tests/unit-*",
+    ] {
+        assert_eq!(action(command, &home, &project), "allow", "{command}");
+    }
+    // These may leave the search without a folder, or name the linked one.
+    for command in [
+        "rg -n . tests/none-*",
+        "grep -rn . tests/none-*",
+        "rg -n . tests/{unit,none}-b*",
+        "rg -n . sr*",
+        "grep -rn . sr*",
+        "rg -n . tests/unit-* src",
+        "rg -n . tests/unit-* sr*",
+        // Without its pattern the search loses the folder.
+        "rg -n k?y tests/unit-*",
+        "grep -rn k?y tests/unit-*",
+        "grep -rn [a-z] tests/unit-*",
+    ] {
+        assert_ne!(action(command, &home, &project), "allow", "{command}");
+    }
+    // A name that reads as an option leaves no folder either.
+    std::fs::write(project.join("-n"), "").expect("option name");
+    for command in ["rg -n . -*", "rg -n . ?n"] {
+        assert_ne!(action(command, &home, &project), "allow", "{command}");
+    }
+}
+
+#[test]
 fn a_search_that_cannot_print_the_linked_key_is_allowed() {
     let (_root, home) = homes();
     for command in [

@@ -20,6 +20,32 @@ use std::time::Instant;
 /// keeps its review: a credential here is known to have another name.
 const MAX_ENTRIES: usize = 100_000;
 
+/// Whether the wildcards of a search always leave it a folder to read.
+///
+/// `operands` all hold one. A wildcard anywhere else, such as in the pattern,
+/// may vanish and move a folder into its place, and one that names an option
+/// may take the next word as its value. Quoting is not known here, so a quoted
+/// one counts too. Braces are split into words before any of them is matched,
+/// so a wildcard with one is never taken as sure.
+fn wildcards_leave_a_folder(
+    segment: &crate::CommandSegmentV1,
+    operands: &[&str],
+    context: ReadContext<'_>,
+) -> bool {
+    let wild = segment
+        .arguments
+        .iter()
+        .filter(|argument| argument.contains(WILD))
+        .count();
+    wild == operands.len()
+        && operands.iter().all(|operand| {
+            !operand.contains('{') && !tree::glob_may_name_an_option(operand, context)
+        })
+        && operands
+            .iter()
+            .any(|operand| tree::glob_surely_matches(operand, context))
+}
+
 /// Options that take a value in a cluster of short ones, as `rg` and `grep`
 /// spell them.
 const RG_VALUES: &str = "ABCEMTdefgjmrt";
@@ -194,8 +220,12 @@ fn reads_linked_credential(segment: &crate::CommandSegmentV1, context: ReadConte
     let home = context.home_dir.map(Path::new);
     let cwd = context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok());
     // A shell may drop a wildcard that matches nothing, and a recursive search
-    // left without a folder reads the current one.
-    if read.recursive && operands.iter().all(|operand| operand.contains(WILD)) {
+    // left without a folder reads the current one. One that names an entry
+    // under every shell's options stays a folder to read.
+    if read.recursive
+        && operands.iter().all(|operand| operand.contains(WILD))
+        && !wildcards_leave_a_folder(segment, &operands, context)
+    {
         operands.push(".");
     }
     // A wildcard is read as everything below its folder: shells differ in what

@@ -79,10 +79,28 @@ fn queries_match_the_daemon_vectors() {
 #[test]
 fn clean_path_accepts_only_the_text_the_daemon_sends() {
     for path in ["/", "/a/b", "/a/../b"] {
-        assert!(clean_path(path), "{path}");
+        assert!(clean_posix_path(path), "{path}");
     }
     for path in ["", "a", "/a/", "/a//b", "/a/./b", "//a"] {
-        assert!(!clean_path(path), "{path}");
+        assert!(!clean_posix_path(path), "{path}");
+    }
+    for path in [r"C:\", r"C:\a\b", r"d:\a\..\b"] {
+        assert!(clean_drive_path(path), "{path}");
+    }
+    for path in [
+        "",
+        "C:",
+        "C:a",
+        "/a",
+        r"C:\a\",
+        r"C:\a\\b",
+        r"C:\a\.\b",
+        r"C:\a/b",
+        r"C:\a:b",
+        r"\\host\share\a",
+        r"\\?\C:\a",
+    ] {
+        assert!(!clean_drive_path(path), "{path}");
     }
 }
 
@@ -96,8 +114,8 @@ fn bound_case(vectors: &Value) -> &Value {
         .unwrap()
 }
 
-/// A Windows workspace, plain or verbatim, defers too: the daemon then reads
-/// the saved decision itself, so it still answers the retry.
+/// A verbatim Windows workspace defers too, as a plain one does elsewhere: the
+/// daemon then reads the saved decision itself, so it still answers the retry.
 #[test]
 fn an_unclean_workspace_defers() {
     let vectors = vectors();
@@ -111,6 +129,9 @@ fn an_unclean_workspace_defers() {
         &environment,
     );
     for workspace in ["/work/repo/", r"C:\work\repo", r"\\?\C:\work\repo"] {
+        if cfg!(windows) && workspace == r"C:\work\repo" {
+            continue;
+        }
         input.workspace = workspace;
         let outcome = exact_action(
             &input,

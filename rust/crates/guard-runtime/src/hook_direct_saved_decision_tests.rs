@@ -126,7 +126,7 @@ pub(crate) fn local_store(tag: &str) -> (std::path::PathBuf, Connection) {
 }
 
 /// Insert a signed exact decision and return its row id.
-fn insert_decision(
+pub(crate) fn insert_decision(
     connection: &Connection,
     harness: &str,
     artifact_id: &str,
@@ -360,8 +360,8 @@ pub(super) fn binding() -> DirectLaneBinding {
 }
 
 /// A real workspace for the read vector, whose token resolves its target.
-/// The lane takes only POSIX workspace text (`clean_path`), so on Windows
-/// these reviews defer to the daemon and the tests below run on Unix only.
+/// On Windows the daemon alone applies saved decisions, so these reviews
+/// defer to it and the tests below run on Unix only.
 #[cfg(unix)]
 pub(super) fn workspace(tag: &str) -> String {
     let root =
