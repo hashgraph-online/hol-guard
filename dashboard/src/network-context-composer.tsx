@@ -2,11 +2,12 @@ import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Rea
 import { DeliveryDeadline, deliveryLabels, pendingLabel } from "./network-delivery-status";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { AgentNetworkContextApprovalStaleError, fetchWithGuardAuth, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
+import { AgentNetworkContextApprovalStaleError, cancelAgentNetworkContextSend, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
-import { matchesNetwork, sameProject, noteByteLimit, noteSize } from "./network-note-draft";
+import { matchesNetwork, sameProject, noteSize } from "./network-note-draft";
+import { QuestionFields, disclosureFor, describeSend } from "./network-owner-questions";
 import { LocalClusterNoteDraft, useNoteSender } from "./network-local-note-draft";
 import { useNetworkDraft } from "./use-network-draft";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
@@ -96,6 +97,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   const currentRecipient = useRef(chosen);
   useLayoutEffect(() => {
     currentRecipient.current = chosen;
+    if (!chosen?.owner_questions && question === "owner" && !binding && !busy) setQuestion(true);
     if (!recipient || chosen || binding || busy) return;
     setRecipient(undefined);
     setSender(undefined);
@@ -103,7 +105,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
     setReview(null);
     setError(recipients.length ? "Recipient changed. Choose who should receive your draft again." :
       "Guard couldn’t verify the recipient. Check pending sends and choose the recipient again.");
-  }, [recipient, recipients.length, chosen, binding, busy]);
+  }, [recipient, recipients.length, chosen, binding, busy, question]);
   const workspace = workspaces.find((scope) => sameProject(scope, project));
   const currentProject = useRef(workspace);
   useLayoutEffect(() => {
@@ -126,7 +128,8 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
     return true;
   });
   const { size, fits } = noteSize(text, sender);
-  const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
+  const canAsk = chosen?.owner_questions === true && !fromApp && !fromAnswer.current;
+  const canPrepare = (question !== "owner" || canAsk) && chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = useRef(epoch);
   useLayoutEffect(() => {
     currentEpoch.current = epoch;
@@ -197,7 +200,8 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   async function send(proof?: ContextProof) {
     if (!canPrepare || !chosen || !workspace) return;
     const stillReviewed = () => composer.current && sameProject(workspace, currentProject.current)
-      && currentRecipient.current?.uaid === chosen.uaid && currentRecipient.current.key_id === recipientKeyId;
+      && currentRecipient.current?.uaid === chosen.uaid && currentRecipient.current.key_id === recipientKeyId
+      && (question !== "owner" || currentRecipient.current.owner_questions === true);
     setCanceled(false);
     setBusy(true);
     setError(null);
@@ -210,7 +214,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
       }
       if (!packet) {
         const content = work ? await workDocument(work, Number(epoch), networkId, recipientKeyId) : {
-          disclosure: question === "owner" ? "owner-question-v1" as const : question ? "question-v1" as const : undefined,
+          disclosure: disclosureFor(question),
           packageId: crypto.randomUUID(),
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), text,
         };
@@ -300,17 +304,11 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   }
 
   async function cancelSend(approved: AgentNetworkContextApproval) {
-    const digest = approved.effect_digest;
     setBusy(true);
     setCanceled(false);
     setError(null);
     try {
-      if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error();
-      const response = await fetchWithGuardAuth(`/v1/agent-network/hooks/effect/${digest}/cancel`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
-      });
-      const result = response.ok && await response.json();
-      if (result?.state !== "canceled" || result.effect_digest !== digest) throw new Error();
+      await cancelAgentNetworkContextSend(approved.effect_digest);
       finish(approved);
       if (binding) resetSend();
       setCanceled(true);
@@ -351,8 +349,6 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   if (receipt) heading = "Delivery details";
   else if (work) heading = "Request work";
   else if (question) heading = "Ask your agent";
-  const checking = question && /^Connection check [0-9]{8}$/.test(text);
-  const sendDescription = question === "owner" ? "this question for an automatic reply" : checking ? "this connection check" : question ? "this question and request one reply" : "this note";
   if (question === "owner" && !busy && !envelope) sendLabel = "Send to my agent for a reply";
   return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
     <h3 ref={title} tabIndex={-1} className="font-medium text-brand-dark">{heading}</h3>
@@ -445,45 +441,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
         </select>
       </label>}
       {work ? <WorkFields draft={work} onChange={change => setWork(previous => previous && { ...previous, ...change })} />
-      : <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2" htmlFor={`${id}-note`}>
-        {question ? "Question" : "Context"}
-        <textarea id={`${id}-note`} value={text} rows={5} maxLength={noteByteLimit} aria-invalid={!fits}
-          aria-describedby={`${id}-privacy ${id}-limit`} onChange={(event) => {
-            if (question === "owner") setQuestion(true);
-            setText(event.target.value);
-          }}
-          className="resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm" />
-        <span id={`${id}-limit`} className="text-xs font-normal text-slate-600">
-          {fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes."}
-        </span>
-      </label>}
-      {!work && <label className="text-sm sm:col-span-2">
-        <input type="checkbox" checked={!!question} onChange={event => setQuestion(event.target.checked)} /> Ask for a reply
-        {checking && <span className="block">The scheduled agent can return this number on its next check.</span>}
-      </label>}
-      {question && !work && !checking && <div className="text-sm sm:col-span-2">
-        {chosen && text.trim() && !fromApp && !fromAnswer.current && <label className="block">
-          <input type="checkbox" checked={question === "owner"}
-            onChange={event => setQuestion(event.target.checked ? "owner" : true)} /> Let my linked agent answer automatically
-        </label>}
-        <p>{question === "owner"
-          ? "Only send a question you wrote and trust. Your provider can read it and the agent may use its connected tools. Requires automatic replies enabled when joining and a scheduled inbox check."
-          : "A person will need to review this question before replying."}</p>
-      </div>}
-      {!work && !text && <div className="sm:col-span-2">
-        <ActionButton variant="quiet" onClick={() => {
-          setError(null);
-          document.getElementById(id + "-note")?.focus();
-          // Draw 27 bits and reject values outside the eight-digit range.
-          let number: number;
-          do {
-            number = crypto.getRandomValues(new Uint32Array(1))[0] >>> 5;
-          } while (number >= 100_000_000);
-          setText("Connection check " + String(number).padStart(8, "0"));
-          setQuestion(true);
-        }}>Draft a connection check</ActionButton>
-        <p className="mt-1 text-sm text-slate-600">Send a random number and check that the same number comes back.</p>
-      </div>}
+      : <QuestionFields {...{ id, text, setText, question, setQuestion, fits, size, canAsk }} clearError={() => setError(null)} />}
     </fieldset>}
     {canceled && <p role="status">Send canceled before delivery started.</p>}
     {error && !unavailable && <p role="alert" className="text-sm text-amber-800">{error}</p>}
@@ -532,7 +490,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
         }}>{returnLabel}</ActionButton>}
     </div>
     <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"
-      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : sendDescription}${sender ? " as " + sender.name : ""} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
+      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : describeSend(question, text)}${sender ? " as " + sender.name : ""} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
       confirmLabel="Approve and send" error={error} pending={busy} onCancel={() => { if (!busy) setReview(null); }}
       onConfirm={(proof) => { void send(proof); }} />
   </div>;

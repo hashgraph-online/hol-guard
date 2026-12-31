@@ -18,6 +18,8 @@ pub(crate) struct MembershipRouting {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct MembershipDestination {
+    #[serde(default)]
+    owner_questions: bool,
     recipient_key_id: String,
     recipient_uaid: String,
 }
@@ -29,7 +31,7 @@ impl MembershipRouting {
 
     pub(in crate::agent_network_local) fn context_recipients(&self) -> Vec<Value> {
         self.recipients.iter().map(|recipient| {
-            json!({"key_id":recipient.recipient_key_id,"uaid":recipient.recipient_uaid})
+            json!({"key_id":recipient.recipient_key_id,"uaid":recipient.recipient_uaid,"owner_questions":recipient.owner_questions})
         }).collect()
     }
 
@@ -179,6 +181,7 @@ fn queue(home: &Path, body: &Value) -> Reply {
         return Err(failure(409, "network_mls_state_invalid"));
     }
     let recipient = MembershipDestination {
+        owner_questions: false,
         recipient_key_id: peer,
         recipient_uaid: uaid,
     };

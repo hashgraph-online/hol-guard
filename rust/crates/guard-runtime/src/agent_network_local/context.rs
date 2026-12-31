@@ -55,6 +55,9 @@ fn record_local_context(
         .as_ref()
         .and_then(|s| s.relay_envelope_digest.as_ref());
     let incomplete = content_key.is_none() || envelope.is_none();
+    if package.disclosure_class == "owner-question-v1" && (incomplete || relay_receipt.is_none()) {
+        return (403, json!({"error":"question_envelope_required"}), false);
+    }
     if package.disclosure_class == "work-request-v1" && incomplete {
         return (403, json!({"error":"work_envelope_required"}), false);
     }
@@ -287,14 +290,7 @@ pub(super) fn apply_relay_context_enabled(
         ciphertext_digest: hex::encode(Sha256::digest(&ciphertext)),
         relay_envelope_digest: Some(hex::encode(Sha256::digest(encoded))),
     };
-    let relay_receipt = runtime_id.map(|runtime_id| ContextRelayReceipt {
-        runtime_id: runtime_id.to_owned(),
-        message_id: envelope.message_id.clone(),
-        received_epoch: Some(envelope.epoch),
-        expires_at: envelope.expires_at.clone(),
-        last_attempt_sequence: 0,
-        displayed: false,
-    });
+    let relay_receipt = runtime_id.map(|id| receipt::received(id, envelope));
     let (status, mut receipt) =
         stage_context(home, source, &ciphertext, Some(envelope), relay_receipt);
     if status == 202 {

@@ -25,8 +25,6 @@ enum Step {
         join_request: Value,
         network_id: String,
         confirmed_owner_fingerprint_sha256: String,
-        #[serde(default)]
-        allow_owner_questions: bool,
     },
 }
 
@@ -112,7 +110,6 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
             join_request,
             network_id,
             confirmed_owner_fingerprint_sha256,
-            allow_owner_questions,
         } => {
             // Both pins come from the owner's invitation, never the relay response.
             if !network_id
@@ -154,11 +151,7 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
             match core::join_selected(
                 home,
                 &invite,
-                Some((
-                    &profiles::scope(&owner),
-                    &join_request,
-                    allow_owner_questions,
-                )),
+                Some((&profiles::scope(&owner), &join_request)),
             ) {
                 (201 | 202, receipt) => {
                     Ok(json!({"state":"joined","network_id":receipt["network_id"]}))

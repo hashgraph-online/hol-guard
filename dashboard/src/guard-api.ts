@@ -2634,7 +2634,16 @@ export async function fetchSettings(init?: Pick<RequestInit, "signal">): Promise
   return readJson<GuardSettingsPayload>("/v1/settings", init);
 }
 
-export type AgentNetworkContextRecipient = { key_id: string; uaid: string };
+export async function cancelAgentNetworkContextSend(digest: string) {
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error();
+  const response = await fetchWithGuardAuth(`/v1/agent-network/hooks/effect/${digest}/cancel`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+  });
+  const result = response.ok && await response.json();
+  if (result?.state !== "canceled" || result.effect_digest !== digest) throw new Error();
+}
+
+export type AgentNetworkContextRecipient = { key_id: string; uaid: string; owner_questions?: boolean };
 export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
 export type AgentNetworkPendingContextSend = {
   can_cancel?: boolean;
@@ -2749,6 +2758,7 @@ export async function prepareAgentNetworkInvite(
   keyPackage: string,
   confirmedRelayUaid?: string,
   mode: "approve" | "lookup" = "approve",
+  ownerQuestions = false,
 ): Promise<AgentNetworkPreparedInvite | "queue_full" | "invalid_request" | "already_member" | "connect_owner"> {
   type Prepared = AgentNetworkMembershipUpdate & {
     mls_epoch?: number;
@@ -2768,6 +2778,7 @@ export async function prepareAgentNetworkInvite(
       [mode === "lookup" ? "receipt_for_package" : "key_package"]: keyPackage,
       confirmed_relay_uaid: confirmedRelayUaid,
       deliver_invite: confirmedRelayUaid ? true : undefined,
+      owner_questions: ownerQuestions || undefined,
     }),
   });
   if (mode === "lookup" && result.status !== 200) throw new Error("Invite unavailable");

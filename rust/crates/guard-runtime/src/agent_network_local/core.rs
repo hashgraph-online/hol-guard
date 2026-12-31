@@ -256,7 +256,7 @@ pub(super) fn join_enabled(home: &Path, body: &Value) -> (u16, Value) {
 pub(super) fn join_selected(
     home: &Path,
     body: &Value,
-    inbox: Option<(&str, &Value, bool)>,
+    inbox: Option<(&str, &Value)>,
 ) -> (u16, Value) {
     if inbox.is_some() {
         if let Err(answer) = gate(home) {
@@ -410,7 +410,7 @@ pub(super) fn join_selected(
     #[cfg(feature = "agent_network_mls")]
     match inbox {
         None => state.inbox_offer = None,
-        Some((scope, request, _)) => {
+        Some((scope, request)) => {
             if !state
                 .inbox_offer
                 .as_ref()
@@ -436,14 +436,6 @@ pub(super) fn join_selected(
         (&mls_material_signature, body.get("reply_route")),
     ) {
         return answer;
-    }
-    #[cfg(feature = "agent_network_mls")]
-    if let Some((_, _, true)) = inbox {
-        let Some(endpoint) = state.inbox_endpoint.as_mut() else {
-            return (409, json!({"error":"inbox_invitation_changed"}));
-        };
-        endpoint.allow_owner_questions = true;
-        audit_event(&mut state, "inbox_owner_questions", &invite_id, "enabled");
     }
     audit_event(&mut state, "network_joined", &invite_id, "joined");
     if let Err(error) = save(home, &state) {
