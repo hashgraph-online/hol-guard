@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
+import { InboxRequests, stillAvailable, type CloudOffer } from "./network-inbox-requests";
 import { PrivateInbox } from "./network-private-inbox";
 import { InviteCheck, OwnerCheck, OwnerCode, RequestCheck } from "./network-request-check";
 import { joinAgentNetwork, maxInviteLength, NetworkInviteProfileMismatch, NetworkInviteRejected, readInvite } from "./network-enrollment-api";
@@ -290,6 +291,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
   networkId: string; name: string; connectOwner?: () => void; onPrepared: () => void; epoch?: number | null;
 }) {
   const [request, setRequest] = useState("");
+  const [cloud, setCloud] = useState<CloudOffer>();
   const [delivery, setDelivery] = useState<"send" | "manual">();
   const deliveryGroup = useId();
   const [connecting, setConnecting] = useState(false);
@@ -329,17 +331,28 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
     setNeedsConnection(false);
     setPending(true);
     setError("");
+    if (cloud && !(await stillAvailable(cloud).catch(() => false))) {
+      setCloud(undefined);
+      setRequest("");
+      setVerified(false);
+      setDelivery(undefined);
+      setPending(false);
+      setRetryHint("Couldn’t confirm the current request. Check the agent again. No invite was sent.");
+      return;
+    }
     try {
       const reply = await prepareAgentNetworkInvite(networkId, joinRequest.key_package,
         delivery === "send" ? joinRequest.relay_uaid : undefined);
       if (typeof reply === "string") {
-        setDelivery(undefined);
+        setDelivery(cloud ? "send" : undefined);
         setVerified(false);
         if (reply === "connect_owner") {
           setNeedsConnection(true);
         } else if (reply === "queue_full") {
-          setRetryHint("The delivery queue is full. No member was added. Check the code again to create an invite you can share privately, or retry delivery later.");
+          setRetryHint(cloud ? "The delivery queue is full. No agent was added. Try again later."
+            : "The delivery queue is full. No member was added. Check the code again to create an invite you can share privately, or retry delivery later.");
         } else {
+          setCloud(undefined);
           setRequest("");
           setRetryHint(reply === "already_member"
             ? "This device already belongs to the Cluster. To add another device, create the request on that device."
@@ -378,26 +391,50 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
       <h3 id="network-invite-title" tabIndex={-1} className={labelClass}>Invite a member</h3>
       {prepared ? (
         <>
-          <p role="status" className="mt-2 text-sm text-slate-700">{inviteStatus}</p>
+          {cloud && !expired && prepared.inviteQueued ? <div className="my-3 space-y-2 text-sm">
+            <p role="status">Invite queued. Send this confirmation to <bdi>{cloud.name}</bdi> in the same private chat to finish joining.</p>
+            <CopyValue id="cloud-owner-confirmation" label="Setup confirmation" value={
+              "Finish my Guard invitation with your saved join_request. Use these owner-confirmed details for the join step. " +
+              JSON.stringify({ action: "join", network_id: prepared.invite.network_id,
+                confirmed_owner_fingerprint_sha256: prepared.invite.owner_fingerprint_sha256 })
+            } />
+          </div> : <p role="status" className="mt-2 text-sm text-slate-700">{inviteStatus}</p>}
           {!expired && <details open={!prepared.inviteQueued} className="mt-3 text-sm">
             <summary className="cursor-pointer font-medium">Share the invite manually</summary>
             <CopyValue id="network-signed-invite" label="Signed invite" value={JSON.stringify(prepared.invite)} />
           </details>}
-          {!stale && <>
+          {!stale && (!cloud || !prepared.inviteQueued) && <>
           <p className="mt-4 text-sm text-slate-700">On a trusted call, read this code to the member. Ask them to check every group before joining.</p>
           <OwnerCode fingerprint={prepared.invite.owner_fingerprint_sha256} />
-          <p className="mt-4 text-sm text-brand-dark/80">If the Cluster already has members, send them this membership update so they can continue receiving messages.</p>
+          </>}
+          {!stale && <>
+          <p className="mt-4 text-sm text-brand-dark/80">Send this update to existing members who receive updates manually so they can keep receiving messages.</p>
           <CopyValue id="network-membership-update" label="Membership update" value={JSON.stringify(prepared.membershipUpdate)} />
           {!prepared.relayQueued ? (
-            <p className="mt-3 text-sm text-brand-dark" role="status">The relay queue is full. Share this membership update with existing members.</p>
+            <p className="mt-3 text-sm text-brand-dark" role="status">Automatic delivery wasn’t confirmed. Share this update with all existing members.</p>
           ) : null}
           {prepared.relayEnabled ? <p className="mt-3 text-sm text-brand-dark" role="status">Future membership updates will be sent to this member through the relay.</p> : null}
           </>}
-          <ActionButton variant="quiet" onClick={() => { setPrepared(null); setRequest(""); setDelivery(undefined); setVerified(false); }}>Invite another member</ActionButton>
+          <ActionButton variant="quiet" onClick={() => { setPrepared(null); setCloud(undefined); setRequest(""); setDelivery(undefined); setVerified(false); }}>Invite another member</ActionButton>
         </>
       ) : (
         <>
-          <p className="mt-3 text-sm text-slate-700">Send these steps privately. They don’t grant access.</p>
+          {!request && <InboxRequests disabled={locked} select={offer => {
+            setCloud(offer);
+            setRequest(JSON.stringify(offer.request));
+            setVerified(false);
+            setDelivery("send");
+            setNeedsConnection(false);
+            setRetryHint("");
+          }} />}
+          {cloud ? <div className="my-3 text-sm">
+            <p role="status">Add <bdi className="font-semibold">{cloud.name}</bdi> to <bdi>{name}</bdi>? This agent will be able to read new messages.</p>
+            <ActionButton variant="quiet" disabled={locked} onClick={() => {
+              setCloud(undefined); setRequest(""); setDelivery(undefined); setVerified(false);
+              setNeedsConnection(false); setRetryHint("");
+            }}>Choose another agent</ActionButton>
+          </div> : <>
+          <p className="mt-3 text-sm text-slate-700">Inviting someone else? Send these steps privately. They don’t grant access.</p>
           <CopyValue id="network-invite-steps" label="Join instructions" value={joinInstructions} />
           <p className="my-2 text-sm text-slate-700">Only accept a request from someone you’ve verified. Approval adds their device to <bdi className="break-all">{name}</bdi> immediately, even if they never receive the invite. They can read new messages once connected.</p>
           <TransferInput id="network-peer-request" label="Member’s join request" limit={maxJoinRequestLength}
@@ -408,6 +445,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
               setVerified(false);
               setDelivery(undefined);
             }} />
+          </>}
           {request && !joinRequest ? <p className="mt-2 text-sm text-brand-dark/80" role="status">Paste the complete join request.</p> : null}
           {retryHint && <p role="alert" className="mt-3 text-sm">{retryHint}</p>}
           {needsConnection && <div className="mt-3 space-y-2">
@@ -416,13 +454,13 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
               : "Use a messaging-enabled alpha or choose Without messaging to share an invite yourself."}</p>
             {connectOwner && <ActionButton variant="outline" disabled={locked} onClick={() => {
               setVerified(false);
-              setDelivery(undefined);
+              setDelivery(cloud ? "send" : undefined);
               setNeedsConnection(false);
               connectOwner();
             }}>Set up messaging on this device</ActionButton>}
           </div>}
-          {joinRequest && <RequestCheck request={joinRequest} onConfirm={setVerified} verified={verified} disabled={locked} />}
-          {joinRequest?.relay_uaid ? (
+          {joinRequest && <RequestCheck cloud={!!cloud} request={joinRequest} onConfirm={setVerified} verified={verified} disabled={locked} />}
+          {!cloud && joinRequest?.relay_uaid && (
             <div className="mt-3 rounded-lg bg-surface-2 p-3">
               <details><summary>Member’s relay address</summary>
                 <code className="mt-1 block break-all text-xs">{joinRequest.relay_uaid}</code>
@@ -440,7 +478,8 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
               </fieldset>
               {delivery === "send" && !pending && !error && <NetworkRelayConnect onPending={setConnecting} />}
             </div>
-          ) : joinRequest && <p className="mt-3 text-sm text-slate-700">This request adds a member without messaging. Send them the invite privately. Once they join, open Shared context → Set up messaging on both devices to exchange notes.</p>}
+          )}
+          {!cloud && joinRequest && !joinRequest.relay_uaid && <p className="mt-3 text-sm text-slate-700">This request adds a member without messaging. Send them the invite privately. Once they join, open Shared context → Set up messaging on both devices to exchange notes.</p>}
           <div className="mt-3">
             <ActionButton variant="outline" disabled={!canApprove} onClick={() => void prepare()}>
               {approveLabel}

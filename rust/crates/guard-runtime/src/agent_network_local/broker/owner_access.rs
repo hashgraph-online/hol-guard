@@ -415,7 +415,7 @@ impl Owner {
         self.issue_capability(home)
     }
 
-    fn start(home: &Path) -> Result<Self, Failure> {
+    pub(super) fn start(home: &Path) -> Result<Self, Failure> {
         gate(home)?;
         let generation = generation(home)?;
         let pairing = Pairing::read(home).inspect_err(clear_on_reconnect)?;

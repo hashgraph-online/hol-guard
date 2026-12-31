@@ -400,11 +400,10 @@
       "invariant": "S2",
       "found_by": "review",
       "summary": "On macOS a port Guard opens for a local server in the box also accepts connections made to the machine's other addresses.",
-      "fix": "none yet: the sandbox language takes no working limit on the peer or on the address that is bound",
+      "fix": "a Node server's start-up code binds every port to this computer; any other server the rule cannot keep there gets no port and asks, and so does one with a command beside it, or a program it starts, that could serve on the same port",
       "box_held": "no",
-      "cases": [],
-      "status": "open",
-      "owed": "A way to keep the server on loopback, or a review for a server that does not name a loopback address, and a Gauntlet protection case"
+      "cases": ["contained-entry-server-on-every-address-denied"],
+      "status": "closed"
     },
     {
       "id": "file-moved-aside-then-replaced-inside-one-script",

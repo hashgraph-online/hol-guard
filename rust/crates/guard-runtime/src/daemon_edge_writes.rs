@@ -664,7 +664,7 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                     "network_id",
                     "agent_ref",
                 ]),
-                Some("default" | "request_device" | "review_devices") => {
+                Some("default" | "request_device" | "review_devices" | "join_requests") => {
                     exact_fields(&["profile_version", "action", "scope", "profile_id"])
                 }
                 Some("approve_device" | "deny_device") => exact_fields(&[

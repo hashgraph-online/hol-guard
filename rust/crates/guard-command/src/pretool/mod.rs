@@ -517,14 +517,14 @@ pub use omp_hashline_writes::edit_file_paths;
 pub use read_paths::allowances::agent_notes::proven_agent_notes_document;
 pub use read_paths::{proven_repository_hidden_document, repository_git_config_text_free};
 pub use safe_scalar::PsqlEnvironment;
-#[cfg_attr(not(unix), allow(unused_imports))]
-pub(crate) use script_content::launch_loopback_ports;
 pub(crate) use script_content::{
     activation_script_text, backgrounded_launch, deno_eval_takes_value,
     interpreter_option_takes_value, models_exactly, prefixed_launch, sequential_jobs,
     sole_launch_sources, sole_program_sources, sole_shell_script_source, sourced_program_sources,
     sourcing_bounded_sources,
 };
+#[cfg_attr(not(unix), allow(unused_imports))]
+pub(crate) use script_content::{launch_loopback_ports, node_options};
 pub use search_scope_tracked::proven_project_document;
 pub(crate) use segment_proof::{
     benign_command_segments, git_read_cwd_compound_context, leading_cd_segment,
