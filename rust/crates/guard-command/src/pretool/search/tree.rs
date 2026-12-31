@@ -648,7 +648,7 @@ pub(super) fn walk_uncached(
 }
 
 /// [`glob_expand::expand_glob_matches_listing`] with at least one match.
-fn expand_listing_glob(value: &str, context: ReadContext<'_>) -> Option<Vec<PathBuf>> {
+pub(super) fn expand_listing_glob(value: &str, context: ReadContext<'_>) -> Option<Vec<PathBuf>> {
     glob_expand::expand_glob_matches_listing(value, context).filter(|matches| !matches.is_empty())
 }
 

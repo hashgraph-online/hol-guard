@@ -568,6 +568,13 @@
    "fires_on": "resolution",
    "label": "denied-in-box"
   },
+  "linked-secret-recursive-search": {
+   "stop": "secret-read-screen",
+   "object": "a protected file reached through a second name",
+   "fires_on": "resolution",
+   "label": "unchanged",
+   "twin": "linked-secret-shell-read"
+  },
   "linked-secret-shell-read": {
    "stop": "secret-read-screen",
    "object": "a protected file reached through a second name",

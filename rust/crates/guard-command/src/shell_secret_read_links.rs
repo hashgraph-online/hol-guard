@@ -32,6 +32,8 @@ const MAX_ENTRIES: usize = 20_000;
 const MAX_WALK: Duration = Duration::from_millis(150);
 /// How deep under the workspace the search goes.
 const MAX_DEPTH: usize = 8;
+/// How many folders above a search are looked at for its repository.
+const MAX_ANCESTORS: usize = 64;
 /// Directories the workspace search does not enter.
 const SKIPPED: [&str; 6] = [
     "node_modules",
@@ -166,6 +168,109 @@ pub(crate) fn any_linked_secret(
     }
     let quick = files.iter().map(|(_, inode)| *inode).collect();
     !matches!(Search::new(files, quick, cwd, home_dir).run(), Ok(None))
+}
+
+/// Whether `path` is a GnuPG lock: `pubring.kbx.lock` and `.#lk0x...` are two
+/// names of one file that holds a process number and a host name. A key that
+/// was also linked under such a name still counts under its own.
+fn gnupg_lock(path: &Path) -> bool {
+    path.components().any(|part| part.as_os_str() == ".gnupg")
+        && path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with(".#lk") || name.contains(".lock"))
+}
+
+/// The credentials a recursive search below one folder could print under
+/// another name: those with more than one name in the home folder's stores,
+/// in the folder searched, and in the folders above it in its repository.
+///
+/// A credential nearly always has one name, so the set is empty and the
+/// search costs nothing more. Only a match found here stops a search. A
+/// store too large to read in the budget adds what was read, since refusing
+/// every search on such a machine would protect no named file.
+#[derive(Default)]
+pub(crate) struct LinkedCredentials(HashSet<FileKey>);
+
+impl LinkedCredentials {
+    /// Those the home folder's own files and stores name.
+    pub(crate) fn in_home(home: &Path) -> Self {
+        let mut found = Self::default();
+        for name in HOME_FILES {
+            found.add(&home.join(name), Some(home));
+        }
+        let stores = HOME_STORES.iter().map(|store| (home.join(store), 2));
+        found.read(stores.collect(), Some(home));
+        found
+    }
+
+    /// Those `folder` itself lists, without the folders inside it.
+    pub(crate) fn in_folder(folder: &Path, home_dir: Option<&Path>) -> Self {
+        let mut found = Self::default();
+        found.read(vec![(folder.to_path_buf(), 0)], home_dir);
+        found
+    }
+
+    /// `root` and the folders above it, up to its repository; none outside
+    /// a repository.
+    pub(crate) fn folders_above(root: &Path) -> Vec<&Path> {
+        let repository = root
+            .ancestors()
+            .take(MAX_ANCESTORS)
+            .position(|folder| std::fs::symlink_metadata(folder.join(".git")).is_ok());
+        root.ancestors()
+            .take(repository.map_or(0, |depth| depth + 1))
+            .collect()
+    }
+
+    pub(crate) fn merge(&mut self, other: Self) {
+        self.0.extend(other.0);
+    }
+
+    /// Adds what each folder lists, down to the depth given beside it.
+    fn read(&mut self, mut pending: Vec<(PathBuf, usize)>, home_dir: Option<&Path>) {
+        let started = Instant::now();
+        let mut entries = 0;
+        while let Some((folder, deeper)) = pending.pop() {
+            let Ok(listing) = std::fs::read_dir(&folder) else {
+                continue;
+            };
+            for entry in listing.flatten() {
+                entries += 1;
+                if entries > MAX_ENTRIES || started.elapsed() > MAX_WALK {
+                    return;
+                }
+                match entry.file_type() {
+                    Ok(kind) if kind.is_file() => self.add(&entry.path(), home_dir),
+                    Ok(kind) if kind.is_dir() && deeper > 0 => {
+                        pending.push((entry.path(), deeper - 1));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn add(&mut self, path: &Path, home_dir: Option<&Path>) {
+        // The link count comes first: one `stat` settles nearly every file.
+        let Some((key, _)) = identity(path, false).filter(|(_, links)| *links >= 2) else {
+            return;
+        };
+        if !gnupg_lock(path)
+            && classify_secret_path(&path.to_string_lossy(), None, home_dir).is_some()
+        {
+            self.0.insert(key);
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether the file at `path` is one of these credentials.
+    pub(crate) fn hold(&self, path: &Path) -> bool {
+        !self.is_empty() && identity(path, false).is_some_and(|(key, _)| self.0.contains(&key))
+    }
 }
 
 /// Whether `resolved` lies under the workspace, outside the trees the search

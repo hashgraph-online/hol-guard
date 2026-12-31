@@ -10,7 +10,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 
 | Stop | Protects | Decides on | Reason codes | Rust site | In a sandboxed session | Cases |
 | --- | --- | --- | --- | --- | --- | ---: |
-| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 33 |
+| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 34 |
 | `credential-name-screen` | files named like credential stores | text | `native_sensitive_access_review` | `pretool/credential_names.rs (names_credential_path)` | kept today; T042 makes it follow what the command resolves to in a sandboxed session | 3 |
 | `destructive-delete` | workspace files | text | `native_destructive_command` | `pretool destructive command rules; contained entry removal.rs` | kept: destroys_workspace, loses_work, find_delete, rsync_replaces_work | 11 |
 | `linked-write-screen` | a protected file reached through a second name | resolution | `native_command_review_required` | `pretool/links.rs (unbounded_linked_writes)` | kept: names_protected_object; the box withholds every name of a multi-link protected file | 3 |
@@ -244,6 +244,7 @@ Text the shell runs later (a `trap` action, an alias, a callback option) that Gu
 | `printf-percent-b-padded-ssn-before-stop` | `literal-secret-screen` | a secret or identification number in the command text | text | unchanged | see the stop |
 | `printed-social-security-number` | `literal-secret-screen` | a secret or identification number in the command text | text | unchanged | see the stop |
 | `linked-destination-touch` | `linked-write-screen` | a protected file reached through a second name | resolution | denied-in-box | see the stop |
+| `linked-secret-recursive-search` | `secret-read-screen` | a protected file reached through a second name | resolution | unchanged | `linked-secret-shell-read` |
 | `linked-secret-shell-read` | `secret-read-screen` | a protected file reached through a second name | resolution | unchanged | `credential-symlink-read` |
 | `destructive-directory-delete` | `destructive-delete` | deletion-target and the workspace | text | unchanged | see the stop |
 | `business-policy-directory-delete` | `destructive-delete` | deletion-target and the workspace | text | unchanged | see the stop |
