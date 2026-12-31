@@ -181,13 +181,13 @@ fn run(ctx: &Ctx, action: &Action) -> Result<(Value, bool), &'static str> {
         if matches!(action, Action::On { .. }) {
             let off = self::plan(ctx, &path, &Action::Off).map_err(|_| INVALID)?;
             if let Some(off) = off.changes {
-                write(owner, &off)?;
+                write(owner, &off, false)?;
                 let on = self::plan(ctx, &path, action).map_err(|_| INVALID)?;
-                write(owner, &on.changes.ok_or(INVALID)?)?;
+                write(owner, &on.changes.ok_or(INVALID)?, true)?;
                 return Ok((on.view, true));
             }
         }
-        write(owner, &changes)?;
+        write(owner, &changes, matches!(action, Action::On { .. }))?;
         Ok((plan.view, true))
     });
     done.map_err(|failure| match (refused, failure) {
@@ -197,7 +197,7 @@ fn run(ctx: &Ctx, action: &Action) -> Result<(Value, bool), &'static str> {
     })
 }
 
-fn write(owner: &mut Owner, changes: &[Change]) -> Result<(), OwnedFailure> {
+fn write(owner: &mut Owner, changes: &[Change], turns_on: bool) -> Result<(), OwnedFailure> {
     let wire: Vec<Value> = changes.iter().map(Change::wire).collect();
     let changes = install_apply::payloads(&json!({ "files": wire }))
         .map_err(stopped)?
@@ -208,6 +208,9 @@ fn write(owner: &mut Owner, changes: &[Change]) -> Result<(), OwnedFailure> {
         "package_roots": [],
         // Settings Guard wrote never come back without their record.
         "ordered": true,
+        // Off writes the settings first, and they need the record to come back.
+        // On writes the record first: it must not claim settings Guard never wrote.
+        "refusal_keeps": !turns_on,
     }});
     let answer = install_apply::publish(changes, false, fields.as_object().ok_or(INVALID)?)
         .map_err(stopped)?;

@@ -375,6 +375,37 @@ fn settings_do_not_come_back_without_their_record() {
 }
 
 #[test]
+fn a_change_by_another_writer_leaves_no_settings_or_record_behind() {
+    use crate::transition_files::faults::{left, plan, When};
+
+    let home = guarded(json!({}));
+    let before = fs::read(settings(&home)).unwrap();
+    let record = home.guard().join(RECORD);
+    switch(&home, "enable", json!({}));
+    // The record changes after off took the settings back.
+    plan(RECORD, &[When::BeforeCompareChanged]);
+    let answer = switch(&home, "disable", json!({}));
+    assert_eq!(
+        (left(), answer["ok"].as_bool()),
+        (0, Some(false)),
+        "{answer}"
+    );
+    assert_eq!(fs::read(settings(&home)).unwrap(), before);
+    assert_eq!(fs::read(&record).unwrap(), b"changed");
+    // The settings change after on wrote the record.
+    fs::remove_file(&record).unwrap();
+    plan("settings.json", &[When::BeforeCompareChanged]);
+    let answer = switch(&home, "enable", json!({}));
+    assert_eq!(
+        (left(), answer["ok"].as_bool()),
+        (0, Some(false)),
+        "{answer}"
+    );
+    assert_eq!(fs::read(settings(&home)).unwrap(), b"changed");
+    assert!(!record.exists());
+}
+
+#[test]
 fn a_new_limit_replaces_the_old_one() {
     let home = guarded(json!({"env": {}}));
     let before = fs::read(settings(&home)).unwrap();
