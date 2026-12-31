@@ -88,6 +88,12 @@
       "p95_ms": 1834,
       "recorded": "2026-12-29",
       "floor": "Stage timers of 19 contained runs on one developer Mac: sum of decision, profile preparation, spawn, sink receipt and teardown is 70 ms at best, median 207 ms, 530 ms at worst. Each of profile preparation, sink receipt, decision and teardown averages 40 to 60 ms and spawn about 24 ms, so the floor on macOS is above the 30 ms target. The baseline is the slower of two complete nightly runs on hosted runners: 616 and 1522 ms over 254 commands on 2026-12-28, 656 and 1834 ms over 258 commands on 2026-12-29."
+    },
+    "windows": {
+      "p50_ms": 7547,
+      "p95_ms": 16765,
+      "recorded": "2026-12-31",
+      "floor": "No stage floor has been measured on Windows, only the whole difference between a contained run and its host twin. The baseline is the slower of two complete runs on hosted runners the same day: 6047 and 15297 ms over 71 commands, 7547 and 16765 ms over 72 commands. Most of the slowest commands are typed Python programs that import a library; the slowest one took 39 seconds. These figures are far above the 30 ms target."
     }
   }
 }
