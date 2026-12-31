@@ -11,13 +11,13 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard.approval_scope_support import request_scope_contract
+from codex_plugin_scanner.guard.approval_scope_support import StaleApprovalScopeContractError, request_scope_contract
 from codex_plugin_scanner.guard.approvals import apply_approval_resolution
 from codex_plugin_scanner.guard.cli.commands_dispatch_local import _run_guard_execute_bound_bash_command
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_native_review_approval import queue_native_pre_tool_review
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.models import PolicyDecision
@@ -55,6 +55,7 @@ def test_watch_handoff_uses_acknowledged_workspace_generation(tmp_path: Path) ->
             )
             assert edge is not None
             assert edge["worker_handoff"] == "rendered"
+            assert isinstance(edge["receipt"], dict)
             assert edge["receipt"]["policy_generation"] == ack["generation"]
     finally:
         worker.close()
@@ -120,7 +121,7 @@ def test_real_sink_quiet_replay_and_current_persistence_review(
     monkeypatch.setenv("PATH", f"{project}:/usr/bin:/bin")
     store = GuardStore(guard, prime_policy_integrity=False)
     store._policy_integrity_secret_store = _Secrets()
-    payload = {
+    payload: dict[str, object] = {
         "hook_event_name": "PreToolUse",
         "tool_name": "bash",
         "tool_input": {"command": f"/bin/bash '{project / 'maintenance.sh'}' dry"},
@@ -142,6 +143,7 @@ def test_real_sink_quiet_replay_and_current_persistence_review(
                 prepared_evidence.append(prepared)
                 return prepared
 
+            assert isinstance(payload["tool_input"], dict)
             monkeypatch.setattr(bound_bash_sink, "prepare", capture_prepared)
             assert (
                 run_bound_bash(
@@ -165,8 +167,14 @@ def test_real_sink_quiet_replay_and_current_persistence_review(
                 assert connection.execute("select count(*) from guard_bash_operations").fetchone()[0] == 0
             pending = store.list_approval_requests()
             assert len(pending) == 1
+            queued = pending[0]
+            assert isinstance(queued["action_envelope_json"], dict)
+            queued_id = queued["request_id"]
+            assert isinstance(queued_id, str)
+            assert isinstance(queued["scope_contract_version"], str)
+            assert isinstance(queued["scope_contract_digest"], str)
             prepared = prepared_evidence[-1]
-            prepared["review_lineage"] = pending[0]["action_envelope_json"]["native_bash"]["review_lineage"]
+            prepared["review_lineage"] = queued["action_envelope_json"]["native_bash"]["review_lineage"]
             altered = copy.deepcopy(prepared["review"]["decision"])
             altered["reason_code"] = "forged_review_reason"
             assert (
@@ -187,7 +195,6 @@ def test_real_sink_quiet_replay_and_current_persistence_review(
             )
             assert len(store.list_approval_requests()) == 1
             monkeypatch.setattr(bound_bash_sink, "prepare", native_prepare)
-            queued = pending[0]
             assert queued["artifact_id"] == ARTIFACT_ID and queued["artifact_type"] == ARTIFACT_TYPE
             assert queued["action_envelope_json"]["native_bash"]["subject"]["schema"] == "guard.bash-subject.v1"
             if duration.startswith("keep-blocked"):
@@ -222,17 +229,37 @@ def test_real_sink_quiet_replay_and_current_persistence_review(
                 other = [row for row in store.list_approval_requests() if row["request_id"] != queued["request_id"]]
                 assert len(other) == 1
                 other_id = other[0]["request_id"]
-                apply_approval_resolution(
-                    store=store,
-                    request_id=queued["request_id"],
-                    action="block",
-                    scope="artifact",
-                    workspace=str(project),
-                    reason="Lane-owned Keep blocked",
-                    persist_policy=None if duration == "keep-blocked-default" else False,
-                    scope_contract_version=queued["scope_contract_version"],
-                    scope_contract_digest=queued["scope_contract_digest"],
+                assert isinstance(other_id, str)
+                assert isinstance(other[0]["scope_contract_version"], str)
+                assert isinstance(other[0]["scope_contract_digest"], str)
+
+                def keep_blocked(version: str, digest: str) -> None:
+                    apply_approval_resolution(
+                        store=store,
+                        request_id=queued_id,
+                        action="block",
+                        scope="artifact",
+                        workspace=str(project),
+                        reason="Lane-owned Keep blocked",
+                        persist_policy=None if duration == "keep-blocked-default" else False,
+                        scope_contract_version=version,
+                        scope_contract_digest=digest,
+                    )
+
+                # The retry omitted the tool directory. The queue ID survives, but
+                # the previous scope no longer describes the reviewed operation.
+                assert queued["action_envelope_json"]["raw_payload_redacted"]["guard_command_directory"] is True
+                with pytest.raises(StaleApprovalScopeContractError):
+                    keep_blocked(queued["scope_contract_version"], queued["scope_contract_digest"])
+                (refreshed,) = (
+                    row for row in store.list_approval_requests() if row["request_id"] == queued["request_id"]
                 )
+                assert isinstance(refreshed["action_envelope_json"], dict)
+                assert isinstance(refreshed["scope_contract_version"], str)
+                assert isinstance(refreshed["scope_contract_digest"], str)
+                assert "guard_command_directory" not in refreshed["action_envelope_json"]["raw_payload_redacted"]
+                assert refreshed["scope_contract_digest"] != queued["scope_contract_digest"]
+                keep_blocked(refreshed["scope_contract_version"], refreshed["scope_contract_digest"])
                 pending_after_block = [other_id]
                 if duration == "keep-blocked-saved-allow":
                     apply_approval_resolution(
@@ -308,7 +335,7 @@ def test_real_sink_quiet_replay_and_current_persistence_review(
             # using the normal resolution/contract/integrity machinery.
             apply_approval_resolution(
                 store=store,
-                request_id=queued["request_id"],
+                request_id=queued_id,
                 action="allow",
                 scope="artifact",
                 workspace=str(project),
@@ -499,7 +526,7 @@ def test_real_sink_quiet_replay_and_current_persistence_review(
                 guard_home=guard,
                 workspace=project,
                 store=store,
-                context=SimpleNamespace(home_dir=home),
+                context=HarnessContext(home_dir=home, workspace_dir=project, guard_home=guard),
             )
             == 0
         )

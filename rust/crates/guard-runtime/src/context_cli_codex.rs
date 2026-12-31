@@ -12,6 +12,8 @@ use super::args::{Lean, LeanApp};
 const USAGE_SCHEMA: &str = "guard-context-usage-meter.v1";
 /// `runner_authority`'s code for a request that got no usable answer.
 const NO_ANSWER: &str = "native_runner_authority_unavailable";
+/// The running Guard is older than this command and would ignore an option.
+const OLDER_GUARD: &str = "claude_settings_older_guard";
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 /// The first count of a long history runs in the background; ask again until it ends.
 const POLL: Duration = Duration::from_millis(500);
@@ -156,23 +158,55 @@ fn lean_request(lean: &Lean, home_dir: &str, text: bool) -> Value {
             args["switch"] = "claude".into();
             args["claude_home"] = folder_setting("CLAUDE_CONFIG_DIR").into();
             args["subagents"] = lean.subagents.into();
+            args["workflows"] = lean.workflows.into();
         }
     }
     args
+}
+
+fn status_of(lean: &Lean) -> Lean {
+    Lean {
+        app: lean.app,
+        action: "status",
+        limit: None,
+        subagents: true,
+        workflows: true,
+    }
+}
+
+/// The answer to give instead of the change, unless the running Guard's
+/// status shows that it knows `workflows`. An older one would leave the tool
+/// on, or even take back its own rule, and report success.
+pub(super) fn workflows_stop(app: LeanApp, status: Option<Value>) -> Option<Value> {
+    let code = match status {
+        None => app.unavailable(),
+        Some(status) if status["ok"] != Value::Bool(true) => return Some(status),
+        Some(status) if status["state"]["workflows"].is_boolean() => return None,
+        Some(_) => OLDER_GUARD,
+    };
+    Some(json!({"ok": false, "code": code, "text": null}))
 }
 
 pub(super) fn lean(home: &str, lean: &Lean, as_json: bool, out: &mut dyn Write) -> i32 {
     let app = lean.app;
     let answer = home_dir()
         .map(|home_dir| {
+            let ask = |lean: &Lean| {
+                crate::context_assistance_client::runner_authority(
+                    home,
+                    "codex_config",
+                    lean_request(lean, &home_dir, !as_json),
+                    CALL_TIMEOUT,
+                )
+            };
+            // Asked before the change, so that an older Guard changes nothing.
+            if !lean.workflows {
+                if let Some(stop) = workflows_stop(app, ask(&status_of(lean)).ok()) {
+                    return stop;
+                }
+            }
             // A lost answer does not show that the switch was left alone.
-            crate::context_assistance_client::runner_authority(
-                home,
-                "codex_config",
-                lean_request(lean, &home_dir, !as_json),
-                CALL_TIMEOUT,
-            )
-            .unwrap_or_else(|code| {
+            ask(lean).unwrap_or_else(|code| {
                 let code = if code == NO_ANSWER {
                     app.unconfirmed()
                 } else {
@@ -224,6 +258,11 @@ pub(super) fn lean_failure(app: LeanApp, code: &str) -> String {
             "Guard sent the change but got no answer, so it cannot tell whether {file} changed. \
              Check it before trying again."
         );
+    }
+    if code == OLDER_GUARD {
+        return "The Guard that is running is older than this command and does not know \
+                --no-workflows. Nothing was changed. Restart Guard, then try again."
+            .to_owned();
     }
     format!("Guard could not change {file} ({code}). Nothing was changed.")
 }

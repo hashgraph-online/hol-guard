@@ -334,6 +334,7 @@ fn publish(
 }
 
 fn normalize_direct_lane(mut lane: Value) -> Option<Value> {
+    transitions::normalize_optional_fields(&mut lane);
     let inputs = lane.get_mut("inputs")?.as_array_mut()?;
     inputs.retain(|input| !input["path"].as_str().is_some_and(hint_only));
     let workspaces: BTreeSet<_> = lane

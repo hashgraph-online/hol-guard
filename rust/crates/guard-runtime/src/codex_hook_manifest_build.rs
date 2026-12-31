@@ -22,10 +22,10 @@ use serde_json::{json, Map, Value};
 use crate::codex_hook_bridge_trust_files::{canonical, current_uid, executable};
 use crate::codex_hook_file_identity_op::sha256_file;
 use crate::codex_hook_file_integrity_op::admit;
+use crate::codex_hook_manifest_auth::MAC_ALGORITHM;
 
 const SCHEMA_VERSION: i64 = 2;
 const PURPOSE: &str = "codex-managed-hook-manifest";
-const ALGORITHM: &str = "hmac-sha256";
 const MAX_GENERATIONS: usize = 8;
 const BRIDGE_COMMAND: &str = "codex-hook-bridge";
 const TRANSPORT_ROLES: [&str; 4] = ["bridge", "launch_runtime", "runtime_trust", "windows_job"];
@@ -150,7 +150,7 @@ pub(crate) fn build(
             .map_err(str::to_owned)?;
     let mut manifest = unsigned;
     manifest["authentication"] = json!({
-        "algorithm": ALGORITHM,
+        "algorithm": MAC_ALGORITHM,
         "integrity_version": fields.integrity_version,
         "payload_hash": fields.payload_hash,
         "payload_mac": fields.payload_mac,

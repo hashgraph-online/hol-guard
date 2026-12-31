@@ -10,8 +10,7 @@ from collections import OrderedDict
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from ..approval_gate import (
     ApprovalGateError,
@@ -33,8 +32,9 @@ from ..native_extension_control import (
     request_json,
 )
 from ..native_extension_control_mutation_prepare import prepare_or_legacy_mutation
-from ..runtime import command_inspection
+from ..runtime import command_inspection as command_inspection
 from ..runtime.command_extensions import CommandSafetyExtensionRegistry
+from ..runtime.command_inspection_terminal_wire import TerminalInspection
 from ..runtime.extension_control_authority import (
     AuthorityHealth,
     ExtensionControlAuthorityError,
@@ -323,33 +323,21 @@ class ExtensionControlApiService:
         )
 
     def inspect_command(self, payload: dict[str, object]) -> dict[str, object]:
-        raw_command = payload.get("command")
-        command = raw_command.strip() if isinstance(raw_command, str) else ""
-        if not command or command_inspection.exceeds_inspection_limit(command) or "\x00" in command:
-            raise ExtensionControlApiError(400, "invalid_inspection_command")
-        paths: dict[str, Path] = {}
-        for field in ("cwd", "home_dir"):
-            raw_path = payload.get(field)
-            if not isinstance(raw_path, str) or not raw_path or "\x00" in raw_path:
-                raise ExtensionControlApiError(400, f"invalid_{field}")
-            path = Path(raw_path)
-            if not path.is_absolute():
-                raise ExtensionControlApiError(400, f"invalid_{field}")
-            paths[field] = path
-        from .extension_control_test_api import matching_controls
+        from .extension_control_inspection import inspect_command
 
-        registry, snapshot = matching_controls(self.recommendation_inputs)
-        try:
-            return command_inspection.inspect_command(
-                command,
-                cwd=paths["cwd"],
-                home_dir=paths["home_dir"],
-                guard_home=self._store.guard_home,
-                extension_control_snapshot=snapshot,
-                registry=registry,
-            )
-        except ValueError as exc:
-            raise ExtensionControlApiError(400, "invalid_inspection_command") from exc
+        return cast(
+            "dict[str, object]",
+            inspect_command(payload, guard_home=self._store.guard_home, read=self.recommendation_inputs),
+        )
+
+    def inspect_command_terminal(
+        self, payload: dict[str, object], *, offer: str
+    ) -> dict[str, object] | TerminalInspection:
+        from .extension_control_inspection import inspect_command
+
+        return inspect_command(
+            payload, guard_home=self._store.guard_home, read=self.recommendation_inputs, terminal_offer=offer
+        )
 
     def history(self) -> dict[str, object]:
         current = self._runtime.current()

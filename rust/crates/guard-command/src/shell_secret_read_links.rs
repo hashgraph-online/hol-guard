@@ -24,7 +24,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::shell_secret_read_support::classify_secret_path;
+use crate::shell_secret_read_support::{classify_secret_path, sensitive_basename_labels};
 
 /// The most directory entries one check reads.
 const MAX_ENTRIES: usize = 20_000;
@@ -32,6 +32,10 @@ const MAX_ENTRIES: usize = 20_000;
 const MAX_WALK: Duration = Duration::from_millis(150);
 /// How deep under the workspace the search goes.
 const MAX_DEPTH: usize = 8;
+/// The most entries of a project one search reads for credentials beside it.
+const MAX_PROJECT_ENTRIES: usize = 5_000;
+/// How many folders above a search are looked at for its repository.
+const MAX_ANCESTORS: usize = 64;
 /// Directories the workspace search does not enter.
 const SKIPPED: [&str; 6] = [
     "node_modules",
@@ -41,12 +45,15 @@ const SKIPPED: [&str; 6] = [
     "venv",
     "__pycache__",
 ];
-/// Credential folders under the home folder, searched two levels deep.
+/// Credential folders under the home folder, searched two levels deep. A
+/// folder that keeps its keys deeper is listed beside the one that holds it:
+/// reading every store further down meets large caches on each search.
 const HOME_STORES: &[&str] = &[
     ".ssh",
     ".aws",
     ".config/gh",
     ".docker",
+    ".docker/contexts/tls",
     ".kube",
     ".gnupg",
     ".azure",
@@ -58,11 +65,13 @@ const HOME_STORES: &[&str] = &[
 /// Credential files at fixed places under the home folder: every fixed
 /// location the read classifier names outside the stores above. A file in a
 /// skipped package tree is not held to the name count, so these are the
-/// names that cover it; a credential known only by its own file name
-/// elsewhere under the home folder is not searched for.
+/// names that cover it. The home folder's own files are listed as well; a
+/// credential known only by its own file name in a folder below it is not
+/// searched for.
 const HOME_FILES: &[&str] = &[
     ".netrc",
     ".git-credentials",
+    ".vault-token",
     ".npmrc",
     ".pypirc",
     ".env",
@@ -81,6 +90,15 @@ const HOME_FILES: &[&str] = &[
     ".config/containers/auth.json",
     ".nuget/NuGet/NuGet.Config",
 ];
+
+/// Every credential of the home folder that has a fixed place, including
+/// each file name that is a credential wherever it lies.
+fn home_files(home: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    HOME_FILES
+        .iter()
+        .chain(sensitive_basename_labels().keys())
+        .map(|name| home.join(name))
+}
 
 /// The search ran out of budget, or finished without reaching every name of
 /// the file, so it proves nothing either way.
@@ -168,6 +186,163 @@ pub(crate) fn any_linked_secret(
     !matches!(Search::new(files, quick, cwd, home_dir).run(), Ok(None))
 }
 
+/// Whether `path` is a GnuPG lock: `pubring.kbx.lock` and `.#lk0x...` are two
+/// names of one file that holds a process number and a host name. A key that
+/// was also linked under such a name still counts under its own.
+fn gnupg_lock(path: &Path) -> bool {
+    path.components().any(|part| part.as_os_str() == ".gnupg")
+        && path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with(".#lk") || name.contains(".lock"))
+}
+
+/// The credentials a recursive search below one folder could print under
+/// another name: those with more than one name in the home folder's stores
+/// and in the project the folder belongs to.
+///
+/// A credential nearly always has one name, so the set is empty and the
+/// search costs nothing more. Only a match found here stops a search. A
+/// store or project too large to read in the budget adds what was read,
+/// nearest its top first, since refusing every search in a large project
+/// would protect no named file. This is a second line of defense: making
+/// such a link is itself reviewed, and Git does not carry one.
+#[derive(Default)]
+pub(crate) struct LinkedCredentials {
+    found: HashSet<FileKey>,
+    /// Those of `found` that belong to the home folder.
+    home: HashSet<FileKey>,
+}
+
+impl LinkedCredentials {
+    /// Those the home folder's own files and stores name.
+    pub(crate) fn in_home(home: &Path) -> Self {
+        let mut found = Self::default();
+        for file in home_files(home) {
+            found.add(&file, Some(home));
+        }
+        // The home folder's own files are listed, not only looked up: some,
+        // such as `identity.p12`, are known by their extension. That listing
+        // has its own budget, so a crowded store cannot use it up.
+        let top = vec![(home.to_path_buf(), 0)];
+        found.read(top, MAX_ENTRIES, Some(home), |_| false);
+        let stores = HOME_STORES.iter().map(|store| (home.join(store), 2));
+        found.read(stores.collect(), MAX_ENTRIES, Some(home), |_| false);
+        found.home.clone_from(&found.found);
+        found
+    }
+
+    /// Those the project `base` holds, nearest its top first. Package trees
+    /// and `.git` are left out, as in the search a direct read makes.
+    /// `ordinary` answers for a name that no rule can match.
+    pub(crate) fn in_project(
+        base: &Path,
+        home_dir: Option<&Path>,
+        ordinary: fn(&str) -> bool,
+    ) -> Self {
+        let mut found = Self::default();
+        let folders = vec![(base.to_path_buf(), MAX_DEPTH)];
+        found.read(folders, MAX_PROJECT_ENTRIES, home_dir, ordinary);
+        found
+    }
+
+    /// The project a search of `root` belongs to: its repository, or without
+    /// one the working folder that holds it, or else the folder above it. A
+    /// folder that holds the home folder is not a project, so there only
+    /// `root` itself is.
+    pub(crate) fn project<'a>(
+        root: &'a Path,
+        cwd: Option<&Path>,
+        home_dir: Option<&Path>,
+    ) -> &'a Path {
+        let above = |folder: &&Path| folder != &root && Some(*folder) == cwd;
+        root.ancestors()
+            .take(MAX_ANCESTORS)
+            .find(|folder| std::fs::symlink_metadata(folder.join(".git")).is_ok())
+            .or_else(|| root.ancestors().find(above))
+            .or_else(|| root.parent())
+            .filter(|base| home_dir.is_none_or(|home| !home.starts_with(base)))
+            .unwrap_or(root)
+    }
+
+    pub(crate) fn merge(&mut self, other: Self) {
+        self.found.extend(other.found);
+        self.home.extend(other.home);
+    }
+
+    /// Adds what each folder lists, down to the depth given beside it.
+    fn read(
+        &mut self,
+        folders: Vec<(PathBuf, usize)>,
+        limit: usize,
+        home_dir: Option<&Path>,
+        ordinary: fn(&str) -> bool,
+    ) {
+        let mut pending = std::collections::VecDeque::from(folders);
+        let started = Instant::now();
+        let mut entries = 0;
+        while let Some((folder, deeper)) = pending.pop_front() {
+            let Ok(listing) = std::fs::read_dir(&folder) else {
+                continue;
+            };
+            // Below a credential folder every name counts. Elsewhere a name no
+            // rule can match is passed over without a `stat`.
+            let probe = folder.join("x");
+            let kept = classify_secret_path(&probe.to_string_lossy(), None, home_dir).is_some();
+            for entry in listing.flatten() {
+                entries += 1;
+                if entries > limit || started.elapsed() > MAX_WALK {
+                    return;
+                }
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                match entry.file_type() {
+                    // A credential that is a symbolic link is the file it
+                    // leads to, wherever that is kept.
+                    Ok(kind) if !kind.is_dir() && (kept || !ordinary(&name)) => {
+                        self.add(&entry.path(), home_dir);
+                    }
+                    Ok(kind)
+                        if kind.is_dir() && deeper > 0 && !SKIPPED.contains(&name.as_ref()) =>
+                    {
+                        pending.push_back((entry.path(), deeper - 1));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn add(&mut self, path: &Path, home_dir: Option<&Path>) {
+        // The link count comes first: one `stat` settles nearly every file.
+        let Some((key, _)) = identity(path, true).filter(|(_, links)| *links >= 2) else {
+            return;
+        };
+        if !gnupg_lock(path)
+            && classify_secret_path(&path.to_string_lossy(), None, home_dir).is_some()
+        {
+            self.found.insert(key);
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.found.is_empty()
+    }
+
+    /// Whether `path` leads to one of these credentials. A project's own
+    /// credential under a name that says so, such as an ignored `.env`, is
+    /// for the checks that read names. One of the home folder counts under
+    /// any name, since those checks pass over test fixtures.
+    pub(crate) fn hold(&self, path: &Path) -> bool {
+        !self.is_empty()
+            && identity(path, true).is_some_and(|(key, _)| {
+                self.home.contains(&key)
+                    || self.found.contains(&key)
+                        && classify_secret_path(&path.to_string_lossy(), None, None).is_none()
+            })
+    }
+}
+
 /// Whether `resolved` lies under the workspace, outside the trees the search
 /// skips: every name of such a file is one the search should reach.
 #[cfg(any(unix, windows))]
@@ -239,8 +414,8 @@ impl<'a> Search<'a> {
     fn run(&mut self) -> Result<Option<String>, Spent> {
         let mut roots = Vec::new();
         if let Some(home) = self.home_dir {
-            for name in HOME_FILES {
-                if let Some(found) = self.same_file(&home.join(name)) {
+            for file in home_files(home) {
+                if let Some(found) = self.same_file(&file) {
                     return Ok(Some(found));
                 }
             }
@@ -249,6 +424,7 @@ impl<'a> Search<'a> {
                     .iter()
                     .map(|store| (home.join(store), MAX_DEPTH - 2)),
             );
+            roots.push((home.to_path_buf(), MAX_DEPTH));
         }
         roots.extend(self.cwd.map(|root| (root.to_path_buf(), 0)));
         self.walk(roots)

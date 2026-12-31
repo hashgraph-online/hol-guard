@@ -250,7 +250,15 @@ impl Engine {
                 device_ref,
                 workspace,
                 apps,
-            } => self.grant_cluster_projects(runtime, &network_id, &device_ref, workspace, apps),
+                previous_thread,
+            } => self.grant_cluster_projects(
+                runtime,
+                &network_id,
+                &device_ref,
+                workspace,
+                apps,
+                previous_thread.as_deref(),
+            ),
             #[cfg(feature = "agent_network_mls")]
             Request::ClusterDraft { .. } => Err(RuntimeError::ScopeDenied),
             #[cfg(feature = "agent_network_mls")]
@@ -298,7 +306,10 @@ impl Engine {
                 text,
             } => self.save_cluster_reply(runtime, &network_id, &thread_id, &app, &text),
             #[cfg(feature = "agent_network_mls")]
-            Request::ClusterNotes { scope_id } => self.cluster_notes(runtime, &scope_id),
+            Request::ClusterNotes {
+                scope_id,
+                network_id,
+            } => self.thread_notes(runtime, &scope_id, network_id.as_deref()),
             Request::ListAgents => {
                 let now = std::time::Instant::now();
                 Ok(json!({
@@ -360,6 +371,9 @@ impl Engine {
                         #[cfg(feature = "agent_network_mls")]
                         if networks_enabled {
                             let mut result = result;
+                            if !scope.revoked && !scope.graph.note_networks.is_empty() {
+                                result["received_note_networks"] = json!(scope.graph.note_networks);
+                            }
                             result["network_context_admission"] = json!(
                                 !scope.revoked && scope.graph.can_admit_network_context(runtime)
                             );

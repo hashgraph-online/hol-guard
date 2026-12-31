@@ -9,9 +9,10 @@ after refreshing it, so the publisher refreshes the row before binding it.
 from __future__ import annotations
 
 import sqlite3
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Protocol
 
 import pytest
 
@@ -28,10 +29,11 @@ from codex_plugin_scanner.guard.native_policy_snapshot_publisher import (
     NativePolicySnapshotPublisher,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.direct_lane_saved_support import published_fields
 
 
 @pytest.fixture(autouse=True)
-def _daemon(monkeypatch: pytest.MonkeyPatch, install_fake_system_keyring) -> None:
+def _daemon(monkeypatch: pytest.MonkeyPatch, install_fake_system_keyring, native_hook_force: Path) -> None:
     install_fake_system_keyring()
     monkeypatch.setattr(guard_store_module.sys, "platform", "linux", raising=False)
     monkeypatch.setattr(saved, "current_extension_control_binding_digest", lambda: "e" * 64)
@@ -43,16 +45,22 @@ def _daemon_store(guard_home: Path) -> GuardStore:
     return GuardStore(guard_home, source="default", prime_policy_integrity=False, allow_system_keyring=False)
 
 
-def _stored(store: GuardStore) -> object:
+class _IntegrityStore(Protocol):
+    guard_home: Path
+
+    def _connect(self) -> AbstractContextManager[Any]: ...
+
+    def _load_policy_integrity_state(self, connection: Any, /) -> object: ...
+
+
+def _stored(store: _IntegrityStore) -> object:
     with store._connect() as connection:
         return store._load_policy_integrity_state(connection)
 
 
-def _published(store: GuardStore) -> dict[str, object]:
+def _published(store: _IntegrityStore) -> dict[str, object]:
     saved.refresh_integrity_state(store)
-    bound = saved.with_saved_decision_state({}, store=store)
-    assert bound is not None
-    return bound
+    return published_fields(store)
 
 
 def test_a_fresh_home_binds_the_state_its_store_writes(tmp_path: Path) -> None:
@@ -60,7 +68,7 @@ def test_a_fresh_home_binds_the_state_its_store_writes(tmp_path: Path) -> None:
     assert _stored(store) is None
     # The environment binds without the state: the resident needs it to resolve
     # a local CLI, and a saved decision still waits for the state and its key.
-    unrefreshed = saved.with_saved_decision_state({}, store=store)
+    unrefreshed = published_fields(store)
     assert unrefreshed == {"exact_action_environment": {"HOME": "/home/dev", "PATH": "/usr/bin"}}
 
     bound = _published(store)
@@ -211,7 +219,7 @@ _REFRESH = saved._refresh_integrity_state
 class _Lane(saved.NativePolicySnapshotSavedStateMixin):
     """The publisher surface the reconcile recheck uses."""
 
-    def __init__(self, store: GuardStore) -> None:
+    def __init__(self, store: _IntegrityStore) -> None:
         self.store = store
         self.guard_home = Path(store.guard_home)
         self._direct_lane_ack_target: tuple[int, str] | None = (1, "ack")
@@ -224,7 +232,7 @@ class _Lane(saved.NativePolicySnapshotSavedStateMixin):
     def _rebind_direct_lane(self) -> None:
         # The republish binds the state the store holds.
         self.rebinds += 1
-        self._bind_relay_and_saved_state(saved.with_saved_decision_state({}, store=self.store))
+        self._bind_relay_and_saved_state(published_fields(self.store))
 
 
 def _counted_refreshes(monkeypatch: pytest.MonkeyPatch) -> list[object]:

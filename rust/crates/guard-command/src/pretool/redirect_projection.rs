@@ -58,6 +58,8 @@ pub(super) struct RedirectProjection {
     init_chain: bool,
     /// The literal targets the removed redirects write.
     pub(super) written: Vec<String>,
+    /// Those [`files_in_made_folders`] took, which later steps may show.
+    pub(super) saved: Vec<String>,
     /// Every redirect removed was an inert sink: a descriptor copy (`2>&1`)
     /// or a write to `/dev/null`. No file is opened and no standard input is
     /// supplied, so the projected text runs exactly the programs the raw text
@@ -142,6 +144,16 @@ fn looped_reads(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
 }
 
 fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<RedirectProjection> {
+    project_list(raw, context, false)
+}
+
+/// `planned_save` is for [`super::windows_saved_lists`] alone: the plain
+/// projection drops no save out of a list.
+pub(super) fn project_list(
+    raw: &str,
+    context: super::super::PathContext<'_>,
+    planned_save: bool,
+) -> Option<RedirectProjection> {
     // `$(cmd < path)` reads like `$(cat path | cmd)`; see [`substituted_input`].
     let substituted = super::substituted_input::rewrite(raw);
     let text = substituted.as_deref().unwrap_or(raw);
@@ -363,6 +375,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
         || model.uncertainty_reason.is_some()
         || model.segments.is_empty()
         || (chain
+            && !planned_save
             && git_chain.is_none()
             && !leading_write
             && !init_chain
@@ -422,6 +435,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
         git_chain,
         scratch_writes,
         init_chain,
+        saved: targets.iter().filter(|_| made_folders).cloned().collect(),
         written: targets,
         sink_log: false,
         windows_log: false,

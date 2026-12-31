@@ -17,6 +17,11 @@ pub(super) fn split_in(
     need_run: bool,
 ) -> Option<Chain> {
     if reading == Reading::Boxed {
+        // `NAME=value; LIST` is the list with the value written out, which is
+        // the text the hook judges for it (`windows_settings`).
+        if let Some(list) = super::written_out(command) {
+            return split_in(&list, workspace, home, reading, need_run);
+        }
         if let Some(chain) = notes::with_notes(command, workspace, home, need_run) {
             return Some(chain);
         }

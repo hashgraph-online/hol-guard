@@ -1,0 +1,5 @@
+{
+  "extension": "command.fusen",
+  "schemaVersion": "guard.extension-trust-binding.v1",
+  "trustClass": "external"
+}

@@ -7,8 +7,6 @@ import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_worker as owner
 from codex_plugin_scanner.guard.hook_review import hook_worker_readiness as readiness
-from codex_plugin_scanner.guard.hook_review import hook_workspace_convergence as convergence
-from codex_plugin_scanner.guard.hook_review.hook_workspace_driver import FEATURE
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
 
 
@@ -44,7 +42,9 @@ def test_cold_hook_starts_publication_before_probing_driver(
             available=True,
             compatible=True,
             identity=SimpleNamespace(path=runtime),
-            capabilities=SimpleNamespace(features=() if outcome == "unsupported" else (FEATURE,)),
+            capabilities=SimpleNamespace(
+                features=() if outcome == "unsupported" else (readiness.WORKSPACE_STEPS["driver"]["feature"],)
+            ),
         )
 
     def drive(executable, expires, observe, binding_ready, initial):
@@ -56,11 +56,11 @@ def test_cold_hook_starts_publication_before_probing_driver(
 
     driver = Mock(side_effect=drive)
     monkeypatch.setattr(readiness, "workspace_readiness_step", observe)
-    monkeypatch.setattr(convergence, "native_runtime_status", runtime_status)
-    monkeypatch.setattr(convergence, "run_workspace_driver", driver)
+    monkeypatch.setattr(readiness, "native_runtime_status", runtime_status)
+    monkeypatch.setattr(readiness, "_exchange_observations", driver)
 
     if outcome == "unsupported":
-        monkeypatch.setattr(convergence, "workspace_driver_path", lambda *_args, **_kwargs: None)
+        monkeypatch.setattr(readiness, "driver_path", lambda *_args, **_kwargs: None)
     result = readiness.prepare_workspace_policy(worker, tmp_path, now=now, deadline=requested_deadline)
     assert result == (binding if outcome == "acknowledged" else None)
     if outcome == "unsupported":

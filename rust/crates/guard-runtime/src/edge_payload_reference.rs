@@ -11,7 +11,7 @@ use std::io::Read;
 use std::path::Path;
 
 use base64ct::{Base64UrlUnpadded, Encoding};
-use guard_contracts::GuardHookEnvelopeV2;
+use guard_contracts::{GuardHookEnvelopeV2, GuardHookPayloadKindV2};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -26,13 +26,33 @@ const INVALID: &str = "native_hook_payload_ref_invalid";
 /// payload must agree with each one it carries.
 const BOUND_FIELDS: [&str; 2] = ["hook_event_name", "tool_name"];
 
+/// Put the payload an encrypted reference names in place of the reference,
+/// and say which kind of payload the policy join reviews.
+///
+/// The receipt keeps the kind the hook sent. The join sees a large file read
+/// as the file read it is, so size never changes its action.
+pub(crate) fn settle(
+    event_name: &str,
+    envelope: &mut GuardHookEnvelopeV2,
+    kind: &GuardHookPayloadKindV2,
+) -> Result<GuardHookPayloadKindV2, String> {
+    if *kind != GuardHookPayloadKindV2::EncryptedPayloadRef {
+        return Ok(kind.clone());
+    }
+    envelope.raw_payload = hydrate(event_name, envelope)?;
+    match crate::edge::payload_kind(&envelope.raw_payload)? {
+        GuardHookPayloadKindV2::SourceFileRef => Ok(GuardHookPayloadKindV2::SourceFileRef),
+        _ => Ok(kind.clone()),
+    }
+}
+
 /// The payload the edge reviews for an encrypted reference.
 ///
 /// A tool result too large to inline arrives as an encrypted reference and is
 /// reviewed as the payload it names; the request identity the edge already
 /// derived stays bound to the reference the hook sent. A pre-tool reference
 /// is still refused: its identity keys approvals the reference cannot carry.
-pub(crate) fn hydrate(event_name: &str, envelope: &GuardHookEnvelopeV2) -> Result<Value, String> {
+fn hydrate(event_name: &str, envelope: &GuardHookEnvelopeV2) -> Result<Value, String> {
     if event_name != "PostToolUse" {
         return Err("native_hook_encrypted_payload_unsupported".to_owned());
     }
@@ -78,8 +98,10 @@ pub(crate) fn resolve(payload: &Value, temp_dir: &Path) -> Result<Value, String>
     let opened = open(&key, &nonce, &mut sealed)?;
     let resolved: Map<String, Value> =
         serde_json::from_slice(opened).map_err(|_| "native_hook_payload_ref_payload_invalid")?;
-    // A reference names one inline payload; it never names another reference.
-    if resolved.contains_key("guard_payload_ref") || resolved.contains_key("guard_source_ref") {
+    // A reference never names another reference. The payload may describe the
+    // file a read returned: that `guard_source_ref` names no payload, and the
+    // review resolves, reads and scans the file itself as for an inline one.
+    if resolved.contains_key("guard_payload_ref") {
         return Err("native_hook_payload_ref_payload_invalid".to_owned());
     }
     for field in BOUND_FIELDS {

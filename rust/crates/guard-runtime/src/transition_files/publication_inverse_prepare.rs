@@ -18,7 +18,7 @@ use super::publication::{Call, MAX_RECORD};
 use super::publication_inverse_pinned::{predecessor_files, verify};
 use super::publication_inverse_plan::prior;
 use super::publication_io::{encode, read_private, rollback_identity};
-use super::publication_repair_prepare::{fault, settled};
+use super::publication_repair_prepare::{fault, selected_owner, settled};
 use super::{Fault, Step};
 use crate::harness_adapter::{verify_captured, Verdict};
 
@@ -46,6 +46,10 @@ fn bytes(record: &Map<String, Value>, key: &str) -> Step<Option<Vec<u8>>> {
 /// "change_identities", "dependencies"}`. `changes` and `change_identities`
 /// run config, manifest, receipt.
 pub(super) fn prepare(call: &mut Call<'_>) -> Step<Value> {
+    prepare_with_owner(call).map(|(plan, _)| plan)
+}
+
+pub(super) fn prepare_with_owner(call: &mut Call<'_>) -> Step<(Value, Value)> {
     call.budget.hook()?;
     let home = call.home()?;
     let journal = Call::record_path(&home);
@@ -123,6 +127,7 @@ pub(super) fn prepare(call: &mut Call<'_>) -> Step<Value> {
     let manifest_text = std::str::from_utf8(&before_manifest).map_err(|_| INVALID)?;
     call.budget.hook()?;
     let mut request = call.args.clone();
+    let owner = selected_owner(&mut request, manifest_text)?;
     request.insert("config".to_owned(), json!(config_text));
     match verify_captured(&request, &before_config, manifest_text).map_err(fault)? {
         Verdict::HooksDisabled => {
@@ -162,18 +167,21 @@ pub(super) fn prepare(call: &mut Call<'_>) -> Step<Value> {
         budget: call.budget,
         events: Vec::new(),
     })?;
-    Ok(json!({
-        "guard_home": home.to_string_lossy(),
-        "config": config_text,
-        "operation_id": call.text("operation_id")?,
-        "interrupted_operation_id": interrupted,
-        "journal_sha256": journal_sha256,
-        "journal_identity": journal_identity,
-        "resumed_inverse_operation_id": resumed,
-        "changes": changes,
-        "change_identities": identities,
-        "dependencies": dependencies,
-    }))
+    Ok((
+        json!({
+            "guard_home": home.to_string_lossy(),
+            "config": config_text,
+            "operation_id": call.text("operation_id")?,
+            "interrupted_operation_id": interrupted,
+            "journal_sha256": journal_sha256,
+            "journal_identity": journal_identity,
+            "resumed_inverse_operation_id": resumed,
+            "changes": changes,
+            "change_identities": identities,
+            "dependencies": dependencies,
+        }),
+        owner,
+    ))
 }
 
 #[cfg(test)]

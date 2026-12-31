@@ -1,8 +1,9 @@
 //! The calls to a browser the product ships that Guard runs without a card of its own.
 //!
 //! The product asks the person about the site itself (BPN-T089), or the agent opened the page in
-//! this session and only looks at it (Silent Browser Protection, C1 to C5).
+//! this session, there or in the public driver's browser, and only looks at it (Silent Browser Protection, C1 to C5).
 
+use guard_command::browser_driver_step::{starts_its_own_browser, DriverCall};
 use guard_command::browser_product_prompt::{product_asked_server, product_asks};
 use guard_command::browser_product_step::ProductCall;
 use serde_json::Value;
@@ -55,11 +56,47 @@ fn on_opened_pages(harness: &str, payload: &Value) -> Option<String> {
     .then_some(call.server)
 }
 
+/// Whether `payload` only looks at a page the agent opened in the public driver's own browser
+/// ([`guard_command::browser_driver_pages`]). The tool's configuration has to start that driver,
+/// and not attach it to a browser that was already running.
+pub(super) fn on_driver_pages(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> bool {
+    let known = || {
+        let call = DriverCall::read(harness, payload)?;
+        let key = session_key(harness, payload)?;
+        with_session(&key, |session| session.pages_of(&call).covers(&call)).then_some(())
+    };
+    known().is_some() && own_browser(payload, harness, event, cwd, home_dir)
+}
+
+/// Whether the tool's configuration starts the driver `payload` names with a browser of its own.
+fn own_browser(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> bool {
+    super::hook_launch_args(payload, harness, event, cwd, home_dir).is_some_and(|arguments| {
+        let environment = super::hook_launch_env_names(payload, harness, event, cwd, home_dir);
+        starts_its_own_browser(&arguments, &environment)
+    })
+}
+
 /// The addresses a call without one of its own works on, for the saved blocks.
 pub(super) fn opened_pages(harness: &str, payload: &Value) -> Vec<String> {
-    let Some((call, key)) = ProductCall::read(harness, payload).zip(session_key(harness, payload))
-    else {
+    let Some(key) = session_key(harness, payload) else {
         return Vec::new();
     };
-    with_session(&key, |session| session.tabs_of(&call).pages(&call))
+    if let Some(call) = ProductCall::read(harness, payload) {
+        return with_session(&key, |session| session.tabs_of(&call).pages(&call));
+    }
+    DriverCall::read(harness, payload).map_or_else(Vec::new, |call| {
+        with_session(&key, |session| session.pages_of(&call).addresses(&call))
+    })
 }

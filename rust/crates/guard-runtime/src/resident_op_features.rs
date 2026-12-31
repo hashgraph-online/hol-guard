@@ -3,6 +3,38 @@
 //! approval features. Kept here so the approval-active protocol file stays
 //! small as operations are added.
 
+pub(crate) const ADAPTER_RESTART_WAIT: &str = "hook-adapter-restart-wait-v1";
+pub(crate) const OBSERVER_ARTIFACT: &str = "publication-observer-artifact-v1";
+pub(crate) const REPAIR_PUBLICATION: &str = "codex-repair-publication-v1";
+pub(crate) const OWNED_REFRESH: &str = "claude-owned-refresh-v1";
+pub(crate) const NATIVE_INSTALL: &str = "codex-native-hook-install-v1";
+
+// The client and the resident must agree on who can open a transaction.
+// An owner token or a directory lease always stays with the issuing process.
+pub(crate) const FRESH_OWNERS: [[&str; 5]; 3] = [
+    [
+        "harness_adapter",
+        "claude-code",
+        "claude_refresh_owned",
+        OWNED_REFRESH,
+        "native_refresh_owner_unavailable",
+    ],
+    [
+        "harness_adapter",
+        "codex",
+        "adapter_install",
+        NATIVE_INSTALL,
+        "native_install_owner_unavailable",
+    ],
+    [
+        "harness_adapter",
+        "codex",
+        "adapter_uninstall",
+        NATIVE_INSTALL,
+        "native_install_owner_unavailable",
+    ],
+];
+
 pub(crate) const CURSOR_BRIDGE_FEATURES: [&str; 4] = [
     crate::cursor_hook_bridge::BRIDGE_FEATURE,
     crate::cursor_hook_bridge::FROZEN_BRIDGE_FEATURE,
@@ -37,6 +69,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::guard_store_advisory_cache::CLI_READ_FEATURE,
     crate::guard_store_consumer_history::FEATURE,
     crate::guard_store_state_ops::WORKSPACE_FIX_VERIFY_FEATURE,
+    crate::guard_store_state_ops::assessment_summary::FEATURE,
     crate::resident_hook_edge_envelope::FEATURE,
     crate::resident_hook_edge_envelope::SOURCE_ROUTE_FEATURE,
     crate::resident_hook_handoff::FEATURE,
@@ -47,8 +80,28 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::hook_review_admission_plan::FEATURE,
     crate::resident_hook_edge_envelope::BASH_FEATURE,
     crate::hook_worker_route::FEATURE,
+    crate::hook_worker_route::DISPATCH_FEATURE,
+    crate::hook_launch_session::FEATURE,
+    crate::repair_driver::FEATURE,
+    crate::daemon_edge::live_session::FEATURE,
+    crate::daemon_edge::live_verify::FEATURE,
+    crate::local_cli_hook_grant_plan::LEGACY_FEATURE,
+    crate::local_cli_hook_grant_plan::WIDENING_FEATURE,
+    crate::local_cli_hook_grant_plan::FEATURE,
+    crate::worker_delivery::FEATURE,
+    crate::hook_adapter_op::client::FEATURE,
+    crate::resident_query_driver::FEATURE,
+    crate::local_cli_grant_driver::FEATURE,
+    crate::local_cli_hook_grant_plan::CLIENT_FEATURE,
+    crate::local_cli_hook_grant_plan::REPLY_FEATURE,
+    crate::workspace_command_binding::COMMAND_FEATURE,
+    crate::workspace_command_binding::FEATURE,
     crate::hook_worker_route::CONTINUATION_FEATURE,
     "codex-repair-authorize-claim-v1",
+    REPAIR_PUBLICATION,
+    OBSERVER_ARTIFACT,
+    OWNED_REFRESH,
+    NATIVE_INSTALL,
     crate::hook_protection_admission_op::FEATURE,
     crate::hook_policy_fence_window_op::POST_TOOL_REVIEW_REFRESH_FEATURE,
     crate::hook_direct_counters::VIA_DAEMON_FEATURE,
@@ -67,6 +120,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::hook_review_pause_op::CLI_FEATURE,
     crate::hook_review_pause_op::PENDING_FEATURE,
     crate::hook_review_pause_op::REUSE_FALLBACK_FEATURE,
+    crate::hook_review_pause_op::INSPECTION_FEATURE,
     crate::hook_review_pause_effect_op::FEATURE,
     crate::swarm_op::FEATURE,
     crate::context_assistance_op::WORKSPACE_FEATURE,
@@ -89,6 +143,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::COMPOSIO_ROLE_FEATURE,
     guard_contracts::PROJECT_IDENTITY_FEATURE,
     guard_contracts::EXTENSION_CONTROL_FEATURE,
+    crate::command_inspection_projection_candidate::terminal_abi::FEATURE,
     crate::extension_control_op::MUTATION_PREPARE_FEATURE,
     guard_contracts::EXTENSION_ALLOW_HINT_FEATURE,
     crate::hook_direct::saved_decision::review_hint::op::EXTENSION_REVIEW_HINT_FEATURE,
@@ -131,6 +186,8 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::HOOK_RENDER_FEATURE,
     crate::hook_render_op::unavailable_event::FAILURE_REASON_FEATURE,
     guard_contracts::GUARD_STORE_FEATURE,
+    crate::guard_store_receipt_writes::headless::FEATURE,
+    crate::guard_store_receipt_writes::headless::BOUND_LAUNCHER_FEATURE,
     crate::guard_store_local_cli_history_replay::FEATURE,
     crate::guard_store_policy_projection::FEATURE,
     crate::guard_store_sync_state::fleet_posture_state::CLI_STATUS_FEATURE,
@@ -142,6 +199,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::PACKAGE_APPROVAL_HASH_FEATURE,
     guard_contracts::PACKAGE_REVIEW_PLAN_FEATURE,
     guard_contracts::PACKAGE_POLICY_RESOLVE_FEATURE,
+    "package-blood-fresh-review-v1",
     guard_contracts::PACKAGE_EVALUATION_VIEW_FEATURE,
     guard_contracts::PACKAGE_WORKSPACE_SCOPE_FEATURE,
     guard_contracts::PACKAGE_PROTECT_FINALIZE_FEATURE,
@@ -246,7 +304,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::CONSUMER_ARTIFACT_COMPOSE_FEATURE,
     guard_contracts::CONSUMER_ARTIFACT_PROJECT_FEATURE,
     guard_contracts::HOOK_ADAPTER_FEATURE,
-    "hook-adapter-restart-wait-v1",
+    ADAPTER_RESTART_WAIT,
     guard_contracts::HOOK_ADAPTER_CODEX_LIVE_PRECHECK_FEATURE,
     crate::hook_adapter_op::codex_live_input::FEATURE,
     crate::hook_adapter_op::codex_live_input::PROJECTION_FEATURE,

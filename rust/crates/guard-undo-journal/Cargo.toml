@@ -17,6 +17,7 @@ sha2.workspace = true
 nix = { workspace = true, features = ["user"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+guard-folder-read = { path = "../guard-folder-read" }
 rustix.workspace = true
 
 [dev-dependencies]

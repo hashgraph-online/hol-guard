@@ -54,6 +54,27 @@ fn hooks_that_only_ran_out_of_time_wait_longer() {
 }
 
 #[test]
+fn transient_load_errors_wait_as_long_as_unanswered_hooks() {
+    for error in [
+        "native_client_timed_out",
+        "native_approval_authority_busy",
+        "native_policy_snapshot_resident_changed",
+    ] {
+        let watch = Watch::default();
+        assert_eq!(
+            refuse(
+                &watch,
+                Outcome::Refused(Some(error), None),
+                Instant::now(),
+                0..200,
+            ),
+            [120],
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn a_restart_cannot_fix_files_that_disagree() {
     let watch = Watch::default();
     let mismatch = Outcome::Refused(Some(NEEDS_REINSTALL), None);
@@ -135,7 +156,7 @@ fn a_requested_repair_acts_at_once_but_only_on_a_refusing_guard() {
 /// A refusal by a publisher that has failed since `began`, in seconds.
 fn failing_since(began: u64, at: u64) -> Outcome<'static> {
     Outcome::Refused(
-        Some("native_policy_snapshot_generation_lock_timeout"),
+        Some("native_policy_snapshot_posture_commit_failed"),
         Some(Duration::from_secs(at - began)),
     )
 }

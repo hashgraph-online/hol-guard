@@ -47,7 +47,6 @@ test("messaging finish sends both approvals for the compared pair", async ({ pag
   });
   await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
   await page.getByRole("button", { name: "Connect devices" }).click();
-  await page.getByRole("button", { name: "Set up messaging" }).click();
   const contact = page.getByRole("group", { name: "Other device’s contact card", exact: true });
   await contact.getByText("Paste text instead", { exact: true }).click();
   const contactText = contact.getByRole("textbox", { name: "Other device’s contact card" });

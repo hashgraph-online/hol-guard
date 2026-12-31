@@ -11,60 +11,33 @@ from __future__ import annotations
 
 import base64
 import os
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .codex_hook_file_integrity import CodexHookIntegrityError, check_hook_validation_deadline
+from .native_hook_availability import _same_field, offline_availability
 from .native_owned import require_codex_install_owner
 
 if TYPE_CHECKING:
     from .codex_hook_repair import PendingCodexHookRepair
 
-_PURPOSE = "codex-hook-publication-inverse"
-_MAX_SNAPSHOT = 4 * 1024 * 1024
+_PUBLICATION = offline_availability()["authority_repair"]["publication"]
+_MAX_SNAPSHOT = _PUBLICATION["snapshot_bytes"]
 
 
-@dataclass(frozen=True, slots=True, repr=False)
-class AuthenticatedHookAuthorityReceipt:
-    """Captured bytes for a future exact plan; never a lifecycle grant."""
-
-    manifest_bytes: bytes
-    receipt_bytes: bytes
-    config_bytes: bytes
-
-
-def load_hook_authority_receipt(
-    home: Path,
-    config: Path,
-    *,
-    require_manifest: tuple[bytes | None, str] | None = None,
-) -> AuthenticatedHookAuthorityReceipt:
-    """Read exact retained authority under the caller's validation deadline.
-
-    `require_manifest` names the manifest bytes the receipt must retain and the
-    refusal the runtime raises when it retains others.
-
-    Authentication alone cannot authorize restoration. A repair planner must
-    additionally pin these files/key, validate package and registration, and
-    obtain fresh exact lifecycle approval before publishing anything.
-    """
-    check_hook_validation_deadline()
-    fields: dict[str, object] = {}
-    if require_manifest is not None:
-        fields = {"expect_manifest": _encode(require_manifest[0]), "mismatch": require_manifest[1]}
-    answer = _publication("receipt_load", home, config=_path_text(config), **fields)
-    return decode_hook_authority_receipt(answer)
-
-
-def decode_hook_authority_receipt(answer: object) -> AuthenticatedHookAuthorityReceipt:
-    if not isinstance(answer, dict):
-        raise _error("receipt_invalid")
-    manifest, receipt, config_bytes = (_decode(answer.get(key)) for key in ("manifest", "receipt", "config"))
-    if manifest is None or receipt is None or config_bytes is None:
+def publication_binding(result: object) -> tuple[str, ...]:
+    """Pass the comparison identity back to its resident, never as a grant."""
+    if not isinstance(result, dict):
+        raise _error("invalid")
+    fields = ("repair_identity",) if "repair_identity" in result else _PUBLICATION["receipt"]
+    if not _same_field({k: v for k, v in result.items() if k not in fields}, _PUBLICATION["publish"]):
+        raise _error("invalid")
+    # Earlier residents return three encoded snapshots and validate them in
+    # assert_repair. Forward those unchanged, without decoding private files.
+    if not all(isinstance(result.get(key), str) for key in fields):
         raise _error("receipt_invalid")
     check_hook_validation_deadline()
-    return AuthenticatedHookAuthorityReceipt(manifest, receipt, config_bytes)
+    return tuple(result[key] for key in fields)
 
 
 def _publication(op: str, home: Path, **fields: Any) -> object:
@@ -92,7 +65,7 @@ def _encode(value: bytes | None) -> str | None:
 def _decode(value: object) -> bytes | None:
     if value is None:
         return None
-    if not isinstance(value, str) or len(value) > 4 * ((_MAX_SNAPSHOT + 2) // 3):
+    if not isinstance(value, str) or len(value) > _PUBLICATION["encoded_bytes"]:
         raise _error("snapshot_invalid")
     try:
         result = base64.b64decode(value, validate=True)
@@ -124,28 +97,20 @@ def _owned(home: Path) -> str:
     return owner.operation_id
 
 
-def assert_owned_hook_repair_publication(
-    home: Path,
-    config: Path,
-    *,
-    repair_plan: dict[str, object],
-    config_bytes: bytes,
-    manifest_bytes: bytes,
-    receipt_bytes: bytes,
-    publication_monotonic: float,
-) -> None:
-    """Accept only the authenticated, exact provisional record owned now."""
-    owner = require_codex_install_owner(home)
+def assert_legacy_publication(pending: PendingCodexHookRepair, operation_id: str, repair_plan: object) -> None:
+    """Older residents need a separate journal assertion before checking the claim."""
+    plan = pending.authorization.plan
+    fields = tuple(f"{key}_bytes" for key in _PUBLICATION["receipt"])
+    if len(pending.binding) != len(fields):
+        raise _error("receipt_invalid")
     _publication(
         "assert_repair",
-        home,
-        operation_id=owner.operation_id,
-        config=_path_text(config),
+        plan.guard_home,
+        operation_id=operation_id,
+        config=_path_text(plan.config_path),
         repair_plan=repair_plan,
-        config_bytes=_encode(config_bytes),
-        manifest_bytes=_encode(manifest_bytes),
-        receipt_bytes=_encode(receipt_bytes),
-        publication_monotonic=publication_monotonic,
+        publication_monotonic=pending.publication_monotonic,
+        **dict(zip(fields, pending.binding, strict=True)),
     )
 
 
@@ -169,14 +134,17 @@ def _commit_verified_hook_repair_publication(
     started_monotonic: float,
 ) -> None:
     """Only an exact live authorization and sealed configured-hook proof commit."""
+    from .codex_hook_repair import _session
+
+    _session(pending.authorization, "commit", pending, proof=proof, started=started_monotonic)
+
+
+def _commit_observation(
+    pending: PendingCodexHookRepair, observation: dict[str, object], started_monotonic: float
+) -> None:
     import time
 
-    from .runtime_transition_admission import verified_admission_payload
-
-    pending.compare("after")
     plan = pending.authorization.plan
-    observation = verified_admission_payload(proof)
-    pending.compare("after")
     # The runtime checks the proof and durably commits before retiring the inverse.
     result = _publication(
         "commit_repair",
@@ -187,12 +155,5 @@ def _commit_verified_hook_repair_publication(
         now=time.monotonic(),
         retire_committed=True,
     )
-    if result is None:
-        # An older runtime understood the commit but left retirement to its caller.
-        _remove_record(plan.guard_home)
-    elif not isinstance(result, dict) or set(result) != {"retired"} or result["retired"] is not True:
+    if not _same_field(result, _PUBLICATION["commit"]):
         raise _error("invalid")
-
-
-def _remove_record(home: Path) -> None:
-    _publication("remove", home)

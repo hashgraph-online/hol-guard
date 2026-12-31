@@ -37,9 +37,11 @@ _EARLY_HANDLERS = {
 
 # Commands that stand up, repair or report this machine's protection. Each is
 # a user-invoked one-shot, so it values arriving at an answer over arriving
-# quickly; see `bind_context_digest_lifecycle_budget`.
+# quickly; see `bind_context_digest_lifecycle_budget`. `protect` is the package
+# install behind Guard's launchers: it reads whole programs, such as a 90 MB
+# `node.exe`, and stops the install when the answer does not arrive.
 _NATIVE_LIFECYCLE_COMMANDS = frozenset(
-    {"apps", "bootstrap", "doctor", "init", "install", "repair", "uninstall", "update"}
+    {"apps", "bootstrap", "doctor", "init", "install", "protect", "repair", "uninstall", "update"}
 )
 
 _PRESTORE_HANDLERS = {

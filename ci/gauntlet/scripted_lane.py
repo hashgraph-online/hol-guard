@@ -60,7 +60,7 @@ def scripted_command(command: list[str], launch: list[str]) -> list[str]:
     """Put the stand-in where the CLI's own program would start, keeping the CLI's arguments."""
     if command[: len(launch)] != launch:
         raise ValueError("the harness command does not start with its launch prefix")
-    return [sys.executable, "-I", str(AGENT), *command[len(launch) :]]
+    return [sys.executable, "-I", "-X", "utf8", str(AGENT), *command[len(launch) :]]
 
 
 def first_attempts(again: list[tuple[str, str, dict[str, Any] | None]]) -> list[dict[str, Any]]:

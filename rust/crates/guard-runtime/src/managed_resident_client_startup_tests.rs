@@ -98,6 +98,19 @@ fn daemon_lifecycle_startup_keeps_the_cold_start_budget() {
     assert_eq!(startup_limit(br"{}"), Duration::from_secs(9));
 }
 
+#[test]
+fn a_package_launcher_waits_for_a_starting_service_as_long_as_it_asked() {
+    let limit = |budget: u64| {
+        let payload =
+            format!(r#"{{"operation":"package_intent_parse","deadline_budget_ms":{budget}}}"#);
+        startup_limit(payload.as_bytes())
+    };
+    assert_eq!(limit(20_000), Duration::from_secs(20));
+    assert_eq!(limit(90_000), Duration::from_secs(20));
+    // A caller with a shorter budget is cut off by that budget, as before.
+    assert_eq!(limit(5_000), Duration::from_secs(9));
+}
+
 #[cfg(unix)]
 #[test]
 fn foreign_policy_snapshot_receives_the_legacy_binding() {

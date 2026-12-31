@@ -8,6 +8,22 @@ use serde_json::{json, Value};
 use super::*;
 
 #[test]
+fn a_package_tool_named_by_its_launcher_file_meets_the_same_advisories() {
+    let plain = ["npm", "install", "left-pad"].map(String::from);
+    let target = parse_protect_command(&plain).unwrap().targets[0]
+        .artifact_id
+        .clone();
+    let deny = json!({"artifact_id": target, "severity": "critical", "action": "block"});
+    for launcher in ["/opt/node/bin/npm", "/opt/node/bin/npm.CMD", "npm.exe"] {
+        let command = [launcher, "install", "left-pad"].map(String::from);
+        let parsed = parse_protect_command(&command).unwrap();
+        assert_eq!(parsed.targets[0].artifact_id, target, "{launcher}");
+        let verdict = evaluate_protect_request(&parsed, std::slice::from_ref(&deny));
+        assert_eq!(verdict.action, "block", "{launcher}");
+    }
+}
+
+#[test]
 fn thorn_protect_reviews_the_recipe_and_child() {
     let inner = ["thorn", "install", "ripgrep"].map(String::from);
     let target = parse_protect_command(&inner).unwrap().targets[0]

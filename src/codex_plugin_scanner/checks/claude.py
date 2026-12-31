@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import json
+from collections.abc import Sequence
 from dataclasses import replace
 
-from ..ecosystems.claude import is_hook_event_map
 from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult, Finding, Severity
-from ..path_support import path_entry_exists, read_text_file_within_root
-from .ecosystem_common import has_frontmatter
+from .claude_observations import ClaudeObservation, ComponentsObservation, observe_components
 
 
 def _manifest_label(package: NormalizedPackage) -> str:
@@ -41,8 +39,9 @@ def _finding(
     )
 
 
-def check_manifest_exists(package: NormalizedPackage) -> CheckResult:
-    exists = package.manifest_path is not None and package.manifest_path.exists()
+def check_manifest_exists(package: NormalizedPackage, *, exists: bool | None = None) -> CheckResult:
+    if exists is None:
+        exists = package.manifest_path is not None and package.manifest_path.exists()
     file_path = _manifest_label(package)
     return CheckResult(
         name="Claude manifest exists",
@@ -269,17 +268,10 @@ def check_relative_paths(package: NormalizedPackage) -> CheckResult:
     )
 
 
-def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
-    root = package.root_path
+def check_hooks_and_skills(package: NormalizedPackage, *, observed: ComponentsObservation | None = None) -> CheckResult:
+    facts = observed if observed is not None else observe_components(package)
     issues: list[Finding] = []
-    hooks = package.components.get("hooks", ())
-    default_hooks = root / "hooks" / "hooks.json"
-    unchecked = False
-    if "hooks/hooks.json" not in hooks:
-        try:
-            unchecked = default_hooks.parent.is_symlink() or path_entry_exists(default_hooks)
-        except OSError:
-            unchecked = True
+    unchecked = facts.default_unchecked
     if unchecked:
         issues.append(
             _finding(
@@ -291,11 +283,8 @@ def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
                 severity=Severity.INFO,
             )
         )
-    for hook_path in hooks:
-        hooks_file = root / hook_path
-        try:
-            content = read_text_file_within_root(root, hooks_file)
-        except (OSError, UnicodeError):
+    for hook in facts.hooks:
+        if hook.shape == "unreadable":
             unchecked = True
             issues.append(
                 _finding(
@@ -303,31 +292,23 @@ def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
                     "Claude hooks were not checked",
                     "The scanner could not read the hook configuration as a bounded UTF-8 file.",
                     "Use a small, regular UTF-8 JSON file inside the plugin directory.",
-                    file_path=hook_path,
+                    file_path=hook.location,
                     severity=Severity.INFO,
                 )
             )
-            continue
-        try:
-            payload = json.loads(content)
-            if not isinstance(payload, dict) or not is_hook_event_map(payload.get("hooks")):
-                raise ValueError("hook file must wrap event arrays in a hooks object")
-        except (ValueError, RecursionError):
+        elif hook.invalid:
             issues.append(
                 _finding(
                     "CLAUDE_HOOKS_INVALID",
                     "Claude hooks file has an invalid structure",
                     "Hook files need a top-level hooks object mapping events to matcher arrays.",
                     "Put the event map inside the hooks property and use an array for each event.",
-                    file_path=str(hooks_file.relative_to(root)),
+                    file_path=hook.location,
                 )
             )
 
-    for skill in package.components.get("skills", ()):
-        skill_path = root / skill
-        try:
-            content = read_text_file_within_root(root, skill_path)
-        except (OSError, UnicodeError):
+    for skill in facts.skills:
+        if not skill.read:
             unchecked = True
             issues.append(
                 _finding(
@@ -335,19 +316,18 @@ def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
                     "Claude SKILL.md was not checked",
                     "The scanner could not read the skill as a bounded UTF-8 file.",
                     "Use a small, regular UTF-8 SKILL.md file inside the plugin directory.",
-                    file_path=skill,
+                    file_path=skill.location,
                     severity=Severity.INFO,
                 )
             )
-            continue
-        if not has_frontmatter(content):
+        elif skill.invalid:
             issues.append(
                 _finding(
                     "CLAUDE_SKILL_FRONTMATTER_INVALID",
                     "Claude SKILL.md frontmatter is invalid",
-                    f"{skill_path.relative_to(root)} is missing name/description frontmatter.",
+                    f"{skill.location} is missing name/description frontmatter.",
                     "Add YAML frontmatter with at least name and description.",
-                    file_path=str(skill_path.relative_to(root)),
+                    file_path=skill.location,
                     severity=Severity.LOW,
                 )
             )
@@ -371,12 +351,17 @@ def check_hooks_and_skills(package: NormalizedPackage) -> CheckResult:
     )
 
 
-def run_claude_checks(package: NormalizedPackage, *, include_components: bool = True) -> tuple[CheckResult, ...]:
+def _legacy_run_claude_checks(
+    package: NormalizedPackage,
+    *,
+    include_components: bool = True,
+    observed: ClaudeObservation | None = None,
+) -> tuple[CheckResult, ...]:
     """Run Claude ecosystem checks."""
 
     marketplace_check = check_marketplace_structure(package)
     manifest_checks: tuple[CheckResult, ...] = (
-        check_manifest_exists(package),
+        check_manifest_exists(package, exists=observed.exists if observed is not None else None),
         check_required_fields(package),
         marketplace_check,
         check_relative_paths(package),
@@ -396,15 +381,28 @@ def run_claude_checks(package: NormalizedPackage, *, include_components: bool = 
             for check in manifest_checks
         )
     if include_components and package.package_kind != "marketplace":
-        return (*manifest_checks, check_hooks_and_skills(package))
+        if observed is not None:
+            assert observed.components is not None
+        return (
+            *manifest_checks,
+            check_hooks_and_skills(package, observed=observed.components if observed is not None else None),
+        )
     return manifest_checks
 
 
-def run_shared_claude_checks(packages: list[NormalizedPackage]) -> tuple[CheckResult, ...]:
+def _legacy_run_shared_claude_checks(
+    packages: list[NormalizedPackage],
+    *,
+    observed: Sequence[ClaudeObservation] | None = None,
+) -> tuple[CheckResult, ...]:
     """Check every entry sharing a package directory and award each check's points once."""
 
     results: list[CheckResult] = []
-    for checks in zip(*(run_claude_checks(package) for package in packages), strict=True):
+    rows: Sequence[ClaudeObservation | None] = observed if observed is not None else [None] * len(packages)
+    for checks in zip(
+        *(_legacy_run_claude_checks(package, observed=facts) for package, facts in zip(packages, rows, strict=True)),
+        strict=True,
+    ):
         failures = sum(not check.passed for check in checks)
         worst = min(checks, key=lambda check: (check.points, check.passed, not check.applicable))
         results.append(
@@ -417,3 +415,29 @@ def run_shared_claude_checks(packages: list[NormalizedPackage]) -> tuple[CheckRe
             )
         )
     return tuple(results)
+
+
+def run_claude_checks(package: NormalizedPackage, *, include_components: bool = True) -> tuple[CheckResult, ...]:
+    """Evaluate the complete category on the selected runtime, with prior compatibility."""
+    from .claude_native import native_claude_checks
+
+    return native_claude_checks(
+        [package],
+        include_components=include_components,
+        shared=False,
+        legacy=lambda observed: _legacy_run_claude_checks(
+            package, include_components=include_components, observed=observed[0] if observed is not None else None
+        ),
+    )
+
+
+def run_shared_claude_checks(packages: list[NormalizedPackage]) -> tuple[CheckResult, ...]:
+    """Evaluate and aggregate every entry in one selected category request."""
+    from .claude_native import native_claude_checks
+
+    return native_claude_checks(
+        packages,
+        include_components=True,
+        shared=True,
+        legacy=lambda observed: _legacy_run_shared_claude_checks(packages, observed=observed),
+    )

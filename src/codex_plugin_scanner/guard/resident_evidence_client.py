@@ -18,43 +18,37 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from pathlib import Path
+from threading import Lock
 from typing import TYPE_CHECKING, Any, Final
 from uuid import uuid4
 
+from .contracts.evidence import EVIDENCE_DELIVERY
 from .native_context import _canonical_request_sha256, ensure_resident_prerequisite
 from .native_execution import _resident_request
 from .native_guard_store import _raise_for_code
-from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE
+from .native_hook_availability import projected_route
 from .native_resident_prerequisite_reason import prerequisite_unavailable_code
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
-from .resident_evidence_edge import activity_response, post_tool_edge_request_too_large
+from .resident_evidence_edge import post_tool_edge_request_too_large
 from .sqlite_recovery import apply_sqlite_evidence_recovery
 
 if TYPE_CHECKING:
     from .native_runtime import NativeRuntimeStatus
     from .store_connection_schema import GuardStore
 
-HOOK_EVIDENCE_WRITER_FEATURE: Final = "hook-evidence-writer-v1"
-_POST_TOOL_FEATURE: Final = "hook-evidence-post-tool-v1"
-_POST_TOOL_EDGE_FEATURE: Final = "hook-post-tool-edge-evidence-v1"
-_POST_TOOL_EDGE_V2_FEATURE: Final = "hook-post-tool-edge-evidence-v2"
-_POST_TOOL_SINGLE_ROUTE_FEATURE: Final = "hook-post-tool-single-evidence-route-v1"
-_POST_TOOL_DISCOVERY_HANDOFF_FEATURE: Final = "hook-post-tool-discovery-handoff-v1"
-_PRE_TOOL_FEATURE: Final = "hook-evidence-pre-tool-v1"
-_FINAL_PRE_TOOL_FEATURE: Final = "hook-evidence-final-pre-tool-v1"
-_EDGE_EVIDENCE_FEATURE: Final = "hook-edge-evidence-v1"
-_REQUEST_SCHEMA: Final = "guard-hook-evidence-writer-request.v1"
-_RESULT_SCHEMA: Final = "guard-hook-evidence-writer-result.v1"
-# The writer queues bounded records; the resident's own submission bound plus
-# envelope slack is the only transport limit that matters here.
-_MAX_REQUEST_BYTES: Final = 4 * 1024 * 1024 + 4096
+_FEATURES: Final = EVIDENCE_DELIVERY["writer"]["features"]
+_TRANSPORT: Final = EVIDENCE_DELIVERY["writer"]["transport"]
+HOOK_EVIDENCE_WRITER_FEATURE: Final[str] = _FEATURES["receipt"]
+_MAX_REQUEST_BYTES: Final[int] = 4 * 1024 * 1024 + 4096
+if _TRANSPORT["max_bytes"] != _MAX_REQUEST_BYTES:
+    raise ValueError("Unexpected resident evidence frame limit")
 # One round trip queues a record onto an in-process queue. A wait longer than
 # this means the resident is not answering, not that the writer is busy.
-_TIMEOUT_SECONDS: Final = 5.0
+_TIMEOUT_SECONDS: Final[float] = _TRANSPORT["timeout_ms"] / 1000
 # `RuntimeHookEvidenceWriter.stop` waited for its own thread; the resident
 # waits for the writer it owns and this bounds the transport around that wait.
-_STOP_TRANSPORT_SLACK_SECONDS: Final = 5.0
+_STOP_TRANSPORT_SLACK_SECONDS: Final[float] = _TRANSPORT["stop_slack_ms"] / 1000
 
 # The store client owns every `native_guard_store_*` code and maps it to the
 # exception the caller expects; the writer op's own codes are not store codes.
@@ -83,34 +77,8 @@ def _unavailable(reason: str) -> ResidentEvidenceUnavailableError:
 
 
 def unreachable_writer_stats() -> dict[str, Any]:
-    """The counters a reader gets when the resident cannot answer.
-
-    The writer lives in the resident now, so a reader that only wants to
-    report health can be refused where the in-process writer always answered.
-    Health is what someone consults once something is already wrong, so the
-    unreachable resident is reported as the fault it is — started and not
-    running — rather than as a refused health request.
-    """
-
-    return {
-        "queued": 0,
-        "queued_bytes": 0,
-        "accepted": 0,
-        "processed": 0,
-        "dropped": 0,
-        "failures": 0,
-        "recovered": 0,
-        "durable_pending": 0,
-        "degraded": True,
-        "running": False,
-        "started": True,
-        "receipt_accepted": 0,
-        "receipt_processed": 0,
-        "receipt_deduped": 0,
-        "receipt_dropped": 0,
-        "receipt_failures": 0,
-        "receipt_durable_pending": 0,
-    }
+    """Expose the native health fault even when the resident cannot answer."""
+    return dict(_TRANSPORT["unreachable"])
 
 
 class ResidentEvidenceClient:
@@ -121,7 +89,6 @@ class ResidentEvidenceClient:
     """
 
     supports_final_pre_tool_activity = True
-    supports_hook_edge_evidence = True
 
     def __init__(self, *, store: GuardStore) -> None:
         self._store = store
@@ -131,7 +98,9 @@ class ResidentEvidenceClient:
         # of the one it has finished with. Both outlive a single call: recovery
         # that fails is retried on the next reply, and the resident keeps the
         # failure until a request carries the acknowledgement.
-        self._pending_fatal: tuple[str, str, str | None] | None = None
+        self._signal_lock = Lock()
+        self._pending_fatal: dict[str, object] | None = None
+        self._recovering = False
         self._fatal_ack: str | None = None
 
     @property
@@ -152,27 +121,11 @@ class ResidentEvidenceClient:
             )
         runtime = runtime_status if runtime_status is not None else native_runtime_status()
         capabilities = runtime.capabilities
-        post_tool_edge = required_feature in (_POST_TOOL_EDGE_FEATURE, _POST_TOOL_EDGE_V2_FEATURE)
-        single_route = required_feature == _POST_TOOL_SINGLE_ROUTE_FEATURE
-        modern_route = required_feature in (POST_TOOL_EVIDENCE_ACK_FEATURE, _POST_TOOL_DISCOVERY_HANDOFF_FEATURE)
-        operation = {
-            _POST_TOOL_SINGLE_ROUTE_FEATURE: "hook_post_tool_single_evidence",
-            POST_TOOL_EVIDENCE_ACK_FEATURE: "hook_post_tool_evidence",
-            _POST_TOOL_DISCOVERY_HANDOFF_FEATURE: "hook_post_tool_resume",
-        }.get(required_feature, "hook_evidence_writer")
-        if capabilities is not None and required_feature not in capabilities.features:
-            if post_tool_edge or modern_route:
-                raise _unavailable("resident_evidence_client_post_tool_edge_feature_missing")
-            activity_kind = {
-                _PRE_TOOL_FEATURE: "pre_tool",
-                _FINAL_PRE_TOOL_FEATURE: "final_pre_tool",
-                _EDGE_EVIDENCE_FEATURE: "hook_edge_evidence",
-                _POST_TOOL_FEATURE: "post_tool",
-            }.get(required_feature)
-            if activity_kind is not None:
-                raise _unavailable(f"resident_evidence_client_{activity_kind}_feature_missing")
+        operation, bounded, missing = _TRANSPORT["routes"][required_feature]
+        if missing is not None and capabilities is not None and required_feature not in capabilities.features:
+            raise _unavailable(missing)
         request: dict[str, object] = {
-            "schema": _REQUEST_SCHEMA,
+            "schema": _TRANSPORT["request"],
             "request_id": f"hook-evidence-writer-{uuid4().hex}",
             "guard_home": str(self._guard_home),
             "source": self._source,
@@ -184,9 +137,7 @@ class ResidentEvidenceClient:
         }
         try:
             digest = "sha256:" + _canonical_request_sha256(request)
-            if (post_tool_edge or single_route or modern_route) and post_tool_edge_request_too_large(
-                operation, request, timeout_seconds, _MAX_REQUEST_BYTES
-            ):
+            if bounded and post_tool_edge_request_too_large(operation, request, timeout_seconds, _MAX_REQUEST_BYTES):
                 raise _PostToolEdgeRequestTooLargeError("Resident evidence request exceeds the transport limit.")
         except (TypeError, ValueError):
             raise _unavailable("resident_evidence_client_request_invalid") from None
@@ -196,7 +147,7 @@ class ResidentEvidenceClient:
             guard_home=self._guard_home,
             timeout_seconds=timeout_seconds,
             required_feature=required_feature,
-            response_schema=_RESULT_SCHEMA,
+            response_schema=_TRANSPORT["result"],
             max_request_bytes=_MAX_REQUEST_BYTES,
             record_success=False,
             status=runtime,
@@ -216,7 +167,9 @@ class ResidentEvidenceClient:
             native_record_resident_success(identity.sha256, self._guard_home)
         # The resident answered, so the acknowledgement this request carried
         # has been applied and must not be repeated.
-        self._fatal_ack = None
+        with self._signal_lock:
+            if request["store_fatal_ack"] == self._fatal_ack:
+                self._fatal_ack = None
         status, code, payload = response.get("status"), response.get("code"), response.get("payload")
         if status == "error":
             self._raise_for_resident_error(code, payload)
@@ -266,89 +219,21 @@ class ResidentEvidenceClient:
         *,
         required_feature: str = HOOK_EVIDENCE_WRITER_FEATURE,
         runtime_status: NativeRuntimeStatus | None = None,
+        one_shot: bool = False,
+        timeout_seconds: float = _TIMEOUT_SECONDS,
     ) -> bool:
         payload = self._call(
-            action, timeout_seconds=_TIMEOUT_SECONDS, required_feature=required_feature, runtime_status=runtime_status
+            action, timeout_seconds=timeout_seconds, required_feature=required_feature, runtime_status=runtime_status
         )
-        # A submission is the one call a daemon always makes, so it is the path
-        # that has to carry the signals a running writer raised.
-        self._consume_signals(payload)
+        # Only a long-lived client can acknowledge recovery on its next call.
+        if not one_shot:
+            self._consume_signals(payload)
         queued = payload.get("queued")
-        if not isinstance(queued, bool):
+        # Older writers returned only the aggregate acknowledgement.
+        receipt_queued = payload.get("receipt_queued", True)
+        if not isinstance(queued, bool) or not isinstance(receipt_queued, bool):
             raise _unavailable("resident_evidence_client_response_invalid")
-        return queued
-
-    def submit_command_activity(
-        self,
-        *,
-        harness: str,
-        event: str,
-        payload: Mapping[str, object],
-        succeeded: bool,
-        policy_action: str | None = None,
-        receipt_id: str | None = None,
-        prompted: bool = False,
-        approval_reuse_status: str = "not-applicable",
-    ) -> bool:
-        return self._queued(
-            {
-                "action": "submit_command_activity",
-                "harness": harness,
-                "event": event,
-                "payload": dict(payload),
-                "succeeded": succeeded,
-                "policy_action": policy_action,
-                "receipt_id": receipt_id,
-                "prompted": prompted,
-                "approval_reuse_status": approval_reuse_status,
-            }
-        )
-
-    def submit_pre_tool_activity(
-        self,
-        *,
-        harness: str,
-        payload: Mapping[str, object],
-        response: Mapping[str, object],
-        settled: bool,
-        receipt_id: object = None,
-    ) -> bool:
-        """Queue the Rust writer's projection of a finished PreToolUse response."""
-        return self._queued(
-            {
-                "action": "submit_pre_tool_activity",
-                "harness": harness,
-                "payload": dict(payload),
-                "response": activity_response(response),
-                "receipt_id": receipt_id,
-                "settled": settled,
-            },
-            required_feature=_PRE_TOOL_FEATURE,
-        )
-
-    def submit_final_pre_tool_activity(
-        self,
-        *,
-        harness: str,
-        payload: Mapping[str, object],
-        response: Mapping[str, object],
-        settled: bool,
-        receipt: Mapping[str, object] | None = None,
-        receipt_id: object = None,
-    ) -> bool:
-        """Queue a final PreToolUse response and its receipt in Rust order."""
-        return self._queued(
-            {
-                "action": "submit_final_pre_tool_activity",
-                "harness": harness,
-                "payload": dict(payload),
-                "response": activity_response(response),
-                "receipt": dict(receipt) if isinstance(receipt, Mapping) else None,
-                "receipt_id": receipt_id,
-                "settled": settled,
-            },
-            required_feature=_FINAL_PRE_TOOL_FEATURE,
-        )
+        return queued and receipt_queued
 
     def submit_hook_edge_evidence(
         self,
@@ -369,41 +254,25 @@ class ResidentEvidenceClient:
             activity_recorded=activity_recorded,
         )
 
-    def submit_composio_discovery(
-        self,
-        *,
-        harness: str,
-        payload: Mapping[str, object],
-        succeeded: bool,
-    ) -> bool:
-        return self._queued(
-            {
-                "action": "submit_composio_discovery",
-                "harness": harness,
-                "payload": dict(payload),
-                "succeeded": succeeded,
-            }
-        )
-
-    def submit_native_decision_receipt(self, receipt: Mapping[str, object]) -> bool:
-        return self._queued({"action": "submit_native_decision_receipt", "receipt": dict(receipt)})
-
     def submit_contained_failure(self, **fields: object) -> bool:
-        """Record a failed contained run; see `resident_evidence_contained`."""
-        from .resident_evidence_contained import submit_contained_failure
-
-        return submit_contained_failure(self, **fields)
+        legacy = _TRANSPORT["contained"]["legacy"]
+        if fields.keys() - set(legacy["fields"]):
+            raise _unavailable("resident_evidence_client_request_invalid")
+        return self._queued(
+            {"action": legacy["action"], **fields}, one_shot=True, timeout_seconds=legacy["timeout_ms"] / 1000
+        )
 
     def submit_post_tool_activity(self, *, harness: str, event: str, payload: Mapping[str, object]) -> bool:
         """Hand the event and its evidence to the same writer as direct hooks."""
 
+        from .resident_evidence_edge import submit_writer_frames, writer_profile
+
         runtime = native_runtime_status()
-        features = runtime.capabilities.features if runtime.capabilities is not None else ()
-        feature = POST_TOOL_EVIDENCE_ACK_FEATURE if POST_TOOL_EVIDENCE_ACK_FEATURE in features else _POST_TOOL_FEATURE
-        return self._queued(
-            {"action": "submit_post_tool_activity", "harness": harness, "event": event, "payload": dict(payload)},
-            required_feature=feature,
-            runtime_status=runtime,
+        return submit_writer_frames(
+            self,
+            writer_profile(runtime)["activity"],
+            {"activity": {"harness": harness, "event": event, "payload": dict(payload)}},
+            runtime,
         )
 
     def submit_post_tool_edge_evidence(
@@ -432,8 +301,10 @@ class ResidentEvidenceClient:
         self._consume_signals(payload)
         return payload
 
-    def recover_drain_store_fatal(self, fatal: Mapping[str, object], *, accept_healthy: bool = True) -> str | None:
-        """Recover a failure the live direct drain reported and return its ACK."""
+    def recover_drain_store_fatal(
+        self, fatal: Mapping[str, object], *, accept_healthy: bool | None = True
+    ) -> str | None:
+        """Return the identifier after the native storage operation confirms recovery."""
         identifier, code = fatal.get("id"), fatal.get("code")
         if not isinstance(identifier, str) or not isinstance(code, str):
             return None
@@ -468,29 +339,37 @@ class ResidentEvidenceClient:
             raise _unavailable("resident_evidence_client_response_invalid")
         return drained
 
-    def _consume_signals(self, payload: Mapping[str, object]) -> None:
-        if isinstance(payload, dict):
-            # The resident still reports a mutation count; nothing reads it.
-            payload.pop("policy_mutations", None)
-        fatal = payload.pop("store_fatal", None) if isinstance(payload, dict) else None
-        if isinstance(fatal, Mapping):
-            identifier, code = fatal.get("id"), fatal.get("code")
-            if isinstance(identifier, str) and isinstance(code, str):
-                key = fatal.get("store_key")
-                if fatal.get("recovery_owner") == "resident" and isinstance(key, str):
-                    self._pending_fatal = None
-                else:
-                    self._pending_fatal = (identifier, code, key if isinstance(key, str) else None)
-        self._recover_store()
-
-    def _recover_store(self) -> None:
-        """Acknowledge a writer reply only when its local recovery returns."""
-        pending = self._pending_fatal
-        if pending is None:
-            return
-        identifier, code, key = pending
-        if apply_sqlite_evidence_recovery(self._store, self._guard_home, code, key):
-            self._pending_fatal, self._fatal_ack = None, identifier
+    def _consume_signals(self, payload: dict[str, object]) -> None:
+        payload.pop("policy_mutations", None)
+        notice = payload.pop("store_fatal", None)
+        fatal = notice if isinstance(notice, dict) else {}
+        route = projected_route(
+            EVIDENCE_DELIVERY["writer"]["recovery"],
+            fatal,
+            {
+                "$identified": isinstance(fatal.get("id"), str) and isinstance(fatal.get("code"), str),
+                "$keyed": isinstance(fatal.get("store_key"), str),
+            },
+        )
+        with self._signal_lock:
+            if route == "delegate":
+                self._pending_fatal = None
+            elif route == "recover":
+                self._pending_fatal = {key: fatal.get(key) for key in ("id", "code", "store_key")}
+            pending = self._pending_fatal
+            if pending is None or self._recovering:
+                return
+            self._recovering = True
+        # Never hold the transport lock during storage I/O. A newer notice
+        # or an ownership change invalidates the old result.
+        ack = None
+        try:
+            ack = self.recover_drain_store_fatal(pending, accept_healthy=None)
+        finally:
+            with self._signal_lock:
+                self._recovering = False
+                if ack is not None and pending == self._pending_fatal:
+                    self._pending_fatal, self._fatal_ack = None, ack
 
 
 __all__ = [

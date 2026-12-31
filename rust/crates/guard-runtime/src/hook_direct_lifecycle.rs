@@ -53,6 +53,7 @@ use crate::policy_store::PolicySnapshotStore;
 #[path = "hook_direct_lifecycle_question.rs"]
 mod question;
 pub(crate) use question::claude_question_answer;
+pub(super) use question::QUESTION_TOOL;
 
 /// The daemon's `reason_code` when the edge does not review an event.
 const UNAVAILABLE_REASON_CODE: &str = "native_hook_event_unavailable";

@@ -85,6 +85,66 @@ fn only_the_sub_agent_rules_guard_added_are_taken_back() {
 }
 
 #[test]
+fn workflows_can_go_while_sub_agents_stay() {
+    let home = guarded(json!({"permissions": {"deny": ["WebFetch"]}}));
+    let answer = switch(&home, "enable", json!({"workflows": false}));
+    assert_eq!(answer["state"]["subagents"], true, "{answer}");
+    assert_eq!(answer["state"]["workflows"], false, "{answer}");
+    assert!(answer["text"]
+        .as_str()
+        .unwrap()
+        .contains("Sub-agents stay on. Workflows are off"));
+    assert_eq!(
+        saved(&home)["permissions"]["deny"],
+        json!(["WebFetch", "Workflow"])
+    );
+    // Without sub-agents there are no workflows either, whatever the other option says.
+    let both = json!({"subagents": false, "workflows": true});
+    let answer = switch(&home, "enable", both);
+    assert_eq!(answer["state"]["workflows"], false, "{answer}");
+    switch(&home, "disable", json!({}));
+    assert_eq!(saved(&home)["permissions"]["deny"], json!(["WebFetch"]));
+}
+
+#[test]
+fn a_sub_agent_rule_of_the_user_shows() {
+    let home = guarded(json!({"permissions": {"deny": ["Agent"]}}));
+    switch(&home, "enable", json!({"workflows": false}));
+    let answer = switch(&home, "enable", json!({}));
+    assert_eq!(answer["state"]["subagents"], false, "{answer}");
+    assert_eq!(answer["state"]["workflows"], true, "{answer}");
+    assert!(answer["text"]
+        .as_str()
+        .unwrap()
+        .contains("cannot use its Agent tool. Workflows stay on."));
+    assert_eq!(saved(&home)["permissions"]["deny"], json!(["Agent"]));
+}
+
+#[test]
+fn a_rule_with_a_wildcard_counts_in_the_lean_status() {
+    for (rule, subagents, workflows) in [
+        ("Work*", true, false),
+        ("*flow", true, false),
+        ("W*k*w", true, false),
+        ("*", false, false),
+        ("Agent*", false, true),
+        ("Agent(Explore)", true, true),
+        ("Agent(*)x", true, true),
+        ("Work*s", true, true),
+        ("mcp__*", true, true),
+    ] {
+        let home = guarded(json!({"permissions": {"deny": [rule]}}));
+        let state = switch(&home, "enable", json!({}))["state"].clone();
+        assert_eq!(state["subagents"], subagents, "{rule}");
+        assert_eq!(state["workflows"], workflows, "{rule}");
+        // Guard adds and takes back only its own exact names.
+        switch(&home, "enable", json!({"workflows": false}));
+        switch(&home, "disable", json!({}));
+        assert_eq!(saved(&home)["permissions"]["deny"], json!([rule]));
+    }
+}
+
+#[test]
 fn a_limit_the_user_set_stays() {
     for extra in [
         json!({"autoCompactWindow": 120_000}),
@@ -212,9 +272,12 @@ fn sub_agents_the_user_denied_are_reported_as_off() {
 fn a_malformed_request_changes_nothing() {
     let home = guarded(json!({}));
     let before = fs::read(settings(&home)).unwrap();
-    let args = json!({"action": "enable", "home_dir": home.home(), "text": "yes"});
     let guard = home.guard();
-    assert!(claude_lean::dispatch(args.as_object().unwrap(), guard.to_str().unwrap()).is_err());
+    for name in ["text", "workflows"] {
+        let mut args = json!({"action": "enable", "home_dir": home.home()});
+        args[name] = "yes".into();
+        assert!(claude_lean::dispatch(args.as_object().unwrap(), guard.to_str().unwrap()).is_err());
+    }
     assert_eq!(fs::read(settings(&home)).unwrap(), before);
 }
 

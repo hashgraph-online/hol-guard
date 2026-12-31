@@ -15,7 +15,7 @@ const MAX_INPUT_DEPTH: usize = 96;
 /// Match the existing adapter's 4,096-item wire limit. An ordered object
 /// carries a tag followed by a key and value for each entry.
 const MAX_ORDERED_FIELDS: usize = (4_096 - 1) / 2;
-const INPUT_UNREPRESENTABLE: &str = "native_hook_adapter_raw_input_unrepresentable";
+pub(super) const INPUT_UNREPRESENTABLE: &str = "native_hook_adapter_raw_input_unrepresentable";
 
 pub(crate) const FEATURE: &str = "hook-adapter-codex-live-input-v1";
 pub(crate) const PROJECTION_FEATURE: &str = "hook-adapter-codex-live-projection-v1";
@@ -101,6 +101,29 @@ enum Query {
     },
 }
 
+/// Project the original input in the pinned client even when the store owner
+/// predates this operation. Policy review and settlement still use the owner.
+pub(crate) fn client_projection(payload: &[u8]) -> Option<Result<Vec<u8>, String>> {
+    use crate::resident_protocol::ResidentOperationV1;
+
+    if !std::str::from_utf8(payload)
+        .ok()?
+        .contains("\"codex_live_input\"")
+    {
+        return None;
+    }
+    let envelope = crate::strict_json_value(payload).ok()?;
+    if envelope["operation"] != "codex_live_input" {
+        return None;
+    }
+    let ResidentOperationV1::CodexLiveInput(request) =
+        crate::strict_json::from_value(envelope).ok()?
+    else {
+        return None;
+    };
+    Some(evaluate(&request))
+}
+
 pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
     evaluate_response(
         request,
@@ -138,6 +161,10 @@ fn precheck(
         Value::Null
     };
     Ok(json!({"precheck": precheck, "hook_payload": hook_payload}))
+}
+
+pub(crate) fn review_payload(input: &str) -> Option<Value> {
+    Some(OValue::Map(decode(input).ok()??).to_wire())
 }
 
 fn decode(input: &str) -> Result<Option<OMap>, Failure> {

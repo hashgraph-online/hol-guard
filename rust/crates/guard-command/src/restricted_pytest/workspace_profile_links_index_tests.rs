@@ -62,7 +62,7 @@ fn a_repository_with_a_local_clone_keeps_its_box() {
         linked_protected_aliases(&[&root]).unwrap(),
         Vec::<PathBuf>::new()
     );
-    assert!(nested_repositories_within(&[&root], BOUNDS).is_ok());
+    assert!(found_within(&[&root], BOUNDS).is_ok());
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn a_linked_worktree_beside_that_repository_keeps_its_box() {
     let (guard, root, _) = cloned();
     let tree = fs::canonicalize(guard.path()).unwrap().join("tree");
     fs::create_dir(&tree).unwrap();
-    assert!(nested_repositories_within(&[&tree, &root], BOUNDS).is_ok());
+    assert!(found_within(&[&tree, &root], BOUNDS).is_ok());
 }
 
 #[test]

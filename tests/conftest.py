@@ -312,8 +312,8 @@ def _python_mcp_proxy_launcher(request: pytest.FixtureRequest, monkeypatch: pyte
 
     advertised = native_caller._native_runtime
 
-    def without_relay() -> dict[str, object] | None:
-        runtime = advertised()
+    def without_relay(deadline: float | None = None) -> dict[str, object] | None:
+        runtime = advertised(deadline)
         if runtime is None:
             return None
         features = [

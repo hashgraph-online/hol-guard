@@ -126,7 +126,7 @@ pub(crate) fn resolve_auth(
 }
 
 /// Classify a failed sign-in resolution.
-fn auth_error(error: EvalError) -> SyncError {
+pub(crate) fn auth_error(error: EvalError) -> SyncError {
     match error {
         _ if egress_broker::needs_pending() => SyncError::Pending,
         EvalError::NotFound(message) => SyncError::NotConfigured(message),

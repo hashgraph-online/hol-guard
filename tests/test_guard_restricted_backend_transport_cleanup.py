@@ -9,7 +9,7 @@ import threading
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from codex_plugin_scanner.guard import codex_hook_launch_runtime, native_restricted_pytest
+from codex_plugin_scanner.guard import native_restricted_pytest
 
 
 def _run_transport(*, writer_pending: bool, supervisor_exited: bool) -> list[str]:
@@ -88,7 +88,7 @@ def _run_transport(*, writer_pending: bool, supervisor_exited: bool) -> list[str
         Thread=TransportThread, current_thread=threading.current_thread, main_thread=threading.main_thread
     )
     with (
-        patch.object(codex_hook_launch_runtime, "native_launcher_path", return_value="example-native"),
+        patch.object(native_restricted_pytest, "_restricted_backend_path", return_value="example-native"),
         patch.object(native_restricted_pytest, "subprocess", transport_process),
         patch.object(native_restricted_pytest, "threading", transport_threads),
     ):

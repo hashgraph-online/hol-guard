@@ -15,9 +15,9 @@ use crate::package_authority_op::request_digest_with_limit;
 
 const SCHEMA_MISMATCH: &str = "native_package_context_build_schema_mismatch";
 const INVALID_REQUEST: &str = "native_package_context_build_invalid_request";
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 const UNSUPPORTED_PLATFORM: &str = "native_package_context_build_unsupported_platform";
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 const BUILD_FAILED: &str = "native_package_context_build_failed";
 const RESPONSE_TOO_LARGE: &str = "native_package_context_build_response_too_large";
 
@@ -26,7 +26,7 @@ struct Failure {
     detail: Option<String>,
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn metadata_from(
     request: &PackageContextBuildRequestV1,
 ) -> serde_json::Map<String, serde_json::Value> {
@@ -49,7 +49,7 @@ fn metadata_from(
     map
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn build(request: &PackageContextBuildRequestV1) -> Result<PackageContextBuildContextV1, Failure> {
     use guard_command::package_context_build::{
         build_package_execution_context, BuildError, BuildInput,
@@ -93,12 +93,12 @@ fn build(request: &PackageContextBuildRequestV1) -> Result<PackageContextBuildCo
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn build(_request: &PackageContextBuildRequestV1) -> Result<PackageContextBuildContextV1, Failure> {
-    // The native path model is POSIX; a Windows host fails closed.
+    // Only Unix and Windows have a path model; any other host fails closed.
     Err(Failure {
         code: UNSUPPORTED_PLATFORM,
-        detail: Some("windows path semantics are not implemented".to_owned()),
+        detail: Some("path semantics are not implemented for this platform".to_owned()),
     })
 }
 
@@ -142,8 +142,7 @@ fn result_for(
 
 /// The same build in process, for the resident's own lanes. A failure is one
 /// code rather than a typed result: the caller is not a request to answer, so
-/// it defers on anything this cannot build, the unsupported Windows path
-/// semantics included.
+/// it defers on anything this cannot build.
 pub(crate) fn build_execution_context(
     request: &PackageContextBuildRequestV1,
 ) -> Result<PackageContextBuildContextV1, &'static str> {
@@ -194,7 +193,12 @@ mod tests {
             executable_args: Vec::new(),
             environment: BTreeMap::new(),
             process_cwd: workspace.to_owned(),
-            process_home: "/tmp".to_owned(),
+            process_home: if cfg!(windows) {
+                r"C:\Users\example"
+            } else {
+                "/tmp"
+            }
+            .to_owned(),
             process_home_env: None,
             process_path: Some("/usr/bin:/bin".to_owned()),
         }
@@ -232,7 +236,6 @@ mod tests {
         assert!(evaluate_package_context_build(&big).is_err());
     }
 
-    #[cfg(unix)]
     #[test]
     fn happy_path_returns_ordered_components_bound_to_the_request() {
         let dir = std::env::temp_dir().join(format!("pcb-op-{}", std::process::id()));

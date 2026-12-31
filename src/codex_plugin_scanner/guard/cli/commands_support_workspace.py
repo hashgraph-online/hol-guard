@@ -89,7 +89,7 @@ def _package_firewall_block_payload(
             has_installed_managers=has_installed_managers,
             guard_home=guard_home,
         )
-    except NativeHookComposeError:
+    except ResidentQueryError:
         return (503, _package_firewall_authority_unavailable_payload(operation, entitlement))
     status, error_code, message = access.block
     return (

@@ -200,6 +200,39 @@ def test_native_capability_gate_does_not_override_extension_denial(monkeypatch, 
     assert calls == ["npm run lint", "/usr/bin/node eslint.js", "/usr/bin/node --help"]
 
 
+def test_build_capability_respects_denial_in_planned_directory(monkeypatch, tmp_path):
+    selected = tmp_path / "app"
+    selected.mkdir()
+    plan = SimpleNamespace(profile_version="node-build-output-v1", command=("/usr/bin/node", "vite.js"), cwd=selected)
+    monkeypatch.setattr(tool, "prepare_restricted_node_tool", lambda *args, **kwargs: plan)
+    checked = []
+
+    def run(plan, *, authorize_capability, **kwargs):
+        authorize_capability(("/usr/bin/node", "--help"))
+        pytest.fail("build ran despite a capability denial")
+
+    monkeypatch.setattr(tool, "run_restricted_node_tool", run)
+
+    def authorize(payload):
+        if payload["tool_input"]["command"] == "/usr/bin/node --help":
+            checked.append(payload["cwd"])
+            if payload["cwd"] == str(selected):
+                return {"decision": "deny", "policy_action": "block"}
+            return {"decision": "allow", "policy_action": "allow"}
+        return {
+            "decision": "deny",
+            "policy_action": "sandbox-required",
+            "reason_code": "native_node_build_output_containment_required",
+            "required_execution_profile": plan.profile_version,
+        }
+
+    with pytest.raises(RestrictedPytestError):
+        sink.run_authorized_contained_test(
+            {"tool_input": {"command": "npm run build"}}, workspace=tmp_path, authorize=authorize, timeout_seconds=20
+        )
+    assert checked == [str(tmp_path), str(selected)]
+
+
 @pytest.mark.parametrize("name", ["src", ".git", ".env", "../outside", "."])
 def test_build_outputs_cannot_grant_source_or_host_writes(tmp_path, name):
     with pytest.raises(RestrictedPytestError):

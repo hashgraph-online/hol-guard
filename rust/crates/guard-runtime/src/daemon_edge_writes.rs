@@ -647,7 +647,24 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                 Some("create") => {
                     exact_fields(&["profile_version", "action", "scope", "name", "request_id"])
                 }
-                Some("default" | "request_device" | "review_devices") => {
+                Some("join_inbox") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "expected_name",
+                    "device_key_id",
+                ]),
+                Some("private_inbox") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "expected_name",
+                    "network_id",
+                    "agent_ref",
+                ]),
+                Some("default" | "request_device" | "review_devices" | "join_requests") => {
                     exact_fields(&["profile_version", "action", "scope", "profile_id"])
                 }
                 Some("approve_device" | "deny_device") => exact_fields(&[

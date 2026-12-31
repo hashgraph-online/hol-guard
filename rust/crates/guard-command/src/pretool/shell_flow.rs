@@ -44,6 +44,14 @@ pub(super) fn expansion_assigns(text: &str) -> bool {
                 let body = text[at + 2..].trim_start_matches(|c: char| {
                     c.is_ascii_alphanumeric() || matches!(c, '_' | '!' | '@' | '*')
                 });
+                // `${#NAME}` is a length: it ends at its brace and assigns nothing.
+                let length = body.strip_prefix('#').is_some_and(|name| {
+                    name.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_')
+                        .starts_with('}')
+                });
+                if length && text[at + 2..].starts_with('#') {
+                    continue;
+                }
                 let unread = body.starts_with(['[', '(', '~', '^', '#', '+']);
                 if body.trim_start_matches(':').starts_with('=') || (unread && body.contains('=')) {
                     return true;

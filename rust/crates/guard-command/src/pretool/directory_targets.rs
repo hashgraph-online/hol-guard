@@ -9,6 +9,8 @@
 pub(crate) mod git_bash;
 #[path = "directory_targets_home_variable.rs"]
 pub(crate) mod home_variable;
+#[path = "directory_targets_logical_climb.rs"]
+pub(crate) mod logical_climb;
 #[path = "directory_targets_notes.rs"]
 pub(crate) mod notes;
 #[path = "directory_targets_quoted_brackets.rs"]

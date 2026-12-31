@@ -17,14 +17,19 @@ use crate::guard_store_native_review_consume;
 
 #[path = "hook_review_approval_handoff.rs"]
 mod handoff;
+#[path = "hook_review_preview.rs"]
+mod preview;
+#[path = "hook_review_selection.rs"]
+pub(crate) mod selection;
 
 pub(crate) const FEATURE: &str = "hook-review-pause-v1";
 pub(crate) const REUSE_FALLBACK_FEATURE: &str = "hook-review-pause-reuse-fallback-v1";
+pub(crate) const INSPECTION_FEATURE: &str = "hook-review-inspection-response-v1";
 pub(crate) const CLI_COMMAND: &str = "hook-review-pause";
 pub(crate) const CLI_FEATURE: &str = "native-hook-review-pause-standalone-v1";
 pub(crate) const PENDING_FEATURE: &str = "native-hook-review-pause-pending-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-review-pause-request.v1";
-const RESULT_SCHEMA: &str = "guard-hook-review-pause-result.v1";
+pub(crate) const RESULT_SCHEMA: &str = "guard-hook-review-pause-result.v1";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -91,19 +96,42 @@ impl PauseContinuation {
 fn reuse_delivery() -> Value {
     let mut routes = json!({"pending": {"operation": "kept_for_retry"}});
     for outcome in ["allowed", "blocked"] {
-        if let Some((_, _, status)) =
+        if let Some((decision, action, status)) =
             crate::hook_direct::saved_decision::consume::reuse_fields(outcome)
         {
-            routes[outcome] = json!({"operation": "review_reuse", "status": status});
+            // Earlier peers omit policy_action. When supplied it must
+            // agree with the completed spend, including nested decisions.
+            routes[outcome] = json!({
+                "operation": "review_reuse",
+                "response": {
+                    "fields": {"approval_reuse_status": [status]},
+                    "optional": {
+                        "policy_action": [action],
+                        "continue": if decision == "allow" { json!(true) } else { json!([]) },
+                    },
+                    "alternatives": verdict_fields(decision)
+                }
+            });
         }
     }
     routes
+}
+
+/// At least one verdict must be present. A harness may supply both forms,
+/// in which case neither may contradict the completed disposition.
+fn verdict_fields(decision: &str) -> Value {
+    json!({
+        "decision": [decision],
+        "hookSpecificOutput": {"permissionDecision": [decision], "hookEventName": ["PreToolUse"]}
+    })
 }
 
 /// Pack the same continuations for checking a legacy peer before a spend.
 /// Each leaf contains the dispositions without and with a reuse candidate.
 pub(crate) fn delivery_plan() -> Value {
     let mut rows = Vec::new();
+    let mut previews = json!({});
+    let mut scalar_replies = json!({});
     let mut fallback = std::collections::BTreeSet::new();
     let mut preferred = std::collections::BTreeSet::new();
     for saved_decision in [false, true] {
@@ -116,6 +144,17 @@ pub(crate) fn delivery_plan() -> Value {
                         containment_receipt_only,
                         package_response,
                     };
+                    // A claimed reply and an older peek must agree with the
+                    // store on both the action and the lost-grant fallback.
+                    let choices = [Value::Null, json!("pending")].map(|reuse| {
+                        let reply = plan.preview(reuse);
+                        json!([reply["action"], reply["without_reuse"]])
+                    });
+                    let key = plan.action(false);
+                    debug_assert!(previews[key].is_null() || previews[key] == json!(choices));
+                    previews[key] = json!(choices);
+                    scalar_replies[key] = json!([Value::Null, json!("allowed"), json!("blocked")]
+                        .map(|outcome| plan.preview(outcome)));
                     if plan.action(true) == "reuse" {
                         fallback.insert(plan.action(false));
                     } else {
@@ -136,24 +175,44 @@ pub(crate) fn delivery_plan() -> Value {
     }
     let mut expired = preferred.clone();
     expired.insert("expired");
-    let mut terminal = expired.clone();
-    terminal.extend(&fallback);
+    let mut inspection = preferred.clone();
+    inspection.extend(&fallback);
+    let mut terminal = inspection.clone();
+    terminal.insert("expired");
+    let reuse = reuse_delivery();
     json!({
         "replies": {
+            // Only the prior read-only protocol lacks a disposition. Never
+            // select it as a retry after a store call, or for a spend.
+            "lookup": {
+                "features": [FEATURE, REUSE_FALLBACK_FEATURE],
+                "route": ["claim_saved_approval", [false], ["$deadline", [false],
+                    ["version", ["3.62.0"], [FEATURE, [true], [REUSE_FALLBACK_FEATURE,
+                        [false], "scalar", "plan"], "plan"], "plan"], "plan"], "plan"],
+                "plan": "select_claimed_native_review",
+                "scalar": "settle_claimed_native_review",
+                "responses": scalar_replies,
+            },
             "preferred": preferred,
             "fallback": fallback,
-            "inspect": [null, "blocked"],
+            "previews": previews,
+            "markers": [
+                [null, [null, "allowed", "blocked", "pending"], [false, false]],
+                ["terminal_reuse", [null, "allowed", "blocked", "pending"], [true, false]],
+                ["selected_without_spend", [null, "blocked"], [false, true]]
+            ],
+            "inspection": {"empty": inspection, "reuse": ["blocked"]},
             "expired": {"empty": expired, "reuse": ["pending"]},
             "terminal": {"empty": terminal, "reuse": ["allowed", "blocked", "pending"]},
             "early": ["custom_block", "policy_binding", "exact_command_block"],
             "receipt": {
-                "actions": ["review", "sandbox-required", "block"],
-                "reject": ["continue", "approval_reuse_status"],
-                "decision": "deny",
-                "specific": {"permissionDecision": "deny", "hookEventName": "PreToolUse"}
+                "fields": {"policy_action": ["review", "sandbox-required", "block"]},
+                "optional": {"continue": [], "approval_reuse_status": []},
+                "alternatives": verdict_fields("deny")
             }
         },
         "handoff": handoff::project(),
+        "admission": crate::hook_review_admission_plan::delivery_plan(),
         "failures": {
             "binding": {
                 "reason": "HOL Guard could not bind this review to its native policy.",
@@ -164,15 +223,8 @@ pub(crate) fn delivery_plan() -> Value {
                 "reason_code": "native_review_reuse_completion_unavailable"
             }
         },
-        "steps": {
-            "saved_decision": ["saved"],
-            "custom_response": ["custom"],
-            "reuse": ["reuse"],
-            "containment": ["containment"],
-            "package_response": ["package", "queue"],
-            "queue": ["queue"]
-        },
-        "reuse": reuse_delivery(),
+        "dispatch": handoff::dispatch(&reuse),
+        "reuse": reuse,
         "fields": ["saved_decision", "custom_response", "containment_receipt_only", "package_response"],
         "rows": rows,
     })
@@ -219,6 +271,11 @@ pub(crate) fn settle_reuse(connection: &Connection, args: &Args<'_>) -> StoreRes
         // A live review whose caller owns the final claim can honor a block,
         // but must leave an unspent approval for that caller to handle.
         let reuse = guard_store_native_review_consume::settled(connection, args, false)?;
+        if let Some(verdict) = args.opt_object("inspection_verdict")? {
+            return crate::hook_review_reuse_completion::inspect_selection(
+                args, &plan, verdict, &reuse,
+            );
+        }
         let mut reply = plan.preview(reuse);
         reply["selected_without_spend"] = json!(true);
         return Ok(reply);

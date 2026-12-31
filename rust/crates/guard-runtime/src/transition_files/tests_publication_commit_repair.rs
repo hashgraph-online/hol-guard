@@ -11,6 +11,15 @@ use crate::codex_hook_key;
 
 #[test]
 fn a_cleanup_failure_preserves_the_committed_repair_until_recovery() {
+    interrupted_cleanup(false);
+}
+
+#[test]
+fn separate_retirement_requires_a_committed_repair() {
+    interrupted_cleanup(true);
+}
+
+fn interrupted_cleanup(separate: bool) {
     let fixture = Home::new();
     let home = resolve_lenient(&fixture.guard());
     let config = resolve_lenient(&fixture.config());
@@ -50,6 +59,9 @@ fn a_cleanup_failure_preserves_the_committed_repair_until_recovery() {
     let budget = Budget::parse(None).unwrap();
     let prepared = dispatch("publication_prepare", prepare.as_object().unwrap(), &budget).unwrap();
     assert_eq!(prepared["ok"], true, "{prepared}");
+    let premature = dispatch("publication_remove", prepare.as_object().unwrap(), &budget).unwrap();
+    assert!(premature["error"].is_object(), "{premature}");
+    assert!(Call::record_path(&home).exists());
     write_private(&manifest, manifest_bytes, &mut Vec::new()).unwrap();
 
     let generation = sha256_hex(python_canonical_json(&plan).unwrap().as_bytes());
@@ -85,6 +97,19 @@ fn a_cleanup_failure_preserves_the_committed_repair_until_recovery() {
     assert_eq!(failure.to_json()["os"], "injected cleanup failure");
     assert_eq!(call.load(&home, false).unwrap()["phase"], "committed");
 
+    let wrong_kind = json!({"home":home, "journal_identity":[]});
+    let refused = dispatch(
+        "publication_remove",
+        wrong_kind.as_object().unwrap(),
+        &budget,
+    )
+    .unwrap();
+    assert!(refused["error"].is_object(), "{refused}");
+    assert!(Call::record_path(&home).exists());
+    if separate {
+        let retired = dispatch("publication_remove", args.as_object().unwrap(), &budget).unwrap();
+        assert_eq!(retired["ok"], true, "{retired}");
+    }
     assert_eq!(recover(&mut call).unwrap(), Value::Bool(false));
     assert!(!Call::record_path(&home).exists());
     assert_eq!(fs::read(&manifest).unwrap(), manifest_bytes);

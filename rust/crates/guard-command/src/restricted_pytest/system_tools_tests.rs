@@ -17,6 +17,7 @@ fn plan(workspace: &Path) -> Value {
             "command": ["python3", "-m", "pytest"],
             "workspace": workspace,
             "cwd": workspace,
+            "home": std::env::var_os("HOME").map(PathBuf::from),
             "platform": "darwin",
             "backend_executable": "/usr/bin/sandbox-exec",
             "search_path": SEARCH_PATH,

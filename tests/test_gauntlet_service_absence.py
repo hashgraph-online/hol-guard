@@ -275,7 +275,7 @@ def test_a_stopped_service_is_there_but_cannot_answer(tmp_path: Path, monkeypatc
         assert soon({service.pid})
         monkeypatch.setattr("ci.gauntlet.service_absence.running_services", lambda _home: {service.pid})
         failed = subprocess.CompletedProcess([], 2, "", "")
-        monkeypatch.setattr("ci.gauntlet.service_absence.subprocess.run", lambda *_a, **_k: failed)
+        monkeypatch.setattr("ci.gauntlet.processes.subprocess.run", lambda *_a, **_k: failed)
         assert answering_services(home) is None
     finally:
         service.kill()
@@ -285,7 +285,7 @@ def test_a_stopped_service_is_there_but_cannot_answer(tmp_path: Path, monkeypatc
 @unix
 def test_a_failed_listing_is_not_an_absence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     failed = subprocess.CompletedProcess([], 2, "", "")
-    monkeypatch.setattr("ci.gauntlet.service_absence.subprocess.run", lambda *_a, **_k: failed)
+    monkeypatch.setattr("ci.gauntlet.processes.subprocess.run", lambda *_a, **_k: failed)
     assert running_services(tmp_path) is None
     assert not AbsenceWatch(tmp_path, set, list).recognizes({5})
 

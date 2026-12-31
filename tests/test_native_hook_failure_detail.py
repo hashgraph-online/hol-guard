@@ -35,7 +35,8 @@ def test_failure_detail_rejects_untrusted_text_and_structured_decisions():
 def test_outage_refuses_every_deciding_event_spelling():
     """A hook outage cannot answer, so no deciding spelling may exit silently."""
 
-    from codex_plugin_scanner.guard.hook_failure_bridge import RUNTIME_MISSING, outage_stderr_failure
+    from codex_plugin_scanner.guard.cli.commands_hook_native_authority import outage_stderr_failure
+    from tests.bounded_cli_hook_test_support import RUNTIME_MISSING
 
     for event in (
         "PreToolUse",
@@ -62,7 +63,7 @@ def test_outage_table_matches_the_fail_closed_envelope_contract():
 
     import json
 
-    from codex_plugin_scanner.guard.hook_failure_bridge import outage_stderr_failure
+    from codex_plugin_scanner.guard.cli.commands_hook_native_authority import outage_stderr_failure
     from codex_plugin_scanner.guard.hook_review.hook_fail_closed import ENVELOPES_CONTRACT_PATH
 
     contract = json.loads(ENVELOPES_CONTRACT_PATH.read_text(encoding="utf-8"))

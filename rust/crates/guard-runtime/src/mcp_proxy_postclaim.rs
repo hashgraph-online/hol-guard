@@ -91,6 +91,16 @@ pub(crate) fn tool_postclaim(query: &McpToolPostclaimQueryV1) -> Value {
 
 /// Revalidate a package request after both of its claims were spent.
 pub(crate) fn package_postclaim(query: &McpPackagePostclaimQueryV1) -> Value {
+    package_postclaim_inner(query, false)
+}
+
+/// Only the in-process relay's committed consuming claim may use this path.
+/// The resident wire operation always uses the ordinary function above.
+pub(crate) fn package_postclaim_with_consumed_blood(query: &McpPackagePostclaimQueryV1) -> Value {
+    package_postclaim_inner(query, true)
+}
+
+fn package_postclaim_inner(query: &McpPackagePostclaimQueryV1, consumed_blood: bool) -> Value {
     let tool_action = postclaim_tool_action(&query.tool);
     let context = &query.tool_context;
     let tool_context_matches = context.artifact_id == context.expected_artifact_id
@@ -141,8 +151,12 @@ pub(crate) fn package_postclaim(query: &McpPackagePostclaimQueryV1) -> Value {
     {
         return tool_only("queue_tool", &tool_evidence);
     }
+    let blood_reapproval = consumed_blood
+        && package_context_matches
+        && package.package_claim_authorizes_review
+        && package_action == GuardAction::RequireReapproval;
     if !package_context_matches
-        || package_action == GuardAction::RequireReapproval
+        || (package_action == GuardAction::RequireReapproval && !blood_reapproval)
         || (package_action == GuardAction::Review && !package.package_claim_authorizes_review)
     {
         return package_reply(json!({ "kind": "queue_package" }));
@@ -154,6 +168,25 @@ pub(crate) fn package_postclaim(query: &McpPackagePostclaimQueryV1) -> Value {
             action
         }
     };
-    let authoritative = most_restrictive(executed(tool_action), executed(package_action));
-    package_reply(json!({ "kind": "forward", "authoritative_action": authoritative.as_str() }))
+    let executed_package = if blood_reapproval {
+        GuardAction::Allow
+    } else {
+        executed(package_action)
+    };
+    let authoritative = most_restrictive(executed(tool_action), executed_package);
+    let mut reply =
+        package_reply(json!({ "kind": "forward", "authoritative_action": authoritative.as_str() }));
+    if blood_reapproval {
+        if let Some(evidence) = reply["package_evidence_append"].as_array_mut() {
+            evidence.push(json!({
+                "source": "approval_reuse",
+                "status": "accepted",
+                "reason_code": "approval_reuse_accepted",
+                "current_action": "require-reapproval",
+                "effective_action": "allow",
+                "claim_disposition": "consumed"
+            }));
+        }
+    }
+    reply
 }

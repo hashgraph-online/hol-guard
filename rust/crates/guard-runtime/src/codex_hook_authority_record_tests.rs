@@ -12,6 +12,29 @@ fn call(request: Value) -> Value {
     serde_json::from_slice(&bytes).expect("json")
 }
 
+#[test]
+fn missing_review_key_returns_the_same_refusal_to_both_client_versions() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("request.json");
+    for kind in ["repair_request", "inverse_request"] {
+        let answer = call(json!({
+            "schema": SCHEMA,
+            "op": "create_review_request_file",
+            "kind": kind,
+            "guard_home": home.path(),
+            "path": path,
+            "budget_ms": 5000,
+        }));
+        assert_eq!(answer["key_error"], "codex_hook_manifest_secret_missing");
+        assert_eq!(answer["artifact_error"]["integrity"], answer["key_error"]);
+        assert!(answer["artifact_error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("authentication key is missing"));
+        assert!(!path.exists());
+    }
+}
+
 fn base(op: &str, kind: &str) -> Map<String, Value> {
     let Value::Object(map) = json!({
         "schema": SCHEMA,

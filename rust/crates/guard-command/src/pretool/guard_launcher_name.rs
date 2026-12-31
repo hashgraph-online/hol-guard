@@ -121,7 +121,7 @@ fn in_project(cwd: &Path, home: Option<&Path>, own: &[PathBuf]) -> bool {
 /// Whether `file` is below the working directory or the checkout around it.
 /// A session started in the home folder, or above it, does not make the whole
 /// account its project.
-fn in_working_tree(file: &Path, cwd: &Path, home: Option<&Path>) -> bool {
+pub(super) fn in_working_tree(file: &Path, cwd: &Path, home: Option<&Path>) -> bool {
     let above_home = |folder: &Path| home.is_some_and(|home| home.starts_with(folder));
     let checkout = cwd
         .ancestors()

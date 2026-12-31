@@ -1,26 +1,35 @@
 #![cfg(windows)]
 
-//! A list whose program saves its output to a project file. The earlier
-//! redirect-free sandbox route still works. Do not promote a new saved list
-//! by judging the text with its output removed: the actual destination and
-//! the opened output file's identity are not bound through execution.
+//! A list whose program saves its output to a project file. It runs in the
+//! workspace sandbox when the save loses nothing: the sandbox writes a private
+//! copy, asks the same question again before it starts anything, and carries
+//! the copy back only over a file that did not change meanwhile.
 
 use crate::windows_chains::*;
-use guard_command::contained_entry;
+use guard_command::contained_expectation::workspace_chain;
+use guard_command::hook_responses::contained_execution_profile;
 use guard_command::pretool::windows_container::answering;
+use guard_command::pretool::windows_workspace::admitted;
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
+use guard_contracts::PreToolResultV1;
 use serde_json::json;
 use std::path::PathBuf;
 
-struct Bench {
+pub struct Bench {
     _fixture: tempfile::TempDir,
     guard_home: tempfile::TempDir,
-    home: PathBuf,
-    work: PathBuf,
+    pub home: PathBuf,
+    pub work: PathBuf,
+}
+
+impl Default for Bench {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Bench {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let (_fixture, home, work, _other) = project();
         let put = |name: &str, text: &str| std::fs::write(work.join(name), text).unwrap();
         put("calc.py", "print(sum(range(10)))\n");
@@ -43,17 +52,20 @@ impl Bench {
         }
     }
 
-    fn weigh(&self, harness: &str, on: bool, command: &str) -> (String, String) {
-        let names = on.then(|| "claude-code".to_owned()).into_iter().collect();
-        let gate = contained_entry::Gate::new(names).unwrap();
-        contained_entry::write(self.guard_home.path(), &gate).unwrap();
+    pub fn weigh(&self, harness: &str, on: bool, command: &str) -> (String, String) {
+        let result = self.judge(harness, on, command);
+        (result.minimum_action, result.reason_code)
+    }
+
+    pub fn judge(&self, harness: &str, on: bool, command: &str) -> PreToolResultV1 {
+        set_switch(self.guard_home.path(), on);
         let environment = guard_contracts::GuardExecutionEnvironmentV1 {
             path: std::env::var("PATH").unwrap_or_default(),
             environment_digest: "0".repeat(64),
             home: Some(self.home.to_str().unwrap().to_owned()),
             ..Default::default()
         };
-        let result = evaluate_pre_tool_envelope_with_execution_context(
+        evaluate_pre_tool_envelope_with_execution_context(
             harness,
             "PreToolUse",
             &json!({"tool_name": "Bash", "tool_input": {"command": command}}),
@@ -66,22 +78,40 @@ impl Bench {
                 ..PathContext::default()
             },
             Some(&environment),
-        );
-        (result.minimum_action, result.reason_code)
+        )
     }
 
-    fn sandboxed(&self, command: &str) -> bool {
-        self.weigh("claude-code", true, command) == ("sandbox-required".into(), WORKSPACE.into())
+    pub fn sandboxed(&self, command: &str) -> bool {
+        let result = self.judge("claude-code", true, command);
+        let sandboxed =
+            result.minimum_action == "sandbox-required" && result.reason_code == WORKSPACE;
+        // An answer the runner cannot act on ends in an error, not in a run.
+        assert!(!sandboxed || self.runs(command, &result), "{command}");
+        sandboxed
+    }
+
+    /// Whether the runner reads a list in `command` under the route the
+    /// answer names, as it does right before it starts the sandbox.
+    fn runs(&self, command: &str, result: &PreToolResultV1) -> bool {
+        let receipt = json!({
+            "decision": result.decision,
+            "policy_action": result.policy_action,
+            "reason_code": result.reason_code,
+            "reason": result.reason,
+            "required_execution_profile": contained_execution_profile(&result.reason_code),
+            "command_binding_digest": "bound",
+        });
+        let route = workspace_chain(receipt.as_object().unwrap()).unwrap();
+        admitted(command, &self.work, self.home.to_str(), route == "boxed").is_some()
     }
 }
 
-fn asks(verdict: &(String, String)) -> bool {
+pub fn asks(verdict: &(String, String)) -> bool {
     verdict.0 == "review"
 }
 
-/// Each row is a previously reviewed saved list and its independently
-/// contained form without the save. Keep both contracts until the saved
-/// destination is bound to a no-loss execution-time witness.
+/// Each row is a saved list and its form without the save, which has to earn
+/// the sandbox on its own.
 const SAVED: [(&str, &str); 12] = [
     (
         "python3 calc.py > run.log 2>&1; echo \"rc $?\"; tail -3 run.log",
@@ -134,7 +164,7 @@ const SAVED: [(&str, &str); 12] = [
 ];
 
 #[test]
-fn a_saved_list_keeps_its_review_without_changing_the_plain_list() {
+fn a_saved_list_that_loses_nothing_runs_in_the_sandbox() {
     let _host = answering(true);
     let bench = Bench::new();
     for (saved, plain) in SAVED {
@@ -143,8 +173,11 @@ fn a_saved_list_keeps_its_review_without_changing_the_plain_list() {
             "{plain}: {:?}",
             bench.weigh("claude-code", true, plain)
         );
-        let verdict = bench.weigh("claude-code", true, saved);
-        assert!(asks(&verdict), "{saved}: {verdict:?}");
+        assert!(
+            bench.sandboxed(saved),
+            "{saved}: {:?}",
+            bench.weigh("claude-code", true, saved)
+        );
     }
 }
 
@@ -211,8 +244,8 @@ fn a_plain_workspace_spelling_keeps_prior_saved_reader_and_refusal() {
     );
     bench.work = plain;
     assert!(bench.sandboxed("python3 calc.py > run.log 2>&1; tail -5 run.log"));
+    assert!(bench.sandboxed("mkdir -p out && python3 calc.py > out/run.log"));
     for command in [
-        "mkdir -p out && python3 calc.py > out/run.log",
         "python3 calc.py > .env; echo \"rc $?\"",
         "python3 calc.py > notes.txt; echo \"rc $?\"",
     ] {

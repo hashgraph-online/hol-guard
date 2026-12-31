@@ -58,7 +58,6 @@ class _Lane:
 
         monkeypatch.setattr(authority, "time", SimpleNamespace(monotonic=lambda: self.now, sleep=sleep))
         monkeypatch.setattr(authority, "native_hook_direct", direct)
-        monkeypatch.setattr(authority, "completed_harness_response", lambda rendered, *_args: rendered)
         monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **_kwargs: None)
         monkeypatch.setattr(authority, "HookWorker", lambda **_kwargs: SimpleNamespace(review_http_payload=review))
 

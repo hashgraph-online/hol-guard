@@ -85,8 +85,8 @@ Security-conscious consumers should prefer the commit-SHA form, the same guidanc
 | `submission_plugin_description` | Override the plugin description used in the submission issue | `""` |
 | `submission_author` | Override the plugin author used in the submission issue | `""` |
 | `pr_comment` | PR comment mode: `auto`, `always`, or `off` | `auto` |
-| `pr_comment_style` | PR comment style: `concise` or `detailed` | `concise` |
-| `pr_comment_max_findings` | Maximum findings to include in PR comment summaries | `5` |
+| `pr_comment_style` | Both styles show the first finding, locations and score breakdown. `detailed` adds rule IDs and fixes to the findings table. | `concise` |
+| `pr_comment_max_findings` | Maximum findings in the scan comment (up to 20) | `5` |
 
 ## Outputs
 

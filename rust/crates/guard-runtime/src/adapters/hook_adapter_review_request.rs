@@ -54,6 +54,22 @@ pub(crate) struct Built {
     payload: OMap,
 }
 
+pub(super) fn allow_package_key(exact: bool, once_only: bool) -> bool {
+    exact && !once_only
+}
+
+/// Compile the same eligibility check for callers of an earlier store.
+pub(crate) fn queue_input() -> Value {
+    let flags = [false, true];
+    let eligibility = flags.map(|exact| flags.map(|once| allow_package_key(exact, once)));
+    json!({
+        "fixed": {"request_id": null, "queue_group_id": null},
+        "copy": ["result", "native_receipt", "approval_center_url", "guard_home",
+                 "review_binding", "exact_token", "once_only_reason", "bound_bash"],
+        "requires": {"package_approval": ["exact_token", "once_only_reason", eligibility]}
+    })
+}
+
 /// The request [`review_request`] answers, before its wire encoding.
 pub(crate) fn build(query: &ReviewRequestQueryV1) -> Result<Built, Failure> {
     let (envelope, payload) = envelope_map(&query.envelope)?;
@@ -91,8 +107,13 @@ pub(crate) fn build(query: &ReviewRequestQueryV1) -> Result<Built, Failure> {
     let harness = &query.envelope.harness;
     // Only an exact-action review offers Always allow, and only a key for this
     // harness's own package request may ride along with it.
+    let exact = query
+        .exact_token
+        .as_deref()
+        .is_some_and(|token| !token.trim().is_empty());
     if let Some(key) = query.package_approval.as_ref().filter(|key| {
-        query.exact_token.is_some() && crate::package_approval_key::fits(key, harness)
+        allow_package_key(exact, query.once_only_reason.is_some())
+            && crate::package_approval_key::fits(key, harness)
     }) {
         envelope.insert(
             PACKAGE_APPROVAL_KEY.to_owned(),

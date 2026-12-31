@@ -10,7 +10,13 @@ from typing import cast
 
 import pytest
 
-from codex_plugin_scanner.guard import bounded_cli_hook_bridge
+from codex_plugin_scanner.guard.cli import runtime_forward
+
+# Keep the installed wire expectations independent of the current runtime.
+NATIVE_BOUNDED_HOOK_COMMAND = "bounded-hook-bridge"
+NATIVE_BOUNDED_HOOK_FEATURE = "bounded-hook-bridge-v1"
+NATIVE_MUSE_HOOK_FEATURE = "bounded-hook-bridge-muse-v1"
+RUNTIME_MISSING = "HOL Guard's native runtime is missing, so Guard blocked this hook. Run `hol-guard repair`."
 
 
 def json_object(text: str) -> dict[str, object]:
@@ -54,7 +60,7 @@ def run_hook(monkeypatch: pytest.MonkeyPatch, hook_config: Mapping[str, object],
     os.close(read)
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.FileIO(0, closefd=False), encoding="utf-8"))
     try:
-        return bounded_cli_hook_bridge.main_from_argv([json.dumps(dict(hook_config))])
+        return runtime_forward.run_stored_command(["__guard-bounded-hook", json.dumps(dict(hook_config))])
     finally:
         os.dup2(saved, 0)
         os.close(saved)

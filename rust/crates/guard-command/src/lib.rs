@@ -29,6 +29,7 @@ mod attestation_verify_tests;
 pub mod bash_approval;
 pub mod benign_request_api;
 pub mod blood_index;
+mod blood_releases;
 pub mod box_layer_paths;
 pub mod browser_action_project;
 pub(crate) mod browser_action_target;
@@ -48,6 +49,8 @@ pub mod browser_driver_compile;
 pub mod browser_driver_enablement;
 pub mod browser_driver_match;
 pub mod browser_driver_observe;
+pub mod browser_driver_pages;
+pub mod browser_driver_step;
 mod browser_element_target;
 pub mod browser_first_party_drivers;
 pub mod browser_frame_scope;
@@ -308,6 +311,9 @@ mod launch_identity_common;
 pub mod launch_identity_environment;
 #[cfg(windows)]
 mod launch_identity_windows;
+// Windows declares it below `launch_identity_windows`; its tests run anywhere.
+#[cfg(all(test, not(windows)))]
+mod launch_identity_windows_launcher;
 pub mod launch_screen;
 pub mod lifecycle_scripts_flag;
 pub mod local_tool_eligibility;
@@ -334,7 +340,7 @@ pub mod npm_source_spec;
 pub mod ordered_json;
 pub mod output_endpoint_lure;
 pub mod output_injection;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub mod package_context_build;
 pub mod package_execution_context;
 mod package_extension_ids;
@@ -646,6 +652,7 @@ pub mod redacted_command_tokens;
 pub mod supply_chain_package_eval;
 pub mod target_identities;
 pub mod workspace_inventory;
+pub mod workspace_launch;
 #[cfg(test)]
 mod workspace_path_guard_tests;
 #[cfg(unix)]
@@ -669,6 +676,7 @@ pub mod contained_execution;
 pub mod contained_expectation;
 mod contained_git;
 mod contained_inline_target;
+pub mod contained_program_kind;
 pub mod contained_stage_clock;
 
 /// Whether `argv` is a protected Git read the contained planner admits, for

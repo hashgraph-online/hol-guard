@@ -31,6 +31,7 @@ Three commands use the network. `install` downloads the listing's install spec f
 | Claude Code marketplace | `.claude-plugin/marketplace.json` |
 | Codex plugin | `.codex-plugin/plugin.json` |
 | Codex marketplace | `.agents/plugins/marketplace.json` |
+| OpenCode plugin | `package.json` declaring `@opencode/plugin` or `@opencode-ai/plugin`, or with a sibling `gui/plugin.toml` |
 | Gemini CLI extension | `gemini-extension.json`, with its context file (`GEMINI.md` by default) |
 | MCP Registry server | `server.json` (npm, PyPI and OCI packages, or a remote) |
 | Agent Plugins 1.0 plugin | `plugin.json` with the Agent Plugins `$schema`, with `mcp.json` and `skills/` |

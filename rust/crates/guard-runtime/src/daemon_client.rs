@@ -19,10 +19,14 @@ use serde_json::{json, Map, Value};
 mod call;
 #[path = "daemon_client_catalog.rs"]
 mod catalog;
+#[path = "daemon_client_request.rs"]
+mod request;
+use request::{http_failure, json_request};
 
 use crate::native_review_link::{now_micros, session_token};
 
 pub(crate) use call::exchange_json;
+pub(crate) use request::FEATURE as INSPECTION_PHASE_FEATURE;
 
 const SCHEMA: &str = "daemon-client.v1";
 const MAX_REQUEST_BYTES: u64 = 16 * 1024 * 1024;
@@ -73,6 +77,8 @@ enum Fail {
     Transport(&'static str),
     Truncated(Vec<u8>),
     TooLarge,
+    /// An inspection write was attempted; delivery or its reply is uncertain.
+    InspectionDispatched,
 }
 
 struct Reply {
@@ -199,13 +205,34 @@ fn exchange(
     stream
         .set_write_timeout(Some(remaining(deadline)?))
         .map_err(|error| io_fail(&error))?;
-    stream.write_all(&wire).map_err(|error| io_fail(&error))?;
-    let raw = read_bounded(&mut stream, deadline, HEADER_BYTES + limit + 64)?;
+    // A write attempt can partially reach the daemon. Only inspection needs
+    // a distinct outcome: its CLI may otherwise repair and replay the call.
+    let inspection = request::is_inspection(method, path);
+    let dispatched = |failure| {
+        if inspection {
+            Fail::InspectionDispatched
+        } else {
+            failure
+        }
+    };
+    stream
+        .write_all(&wire)
+        .map_err(|error| dispatched(io_fail(&error)))?;
+    let raw = read_bounded(&mut stream, deadline, HEADER_BYTES + limit + 64, inspection)
+        .map_err(dispatched)?;
     let _ = stream.shutdown(Shutdown::Both);
-    parse_response(&raw, limit)
+    if inspection && !request::complete_inspection_reply(&raw) {
+        return Err(Fail::InspectionDispatched);
+    }
+    parse_response(&raw, limit).map_err(dispatched)
 }
 
-fn read_bounded(stream: &mut TcpStream, deadline: Instant, cap: usize) -> Result<Vec<u8>, Fail> {
+fn read_bounded(
+    stream: &mut TcpStream,
+    deadline: Instant,
+    cap: usize,
+    wait_for_close: bool,
+) -> Result<Vec<u8>, Fail> {
     let mut raw = Vec::new();
     let mut chunk = [0_u8; 65_536];
     loop {
@@ -220,7 +247,7 @@ fn read_bounded(stream: &mut TcpStream, deadline: Instant, cap: usize) -> Result
         if raw.len() > cap {
             return Err(Fail::TooLarge);
         }
-        if complete(&raw) {
+        if !wait_for_close && complete(&raw) {
             return Ok(raw);
         }
     }
@@ -320,105 +347,6 @@ fn object(body: &[u8]) -> Option<Map<String, Value>> {
 
 fn token_header() -> String {
     format!("X-Guard-{}", "Token")
-}
-
-fn json_request(request: &Request, addr: SocketAddr, deadline: Instant, limit: usize) -> Value {
-    let header = token_header();
-    let payload = request.body.as_ref().map(serde_json::to_vec).transpose();
-    let Ok(payload) = payload else {
-        return failure("schema", "Guard daemon request body is invalid", None);
-    };
-    let mut headers = vec![(header.as_str(), request.auth.as_str())];
-    if payload.is_some() {
-        headers.push(("Content-Type", "application/json"));
-    }
-    if let Some(tag) = request.if_none_match.as_deref() {
-        headers.push(("If-None-Match", tag));
-    }
-    let method = if request.method.is_empty() {
-        "GET"
-    } else {
-        request.method.as_str()
-    };
-    let attempt = |limit| {
-        exchange(
-            addr,
-            method,
-            &request.path,
-            &headers,
-            payload.as_deref(),
-            deadline,
-            limit,
-        )
-    };
-    let mut outcome = attempt(limit.max(ERROR_BODY_BYTES));
-    if method == "GET" && matches!(outcome, Err(Fail::Truncated(_))) {
-        if deadline.saturating_duration_since(Instant::now()) <= RETRY_FLOOR {
-            return failure("transport", "Guard daemon response was truncated", None);
-        }
-        outcome = attempt(limit.max(ERROR_BODY_BYTES));
-    }
-    let reply = match outcome {
-        Ok(reply) => reply,
-        Err(Fail::Timeout) => return failure("timeout", "Guard daemon request timed out", None),
-        Err(Fail::TooLarge) => {
-            return failure(
-                "schema",
-                "Guard daemon response exceeded the size limit",
-                None,
-            )
-        }
-        Err(Fail::Truncated(partial)) => {
-            if method != "GET" {
-                if let Some(map) = object(&partial) {
-                    return json!({"ok": map});
-                }
-            }
-            return failure("transport", "Guard daemon response was truncated", None);
-        }
-        Err(Fail::Transport(message)) => return failure("transport", message, None),
-    };
-    if reply.status == 304 && request.if_none_match.is_some() {
-        return json!({"not_modified": true, "etag": reply.etag});
-    }
-    if !(200..300).contains(&reply.status) {
-        return http_failure(&reply);
-    }
-    if reply.body.len() > limit {
-        return failure(
-            "schema",
-            "Guard daemon response exceeded the size limit",
-            None,
-        );
-    }
-    match object(&reply.body) {
-        Some(map) => json!({"ok": map, "etag": reply.etag, "size": reply.body.len()}),
-        None => failure("schema", "Guard daemon response schema is invalid", None),
-    }
-}
-
-fn http_failure(reply: &Reply) -> Value {
-    let payload = (reply.body.len() <= ERROR_BODY_BYTES)
-        .then(|| object(&reply.body))
-        .flatten()
-        .unwrap_or_default();
-    let code = payload.get("error").and_then(Value::as_str);
-    let action = payload
-        .get("recovery")
-        .and_then(Value::as_object)
-        .and_then(|recovery| recovery.get("action"))
-        .and_then(Value::as_str);
-    let message = format!(
-        "Guard daemon request failed: {}",
-        code.map_or_else(|| format!("HTTP Error {}", reply.status), str::to_owned)
-    );
-    json!({
-        "error": "http",
-        "message": message,
-        "status": reply.status,
-        "code": code,
-        "recovery_action": action,
-    })
 }
 
 /// `GET /v1/healthz/details`: 200 and a JSON object of at most 64 KiB, or
@@ -536,7 +464,7 @@ fn dashboard_step(
                 None,
             ))
         }
-        Err(Fail::Transport(_)) => {
+        Err(Fail::Transport(_) | Fail::InspectionDispatched) => {
             return Err(failure(
                 "transport",
                 "Guard daemon dashboard request failed",

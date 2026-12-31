@@ -9,6 +9,7 @@ import stat
 from pathlib import Path
 
 from ..path_support import read_bytes_file_within_root
+from .separate_python import separate_python, shares_a_standard_name
 
 # Only separate plain filename arguments from a literal syntax check. Keep
 # the whole line for substitutions, nested quoting and compound commands.
@@ -37,12 +38,17 @@ def _literal_syntax_check(line: bytes) -> re.Match[bytes] | None:
     return None
 
 
-def standalone_script(root: Path, script: Path, content: str) -> bool:
-    """Require a single Python source and check for imports in adjacent scripts."""
+def standalone_script(root: Path, script: Path, content: str, *, separate_tools: bool = False) -> bool:
+    """Check that no other file in the package imports this Python script.
+
+    Any other Python file leaves that open, unless ``separate_tools`` accepts one
+    that can neither load nor start the script.
+    """
     if script.suffix != ".py" or not script.stem.isascii() or not script.stem.isidentifier():
         return False
     if script.stem in {"__init__", "__main__", "setup", "conftest"}:
         return False
+    separate_tools = separate_tools and not shares_a_standard_name(Path(script.name))
     pending = [root]
     found = False
     siblings = 0
@@ -74,7 +80,8 @@ def standalone_script(root: Path, script: Path, content: str) -> bool:
                             return False
                         found = True
                         continue
-                    if path.suffix.lower() in {
+                    separate = separate_tools and path.suffix == ".py" and separate_python(path.relative_to(root), data)
+                    if not separate and path.suffix.lower() in {
                         ".py",
                         ".pyw",
                         ".pyc",
@@ -87,7 +94,7 @@ def standalone_script(root: Path, script: Path, content: str) -> bool:
                         ".pyd",
                     }:
                         return False
-                    if data.startswith(b"#!") and b"python" in data[:256].split(b"\n", 1)[0].lower():
+                    if not separate and data.startswith(b"#!") and b"python" in data[:256].split(b"\n", 1)[0].lower():
                         return False
                     flat = data.replace(b"\\\r\n", b"").replace(b"\\\n", b"")
                     if loader.search(flat):

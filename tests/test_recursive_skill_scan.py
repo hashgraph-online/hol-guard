@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.checks.best_practices import check_skill_frontmatter
-from codex_plugin_scanner.checks.skill_security import _availability_check
+from codex_plugin_scanner.checks.cisco_security_projection import cisco_checks
 from codex_plugin_scanner.integrations import cisco_skill_scanner as adapter
 from codex_plugin_scanner.integrations.cisco_skill_tree import skill_directories, verify_skill_directories
 from codex_plugin_scanner.models import ScanOptions
@@ -164,7 +164,7 @@ def test_link_failure_is_visible_in_auto_mode(tmp_path):
     write_skill(root / "winter")
     symlink_or_skip(root / "notes.md", root / "winter" / "SKILL.md")
     report = adapter.run_cisco_skill_scan(root, mode="auto")
-    check = _availability_check(report, "auto")
+    check = cisco_checks("skill", report, "auto", native=False)[0]
     assert check.applicable and not check.passed and not check.completed
     assert check.findings[0].rule_id == "CISCO-SCANNER-UNAVAILABLE"
     assert "symbolic links" in (check.findings[0].remediation or "")

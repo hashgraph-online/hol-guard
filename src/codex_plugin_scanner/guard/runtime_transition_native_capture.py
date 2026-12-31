@@ -21,7 +21,8 @@ from .native_runtime import NativeRuntimeIdentity
 
 MAX_CHILDREN = 32
 MAX_PROCESS_DEPTH = 3
-MAX_NATIVE_BYTES = 64 * 1024 * 1024
+# The shipped Linux runtime is about 110 MiB. Same ceiling as the installed bundle.
+MAX_NATIVE_BYTES = 512 * 1024 * 1024
 
 
 class NativeCaptureError(ValueError):

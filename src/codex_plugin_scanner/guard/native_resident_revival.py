@@ -24,13 +24,7 @@ from .codex_hook_launch_runtime import run_isolated_hook_process
 from .fork_safety import forget_in_child
 
 NATIVE_RUNTIME_DEAD_REASON_CODE = "native_resident_restart_circuit_open"
-# The one copy of this denial: the bridge, the daemon hook worker and the pool all use it.
-NATIVE_RUNTIME_DEAD_REASON = (
-    "HOL Guard's native runtime is not running and could not be restarted. "
-    "Run `hol-guard repair` in a terminal, then retry."
-)
 RESTART_BLOCKED_CODE = NATIVE_RUNTIME_DEAD_REASON_CODE
-DEAD_RUNTIME_REASON = NATIVE_RUNTIME_DEAD_REASON
 # Longer than a refused spawn attempt (a few hundred milliseconds) and shorter
 # than the first backoff step, so the pool re-probes about as soon as the Rust
 # pacing would allow a respawn.
@@ -127,12 +121,6 @@ def _clear_state_dir_holds(state_dir: Path) -> None:
             del _HOLDS[key]
 
 
-def native_unavailable_reason(failure_code: str | None, default: str) -> str:
-    """Name the repair command when the resident is down and not being restarted."""
-
-    return DEAD_RUNTIME_REASON if failure_code == RESTART_BLOCKED_CODE else default
-
-
 def native_route_unavailable_body() -> dict[str, str]:
     """Body for a 503 route answer; names a refused respawn so hooks can deny fast."""
 
@@ -194,7 +182,6 @@ def revive_native_resident(guard_home: Path) -> bool:
 
 
 __all__ = [
-    "DEAD_RUNTIME_REASON",
     "RESTART_BLOCKED_CODE",
     "RESTART_HOLD_SECONDS",
     "HoldKey",
@@ -202,7 +189,6 @@ __all__ = [
     "clear_restart_hold",
     "is_restart_blocked_frame",
     "native_route_unavailable_body",
-    "native_unavailable_reason",
     "reset_native_resident_restart_pacing",
     "restart_blocked_frame",
     "restart_hold_active",

@@ -1,10 +1,7 @@
 //! `hook-removal-sweep --stdin`: find and strip Guard-owned hook handlers
 //! from harness config files. The caller supplies the harness and its roots.
 //!
-//! The per-harness adapters remove what Guard recorded at install time. This
-//! sweep is the backstop for hooks the store no longer knows about: it scans
-//! each candidate JSON or TOML file for hook handlers whose command carries a
-//! Guard signature and removes only those handlers.
+//! Scan JSON and TOML for Guard signatures missed by per-harness removal.
 //!
 //! - JSON is rewritten as `json.dumps(payload, indent=2)` renders it.
 //! - TOML is edited in place, so comments and every unrelated line stay as
@@ -25,6 +22,7 @@ use crate::hook_removal_prune::{
 };
 use crate::pyjson::{parse, parse_mapping_lone_surrogates, PyVal};
 
+const COMMAND: &str = "hook-removal-sweep";
 const SCHEMA: &str = "hook-removal-sweep.v1";
 const REINSTALL_COMMAND: &str = "hol-guard install --all";
 pub(crate) const DISCOVERY_FEATURE: &str = "native-hook-removal-discovery-v1";
@@ -145,7 +143,7 @@ impl Request {
 }
 
 pub(crate) fn is_command(command: &str) -> bool {
-    command == "hook-removal-sweep"
+    command == COMMAND
 }
 
 pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
@@ -228,11 +226,7 @@ fn answer(request: &Request) -> Result<Value, String> {
                 && !request.dry_run =>
         {
             let controller = request.controller.as_ref().ok_or_else(invalid)?;
-            match request.op.as_str() {
-                "run-workflow" => controller.run(false),
-                "run-workflow-local" => controller.run(true),
-                _ => controller.recover(),
-            }
+            controller.answer(&request.op)
         }
         "next-target"
             if request.path.is_none()
@@ -482,6 +476,8 @@ mod backup;
 pub(crate) mod control;
 #[path = "hook_removal_controller.rs"]
 pub(crate) mod controller;
+#[path = "hook_removal_driver.rs"]
+pub(crate) mod driver;
 #[path = "hook_removal_sweep_replace.rs"]
 mod replacement;
 use replacement::replace;

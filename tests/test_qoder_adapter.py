@@ -15,13 +15,13 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import hook_failure_bridge
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
 from codex_plugin_scanner.guard.cli import commands_hook_native_authority as cli
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.inventory_contract import _agent_type
 from codex_plugin_scanner.guard.native_harness_client import ask
 from tests import harness_ops_support as harness_support
+from tests.bounded_cli_hook_test_support import RUNTIME_MISSING
 
 FIXTURES = Path(__file__).parent / "fixtures" / "qoder"
 QODER_GUARD_EVENT_COUNT = 3
@@ -238,9 +238,7 @@ class TestQoderInstallUninstall:
             lambda *args, **kwargs: {"shim_path": str(ctx.guard_home / "bin" / "guard-qoder"), "notes": []},
         )
 
-    def test_install_writes_three_catch_all_event_groups(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_install_writes_three_catch_all_event_groups(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ctx = _ctx(tmp_path)
         self._patch_shims(monkeypatch, ctx)
         manifest = harness_support.install("qoder", ctx)
@@ -258,9 +256,7 @@ class TestQoderInstallUninstall:
                         assert isinstance(handler["timeout"], int)
         assert len(_managed_commands(payload)) == QODER_GUARD_EVENT_COUNT
 
-    def test_managed_handler_outlasts_the_bridge_client(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_managed_handler_outlasts_the_bridge_client(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ctx = _ctx(tmp_path)
         self._patch_shims(monkeypatch, ctx)
         harness_support.install("qoder", ctx)
@@ -301,22 +297,16 @@ class TestQoderInstallUninstall:
         hooks = json.loads(_settings_path(ctx).read_text(encoding="utf-8"))["hooks"]
         assert hooks["PreToolUse"][0]["hooks"][0]["timeout"] == 910
 
-    def test_hook_timeout_refuses_a_wait_it_cannot_time(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_hook_timeout_refuses_a_wait_it_cannot_time(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ctx = _ctx(tmp_path)
         self._patch_shims(monkeypatch, ctx)
         guard_config = ctx.guard_home / "config.toml"
         guard_config.parent.mkdir(parents=True, exist_ok=True)
-        guard_config.write_text(
-            "approval_wait_timeout_seconds = 9223372036854775807\n", encoding="utf-8"
-        )
+        guard_config.write_text("approval_wait_timeout_seconds = 9223372036854775807\n", encoding="utf-8")
         with pytest.raises(ValueError, match="too large to time"):
             harness_support.install("qoder", ctx)
 
-    def test_install_preserves_user_settings_and_hooks(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_install_preserves_user_settings_and_hooks(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ctx = _ctx(tmp_path)
         _write(_settings_path(ctx), _fixture_payload("settings.json"))
         self._patch_shims(monkeypatch, ctx)
@@ -475,8 +465,8 @@ class TestQoderHookRender:
     @pytest.mark.parametrize(
         ("event_name", "expected"),
         [
-            ("PreToolUse", ("", hook_failure_bridge.RUNTIME_MISSING, 2)),
-            ("UserPromptSubmit", ("", hook_failure_bridge.RUNTIME_MISSING, 2)),
+            ("PreToolUse", ("", RUNTIME_MISSING, 2)),
+            ("UserPromptSubmit", ("", RUNTIME_MISSING, 2)),
             ("PostToolUse", ("", "", 0)),
         ],
     )

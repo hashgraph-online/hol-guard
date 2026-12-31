@@ -18,6 +18,12 @@ def prepare_restricted_git(
 ) -> RestrictedPytestPlan:
     # The resident reads the argv, walks Git's -C path inside the workspace,
     # proves the Git executable and resolves linked worktree metadata.
+    try:
+        groups = sorted(getattr(os, "getgroups", list)())
+    except OSError as error:
+        raise RestrictedPytestError(
+            "git_restricted_sandbox_unavailable", "Cannot verify protected Git process groups."
+        ) from error
     result = restricted_native(
         "prepare_git",
         {
@@ -29,7 +35,7 @@ def prepare_restricted_git(
             "backend_executable": None,
             "account_home": Path.home(),
             # Windows has no process groups; the resident reads none there.
-            "groups": sorted(getattr(os, "getgroups", list)()),
+            "groups": groups,
         },
         dict,
     )

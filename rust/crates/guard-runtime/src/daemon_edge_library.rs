@@ -45,6 +45,31 @@ mod transport;
 use transport::request_line;
 use transport::{call_body, spawn_library};
 
+const EVIDENCE_CALLS: [&str; 3] = [
+    "hook.review",
+    "hook.codex_live_decision",
+    "hook.codex_live_prepared",
+];
+macro_rules! edge_version {
+    () => {
+        "fields-v1"
+    };
+}
+const EDGE_HEADER: &str = concat!("\"accept_edge_facts\":\"", edge_version!(), "\",");
+
+/// Project the daemon's framing contract for library hosts, including hosts
+/// started by a previous daemon. They must not spawn a helper per reply.
+pub(crate) fn evidence_protocol() -> Value {
+    serde_json::json!({
+        "calls": EVIDENCE_CALLS,
+        "facts": edge_version!(),
+        "dispatch": evidence::DISPATCH,
+        "frame_limit": 2 * crate::hook_evidence_writer_op::MAX_REQUEST_BYTES + 4096,
+        "pending": evidence::MAX_PENDING,
+        "refusal": evidence::REFUSAL,
+    })
+}
+
 /// How long one call may take: an approval may wait on the approval gate.
 pub(in crate::daemon_edge) const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 /// Call bytes that may wait for the resident to read them. A resident that

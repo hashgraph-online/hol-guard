@@ -291,7 +291,7 @@ def test_upload_reserves_five_targets_and_obeys_optional_existing_budget(prepare
     api = FakeAPI(prepared[1])
     assert native.upload_allowed(api, prepared[0])
     api.inventory = [copy.deepcopy(api.artifact)]
-    with pytest.raises(ValueError, match="640 MiB"):
+    with pytest.raises(ValueError, match="1280 MiB"):
         native.upload_allowed(api, prepared[0])
     api.inventory[0]["workflow_run"]["id"] = 99
     assert native.upload_allowed(api, prepared[0])
@@ -305,7 +305,7 @@ def test_upload_reserves_five_targets_and_obeys_optional_existing_budget(prepare
 def test_upload_size_ceiling_is_checked_before_any_upload(prepared, monkeypatch):
     monkeypatch.setattr(native, "stable_version_change", lambda: True)
     monkeypatch.setattr(native, "MAX_ARTIFACT_BYTES", 20)
-    with pytest.raises(ValueError, match="128 MiB"):
+    with pytest.raises(ValueError, match="prepared artifact exceeds"):
         native.upload_allowed(FakeAPI(prepared[1]), prepared[0])
 
 

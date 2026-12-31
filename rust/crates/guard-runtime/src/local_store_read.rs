@@ -11,7 +11,9 @@ use serde_json::{Map, Value};
 
 #[path = "local_store_read_cache.rs"]
 mod cache;
-pub(crate) use cache::{open_read_only_cached, CachedConnection};
+pub(crate) use cache::{
+    open_read_only_cached, open_read_only_cached_with_busy_timeout, CachedConnection,
+};
 
 pub(crate) const STORE_FILE_NAME: &str = "guard.db";
 /// Highest `local_cli_schema_migration` version this build reads.
@@ -160,12 +162,13 @@ pub(crate) fn hook_store_probe(
         harness_unmanaged: false,
         exact_command_block: false,
     };
-    let Some(connection) = open_read_only(&guard_home.join(STORE_FILE_NAME))? else {
+    let Some(connection) = open_read_only_cached_with_busy_timeout(
+        &guard_home.join(STORE_FILE_NAME),
+        std::time::Duration::from_millis(HOOK_PROBE_BUSY_TIMEOUT_MS),
+    )?
+    else {
         return Ok(probe);
     };
-    connection
-        .busy_timeout(std::time::Duration::from_millis(HOOK_PROBE_BUSY_TIMEOUT_MS))
-        .map_err(|_| StoreReadError::StoreUnavailable)?;
     for (table, query) in [
         (
             "local_cli_grant",
@@ -180,22 +183,22 @@ pub(crate) fn hook_store_probe(
             continue;
         }
         probe.local_cli_block_rules = connection
-            .query_row(query, [], |row| row.get(0))
+            .prepare_cached(query)
+            .and_then(|mut statement| statement.query_row([], |row| row.get(0)))
             .map_err(|_| StoreReadError::StoreUnavailable)?;
     }
     if table_exists(&connection, "managed_installs")? {
         // Its own row decides; without one, another app's active install
         // means this app's hooks are leftovers.
         probe.harness_unmanaged = connection
-            .query_row(
+            .prepare_cached(
                 "select case \
                    when exists(select 1 from managed_installs where harness = ?1) \
                      then exists(select 1 from managed_installs where harness = ?1 and active = 0) \
                    else exists(select 1 from managed_installs where harness <> ?1 and active <> 0) \
                  end",
-                params![harness],
-                |row| row.get(0),
             )
+            .and_then(|mut statement| statement.query_row(params![harness], |row| row.get(0)))
             .map_err(|_| StoreReadError::StoreUnavailable)?;
     }
     if let Some(command) = command {
@@ -224,12 +227,13 @@ fn exact_command_block(
     });
     for id in &candidates.exact_artifact_ids {
         let found = connection
-            .query_row(
+            .prepare_cached(
                 "select exists(select 1 from policy_decisions where harness in (?1, '*') \
                  and scope = 'artifact' and action = 'block' and artifact_id = ?2)",
-                params![harness, id],
-                |row| row.get::<_, bool>(0),
             )
+            .and_then(|mut statement| {
+                statement.query_row(params![harness, id], |row| row.get::<_, bool>(0))
+            })
             .map_err(|_| StoreReadError::StoreUnavailable)?;
         if found {
             return Ok(true);
@@ -244,12 +248,13 @@ fn exact_command_block(
 /// daemon's lookup decides, failing closed as before.
 pub(crate) fn exact_command_block_hint(store_path: &Path, harness: &str, command: &str) -> bool {
     let read = || -> Result<bool, StoreReadError> {
-        let Some(connection) = open_read_only(store_path)? else {
+        let Some(connection) = open_read_only_cached_with_busy_timeout(
+            store_path,
+            std::time::Duration::from_millis(HOOK_PROBE_BUSY_TIMEOUT_MS),
+        )?
+        else {
             return Ok(false);
         };
-        connection
-            .busy_timeout(std::time::Duration::from_millis(HOOK_PROBE_BUSY_TIMEOUT_MS))
-            .map_err(|_| StoreReadError::StoreUnavailable)?;
         exact_command_block(&connection, harness, command)
     };
     read().unwrap_or(true)

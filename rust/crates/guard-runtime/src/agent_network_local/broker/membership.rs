@@ -154,7 +154,7 @@ fn read_inbox(raw: &[u8]) -> Result<Inbox, (u16, Value)> {
         .ok_or_else(|| (502, json!({"error":"broker_membership_inbox_invalid"})))
 }
 
-fn preview(home: &Path, body: &Value) -> Reply {
+pub(super) fn preview(home: &Path, body: &Value, pins: Option<(&str, &str)>) -> Reply {
     use membership_outbox::direct_invite;
     gate(home)?;
     let (request, address) = direct_invite::preview_request(body)?;
@@ -170,6 +170,18 @@ fn preview(home: &Path, body: &Value) -> Reply {
         load(home)
     };
     let grant = current(&read_state())?;
+    if let Some((network, fingerprint)) = pins {
+        let state = read_state();
+        if let Some(existing) = state.networks.iter().find(|n| n.network_id == network) {
+            if existing.owner_fingerprint_sha256.as_deref() != Some(fingerprint)
+                || !super::super::mls_lifecycle::active_member(&state, network)
+                || current(&state)?.grant_id != grant.grant_id
+            {
+                return Err((409, json!({"error":"network_membership_unavailable"})));
+            }
+            return Ok(json!({"state":"joined","network_id":network}));
+        }
+    }
     pages::fetch(home, &grant, InboxLane::Membership, true, |inbox| {
         gate(home)?;
         let state = read_state();
@@ -183,14 +195,21 @@ fn preview(home: &Path, body: &Value) -> Reply {
             .iter()
             .filter(|item| item.message_id == item.envelope.message_id && is_uuid(&item.message_id))
             .find_map(|item| {
-                direct_invite::preview(&member, device, &request, address, &item.envelope)
+                direct_invite::preview(&member, device, &request, address, &item.envelope).filter(
+                    |invite| {
+                        pins.is_none_or(|(network, fingerprint)| {
+                            invite["network_id"] == network
+                                && invite["owner_fingerprint_sha256"] == fingerprint
+                        })
+                    },
+                )
             });
         Ok(json!({"invite":invite, "more":inbox.items.len() == MEMBERSHIP_INBOX_LIMIT}))
     })
 }
 
 pub(crate) fn preview_invite(home: &Path, body: &Value) -> (u16, Value) {
-    preview(home, body).map_or_else(|answer| answer, |reply| (200, reply))
+    preview(home, body, None).map_or_else(|answer| answer, |reply| (200, reply))
 }
 
 fn process_batch(
@@ -403,6 +422,7 @@ mod tests {
         assert_eq!(status, 202);
         let proposal = &mut state.context_proposals[0];
         proposal.relay_receipt = Some(ContextRelayReceipt {
+            received_epoch: None,
             runtime_id: runtime.into(),
             message_id: message.into(),
             expires_at: "2099-01-01T00:00:00Z".into(),

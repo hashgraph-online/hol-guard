@@ -6,10 +6,24 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::hook_direct::lifecycle::passthrough_permission_response;
 
 pub(crate) const FEATURE: &str = "hook-worker-route-v1";
+pub(crate) const DISPATCH_FEATURE: &str = "hook-worker-dispatch-v1";
 pub(crate) const CONTINUATION_FEATURE: &str = "hook-worker-continuation-v1";
 pub(crate) const QUESTION: &str = "claude_question";
 pub(crate) const REVIEW_WITHOUT_CLAIM: &str = "review_without_claim";
 pub(crate) const DEFAULT: &str = "hook_review";
+pub(crate) const ACCEPT_FAILURE: &str = "accept_worker_failure";
+pub(crate) const FAILED: &str = "worker_failed";
+
+/// Only the daemon can negotiate the compact marker. Earlier daemons
+/// need the full refusal, including when the worker cannot reach a resident.
+pub(crate) fn failure_plan() -> Value {
+    use serde_json::json;
+    json!({
+        "route": [ACCEPT_FAILURE, [true], "marker", "legacy"],
+        "marker": {(FAILED): true},
+        "legacy": crate::hook_fail_closed_envelopes::contract()["library_refusals"]["review"],
+    })
+}
 
 const PERMISSION: &str = "permission_passthrough";
 const CURSOR: &str = "cursor_pretool";
@@ -25,16 +39,22 @@ pub(crate) fn after_lifecycle(route: &'static str) -> &'static str {
 
 pub(crate) fn delivery_plan() -> Value {
     use serde_json::json;
+    // Project the first call and the eventual edge claim together. A
+    // question may have reached the store even if its reply was lost.
+    let delivery = |call: &str, next: &str| {
+        json!({
+            "calls": [call, if next == REVIEW_WITHOUT_CLAIM { "review" } else { call }],
+            "claim": next != REVIEW_WITHOUT_CLAIM
+        })
+    };
+    let mut continuation = delivery("review", REVIEW_WITHOUT_CLAIM);
+    continuation["continuation"] = json!(true);
     json!({
-        (DEFAULT): {"call": "review", "claim": true},
-        (REVIEW_WITHOUT_CLAIM): {"call": "review", "claim": false, "continuation": true},
-        (CURSOR): {"call": "cursor", "claim": true},
-        (PERMISSION): {"call": "permission", "next": after_lifecycle(PERMISSION)},
-        (QUESTION): {
-            "call": "question",
-            "next": after_lifecycle(QUESTION),
-            "after_loss": after_lifecycle(QUESTION)
-        },
+        (DEFAULT): delivery("review", DEFAULT),
+        (REVIEW_WITHOUT_CLAIM): continuation,
+        (CURSOR): delivery("cursor", DEFAULT),
+        (PERMISSION): delivery("permission", after_lifecycle(PERMISSION)),
+        (QUESTION): delivery("question", after_lifecycle(QUESTION)),
     })
 }
 
@@ -68,6 +88,45 @@ pub(crate) fn project(
     (DEFAULT, None)
 }
 
+/// Resolve the library call from metadata only. A continuation survives
+/// reconstruction of a missing event and never reclaims an approval.
+pub(crate) fn dispatch(request: &Value, facts: &Value) -> Option<Value> {
+    use serde_json::json;
+    let default = request["default"].as_str()?;
+    let harness = request["harness"]
+        .as_str()
+        .or_else(|| facts["runtime_harness"].as_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(default);
+    let supplied = request["event"].as_str().filter(|name| !name.is_empty());
+    let event = supplied.or_else(|| facts["worker_event_name"].as_str())?;
+    if event.is_empty() {
+        return None;
+    }
+    let routes = delivery_plan();
+    let (initial, permission) = project(harness, event, request.as_object()?);
+    let route = request["route"]
+        .as_str()
+        .filter(|name| {
+            routes.get(*name).is_some()
+                && (supplied.is_some() || routes[*name]["continuation"] == true)
+        })
+        .unwrap_or(initial);
+    let delivery = &routes[route];
+    let call = delivery["calls"][usize::from(request["uncertain"].as_bool()?)].as_str()?;
+    let mut result = json!({"harness":harness,"event":event,"route":route,"call":call,
+        "claim":request["claim"].as_bool()? && delivery["claim"] == true});
+    if call == "permission" {
+        // Never turn an unrelated event into a permission passthrough.
+        if let Some(reply) = permission {
+            result["response"] = reply;
+        } else {
+            result["call"] = json!("review");
+        }
+    }
+    Some(result)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -77,17 +136,17 @@ mod tests {
     #[test]
     fn question_continuation_cannot_replay_or_claim() {
         let plan = delivery_plan();
-        let next = plan[QUESTION]["next"].as_str().unwrap();
+        assert_eq!(plan[QUESTION]["calls"], json!(["question", "review"]));
+        assert_eq!(plan[QUESTION]["claim"], false);
+        let next = after_lifecycle(QUESTION);
         assert_eq!(next, REVIEW_WITHOUT_CLAIM);
-        assert_eq!(plan[QUESTION]["after_loss"], next);
-        for route in [DEFAULT, CURSOR, PERMISSION, REVIEW_WITHOUT_CLAIM] {
-            assert!(plan[route].get("after_loss").is_none());
-        }
-        assert_eq!(plan[next]["call"], "review");
+        assert_eq!(plan[next]["calls"], json!(["review", "review"]));
         assert_eq!(plan[next]["claim"], false);
         assert_eq!(plan[next]["continuation"], true);
-        assert_eq!(plan[PERMISSION]["next"], DEFAULT);
-        assert_eq!(plan[DEFAULT]["claim"], true);
+        for route in [DEFAULT, CURSOR, PERMISSION] {
+            assert_eq!(plan[route]["calls"][0], plan[route]["calls"][1]);
+            assert_eq!(plan[route]["claim"], true);
+        }
     }
 
     #[test]

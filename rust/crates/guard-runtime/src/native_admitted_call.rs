@@ -71,6 +71,17 @@ const CALL_ID_FIELDS: [(&str, &str); 6] = [
     ("omp", "tool_call_id"),
 ];
 
+/// Limit the witness transport to the union of the store's lookup keys.
+pub(crate) fn witness_fields() -> Vec<&'static str> {
+    let mut fields = vec!["tool_name"];
+    for (_, field) in CALL_ID_FIELDS {
+        if !fields.contains(&field) {
+            fields.push(field);
+        }
+    }
+    fields
+}
+
 /// The witness key for `payload`, or `None` when the call carries no proven
 /// call id or tool name.
 pub(crate) fn call_key(harness: &str, payload: &Map<String, Value>) -> Option<String> {

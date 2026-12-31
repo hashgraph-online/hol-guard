@@ -16,7 +16,6 @@ from ci.gauntlet.local_authority_fixture import (
     verify_local_authority_payload,
 )
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
-from codex_plugin_scanner.guard.codex_hook_integrity import HOOK_MANIFEST_MAC_ALGORITHM
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_base import PolicyDecisionLookupResult
 from tests.codex_hook_integrity_fixtures import load_authenticated_hook_manifest_path
@@ -67,7 +66,7 @@ def _lookup(
 
 def test_fixture_transport_is_not_part_of_installed_guard() -> None:
     assert importlib.util.find_spec("codex_plugin_scanner.guard.local_authority_integrity") is None
-    assert HOOK_MANIFEST_MAC_ALGORITHM == "hmac-sha256"
+    assert importlib.util.find_spec("codex_plugin_scanner.guard.codex_hook_integrity") is None
 
 
 def test_local_authority_hmac_is_domain_and_purpose_separated() -> None:
@@ -212,7 +211,7 @@ def test_an_unverifiable_hook_manifest_is_not_reported_as_foreign(
 
     monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_args, **_kwargs: None)
     manifest = tmp_path / "hook-manifest.json"
-    manifest.write_text(json.dumps({"authentication": {"algorithm": HOOK_MANIFEST_MAC_ALGORITHM}}), encoding="utf-8")
+    manifest.write_text(json.dumps({"authentication": {"algorithm": "hmac-sha256"}}), encoding="utf-8")
 
     with pytest.raises(CodexHookIntegrityError) as error:
         _ = load_authenticated_hook_manifest_path(tmp_path, manifest)

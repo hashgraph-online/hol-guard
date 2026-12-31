@@ -92,7 +92,9 @@ pub(crate) const MAX_DEADLINE_BUDGET_MS: u64 = 9_000;
 
 #[path = "hook_direct_request.rs"]
 mod request;
-pub(crate) use request::{evaluate, HookDirectRequestV1};
+pub(crate) use request::{
+    evaluate, reply_variants, request_plan, HookDirectRequestV1, HOOK_DIRECT_RESULT_SCHEMA,
+};
 
 /// Whether this resident still runs the executable on disk. Bridges reach a
 /// resident by its executable path, so after an update replaces that file a
@@ -417,17 +419,11 @@ fn answer(
     };
     let (edge, fence_wait) = fence::evaluate(envelope, policy_store)?;
     if pre_tool && !recording_only {
-        saved_decision::site_grant::forget_unless_browser_review(
-            &request.harness,
-            &saved_decision_payload,
-            &guard_home,
-            &edge,
-        );
         let launch = saved_decision::review_request::browser::HookLaunch {
             workspace: Some(&workspace),
             home_dir: Some(&request_home),
         };
-        saved_decision::site_grant::hand_over_allowed(
+        saved_decision::site_grant::after_policy_answer(
             &request.harness,
             &saved_decision_payload,
             &guard_home,

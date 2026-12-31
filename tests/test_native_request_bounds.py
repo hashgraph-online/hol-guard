@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import functools
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -199,6 +200,13 @@ def _sites() -> list[_Site]:
                     value=_literal_int(node, path),
                 )
             )
+    # The native driver now supplies these bounds to the shared transport.
+    contract = _GUARD / "contracts" / "hook-offline-availability.v1.json"
+    wire = json.loads(contract.read_text(encoding="utf-8"))["resident_transport"]["artifact"]
+    default = wire[_BOUND_KEYWORD]
+    bounds = [default, *(q.get(_BOUND_KEYWORD, default) for q in wire["queries"].values())]
+    assert wire["queries"] and all(type(bound) is int and bound > 0 for bound in bounds)
+    sites.append(_Site(module=contract.name, line=1, source="artifact", value=max(bounds)))
     return sites
 
 

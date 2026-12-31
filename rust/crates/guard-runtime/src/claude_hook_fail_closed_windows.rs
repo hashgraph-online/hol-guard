@@ -28,17 +28,17 @@ const WAITS: &str = "(1,1,4)";
 const SPECIAL: &str = "&|<>^%()!";
 
 /// The Windows programs the guard starts, by absolute path.
-pub(super) struct Programs {
-    pub(super) shell: String,
-    pub(super) ping: String,
-    pub(super) powershell: String,
+pub(crate) struct Programs {
+    pub(crate) shell: String,
+    pub(crate) ping: String,
+    pub(crate) powershell: String,
 }
 
 impl Programs {
     /// `None` when one is missing or this machine does not run `cmd.exe`
     /// commands, where a guarded hook would stop every call.
     #[cfg(windows)]
-    pub(super) fn find() -> Option<&'static Self> {
+    pub(crate) fn find() -> Option<&'static Self> {
         use crate::windows_trusted_directories::{command_prompt, ping, windows_powershell};
 
         static FOUND: std::sync::OnceLock<Option<Programs>> = std::sync::OnceLock::new();
@@ -113,7 +113,7 @@ pub(super) fn wrapped(programs: &Programs, state: &str, argv: &[String]) -> Opti
 
 /// Whether `cmd.exe` reads `path` as one word. The harness puts quotes around
 /// it only when it holds a space.
-fn carried(path: &str) -> bool {
+pub(crate) fn carried(path: &str) -> bool {
     let quoted = path.contains([' ', '\t']);
     !path.contains(['"', '%'])
         && (quoted || !path.contains(['&', '|', '<', '>', '^', '(', ')', ',', ';', '=']))
@@ -159,6 +159,14 @@ fn watched_script(folder: &str) -> String {
         r"if ($env:CLAUDECODE -cne '1' -and ($env:CURSOR_VERSION+$env:CURSOR_PROJECT_DIR+",
         r"$env:CURSOR_TRACE_ID+$env:CURSOR_SESSION_ID+$env:CURSOR_TRANSCRIPT_PATH) ",
         r"-match '\S') { $f=$d+'\cursor-watch-v1' }; ",
+    ));
+    script.push_str(watch_check());
+    script
+}
+
+/// The rest of [`watched_script`]: `$d` is the folder and `$f` the Watch file.
+pub(crate) const fn watch_check() -> &'static str {
+    concat!(
         r"$n=$ExecutionContext.SessionState.LanguageMode -ceq 'FullLanguage'; ",
         r"function w { try { $p=$d+'\policy-snapshot-v3.json'; ",
         r"if ($n) { if (-not [IO.File]::Exists($p)) { return $false }; ",
@@ -177,8 +185,7 @@ fn watched_script(folder: &str) -> String {
         r"if ($n) { $null=[Console]::In.ReadToEnd() } else { $null=@($input) }; ",
         r"if (w) { exit 0 }; if ($n) { [Threading.Thread]::Sleep(1000) } ",
         r"else { Start-Sleep 1 }; if (w) { exit 0 }; exit 1",
-    ));
-    script
+    )
 }
 
 #[cfg(test)]

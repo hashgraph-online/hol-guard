@@ -3,6 +3,16 @@
 use guard_contracts::HOOK_ADAPTER_REQUEST_SCHEMA;
 use serde_json::{json, Value};
 
+#[test]
+fn tagged_objects_reject_duplicate_fields_at_any_depth() {
+    let value = json!([
+        "d",
+        "tool_input",
+        ["d", "command", "first", "command", "second"]
+    ]);
+    assert!(super::ordered_map(&value).is_err());
+}
+
 fn resident(request: Value) -> Result<Value, String> {
     crate::resident_protocol::evaluate_resident_bytes(request.to_string().as_bytes(), None)
         .map(|bytes| serde_json::from_slice(&bytes).unwrap())

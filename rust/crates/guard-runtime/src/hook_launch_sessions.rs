@@ -8,6 +8,38 @@
 //! and once another process has it, no member is left.
 
 use serde::Deserialize;
+use serde_json::{json, Value};
+
+pub(crate) fn survivor_stopped(pid: u32) -> bool {
+    // Keep the Windows latch set when the original job cannot be queried.
+    cfg!(unix)
+        && (1..=i32::MAX as u32).contains(&pid)
+        && crate::resident_process_identity::process_is_definitively_gone(pid) == Ok(true)
+}
+
+/// A previous launcher cannot report which sessions ended. Observe the
+/// entire reaped launcher's session without signalling any of its members.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Inspection {
+    source_sha: String,
+    package_version: String,
+    reaped_leaders: Vec<u32>,
+}
+
+impl Inspection {
+    pub(crate) fn observe(self) -> Value {
+        if self.source_sha != crate::BUILD_SHA || self.package_version != crate::PACKAGE_VERSION {
+            return json!({"error": "hook_launcher_version_mismatch"});
+        }
+        let ended: Vec<_> = self
+            .reaped_leaders
+            .into_iter()
+            .filter(|&id| session_empty(LostSession { id, group: None }, false))
+            .collect();
+        json!({"ended_sessions": ended})
+    }
+}
 
 /// The session of a launcher its client has already reaped.
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -21,8 +53,12 @@ pub(crate) struct LostSession {
 }
 
 /// Signals every member left; `true` only when there is none.
-#[cfg(unix)]
 pub(crate) fn stop_session(session: LostSession) -> bool {
+    session_empty(session, true)
+}
+
+#[cfg(unix)]
+fn session_empty(session: LostSession, stop: bool) -> bool {
     use nix::errno::Errno;
     use nix::sys::signal::kill;
     use nix::unistd::{getsid, Pid};
@@ -42,20 +78,27 @@ pub(crate) fn stop_session(session: LostSession) -> bool {
     };
     match kill(of.session, None) {
         Err(Errno::ESRCH) => {}
-        // The launcher is gone, so this is a later process under its id.
-        Ok(()) | Err(Errno::EPERM) => return true,
+        // The stop path knows the launcher was reaped. An inspection also
+        // requires the leader ID to be vacant before clearing the session.
+        Ok(()) | Err(Errno::EPERM) => return stop,
         Err(_) => return false,
     }
     let Some(first) = look(of) else {
         return false;
     };
-    if first.stop_members(of) {
+    if !first.members.is_empty() {
+        if stop {
+            first.stop_members(of);
+        }
         return false;
     }
     let Some(second) = look(of) else {
         return false;
     };
-    !second.stop_members(of) && second.proves_empty_after(&first)
+    if stop {
+        second.stop_members(of);
+    }
+    second.proves_empty_after(&first)
 }
 
 /// What makes a process part of a lost launch.
@@ -90,11 +133,10 @@ struct Look {
 
 #[cfg(unix)]
 impl Look {
-    fn stop_members(&self, of: Membership) -> bool {
+    fn stop_members(&self, of: Membership) {
         for member in &self.members {
             stop_member(*member, of);
         }
-        !self.members.is_empty()
     }
 
     /// A process that vanished may have been a member that started another one
@@ -187,7 +229,7 @@ fn checked<E>(found: impl Iterator<Item = Result<i32, E>>) -> Vec<nix::unistd::P
 
 /// A Windows launcher's Job Object ends its members with it.
 #[cfg(not(unix))]
-pub(crate) fn stop_session(_: LostSession) -> bool {
+fn session_empty(_: LostSession, _: bool) -> bool {
     false
 }
 

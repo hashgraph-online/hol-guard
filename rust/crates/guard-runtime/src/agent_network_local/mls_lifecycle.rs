@@ -114,6 +114,7 @@ pub(super) fn restore_group(
 
 #[path = "mls_administration.rs"]
 mod administration;
+pub(super) use administration::inbox_package;
 pub(crate) use administration::{add_member, key_package, remove_member, rotate_application_epoch};
 #[cfg(test)]
 pub(super) use administration::{
@@ -318,9 +319,14 @@ fn reply_binding<'a>(
     device: &'a str,
     owner: &'a str,
     recipient: &'a str,
+    owner_questions: bool,
 ) -> [&'a [u8]; 5] {
     [
-        b"guard-cluster-reply/v1",
+        if owner_questions {
+            b"guard-cluster-owner-questions/v1"
+        } else {
+            b"guard-cluster-reply/v1"
+        },
         invite.as_bytes(),
         device.as_bytes(),
         owner.as_bytes(),
@@ -331,6 +337,8 @@ fn reply_binding<'a>(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReplyRoute {
+    #[serde(default)]
+    owner_questions: bool,
     device: String,
     owner: String,
     recipient: String,
@@ -368,7 +376,13 @@ pub(crate) fn join_material(
         let proof = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .decode(&route.signature)
             .map_err(|_| invalid())?;
-        let binding = reply_binding(invite_id, &route.device, &route.owner, &route.recipient);
+        let binding = reply_binding(
+            invite_id,
+            &route.device,
+            &route.owner,
+            &route.recipient,
+            route.owner_questions,
+        );
         if !owner_mls_signature_valid(network, &binding, &proof)
             || !group.contains_peer(route.device.as_bytes())
             || route.device == state.device_key_id
@@ -384,6 +398,16 @@ pub(crate) fn join_material(
             &route.owner,
             Some(&route.recipient),
         )?;
+        if let Some((scope, _, _)) = &state.inbox_offer {
+            state.inbox_endpoint = Some(super::broker::inbox_setup::Endpoint::new(
+                scope,
+                network_id,
+                route.device,
+                route.owner,
+                route.recipient,
+                route.owner_questions,
+            ));
+        }
     }
     let remaining = Zeroizing::new(
         member
@@ -391,6 +415,7 @@ pub(crate) fn join_material(
             .map_err(|_| (500, json!({"error":"network_mls_snapshot_failed"})))?,
     );
     state.mls_member_snapshot = Some(encode(&remaining));
+    state.inbox_offer = None;
     let snapshot = group
         .snapshot()
         .map_err(|_| (500, json!({"error":"network_mls_snapshot_failed"})))?;

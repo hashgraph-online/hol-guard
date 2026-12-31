@@ -11,11 +11,12 @@ import pytest
 
 from codex_plugin_scanner.guard.cli.bootstrap import _build_bootstrap_install
 from codex_plugin_scanner.guard.cli.install_commands import apply_managed_install
-from codex_plugin_scanner.guard.codex_harness_client import _hook_command_parts, codex_native_hook_state
+from codex_plugin_scanner.guard.codex_harness_client import codex_native_hook_state
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.codex_hook_paths_support import hook_manifest_path, hook_secret_path
+from tests.codex_install_flow_support import native_hook_argv
 
 _NOW = "2026-10-02T00:00:00Z"
 _LEGACY = "legacy-marker-command"
@@ -170,7 +171,7 @@ def test_bootstrapped_hook_denies_a_missing_manifest_without_replacing_authority
     secret = hook_secret_path(guard)
     before_secret = secret.stat()
     manifest = hook_manifest_path(guard, config)
-    argv = _hook_command_parts(context)
+    argv = native_hook_argv(context)
     manifest.unlink()
 
     result = subprocess.run(

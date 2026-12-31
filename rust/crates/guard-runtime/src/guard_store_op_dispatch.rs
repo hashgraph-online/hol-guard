@@ -371,7 +371,7 @@ pub(crate) fn dispatch(
         "next_aibom_trust_attestation_sequence" => {
             inventory::next_attestation_sequence(connection, args)
         }
-        "add_receipt" => receipt_writes::add_receipt(connection, args),
+        m if receipt_writes::handles(m) => receipt_writes::dispatch(connection, m, args),
         "record_tool_call_evidence" => {
             tool_call_evidence::record_tool_call_evidence(connection, args)
         }
@@ -400,6 +400,9 @@ pub(crate) fn dispatch(
         }
         "get_approval_request" => {
             approval_reads::get_approval_request(connection, guard_home, args, owner)
+        }
+        "get_launch_approval_rows" => {
+            approval_reads::launch_rows(connection, guard_home, args, owner)
         }
         "get_raw_approval_request_snapshot" => approval_reads::raw_row::get(connection, args),
         "list_approval_requests" => {
@@ -562,7 +565,7 @@ pub(crate) fn dispatch(
         "maintain_storage" => storage_maintenance::maintain(connection, args),
         "run_storage_housekeeping" => storage_maintenance::housekeeping(connection),
         _ if connect::handles(method) => connect::dispatch(connection, method, args),
-        _ if state_ops::handles(method) => state_ops::dispatch(connection, method, args),
+        _ if state_ops::scopes(method) => state_ops::scoped(connection, method, args, request),
         _ if local_cli_reads::handles(method) => {
             local_cli_reads::dispatch(connection, method, args)
         }

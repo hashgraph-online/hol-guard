@@ -140,7 +140,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
                 return Err(invalid());
             }
             let deadline = Instant::now().checked_add(wait).ok_or_else(invalid)?;
-            recovery_schema::stage(&guard_home, &staged)?;
+            recovery_schema::stage_fresh(&guard_home, &staged)?;
             quarantine::quarantine(
                 &guard_home,
                 &quarantine_id,

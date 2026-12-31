@@ -16,19 +16,17 @@ def _isolate_hook_cli_loader_search_paths(monkeypatch: pytest.MonkeyPatch) -> No
     override, so hook tests would answer for the runner rather than the fixture.
     Child processes still inherit the variable.
     """
-    from codex_plugin_scanner.guard import hook_execution_environment
+    from codex_plugin_scanner.guard import native_payload_facts
     from codex_plugin_scanner.guard.cli import commands_hook_native_authority as hook_authority
 
     # Preserve values explicitly supplied by a test of the native sender.
-    runner_paths = {
-        key: os.environ[key] for key in hook_execution_environment.LIBRARY_SEARCH_PATH_NAMES if key in os.environ
-    }
+    runner_paths = {key: os.environ[key] for key in native_payload_facts.LIBRARY_SEARCH_PATH_NAMES if key in os.environ}
 
     def inherited(name: str) -> bool:
         return name in runner_paths and os.environ.get(name) == runner_paths[name]
 
     collect = hook_authority.unverified_environment
-    capture = hook_execution_environment.cli_hook_environment_inputs
+    capture = native_payload_facts.cli_hook_environment_inputs
 
     def remove_runner_loader_names(stamped: dict[str, object]) -> None:
         names = stamped.get("environment_names")
@@ -49,4 +47,4 @@ def _isolate_hook_cli_loader_search_paths(monkeypatch: pytest.MonkeyPatch) -> No
         return {name: value for name, value in inputs.items() if not inherited(name)}, identity
 
     monkeypatch.setattr(hook_authority, "unverified_environment", collect_without_runner_loader_paths)
-    monkeypatch.setattr(hook_execution_environment, "cli_hook_environment_inputs", capture_without_runner_loader_paths)
+    monkeypatch.setattr(native_payload_facts, "cli_hook_environment_inputs", capture_without_runner_loader_paths)

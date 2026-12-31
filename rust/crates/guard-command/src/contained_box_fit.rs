@@ -13,10 +13,12 @@
 //! the sandbox off for a folder, never on.
 
 use crate::contained_box_refusal::{
-    self as refusal, folder_note, recent, refused, says_too_large, written, TOO_LARGE,
+    self as refusal, folder_note, refused, says_slow, says_too_large, written, younger_than, SLOW,
+    TOO_LARGE,
 };
 #[cfg(test)]
-use crate::contained_box_refusal::{REFUSALS, REFUSAL_AGE};
+use crate::contained_box_refusal::{recent, REFUSALS, REFUSAL_AGE};
+use crate::restricted_pytest::Fit;
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -27,6 +29,12 @@ use std::time::{Duration, Instant};
 const ANSWER_AGE: Duration = Duration::from_secs(600);
 /// An answer this old is searched for again while it is still used.
 const REFRESH_AGE: Duration = Duration::from_secs(300);
+/// How old the note on a folder refused for its size is when a command there
+/// has the folder searched again. Until then the note itself keeps the review.
+const RETRY_AGE: Duration = ANSWER_AGE;
+/// The same for a search that ran out of time, and for the answer it gave. It
+/// is sooner because only the machine has to change, not the folder.
+const SLOW_RETRY_AGE: Duration = Duration::from_secs(60);
 /// How long a hook waits for a search of a folder it has no answer for. A
 /// small folder finishes inside it, so its first command already uses the box.
 const WAIT: Duration = Duration::from_millis(if cfg!(test) { 10_000 } else { 150 });
@@ -41,7 +49,7 @@ type Folder = (PathBuf, u64, u64);
 
 #[derive(Default)]
 struct Slot {
-    answer: Option<(bool, Instant)>,
+    answer: Option<(Fit, Instant)>,
     searching: bool,
 }
 
@@ -51,7 +59,7 @@ struct Memory {
     answered: Condvar,
 }
 
-type Search = Box<dyn FnOnce() -> bool + Send>;
+type Search = Box<dyn FnOnce() -> Fit + Send>;
 
 fn memory() -> &'static Arc<Memory> {
     static MEMORY: OnceLock<Arc<Memory>> = OnceLock::new();
@@ -170,7 +178,7 @@ fn known_not_to_fit(memory: &Memory, workspace: &Path) -> bool {
             folders
                 .get(&folder)
                 .and_then(|slot| slot.answer)
-                .is_some_and(|(fits, _)| !fits)
+                .is_some_and(|(fit, _)| fit != Fit::Fits)
         })
     })
 }
@@ -210,12 +218,19 @@ fn answer(memory: &Arc<Memory>, folder: Folder, search: Search, wait: Duration) 
     let searching = folders.values().filter(|slot| slot.searching).count();
     let slot = folders.entry(folder.clone()).or_default();
     let known = current(slot);
-    let due = known.is_none_or(|(_, at)| at.elapsed() >= REFRESH_AGE);
+    let due = known.is_none_or(|(fit, at)| {
+        at.elapsed()
+            >= if matches!(fit, Fit::Slow | Fit::Unknown) {
+                SLOW_RETRY_AGE
+            } else {
+                REFRESH_AGE
+            }
+    });
     if due && !slot.searching && searching < MAX_SEARCHES {
         slot.searching = start(Arc::clone(memory), folder.clone(), search);
     }
-    if let Some((fits, _)) = known {
-        return fits;
+    if let Some((fit, _)) = known {
+        return fit == Fit::Fits;
     }
     if !slot.searching {
         return false;
@@ -231,7 +246,7 @@ fn answer(memory: &Arc<Memory>, folder: Folder, search: Search, wait: Duration) 
     folders
         .get(&folder)
         .and_then(current)
-        .is_some_and(|(fits, _)| fits)
+        .is_some_and(|(fit, _)| fit == Fit::Fits)
 }
 
 /// Run `search` on its own low-priority thread, which ends with the process.
@@ -243,11 +258,11 @@ fn start(memory: Arc<Memory>, folder: Folder, search: Search) -> bool {
             // the whole resident, so the search keeps the normal priority.
             #[cfg(target_os = "linux")]
             let _ = rustix::process::nice(10);
-            let fits = std::panic::catch_unwind(std::panic::AssertUnwindSafe(search));
+            let fit = std::panic::catch_unwind(std::panic::AssertUnwindSafe(search));
             if let Ok(mut folders) = memory.folders.lock() {
                 let slot = folders.entry(folder).or_default();
                 slot.searching = false;
-                slot.answer = fits.ok().map(|fits| (fits, Instant::now()));
+                slot.answer = fit.ok().map(|fit| (fit, Instant::now()));
             }
             memory.answered.notify_all();
         })
@@ -261,7 +276,7 @@ fn search(
     bounds: crate::restricted_pytest::Bounds,
 ) -> Search {
     let (workspace, home) = (workspace.to_path_buf(), home.map(Path::to_path_buf));
-    Box::new(move || crate::restricted_pytest::workspace_fits(&workspace, home.as_deref(), bounds))
+    Box::new(move || crate::restricted_pytest::workspace_fit(&workspace, home.as_deref(), bounds))
 }
 
 /// Note that a launch refused `workspace`, so the next hook reviews instead.
@@ -278,6 +293,13 @@ pub fn record_too_large(guard_home: &Path, workspace: &Path) -> bool {
     refusal::record_too_large(guard_home, workspace)
 }
 
+/// Note that a launch ran out of time searching `workspace`, so the next hook
+/// reviews instead, until a search in the background finishes in time.
+pub fn record_slow(guard_home: &Path, workspace: &Path) -> bool {
+    forget_answers();
+    refusal::record_slow(guard_home, workspace)
+}
+
 /// A launch has just searched for itself, so what is remembered is behind.
 fn forget_answers() {
     if let Ok(mut folders) = memory().folders.lock() {
@@ -286,11 +308,12 @@ fn forget_answers() {
 }
 
 /// Search a folder refused for its size again in the background once its note
-/// has aged. The note goes when the folder fits with half the limits to spare,
+/// is [`RETRY_AGE`] old, or [`SLOW_RETRY_AGE`] when the search only ran out of
+/// time. The note goes when the folder fits with room to spare,
 /// and is renewed when it does not. The command that asks is not affected.
 pub(crate) fn recheck(guard_home: Option<&Path>, workspace: &Path, home: Option<&Path>) {
     if let Some(guard_home) = guard_home {
-        let bounds = crate::restricted_pytest::shrunk_bounds();
+        let bounds = crate::restricted_pytest::retry_bounds();
         recheck_with(
             memory(),
             guard_home,
@@ -304,21 +327,38 @@ fn recheck_with(memory: &Arc<Memory>, guard_home: &Path, workspace: &Path, searc
     let (Some(note), Some(folder)) = (folder_note(guard_home, workspace), folder(workspace)) else {
         return;
     };
-    let Some(noted) = written(&note).filter(|at| !recent(*at) && says_too_large(&note)) else {
+    let age = if says_too_large(&note) {
+        RETRY_AGE
+    } else if says_slow(&note) {
+        SLOW_RETRY_AGE
+    } else {
+        return;
+    };
+    let Some(noted) = written(&note).filter(|at| !younger_than(*at, age)) else {
         return;
     };
     let settle: Search = Box::new(move || {
-        let fits = search();
+        let fit = search();
+        let too_large = says_too_large(&note);
         // A launch that refused the folder meanwhile knows better.
         if written(&note) == Some(noted) {
-            let _ = if fits {
-                std::fs::remove_file(&note)
-            } else {
-                std::fs::write(&note, TOO_LARGE)
+            let _ = match fit {
+                Fit::Fits => std::fs::remove_file(&note),
+                Fit::Refused => std::fs::write(&note, TOO_LARGE),
+                Fit::Slow => std::fs::write(&note, SLOW),
+                // Nothing new is known, so the note says what it said.
+                Fit::Unknown => std::fs::write(&note, if too_large { TOO_LARGE } else { SLOW }),
             };
         }
-        fits
+        fit
     });
+    // An answer from before the note, such as the one that let the refused
+    // launch through, must not put the search off.
+    if let Ok(mut folders) = memory.folders.lock() {
+        if let Some(slot) = folders.get_mut(&folder) {
+            slot.answer = slot.answer.filter(|(_, at)| at.elapsed() < age);
+        }
+    }
     answer(memory, folder, settle, Duration::ZERO);
 }
 

@@ -24,13 +24,13 @@ use std::collections::{HashMap, HashSet};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
-use nix::sys::stat::FileStat;
-
 use crate::at::{self, Kind};
-use crate::capture::{list, Capture};
+use crate::capture::{Capture, Deadline};
 use crate::catalog::Catalog;
 use crate::git_seal::GitSeal;
-use crate::record::{decode, encode, Prior};
+use crate::listing::{self, Seen};
+use crate::record::{encode, Prior};
+use crate::settle_trees;
 use crate::store::CallWriter;
 use crate::tree_plan::Plan;
 use crate::trees;
@@ -46,12 +46,12 @@ struct Mark {
 }
 
 impl Mark {
-    fn of(stat: &FileStat, kind: Kind) -> Mark {
+    fn of(seen: &Seen) -> Mark {
         Mark {
-            kind,
-            ino: stat.st_ino,
-            ctime: (stat.st_ctime, stat.st_ctime_nsec),
-            mode: at::mode(stat),
+            kind: seen.kind,
+            ino: seen.ino,
+            ctime: seen.ctime,
+            mode: seen.mode,
         }
     }
 
@@ -198,48 +198,45 @@ impl Snapshot {
         }
         {
             let mut capture = Capture::new(&mut writer, &root, budget)?;
+            let deadline = capture.deadline();
             let scope = scope.as_deref();
-            let mut visit =
-                |dir: BorrowedFd<'_>, path: &[u8], stat: &FileStat, kind: Kind| -> Result<bool> {
-                    let reached = reach(scope, path);
-                    match reached {
-                        Reach::Out => {
-                            plan.left_out(path);
-                            return Ok(false);
-                        }
-                        Reach::Above if kind != Kind::Dir => {
-                            plan.left_out(path);
-                            return Ok(false);
-                        }
-                        _ => {}
+            let mut visit = |dir: BorrowedFd<'_>, path: &[u8], seen: &Seen| -> Result<bool> {
+                let kind = seen.kind;
+                let reached = reach(scope, path);
+                match reached {
+                    Reach::Out => {
+                        plan.left_out(path);
+                        return Ok(false);
                     }
-                    capture.tick()?;
-                    marks.insert(path.to_vec(), Mark::of(stat, kind));
-                    match kind {
-                        Kind::File => plan.file(
-                            path,
-                            at::mode(stat),
-                            u64::try_from(stat.st_size).unwrap_or(0),
-                        ),
-                        Kind::Link => {
-                            let target = at::read_link(dir, crate::capture::leaf_of(path))
-                                .map_err(unavailable("cannot read a link"))?;
-                            let target = encode(&target);
-                            plan.link(path, Prior::Link { target });
-                        }
-                        Kind::Dir => {
-                            let mode = at::mode(stat);
-                            plan.dir(path, stat.st_ino, Prior::Dir { mode });
-                            if reached == Reach::Above {
-                                plan.partial(path);
-                            }
-                        }
-                        // A socket or a pipe has no contents to keep, but it
-                        // is marked, so settling never takes it for new.
-                        Kind::Other => plan.left_out(path),
+                    Reach::Above if kind != Kind::Dir => {
+                        plan.left_out(path);
+                        return Ok(false);
                     }
-                    Ok(kind == Kind::Dir)
-                };
+                    _ => {}
+                }
+                capture.tick()?;
+                marks.insert(path.to_vec(), Mark::of(seen));
+                match kind {
+                    Kind::File => plan.file(path, seen.mode, seen.len),
+                    Kind::Link => {
+                        let target = at::read_link(dir, crate::capture::leaf_of(path))
+                            .map_err(unavailable("cannot read a link"))?;
+                        let target = encode(&target);
+                        plan.link(path, Prior::Link { target });
+                    }
+                    Kind::Dir => {
+                        let mode = seen.mode;
+                        plan.dir(path, seen.ino, Prior::Dir { mode });
+                        if reached == Reach::Above {
+                            plan.partial(path);
+                        }
+                    }
+                    // A socket or a pipe has no contents to keep, but it
+                    // is marked, so settling never takes it for new.
+                    Kind::Other => plan.left_out(path),
+                }
+                Ok(kind == Kind::Dir)
+            };
             // An object with a second name is kept: the box can rewrite it
             // through that name, which the seal does not cover.
             let mut skip = |parent: &Path, name: &[u8], path: &[u8], kind: Kind, shared: bool| {
@@ -257,11 +254,14 @@ impl Snapshot {
                 &mut visit,
                 &mut skip,
                 &mut excluded,
+                Pass::Before(deadline),
             )?;
             for path in &excluded {
                 plan.left_out(path);
             }
-            plan.keep(&mut capture, root_fd.as_fd())?;
+            for gone in plan.keep(&mut capture, root_fd.as_fd())? {
+                marks.remove(&gone);
+            }
         }
         writer.publish()?;
         Ok(Snapshot {
@@ -305,42 +305,7 @@ impl Snapshot {
                 unchanged.insert(path.clone());
             }
         }
-        let mut drop_blobs = Vec::new();
-        let mut dropped_trees = HashSet::new();
-        let mut kept_trees = HashSet::new();
-        let mut unchanged_in_trees = Vec::new();
-        self.writer.retain(|kept| {
-            let path = decode(&kept.path).unwrap_or_default();
-            let keep = !unchanged.contains(&path);
-            if let Prior::File { blob, .. } = &kept.prior {
-                match (keep, trees::tree_of(blob)) {
-                    (true, Some(tree)) => {
-                        kept_trees.insert(tree.to_owned());
-                    }
-                    (false, Some(tree)) => {
-                        dropped_trees.insert(tree.to_owned());
-                        unchanged_in_trees.push(blob.clone());
-                    }
-                    (false, None) => drop_blobs.push(blob.clone()),
-                    (true, None) => {}
-                }
-            }
-            keep
-        });
-        // A tree is removed whole, and only when no kept file is in it.
-        let drop_trees: Vec<PathBuf> = dropped_trees
-            .difference(&kept_trees)
-            .map(|tree| self.writer.blob_path(tree))
-            .collect();
-        // A tree that stays holds its unchanged files too: they go, so the
-        // journal keeps no more than the record counts.
-        let drop_blobs: Vec<String> = drop_blobs
-            .into_iter()
-            .chain(unchanged_in_trees.into_iter().filter(|blob| {
-                trees::parse(blob)
-                    .is_some_and(|(tree, inner)| inner.is_some() && kept_trees.contains(tree))
-            }))
-            .collect();
+        let dropped = settle_trees::trim(&mut self.writer, &unchanged);
         let blobs_dir = self.writer.blobs_dir().to_path_buf();
         let mut created: Vec<&Vec<u8>> = now
             .keys()
@@ -363,10 +328,10 @@ impl Snapshot {
             // No restore that planned from the full snapshot is still
             // applying it. Also make the replacement record durable before
             // removing copies that the old record would need after a crash.
-            if remove_trimmed_blobs(&blobs_dir, &drop_blobs, |dir| {
+            if remove_trimmed_blobs(&blobs_dir, &dropped.blobs, |dir| {
                 std::fs::File::open(dir)?.sync_all()
             }) {
-                for tree in drop_trees {
+                for tree in dropped.trees {
                     trees::discard_dir(&tree, &session);
                 }
             }
@@ -395,9 +360,10 @@ impl Snapshot {
         };
         let marks = &self.marks;
         let mut visit =
-            |_: BorrowedFd<'_>, path: &[u8], stat: &FileStat, kind: Kind| -> Result<bool> {
-                now.insert(path.to_vec(), Mark::of(stat, kind));
-                Ok(kind == Kind::Dir && marks.get(path).is_some_and(|mark| mark.kind == Kind::Dir))
+            |_: BorrowedFd<'_>, path: &[u8], seen: &Seen| -> Result<bool> {
+                now.insert(path.to_vec(), Mark::of(seen));
+                Ok(seen.kind == Kind::Dir
+                    && marks.get(path).is_some_and(|mark| mark.kind == Kind::Dir))
             };
         // A walk that fails part way leaves the rest unjudged, which keeps it.
         let (exclusions, seal) = (self.exclusions, self.seal);
@@ -421,21 +387,32 @@ impl Snapshot {
             &mut visit,
             &mut skip,
             &mut HashSet::new(),
+            Pass::After,
         )
         .is_ok();
         (now, complete)
     }
 }
 
-type Visit<'v> = dyn FnMut(BorrowedFd<'_>, &[u8], &FileStat, Kind) -> Result<bool> + 'v;
+type Visit<'v> = dyn FnMut(BorrowedFd<'_>, &[u8], &Seen) -> Result<bool> + 'v;
 /// Whether to skip an entry, by its parent, its name, its path, its kind and
 /// whether it has more than one name.
 type Skip<'s> = dyn FnMut(&Path, &[u8], &[u8], Kind, bool) -> bool + 's;
+
+/// Which walk of a snapshot this is.
+#[derive(Clone, Copy)]
+enum Pass {
+    /// The capture, which has a time budget.
+    Before(Deadline),
+    After,
+}
 
 /// Walks `dir` (the root, or the directory at `prefix` under it) depth
 /// first, in name order, never following a link and never looking at an
 /// entry `skip` names (a rebuildable directory, or one the seal leaves out),
 /// whose path goes into `excluded`. `visit` says whether to enter a directory.
+/// The pass after a run looks once more at each entry a listing already
+/// described: what the run changed is judged by the entry itself.
 fn walk(
     root: &Path,
     dir: OwnedFd,
@@ -443,27 +420,41 @@ fn walk(
     visit: &mut Visit<'_>,
     skip: &mut Skip<'_>,
     excluded: &mut HashSet<Vec<u8>>,
+    pass: Pass,
 ) -> Result<()> {
+    let deadline = match pass {
+        Pass::Before(deadline) => Some(deadline),
+        Pass::After => None,
+    };
     let parent_path = root.join(at::name(prefix));
-    for name in list(&dir)? {
+    for entry in listing::entries(&dir, deadline)? {
+        let name = &entry.name;
         let mut path = prefix.to_vec();
         if !path.is_empty() {
             path.push(b'/');
         }
-        path.extend_from_slice(&name);
-        let Some(stat) =
-            at::stat(dir.as_fd(), &name).map_err(unavailable("cannot read a writable root"))?
+        path.extend_from_slice(name);
+        let Some(mut seen) = entry
+            .look(dir.as_fd())
+            .map_err(unavailable("cannot read a writable root"))?
         else {
             continue;
         };
-        let kind = at::kind(&stat);
-        if skip(&parent_path, &name, &path, kind, stat.st_nlink > 1) {
+        if skip(&parent_path, name, &path, seen.kind, seen.shared) {
             excluded.insert(path);
             continue;
         }
-        if visit(dir.as_fd(), &path, &stat, kind)? {
-            match at::open_dir(dir.as_fd(), &name) {
-                Ok(child) => walk(root, child, &path, visit, skip, excluded)?,
+        if deadline.is_none() && entry.seen.is_some() {
+            match listing::look(dir.as_fd(), name)
+                .map_err(unavailable("cannot read a writable root"))?
+            {
+                Some(now) => seen = now,
+                None => continue,
+            }
+        }
+        if visit(dir.as_fd(), &path, &seen)? {
+            match at::open_dir(dir.as_fd(), name) {
+                Ok(child) => walk(root, child, &path, visit, skip, excluded, pass)?,
                 Err(_) => return Err(JournalError::Unavailable("cannot read a writable root")),
             }
         }

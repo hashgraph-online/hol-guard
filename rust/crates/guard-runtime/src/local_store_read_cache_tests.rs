@@ -6,7 +6,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rusqlite::Connection;
 
-use super::{file_key, keep, open_read_only, open_read_only_cached, take, Idle, MAX_IDLE};
+use super::{
+    file_key, keep, open_read_only, open_read_only_cached, open_read_only_cached_with_busy_timeout,
+    take, Idle, MAX_IDLE,
+};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -44,6 +47,29 @@ fn values(path: &Path) -> Vec<i64> {
 
 fn opened(path: &Path) -> Connection {
     open_read_only(path).unwrap().expect("store")
+}
+
+#[test]
+fn cached_connection_applies_caller_busy_timeout_on_reuse() {
+    let dir = home();
+    let store = dir.join("guard.db");
+    write(&store, 1);
+    {
+        let connection =
+            open_read_only_cached_with_busy_timeout(&store, std::time::Duration::from_millis(50))
+                .unwrap()
+                .expect("store");
+        let timeout: i64 = connection
+            .query_row("pragma busy_timeout", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(timeout, 50);
+    }
+    let connection = open_read_only_cached(&store).unwrap().expect("store");
+    let timeout: i64 = connection
+        .query_row("pragma busy_timeout", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(timeout, 5_000);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

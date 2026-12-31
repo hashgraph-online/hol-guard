@@ -9,8 +9,34 @@ fn frozen_delivery_matches_the_native_bridge_and_stderr_paths() {
     for (event, kind) in super::contract()["events"].as_object().unwrap() {
         assert_eq!(
             projection["stderr"][kind.as_str().unwrap()],
-            json!(super::stderr_failure(event, "$reason")),
+            json!(super::stderr_failure(event, super::RUNTIME_MISSING)),
         );
+    }
+}
+
+#[test]
+fn prior_bridge_requests_match_current_delivery() {
+    let projection = super::offline_delivery();
+    for (harness, mode) in super::contract()["cli_bridge_outage"].as_object().unwrap() {
+        for event in [
+            "PreToolUse",
+            "UserPromptSubmit",
+            "PermissionRequest",
+            "Stop",
+            "PostToolUse",
+        ] {
+            let mut args = projection["requests"][mode.as_str().unwrap()].clone();
+            args["event_name"] = json!(event);
+            args["harness"] = json!(harness);
+            let answer = dispatch(&args).unwrap();
+            let current = super::cli_delivery_failure(harness, event, false, true);
+            assert_eq!(answer["document"], current["stdout"]);
+            assert_eq!(
+                answer.get("stderr").unwrap_or(&json!("")),
+                &current["stderr"]
+            );
+            assert_eq!(answer["exit_code"], current["exit_code"]);
+        }
     }
 }
 
@@ -40,7 +66,7 @@ fn offline_documents_preserve_empty_and_nonempty_delivery() {
 
 #[test]
 fn offline_document_status_matches_native_delivery() {
-    let rows = &super::contract()["cli_document_pause_status"];
+    let rows = &super::contract()["cli_failure_delivery"]["documents"]["statuses"]["pause"];
     for harness in [
         "claude-code",
         "cursor",

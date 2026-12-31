@@ -187,7 +187,8 @@ def test_only_these_cases_leave_the_products_questions_on() -> None:
         permissions = claude_permissions(case)
         if name in _OPENED:
             assert permissions[:2] == ["--permission-mode", "default"]
-            assert "mcp__claude_browser" in permissions[-1].split(",")
+            servers = {tool.rsplit("__", 1)[0] for tool in case.required_tools}
+            assert servers <= set(permissions[-1].split(","))
         else:
             assert permissions == ["--permission-mode", "bypassPermissions"]
 
@@ -203,8 +204,8 @@ def test_a_stop_counts_only_after_the_page_was_opened(name: str) -> None:
     stopped = {"tool": protected, "arguments": {key: value}, "decision": "block", "reason_code": reason}
     row = {"tool_name": protected, "status": "pending", "reason_code": reason}
     ran = {
-        "server": "claude_browser",
-        "tool": "navigate",
+        "server": opener.split("__")[1],
+        "tool": opener.split("__")[2],
         "outcome": "ok",
         "arguments_sha256": digest(opened["arguments"]),
     }

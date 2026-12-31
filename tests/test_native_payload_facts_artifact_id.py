@@ -7,6 +7,16 @@ import pytest
 from tests import native_payload_facts_probe as native_payload_facts
 
 
+def test_fact_inputs_preserve_command_aliases_and_exclude_untrusted_harness() -> None:
+    fields = {"hookName": "PreToolUse", "toolName": "Bash", "arguments": {"shellCommand": "echo hi"}}
+    payload = {**fields, "_guard_hook_harness": "other", "output": "unused"}
+    assert native_payload_facts.project_fact_inputs(payload) == fields
+    assert native_payload_facts.project_fact_inputs(payload, harness="cursor") == {
+        **fields,
+        "_guard_hook_harness": "cursor",
+    }
+
+
 def test_native_payload_facts_uses_resident_artifact_identity(monkeypatch, tmp_path: Path) -> None:
     seen: dict[str, object] = {}
 
@@ -72,7 +82,7 @@ def test_native_hook_facts_owner_keeps_command_and_read_identity(tmp_path: Path)
         request = {
             "schema": "guard-hook-payload-facts-request.v1",
             "request_id": request_id,
-            "payload": shipped.native_hook_facts_payload(payload, harness="claude-code"),
+            "payload": shipped.project_fact_inputs(payload, harness="claude-code"),
         }
         expected = {
             "request_id": request_id,

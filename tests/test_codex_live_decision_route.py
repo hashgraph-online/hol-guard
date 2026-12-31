@@ -16,7 +16,6 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -24,7 +23,7 @@ from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner.guard.config import update_guard_settings
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.library_call_deadline import LIBRARY_CALL_DEADLINE
-from codex_plugin_scanner.guard.library_calls import REGISTRY, run_library_call
+from codex_plugin_scanner.guard.library_calls import REGISTRY, LibraryCallError, run_library_call
 from codex_plugin_scanner.guard.live_process_identity import (
     CODEX_BROWSER_WAIT_PROCESS_KEY,
     CODEX_BROWSER_WAIT_TIMEOUT_SECONDS_KEY,
@@ -74,14 +73,13 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     store, _ = _seed_resolved_request(tmp_path, request_id=request_id, action="block", with_exact_allow=False)
     request = store.get_approval_request(request_id)
 
-    token = "edge-preparation-fixture"
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.native_daemon_manage.load_guard_daemon_auth_token", lambda _home: token
-    )
+    from codex_plugin_scanner.guard.native_daemon_manage import ensure_guard_daemon_auth_token
+
+    daemon_auth = ensure_guard_daemon_auth_token(store.guard_home)
 
     def authenticated(args: dict[str, object]) -> dict[str, object]:
         message = json.dumps(args)
-        sig = hmac.digest(token.encode(), b"hol-guard:codex-live-prepared:v1\0" + message.encode(), "sha256")
+        sig = hmac.digest(daemon_auth.encode(), b"hol-guard:codex-live-prepared:v1\0" + message.encode(), "sha256")
         return {"message": message, "signature": sig.hex()}
 
     def unexpected_prepare(*_args: object, **_kwargs: object) -> None:
@@ -90,12 +88,18 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     review_calls = 0
     review_deadline = None
     fresh_review: dict[str, object] = {"decision": "block"}
-    permission_repairs: list[bool] = []
+    permission_repairs: list[GuardStore] = []
     store_effects = hook_calls._codex_live_store_effects
+    repair_permissions = GuardStore._repair_store_permissions
+
+    def record_repair(target: GuardStore) -> None:
+        permission_repairs.append(target)
+        repair_permissions(target)
 
     def record_store_effects(*args, permissions_repaired=False):
-        permission_repairs.append(permissions_repaired)
-        return store_effects(*args, permissions_repaired=permissions_repaired)
+        with monkeypatch.context() as effects:
+            effects.setattr(GuardStore, "_repair_store_permissions", record_repair)
+            return store_effects(*args, permissions_repaired=permissions_repaired)
 
     def review_once(*_args: object, **kwargs: object) -> dict[str, object]:
         nonlocal review_calls, review_deadline
@@ -110,7 +114,6 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
 
     monkeypatch.setattr(GuardStore, "prepare_codex_live_decision", unexpected_prepare)
     monkeypatch.setattr(HookWorker, "review_http_payload", review_once)
-    monkeypatch.setattr(hook_calls, "_codex_live_store_effects", record_store_effects)
     hook_payload = {"hook_event_name": "PreToolUse"}
     raw = {"hook_input": json.dumps(hook_payload)}
     args: dict[str, object] = {
@@ -128,6 +131,29 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     }
     probe = authenticated({"home_dir": str(tmp_path), "probe": True})
     assert hook_calls.codex_live_prepared(store, probe)["prepared_protocol"] == 1
+    monkeypatch.setattr(hook_calls, "_codex_live_store_effects", record_store_effects)
+    for malformed in (
+        {**probe, "signature": str(probe["signature"]).upper()},
+        {**probe, "message": str(probe["message"]) + " "},
+        authenticated({"store_effects": True, "outbox_generation": True}),
+        authenticated({"store_effects": True, "failure": "unknown"}),
+        authenticated({**args, "worker_step": "settle"}),
+        authenticated({**args, "worker_step": "review", "fresh_review": None}),
+        authenticated({**args, "original": {"home_dir": "different"}}),
+        authenticated(
+            {
+                **args,
+                "projected_review": {
+                    "workspace": None,
+                    "claimed_saved_allow_hash": "claim",
+                    "claimed_approval_request_id": "other-request",
+                },
+            }
+        ),
+    ):
+        with pytest.raises(LibraryCallError, match="invalid_arguments"):
+            hook_calls.codex_live_prepared(store, malformed)
+    assert permission_repairs == []
     continuation = authenticated(args)
     request_bytes = json.dumps(
         {"call": "hook.codex_live_prepared", "args": {**continuation, "signature": "0" * 64}}
@@ -147,10 +173,32 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
         if projected_worker
         else raw
     )
+    if projected_worker:
+        for invalid in (
+            {"event_name": "PostToolUse"},
+            {"worker_route": "record_only"},
+            {"review_budget_ms": True},
+            {"review_budget_ms": 1451},
+            {"review_budget_ms": 0},
+            {"projected_hook_payload": {}},
+        ):
+            # A raw input alongside a bad projection must not trigger a second interpretation.
+            malformed = authenticated(
+                {
+                    **args,
+                    "payload": {**raw, **review_payload, **invalid},
+                    "review_only": True,
+                }
+            )
+            with pytest.raises(LibraryCallError, match="invalid_arguments"):
+                hook_calls.codex_live_prepared(store, malformed)
+        assert review_calls == 0
+        assert permission_repairs == []
     review_args = authenticated(
         {
             **args,
             "payload": review_payload,
+            "worker_step": "review",
             "prepared": {"authority_resolved": False},
             "review_only": True,
         }
@@ -161,22 +209,22 @@ def test_prepared_route_uses_bound_facts_without_preparing_again(
     assert isinstance(review_deadline, float)
     assert started + budget <= review_deadline <= time.monotonic() + budget
     assert reviewed == {"fresh_review": fresh_review}
-    assert permission_repairs == [projected_worker]
+    assert permission_repairs == ([] if projected_worker else [store])
     if projected_worker:
-        with monkeypatch.context() as context:
-            context.setattr(hook_calls, "time", SimpleNamespace(monotonic=lambda: started))
-            deadline = started + 0.25
-            reset = LIBRARY_CALL_DEADLINE.set(deadline)
-            try:
-                assert hook_calls.codex_live_prepared(store, review_args) == reviewed
-                assert review_deadline == deadline
-            finally:
-                LIBRARY_CALL_DEADLINE.reset(reset)
-            reset = LIBRARY_CALL_DEADLINE.set(started)
-            try:
-                assert hook_calls.codex_live_prepared(store, review_args) == {"fresh_review": None}
-            finally:
-                LIBRARY_CALL_DEADLINE.reset(reset)
+        started = time.monotonic()
+        deadline = started + 0.25
+        reset = LIBRARY_CALL_DEADLINE.set(deadline)
+        try:
+            assert hook_calls.codex_live_prepared(store, review_args) == reviewed
+            assert time.monotonic() < deadline
+            assert review_deadline == deadline
+        finally:
+            LIBRARY_CALL_DEADLINE.reset(reset)
+        reset = LIBRARY_CALL_DEADLINE.set(started)
+        try:
+            assert hook_calls.codex_live_prepared(store, review_args) == {"fresh_review": None}
+        finally:
+            LIBRARY_CALL_DEADLINE.reset(reset)
     resume = store.get_request_resume(request_id)
     assert resume is not None
     assert resume["status"] == "pending"

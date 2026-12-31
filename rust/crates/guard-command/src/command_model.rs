@@ -43,7 +43,120 @@ pub struct CommandSegment {
     pub end: usize,
 }
 
+/// Bash runs the last pipeline command in the parent only without job control.
+#[derive(Clone, Default)]
+pub struct PipelineOptions {
+    parent_shell: bool,
+    pub uncertain: bool,
+    lastpipe: bool,
+    monitor: bool,
+}
+
+impl PipelineOptions {
+    pub fn from_wrappers(chain: &[String]) -> Self {
+        let shell = chain.iter().rev().map(String::as_str).find(|s| {
+            matches!(
+                *s,
+                "ash" | "bash" | "dash" | "fish" | "ksh" | "ksh93" | "mksh" | "sh" | "zsh"
+            )
+        });
+        Self::for_shell(shell.unwrap_or("sh"))
+    }
+
+    pub fn for_shell(shell: &str) -> Self {
+        Self {
+            parent_shell: matches!(shell, "zsh" | "ksh" | "ksh93" | "fish"),
+            ..Self::default()
+        }
+    }
+
+    pub fn last_in_parent(&self) -> bool {
+        self.parent_shell || (self.lastpipe && !self.monitor)
+    }
+
+    pub fn conditional(chars: &[char], start: usize) -> bool {
+        let mut before = chars[..start.min(chars.len())]
+            .iter()
+            .rev()
+            .skip_while(|c| c.is_whitespace());
+        matches!(
+            (before.next(), before.next()),
+            (Some('&'), Some('&')) | (Some('|'), Some('|'))
+        )
+    }
+
+    pub fn observe(&mut self, executable: &str, args: &[String], conditional: bool) {
+        if conditional && matches!(executable, "set" | "shopt") {
+            self.uncertain = true;
+        } else {
+            self.update(executable, args);
+        }
+    }
+
+    pub(crate) fn update(&mut self, executable: &str, args: &[String]) {
+        if executable == "shopt" {
+            let flags: String = args
+                .iter()
+                .take_while(|s| s.starts_with('-'))
+                .map(String::as_str)
+                .collect();
+            if flags.contains('s') != flags.contains('u') {
+                if flags.contains('o') && args.iter().any(|s| s == "monitor") {
+                    self.monitor = flags.contains('s');
+                } else if !flags.contains('o') && args.iter().any(|s| s == "lastpipe") {
+                    self.lastpipe = flags.contains('s');
+                }
+            }
+            return;
+        }
+        if executable != "set" {
+            return;
+        }
+        let mut options = args.iter().map(String::as_str);
+        while let Some(option) = options.next() {
+            let enable = option.starts_with('-');
+            if (!enable && !option.starts_with('+')) || matches!(option, "--" | "-") {
+                break;
+            }
+            for flag in option[1..].chars() {
+                match flag {
+                    'm' => self.monitor = enable,
+                    'o' if options.next() == Some("monitor") => self.monitor = enable,
+                    'O' if options.next() == Some("lastpipe") => self.lastpipe = enable,
+                    'c' => return,
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
 impl CommandSegment {
+    /// Resolve an explicit env invocation without using the parent process environment.
+    pub fn env_launch(
+        &self,
+        cwd: &std::path::Path,
+    ) -> Option<(Vec<String>, std::path::PathBuf, bool)> {
+        let start = self
+            .tokens
+            .iter()
+            .position(|t| crate::command_tokens::env_assignment_name(t).is_none())?;
+        let (first, args) = self.tokens[start..].split_first()?;
+        if std::path::Path::new(first).file_name()? != "env" {
+            return None;
+        }
+        let parsed = crate::env_wrapper::parse_env_wrapper(args, None, Some(cwd));
+        if !parsed.complete {
+            return None;
+        }
+        let delta = parsed.environment_delta;
+        let inherit = !delta.clear
+            && parsed.option_effects.search_path.is_none()
+            && !delta.unset_names.iter().any(|n| n == "PATH")
+            && !delta.assignments.iter().any(|(n, _)| n == "PATH");
+        Some((parsed.executable_argv, parsed.effective_cwd?, inherit))
+    }
+
     pub fn to_dict(&self) -> Value {
         json!({
             "text": self.text,
@@ -101,6 +214,34 @@ pub struct CanonicalCommand {
 }
 
 impl CanonicalCommand {
+    /// Skip only the script body. An expanding heredoc can still run substitutions.
+    pub fn syntax_only_heredoc(&self, segment: &CommandSegment) -> bool {
+        let Some(context) = segment.execution_context.strip_prefix("heredoc:") else {
+            return false;
+        };
+        let Some((index, group)) = context.split_once(':') else {
+            return false;
+        };
+        let (Ok(index), Ok(_)) = (index.parse::<usize>(), group.parse::<usize>()) else {
+            return false;
+        };
+        let Some(doc) = extract_heredocs(&self.normalized_text)
+            .into_iter()
+            .nth(index)
+        else {
+            return false;
+        };
+        self.segments
+            .iter()
+            .find(|s| s.start <= doc.operator_start && doc.operator_start <= s.end)
+            .is_some_and(|owner| {
+                let mut args = owner.arguments.clone();
+                args.push("stdin.sh".to_owned());
+                crate::parser_wrappers::syntax_check_script(owner.executable.as_deref(), &args)
+                    .is_some()
+            })
+    }
+
     pub fn path_overridden(&self) -> bool {
         self.segments.iter().any(|s| s.path_overridden)
     }

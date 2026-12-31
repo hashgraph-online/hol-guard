@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 
 from ci.gauntlet.approval_rows import CONNECTOR_GROUP_ID
-from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE, connector_setup_reason
+from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
 from codex_plugin_scanner.guard.native_context import bound_context_digest_home, native_context_failure_reason
 from codex_plugin_scanner.guard.native_local_cli_identity import track_local_cli_identity_failures
@@ -35,6 +35,7 @@ from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIde
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_mcp_servers import mcp_config, write_server
 from tests.benign_fp_gate_projects import _write
+from tests.native_connector_oracles import connector_setup_reason
 
 UNSET_CLI = "lanectl"
 ALLOWED_CLI = "lanectl-ready"

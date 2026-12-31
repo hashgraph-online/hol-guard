@@ -42,6 +42,9 @@ pub(super) fn contained(
     let home = context.home_dir.map(Path::new)?;
     let session = workspace_contained::sandbox_directory(context)?;
     let root = crate::contained_box_fit::launch_root(command, &session, home)?;
+    if root != session && another_sessions(harness, payload, &root, context) {
+        return None;
+    }
     let rest = entry::launch_folder::without_entering(command, &root, Some(home))?;
     let (projected, _, named, _) = super::project_scan(command, Some(&root))?;
     if !named.written.is_empty() && prints_stored_files(&projected) {
@@ -140,6 +143,19 @@ fn prints_stored_files(projected: &str) -> bool {
         }
         git && (prints || log && patch)
     })
+}
+
+/// Whether `root` holds the files of another agent session. Work there keeps
+/// its review, as on the contained entry route.
+fn another_sessions(harness: &str, payload: &Value, root: &Path, context: PathContext<'_>) -> bool {
+    let _view = crate::contained_box_view::open(
+        context.guard_home.map(Path::new),
+        harness,
+        crate::contained_box_view::session_of(harness, payload),
+        root,
+        context.home_dir.map(Path::new),
+    );
+    crate::contained_box_view::another_sessions(root)
 }
 
 #[cfg(test)]

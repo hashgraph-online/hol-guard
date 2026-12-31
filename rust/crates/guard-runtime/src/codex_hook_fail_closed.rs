@@ -1,4 +1,5 @@
 //! The shell guard around Codex's two stopping hooks on macOS and Linux.
+//! `codex_hook_fail_closed_windows` does the same on Windows.
 //!
 //! Codex lets a tool call proceed unless its hook says to stop it: exit 2
 //! with a reason on stderr, or a JSON answer. The bridge supervisor answers
@@ -120,15 +121,85 @@ pub(crate) fn unwrap(mut tokens: Vec<String>) -> Vec<String> {
     tokens
 }
 
+/// [`unwrap`] for a line read as Windows reads it.
+pub(crate) fn unwrap_windows(tokens: Vec<String>) -> Vec<String> {
+    batch_file::unwrap(tokens)
+}
+
+/// The name of the Windows guard's file that both shells read as one word.
+#[cfg(windows)]
+pub(crate) fn short_name_windows(file: &str) -> Option<String> {
+    batch_file::short_name(file)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn short_name_windows(_file: &str) -> Option<String> {
+    None
+}
+
+/// Write the file a guarded Windows `command` runs behind; false when that
+/// fails.
+#[cfg(windows)]
+pub(crate) fn publish_windows(command: &str) -> bool {
+    batch_file::publish(command)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn publish_windows(_command: &str) -> bool {
+    true
+}
+
+/// True for a Windows hook whose guard file is gone or changed.
+#[cfg(windows)]
+pub(crate) fn is_lost_windows(command: &str) -> bool {
+    batch_file::is_lost(command)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn is_lost_windows(_command: &str) -> bool {
+    false
+}
+
+/// `argv` behind the Windows guard, or `None` when this machine cannot run it.
+#[cfg(windows)]
+pub(crate) fn wrap_windows(argv: &[String]) -> Option<Vec<String>> {
+    batch_file::wrap(argv)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn wrap_windows(_argv: &[String]) -> Option<Vec<String>> {
+    None
+}
+
+/// [`is_unguarded`] on Windows, where a machine that cannot run the guard has
+/// nothing better to install.
+#[cfg(windows)]
+pub(crate) fn is_unguarded_windows(command: &str) -> bool {
+    command.contains(BRIDGE_COMMAND) && batch_file::is_missing(command)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn is_unguarded_windows(_command: &str) -> bool {
+    false
+}
+
 /// True for a Guard bridge command registered without the guard, the form
 /// earlier releases wrote.
 pub(crate) fn is_unguarded(command: &str) -> bool {
     shlex_split(command).is_some_and(|tokens| tokens.len() == 3 && tokens[1] == BRIDGE_COMMAND)
 }
 
-/// Where the Watch file sits, from the bridge's config argument.
+/// Where the Watch file sits, from the bridge's config argument, which is
+/// written in base64 on Windows.
 pub(crate) fn watch_file(config_argument: &str) -> Option<PathBuf> {
-    let config: serde_json::Value = serde_json::from_str(config_argument).ok()?;
+    use base64::Engine as _;
+    let decoded = match config_argument.starts_with('{') {
+        true => config_argument.as_bytes().to_vec(),
+        false => base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(config_argument)
+            .ok()?,
+    };
+    let config: serde_json::Value = serde_json::from_slice(&decoded).ok()?;
     let state = Path::new(config.get("state_path")?.as_str()?);
     Some(state.parent()?.join("native-runtime").join(WATCH_FILE))
 }
@@ -175,6 +246,9 @@ fn publish_watch(
 ) -> Result<(), String> {
     publish_watch_file(state_base, WATCH_FILE, guard_home, ends_at_us)
 }
+
+#[path = "codex_hook_fail_closed_windows.rs"]
+mod batch_file;
 
 #[cfg(all(test, unix))]
 #[path = "codex_hook_fail_closed_tests.rs"]

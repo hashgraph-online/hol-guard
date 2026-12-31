@@ -187,8 +187,10 @@ pub(in crate::pretool) fn without_entering<'a>(
 ) -> Option<&'a str> {
     let (target, next) =
         super::super::super::contained_wrapper_plan::leading_cd(text, home?.to_str()?)?;
-    // After a link, `..` is not the folder above the one that was reached.
-    if target != folder || std::fs::canonicalize(&target).ok()? != folder {
+    // After a link, `..` is not the folder above the one that was reached. The
+    // links macOS keeps for `/tmp` and `/var` lead to folders of that name.
+    let direct = super::super::scratch::behind_root_alias(&target);
+    if direct != folder || std::fs::canonicalize(&target).ok()? != folder {
         return None;
     }
     let rest = ["&&", ";", "\n"]
@@ -301,6 +303,11 @@ mod tests {
             format!("cd \"{at}\" && make"),
             "cd ~/project && make".to_owned(),
         ] {
+            assert_eq!(rest(&text).as_deref(), Some("make"), "{text}");
+        }
+        // The same folder through the link macOS keeps for its temporary ones.
+        if let Ok(short) = project.strip_prefix("/private") {
+            let text = format!("cd /{} && make", short.display());
             assert_eq!(rest(&text).as_deref(), Some("make"), "{text}");
         }
         for text in [

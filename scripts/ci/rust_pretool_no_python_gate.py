@@ -319,9 +319,62 @@ def _bridge_failures(root: Path) -> list[str]:
     failures.extend(
         required_tokens(
             root / "src/codex_plugin_scanner/guard/native_hook_edge.py",
-            ("pre-tool-generic-authority-v1", "edge-self-check-v1", "edge-structured-output-v1"),
+            (
+                'offline_availability()["resident_transport"]["edge"]',
+                'limit = deadline_monotonic + (_EDGE["rule_seconds"] if local_cli_rules is not None else 0)',
+                'result = edge_projection({"raw": facts}, nested, limit, forward)',
+                '"features": list(status.capabilities.features)',
+                'if step["op"] != "transmit":',
+                'encoded = encode_frame_payload(step["frame"], raw)',
+                'if result.get("accepted") is True and isinstance(response_payload, dict):',
+            ),
         )
     )
+    failures.extend(
+        required_tokens(
+            root / "rust/crates/guard-runtime/src/worker_raw.rs",
+            (
+                "let Ok(admitted) = admission::admit(facts) else {",
+                'let options = &admitted["options"];',
+                ".extend(options.as_object().ok_or(INVALID)?.clone());",
+                "let Ok(envelope) = envelope::build(&frame) else {",
+                "response::inspect(",
+                '"admitted":admitted',
+            ),
+        )
+    )
+    failures.extend(
+        required_tokens(
+            root / "rust/crates/guard-runtime/src/worker_admission.rs",
+            (
+                "crate::resident_hook_edge_envelope::transport()",
+                '!offered(&plan["required"])',
+                'profile.get("requires").is_some_and(|needs| !offered(needs))',
+                "crate::hook_direct::pi::structured_mediation(harness, &event)",
+                '"structured" => structured',
+                '"unstructured" => !structured',
+                'plan["channels"][name]',
+                'for name in ["rules", "review", "view", "binding"]',
+                "channel(name) && !offered(&plan[name])",
+            ),
+        )
+    )
+    contract = root / "src/codex_plugin_scanner/guard/contracts/hook-offline-availability.v1.json"
+    edge = json.loads(read(contract))["resident_transport"]["edge"]
+    if (
+        "edge-self-check-v1" not in edge["required"]
+        or not {"pre-tool-generic-authority-v1", "git-execution-context-v1"}
+        <= set(edge["events"]["PreToolUse"]["requires"])
+        or edge["view"] != "edge-structured-output-v1"
+        or edge["binding"] != "edge-structured-output-binding-v1"
+        or edge["channels"]["binding"] != ["structured"]
+        or edge["channels"]["view"] != ["unstructured", "configured"]
+        or edge["channels"]["rules"] != ["tool", "local"]
+        or edge["channels"]["review"] != ["tool", "local", "digest"]
+        or edge["channels"]["handoff"] != ["tool", "containment", "envelope", "handoff"]
+        or edge["channels"]["queue"] != [*edge["channels"]["handoff"], "queue"]
+    ):
+        failures.append("resident edge contract lacks required native authority checks")
     # The edge checks its own pre-tool result and receipt before it answers.
     failures.extend(
         required_tokens(
@@ -375,13 +428,16 @@ def _worker_failures(root: Path) -> list[str]:
     native_edge_snapshot = function_node(
         native_hook, "_review_native_edge_with_snapshot", class_name="HookWorkerNativeMixin"
     )
-    if "native_or_daemon_edge" not in function_calls(native_edge_snapshot):
+    if "dispatch_native_review" not in function_calls(native_edge_snapshot):
         failures.append("HookWorkerNativeMixin._review_native_edge_with_snapshot does not invoke the native hook edge")
-    direct_route_path = root / "src/codex_plugin_scanner/guard/native_hook_direct_route.py"
-    if direct_route_path.exists():
-        direct_route = function_node(direct_route_path, "native_or_daemon_edge")
-        if "_review_raw_hook_native" not in function_calls(direct_route):
-            failures.append("native_or_daemon_edge does not invoke the daemon edge fallback")
+    direct_path = root / "src/codex_plugin_scanner/guard/native_hook_direct.py"
+    if not direct_path.is_file():
+        failures.append("missing native review transport")
+    else:
+        calls = function_calls(function_node(direct_path, "dispatch_native_review"))
+        for required in ("exchange", "native_hook_direct", "_review_raw_hook_native"):
+            if required not in calls:
+                failures.append(f"dispatch_native_review does not invoke {required}")
     # The resident renders the harness response for the edge decision; the
     # worker returns that rendering instead of building PostToolUse output.
     edge_calls = function_calls(native_edge_snapshot)

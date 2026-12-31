@@ -144,3 +144,7 @@ fn a_plan_that_names_another_shell_is_refused() {
         assert!(!plan(Some(argv.clone())), "{argv}");
     }
 }
+
+#[cfg(test)]
+#[path = "contained_workspace_sink_entry_server_tests.rs"]
+mod server_tests;

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 from ..config import GuardConfig
 from ..harness_context import HarnessContext
 from ..models import HarnessDetection
+from ..native_hook_availability import offline_availability
 from ..store import GuardStore
 from . import runner_native_authority as _authority
 from .actions import GuardActionEnvelope
@@ -181,7 +183,9 @@ def _guard_run_bound(
         # A failed settlement ends this attempt. A newly saved rule may apply
         # on the next run, but must never replace this refusal during refresh.
         wait = resolved_evaluation.get("approval_wait")
-        if isinstance(wait, dict) and wait.get("reason") == "approval_authority_unavailable":
+        outage = offline_availability()["launch_approval_outage"]
+        reason = outage["patch"]["approval_wait"]["reason"]
+        if isinstance(wait, dict) and wait.get("reason") == reason:
             # The resident that failed settlement may also be needed to write
             # receipts. Neither an outage nor a new rule can reopen this run.
             try:
@@ -192,14 +196,14 @@ def _guard_run_bound(
                     default_action=default_action,
                     persist=True,
                     runtime_detector_context=detector_context,
-                    runtime_detector_block_reason="approval_authority_unavailable",
+                    runtime_detector_block_reason=reason,
                 )
                 refusal = _evaluation_with_action_envelope(refusal, action_envelope)
                 refusal = _authority.with_recorded_detector_result(refusal, detector_evaluation)
                 _copy_approval_metadata(refusal, resolved_evaluation)
             except Exception as error:
                 refusal = {**resolved_evaluation, "approval_receipt_error": type(error).__name__}
-            return {**refusal, "blocked": True, "launched": False, "launch_command": []}
+            return {**refusal, **deepcopy(outage["terminal"])}
         trusted_request_overrides = _authority.exact_request_overrides(resolved_evaluation)
         trusted_request_override_labels = {artifact_id: "approval-center" for artifact_id in trusted_request_overrides}
     if resolved_evaluation is not None:

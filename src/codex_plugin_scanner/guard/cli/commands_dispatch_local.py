@@ -33,6 +33,7 @@ from .commands_dispatch_contained import (
 from .commands_parser_helpers import *
 from .install_failure import report_install_failure
 from .network_status_command import load_network_status_payload
+from .protect_approvals import _write_shim_execution_output
 from .update_preload import emit_update_result
 
 _EPHEMERAL_SIGNED_APPROVAL_PLACEHOLDER = _protect_output._EPHEMERAL_SIGNED_APPROVAL_PLACEHOLDER
@@ -129,10 +130,10 @@ def _run_guard_execute_bound_bash_command(
 
     if guard_home is None or workspace is None or context is None or store is None:
         return 126
-    validated = False
     try:
-        payload = read_contained_test_request(Path(args.request_file), str(args.request_sha256), workspace=workspace)
-        validated = True
+        payload = read_contained_test_request(
+            Path(args.request_file), str(args.request_sha256), workspace=workspace, consume=True
+        )
         return run_bound_bash(
             payload, store=store, workspace=workspace, harness=str(args.harness),
             operation_id=str(args.operation_id), timeout_seconds=args.timeout_seconds,
@@ -150,12 +151,6 @@ def _run_guard_execute_bound_bash_command(
         # Do not expose request contents or integrity-provider diagnostics.
         print("native_bash_sink_unavailable", file=sys.stderr)
         return 125
-    finally:
-        if validated:
-            with suppress(OSError):
-                request_file = Path(args.request_file)
-                request_file.unlink(missing_ok=True)
-                request_file.parent.rmdir()
 
 
 def _run_guard_command_inspection_command(
@@ -473,6 +468,8 @@ def _run_guard_protect_command(
         as_json = bool(getattr(args, "json", False))
         output_payload = payload if as_json else _protect_payload_for_human_output(payload, guard_home=guard_home)
         _emit("protect", output_payload, as_json)
+    else:
+        _write_shim_execution_output(payload)
     return exit_code
 
 

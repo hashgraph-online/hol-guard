@@ -1,14 +1,16 @@
 //! The hook's prior existing-parent and leaf proof for a planned Windows save.
 //!
-//! The wider runtime can plan missing parents. This is not authority for an
-//! automatic entry, and the typed root and save must still name exactly the
+//! The wider runtime can plan missing parents. That is not authority for an
+//! automatic entry on its own: the folder must be one the list makes, and the
+//! typed root and save must still name exactly the
 //! paths the original redirect reader checks.
 
 use super::run_step::withheld;
-use super::{python_resolved, remove};
-use std::path::Path;
+use super::{python_resolved, remove, Action, Chain, FileStep, Step};
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
 
-pub(in crate::pretool) fn existing_save_target(root: &Path, file: &Path) -> bool {
+fn existing_save_target(root: &Path, file: &Path) -> bool {
     let Ok(canonical_root) = root.canonicalize() else {
         return false;
     };
@@ -26,6 +28,49 @@ pub(in crate::pretool) fn existing_save_target(root: &Path, file: &Path) -> bool
     remove::removable(name, parent, &canonical_root, false).is_some_and(|checked| {
         !withheld(&checked, &canonical_root) && python_resolved(file, checked) == file
     })
+}
+
+/// Whether a run of `chain` may save to `file`: in a folder that is there, or
+/// in one that the list makes.
+pub(in crate::pretool) fn planned_save_target(chain: &Chain, file: &Path) -> bool {
+    existing_save_target(&chain.root, file) || in_a_made_folder(chain, file)
+}
+
+/// Whether `file` lies in a folder that is missing until the list makes it,
+/// and whose nearest folder on disk is the one its name says, inside the root.
+/// That the folder is made before the save is `saves_without_folder`'s to
+/// check.
+fn in_a_made_folder(chain: &Chain, file: &Path) -> bool {
+    let root = chain.root.as_path();
+    let (Ok(canonical_root), Ok(below), Some(folder)) =
+        (root.canonicalize(), file.strip_prefix(root), file.parent())
+    else {
+        return false;
+    };
+    let folded = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    let makes = |step: &Step| {
+        matches!(&step.action, Action::Files(FileStep::Mkdir { paths, .. })
+            if paths.iter().any(|made| folded(made).starts_with(folded(folder))))
+    };
+    let missing = |folder: &Path| {
+        std::fs::symlink_metadata(folder).is_err_and(|error| error.kind() == ErrorKind::NotFound)
+    };
+    let real = |there: &Path| {
+        there.canonicalize().is_ok_and(|real| {
+            real.starts_with(&canonical_root) && python_resolved(there, real) == there
+        })
+    };
+    python_resolved(root, canonical_root.clone()) == root
+        && below
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+        && !withheld(&canonical_root.join(below), &canonical_root)
+        && missing(folder)
+        && chain.steps.iter().any(makes)
+        && folder
+            .ancestors()
+            .find(|folder| !missing(folder))
+            .is_some_and(|there| there.is_dir() && real(there))
 }
 
 #[cfg(test)]
@@ -77,6 +122,47 @@ mod tests {
             std::fs::read_to_string(root.join("folder/kept.log")).unwrap(),
             "kept"
         );
+    }
+
+    #[test]
+    fn a_missing_folder_counts_only_when_the_list_makes_it() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().canonicalize().unwrap();
+        let home = python_resolved(Path::new("plain"), root);
+        let root = home.join("work");
+        std::fs::create_dir_all(root.join("there")).unwrap();
+        std::fs::write(root.join("file"), "kept").unwrap();
+        std::fs::write(root.join("test_run.py"), "print(1)\n").unwrap();
+        let planned = |command: &str, file: &str| {
+            let chain = super::super::split_boxed(command, &root, home.to_str())
+                .unwrap_or_else(|| panic!("{command}"));
+            // A planned save is spelled the way the list's own root is.
+            planned_save_target(&chain, &chain.root.join(file))
+        };
+        let nested = "mkdir -p there/new/deep && ls";
+        for file in ["there/new/deep/run.log", "there/new/run.log"] {
+            assert!(planned(nested, file), "{file}");
+        }
+        assert!(planned(nested, "there/run.log"));
+        for file in [
+            "there/other/run.log",
+            "there/new/deep/er/run.log",
+            "file/run.log",
+            "there/new/../../../run.log",
+            ".git/run.log",
+        ] {
+            assert!(!planned(nested, file), "{file}");
+        }
+        assert!(!planned(
+            "python3 test_run.py; echo done",
+            "there/new/run.log"
+        ));
+        // The reader refuses to make this folder, so nothing is planned.
+        let hidden = super::super::split_boxed("mkdir -p .git/new && ls", &root, home.to_str());
+        assert!(!hidden.is_some_and(|chain| planned_save_target(
+            &chain,
+            &chain.root.join(".git/new/run.log")
+        )));
     }
 
     #[cfg(unix)]

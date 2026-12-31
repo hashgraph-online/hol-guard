@@ -112,14 +112,18 @@ fn attaching() -> Running {
 /// [`attaching`], first sending downloads to the holding folder `downloads` names. `cookies` are the
 /// kept sign-in.
 fn attaching_with(downloads: Option<Value>, cookies: Vec<Value>) -> Running {
+    attaching_within(Duration::from_secs(10), downloads, cookies)
+}
+
+/// [`attaching_with`], where the browser has `limit` for each answer while the gate attaches.
+fn attaching_within(limit: Duration, downloads: Option<Value>, cookies: Vec<Value>) -> Running {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (theirs, _) = listener.accept().unwrap();
-    for stream in [&ours, &theirs] {
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-    }
+    ours.set_read_timeout(Some(limit)).unwrap();
+    theirs
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
     let asked = Arc::new(Mutex::new(Vec::new()));
     let mut decider = OneSite {
         asked: asked.clone(),
@@ -225,6 +229,15 @@ fn a_top_level_load_is_continued_or_failed_and_a_frame_is_left_alone() {
         .map(|load| load.url.clone())
         .collect();
     assert_eq!(asked, [READ_SITE, OTHER_SITE]);
+}
+
+#[test]
+fn a_page_that_stays_quiet_longer_than_the_attach_limit_keeps_its_gate() {
+    let limit = Duration::from_millis(1500);
+    let mut running = covering(attaching_within(limit, None, Vec::new()));
+    std::thread::sleep(limit * 2);
+    running.chrome.load("T1", "T1", READ_SITE);
+    running.chrome.expect("Fetch.continueRequest");
 }
 
 #[test]

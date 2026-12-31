@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from pathlib import Path
 
 # The deny text for a native result that carries no reason of its own.
@@ -57,45 +56,6 @@ _NOT_QUEUED = (
     "No approval is waiting in HOL Guard for this action. Do not retry the same action or work around the block; "
     "continue with a permitted alternative or tell the user what is blocked."
 )
-
-# A connector setup review of an MCP server: one decision for the server, not an approval of this action.
-_CONNECTOR_SETUP_WAIT = (
-    "Setting it up is a one-time decision for the user in the HOL Guard inbox (`hol-guard approvals`), "
-    "not an approval of this action. Do not retry it, in this or another spelling, until it is set up; "
-    "continue with other work meanwhile."
-)
-# A local CLI or script Guard has not been set up for is an ordinary review: the user's Allow once or
-# Always allow in the inbox is what lets the agent's retry run (`docs/guard/approval-invariant.md`).
-_CONNECTOR_APPROVAL_WAIT = _APPROVAL_WAIT
-_CONNECTOR_SURFACE_LABELS = {"cli": "local CLI", "package-scripts": "package script", "mcp": "MCP server"}
-# Connector surfaces whose setup review is an ordinary approvable review.
-LOCAL_CONNECTOR_SURFACES = frozenset({"cli", "package-scripts"})
-CONNECTOR_SETUP_REASON_PREFIX = "HOL Guard has not been set up for `"
-
-
-def connector_setup_reason(
-    name: str, surface: str, *, ask: bool, permitted: Sequence[str] = (), approvable: bool = True
-) -> str:
-    """Agent text for a review held only because Guard was never set up for the connector.
-
-    A local CLI or script whose review ``approvable`` (the inbox row's Allow once or
-    Always allow can let the retry run) says so in either mode, and the caller adds
-    the link. Otherwise, and for an MCP server, the default mode adds the computed
-    redirect (``permitted``: alternatives this device already allows; none are named
-    when there are none) and ``SAFE_ALTERNATIVE_GUIDANCE``, with no link or request to
-    ask the user; ``ask`` mode says it waits in the inbox, and the caller adds the link.
-    Mirrored byte-for-byte by `blocked_request_mode::connector_setup_reason` in Rust.
-    """
-    label = _CONNECTOR_SURFACE_LABELS.get(surface, surface)
-    reason = f"{CONNECTOR_SETUP_REASON_PREFIX}{name}` ({label}) on this device."
-    if approvable and surface in LOCAL_CONNECTOR_SURFACES:
-        return f"{reason} {_CONNECTOR_APPROVAL_WAIT}"
-    if ask:
-        return f"{reason} {_CONNECTOR_SETUP_WAIT}"
-    names = ", ".join(f"`{item}`" for item in permitted if item)
-    redirect = f"Permitted on this device: {names}." if names else ""
-    return " ".join(part for part in (reason, redirect, SAFE_ALTERNATIVE_GUIDANCE) if part)
-
 
 # Plain-language next steps keyed by the reason code Rust already returned.
 _REASON_CODE_HINTS = {

@@ -1,0 +1,134 @@
+{
+  "spec_id": "HCS-28",
+  "version": "0.1",
+  "label": "Skill Trust",
+  "spec_path": "docs/trust/skill-trust-local.md",
+  "derived_from": [
+    "HCS-26",
+    "HCS-28"
+  ],
+  "profile_id": "hcs-28/baseline",
+  "profile_version": "0.1",
+  "adapters": [
+    {
+      "adapter_id": "verification.review-status",
+      "label": "Review Status",
+      "weight": 0.5,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "verification.publisher-bound",
+      "label": "Publisher Bound",
+      "weight": 0.2,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "verification.repo-commit-integrity",
+      "label": "Repo Commit Integrity",
+      "weight": 0.4,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "verification.manifest-integrity",
+      "label": "Manifest Integrity",
+      "weight": 0.3,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "verification.domain-proof",
+      "label": "Domain Proof",
+      "weight": 0.1,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "metadata.links",
+      "label": "Metadata Links",
+      "weight": 0.3,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "metadata.description",
+      "label": "Metadata Description",
+      "weight": 0.25,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "metadata.taxonomy",
+      "label": "Metadata Taxonomy",
+      "weight": 0.2,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "metadata.provenance",
+      "label": "Metadata Provenance",
+      "weight": 0.25,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "upvotes",
+      "label": "Upvotes",
+      "weight": 1.0,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "conditional",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "safety.cisco-scan",
+      "label": "Cisco Safety Scan",
+      "weight": 1.0,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "repository.health",
+      "label": "Repository Health",
+      "weight": 1.0,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "conditional",
+      "default_component_key": "score"
+    }
+  ]
+}

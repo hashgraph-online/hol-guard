@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from codex_plugin_scanner.guard.codex_hook_integrity import CodexHookIntegrityError
+from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 from codex_plugin_scanner.guard.runtime_transition import RuntimeTransition, TransitionError
 from tests import codex_plan_segments as segments
 
@@ -119,7 +119,7 @@ def test_symlink_target_is_refused_before_any_cleanup(tmp_path, monkeypatch, man
 
 
 def test_signed_inverse_restores_deleted_files_and_non_utf8_profile(
-    transition,
+    transition,  # noqa: F811 -- pytest injects the imported shared fixture
     tmp_path,
     monkeypatch,
 ):

@@ -842,10 +842,10 @@ jobs:
           # It fails a truncated collection or an empty shard.
           uv run --no-sync python scripts/ci/run_projection_shard.py --select-in-pytest -- \
             -q --tb=short --durations=15 -n 4 --dist worksteal --max-worker-restart 0 \
-            -p tests.native_gate_shard -p tests.native_gate_failure_reporter "${gates[@]}"
+            -p tests.native_gate_shard -p tests.native_gate_failure_reporter \
+            -p tests.native_gate_outcomes "${gates[@]}"
           # The listing exists only when the plugin really selected this shard.
           test -s gate-shard.txt
-          echo "shard $SHARD_INDEX ran $(wc -l < gate-shard.txt) gate cases"
 
   coverage:
     name: coverage (3.12, ${{ matrix.shard-index }})
@@ -1733,9 +1733,12 @@ jobs:
           HOL_GUARD_MCP_RUNTIME_KIND: current
         run: |
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
+          HOL_GUARD_NATIVE=force "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_codex_hook_repair_request.py::test_installed_review_rechecks_the_signed_plan_with_both_runtimes --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_hook_grant_plan.py tests/test_installed_hook_manifest_launch.py tests/test_installed_hook_queue_reply.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_projection.py --tb=short
-          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py tests/test_contained_plan_binding.py tests/test_native_review_reuse_fail_closed.py::test_read_only_review_renders_without_consuming_a_grant --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
           HOL_GUARD_NATIVE=force "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
@@ -1747,9 +1750,11 @@ jobs:
           HOL_GUARD_MCP_RUNTIME_KIND: previous
         run: |
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_hook_grant_plan.py tests/test_installed_hook_manifest_launch.py tests/test_installed_hook_queue_reply.py::test_launch_wait_reads_resident_resolution tests/test_installed_hook_queue_reply.py::test_installed_silent_wait_tracks_only_the_linked_review --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_projection.py --tb=short
-          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py tests/test_contained_plan_binding.py tests/test_native_review_reuse_fail_closed.py::test_read_only_review_renders_without_consuming_a_grant --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
           HOL_GUARD_NATIVE=force "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
@@ -2190,7 +2195,7 @@ jobs:
         startsWith(github.event.pull_request.head.ref, 'release-please--') &&
         github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -2343,6 +2348,22 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
             --output "$RUNNER_TEMP/scripted" --work-root "$RUNNER_TEMP/scripted-work" \
             --shard "$SHARD" --jobs 4
+      - name: Scripted Gauntlet on the shipped default
+        if: ${{ !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard-index }}/12
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
+            --shipped-default --no-sandbox-floor \
+            --output "$RUNNER_TEMP/shipped" --work-root "$RUNNER_TEMP/shipped-work" \
+            --shard "$SHARD" --jobs 4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: shipped-gauntlet-linux-${{ matrix.shard-index }}
+          path: ${{ runner.temp }}/shipped/summary.json
+          if-no-files-found: warn
       # The summary names cases, outcomes and digests only, never a command or a path.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
@@ -2700,7 +2721,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_projection.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $python -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
+          & $python -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py tests/test_contained_plan_binding.py tests/test_native_review_reuse_fail_closed.py::test_read_only_review_renders_without_consuming_a_grant --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -2743,7 +2766,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_projection.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $python -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
+          & $python -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py tests/test_contained_plan_binding.py tests/test_native_review_reuse_fail_closed.py::test_read_only_review_renders_without_consuming_a_grant --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

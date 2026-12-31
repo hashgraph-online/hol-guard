@@ -51,7 +51,11 @@ fn a_generation_lock_that_is_never_released_stops_the_call() {
         Some(observation(false, Some(LOCK_TIMEOUT)))
     })
     .expect("an answered preparation");
-    assert!(Instant::now() >= deadline);
+    // Refusal is timely only once no whole publication wait fits.
+    assert!(
+        deadline.saturating_duration_since(Instant::now())
+            < hook_workspace_convergence::MIN_PUBLICATION_WAIT
+    );
     assert!(!result.observed_workspace_policy);
     assert_eq!(
         result.reply["fail_safe"]["reason_code"],

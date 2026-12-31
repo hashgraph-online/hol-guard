@@ -25,6 +25,7 @@ from .native_resident_client_pool import (
     _PersistentNativeClientPool,
     native_resident_client_first_failure,
 )
+from .native_resident_pool_selection import native_resident_home_holds, pool_request_options
 from .native_resident_revival import HoldKey
 from .native_resident_stream import _PersistentNativeClient, _StreamFailure
 from .path_resolution_cache import cached_realpath
@@ -106,14 +107,6 @@ def native_resident_guard_home_containing(executable: Path, paths: tuple[Path, .
         if native_resident_home_holds(state_dir.parent, paths):
             return state_dir.parent
     return None
-
-
-def native_resident_home_holds(guard_home: Path, paths: tuple[Path, ...]) -> bool:
-    """Whether every path is ``guard_home`` itself or inside it."""
-
-    home = os.path.normcase(os.path.abspath(guard_home)).rstrip("\\/")
-    targets = [os.path.normcase(os.path.abspath(path)) for path in paths]
-    return all(target == home or target.startswith(home + os.sep) for target in targets)
 
 
 def _client_pool_for(executable: Path, state_dir: Path, environment: Mapping[str, str]) -> _PersistentNativeClientPool:
@@ -388,6 +381,7 @@ def native_resident_client_request(
     idle_only: bool = False,
     idle_wait_seconds: float = 0.0,
     native_restart_wait: bool = False,
+    expected_runtime_sha256: str | None = None,
 ) -> bytes | None:
     """Send bounded bytes through a persistent Rust client stream.
 
@@ -402,6 +396,7 @@ def native_resident_client_request(
     lets an idle-only caller wait that long for a stream the pool has in use to
     be parked; it never waits when the pool has no stream in use.
     """
+    del raw_hook_envelope
     previous = (_LAST_FAILURE_CODE.get(), _LAST_HOLD_KEY.get()) if diagnostic else None
     with _LAST_FAILURE_CODE.suspended() if diagnostic else contextlib.nullcontext():
         try:
@@ -411,12 +406,12 @@ def native_resident_client_request(
                 environment=environment,
                 payload=payload,
                 timeout_seconds=timeout_seconds,
-                raw_hook_envelope=raw_hook_envelope,
                 deadline_monotonic=deadline_monotonic,
                 diagnostic=diagnostic,
                 idle_only=idle_only,
                 idle_wait_seconds=idle_wait_seconds,
                 native_restart_wait=native_restart_wait,
+                expected_runtime_sha256=expected_runtime_sha256,
             )
         finally:
             if previous is not None:
@@ -431,12 +426,12 @@ def _resident_client_request(
     environment: Mapping[str, str],
     payload: bytes,
     timeout_seconds: float | None,
-    raw_hook_envelope: bool,
     deadline_monotonic: float | None,
     diagnostic: bool,
     idle_only: bool = False,
     idle_wait_seconds: float = 0.0,
     native_restart_wait: bool = False,
+    expected_runtime_sha256: str | None = None,
 ) -> bytes | None:
     _LAST_FAILURE_CODE.set(None)
     _LAST_HOLD_KEY.set(None)
@@ -451,7 +446,6 @@ def _resident_client_request(
     except UnicodeDecodeError:
         _LAST_FAILURE_CODE.set("native_client_request_invalid")
         return None
-    del raw_hook_envelope
     deadline = deadline_monotonic
     if deadline is None:
         assert timeout_seconds is not None
@@ -464,13 +458,13 @@ def _resident_client_request(
             return None
     else:
         pool = _client_pool_for(executable, guard_home / "native-runtime", environment)
-    send = partial(pool.request, native_restart_wait=True) if native_restart_wait else pool.request
-    return send(
+    return pool.request(
         payload,
         deadline_monotonic=deadline,
         diagnostic=diagnostic,
         idle_only=idle_only,
         idle_wait_seconds=idle_wait_seconds,
+        **pool_request_options(native_restart_wait, expected_runtime_sha256),
     )
 
 

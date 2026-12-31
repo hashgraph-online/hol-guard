@@ -15,6 +15,7 @@ from typing import Final, TypedDict, cast
 
 from .checks.operational_security import DEPENDENCY_LOCKFILE_CHECK
 from .models import ScanResult, Severity
+from .score_decision import DecisionFacts, DecisionProjection, project_decision
 
 SECURITY_SCORE_VERSION: Final = "security-score.v4"
 RELEASE_SCORE_VERSION: Final = "security-score.v5"
@@ -171,11 +172,13 @@ def _score_dimensions(
     critical_findings: int,
     high_findings: int,
     policy_pass: bool,
+    decision_facts: DecisionFacts,
     release: ReleaseFacts | None = None,
-) -> tuple[dict[str, dict[str, int | str]], int, list[str]]:
-    from .guard.mdm.runtime_request import runtime_answer
+) -> tuple[dict[str, dict[str, int | str]], int, DecisionProjection]:
+    from .guard.mdm.runtime_request import RequestWithFeatures, runtime_answer
 
     selected = False
+    selected_decision = False
     version = RELEASE_SCORE_VERSION if release is not None else SECURITY_SCORE_VERSION
     error = "native_scanner_score_dimensions_unavailable"
     if release is not None and (
@@ -198,9 +201,14 @@ def _score_dimensions(
     ):
         raise NativeScoreDimensionsUnavailableError(error)
 
-    def request() -> dict[str, object]:
-        nonlocal selected
+    def request(features: tuple[str, ...]) -> dict[str, object]:
+        nonlocal selected, selected_decision
         selected = True
+        selected_decision = "native-scanner-score-decision-v1" in features and decision_facts["freshness"] in {
+            "fresh",
+            "stale",
+            "unknown",
+        }
         return {
             "schema": "guard.scanner-score-dimensions.v1",
             "score_version": version,
@@ -214,13 +222,29 @@ def _score_dimensions(
             "critical": critical_findings > 0,
             "high": high_findings > 0,
             "policy_pass": policy_pass,
+            **({"decision": decision_facts} if selected_decision else {}),
         }
+
+    def expected_decision(reasons: list[str]) -> DecisionProjection:
+        return project_decision(
+            decision_facts,
+            effective_score=effective_score,
+            coverage=coverage["coveragePercent"],
+            revision=SOURCE_REVISION_ASSERTED in provenance_signals,
+            digest=PACKAGE_DIGEST_ASSERTED in provenance_signals,
+            runtime_verified=runtime_verified,
+            critical=critical_findings > 0,
+            high=high_findings > 0,
+            policy_pass=policy_pass,
+            release=release is not None,
+            score_reasons=reasons,
+        )
 
     try:
         reply = runtime_answer(
             "native-scanner-score-dimensions-v1",
             "scanner-score-dimensions",
-            request,
+            RequestWithFeatures(request),
             output_limit=4096,
             deadline=time.monotonic() + 5.0,
         )
@@ -228,7 +252,7 @@ def _score_dimensions(
         raise NativeScoreDimensionsUnavailableError(error) from None
     if reply is None and not selected and release is None:
         # The standalone scanner wheel and older peers still publish reports.
-        return _legacy_score_dimensions(
+        dimensions, total, reasons = _legacy_score_dimensions(
             effective_score=effective_score,
             coverage=coverage,
             has_identity=has_identity,
@@ -238,9 +262,18 @@ def _score_dimensions(
             high_findings=high_findings,
             policy_pass=policy_pass,
         )
+        return dimensions, total, expected_decision(reasons)
     if (
         reply is None
-        or set(reply) != {"schema", "scoreVersion", "scoreDimensions", "weightedScore", "reasonCodes"}
+        or set(reply)
+        != {
+            "schema",
+            "scoreVersion",
+            "scoreDimensions",
+            "weightedScore",
+            "reasonCodes",
+            *({"decision"} if selected_decision else set()),
+        }
         or reply["schema"] != "guard.scanner-score-dimensions.v1"
         or reply["scoreVersion"] != version
     ):
@@ -290,7 +323,13 @@ def _score_dimensions(
     total, expected_reasons = _v4_total(validated, critical_findings > 0 or not policy_pass, high_findings > 0)
     if weighted != total or reasons != expected_reasons:
         raise NativeScoreDimensionsUnavailableError(error)
-    return validated, weighted, expected_reasons
+    decision = expected_decision(expected_reasons)
+    if selected_decision:
+        native_decision = reply["decision"]
+        if native_decision != decision:
+            raise NativeScoreDimensionsUnavailableError(error)
+        decision = cast(DecisionProjection, native_decision)
+    return validated, weighted, decision
 
 
 def evaluate_security_score(
@@ -322,11 +361,16 @@ def evaluate_security_score(
     if not completed:
         # Keep the input score for diagnostics without awarding unsupported static points.
         effective_score = 0
-    coverage_complete = checks_complete and not incomplete_integrations and coverage["analyzerGapCount"] == 0
-    confidence = "medium" if has_identity else "low"
-    if has_revision and has_digest and runtime_verified and coverage_complete and freshness == "fresh":
-        confidence = "high"
-    score_dimensions, security_score, score_reason_codes = _score_dimensions(
+    decision_facts: DecisionFacts = {
+        "checks_complete": checks_complete,
+        "incomplete_integrations": incomplete_integrations,
+        "analyzer_complete": coverage["analyzerGapCount"] == 0,
+        "analyzer_gaps": coverage["analyzerGapCount"] > 0,
+        "verify_pass": bool(verify_pass),
+        "freshness": freshness,
+        "repository_policy": security_result is not None and security_result.findings != result.findings,
+    }
+    score_dimensions, security_score, decision = _score_dimensions(
         effective_score=effective_score,
         coverage=coverage,
         has_identity=has_identity,
@@ -335,64 +379,21 @@ def evaluate_security_score(
         critical_findings=critical_findings,
         high_findings=high_findings,
         policy_pass=policy_pass,
+        decision_facts=decision_facts,
         release=release,
     )
 
-    if critical_findings > 0 or not policy_pass:
-        safety_gate = "blocked"
-        tier = "blocked"
-    elif freshness == "stale" or high_findings > 0 or not coverage_complete or not verify_pass:
-        safety_gate = "review"
-        tier = "reviewed"
-    elif confidence == "high" and min(effective_score, coverage["coveragePercent"]) >= 90:
-        safety_gate = "pass"
-        tier = "verified"
-    else:
-        safety_gate = "pass"
-        tier = "reviewed"
-
-    reason_codes: list[str] = []
-    if critical_findings:
-        reason_codes.append("critical_finding")
-    if not policy_pass:
-        reason_codes.append("policy_failed")
-    if high_findings:
-        reason_codes.append("high_finding")
-    if incomplete_integrations:
-        reason_codes.append("incomplete_integration")
-    elif coverage["analyzerGapCount"] > 0:
-        reason_codes.append("analyzer_coverage_incomplete")
-    if not checks_complete:
-        reason_codes.append("check_coverage_incomplete")
-    if not has_identity:
-        reason_codes.append("source_identity_missing")
-    elif not incomplete_integrations:
-        reason_codes.append("source_identity_asserted")
-    if not verify_pass:
-        reason_codes.append("runtime_not_observed" if release is not None else "verification_failed")
-    if runtime_verified:
-        reason_codes.append("behavior_evidence_verified")
-    if freshness == "stale":
-        reason_codes.append("evidence_stale")
-    elif freshness == "unknown":
-        reason_codes.append("evidence_freshness_unknown")
-    reason_codes.extend(score_reason_codes)
-    if security_result is not None and security_result.findings != result.findings:
-        reason_codes.append("repository_policy_applied")
-    if not reason_codes:
-        reason_codes.append("static_checks_complete")
-
     return {
-        "safetyGate": safety_gate,
+        "safetyGate": decision["safetyGate"],
         "securityScore": effective_score,
         "weightedScore": security_score,
         "rawSecurityScore": raw_score,
         "scoreVersion": RELEASE_SCORE_VERSION if release is not None else SECURITY_SCORE_VERSION,
         "scoreDimensions": score_dimensions,
-        "confidence": confidence,
-        "freshness": freshness,
-        "tier": tier,
-        "reasonCodes": reason_codes,
+        "confidence": decision["confidence"],
+        "freshness": decision["freshness"],
+        "tier": decision["tier"],
+        "reasonCodes": decision["reasonCodes"],
     }
 
 
