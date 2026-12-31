@@ -2,8 +2,12 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+#[path = "scanner_score_decision.rs"]
+mod decision;
+
 pub(crate) const COMMAND: &str = "scanner-score-dimensions";
 pub(crate) const FEATURE: &str = "native-scanner-score-dimensions-v1";
+pub(crate) const DECISION_FEATURE: &str = "native-scanner-score-decision-v1";
 const SCHEMA: &str = "guard.scanner-score-dimensions.v1";
 const SCORE_VERSION: &str = "security-score.v4";
 const RELEASE_VERSION: &str = "security-score.v5";
@@ -42,10 +46,18 @@ struct Facts {
     policy_pass: bool,
     #[serde(default, deserialize_with = "present_release")]
     release: Option<Release>,
+    #[serde(default, deserialize_with = "present_decision")]
+    decision: Option<decision::DecisionFacts>,
 }
 
 fn present_release<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Release>, D::Error> {
     Release::deserialize(d).map(Some)
+}
+
+fn present_decision<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<decision::DecisionFacts>, D::Error> {
+    decision::DecisionFacts::deserialize(d).map(Some)
 }
 
 pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
@@ -176,13 +188,40 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
             )
         })
         .collect();
-    Ok(json!({
+    let mut response = json!({
         "schema": SCHEMA,
         "scoreVersion": facts.score_version,
         "scoreDimensions": breakdown,
         "weightedScore": weighted,
         "reasonCodes": reason.into_iter().collect::<Vec<_>>(),
-    }))
+    });
+    if let Some(input) = &facts.decision {
+        if (input.analyzer_complete && input.analyzer_gaps)
+            || (facts.release.is_some()
+                && (!input.checks_complete
+                    || input.incomplete_integrations
+                    || !input.analyzer_complete))
+        {
+            return Err("invalid scanner decision facts".into());
+        }
+
+        response["decision"] = decision::project(
+            input,
+            &decision::ScoreFacts {
+                effective_score: facts.effective_score,
+                coverage: facts.coverage,
+                revision: facts.revision,
+                digest: facts.digest,
+                runtime_verified: facts.runtime_verified,
+                critical: facts.critical,
+                high: facts.high,
+                policy_pass: facts.policy_pass,
+                release: facts.release.is_some(),
+            },
+            reason,
+        );
+    }
+    Ok(response)
 }
 
 // Python round(n / 100) uses nearest, ties to even. Positive integer arithmetic
@@ -203,6 +242,31 @@ mod tests {
             "coverage": 100, "revision": true, "digest": true, "lockfile": false,
             "runtime_verified": true, "critical": false, "high": false, "policy_pass": true,
         })
+    }
+
+    #[test]
+    fn full_decision_preserves_previous_shape_and_gate_precedence() {
+        let mut input = facts();
+        let score = |value: &Value| project(&serde_json::to_vec(value).unwrap()).unwrap();
+        let prior = score(&input);
+        assert!(prior.get("decision").is_none());
+        input["decision"] = json!({
+            "checks_complete":true, "incomplete_integrations":false, "analyzer_complete":true,
+            "analyzer_gaps":false, "verify_pass":true, "freshness":"fresh", "repository_policy":false
+        });
+        let projected = score(&input);
+        assert_eq!(projected["decision"]["safetyGate"], "pass");
+        assert_eq!(projected["decision"]["tier"], "verified");
+        assert_eq!(projected["scoreDimensions"], prior["scoreDimensions"]);
+        input["decision"]["freshness"] = json!("stale");
+        assert_eq!(score(&input)["decision"]["safetyGate"], "review");
+        input["high"] = json!(true);
+        input["critical"] = json!(true);
+        assert_eq!(score(&input)["decision"]["safetyGate"], "blocked");
+        input["decision"]["analyzer_gaps"] = json!(true);
+        assert!(project(&serde_json::to_vec(&input).unwrap()).is_err());
+        input["decision"] = Value::Null;
+        assert!(project(&serde_json::to_vec(&input).unwrap()).is_err());
     }
 
     #[test]

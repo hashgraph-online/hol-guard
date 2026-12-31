@@ -39,10 +39,72 @@ fn bytes(loaded: &Value, key: &str) -> Step<Vec<u8>> {
     decode(loaded.get(key))?.ok_or(INVALID)
 }
 
+/// When a newer installer took ownership, the selected runtime may still
+/// own a pre-upgrade installation. Choose only between verified caller
+/// stamps, never an executable path supplied by the receipt itself.
+pub(super) fn selected_owner(args: &mut Map<String, Value>, text: &str) -> Step<Value> {
+    select_bridge(args, text)?;
+    Ok(args
+        .get("context")
+        .map(|ctx| ctx["caller"]["native_runtime"].clone())
+        .unwrap_or_default())
+}
+
+fn select_bridge(args: &mut Map<String, Value>, text: &str) -> Step<()> {
+    let Some(candidate) = args
+        .get("context")
+        .and_then(|ctx| ctx.get("selected_before_install"))
+        .cloned()
+    else {
+        return Ok(());
+    };
+    let manifest: Value = serde_json::from_str(text).map_err(|_| INVALID)?;
+    let bridge = manifest["packaged_files"]
+        .as_array()
+        .and_then(|files| files.iter().find(|file| file["role"] == "bridge"))
+        .ok_or(INVALID)?;
+    if !["path", "sha256", "size"].iter().all(|key| {
+        bridge
+            .get(*key)
+            .is_some_and(|value| !value.is_null() && value == &candidate[*key])
+    }) {
+        return Ok(());
+    }
+    let ctx = args.get_mut("context").ok_or(INVALID)?;
+    let path = candidate["path"].as_str().ok_or(INVALID)?;
+    let caller = ctx
+        .get_mut("caller")
+        .and_then(Value::as_object_mut)
+        .ok_or(INVALID)?;
+    caller.insert("native_runtime".into(), candidate.clone());
+    if let Some(binary) = ctx
+        .get_mut("env")
+        .and_then(|env| env.get_mut("HOL_GUARD_NATIVE_BINARY"))
+    {
+        *binary = json!(path);
+    }
+    ctx.as_object_mut()
+        .ok_or(INVALID)?
+        .remove("selected_before_install");
+    let config = args.remove("config").ok_or(INVALID)?;
+    args.remove("spec");
+    let launch = args.remove("owner_launch").ok_or(INVALID)?;
+    args.insert("launch".into(), launch);
+    crate::harness_adapter::bind_recovery_launch(args).map_err(|_| INVALID)?;
+    if args.get("config") != Some(&config) {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+
 /// Request: `home`, `config`, `operation_id`, `spec`, `context` and
 /// `package_roots`. Answer: `{"change", "files", "payload", "subject",
 /// "guard_home", "config"}`, the files in the order the plan pins them.
 pub(super) fn prepare(call: &mut Call<'_>) -> Step<Value> {
+    prepare_with_owner(call).map(|(plan, _)| plan)
+}
+
+pub(super) fn prepare_with_owner(call: &mut Call<'_>) -> Step<(Value, Value)> {
     call.budget.hook()?;
     let home = call.home()?;
     let given = call.path("config")?;
@@ -64,6 +126,7 @@ pub(super) fn prepare(call: &mut Call<'_>) -> Step<Value> {
     );
     let manifest_text = std::str::from_utf8(&manifest).map_err(|_| INVALID)?;
     let mut request = call.args.clone();
+    let owner = selected_owner(&mut request, manifest_text)?;
     request.insert("config".to_owned(), json!(config_text));
     let verdict = verify_captured(&request, &retained, manifest_text).map_err(fault)?;
     call.budget.hook()?;
@@ -114,7 +177,10 @@ pub(super) fn prepare(call: &mut Call<'_>) -> Step<Value> {
     };
     compare(&files, "before", false, &ask)?;
     call.budget.hook()?;
-    plan(call, &home, &operation, &config_text, change, files)
+    Ok((
+        plan(call, &home, &operation, &config_text, change, files)?,
+        owner,
+    ))
 }
 
 /// `integrity_status` must be `valid`; anything else names its own refusal.

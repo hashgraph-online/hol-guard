@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::{unavailable, Failure, Outcome, INVALID_COMMAND, SANDBOX_UNAVAILABLE};
 
 /// The reasons a restricted-execution operation may fail with by name.
-const NATIVE_REASONS: [&str; 22] = [
+const NATIVE_REASONS: [&str; 23] = [
     "node_test_restricted_invalid_command",
     "node_test_restricted_sandbox_unavailable",
     "vitest_restricted_invalid_command",
@@ -31,6 +31,7 @@ const NATIVE_REASONS: [&str; 22] = [
     // or credential-named files than the box withholds by name.
     "workspace_contained_protected_file_linked",
     "workspace_contained_link_check_budget",
+    "workspace_contained_link_check_slow",
     "workspace_contained_multi_link_budget",
     "workspace_contained_credential_names_budget",
 ];

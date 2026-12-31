@@ -3,15 +3,23 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
-from ..marketplace_support import load_marketplace_context, marketplace_label, validate_marketplace_path_requirements
+from ..marketplace_support import (
+    MarketplaceContext,
+    load_marketplace_context,
+    marketplace_label,
+    validate_marketplace_path_requirements,
+)
 from ..models import CheckResult, Finding, Severity
 
 
-def check_marketplace_json(plugin_dir: Path) -> CheckResult:
+def check_marketplace_json(
+    plugin_dir: Path, *, _loader: Callable[[Path], MarketplaceContext | None] | None = None
+) -> CheckResult:
     try:
-        context = load_marketplace_context(plugin_dir)
+        context = (_loader or load_marketplace_context)(plugin_dir)
     except json.JSONDecodeError:
         return CheckResult(
             name="marketplace.json valid",
@@ -195,9 +203,11 @@ def check_marketplace_json(plugin_dir: Path) -> CheckResult:
     )
 
 
-def check_policy_fields(plugin_dir: Path) -> CheckResult:
+def check_policy_fields(
+    plugin_dir: Path, *, _loader: Callable[[Path], MarketplaceContext | None] | None = None
+) -> CheckResult:
     try:
-        context = load_marketplace_context(plugin_dir)
+        context = (_loader or load_marketplace_context)(plugin_dir)
     except json.JSONDecodeError:
         return CheckResult(
             name="Policy fields present",
@@ -271,9 +281,14 @@ def check_policy_fields(plugin_dir: Path) -> CheckResult:
     )
 
 
-def check_sources_safe(plugin_dir: Path) -> CheckResult:
+def check_sources_safe(
+    plugin_dir: Path,
+    *,
+    _loader: Callable[[Path], MarketplaceContext | None] | None = None,
+    _validator: Callable[[MarketplaceContext, dict[str, object]], str | None] | None = None,
+) -> CheckResult:
     try:
-        context = load_marketplace_context(plugin_dir)
+        context = (_loader or load_marketplace_context)(plugin_dir)
     except json.JSONDecodeError:
         context = None
     except ValueError:
@@ -295,7 +310,7 @@ def check_sources_safe(plugin_dir: Path) -> CheckResult:
         if not isinstance(plugin, dict):
             unsafe.append(f"plugin[{index}]=invalid-entry")
             continue
-        issue = validate_marketplace_path_requirements(context, plugin)
+        issue = (_validator or validate_marketplace_path_requirements)(context, plugin)
         if issue is not None:
             unsafe.append(f"plugin[{index}]={issue}")
 
@@ -329,9 +344,15 @@ def check_sources_safe(plugin_dir: Path) -> CheckResult:
     )
 
 
-def run_marketplace_checks(plugin_dir: Path) -> tuple[CheckResult, ...]:
+def _legacy_run_marketplace_checks(plugin_dir: Path) -> tuple[CheckResult, ...]:
     return (
         check_marketplace_json(plugin_dir),
         check_policy_fields(plugin_dir),
         check_sources_safe(plugin_dir),
     )
+
+
+def run_marketplace_checks(plugin_dir: Path) -> tuple[CheckResult, ...]:
+    from .marketplace_native import native_marketplace_checks
+
+    return native_marketplace_checks(plugin_dir)

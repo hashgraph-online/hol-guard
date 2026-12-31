@@ -98,12 +98,14 @@ def _contained_cli_command(facts: _LauncherFacts) -> tuple[str, ...]:
     return tuple(command)
 
 
-def _native_runtime() -> dict[str, object] | None:
+def _native_runtime(deadline: float | None = None) -> dict[str, object] | None:
     """The validated native runtime the native side launches hooks and MCP
     relays through: its path, size, digest and features, or None."""
     from .native_runtime import native_runtime_status
 
-    return runtime_facts(native_runtime_status())
+    return runtime_facts(
+        native_runtime_status() if deadline is None else native_runtime_status(deadline_monotonic=deadline)
+    )
 
 
 def runtime_facts(status: NativeRuntimeStatus) -> dict[str, object] | None:
@@ -172,7 +174,7 @@ def _attest_facts() -> dict[str, object]:
     }
 
 
-def caller_identity() -> dict[str, object]:
+def caller_identity(*, deadline: float | None = None) -> dict[str, object]:
     """This process's interpreter, frozen state, launchers, package root and version."""
     from ..version import __version__
     from .stable_guard_cli import (
@@ -199,6 +201,6 @@ def caller_identity() -> dict[str, object]:
         "package_root": str(Path(__file__).resolve().parents[2]),
         "version": __version__,
         "windows_base_prefix": sys.base_prefix if sys.platform == "win32" else None,
-        "native_runtime": _native_runtime(),
+        "native_runtime": _native_runtime() if deadline is None else _native_runtime(deadline),
         "attest_facts": None if frozen else _attest_facts(),
     }

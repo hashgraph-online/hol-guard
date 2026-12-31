@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from contextlib import suppress
+from copy import deepcopy
 from functools import partial
 from pathlib import Path
 from typing import Any, Final
@@ -67,7 +68,7 @@ CURSOR_FROZEN: Final[dict[str, tuple[str, int]]] = {
 _DEFAULTS: Final = _CONTRACT["defaults"]
 _EVENT_KINDS: Final = _CONTRACT["events"]
 _EVENT_PREFIX_KINDS: Final = _CONTRACT["event_prefixes"]
-_ENVELOPES: Final = _CONTRACT["envelopes"]
+_ENVELOPES: Final = OFFLINE_AVAILABILITY["frozen_envelopes"]
 CLI_FAILURE_DELIVERY: Final = _CONTRACT["cli_failure_delivery"]
 CLI_BRIDGE_OUTAGE: Final[dict[str, str]] = _CONTRACT["cli_bridge_outage"]
 
@@ -76,24 +77,21 @@ RENDER_UNAVAILABLE_REASON: Final = str(_DEFAULTS["reason"])
 PROMPT_UNAVAILABLE_REASON: Final = str(_DEFAULTS["prompt_reason"])
 
 
-def _fill(template: object, values: Mapping[str, str]) -> object:
-    """Copy a contract envelope, replacing whole-string placeholders only."""
-
-    if isinstance(template, str):
-        return values.get(template, template)
-    if isinstance(template, dict):
-        return {key: _fill(value, values) for key, value in template.items()}
-    if isinstance(template, list):
-        return [_fill(item, values) for item in template]
-    return template
+def _fill(template: Mapping[str, Any], **values: str) -> dict[str, object]:
+    """Copy the frozen Rust reply and bind only the listed scalar slots."""
+    body: dict[str, Any] = deepcopy(template["body"])
+    for name, path in template["slots"]:
+        if name in values:
+            parent: Any = body
+            for key in path[:-1]:
+                parent = parent[key]
+            parent[path[-1]] = values[name]
+    return body
 
 
 def _envelope(kind: str, harness: str, **values: str) -> dict[str, object]:
     table = _ENVELOPES[kind]
-    template = table.get(canonical_harness(harness), table["*"])
-    filled = _fill(template, {f"${name}": value for name, value in values.items()})
-    assert isinstance(filled, dict)
-    return filled
+    return _fill(table.get(canonical_harness(harness), table["*"]), **values)
 
 
 def kept_for_retry(harness: str, *, guard_home: Path | None = None, deadline: float | None = None) -> dict[str, object]:
@@ -221,8 +219,7 @@ def offline_worker_delivery(harness: str, event: str, *, expired: bool) -> tuple
     family = plan["families"][fail_closed_event_kind(event)]
     exact = plan["events"].get(event, {})
     row = exact.get(host, exact.get("*", family.get(host, family["*"])))
-    document = _fill(row.get("expired", row["document"]) if expired else row["document"], {"$event_name": event})
-    assert isinstance(document, dict)
+    document = _fill(row.get("expired", row["document"]) if expired else row["document"], event_name=event)
     return document, "expired" in row and not expired
 
 
@@ -262,9 +259,7 @@ def fail_closed_response(
     if missing_worker:
         template = OFFLINE_AVAILABILITY["structured"].get(event_name, {}).get(canonical_harness(harness))
         if isinstance(template, dict):
-            document = _fill(template, {"$reason": reason, "$reason_code": reason_code})
-            assert isinstance(document, dict)
-            return document
+            return _fill(template, reason=reason, reason_code=reason_code)
     if guard_home is not None:
         with suppress(OSError, RuntimeError, TypeError, ValueError):
             rendered = native_render_fail_closed_response(

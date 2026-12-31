@@ -239,14 +239,24 @@ def test_inventory_snapshot_attaches_local_plugin_trust_resolution(tmp_path: Pat
     assert layer_evidence.get("source") == "hol-guard-local-baseline"
 
 
+@pytest.mark.parametrize("failure", ["claims", "rubric"])
 def test_inventory_snapshot_keeps_an_item_whose_trust_claims_are_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    failure: str,
 ) -> None:
     def unavailable(*_args: object, **_kwargs: object) -> dict[str, object]:
         raise NativeRunnerAuthorityError("native_response_too_large")
 
     monkeypatch.setattr(aibom_trust_metadata, "native_runner_authority", unavailable)
+    if failure == "rubric":
+        from codex_plugin_scanner import trust_plugin_scoring
+
+        def dispatched_refusal(*_args, **kwargs):
+            kwargs["on_dispatch"]()
+            return None
+
+        monkeypatch.setattr(trust_plugin_scoring, "runtime_answer", dispatched_refusal)
     _write_good_plugin(tmp_path)
     snapshot = _snapshot_for_artifact(
         artifact=GuardArtifact(

@@ -54,7 +54,10 @@ sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
   than `rev-parse`, a program or a test file Guard cannot read. The code also holds the sockets
   below a server's `listen` to the local address. It does not run in worker threads or in other
   programs, so Guard reads the program for those, and a program that names a module in a worked-out
-  way asks first. A program can still hide such a use from any reading.
+  way, by a full path or by a `file:` address asks first. Guard does not read installed packages:
+  the code holds the servers a package starts in Node itself, but not in a worker thread or a program
+  of its own, and a Bun or Deno server that loads a package asks first. A program can still hide such
+  a use from any reading.
   An older Node than 18.18 does not know the option that loads the code, so a server there stops
   with an error before it starts. On macOS a program may also
   reserve a TCP port, because a common pytest plugin does so at startup, but it cannot listen on it
@@ -216,6 +219,8 @@ holds it.
 - `destructive-delete` and `restorable-history-stop`: removing the workspace (`destroys_workspace`,
   `find_delete`, `leaves_workspace`, `rsync_replaces_work`) and losing work Git does not hold
   (`loses_work`), plus a destructive Git verb (`keeps_destructive_git_review`).
+- `moved-file-overwrite-stop`: writing over a file under the name the same command just gave it
+  (`overwrites_what_it_moved`), also when a script handed to a shell takes both steps.
 - `literal-secret-screen`: a literal secret or identification number in the command text, which is
   already in the transcript (`holds_literal_secret`, `echoes_ssn`).
 - `git-metadata-write-screen`: a write into a repository's `.git` folder (`names_git_metadata`,

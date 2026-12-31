@@ -721,6 +721,11 @@ fn probe(
         && effective
             .iter()
             .any(|(key, value)| key.starts_with("filter.") && !value.is_empty());
+    // The filter proof waits on Git several times over, and none of the
+    // repository checks at the end depend on what it finds. A monitor is
+    // switched off and no missing object is fetched, as established above.
+    let ahead =
+        has_filters.then(|| super::git_probe::ahead::ask(&command, operation, remaining, deadline));
     let filters_unused = !has_filters
         || filters::unused(
             &binary,
@@ -737,6 +742,7 @@ fn probe(
             },
             diff_tracked::tracked_only(operation, &remaining[1..]).as_deref(),
         )?;
+    drop(ahead);
     // A child told to page with no program of its own reads `core.pager`
     // itself, so the setting is read before the loop takes the map.
     let core_pager = effective

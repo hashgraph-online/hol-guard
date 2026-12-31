@@ -130,14 +130,7 @@ fn op_request(op: &str, fields: &[(&str, Value)]) -> Map<String, Value> {
 
 /// The spec the publication expects, with whether a workspace may rebind.
 pub(super) fn spec_of(ctx: &Ctx, facts: &Facts<'_>) -> Owned<Value> {
-    let mut spec = codex_spec::build(ctx, &facts.launch, &Map::new()).map_err(stopped)?;
-    let rebinding = facts
-        .launch
-        .get("workspace_explicit")
-        .and_then(Value::as_bool)
-        != Some(true);
-    spec["workspace_rebinding_allowed"] = json!(rebinding);
-    Ok(spec)
+    codex_spec::publication_spec(ctx, &facts.launch).map_err(stopped)
 }
 
 /// `load_hook_manifest_baseline`: the prior authenticated manifest, `None`

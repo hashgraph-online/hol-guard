@@ -472,9 +472,15 @@ def _assert_containment_routed_by_resident() -> None:
         or '"outage": ["outage"]' not in handoff
         or '"outage": {"failure": "outage"}' not in handoff
         or "handoff = handoff_plan(route)" not in daemon
-        or "terminal = _SETTLEMENT[outcomes[int(failure is not None)][int(callback is not None)]]" not in daemon
-        or 'outage = _OUTAGES[terminal["failure"]]' not in daemon
-        or 'return unavailable(code, reason=outage.get("reason"))' not in daemon
+        or "compile_delivery(&mut plan)" not in handoff
+        or 'outcomes[name] = json!({"outage": plan["outages"][failure]})' not in handoff
+        or 'let key = finish[failed][returned].as_str().unwrap_or("invalid")' not in handoff
+        or 'handoff["delivery"] = json!([row(0), row(1)])' not in handoff
+        or 'handoff["delivery"]' not in daemon
+        or "terminal = outcomes[int(failure is not None)][int(callback is not None)]" not in daemon
+        or 'if (outage := terminal.get("outage")) is not None:' not in daemon
+        or 'return unavailable( failure if failure is not None else outage["reason_code"], reason=outage.get("reason") )'
+        not in " ".join(daemon.split())
         or 'edge.get("containment_rewrite")' in daemon
     ):
         raise RuntimeError("daemon sink routing does not answer an unmarked edge with the outage")

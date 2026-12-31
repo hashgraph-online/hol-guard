@@ -31,6 +31,7 @@ pub(crate) fn plain_actions() -> Value {
 pub(crate) const LEGACY_FEATURE: &str = "local-cli-hook-grant-plan-v1";
 pub(crate) const WIDENING_FEATURE: &str = "local-cli-hook-grant-plan-v2";
 pub(crate) const FEATURE: &str = "local-cli-hook-grant-plan-v3";
+pub(crate) const CLIENT_FEATURE: &str = "local-cli-hook-client-settlement-v1";
 pub(crate) const REPLY_FEATURE: &str = "local-cli-hook-grant-reply-v1";
 pub(crate) const COMMAND: &str = "local-cli-hook-grant-plan";
 
@@ -157,6 +158,58 @@ pub(crate) fn plan(input: &[u8]) -> Result<Value, String> {
         }
         _ => Err(invalid.into()),
     }
+}
+
+/// Only the launcher can attach a settlement. The resident, including a
+/// previous version, receives the unchanged observation exactly once.
+pub(crate) fn prepare(bytes: &[u8]) -> Option<Vec<u8>> {
+    let rest = bytes.strip_prefix(br#"{"operation": "local_cli_hook_checked","#)?;
+    Some([br#"{"operation": "local_cli_hook","#.as_slice(), rest].concat())
+}
+
+// Do not turn a received but unverifiable block into a transport miss.
+// Omit the binding so the caller raises its verification failure.
+pub(crate) fn rejected() -> Vec<u8> {
+    json!({
+        "schema": guard_contracts::LOCAL_CLI_HOOK_RESULT_SCHEMA,
+        "status": "error",
+        "client_settlement": {"invalid": true}
+    })
+    .to_string()
+    .into_bytes()
+}
+
+pub(crate) fn project(bytes: &[u8], reply: &[u8]) -> Option<Vec<u8>> {
+    use guard_contracts::{LocalCliHookRequestV1, LOCAL_CLI_HOOK_REQUEST_SCHEMA};
+    let envelope = crate::strict_json_value(bytes).ok()?;
+    if envelope["operation"] != "local_cli_hook" {
+        return None;
+    }
+    let request: LocalCliHookRequestV1 =
+        serde_json::from_value(envelope["request"].clone()).ok()?;
+    if request.schema != LOCAL_CLI_HOOK_REQUEST_SCHEMA {
+        return None;
+    }
+    let digest = crate::local_cli_hook_op::request_digest(&request).ok()?;
+    let mut response = crate::strict_json_value(reply).ok()?;
+    if !response.is_object() || response.get("client_settlement").is_some() {
+        return None;
+    }
+    let verdict = settle(&json!({
+        "request_id": request.request_id,
+        "request_sha256": digest,
+        "current_action": request.current_action,
+        "current_reason_code": request.current_reason_code,
+        "grant_allowed": request.grant_allowed,
+        "reply": response,
+    }))
+    .unwrap_or_else(|| json!({"unbound": true}));
+    if serde_json::to_vec(&verdict).ok()?.len() > 64 * 1024 {
+        return None;
+    }
+    response["client_settlement"] = verdict;
+    let encoded = serde_json::to_vec(&response).ok()?;
+    (encoded.len() <= crate::MAX_NATIVE_RESPONSE_BYTES).then_some(encoded)
 }
 
 /// Only the request binding and reply travel to this verifier. In particular,

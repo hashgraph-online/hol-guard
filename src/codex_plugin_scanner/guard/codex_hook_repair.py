@@ -8,7 +8,7 @@ persisted.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -25,7 +25,6 @@ from .codex_hook_recovery import (
     recover_hook_publication,
 )
 from .native_owned import CodexInstallOwner, require_codex_install_owner
-from .native_runtime import NativeRuntimeIdentity
 from .native_transition_files import claim_repair, require_deadline
 from .native_transition_files import publication as publication_record
 from .runtime_transition import (
@@ -38,33 +37,6 @@ from .runtime_transition import (
 if TYPE_CHECKING:
     from .runtime_transition_admission import NativeProtectionAdmission
     from .store import GuardStore
-
-
-def prepare_codex_hook_repair_verification(
-    plan: PreparedCodexHookRepair,
-    *,
-    expected_runtime: NativeRuntimeIdentity,
-    workspace: Path,
-    deadline_monotonic: float,
-) -> PreparedCodexHookRepair:
-    """Pin a native comparison identity before exact approval; never launch it.
-
-    The caller derives this comparison identity from its validated Core
-    inspection. A path alone conveys no runtime selection or native proof.
-    The configured-hook observer must subsequently prove the actual digest.
-    """
-    require_deadline(deadline_monotonic)
-    native: dict[str, object] = {
-        "path": str(expected_runtime.path),
-        "size": expected_runtime.size,
-        "mtime_ns": expected_runtime.mtime_ns,
-        "sha256": expected_runtime.sha256,
-    }
-    with inverse_recovery_budget(deadline_monotonic), hook_validation_deadline(deadline_monotonic):
-        bound = plan.bound_verification_files(native, workspace, _INVERSE_DEADLINE.get() or deadline_monotonic)
-        prepared = replace(plan, files=bound, native_runtime=expected_runtime, verification_workspace=workspace)
-    require_deadline(deadline_monotonic)
-    return prepared
 
 
 class CodexHookRepairError(TransitionError):
@@ -100,8 +72,12 @@ class CodexHookRepairAuthorization:
     def check(self) -> None:
         self._check()
 
-    def _check(self, publication: PendingCodexHookRepair | None = None) -> None:
+    def _check(
+        self, publication: PendingCodexHookRepair | None = None, *, stage: str | None = None
+    ) -> dict[str, object] | None:
         require_deadline(self.deadline_monotonic)
+        if self.grant.subject != self.approved_subject:
+            raise TransitionError("authority_repair_authorization_invalid")
         if publication is not None and publication.authorization is not self:
             raise TransitionError("authority_repair_authorization_invalid")
         owner = _owner_and_pending(self.plan, publication)
@@ -113,6 +89,11 @@ class CodexHookRepairAuthorization:
         fields: dict[str, object]
         if publication is not None and bound:
             fields = {**self.plan._fields(), "repair_identity": publication.binding[0]}
+            if stage is not None:
+                self._validate_grant()
+                fields.update(
+                    compare_bound=True, stage=stage, approved_subject=self.approved_subject, now=time.monotonic()
+                )
         elif publication is not None:
             checked = self.plan._checked()
             assert_legacy_publication(publication, owner.operation_id, checked["payload"])
@@ -134,8 +115,19 @@ class CodexHookRepairAuthorization:
             publication=None if publication is None else publication.publication_monotonic,
             **fields,
         )
+        compared = None
         if bound and answer is not True:
-            raise TransitionError("native_transition_invalid")
+            if (
+                stage is None
+                or not isinstance(answer, dict)
+                or answer.get("compared") != ("after" if stage == "observe" else stage)
+            ):
+                raise TransitionError("native_transition_invalid")
+            compared = answer
+        self._validate_grant()
+        return compared
+
+    def _validate_grant(self) -> None:
         validate_grant(
             self.authority_home,
             self.grant,
@@ -148,9 +140,12 @@ class CodexHookRepairAuthorization:
         )
 
     def _compare(self, stage: str, pending: PendingCodexHookRepair | None = None) -> dict[str, object]:
-        self._check(pending)
         with inverse_recovery_budget(self.deadline_monotonic), hook_validation_deadline(self.deadline_monotonic):
-            answer = self.plan.compare(stage, self.approved_subject, _INVERSE_DEADLINE.get() or self.deadline_monotonic)
+            answer = self._check(pending, stage=stage)
+            if answer is None:
+                answer = self.plan.compare(
+                    stage, self.approved_subject, _INVERSE_DEADLINE.get() or self.deadline_monotonic
+                )
         self._check(pending)
         return answer
 

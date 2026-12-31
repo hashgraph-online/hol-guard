@@ -1,0 +1,119 @@
+//! The modules a program beside or at a server loads.
+//!
+//! A module of the project is read like the program itself, so each has to be
+//! named in a way the reader follows. Installed packages are not read: under
+//! Node the start-up code holds the servers they start, and under Bun or Deno,
+//! which do not run it, only built-in modules are accepted.
+
+use std::path::PathBuf;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use super::super::{loopback, NODE_RELATIVE};
+use super::{
+    changes_directory, launched_program, program, read_graph, sources_stay, Entry, Language,
+    PathContext, Program,
+};
+
+/// A load of a module. A comment before the name hides it from the reader.
+static LOADS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\brequire\b|\bimport\s*\(|\b(?:from|import)\s*(?:["'`]|/\*)"#).unwrap()
+});
+/// The forms in which the name is written out.
+static WRITTEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"^(?:(?:require|import)\s*\(\s*(?:"([^"'`\\\n]*)"|'([^"'`\\\n]*)')\s*[),]|(?:from|import)\s*(?:"([^"'`\\\n]*)"|'([^"'`\\\n]*)')|require\s*\.\s*(?:main|resolve)\b|require[ \t]+(?P<word>\w+))"#,
+    )
+    .unwrap()
+});
+/// A file beside the program, a built-in module or an installed package. A
+/// full path, a `file:` address, `..` alone and a name from the `imports` of
+/// `package.json` also lead to a file of the project, which would go unread.
+static FOLLOWED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:\.{1,2}/[^%?#]+|node:[a-z_0-9/]+|bun:test|[@A-Za-z0-9][\w@./+-]*)$").unwrap()
+});
+static BUILT_IN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:\.{1,2}/.+|node:.+|bun:test|(?:assert|buffer|crypto|events|fs|http|http2|https|net|os|path|perf_hooks|querystring|readline|stream|string_decoder|timers|tls|tty|url|util|zlib)(?:/[a-z]+)?)$",
+    )
+    .unwrap()
+});
+
+/// The name each load gives, `None` where it gives none that can be read. A
+/// mention that loads nothing is left out.
+fn names(code: &str) -> impl Iterator<Item = Option<&str>> {
+    LOADS.find_iter(code).filter_map(|load| {
+        let Some(found) = WRITTEN.captures(&code[load.start()..]) else {
+            return Some(None);
+        };
+        if let Some(name) = (1..=4).find_map(|group| found.get(group)) {
+            return Some(Some(name.as_str()));
+        }
+        // In a sentence a word follows. TypeScript's `require as any` is the
+        // function itself, which may then be called with any name.
+        found
+            .name("word")
+            .is_some_and(|word| matches!(word.as_str(), "as" | "satisfies"))
+            .then_some(None)
+    })
+}
+
+/// Whether every module the program loads is named in plain text, in a form
+/// whose file is read.
+pub(super) fn named(code: &str) -> bool {
+    names(code).all(|name| name.is_some_and(|name| FOLLOWED.is_match(name)))
+}
+
+/// Whether the program loads no installed package.
+pub(super) fn all_built_in(code: &str) -> bool {
+    names(code).all(|name| name.is_some_and(|name| BUILT_IN.is_match(name)))
+}
+
+/// Whether the program given in the text of the segment at `at` and the
+/// project modules it loads are all read, and start no server that leaves this
+/// machine. True for a segment that runs no such program.
+pub(super) fn inline_stays(
+    segments: &[crate::CommandSegmentV1],
+    at: usize,
+    context: PathContext<'_>,
+) -> bool {
+    let Some(segment) = segments.get(at) else {
+        return false;
+    };
+    let Some((Language::Node, Program::Inline(source), false)) = launched_program(segment) else {
+        return true;
+    };
+    let moved = segments[..at].iter().any(changes_directory);
+    let entry = Entry::Text {
+        source: source.to_owned(),
+        directory: context.cwd.filter(|_| !moved).map(PathBuf::from),
+    };
+    read_graph(Language::Node, entry)
+        .is_some_and(|(sources, complete)| complete && sources_stay(program(segment), &sources))
+}
+
+/// Whether the files read for the segment at `at` are still the ones it runs:
+/// no other step, as `cp open.js helper.js`, may have replaced one.
+pub(super) fn unchanged(segments: &[crate::CommandSegmentV1], at: usize, launch: usize) -> bool {
+    let segment = &segments[at];
+    let reads = match launched_program(segment) {
+        Some((Language::Node, Program::Script(_), false)) => at != launch,
+        Some((Language::Node, Program::Inline(source), false)) => NODE_RELATIVE.is_match(source),
+        Some((Language::Node, Program::Stdin, false)) => {
+            segment.arguments.iter().any(|word| word == "--test")
+        }
+        _ => false,
+    };
+    if !reads {
+        return true;
+    }
+    let others: Vec<_> = segments
+        .iter()
+        .enumerate()
+        .filter(|(other, _)| *other != at && *other != launch)
+        .map(|(_, segment)| segment.clone())
+        .collect();
+    // No place is left out: `at` and the launch are already gone.
+    !loopback::may_rewrite(&others, others.len())
+}

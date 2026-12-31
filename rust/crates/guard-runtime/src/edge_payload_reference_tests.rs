@@ -124,3 +124,19 @@ fn a_reference_with_a_short_key_or_nonce_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_reference_may_describe_a_read_file_but_not_another_reference() {
+    let mut read = inner();
+    read["guard_source_ref"] = json!({"version": 1, "path": "notes.md"});
+    let (_directory, outer) = written_reference(&read);
+    assert_eq!(resolve(&outer, &std::env::temp_dir()).unwrap(), read);
+
+    let mut nested = inner();
+    nested["guard_payload_ref"] = json!({"version": 1});
+    let (_directory, outer) = written_reference(&nested);
+    assert_eq!(
+        resolve(&outer, &std::env::temp_dir()).unwrap_err(),
+        "native_hook_payload_ref_payload_invalid"
+    );
+}

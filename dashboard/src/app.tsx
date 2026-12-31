@@ -460,6 +460,15 @@ export function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
+  const hasReadyRuntimeRef = useRef(false);
+  const consecutiveRuntimeTimeoutsRef = useRef(0);
+  useEffect(() => {
+    if (runtime.kind === "ready") {
+      hasReadyRuntimeRef.current = true;
+      consecutiveRuntimeTimeoutsRef.current = 0;
+    }
+  }, [runtime.kind]);
+
   useEffect(() => {
     let cancelled = false;
     let pollId: number | undefined;
@@ -538,12 +547,23 @@ export function App() {
       const runtimeSnapshot = fetchRuntimeSnapshot({ includeItems: false, includeReceipts: needsRuntimeReceipts })
         .then((snapshot) => {
           if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
+            hasReadyRuntimeRef.current = true;
+            consecutiveRuntimeTimeoutsRef.current = 0;
             setRuntime({ kind: "ready", snapshot });
           }
         })
         .catch((error: unknown) => {
           if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
             const message = error instanceof Error ? error.message : runtimeErrorMessage;
+            const isTransientTimeout = /^guard did not answer in time\.?$/i.test(message.trim());
+            if (hasReadyRuntimeRef.current && isTransientTimeout) {
+              consecutiveRuntimeTimeoutsRef.current += 1;
+              if (consecutiveRuntimeTimeoutsRef.current < 2) {
+                return;
+              }
+            } else {
+              consecutiveRuntimeTimeoutsRef.current = 0;
+            }
             setRuntime({ kind: "error", message });
           }
         });

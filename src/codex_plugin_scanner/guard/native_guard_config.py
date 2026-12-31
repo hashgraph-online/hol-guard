@@ -347,6 +347,14 @@ def _spawn_resolve(request_text: str, path: Path, deadline: float) -> dict[str, 
     return cast("dict[str, Any]", result)
 
 
+def cluster_access_enabled(guard_home: Path) -> bool:
+    """Check native policy without reusing a cached sign-in decision."""
+    deadline = time.monotonic() + GUARD_CONFIG_LOAD_TIMEOUT_SECONDS
+    path, _ = _runtime_identity(deadline)
+    request = json.dumps({"schema": "guard-cluster-access.v1", "guard_home": str(guard_home)})
+    return _run(GUARD_CONFIG_LOAD_COMMAND, request, path, deadline).get("enabled") is True
+
+
 def load_native_guard_config(
     guard_home: Path,
     workspace: Path | None,

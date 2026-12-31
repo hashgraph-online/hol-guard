@@ -20,12 +20,14 @@ use super::{code_lines, read_graph, resolve, Entry, Language, PathContext, NODE_
 /// Runs in each Node process before its program. It is handed over inside the
 /// option itself, so no file in the box can replace it. A connection to the
 /// second listener is counted as the server's own, so closing the server stops
-/// both and waits for the connections of both. The last part holds the sockets
+/// both and waits for the connections of both. A server that listens again
+/// after a failure drops the second listener it was still waiting to open. The last part holds the sockets
 /// below `listen` to the same addresses, however the program reaches them.
 const NODE_START_UP: &str = r#"import net from "node:net";
 const { apply } = Reflect;
 const { listen, close } = net.Server.prototype;
 const twins = new WeakMap();
+const waiting = new WeakMap();
 const near = (host) => host === "localhost" || host === "127.0.0.1" || host === "::1";
 const both = (host) => !host || /^\[?[0:]*:[0:]*\]?$/.test(host);
 const twin = (server) => {
@@ -43,7 +45,10 @@ const twin = (server) => {
   apply(listen, other, [{ port, host: "::1" }]);
 };
 const start = (server, options, done) => {
-  if (both(options.host)) server.once("listening", () => twin(server));
+  const open = () => twin(server);
+  if (waiting.has(server)) server.off("listening", waiting.get(server));
+  waiting.set(server, open);
+  if (both(options.host)) server.once("listening", open);
   const host = near(options.host) ? options.host : "127.0.0.1";
   return apply(listen, server, [{ ...options, host }, ...done]);
 };
@@ -183,20 +188,10 @@ static ENV_OPTION: LazyLock<Regex> =
 /// read, an environment it replaced, or what lies below `listen`.
 static LOSES_START_UP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"NODE_OPTIONS|\bworker_threads\b|\binspector\b|\bdgram\b|\bgetBuiltinModule\b|\bcreateRequire\b|\b_(?:listen2|createServerHandle|setupListenHandle)\b|\bprocess\s*\.\s*(?:binding|_linkedBinding)\b|\bprocess\s*\.\s*env\s*=[^=]|\bprocess\s*\[|\beval\s*\(|\bnew\s+Function\b|["'](?:node:)?vm["']|\bsetup(?:Primary|Master)\b"#,
+        r#"NODE_OPTIONS|\bworker_threads\b|\binspector\b|\bdgram\b|\bgetBuiltinModule\b|\bcreateRequire\b|\b_(?:listen2|createServerHandle|setupListenHandle)\b|\bprocess\s*\.\s*(?:binding|_linkedBinding)\b|\bprocess\s*\.\s*env\s*=[^=]|\bprocess\s*\[|\beval\s*\(|\bnew\s+Function\b|["'](?:node:)?vm["']|\bsetup(?:Primary|Master)\b|\bmain\s*\.\s*require\b|\bmainModule\b|\b_load\b|\bdlopen\b"#,
     )
     .unwrap()
 });
-/// A load of a module, and the forms in which its name is written out.
-static LOADS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"\brequire\b|\bimport\s*\(|\b(?:from|import)\s*["'`]"#).unwrap());
-static LOADS_WRITTEN_NAME: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r#"^(?:(?:require|import)\s*\(\s*(?:"[^"'`\\\n]*"|'[^"'`\\\n]*')\s*[),]|(?:from|import)\s*(?:"[^"'`\\\n]*"|'[^"'`\\\n]*')|require\s*\.\s*(?:main|resolve)\b|require[ \t]+(\w+))"#,
-    )
-    .unwrap()
-});
-
 /// The servers Bun and Deno bring themselves.
 static OWN_SERVER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bBun\b|\bDeno\b|\bserve\b").unwrap());
@@ -234,6 +229,8 @@ pub(super) fn stay_on_this_machine(
     context: PathContext<'_>,
 ) -> bool {
     segments.iter().all(keeps_start_up)
+        && (0..segments.len()).all(|at| modules::unchanged(segments, at, launch))
+        && modules::inline_stays(segments, launch, context)
         && (0..segments.len()).all(|at| test_files::stay(segments, at, at == launch, context))
         && segments
             .iter()
@@ -312,8 +309,10 @@ fn loads_nothing_first(segment: &crate::CommandSegmentV1) -> bool {
         }
         // Options are still read after a program given in the command.
         if matches!(word, "-e" | "--eval" | "-p" | "--print") {
+            // In `-p -e SOURCE` the first option takes no value, and the program
+            // read would be `-e`.
             let source = words.next_if(|source| !source.starts_with('-'));
-            if source.is_some() && std::mem::replace(&mut given, true) {
+            if source.is_none() || std::mem::replace(&mut given, true) {
                 return false;
             }
             continue;
@@ -352,8 +351,8 @@ fn runs_no_other_server(
 ) -> bool {
     let segment = &segments[at];
     match launched_program(segment) {
-        Some((Language::Node, Program::Inline(source), false)) => {
-            sources_stay(program(segment), &[source.to_owned()])
+        Some((Language::Node, Program::Inline(_), false)) => {
+            modules::inline_stays(segments, at, context)
         }
         Some((Language::Node, Program::Script(script), false)) => {
             let moved = segments[..at].iter().any(changes_directory);
@@ -401,25 +400,10 @@ fn sources_stay(program: &str, sources: &[String]) -> bool {
 }
 
 fn node_source_stays(code: &str) -> bool {
-    if LOSES_START_UP.is_match(code) || JOINED_NAME.is_match(code) || !names_its_modules(code) {
+    if LOSES_START_UP.is_match(code) || JOINED_NAME.is_match(code) || !modules::named(code) {
         return false;
     }
     child_process::starts_only_git_read(code)
-}
-
-/// Whether every module the program loads is named in plain text.
-fn names_its_modules(code: &str) -> bool {
-    LOADS.find_iter(code).all(|load| {
-        // In a sentence a word follows. TypeScript's `require as any` is the
-        // function itself, which may then be called with any name.
-        LOADS_WRITTEN_NAME
-            .captures(&code[load.start()..])
-            .is_some_and(|found| {
-                found
-                    .get(1)
-                    .is_none_or(|word| !matches!(word.as_str(), "as" | "satisfies"))
-            })
-    })
 }
 
 /// Bun and Deno do not read `NODE_OPTIONS`, so each server names its host and
@@ -432,7 +416,8 @@ fn names_its_loopback_host(code: &str) -> bool {
         && !OWN_SERVER.is_match(code)
         && !COMPUTED_CALL.is_match(code)
         && !COMPUTED_MEMBER.is_match(code)
-        && names_its_modules(code)
+        && modules::named(code)
+        && modules::all_built_in(code)
         && LISTENS
             .find_iter(code)
             .all(|call| LISTENS_NEAR.is_match(&code[call.start()..]))
@@ -448,6 +433,8 @@ fn script_stays(program: &str, script: &str, context: PathContext<'_>) -> bool {
 
 #[path = "local_servers_child_process.rs"]
 mod child_process;
+#[path = "local_servers_modules.rs"]
+mod modules;
 #[path = "local_servers_test_files.rs"]
 mod test_files;
 

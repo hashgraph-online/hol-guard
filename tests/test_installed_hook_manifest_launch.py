@@ -138,6 +138,48 @@ def test_installed_launch_preserves_manifest_target(tmp_path: Path, monkeypatch:
         close_native_residents(guard)
 
 
+def test_installed_repair_uses_the_installation_owner(live_hook_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.codex_hook_file_integrity import hook_validation_deadline
+    from codex_plugin_scanner.guard.codex_hook_repair_request import prepare_review
+    from codex_plugin_scanner.guard.native_context import bound_context_digest_home
+    from codex_plugin_scanner.guard.runtime_transition import inverse_recovery_budget
+    from tests.codex_hook_paths_support import hook_manifest_path
+    from tests.harness_ops_support import install
+
+    home = live_hook_root / "home"
+    guard = home / ".hol-guard"
+    config = home / ".codex" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text("[features]\nhooks = true\n", encoding="utf-8")
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+    monkeypatch.setenv("HOL_GUARD_HOME", str(guard))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    selected = os.environ["HOL_GUARD_NATIVE_BINARY"]
+    context = HarnessContext(home_dir=home, guard_home=guard, workspace_dir=None)
+    try:
+        with bound_context_digest_home(guard):
+            install("codex", context)
+            manifest = hook_manifest_path(guard, config)
+            expected = manifest.read_bytes()
+            installed_config = config.read_bytes()
+            manifest.unlink()
+            deadline = time.monotonic() + 60
+            with inverse_recovery_budget(deadline), hook_validation_deadline(deadline):
+                plan = prepare_review(context, inverse=False, workspace=home.resolve(), deadline_monotonic=deadline)
+            (bridge,) = (item for item in json.loads(expected)["packaged_files"] if item["role"] == "bridge")
+            assert plan.native_runtime is not None
+            assert plan.native_runtime.path == Path(bridge["path"])
+            assert plan.native_runtime.sha256 == bridge["sha256"]
+            assert plan.manifest_change.before is None
+            assert plan.manifest_change.after == expected
+            assert not manifest.exists()
+            assert config.read_bytes() == installed_config
+            assert os.environ["HOL_GUARD_NATIVE_BINARY"] == selected
+    finally:
+        close_native_residents(guard)
+
+
 def test_auto_mode_does_not_save_an_ignored_binary_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard.native_context import bound_context_digest_home
     from codex_plugin_scanner.guard.native_harness_install_ops import install, uninstall

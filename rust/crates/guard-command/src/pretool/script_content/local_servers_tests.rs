@@ -243,6 +243,19 @@ fn a_program_that_leaves_the_start_up_code_behind_earns_no_port() {
         "const cp = require('child_process'); Object.assign(process.env, { PATH: '.' }); cp.execFileSync('git', ['rev-parse', 'HEAD']);",
         "const cp = require('child_process'); cp.execFileSync('git', ['rev-parse', '; ./serve'], { shell: true });",
         "require('inspector').open(3000, '0.0.0.0');",
+        "require('/work/project/helper.cjs');",
+        "import helper from '/work/project/helper.mjs';",
+        "import('file:///work/project/helper.mjs').then((later) => later);",
+        "import 'data:text/javascript,1';",
+        "import '#helper';",
+        "import helper from/**/'./helper.mjs';",
+        "import/**/('./helper.mjs');",
+        "import './%68elper.mjs';",
+        "require('..');",
+        "require.main.require('./helper.cjs');",
+        "process.mainModule.require('./helper.cjs');",
+        "require('module')._load('/work/project/helper.cjs');",
+        "process.dlopen(module, './helper.node');",
         "require('cluster').setupPrimary({ exec: './helper.js' });",
     ] {
         let source = format!("{OPEN}{extra}\n");
@@ -261,6 +274,8 @@ fn a_program_that_leaves_the_start_up_code_behind_earns_no_port() {
         "const text = 'These steps require a build.';",
         "if (require.main === module) console.log('started');",
         "import('./later.js').then((later) => later);",
+        "import express from 'express'; import scoped from '@example/tool/part.js';",
+        "import { readFile } from 'fs/promises';",
         "const port = process.env.PORT;",
         "const text = 'Listening on port ' + port + '.';",
         "const routes = {}; routes[request.url](request, response);",
@@ -289,6 +304,9 @@ fn code_loaded_before_the_program_earns_no_port() {
         "-e 1 --require ./open.js",
         "--eval=1 --import ./open.mjs",
         "-p -e 1 -r ./open.js",
+        "-p -e 1",
+        "--print --eval 1",
+        "-e -p 1",
         "-e 1 -e 2",
         "-e 1 --eval=2",
         "--print=1 -p 2",
@@ -333,9 +351,35 @@ fn another_script_beside_the_server_is_read() {
         ("node missing.js", false),
         ("node -", false),
         ("cd sub && node quiet.js", false),
+        ("node -e \"require('./quiet.js')\"", true),
+        ("node -e \"require('./open.js')\"", false),
+        ("node -e \"require('./loads.js')\"", false),
+        ("node -e \"require('./missing.js')\"", false),
+        ("cd sub && node -e \"require('./quiet.js')\"", false),
+        ("echo ready; node quiet.js", true),
+        ("cp open.js quiet.js; node quiet.js", false),
+        ("cp open.js quiet.js; node --test quiet.js", false),
+        (
+            "cp open.js quiet.js; node -e \"require('./quiet.js')\"",
+            false,
+        ),
+        ("cp open.js quiet.js; node -e 1", true),
     ] {
         let command = format!("node server.js & {beside}");
         assert_eq!(stays_in(&command, 0, &[OPEN], context), kept, "{command}");
+    }
+    // The program that earns the port may be given in the command as well.
+    for (command, kept) in [
+        ("node -e \"require('./quiet.js')\"", true),
+        ("node -e \"require('./open.js')\"", false),
+        ("cp open.js quiet.js; node -e 1", true),
+        (
+            "cp open.js quiet.js; node -e \"require('./quiet.js')\"",
+            false,
+        ),
+    ] {
+        let at = usize::from(command.starts_with("cp"));
+        assert_eq!(stays_in(command, at, &[OPEN], context), kept, "{command}");
     }
 }
 
@@ -344,7 +388,6 @@ fn an_inline_program_may_still_be_given_words_of_its_own() {
     for beside in [
         "node -e 1 name",
         "node -p 1",
-        "node -p -e 1",
         "node -e 1 --no-warnings",
         "node -e 1 -- -e 2",
         "node -e 1 name --inspect=example",
@@ -417,6 +460,7 @@ fn a_server_under_another_runtime_names_its_own_loopback_host() {
             "const s = require('http').createServer(); const go = s['lis'.concat('ten')]; go.call(s, 3000)",
             "const s = require('http').createServer(); const { [name]: go } = s; go.call(s, 3000)",
             "require(['ht', 'tp'].join('')).createServer().close()",
+            "require('some-package').start()",
             "Bun.serve({ port: 3000 })",
             "Deno.serve({ port: 3000 })",
         ] {

@@ -1061,6 +1061,7 @@ mod runtime_output;
 mod runtime_output_directory;
 mod sandbox_mode_cli;
 mod sandbox_switch_cli;
+mod scanner_plugin_trust_rubric;
 #[allow(dead_code)]
 mod secret_audit;
 mod secret_broker;
@@ -1591,6 +1592,7 @@ mod scanner_release_history;
 mod scanner_release_scans;
 mod scanner_runtime_comparison;
 mod scanner_score_dimensions;
+mod scanner_skill_trust_rubric;
 mod secrets_cli;
 mod secrets_reference_cli;
 mod sensitive_request_op;

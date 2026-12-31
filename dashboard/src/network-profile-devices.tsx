@@ -6,7 +6,8 @@ function code(id: string) {
   return id.replaceAll("-", "").slice(0, 12).toUpperCase().match(/.{4}/g)?.join(" ");
 }
 
-export function ProfileDevices({ scope, profile, refresh }: {
+export function ProfileDevices({ scope, profile, refresh, inboxOnly }: {
+  inboxOnly?: boolean;
   scope: string; profile: { id: string; name: string; thisDevice: boolean }; refresh: () => void;
 }) {
   const [data, setData] = useState<DeviceRequest | DeviceReview>();
@@ -70,7 +71,7 @@ export function ProfileDevices({ scope, profile, refresh }: {
 
   return <div className="min-w-0 basis-full space-y-3">
     <h3 tabIndex={-1} ref={title} className="font-semibold">{thisDevice ? "Linked devices" : "Approve on another device"}</h3>
-    <p>Linked devices can manage this profile. Cluster access and messages stay separate.</p>
+    <p>{inboxOnly ? "Approval lets this device use only the invited inbox." : "Linked devices can manage this profile. Cluster access and messages stay separate."}</p>
     {busy && <p role="status">Checking devices…</p>}
     {error && <p role="alert">Couldn’t confirm access. Return to profiles and check the current devices before trying again.</p>}
     {request && Date.parse(request.expiresAt) <= now &&
@@ -115,6 +116,6 @@ export function ProfileDevices({ scope, profile, refresh }: {
       </div>)}
       <ActionButton variant="quiet" disabled={busy} onClick={() => void load({ action: "review_devices" })}>Refresh devices</ActionButton>
     </>}
-    <ActionButton variant="quiet" disabled={busy} onClick={refresh}>{thisDevice ? "Back to profiles" : "Check profile access"}</ActionButton>
+    <ActionButton variant="quiet" disabled={busy} onClick={refresh}>{inboxOnly ? "Back" : thisDevice ? "Back to profiles" : "Check profile access"}</ActionButton>
   </div>;
 }

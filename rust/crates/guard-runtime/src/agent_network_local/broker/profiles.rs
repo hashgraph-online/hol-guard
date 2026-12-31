@@ -311,6 +311,14 @@ pub(super) fn manage(home: &Path, body: &Value) -> Reply {
     let owner = Owner::resolve(home)?;
     let scope = scope(&owner);
     let payload = request(body, &scope)?;
+    // A recipient already has its profile from consent. Return only that
+    // local binding so it can request approval without a directory read.
+    if payload["action"] == "list" {
+        if let Some(id) = owner.recipient_profile() {
+            owner.verify(home)?;
+            return Ok(json!({"scope":scope,"recipient_profile_id":id}));
+        }
+    }
     if payload["action"] == "private_inbox" {
         return enrollment::private_inbox(home, body, &owner, &payload);
     }

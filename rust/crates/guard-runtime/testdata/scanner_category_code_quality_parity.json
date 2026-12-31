@@ -1,0 +1,703 @@
+[
+  {
+    "facts": {
+      "dynamic": [],
+      "shell": []
+    },
+    "slot_count": 0,
+    "checks": [
+      {
+        "name": "No eval or Function constructor",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "No eval() or new Function() usage detected",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "No shell injection patterns",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "No shell injection patterns detected",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "dynamic": [],
+      "shell": []
+    },
+    "slot_count": 0,
+    "checks": [
+      {
+        "name": "No eval or Function constructor",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "No eval() or new Function() usage detected",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "No shell injection patterns",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "No shell injection patterns detected",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "dynamic": [
+        {
+          "display_slot": 0,
+          "path_slot": 0,
+          "constructor": false
+        }
+      ],
+      "shell": []
+    },
+    "slot_count": 1,
+    "checks": [
+      {
+        "name": "No eval or Function constructor",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Found: __hol_scanner_slot_0__: eval()",
+        "findings": [
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_0__: eval() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "No shell injection patterns",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "No shell injection patterns detected",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "dynamic": [
+        {
+          "display_slot": 0,
+          "path_slot": 0,
+          "constructor": true
+        }
+      ],
+      "shell": []
+    },
+    "slot_count": 1,
+    "checks": [
+      {
+        "name": "No eval or Function constructor",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Found: __hol_scanner_slot_0__: new Function()",
+        "findings": [
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_0__: new Function() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "No shell injection patterns",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "No shell injection patterns detected",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "dynamic": [
+        {
+          "display_slot": 0,
+          "path_slot": 0,
+          "constructor": false
+        },
+        {
+          "display_slot": 0,
+          "path_slot": 0,
+          "constructor": true
+        },
+        {
+          "display_slot": 1,
+          "path_slot": 1,
+          "constructor": false
+        },
+        {
+          "display_slot": 2,
+          "path_slot": 2,
+          "constructor": false
+        }
+      ],
+      "shell": [
+        2,
+        0
+      ]
+    },
+    "slot_count": 3,
+    "checks": [
+      {
+        "name": "No eval or Function constructor",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Found: __hol_scanner_slot_0__: eval(), __hol_scanner_slot_0__: new Function(), __hol_scanner_slot_1__: eval()",
+        "findings": [
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_0__: eval() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_0__: new Function() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_1__: eval() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_1__",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_2__: eval() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_2__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "No shell injection patterns",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Shell injection patterns in: __hol_scanner_slot_2__, __hol_scanner_slot_0__",
+        "findings": [
+          {
+            "rule_id": "SHELL_INJECTION_PATTERN",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Potential shell injection pattern detected",
+            "description": "__hol_scanner_slot_2__ interpolates untrusted values into a shell execution call.",
+            "remediation": "Pass arguments as structured arrays and validate user-controlled input before execution.",
+            "file_path": "__hol_scanner_slot_2__",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "SHELL_INJECTION_PATTERN",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Potential shell injection pattern detected",
+            "description": "__hol_scanner_slot_0__ interpolates untrusted values into a shell execution call.",
+            "remediation": "Pass arguments as structured arrays and validate user-controlled input before execution.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "dynamic": [
+        {
+          "display_slot": 0,
+          "path_slot": 1,
+          "constructor": false
+        },
+        {
+          "display_slot": 2,
+          "path_slot": 3,
+          "constructor": true
+        },
+        {
+          "display_slot": 4,
+          "path_slot": 4,
+          "constructor": false
+        }
+      ],
+      "shell": [
+        0
+      ]
+    },
+    "slot_count": 5,
+    "checks": [
+      {
+        "name": "No eval or Function constructor",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Found: __hol_scanner_slot_0__: eval(), __hol_scanner_slot_2__: new Function(), __hol_scanner_slot_4__: eval()",
+        "findings": [
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_0__: eval() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_1__",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_2__: new Function() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_3__",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_4__: eval() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_4__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "No shell injection patterns",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Shell injection patterns in: __hol_scanner_slot_0__",
+        "findings": [
+          {
+            "rule_id": "SHELL_INJECTION_PATTERN",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Potential shell injection pattern detected",
+            "description": "__hol_scanner_slot_0__ interpolates untrusted values into a shell execution call.",
+            "remediation": "Pass arguments as structured arrays and validate user-controlled input before execution.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "dynamic": [
+        {
+          "display_slot": 0,
+          "path_slot": 0,
+          "constructor": false
+        }
+      ],
+      "shell": [
+        1
+      ]
+    },
+    "slot_count": 2,
+    "checks": [
+      {
+        "name": "No eval or Function constructor",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Found: __hol_scanner_slot_0__: eval()",
+        "findings": [
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_0__: eval() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "No shell injection patterns",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Shell injection patterns in: __hol_scanner_slot_1__",
+        "findings": [
+          {
+            "rule_id": "SHELL_INJECTION_PATTERN",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Potential shell injection pattern detected",
+            "description": "__hol_scanner_slot_1__ interpolates untrusted values into a shell execution call.",
+            "remediation": "Pass arguments as structured arrays and validate user-controlled input before execution.",
+            "file_path": "__hol_scanner_slot_1__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "dynamic": [
+        {
+          "display_slot": 0,
+          "path_slot": 0,
+          "constructor": false
+        },
+        {
+          "display_slot": 0,
+          "path_slot": 0,
+          "constructor": true
+        }
+      ],
+      "shell": [
+        0,
+        0
+      ]
+    },
+    "slot_count": 1,
+    "checks": [
+      {
+        "name": "No eval or Function constructor",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Found: __hol_scanner_slot_0__: eval(), __hol_scanner_slot_0__: new Function()",
+        "findings": [
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_0__: eval() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_0__: new Function() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "No shell injection patterns",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Shell injection patterns in: __hol_scanner_slot_0__, __hol_scanner_slot_0__",
+        "findings": [
+          {
+            "rule_id": "SHELL_INJECTION_PATTERN",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Potential shell injection pattern detected",
+            "description": "__hol_scanner_slot_0__ interpolates untrusted values into a shell execution call.",
+            "remediation": "Pass arguments as structured arrays and validate user-controlled input before execution.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "SHELL_INJECTION_PATTERN",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Potential shell injection pattern detected",
+            "description": "__hol_scanner_slot_0__ interpolates untrusted values into a shell execution call.",
+            "remediation": "Pass arguments as structured arrays and validate user-controlled input before execution.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "dynamic": [
+        {
+          "display_slot": 0,
+          "path_slot": 0,
+          "constructor": false
+        },
+        {
+          "display_slot": 1,
+          "path_slot": 1,
+          "constructor": false
+        }
+      ],
+      "shell": [
+        1
+      ]
+    },
+    "slot_count": 2,
+    "checks": [
+      {
+        "name": "No eval or Function constructor",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Found: __hol_scanner_slot_0__: eval(), __hol_scanner_slot_1__: eval()",
+        "findings": [
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_0__: eval() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_1__: eval() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_1__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "No shell injection patterns",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Shell injection patterns in: __hol_scanner_slot_1__",
+        "findings": [
+          {
+            "rule_id": "SHELL_INJECTION_PATTERN",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Potential shell injection pattern detected",
+            "description": "__hol_scanner_slot_1__ interpolates untrusted values into a shell execution call.",
+            "remediation": "Pass arguments as structured arrays and validate user-controlled input before execution.",
+            "file_path": "__hol_scanner_slot_1__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "dynamic": [
+        {
+          "display_slot": 0,
+          "path_slot": 0,
+          "constructor": false
+        }
+      ],
+      "shell": [
+        1
+      ]
+    },
+    "slot_count": 2,
+    "checks": [
+      {
+        "name": "No eval or Function constructor",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Found: __hol_scanner_slot_0__: eval()",
+        "findings": [
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_0__: eval() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "No shell injection patterns",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Shell injection patterns in: __hol_scanner_slot_1__",
+        "findings": [
+          {
+            "rule_id": "SHELL_INJECTION_PATTERN",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Potential shell injection pattern detected",
+            "description": "__hol_scanner_slot_1__ interpolates untrusted values into a shell execution call.",
+            "remediation": "Pass arguments as structured arrays and validate user-controlled input before execution.",
+            "file_path": "__hol_scanner_slot_1__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "dynamic": [
+        {
+          "display_slot": 0,
+          "path_slot": 0,
+          "constructor": false
+        }
+      ],
+      "shell": []
+    },
+    "slot_count": 1,
+    "checks": [
+      {
+        "name": "No eval or Function constructor",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Found: __hol_scanner_slot_0__: eval()",
+        "findings": [
+          {
+            "rule_id": "DANGEROUS_DYNAMIC_EXECUTION",
+            "severity": "high",
+            "category": "code-quality",
+            "title": "Dynamic code execution detected",
+            "description": "__hol_scanner_slot_0__: eval() uses eval() or new Function().",
+            "remediation": "Remove dynamic code evaluation and replace it with explicit control flow.",
+            "file_path": "__hol_scanner_slot_0__",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "No shell injection patterns",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "No shell injection patterns detected",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  }
+]
