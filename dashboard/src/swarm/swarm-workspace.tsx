@@ -45,6 +45,11 @@ export function LocalTask({ onNavigate, close, started }: {
     }} />;
 }
 
+function reviewsLabel(reviews: readonly unknown[] | null) {
+  if (reviews === null) return "Open Guard reviews";
+  return reviews.length === 1 ? "1 Guard review" : `${reviews.length} Guard reviews`;
+}
+
 export function SwarmWorkspace({ onEnroll, onNavigate, reviews = null, onOpenRequest }: Props) {
   const { snapshot, loading, error, stale, context, refresh, acceptAgent } = useSwarm();
   // The notice above already says it, and Swarm reads again every few seconds.
@@ -126,7 +131,7 @@ export function SwarmWorkspace({ onEnroll, onNavigate, reviews = null, onOpenReq
       </section>
       {chosen && snapshot ? <Suspense fallback={<aside className="swarm-inspector" aria-label="Agent details"><p>Loading agent details…</p></aside>}><AgentInspector onEnroll={onEnroll} key={`${snapshot.epoch}:${chosen.id}`} agent={chosen} epoch={snapshot.epoch} stale={stale} onClose={closeDetails} onRefresh={refresh} onAccepted={acceptAgent} onNavigate={onNavigate} context={context} reviews={chosenReviews} onOpenRequest={onOpenRequest} /></Suspense> : null}
     </div>
-    <div className="swarm-bottom-note"><span>You can direct agents you start here. Agents started elsewhere stay in their own apps.</span><div><button className="swarm-text-button" type="button" onClick={() => onNavigate("/protect")}>Manage apps</button><button className="swarm-text-button" type="button" onClick={() => onNavigate("/inbox")}>{reviews === null ? "Open Guard reviews" : `${reviews.length} Guard ${reviews.length === 1 ? "review" : "reviews"}`}</button></div></div>
+    <div className="swarm-bottom-note"><span>You can direct agents you start here. Agents started elsewhere stay in their own apps.</span><div><button className="swarm-text-button" type="button" onClick={() => onNavigate("/protect")}>Manage apps</button><button className="swarm-text-button" type="button" onClick={() => onNavigate("/inbox")}>{reviewsLabel(reviews)}</button></div></div>
     {composing && snapshot ? <Suspense fallback={null}><AgentComposer snapshot={snapshot} stale={stale} initialProject={project && project !== UNKNOWN_PROJECT ? project : ""} onClose={() => setComposing(false)} onNavigate={onNavigate} onLaunched={(agent) => { acceptAgent(agent); setSelected(agent.id); setComposing(false); setProject(null); setSearch(""); setAttention(false); refresh(); }} /></Suspense> : null}
   </div>;
 }

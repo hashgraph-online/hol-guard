@@ -138,7 +138,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }
   }, []);
   const relayAddress = request?.relay_uaid;
   const requestHint = relayAddress ? "Send your request privately to the owner. Keep this page open to receive their invite."
-    : "Send this request privately to the owner. You can join without a pairing code. To share notes later, open Shared context → Set up messaging on both devices.";
+    : "Send this request privately to the owner. You can join without a pairing code. To share notes later, open Context → Set up messaging on both devices.";
 
   const receiveInvite = useCallback((text: string) => {
     setConfirmed(false);
@@ -272,7 +272,7 @@ ${clusterJoinLink}
 
 If the link doesn’t open, go to Clusters → Browse Clusters → Join a Cluster → Create join request.
 Send me the request privately. Never send me a pairing code. We’ll compare codes on a call before you open my invite on the same device.
-If we join without messaging, we can set it up later in Shared context on both devices.`;
+If we join without messaging, we can set it up later in Context on both devices.`;
 
 export function reviewClusterRequest() {
   document.querySelector<HTMLDetailsElement>("#cluster-requests")?.setAttribute("open", "");
@@ -480,7 +480,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
               {delivery === "send" && !pending && !error && <NetworkRelayConnect onPending={setConnecting} />}
             </div>
           )}
-          {!cloud && joinRequest && !joinRequest.relay_uaid && <p className="mt-3 text-sm text-slate-700">This request adds a member without messaging. Send them the invite privately. Once they join, open Shared context → Set up messaging on both devices to exchange notes.</p>}
+          {!cloud && joinRequest && !joinRequest.relay_uaid && <p className="mt-3 text-sm text-slate-700">This request adds a member without messaging. Send them the invite privately. Once they join, open Context → Set up messaging on both devices to exchange notes.</p>}
           <div className="mt-3">
             <ActionButton variant="outline" disabled={!canApprove} onClick={() => void prepare()}>
               {approveLabel}

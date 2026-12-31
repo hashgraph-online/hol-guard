@@ -5,7 +5,7 @@ import "./swarm-handoff-BIqKreGh.js";
 function AgentMap({ agents, selected, onSelect, context, mode }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `swarm-stage swarm-stage--${mode}`, "aria-label": mode === "map" ? "Agent grid by project" : "Agent list by project", children: projectsFor(agents).map((project) => /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "swarm-lane", "aria-label": `${project.name} agents`, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "swarm-project-anchor", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { children: project.name }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { title: project.name, children: project.name }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { title: project.path ?? void 0, children: project.path ?? "These agents did not report a folder" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "swarm-project-count", children: project.agents.length })
     ] }),

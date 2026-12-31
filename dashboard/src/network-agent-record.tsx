@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import type { AgentNetworkAgent } from "./guard-api";
 import { harnessDisplayName } from "./approval-center-utils";
@@ -13,6 +13,7 @@ export function NetworkAgentRecord({ agent, change, cluster, inCluster }: {
 }) {
   const [fingerprint, setFingerprint] = useState("");
   const [busy, setBusy] = useState(false);
+  const identity = useId();
   const [removing, setRemoving] = useState(false);
   const paused = agent.state === "paused";
   const review = paused || agent.state === "pending_pairing";
@@ -63,18 +64,15 @@ export function NetworkAgentRecord({ agent, change, cluster, inCluster }: {
       <div className="min-w-0 [overflow-wrap:anywhere]">
         <p aria-hidden="true" className="font-semibold text-brand-dark"><bdi>{agent.display_name}</bdi> · <bdi>{providerLabel(agent.provider)}</bdi></p>
         {cluster && !inCluster && <p className="text-slate-600"><bdi>{cluster}</bdi></p>}
+        <p id={identity} className="text-slate-600">{agent.agent_id} · Key {agent.fingerprint_prefix}…</p>
       </div>
       <div className="flex flex-wrap items-center gap-2"><Badge tone={agent.state === "pending_pairing" ? "attention" : "default"}>
         {label}
       </Badge>
-        {agent.state === "paired" && <ActionButton variant="quiet" onClick={() => void update("pause")}>Pause</ActionButton>}
-        {!review && agent.state !== "revoked" && <ActionButton variant="quiet" onClick={() => void update("revoke")}>Revoke</ActionButton>}
+        {agent.state === "paired" && <ActionButton variant="quiet" aria-describedby={identity} onClick={() => void update("pause")}>Pause</ActionButton>}
+        {!review && agent.state !== "revoked" && <ActionButton variant="quiet" aria-describedby={identity} onClick={() => void update("revoke")}>Revoke</ActionButton>}
       </div>
     </div>
-    <details className="text-slate-600">
-      <summary className="cursor-pointer">Key and agent details</summary>
-      <p className="mt-1 break-all">{agent.network_id} · {agent.agent_id} · Key {agent.fingerprint_prefix}…</p>
-    </details>
     {review && <>
       <p className="max-w-2xl">Get the fingerprint from the agent through a trusted channel. Pairing lets Guard accept messages signed by this key. It doesn’t verify who owns the agent or grant access to your tools.</p>
       <label className="grid max-w-2xl gap-1 font-medium">Full fingerprint from the agent
@@ -86,7 +84,7 @@ export function NetworkAgentRecord({ agent, change, cluster, inCluster }: {
     </>}
     {review && <div className="flex flex-wrap gap-2">
       <ActionButton disabled={!valid || busy} onClick={() => void update("approve")}>{paused ? "Resume pairing" : "Pair key"}</ActionButton>
-      <ActionButton variant="quiet" onClick={() => void update("revoke")}>Revoke</ActionButton>
+      <ActionButton variant="quiet" aria-describedby={identity} onClick={() => void update("revoke")}>Revoke</ActionButton>
     </div>}
   </fieldset>;
 }

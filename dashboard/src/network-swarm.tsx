@@ -39,9 +39,9 @@ export function LinkedInboxes({ recipients, open }: {
   return <section aria-label="Cluster inboxes" className="space-y-1 text-brand-dark">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-base font-semibold">Cluster inboxes</h3>
-      <button type="button" className="min-h-11 text-sm font-medium text-blue-700 underline" onClick={open}>Open Shared context</button>
+      <button type="button" className="min-h-11 text-sm font-medium text-blue-700 underline" onClick={open}>Open Context</button>
     </div>
-    <p className="text-sm text-slate-600">Includes pending invitations. Check Shared context for replies.</p>
+    <p className="text-sm text-slate-600">Includes pending invitations. Check Context for replies.</p>
     <ul className="divide-y divide-brand-dark/10 border-y border-brand-dark/10">
       {recipients.map(r => <li key={r.key_id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
         <bdi className="font-medium [overflow-wrap:anywhere]">{label(r.key_id, r.uaid)}</bdi>
@@ -81,7 +81,7 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
       <h3 className="text-base font-semibold">Agents</h3>
       <p className="text-sm leading-6 text-slate-600">Saved on this device. Guard can’t tell who’s online.</p>
     </div>
-    {members.length > searchFrom && <>
+    {(members.length > searchFrom || query) && <>
       <label className="block max-w-md text-sm font-medium">Search this Cluster
         <input type="search" autoComplete="off" spellCheck={false} value={query} placeholder="Name, provider or agent ID"
           className="mt-1 block min-h-11 w-full rounded-lg border border-brand-dark/25 bg-white px-3 text-base font-normal sm:text-sm"

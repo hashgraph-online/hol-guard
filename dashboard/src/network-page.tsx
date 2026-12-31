@@ -78,3 +78,25 @@ export function RowSummary({ title, detail }: { title: string; detail: string })
     <HiMiniChevronDown aria-hidden="true" className="size-5 shrink-0 text-slate-400 transition-transform duration-150 group-open/row:rotate-180 motion-reduce:transition-none" />
   </summary>;
 }
+
+export function DeviceRemoved({ open }: { open: () => void }) {
+  return <section className="space-y-4">
+    <h1 className="text-2xl font-semibold text-brand-dark">This device was removed</h1>
+    <p role="status">You can no longer send or receive messages in this Cluster. Contact the owner if you need access.</p>
+    <ActionButton onClick={open}>All Clusters</ActionButton>
+  </section>;
+}
+
+// Shown in Context until another device can receive notes. Only owners get the invite controls.
+export function ConnectHint({ messaging, invite }: { messaging: boolean; invite: ReactNode }) {
+  let next = <p>Ask the owner to check whether your invite included automatic updates. A manual request lets you join without setting up messaging.</p>;
+  if (invite) next = <>
+    <p>Invite a teammate or your other computer. Choose With messaging if it’s available. Otherwise, share the invite privately and set up messaging here after they join.</p>
+    <div className="flex flex-wrap items-center gap-2">{invite}</div>
+  </>;
+  if (messaging) next = <p>Already joined on both devices? Set up messaging here without another invite.</p>;
+  return <div className="space-y-2 rounded-lg bg-surface-1 p-4 text-sm leading-6 text-slate-700">
+    <h3 className="font-semibold text-brand-dark">Connect another device to send notes</h3>
+    {next}
+  </div>;
+}

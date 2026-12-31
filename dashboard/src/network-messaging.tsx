@@ -101,7 +101,7 @@ export function NetworkMessaging({ network, startSetup, recipients, refresh, clo
       {profile && !enroll && <div role="status">
           <p>You’re still a member. {checked && !busy
             ? "Messaging is still unavailable on this device."
-            : "This build can’t connect a new device for messaging."} Update Guard to a signed alpha with messaging enabled, then return to Shared context. You won’t need another invite.</p>
+            : "This build can’t connect a new device for messaging."} Update Guard to a signed alpha with messaging enabled, then return to Context. You won’t need another invite.</p>
           <ActionButton variant="quiet" disabled={busy} onClick={async () => {
             setBusy(true);
             setChecked(await refresh());

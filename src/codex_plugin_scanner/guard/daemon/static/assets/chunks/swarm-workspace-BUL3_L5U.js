@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/agent-map-BqnproGs.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/composer-6evsQ_i-.js","assets/chunks/api-DevWGADP.js","assets/chunks/inspector-Dc3kBqOo.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/agent-map-Ct2PlFxM.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/composer-6evsQ_i-.js","assets/chunks/api-DevWGADP.js","assets/chunks/inspector-Dc3kBqOo.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, f as fetchContextAssistance, l as listContextWorkspaces, u as useGuardAwayNoticeShown, j as jsxRuntimeExports, H as HiMiniPlus, a as HiMiniSquares2X2, b as HiMiniFolder, c as HiMiniMagnifyingGlass, d as HiMiniListBullet, e as HiMiniArrowPath, g as loadWorkspaceModule, h as browserSessionStorage, _ as __vitePreload } from "../guard-dashboard.js";
 import { w as withAcceptedAgents, p as projectsFor, f as filterAgents, i as isLive, U as UNKNOWN_PROJECT } from "./swarm-Ca_1fpkG.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-DevWGADP.js";
@@ -90,7 +90,7 @@ function useSwarm() {
   return { snapshot, loading, error, stale: error !== null, context, refresh: refreshNow, acceptAgent };
 }
 const load = (id, loader) => loadWorkspaceModule(loader, { moduleId: id, storage: browserSessionStorage() });
-const AgentMap = reactExports.lazy(() => load("swarm-agent-map", () => __vitePreload(() => import("./agent-map-BqnproGs.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6]) : void 0)).then((module) => ({ default: module.AgentMap })));
+const AgentMap = reactExports.lazy(() => load("swarm-agent-map", () => __vitePreload(() => import("./agent-map-Ct2PlFxM.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6]) : void 0)).then((module) => ({ default: module.AgentMap })));
 const AgentComposer = reactExports.lazy(() => load("swarm-composer", () => __vitePreload(() => import("./composer-6evsQ_i-.js"), true ? __vite__mapDeps([7,1,2,8,3,4,5,6]) : void 0)).then((module) => ({ default: module.AgentComposer })));
 const AgentInspector = reactExports.lazy(() => load("swarm-inspector", () => __vitePreload(() => import("./inspector-Dc3kBqOo.js"), true ? __vite__mapDeps([9,1,2,4,8,3,5]) : void 0)).then((module) => ({ default: module.AgentInspector })));
 function LocalTask({ onNavigate, close, started }) {
@@ -134,6 +134,10 @@ function LocalTask({ onNavigate, close, started }) {
       }
     }
   );
+}
+function reviewsLabel(reviews) {
+  if (reviews === null) return "Open Guard reviews";
+  return reviews.length === 1 ? "1 Guard review" : `${reviews.length} Guard reviews`;
 }
 function SwarmWorkspace({ onEnroll, onNavigate, reviews = null, onOpenRequest }) {
   const { snapshot, loading, error, stale, context, refresh, acceptAgent } = useSwarm();
@@ -312,7 +316,7 @@ function SwarmWorkspace({ onEnroll, onNavigate, reviews = null, onOpenRequest })
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "You can direct agents you start here. Agents started elsewhere stay in their own apps." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "swarm-text-button", type: "button", onClick: () => onNavigate("/protect"), children: "Manage apps" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "swarm-text-button", type: "button", onClick: () => onNavigate("/inbox"), children: reviews === null ? "Open Guard reviews" : `${reviews.length} Guard ${reviews.length === 1 ? "review" : "reviews"}` })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "swarm-text-button", type: "button", onClick: () => onNavigate("/inbox"), children: reviewsLabel(reviews) })
       ] })
     ] }),
     composing && snapshot ? /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: null, children: /* @__PURE__ */ jsxRuntimeExports.jsx(AgentComposer, { snapshot, stale, initialProject: project && project !== UNKNOWN_PROJECT ? project : "", onClose: () => setComposing(false), onNavigate, onLaunched: (agent) => {

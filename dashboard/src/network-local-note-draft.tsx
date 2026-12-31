@@ -18,7 +18,7 @@ export function LocalClusterNoteDraft({ text, discard, brokerOnly }: { brokerOnl
   }
 
   return <div className="space-y-2">
-    <p className="text-sm">Nothing sent. Finish setting up messaging in Shared context to send this note in the Cluster.</p>
+    <p className="text-sm">Nothing sent. Finish setting up messaging in Context to send this note in the Cluster.</p>
     <textarea ref={noteField} aria-label="Unsent note" className="w-full rounded-lg border p-3" rows={4} value={text} readOnly />
     {!brokerOnly && <p className="text-sm">Read the note before you paste it into a chat. Your agent could follow instructions in it, like editing files it can access.</p>}
     <div className="flex flex-wrap gap-2">

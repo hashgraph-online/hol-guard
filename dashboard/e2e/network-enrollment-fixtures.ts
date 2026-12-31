@@ -135,6 +135,11 @@ export function openSection(page: Page, name: ClusterSection) {
   return page.getByRole("navigation", { name: "Cluster sections" }).getByText(name, { exact: true }).click();
 }
 
+export async function openProfiles(page: Page) {
+  await openSection(page, "Agents");
+  return page.getByRole("region", { name: "Device profiles" });
+}
+
 export async function enrollFixture(page: Page, mode: EnrollmentMode = "recover") {
   const { calls, openTab, releaseFirst } = await openNetwork(page, mode);
   const panel = page.getByRole("region", { name: "Add an agent to a Cluster" });

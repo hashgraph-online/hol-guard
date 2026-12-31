@@ -19,7 +19,7 @@ export function isDeviceRef(ref?: string | null): ref is string {
 
 export function sectionCopy(tab: string, inNetwork: boolean) {
   if (tab === "agents") return ["Your agents", "Choose an app or manage the agents you’ve added."];
-  if (tab === "context") return ["Shared context", "Review what others shared before saving it on this device."];
+  if (tab === "context") return ["Context", "Review what others shared before saving it on this device."];
   if (tab === "work") {
     let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
     if (inNetwork) detail = "You decide which requests can run on this device.";

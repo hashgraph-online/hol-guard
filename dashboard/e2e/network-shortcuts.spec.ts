@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openNetwork } from "./network-enrollment-fixtures";
+import { openNetwork, openSection } from "./network-enrollment-fixtures";
 
 const device = "device:" + "a".repeat(64);
 
@@ -262,4 +262,78 @@ test("shortcuts keep keyboard focus when discovery completes", async ({ page }) 
   await expect(page.getByRole("button", { name: "Add Grok CLI" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Add Muse Code" })).toBeEnabled();
   await expect(add).toHaveCount(1);
+});
+
+test("opening History again retries a failed read instead of hiding it", async ({ page }) => {
+  await openNetwork(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1,
+    local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, can_invite: true, device_enrollment_ref: device }],
+  } }));
+  let audits = 0;
+  await page.route("**/v1/agent-network/audit*", route => {
+    audits += 1;
+    return audits < 3 ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: { items: [] } });
+  });
+  await openSection(page, "History");
+  const failure = page.getByText("Guard could not read local Cluster audit.");
+  await expect(failure).toBeVisible();
+  await openSection(page, "History");
+  await expect.poll(() => audits).toBe(2);
+  await expect(failure).toBeVisible();
+  await openSection(page, "History");
+  await expect(failure).toHaveCount(0);
+});
+
+test("reviewing key access moves focus to the Access tab", async ({ page }) => {
+  await openNetwork(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs",
+      mls_epoch: 1, mls_epoch_update_required: true, can_invite: true, device_enrollment_ref: device }],
+  } }));
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  await page.getByRole("button", { name: "Review access" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Access", exact: true })).toBeFocused();
+});
+
+test("a search stays clearable when the Cluster shrinks", async ({ page }) => {
+  await openNetwork(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1,
+    local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, device_enrollment_ref: device }],
+  } }));
+  let count = 7;
+  await page.route("**/v1/agent-network/agents", route => route.fulfill({ json: { recovery_required: false,
+    items: Array.from({ length: count }, (_, index) => ({ network_id: "alpha", agent_id: `agent-${index}`, state: "paired",
+      provider: "codex", display_name: `Worker ${index}`, fingerprint_prefix: `abcd${index}` })) } }));
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  const search = page.getByRole("searchbox", { name: "Search this Cluster" });
+  await search.fill("Worker 6");
+  count = 6;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("0 of 6 shown")).toBeVisible();
+  await search.fill("");
+  await expect(page.getByRole("list", { name: "Cluster agents" }).getByRole("listitem")).toHaveCount(6);
+});
+
+test("reviewing a request keeps the unsent note in Context", async ({ page }) => {
+  await openNetwork(page);
+  let recipients = [{ key_id: "peer", uaid: "uaid:aid:design" }];
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs",
+      mls_epoch: 1, can_invite: true, device_enrollment_ref: device, context_recipients: recipients }],
+  } }));
+  await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
+  await page.goto("/clusters/alpha?guardDaemon=http://127.0.0.1:4175");
+  await openSection(page, "Context");
+  await page.getByRole("textbox", { name: /^Context/ }).fill("Keep the retry limit at three");
+  recipients = [];
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const note = page.getByRole("textbox", { name: "Unsent note" });
+  await expect(note).toHaveValue("Keep the retry limit at three");
+  await page.getByRole("button", { name: "Review a request" }).click();
+  await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
+  await expect(note).toBeHidden();
+  await openSection(page, "Context");
+  await expect(note).toHaveValue("Keep the retry limit at three");
 });

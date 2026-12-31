@@ -11,7 +11,7 @@ export function AgentMap({ agents, selected, onSelect, context, mode }: AgentMap
   return <div className={`swarm-stage swarm-stage--${mode}`} aria-label={mode === "map" ? "Agent grid by project" : "Agent list by project"}>
     {projectsFor(agents).map((project) => <section className="swarm-lane" key={project.id} aria-label={`${project.name} agents`}>
       <div className="swarm-project-anchor">
-        <h2>{project.name}</h2><p title={project.path ?? undefined}>{project.path ?? "These agents did not report a folder"}</p>
+        <h2 title={project.name}>{project.name}</h2><p title={project.path ?? undefined}>{project.path ?? "These agents did not report a folder"}</p>
         <span className="swarm-project-count">{project.agents.length}</span>
       </div>
       <div className="swarm-node-grid">{project.agents.map((agent) => {
