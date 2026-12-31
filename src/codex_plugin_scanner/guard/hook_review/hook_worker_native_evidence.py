@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 from ..contracts.evidence import EVIDENCE_DELIVERY
 from ..native_hook_availability import (
     offline_availability,
-    projected_route,
     unavailable_reason_fields,
 )
 from ..native_hook_render import (
@@ -150,6 +149,13 @@ def _record_unavailable_native(
         structured_outage.workspace if include_structured_outage and structured_outage else None,
         include_structured_outage,
         reason_code=reason_code,
+        watch_renderer=lambda: (
+            native_render_recording_only_pre_tool(
+                harness, reason_code=reason_code, reason=watch_reason, guard_home=guard_home, deadline=deadline
+            )
+            if watch_reason is not None
+            else None
+        ),
         **watch_fields,
         **reason_fields,
     )
@@ -167,19 +173,6 @@ def _record_unavailable_native(
             prompt_reason=reason_fields.get("prompt_reason"),
         )
     route = plan["outage_delivery"]
-    original = response
-    watch = projected_route(route["watch"], stamps, {"$requested": watch_reason is not None})
-    if watch == "continue" and watch_reason is not None:
-        response = (
-            native_render_recording_only_pre_tool(
-                harness,
-                reason_code=reason_code,
-                reason=watch_reason,
-                guard_home=guard_home,
-                deadline=deadline,
-            )
-            or response
-        )
     host.metrics.record_route("native_fail_safe")
     if event_name in route["pre_activity"]:
         _record_native_pre_activity(
@@ -200,6 +193,5 @@ def _record_unavailable_native(
             guard_home=guard_home,
             workspace=structured_outage.workspace,
             deadline=structured_outage.deadline,
-            original=response is original,
         )
     return response

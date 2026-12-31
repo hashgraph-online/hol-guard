@@ -66,9 +66,22 @@ fn finish(
                 choice["operation"] = json!("admit");
             }
         }
-        "custom" | "saved" | "package_then_queue" | "queue" => {
-            choice["operation"] = json!(operation)
+        "package_then_queue" => {
+            // The host retains the package key and response. A missing reply
+            // is ambiguous and must never cause another settlement or queue.
+            if choice["late"] != true {
+                call(json!({"op":"deadline"}))?;
+            }
+            let package = call(json!({"op":"package"}))?;
+            match package["answered"].as_bool().ok_or(INVALID)? {
+                true => {
+                    choice["operation"] = json!("package");
+                    choice["disposition"] = json!("package_response");
+                }
+                false => choice["operation"] = json!("queue"),
+            }
         }
+        "custom" | "saved" | "queue" => choice["operation"] = json!(operation),
         _ => return Err(INVALID.into()),
     }
     Ok(choice)

@@ -8,7 +8,12 @@ Status: hook migration in progress. The foundation shipped separately. Track har
 
 [PR #11235](https://github.com/hashgraph-online/hol-guard/pull/11235) merged at `97b6c7ffb4`. Its head at `5956540958` contained 11,055 lines in 42 hook-related Python paths.
 
-This follow-up leaves 9,868 lines across 40 Python hook paths. Rust reconciles launcher acknowledgements, attaches transition observations to direct replies and checks structured outage deliveries against the settled response. It also selects the worker route, negotiates scalar review reuse, renders fallback decisions and coordinates approvals, retries, live decisions, witness delivery and repair publication. Python still holds process handles and the live owner, validates the grant, calls the store and handles rollback. The remaining Python removal and installed verification are still open.
+[PR #11264](https://github.com/hashgraph-online/hol-guard/pull/11264) merged at `47395ffdb5` with 9,868 lines across 40 Python hook paths. Rust reconciles launcher acknowledgements, attaches transition observations to direct replies and checks structured outage deliveries against the settled response. It also selects the worker route, negotiates scalar review reuse, renders fallback decisions and coordinates approvals, retries, live decisions, witness delivery and repair publication. Python still holds process handles and the live owner, validates the grant, calls the store and handles rollback. The remaining Python removal and installed verification are still open.
+
+The combined branch started at `3a8a3413d3` with 9,917 lines across 40 matching Python paths. This inventory excludes indirectly named modules.
+
+- [ ] Exercise fence admission, one refresh per review, package settlement and structured outage recovery with the rebuilt runtime.
+- [ ] Verify installed behavior and recount direct and indirect Python hook paths before publishing the combined branch.
 
 ### Source verification
 

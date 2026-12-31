@@ -86,6 +86,7 @@ def _exchange_pause(
     spend_before_ms: int | None = None,
     only: str | None = None,
     finish: bool = False,
+    package: Callable[[], bool] | None = None,
     expired: bool = False,
     nested: NestedExchange | None = None,
     preview: Callable[..., dict[str, object] | PauseSelection | None] | None = None,
@@ -142,6 +143,8 @@ def _exchange_pause(
     def forward(step: dict[str, Any]) -> dict[str, object]:
         nonlocal measured
         op = step["op"]
+        if op == "package" and finish and package is not None:
+            return {"ok": True, "answered": package()}
         if op == "verdict" and finish:
             return {"ok": True, "verdict": inspection_verdict}
         if op == "deadline" and check_deadline:

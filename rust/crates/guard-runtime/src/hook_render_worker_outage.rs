@@ -1,0 +1,77 @@
+//! Settle read-only outage responses before the daemon emits activity.
+use super::{
+    attach_structured_outage, outage_documents, overlay_action, watch_continues, Value, DELIVERY,
+    INVALID, PROJECTION,
+};
+use serde_json::{json, Map};
+
+// Only a missing legacy delivery may trigger another probe. Malformed ones stay null.
+fn checked_delivery(mut document: Value) -> Value {
+    if let Some(claimed) = document.get_mut(DELIVERY).map(Value::take) {
+        let mut row = Map::from_iter([("response".into(), document["response"].clone())]);
+        if let Some(overlay) = document[PROJECTION].as_object() {
+            let attached = attach_structured_outage(&mut row, overlay.clone());
+            if attached.is_ok() && row.get(DELIVERY) == Some(&claimed) {
+                document[DELIVERY] = claimed;
+            }
+        }
+    }
+    document
+}
+
+pub(super) fn settle(
+    facts: &Value,
+    event: &str,
+    document: Value,
+    mut call: impl FnMut(Value) -> Result<Value, String>,
+) -> Result<Value, String> {
+    let mut document = checked_delivery(document);
+    let Some(request) = facts.get("fallback").and_then(Value::as_object) else {
+        return Ok(document);
+    };
+    let harness = request
+        .get("harness")
+        .and_then(Value::as_str)
+        .ok_or(INVALID)?;
+    let row = document.as_object_mut().ok_or(INVALID)?;
+    if watch_continues(event, request) && row.get("watch_continue") != Some(&Value::Bool(true)) {
+        let mut reply = call(json!({"op":"watch"}))?;
+        if reply["value"].is_object() {
+            row.insert("response".into(), reply["value"].take());
+            row.insert("watch_continue".into(), Value::Bool(true));
+            // A delivery is attached to exactly one answer, even if the new
+            // Watch response happens to compare equal to the old one.
+            if row.get(DELIVERY).is_some_and(Value::is_object) {
+                row.remove(DELIVERY);
+            }
+        }
+    }
+    if request.get("include_structured_outage") != Some(&Value::Bool(true)) {
+        return Ok(document);
+    }
+    if row.get(DELIVERY).is_some_and(Value::is_object) {
+        return Ok(document);
+    }
+    // Invalid complete replies stay closed. Only an older renderer which
+    // omitted delivery entirely may trigger another read-only probe.
+    let action = if row.contains_key(DELIVERY) {
+        "offline"
+    } else if let Some(projection) = row.get(PROJECTION).and_then(Value::as_object) {
+        overlay_action(!projection.is_empty(), projection.is_empty(), false, false)
+    } else {
+        let probe = call(json!({"op":"overlay"}))?;
+        let fields = probe["value"].as_object();
+        overlay_action(
+            fields.is_some_and(|map| !map.is_empty()),
+            fields.is_some_and(|map| map.is_empty()),
+            probe["status"] == "absent",
+            probe["expired"] == true,
+        )
+    };
+    let overlay = outage_documents()
+        .into_iter()
+        .find_map(|(name, fields)| (name == action).then_some(fields))
+        .unwrap_or_else(|| crate::hook_direct::pi::outage_overlay(harness, event, None));
+    attach_structured_outage(row, overlay)?;
+    Ok(document)
+}

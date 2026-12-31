@@ -130,6 +130,26 @@ def pause_native_pre_tool_for_approval(
         payload=payload,
         home_dir=home_dir,
     )
+    package_approval: dict[str, str] | None = None
+    responses = {"saved": saved, "custom": custom}
+
+    def package() -> bool:
+        nonlocal package_approval
+        outcome = native_package_review_response(
+            store,
+            review_reason=facts["package_review_reason"],
+            harness=harness,
+            payload=payload,
+            native_result=native_result,
+            workspace=workspace,
+            guard_home=guard_home,
+            home_dir=home_dir,
+            deadline=deadline,
+        )
+        package_approval = outcome.package_approval
+        responses["package"] = outcome.response
+        return outcome.response is not None
+
     try:
         selection = select_review_pause(
             store,
@@ -146,7 +166,7 @@ def pause_native_pre_tool_for_approval(
             verdict=native_result,
             payload=payload,
             relay_launch=launch,
-            finish=True,
+            package=package,
             nested=nested,
         )
     except NativeHookReviewReuseCompletionError:
@@ -166,31 +186,11 @@ def pause_native_pre_tool_for_approval(
         if operation == "admit":
             return deliver(selection.response, pause_action=selection.disposition)
         return selection.response
-    selected = {"saved": saved, "custom": custom}.get(operation or "")
+    selected = responses.get(operation or "")
     if selected is not None:
         return deliver(selected, pause_action=selection.disposition)
-    if operation not in ("package_then_queue", "queue"):
+    if operation != "queue":
         return _policy_binding_failed(harness, guard_home, deadline)
-    package_review = (
-        native_package_review_response(
-            store,
-            review_reason=facts["package_review_reason"],
-            harness=harness,
-            payload=payload,
-            native_result=native_result,
-            workspace=workspace,
-            guard_home=guard_home,
-            home_dir=home_dir,
-            deadline=deadline,
-        )
-        if operation == "package_then_queue"
-        else None
-    )
-    if package_review is not None and package_review.response is not None:
-        return deliver(package_review.response, pause_action="package_response")
-    # An Always allow on the queued review is saved under the install's package
-    # key too, so the identical install in a linked worktree reuses it.
-    package_approval = package_review.package_approval if package_review is not None else None
     approval_center_url = native_review_approval_center_url(store)
     # The queue call looks up the connector a non-recognition review waits on
     # and answers the agent with its setup text; the row keeps the native

@@ -54,7 +54,7 @@ def select_review_pause(
     relay_launch: Mapping[str, object] | None,
     settle: Callable[..., str | None] | None = None,
     nested: NestedExchange | None = None,
-    finish: bool = False,
+    package: Callable[[], bool] | None = None,
 ) -> PauseSelection:
     reuse_identity: _ReuseIdentity = {
         "harness": harness,
@@ -90,7 +90,8 @@ def select_review_pause(
         terminal=terminal_review_selection(verdict, payload, relay_launch, spend_before_ms),
         inspection_verdict=verdict,
         nested=nested,
-        finish=finish,
+        finish=package is not None,
+        package=package,
         check_deadline=lambda: require_review_time(deadline),
         preview=native_hook_review_pause_preview,
         scalar=settle,

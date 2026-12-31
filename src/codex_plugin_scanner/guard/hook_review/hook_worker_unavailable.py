@@ -30,6 +30,24 @@ if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
 
 
+def _probe(
+    harness: str, event: str, guard_home: Path, workspace: Path | None, deadline: float | None
+) -> dict[str, object]:
+    params = {"event_name": event}
+    if workspace is not None:
+        params["workspace"] = str(workspace)
+    try:
+        result = native_render_cli("structured_outage", harness, params, guard_home=guard_home, deadline=deadline)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        result = None
+    return {
+        "ok": True,
+        "value": result[1] if result and result[0] == "document" else None,
+        "status": result[2] if result and len(result) > 2 else None,
+        "expired": deadline is not None and monotonic() >= deadline,
+    }
+
+
 def structured_outage_overlay(
     *,
     harness: str,
@@ -41,27 +59,15 @@ def structured_outage_overlay(
 ) -> dict[str, object]:
     if deadline is not None and monotonic() >= deadline:
         return _offline_overlay(harness, event_name)
-    if isinstance(projection, dict):
-        rendered = ("document", projection)
-    else:
-        params = {"event_name": event_name}
-        if workspace is not None:
-            params["workspace"] = str(workspace)
-        try:
-            rendered = native_render_cli(
-                "structured_outage",
-                harness,
-                params,
-                guard_home=guard_home,
-                deadline=deadline,
-            )
-        except (OSError, RuntimeError, TypeError, ValueError):
-            rendered = None
-    document = rendered[1] if rendered is not None and rendered[0] == "document" else None
-    status = rendered[2] if rendered is not None and len(rendered) > 2 else None
+    probe = (
+        {"value": projection}
+        if isinstance(projection, dict)
+        else _probe(harness, event_name, guard_home, workspace, deadline)
+    )
+    document = probe["value"]
     action = projected_route(
         offline_availability()["outage_delivery"]["structured"]["overlay"],
-        {"status": status},
+        {"status": probe.get("status")},
         {
             "$nonempty": bool(document),
             "$empty_object": isinstance(document, dict) and not document,
@@ -90,39 +96,22 @@ def deliver_outage(
     guard_home: Path,
     workspace: Path | None,
     deadline: float | None,
-    original: bool = True,
     probe: bool = True,
 ) -> dict[str, object]:
     """Bind the Rust delivery to the settled response before exposing it to the harness."""
     contract = offline_availability()
     spec = contract["outage_delivery"]["structured"]
-    projection = native.get(spec["projection"])
-    delivery = native.get(spec["delivery"])
-    # The driver retains a complete delivery only after rebuilding it from
-    # the accepted base response and one of its two fixed overlays.
-    context = {
-        "$probe": probe,
-        "$original": original and native.get("event_name") == event_name,
-        "$current": deadline is None or monotonic() < deadline,
-        "$complete": spec["delivery"] in native,
-        "$bound": isinstance(delivery, dict),
-    }
-    action = projected_route(spec["route"], native, context)
-    if action == "base":
+    if not probe:
         return response
-    if action == "deliver" and isinstance(delivery, dict):
+    if deadline is not None and monotonic() >= deadline:
+        return {**response, **_offline_overlay(harness, event_name)}
+    delivery = native.get(spec["delivery"])
+    if isinstance(delivery, dict) and native.get("event_name") == event_name:
         return delivery
-    if action == "overlay":
-        return worker._apply_structured_unavailable_overlay(
-            response,
-            harness=harness,
-            event_name=event_name,
-            guard_home=guard_home,
-            workspace=workspace,
-            deadline=deadline,
-            projection=projection,
-        )
-    return {**response, **_offline_overlay(harness, event_name)}
+    # Only a completely unavailable driver can leave a live fallback unprobed.
+    return worker._apply_structured_unavailable_overlay(
+        response, harness=harness, event_name=event_name, guard_home=guard_home, workspace=workspace, deadline=deadline
+    )
 
 
 def render_outage(
@@ -130,6 +119,8 @@ def render_outage(
     resident: Callable[[], dict[str, object] | None],
     standalone: Callable[[], dict[str, object] | None] | None = None,
     fallback: dict[str, object] | None = None,
+    watch_renderer: Callable[[], dict[str, object] | None] | None = None,
+    overlay_renderer: Callable[[], dict[str, object]] | None = None,
     expected_event: str,
     deadline: float | None = None,
 ) -> dict[str, object]:
@@ -142,7 +133,9 @@ def render_outage(
 
     def render(step: dict[str, object]) -> dict[str, object]:
         try:
-            renderer = resident if step["op"] == "resident" else standalone
+            if step["op"] == "overlay" and overlay_renderer is not None:
+                return overlay_renderer()
+            renderer = {"resident": resident, "standalone": standalone, "watch": watch_renderer}.get(str(step["op"]))
             reply = renderer() if renderer else None
         except (OSError, RuntimeError, TypeError, ValueError):
             reply = None
@@ -160,12 +153,16 @@ def worker_outage(
     workspace: Path | None,
     structured: bool,
     watch_continue: bool = False,
+    watch_renderer: Callable[[], dict[str, object] | None] | None = None,
     **fields: Any,
 ) -> dict[str, object]:
     """The native session handles the read-only fallback without another process."""
     fallback = outage_request(payload, False, watch_continue, **fields)
     fallback.update(harness=harness, include_structured_outage=structured)
+
     return render_outage(
+        overlay_renderer=lambda: _probe(harness, event, guard_home, workspace, deadline),
+        watch_renderer=watch_renderer,
         expected_event=event,
         deadline=deadline,
         fallback=fallback,

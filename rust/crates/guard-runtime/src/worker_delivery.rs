@@ -22,10 +22,12 @@ mod envelope;
 mod raw;
 #[path = "worker_reply.rs"]
 mod response;
+#[path = "worker_retry.rs"]
+mod retry;
 #[path = "worker_survivors.rs"]
 mod survivors;
 
-pub(crate) const FEATURE: &str = "worker-delivery-v10";
+pub(crate) const FEATURE: &str = "worker-delivery-v11";
 pub(crate) const COMMAND: &str = "worker-delivery";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const LIMIT: usize = 8 * 1024 * 1024;
@@ -207,6 +209,9 @@ pub(crate) fn run(mut input: impl BufRead, output: impl Write) -> Result<(), Str
     };
     let result = match facts.get("selection") {
         Some(request) => session.select(request)?,
+        None if facts.get("retry_review").is_some() => {
+            session.retry_review(&facts["retry_review"])?
+        }
         None if facts.get("quarantine").is_some() => {
             session.reconcile_launches(&facts["quarantine"])?
         }

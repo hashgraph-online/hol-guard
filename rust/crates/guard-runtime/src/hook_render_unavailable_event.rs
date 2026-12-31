@@ -48,6 +48,9 @@ enum ProjectionRequest {
 #[path = "hook_render_offline_availability.rs"]
 mod offline;
 
+#[path = "hook_render_worker_outage.rs"]
+mod worker;
+
 /// Only read-only renderers participate here. A foreign event stops the
 /// exchange even if it omitted its response or claimed to record activity.
 pub(crate) fn worker_outage(
@@ -80,26 +83,12 @@ pub(crate) fn worker_outage(
             document.get("event_name").is_some(),
             document["response"].is_object(),
         ) {
-            "accept" => return Ok(checked_delivery(document)),
+            "accept" => return worker::settle(facts, event, document, call),
             "retry" => continue,
             _ => break,
         }
     }
     Ok(json!({}))
-}
-
-// Only a missing legacy delivery may trigger another probe. Malformed ones stay null.
-fn checked_delivery(mut document: Value) -> Value {
-    if let Some(claimed) = document.get_mut(DELIVERY).map(Value::take) {
-        let mut row = Map::from_iter([("response".into(), document["response"].clone())]);
-        if let Some(overlay) = document[PROJECTION].as_object() {
-            let attached = attach_structured_outage(&mut row, overlay.clone());
-            if attached.is_ok() && row.get(DELIVERY) == Some(&claimed) {
-                document[DELIVERY] = claimed;
-            }
-        }
-    }
-    document
 }
 
 fn overlay_action(nonempty: bool, empty: bool, absent: bool, expired: bool) -> &'static str {
