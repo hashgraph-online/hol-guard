@@ -111,11 +111,9 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
     }
     const suggested = owner.name + "’s Grok";
     const label = workNameProblem(suggested) ? "Grok" : suggested;
-    const existing = result.profiles.find(p => p.name === label && p.thisDevice && !p.isDefault);
-    if (existing) {
-      setDevices(existing.id);
+    if (result.profiles.some(p => p.name.normalize("NFC") === label.normalize("NFC"))) {
       setGrok(false);
-      setNotice("Check that this is the profile you want to use for Grok before sharing setup steps.");
+      setNotice("That name is already in use. Choose Devices beside the profile you want to connect, or add another profile with a different name.");
       return;
     }
     setEdit({ create: crypto.randomUUID() });
@@ -193,7 +191,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
         return;
       }
       if (!resume.current) {
-        setGrok(false);
+        if (input.action !== "list") setGrok(false);
         setEdit(undefined);
         setName(undefined);
       }
@@ -211,6 +209,9 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   }
 
   if (inviteExpired && !open) return null;
+  let saveLabel = "Set up this device";
+  if (target) saveLabel = "Save name";
+  else if (edit) saveLabel = grok ? "Create Grok profile" : "Save profile";
   let retryLabel = "Refresh profiles";
   if (error instanceof NetworkAccessError) {
     retryLabel = error.reason === "service" ? "Check availability" : "Check alpha access";
@@ -299,7 +300,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
               ? "Only your private name changes. Nothing is published."
               : "Setup is free. Guard Cloud saves your name and device connection. Nothing is published or shared with teammates."}</p>
           </div>
-          <ActionButton type="submit" disabled={!canSave}>{target ? "Save name" : edit ? (grok ? "Create Grok profile" : "Save profile") : "Set up this device"}</ActionButton>
+          <ActionButton type="submit" disabled={!canSave}>{saveLabel}</ActionButton>
           {edit && <ActionButton type="button" variant="quiet" disabled={pending}
             onClick={() => { setName(undefined); setEdit(undefined); setGrok(false); setNotice(""); }}>Cancel</ActionButton>}
         </form>}
