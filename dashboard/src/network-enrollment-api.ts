@@ -121,6 +121,7 @@ export async function inboxRequests(scope: string, profile_id: string) {
   return result.requests;
 }
 export type DeviceReview = {
+  release?: { version: string; commit: string };
   devices: { id: string; current: boolean }[];
   pending: DeviceRequest[];
 };

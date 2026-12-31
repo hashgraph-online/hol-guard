@@ -34,6 +34,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<DeviceProfilePage>();
   const [devices, setDevices] = useState<string>();
+  const [grok, setGrok] = useState(false);
   const [draft, setName] = useState<string>();
   const resume = useRef<Exclude<ProfileAction, { action: "list" }> | undefined>(undefined);
   const [edit, setEdit] = useState<{ create: string } | { rename: string }>();
@@ -75,6 +76,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
     active.current = false;
     resume.current = undefined;
     setOpen(false);
+    setGrok(false);
     setDevices(undefined);
     setPage(undefined);
     setName(undefined);
@@ -99,7 +101,27 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
     return () => document.removeEventListener("visibilitychange", hide);
   }, [consent, error]);
 
-  async function run(input: ProfileAction = { action: "list" }) {
+  function prepareGrok(result: DeviceProfilePage) {
+    const owner = result.profiles[0];
+    if (!owner) return;
+    if (!owner.thisDevice) {
+      setGrok(false);
+      setNotice("Link your default profile to this computer first. Then choose Connect Grok.");
+      return;
+    }
+    const suggested = owner.name + "’s Grok";
+    const label = workNameProblem(suggested) ? "Grok" : suggested;
+    if (result.profiles.some(p => p.name.normalize("NFC") === label.normalize("NFC"))) {
+      setGrok(false);
+      setNotice("That name is already in use. Choose Devices beside the profile you want to connect, or add another profile with a different name.");
+      return;
+    }
+    setEdit({ create: crypto.randomUUID() });
+    setName(label);
+    setNotice("Give Grok its own inbox. Your usual profile stays separate. All Bots on this Grok account share one computer.");
+  }
+
+  async function run(input: ProfileAction = { action: "list" }, startGrok = grok) {
     if (active.current || inviteExpired) return;
     active.current = true;
     const ticket = ++generation.current;
@@ -131,6 +153,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
         setName(saved.name);
         setNotice("Review your work name and save again to finish.");
       } else {
+        if (saved) setGrok(false);
         if (exists) setNotice("A profile with this name already exists. Check the list before making changes.");
         setEdit(undefined);
         setName(undefined);
@@ -144,6 +167,17 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
       if (input.action === "create") {
         returnFocus.current = null;
         setNotice("Profile added. Your default is unchanged.");
+        if (startGrok) {
+          setGrok(false);
+          const matches = result.profiles.filter(p => p.thisDevice && !p.isDefault &&
+            p.name.normalize("NFC") === input.name.normalize("NFC") && !page?.profiles.some(old => old.id === p.id));
+          if (matches.length === 1) {
+            setDevices(matches[0].id);
+            setNotice("Profile ready. Copy the setup steps to your main Grok Bot to connect it.");
+          } else setNotice("Check your profiles before continuing with Grok.");
+        }
+      } else if (startGrok && !saved && (input.action === "list" || input.action === "setup")) {
+        prepareGrok(result);
       }
       if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
       if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
@@ -157,6 +191,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
         return;
       }
       if (!resume.current) {
+        if (input.action !== "list") setGrok(false);
         setEdit(undefined);
         setName(undefined);
       }
@@ -174,6 +209,9 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   }
 
   if (inviteExpired && !open) return null;
+  let saveLabel = "Set up this device";
+  if (target) saveLabel = "Save name";
+  else if (edit) saveLabel = grok ? "Create Grok profile" : "Save profile";
   let retryLabel = "Refresh profiles";
   if (error instanceof NetworkAccessError) {
     retryLabel = error.reason === "service" ? "Check availability" : "Check alpha access";
@@ -187,6 +225,12 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
           ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request."
           : "Your agent apps can stay closed while you set up this device and join a Cluster. An agent needs an active session and your permission to reply."}</p>
       </div>
+      {!onInviteSetup && !devices && !edit && !grok && !pending && !error && !consent &&
+        (!page || current?.thisDevice) && <ActionButton onClick={() => {
+          setGrok(true);
+          if (page) prepareGrok(page);
+          else void run({ action: "list" }, true);
+        }}>Connect Grok</ActionButton>}
       <ActionButton variant="quiet" aria-expanded={open} onClick={() => {
         if (open) return close();
         void run();
@@ -205,6 +249,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
         </ActionButton>
       </>}
       {page && <>
+        {grok && !current && <p>First set up this computer with your name. Then choose a separate name for Grok.</p>}
         <details className="text-slate-600">
           <summary className="cursor-pointer">Guard Cloud account details</summary>
           <p>Account ending in {page.account.account_suffix}</p>
@@ -255,9 +300,9 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
               ? "Only your private name changes. Nothing is published."
               : "Setup is free. Guard Cloud saves your name and device connection. Nothing is published or shared with teammates."}</p>
           </div>
-          <ActionButton type="submit" disabled={!canSave}>{target ? "Save name" : edit ? "Save profile" : "Set up this device"}</ActionButton>
+          <ActionButton type="submit" disabled={!canSave}>{saveLabel}</ActionButton>
           {edit && <ActionButton type="button" variant="quiet" disabled={pending}
-            onClick={() => { setName(undefined); setEdit(undefined); }}>Cancel</ActionButton>}
+            onClick={() => { setName(undefined); setEdit(undefined); setGrok(false); setNotice(""); }}>Cancel</ActionButton>}
         </form>}
       </>}
     </fieldset>}

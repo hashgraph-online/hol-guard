@@ -335,6 +335,10 @@ pub(super) fn manage(home: &Path, body: &Value) -> Reply {
     .ok_or_else(|| (503, json!({"error":"invalid_profile_response"})))?;
     page["scope"] = json!(scope);
     page["account"] = owner.billing_preview();
+    // Pin the install instructions to this local build, never to broker input.
+    if action == "review_devices" {
+        page["release"] = json!({"version":crate::PACKAGE_VERSION,"commit":crate::BUILD_SHA});
+    }
     Ok(page)
 }
 
