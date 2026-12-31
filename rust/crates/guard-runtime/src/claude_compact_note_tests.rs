@@ -390,3 +390,26 @@ fn an_edit_that_does_not_fit_leaves_room_for_shorter_ones() {
     assert!(note.contains("- short.py:"), "{note}");
     assert!(note.contains("- last.py:"), "{note}");
 }
+
+#[test]
+fn edits_without_room_leave_no_heading() {
+    let edit = json!({"file_path": "/w/a.py", "old_string": "x", "new_string": "y"});
+    let rows = [
+        said("Fix it."),
+        used("t1", "Edit", edit),
+        answered("t1", "ok", false),
+    ];
+    let session = session(&rows);
+    assert!(session.job_note(ROOM).unwrap().contains("These edits"));
+    assert_eq!(session.job_note(100), None);
+}
+
+#[test]
+fn the_size_of_the_messages_is_the_budget_that_cuts_nothing() {
+    let code = format!("Keep this:\n```\nstart{}end\n```", " ".repeat(3_000));
+    let rows = [said(&code), said("Ship it on Friday.")];
+    let session = session(&rows);
+    let size = session.messages_size();
+    assert!(!session.messages_note(size).unwrap().contains('…'));
+    assert!(session.messages_note(size - 1).unwrap().contains('…'));
+}

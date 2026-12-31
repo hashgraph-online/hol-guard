@@ -163,6 +163,16 @@ impl Session {
         }
     }
 
+    /// The budget with which `messages_note` cuts nothing.
+    pub(crate) fn messages_size(&self) -> usize {
+        let messages = unrepeated(&self.messages);
+        if messages.is_empty() {
+            return 0;
+        }
+        let lines: usize = messages.iter().map(|message| units(message) + 3).sum();
+        units(MESSAGES_HEAD) + 1 + lines
+    }
+
     /// The user's messages within `budget`, the longest ones cut so that all
     /// of them fit.
     pub(crate) fn messages_note(&self, budget: usize) -> Option<String> {
@@ -209,14 +219,12 @@ impl Session {
         if self.edits.is_empty() && self.test.is_none() && self.reads.is_empty() {
             return None;
         }
-        let mut lines = vec![JOB_HEAD.to_owned()];
-        if !self.edits.is_empty() {
-            lines.push(EDITS_HEAD.to_owned());
-        }
         let state = self.test_and_reads();
-        let others: usize = lines.iter().chain(&state).map(|line| units(line) + 1).sum();
+        let heads = units(JOB_HEAD) + units(EDITS_HEAD) + 2;
+        let others = heads + state.iter().map(|line| units(line) + 1).sum::<usize>();
         let mut room = budget.saturating_sub(others).min(EDITS_BUDGET);
         let mut named = HashSet::new();
+        let mut edits = Vec::new();
         for edit in self.edits.iter().rev() {
             let mut line = edit.shown();
             if units(&line) >= room {
@@ -229,9 +237,17 @@ impl Session {
             if let Some(left) = room.checked_sub(units(&line) + 1) {
                 room = left;
                 named.insert(&edit.path);
-                lines.push(line);
+                edits.push(line);
             }
         }
+        if !edits.is_empty() {
+            edits.insert(0, EDITS_HEAD.to_owned());
+        }
+        if edits.is_empty() && state.is_empty() {
+            return None;
+        }
+        let mut lines = vec![JOB_HEAD.to_owned()];
+        lines.extend(edits);
         lines.extend(state);
         Some(lines.join("\n"))
     }

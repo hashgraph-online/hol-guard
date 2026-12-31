@@ -95,9 +95,7 @@ fn with_notes(output: &str, session: &Session) -> Option<String> {
     let mut context = answer.get("additionalContext")?.as_str()?.to_owned();
     let room = |context: &str| LONGEST_CONTEXT.saturating_sub(units(context) + 2);
     // The edits are in the files; what the user said is nowhere else.
-    let said = session
-        .messages_note(MESSAGES_BUDGET.min(room(&context)))
-        .map_or(0, |messages| units(&messages) + 2);
+    let said = session.messages_size().min(MESSAGES_BUDGET) + 2;
     if let Some(job) = session.job_note(room(&context).saturating_sub(said)) {
         context = format!("{context}\n\n{job}");
     }
