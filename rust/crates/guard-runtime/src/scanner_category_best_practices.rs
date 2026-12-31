@@ -79,7 +79,8 @@ fn check(row: Observation, table: &Rubric) -> Result<Value, &'static str> {
         .and_then(|states| states.get(state))
         .cloned()
         .ok_or(INVALID)?;
-    if row.label.is_some() != (name == "skills" && matches!(state, "pass" | "missing" | "ignored")) {
+    if row.label.is_some() != (name == "skills" && matches!(state, "pass" | "missing" | "ignored"))
+    {
         return Err(INVALID);
     }
     let frontmatter = name == "frontmatter" && state == "invalid";
@@ -181,13 +182,13 @@ mod tests {
 
     fn facts() -> Value {
         json!({"rubric_sha256":format!("{:x}",Sha256::digest(TABLE.as_bytes())),
-            "checks":[
-                {"check":"readme","state":"missing","label":null,"issues":[{"path":0,"reason":null}]},
-                {"check":"skills","state":"type","label":null,"issues":[]},
-                {"check":"frontmatter","state":"invalid","label":null,"issues":[{"path":1,"reason":"file could not be read"}]},
-                {"check":"env","state":"pass","label":null,"issues":[]},
-                {"check":"ignore","state":"pass","label":null,"issues":[]}
-            ]})
+        "checks":[
+            {"check":"readme","state":"missing","label":null,"issues":[{"path":0,"reason":null}]},
+            {"check":"skills","state":"type","label":null,"issues":[]},
+            {"check":"frontmatter","state":"invalid","label":null,"issues":[{"path":1,"reason":"file could not be read"}]},
+            {"check":"env","state":"pass","label":null,"issues":[]},
+            {"check":"ignore","state":"pass","label":null,"issues":[]}
+        ]})
     }
 
     #[test]
@@ -208,7 +209,11 @@ mod tests {
             (0, "issues", json!([])),
             (2, "issues", json!([{"path":1,"reason":"unknown"}])),
             (4, "label", json!(0)),
-            (2, "issues", json!([{"path":2,"reason":"file could not be read"}])),
+            (
+                2,
+                "issues",
+                json!([{"path":2,"reason":"file could not be read"}]),
+            ),
         ] {
             let mut input = facts();
             input["checks"][index][key] = value;

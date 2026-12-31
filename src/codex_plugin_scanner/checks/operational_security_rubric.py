@@ -4,7 +4,7 @@ from functools import lru_cache
 from typing import TypedDict, cast
 
 from ..models import CheckResult
-from .category_hygiene_rubric import materialize_observed_check, read_category_rubric
+from .category_hygiene_rubric import label_slot, materialize_observed_check, read_category_rubric
 from .category_native import CheckContract
 from .category_observed_binding import CheckBinding, FindingBinding
 from .operational_security_observations import Observation
@@ -77,9 +77,6 @@ def materialize(row: Observation) -> CheckResult:
 def wire(observations: tuple[Observation, ...]) -> tuple[dict[str, object], tuple[str, ...]]:
     labels: dict[str, int] = {}
 
-    def slot(label: str | None) -> int | None:
-        return None if label is None else labels.setdefault(label, len(labels))
-
     rows = [
         {
             "check": row.check,
@@ -88,8 +85,8 @@ def wire(observations: tuple[Observation, ...]) -> tuple[dict[str, object], tupl
             "issues": [
                 {
                     "kind": issue.kind,
-                    "path": slot(issue.path),
-                    "reference": slot(issue.reference) if issue.kind == "unpinned" else None,
+                    "path": label_slot(labels, issue.path),
+                    "reference": label_slot(labels, issue.reference) if issue.kind == "unpinned" else None,
                     "events": (issue.reference or "").split(",") if issue.kind == "lifecycle" else [],
                     "line": issue.line,
                 }

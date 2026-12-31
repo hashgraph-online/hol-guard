@@ -21,6 +21,11 @@ def read_category_rubric(filename: str, digest: str, display_name: str) -> objec
     return json.loads(raw)
 
 
+def label_slot(labels: dict[str, int], label: str | None) -> int | None:
+    """Assign an opaque slot, preserving first observation order and absent labels."""
+    return None if label is None else labels.setdefault(label, len(labels))
+
+
 def materialize_observed_check(contract: CheckContract, expected: CheckBinding, category: str) -> CheckResult:
     """Materialize the finding-based compatibility check from observed rows."""
     findings = tuple(

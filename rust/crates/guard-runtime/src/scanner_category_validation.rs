@@ -7,8 +7,6 @@ use sha2::{Digest, Sha256};
 
 #[path = "scanner_category_best_practices.rs"]
 mod best_practices;
-#[path = "scanner_category_operational_security.rs"]
-mod operational_security;
 #[path = "scanner_category_claude.rs"]
 mod claude;
 #[path = "scanner_category_code_quality.rs"]
@@ -19,10 +17,13 @@ mod gemini;
 mod kimi;
 #[path = "scanner_category_marketplace.rs"]
 mod marketplace;
+#[path = "scanner_category_operational_security.rs"]
+mod operational_security;
 
 pub(crate) const COMMAND: &str = "scanner-category-validation";
 pub(crate) const BEST_PRACTICES_FEATURE: &str = "native-scanner-best-practices-category-v1";
-pub(crate) const OPERATIONAL_SECURITY_FEATURE: &str = "native-scanner-operational-security-category-v1";
+pub(crate) const OPERATIONAL_SECURITY_FEATURE: &str =
+    "native-scanner-operational-security-category-v1";
 pub(crate) const CLAUDE_FEATURE: &str = "native-scanner-claude-category-v1";
 pub(crate) const GEMINI_FEATURE: &str = "native-scanner-gemini-category-v1";
 pub(crate) const MARKETPLACE_FEATURE: &str = "native-scanner-marketplace-category-v1";

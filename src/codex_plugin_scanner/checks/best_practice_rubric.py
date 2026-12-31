@@ -5,7 +5,7 @@ from typing import TypedDict, cast
 
 from ..models import CheckResult
 from .best_practice_observations import Issue, Observation
-from .category_hygiene_rubric import materialize_observed_check, read_category_rubric
+from .category_hygiene_rubric import label_slot, materialize_observed_check, read_category_rubric
 from .category_native import CheckContract
 from .category_observed_binding import CheckBinding, FindingBinding
 
@@ -61,17 +61,14 @@ def materialize(observation: Observation) -> CheckResult:
 def wire(observations: tuple[Observation, ...]) -> tuple[dict[str, object], tuple[str, ...]]:
     labels: dict[str, int] = {}
 
-    def slot(label: str | None) -> int | None:
-        return None if label is None else labels.setdefault(label, len(labels))
-
     table = rubric()
     rows = [
         {
             "check": row.check,
             "state": row.state,
-            "label": slot(row.label),
+            "label": label_slot(labels, row.label),
             "issues": [
-                {"path": slot(issue.path), "reason": issue.reason}
+                {"path": label_slot(labels, issue.path), "reason": issue.reason}
                 for issue in issues_for(row, table["checks"][row.check][row.state][-1])
             ],
         }

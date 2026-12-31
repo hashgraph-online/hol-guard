@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -12,18 +11,9 @@ import pytest
 import codex_plugin_scanner
 from codex_plugin_scanner.checks import category_native, operational_security
 from codex_plugin_scanner.guard import native_runtime
-from codex_plugin_scanner.models import ScanOptions, ScanResult
+from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.scanner import scan_plugin
-
-
-def _stable(result: ScanResult) -> ScanResult:
-    trust = result.trust_report
-    return replace(
-        result,
-        timestamp="",
-        trust_report=replace(trust, computed_at="") if trust is not None else None,
-        plugin_results=tuple(_stable(row) for row in result.plugin_results),
-    )
+from tests.scanner_category_installed_support import _stable
 
 
 def assert_installed_operational(
