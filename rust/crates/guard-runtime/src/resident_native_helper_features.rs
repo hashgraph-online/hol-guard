@@ -254,6 +254,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     guard_plugin_kit::SCANNER_PROJECTION_FEATURE,
     crate::scanner_integration_summary::FEATURE,
     crate::scanner_manifest_validation::FEATURE,
+    crate::scanner_mcp_manifest_trust::FEATURE,
     crate::scanner_skill_trust_rubric::FEATURE,
     crate::scanner_category_validation::CLAUDE_FEATURE,
     crate::scanner_category_validation::GEMINI_FEATURE,

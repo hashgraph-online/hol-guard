@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner import trust_mcp_scoring as rubric
+from codex_plugin_scanner import trust_specs
 
 _VECTORS = Path(__file__).parents[1] / "rust/crates/guard-runtime/testdata/aibom_trust_claims"
 
@@ -35,13 +36,13 @@ def test_complete_surface_rubric_matches_historical_domains() -> None:
 
 def test_packaged_surface_rubric_rejects_altered_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     name = "guard/contracts/data/trust/mcp-surface-rubric.v1.json"
-    raw = rubric.files("codex_plugin_scanner").joinpath(name).read_bytes()
+    raw = trust_specs.files("codex_plugin_scanner").joinpath(name).read_bytes()
     target = tmp_path / name
     target.parent.mkdir(parents=True)
     target.write_bytes(raw.replace(b"\n", b"\r\n"))
     facts = rubric.McpSurfaceFacts("Café Notes", True, False, False, "stdio")
     expected = rubric.build_mcp_surface_domain_from_facts(facts)
-    monkeypatch.setattr(rubric, "files", lambda _name: tmp_path)
+    monkeypatch.setattr(trust_specs, "files", lambda _name: tmp_path)
     rubric._surface_rubric.cache_clear()
     try:
         assert rubric.build_mcp_surface_domain_from_facts(facts) == expected

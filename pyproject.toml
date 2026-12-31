@@ -196,6 +196,7 @@ artifacts = [
     "src/codex_plugin_scanner/guard/contracts/data/scanner/kimi-category.v1.json",
     "src/codex_plugin_scanner/guard/contracts/data/scanner/opencode-category.v1.json",
     "src/codex_plugin_scanner/guard/contracts/data/trust/mcp-surface-rubric.v1.json",
+    "src/codex_plugin_scanner/guard/contracts/data/trust/mcp-manifest-rubric.v1.json",
     "src/codex_plugin_scanner/guard/contracts/data/trust/skill-baseline.v1.json",
     "src/codex_plugin_scanner/guard/contracts/data/trust/skill-rubric.v1.json",
     "src/codex_plugin_scanner/guard/contracts/data/scanner/rule-guidance.v1.json",

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from codex_plugin_scanner import guard_coverage_bridge as coverage
+from codex_plugin_scanner import trust_mcp_scoring as mcp_trust
 from codex_plugin_scanner import trust_plugin_scoring as plugin_trust
 from codex_plugin_scanner import trust_skill_rubric as skill_trust
 from codex_plugin_scanner.checks import manifest, manifest_native
@@ -89,6 +90,8 @@ def main() -> None:
     _check_coverage_report()
     assert runtime_offers(plugin_trust._FEATURE)
     assert runtime_offers(skill_trust._FEATURE)
+    assert runtime_offers(mcp_trust._MANIFEST_PROTOCOL.feature)
+    assert Path(mcp_trust.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
     assert Path(skill_trust.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
     assert Path(plugin_trust.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
     options = ScanOptions(ecosystem="codex", cisco_skill_scan="off", cisco_mcp_scan="off")
@@ -116,12 +119,18 @@ def main() -> None:
             "commit: synthetic\n---\nSynthetic body.\n",
             encoding="utf-8",
         )
+        (root / ".mcp.json").write_text(
+            json.dumps({"mcpServers": {"synthetic": {"command": "synthetic-command", "args": ["fixture"]}}}),
+            encoding="utf-8",
+        )
         # A prior runtime returns before dispatch. The current installed
         # runtime must score the same bounded observations and use its feature.
         observed_trust = plugin_trust.runtime_answer
         trust_dispatches = []
         observed_skill = skill_trust.runtime_answer
         skill_dispatches = []
+        observed_mcp = mcp_trust.runtime_answer
+        mcp_dispatches = []
 
         def observe_trust(feature, command, request, **kwargs):
             assert feature == plugin_trust._FEATURE and command == plugin_trust._COMMAND
@@ -151,19 +160,39 @@ def main() -> None:
             kwargs["on_dispatch"] = mark_dispatched
             return observed_skill(feature, command, build_checked_request, **kwargs)
 
+        def observe_mcp(feature, command, request, **kwargs):
+            assert feature == mcp_trust._MANIFEST_PROTOCOL.feature and command == mcp_trust._MANIFEST_PROTOCOL.command
+
+            def build_checked_request():
+                wire = request()
+                assert str(root) not in wire and "synthetic-command" not in wire and "fixture" not in wire
+                return wire
+
+            original_dispatch = kwargs["on_dispatch"]
+
+            def mark_dispatched():
+                mcp_dispatches.append(feature)
+                original_dispatch()
+
+            kwargs["on_dispatch"] = mark_dispatched
+            return observed_mcp(feature, command, build_checked_request, **kwargs)
+
         with (
             patch.object(manifest_native, "native_manifest_checks", return_value=None),
             patch.object(plugin_trust, "runtime_answer", return_value=None),
             patch.object(skill_trust, "runtime_answer", return_value=None),
+            patch.object(mcp_trust, "runtime_answer", return_value=None),
         ):
             reference = _stable(scan_plugin(root, options))
         assert reference.trust_report is not None
         assert any(domain.domain == "skills" for domain in reference.trust_report.domains)
+        assert any(domain.domain == "mcp" for domain in reference.trust_report.domains)
         with (
             patch.object(manifest, "run_manifest_checks", side_effect=AssertionError("legacy checks used")),
             patch.object(manifest_native, "native_manifest_checks", wraps=observed) as native,
             patch.object(plugin_trust, "runtime_answer", side_effect=observe_trust) as native_trust,
             patch.object(skill_trust, "runtime_answer", side_effect=observe_skill) as native_skill,
+            patch.object(mcp_trust, "runtime_answer", side_effect=observe_mcp) as native_mcp,
         ):
             assert _stable(scan_plugin(root, options)) == reference
             native.assert_called_once_with(root)
@@ -171,6 +200,8 @@ def main() -> None:
             assert trust_dispatches == [plugin_trust._FEATURE]
             assert native_skill.call_count == 1
             assert skill_dispatches == [skill_trust._FEATURE]
+            assert native_mcp.call_count == 1
+            assert mcp_dispatches == [mcp_trust._MANIFEST_PROTOCOL.feature]
 
 
 if __name__ == "__main__":
