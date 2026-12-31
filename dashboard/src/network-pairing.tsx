@@ -207,13 +207,16 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }
     <div className="mt-6 space-y-5">
       {!hasInvite && !received && <section aria-labelledby="network-request-title">
         <h3 id="network-request-title" className={labelClass}>{request ? "Waiting for the owner" : "Request access for this device"}</h3>
-        <p role="status" className="my-2 text-sm text-slate-700">{request ? requestHint :
-          "Guard creates a request you can send privately to the Cluster owner. Come back here with their invite to join."}</p>
+        <p role="status" className="my-2 text-sm leading-6 text-slate-600">{request ? requestHint :
+          "You’ll need the Cluster owner’s help. Nothing is shared until you send the request yourself."}</p>
+        {!request && <ol className="my-4 list-decimal space-y-1 pl-5 text-sm leading-6 text-brand-dark marker:text-slate-500">
+          {["Create a join request on this device.", "Send it privately to the Cluster owner.", "Come back here with their invite to join."].map(step => <li key={step}>{step}</li>)}
+        </ol>}
         {request
           ? <CopyValue key={relayAddress} id="network-join-request" label="Join request"
               value={relayAddress ? JSON.stringify({ key_package: request.key_package, relay_uaid: relayAddress }) : request.key_package} />
           : <div className="mt-4 flex flex-wrap gap-2">
-            <ActionButton className="bg-blue-700! hover:bg-blue-800!" disabled={busy} onClick={() => void requestInvite()}>
+            <ActionButton disabled={busy} onClick={() => void requestInvite()}>
               {pending === "request" ? "Creating request…" : "Create join request"}
             </ActionButton>
             <ActionButton ref={focusInvite} variant="quiet" disabled={busy} onClick={() => {
@@ -277,12 +280,12 @@ export function reviewClusterRequest() {
   document.getElementById("cluster-cloud-setup")?.scrollIntoView({ block: "nearest" });
 }
 
-export function InviteShortcut() {
+export function InviteShortcut({ review }: { review: () => void }) {
   const { copy, status, manual } = useCopyValue(joinInstructions,
     "Join steps copied. Send them privately. You’ll review the request before anyone joins.", "Copy the steps below and send them privately.");
   return <>
     <ActionButton variant="outline" onClick={copy}>Invite someone</ActionButton>
-    <ActionButton variant="quiet" onClick={reviewClusterRequest}>Review a request</ActionButton>
+    <ActionButton variant="quiet" onClick={review}>Review a request</ActionButton>
     <p className="w-full text-sm empty:sr-only" role="status">{status}</p>
     {manual && <textarea aria-label="Steps to share" className="w-full rounded-lg border p-2 text-sm"
       rows={8} readOnly value={joinInstructions} onFocus={event => event.currentTarget.select()} />}
@@ -461,7 +464,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
           {!cloud && joinRequest?.relay_uaid && (
             <div className="mt-3 rounded-lg bg-surface-2 p-3">
               <details><summary>Member’s relay address</summary>
-                <code className="mt-1 block break-all text-xs">{joinRequest.relay_uaid}</code>
+                <code className="mt-1 block break-all text-sm">{joinRequest.relay_uaid}</code>
               </details>
               <fieldset className="mt-3 min-w-0" disabled={locked}>
                 <legend className="font-semibold">How should this member join?</legend>

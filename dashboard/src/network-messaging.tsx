@@ -9,7 +9,7 @@ import { useNetworkDraft } from "./use-network-draft";
 const validCard = (value: string) => /^[A-Za-z0-9_-]{1,2048}$/.test(value);
 
 export function ConnectDevices({ onConnect }: { onConnect: () => void }) {
-  return <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white p-3 text-sm text-slate-700">
+  return <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-1 px-4 py-3 text-sm text-slate-700">
     <p>This device can’t send notes yet. Connect both devices to share encrypted notes.</p>
     <ActionButton variant="outline" onClick={onConnect}>Connect devices</ActionButton>
   </div>;
@@ -135,7 +135,7 @@ export function NetworkMessaging({ network, startSetup, recipients, refresh, clo
         <ActionButton disabled={busy || !validCard(peer) || local === peer} onClick={() => void run("review")}>Check cards</ActionButton>
       </> : <>
         <p>Compare all groups on both screens in person or on a trusted call. Only confirm on both devices if they match.</p>
-        <p role="status" className="select-all rounded-xl bg-blue-50 p-3 font-mono text-base text-brand-dark">{comparison.match(/.{8}/g)?.join(" ")}</p>
+        <p role="status" className="select-all rounded-lg bg-surface-1 p-3 font-mono text-base text-brand-dark">{comparison.match(/.{8}/g)?.join(" ")}</p>
         <ActionButton disabled={busy} onClick={() => void run("confirm")}>Codes match · Approve</ActionButton>
       </>}
       <ActionButton variant="quiet" disabled={busy} onClick={clear}>Cancel setup</ActionButton>

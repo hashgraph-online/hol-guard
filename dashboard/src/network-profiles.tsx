@@ -216,7 +216,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   if (error instanceof NetworkAccessError) {
     retryLabel = error.reason === "service" ? "Check availability" : "Check alpha access";
   }
-  return <section aria-label="Device profiles" className="rounded-2xl border border-brand-dark/15 bg-white p-5 text-sm text-brand-dark">
+  return <section aria-label="Device profiles" className="border-t border-brand-dark/10 pt-6 text-sm leading-6 text-brand-dark">
     <div className="flex flex-wrap items-center gap-3">
       <HiMiniComputerDesktop aria-hidden="true" className="size-6" />
       <div className="min-w-0 flex-1 basis-48">
@@ -226,7 +226,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
           : "Your agent apps can stay closed while you set up this device and join a Cluster. An agent needs an active session and your permission to reply."}</p>
       </div>
       {!onInviteSetup && !devices && !edit && !provider && !pending && !error && !consent &&
-        (!page || current?.thisDevice) && (["Grok", "Muse"] as const).map(app => <ActionButton key={app} onClick={() => {
+        (!page || current?.thisDevice) && (["Grok", "Muse"] as const).map(app => <ActionButton key={app} variant="outline" onClick={() => {
           setProvider(app);
           if (page) prepareCloud(page, app);
           else void run({ action: "list" }, app);
@@ -293,8 +293,8 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
               onChange={event => setName(event.target.value)} required disabled={pending} />
           </label>
           {problem && <p id={`${hint}-error`} role="alert">{problem}</p>}
-          <div role="group" aria-label="Profile preview" className="rounded-xl bg-slate-50 p-3">
-            <p className="text-xs text-slate-600">Private profile · Guard Cloud</p>
+          <div role="group" aria-label="Profile preview" className="rounded-lg bg-surface-1 p-4">
+            <p className="text-sm text-slate-600">Private profile · Guard Cloud</p>
             <bdi className="block break-all font-semibold">{!problem && name.trim() || "Your work name"}</bdi>
             <p id={hint} className="mt-1 text-slate-700">{target
               ? "Only your private name changes. Nothing is published."

@@ -272,7 +272,7 @@ export default function OverviewConversation({
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && hasApps)) return null;
   return (
-    <section aria-label="Group conversation" className="min-w-0 space-y-3 rounded-xl bg-white p-4 text-brand-dark [&_button]:scroll-my-24">
+    <section aria-label="Group conversation" className="min-w-0 space-y-3 text-brand-dark [&_button]:scroll-my-24">
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Ask your agents"}</h4>
       {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} followUp={followUp}
         shareAnswer={!busy && !gate && !loadingNote && !connecting && !writing && !readFailed ? shareAnswer : undefined} />}

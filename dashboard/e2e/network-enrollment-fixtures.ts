@@ -124,10 +124,15 @@ export async function openNetwork(page: Page, mode: EnrollmentMode = "recover", 
   });
   await page.goto("/clusters?guardDaemon=http://127.0.0.1:4175");
 
-  const openTab = (name: "Agents" | "Activity" | "Work" | "Audit") => page.getByRole("navigation", { name: "Cluster sections" })
-    .getByRole("button", { name, exact: true }).click();
+  const openTab = (name: ClusterSection) => openSection(page, name);
   return { calls, openTab, releaseFirst, stopTools: () => { stopped = true; },
     restart: () => { stopped = false; epoch = "two"; } };
+}
+
+type ClusterSection = "Overview" | "Agents" | "Your Clusters" | "Work" | "History" | "Access" | "Context";
+
+export function openSection(page: Page, name: ClusterSection) {
+  return page.getByRole("navigation", { name: "Cluster sections" }).getByText(name, { exact: true }).click();
 }
 
 export async function enrollFixture(page: Page, mode: EnrollmentMode = "recover") {
