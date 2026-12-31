@@ -37,6 +37,7 @@ HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE = "guard-store-headless-bound-launcher-v
 # Process-local sentinel; no native JSON object can compare identical to it.
 HEADLESS_RECEIPT_UNSUPPORTED = object()
 CONSUMER_HISTORY_FEATURE = "guard-store-consumer-history-v1"
+CONSUMER_PERSISTENCE_FEATURE = "guard-store-consumer-artifact-persistence-v1"
 POLICY_CLAIM_BINDING_FEATURE = "guard-store-policy-claim-binding-v1"
 POLICY_PROJECTION_FEATURE = "guard-store-policy-decision-projection-v1"
 CLOUD_CLI_STATUS_FEATURE = "guard-store-cloud-cli-status-v1"
@@ -354,6 +355,11 @@ def native_guard_store_call(
             or GUARD_STORE_FEATURE not in capabilities.features
             or HEADLESS_RECEIPT_FEATURE not in capabilities.features
         ):
+            raise _unavailable("native_guard_store_unavailable")
+    elif method == "record_consumer_artifact_persistence":
+        required_feature = CONSUMER_PERSISTENCE_FEATURE
+        capabilities = runtime_status.capabilities
+        if capabilities is None or GUARD_STORE_FEATURE not in capabilities.features:
             raise _unavailable("native_guard_store_unavailable")
     elif method == "consumer_artifact_history":
         required_feature = CONSUMER_HISTORY_FEATURE

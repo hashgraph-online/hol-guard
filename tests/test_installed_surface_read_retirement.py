@@ -366,6 +366,17 @@ def _dashboard_contract(daemon: NativeGuardDaemon) -> None:
         assert response.read() == (package / "guard/daemon/static" / asset).read_bytes()
 
 
+def test_installed_consumer_artifact_persistence_current_or_prior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.consumer_artifact_persistence_installed_support import assert_installed_consumer_persistence
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_consumer_persistence(tmp_path, monkeypatch, kind)
+    assert _selected_identity(kind) == selected
+
+
 def test_installed_surface_writes_and_dashboard_use_selected_runtime(tmp_path: Path) -> None:
     kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
     selected = _selected_identity(kind)

@@ -68,6 +68,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::connector_setup_rows::MCP_REPORT_FEATURE,
     crate::guard_store_advisory_cache::CLI_READ_FEATURE,
     crate::guard_store_consumer_history::FEATURE,
+    crate::guard_store_consumer_artifact_persistence::FEATURE,
     crate::guard_store_state_ops::WORKSPACE_FIX_VERIFY_FEATURE,
     crate::guard_store_state_ops::assessment_summary::FEATURE,
     crate::resident_hook_edge_envelope::FEATURE,
