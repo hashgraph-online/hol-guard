@@ -203,6 +203,8 @@ artifacts = [
     "src/codex_plugin_scanner/guard/contracts/data/trust/mcp-baseline.v1.json",
     "src/codex_plugin_scanner/guard/contracts/data/trust/plugin-baseline.v1.json",
     "src/codex_plugin_scanner/guard/contracts/data/trust/plugin-rubric.v1.json",
+    "src/codex_plugin_scanner/guard/contracts/data/trust/instruction-baseline.v1.json",
+    "src/codex_plugin_scanner/guard/contracts/data/trust/instruction-rubric.v1.json",
 ]
 exclude = [
     # Rust integration tests and their fixtures stay in Git; the wheel selects
