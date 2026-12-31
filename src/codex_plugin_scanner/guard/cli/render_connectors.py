@@ -75,7 +75,10 @@ def blood_list_line(payload: dict[str, object], now: float) -> str | None:
         return "Blood: no list of known problems yet. Guard tries again on its own."
     if expires <= now:
         return "Blood: the list of known problems is out of date. Guard tries again on its own."
-    return "Blood: checking installs against the list of known problems from hol.org. Guard does not send what you install."
+    return (
+        "Blood: checking installs against the list of known problems from hol.org. "
+        "Guard does not send what you install."
+    )
 
 
 def print_blood_list(console: Console, payload: dict[str, object]) -> None:
