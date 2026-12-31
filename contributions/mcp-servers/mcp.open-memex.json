@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.open-memex",
+  "version": "1.0.0",
+  "name": "open-memex",
+  "description": "Local-first memory for AI coding agents: Markdown files on the user's machine are the source of truth, indexed by SQLite FTS5, shared across editors via MCP. Adding a note is allowed; forgetting a memory, submitting drafts to a shared repository, and promoting, resolving, or superseding shared memories require review. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.stoneskin",
+    "displayName": "stoneskin",
+    "url": "https://github.com/stoneskin/open-memex"
+  },
+  "icon": { "kind": "none" },
+  "homepage": "https://github.com/stoneskin/open-memex",
+  "license": "Apache-2.0",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "open-memex"
+  },
+  "riskClasses": [
+    "local-file-write",
+    "local-data-access",
+    "external-shared-state-write"
+  ],
+  "tools": [
+    { "name": "memory_add", "state": "allow" },
+    { "name": "memory_search", "state": "inherit" },
+    { "name": "memory_recall", "state": "inherit" },
+    { "name": "memory_list", "state": "inherit" },
+    { "name": "memory_status", "state": "inherit" },
+    { "name": "memory_workingstate", "state": "inherit" },
+    { "name": "memory_useful", "state": "inherit" },
+    { "name": "memory_propose", "state": "inherit" },
+    { "name": "memory_pr_status", "state": "inherit" },
+    { "name": "memory_forget", "state": "review" },
+    { "name": "memory_submit", "state": "review" },
+    { "name": "memory_promote", "state": "review" },
+    { "name": "memory_resolve", "state": "review" },
+    { "name": "memory_supersede", "state": "review" },
+    { "name": "other", "state": "inherit" }
+  ],
+  "referenceUrls": [
+    "https://github.com/stoneskin/open-memex",
+    "https://www.npmjs.com/package/open-memex"
+  ],
+  "saferAlternatives": [
+    "Keep memory_forget on Review so no memory is removed without explicit approval; a simple test note added with memory_add can then be forgotten only after review.",
+    "Keep memory_submit, memory_promote, memory_resolve, and memory_supersede on Review so drafts reach a shared repository and shared memories change only with approval. Local reads and memory_add use the defaults above."
+  ]
+}
