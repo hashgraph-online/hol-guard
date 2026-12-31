@@ -18,8 +18,9 @@ type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
 type Delivery = Pick<AgentNetworkPendingContextSend, "binding" | "recipient_uaid" | "message_id">;
 class DraftError extends Error {}
 
-export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, proposals = [], pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
+export function NetworkContextComposer({ answer, request, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, proposals = [], pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
   answer?: string;
+  request?: string;
   fromApp?: { scope: ContextWorkspaceScope; suggestion: ApprovedSuggestion };
   setupProject?: (choose: (scope: ContextWorkspaceScope) => void) => ReactNode;
   draftRef?: Ref<"busy" | "draft" | "empty">;
@@ -40,8 +41,8 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   const composer = useRef<HTMLDivElement>(null);
   const [recipient, setRecipient] = useState<AgentNetworkContextRecipient>();
   const [project, setProject] = useState<ContextWorkspaceScope>();
-  const [text, setText] = useState(answer ?? "");
-  const [question, setQuestion] = useState<boolean | "owner">(false);
+  const [text, setText] = useState(answer ?? request ?? "");
+  const [question, setQuestion] = useState<boolean | "owner">(!!request && !answer);
   const [work, setWork] = useState<typeof initialWork | null>(null);
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
   const [expiresAt, setExpiresAt] = useState("");
@@ -74,11 +75,11 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   useNetworkDraft(busy || hasDraft);
   useImperativeHandle(draftRef, (): "busy" | "draft" | "empty" => busy || confirm ? "busy" : hasDraft ? "draft" : "empty");
   const title = useRef<HTMLHeadingElement>(null);
-  const fromAnswer = useRef(!!answer);
-  const focusPending = useRef(!!answer);
+  const transfer = useRef(answer ? "answer" : request ? "request" : null);
+  const focusPending = useRef(!!transfer.current);
   useLayoutEffect(() => {
     if (!text) {
-      fromAnswer.current = false;
+      transfer.current = null;
       focusPending.current = false;
     } else if (focusPending.current && recipients.length && title.current) {
       title.current.focus();
@@ -136,7 +137,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
     return true;
   });
   const { size, fits } = noteSize(text, sender);
-  const canAsk = chosen?.owner_questions === true && !fromApp && !fromAnswer.current;
+  const canAsk = chosen?.owner_questions === true && !fromApp && transfer.current !== "answer";
   const canPrepare = (question !== "owner" || canAsk) && chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = useRef(epoch);
   useLayoutEffect(() => {
@@ -367,7 +368,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
         <ActionButton variant="quiet" onClick={() => { setImportFailed(false); setImporting(fromApp); }}>Check note again</ActionButton>}
     </div>}
     {!binding && !recipients.length && text &&
-      <LocalClusterNoteDraft brokerOnly={fromAnswer.current} key={fromApp?.suggestion.proposalId} text={text} discard={() => setText("")} />}
+      <LocalClusterNoteDraft brokerOnly={!!transfer.current} key={fromApp?.suggestion.proposalId} text={text} discard={() => setText("")} />}
     {incomplete && <p role="alert">Guard couldn’t match some pending sends to this Cluster. Refresh to check again.</p>}
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
@@ -388,7 +389,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
         Recipient
         <select id={`${id}-recipient`} aria-describedby={`${id}-privacy`} value={recipientKeyId} onChange={(event) => {
           setRecipient(recipients.find(r => r.key_id === event.target.value));
-          setQuestion(false);
+          setQuestion(transfer.current === "request" && !!question);
           setSender(undefined);
           setError(null);
         }}
