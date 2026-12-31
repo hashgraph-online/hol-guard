@@ -442,9 +442,6 @@ pub(crate) fn settings_current(
     template: &DaemonHookTemplate,
     daemon_url: &str,
 ) -> bool {
-    let Some(hooks) = settings.get("hooks").and_then(Value::as_object) else {
-        return false;
-    };
     if template.command.is_empty() {
         return false;
     }
@@ -453,8 +450,21 @@ pub(crate) fn settings_current(
     };
     let mut argv = template.command.clone();
     argv.push(config);
+    runtime_groups_current(contract, settings, &argv)
+}
+
+/// Whether every runtime group of `settings` holds exactly the Guard handler
+/// that runs `argv`, with no Guard entry left in a pruned event.
+pub(crate) fn runtime_groups_current(
+    contract: &HookGroupsContract,
+    settings: &Value,
+    argv: &[String],
+) -> bool {
+    let Some(hooks) = settings.get("hooks").and_then(Value::as_object) else {
+        return false;
+    };
     let groups_current = contract.runtime_groups.iter().all(|group| {
-        let argv = crate::claude_hook_fail_closed::guarded(&group.event, &argv);
+        let argv = crate::claude_hook_fail_closed::guarded(&group.event, argv);
         let expected = expected_handler(group, &argv);
         group_matches(contract, group, hooks.get(&group.event), &expected)
     });

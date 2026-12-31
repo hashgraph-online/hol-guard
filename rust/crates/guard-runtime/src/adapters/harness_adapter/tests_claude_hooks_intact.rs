@@ -1,0 +1,149 @@
+//! `live_hook_verification` of a Claude Code install whose settings changed
+//! after Guard recorded them.
+
+use super::*;
+
+/// An install whose proof covers `settings.json` and one file only Guard writes.
+struct Install {
+    home: Home,
+    caller: Value,
+    written: Value,
+    launcher: std::path::PathBuf,
+    record: Value,
+}
+
+impl Install {
+    fn new(frozen: bool) -> Self {
+        let home = Home::new();
+        let caller = if frozen {
+            super::super::frozen_with_runtime(&home).0
+        } else {
+            stamped(false, Some(RUNTIME))
+        };
+        let written = installed_as(&home, Some(RUNTIME), frozen);
+        fs::create_dir_all(settings(&home).parent().unwrap()).unwrap();
+        fs::write(settings(&home), written.to_string()).unwrap();
+        let launcher = home.guard().join("claude-launcher");
+        fs::write(&launcher, "launcher").unwrap();
+        let bound = dispatch(&json!({
+            "op": "proof_bind",
+            "context": home.context(json!({})),
+            "manifest": {"config_path": settings(&home), "shim_path": launcher},
+        }))
+        .unwrap();
+        let proof: Value = serde_json::from_str(bound["proof"].as_str().unwrap()).unwrap();
+        let record = json!({
+            "harness": "claude-code",
+            "active": true,
+            "workspace": null,
+            "manifest": {"protection_artifact_proof": proof},
+        });
+        Self {
+            home,
+            caller,
+            written,
+            launcher,
+            record,
+        }
+    }
+
+    fn verified_for(&self, caller: &Value) -> bool {
+        let mut context = self.home.context(json!({"PATH": ""}));
+        context["caller"] = caller.clone();
+        let answer = dispatch(&json!({
+            "op": "live_hook_verification",
+            "context": context,
+            "managed_installs": [self.record],
+        }))
+        .unwrap();
+        answer["verified"]["claude-code"].as_bool().unwrap()
+    }
+
+    /// The verdict once `edit` has changed the settings Guard wrote.
+    fn after(&self, edit: impl FnOnce(&mut Value)) -> bool {
+        let mut changed = self.written.clone();
+        edit(&mut changed);
+        assert_ne!(changed, self.written);
+        fs::write(settings(&self.home), changed.to_string()).unwrap();
+        self.verified_for(&self.caller)
+    }
+}
+
+fn pre_tool(settings: &mut Value) -> &mut Value {
+    &mut settings["hooks"]["PreToolUse"][0]["hooks"][0]
+}
+
+#[test]
+fn a_change_beside_guards_entries_keeps_the_hooks_verified() {
+    for frozen in [false, true] {
+        let install = Install::new(frozen);
+        assert!(install.verified_for(&install.caller));
+        assert!(install.after(|settings| settings["theme"] = json!("dark")));
+        assert!(install.after(|settings| {
+            settings["permissions"] = json!({"allow": ["Bash(ls:*)"]});
+            settings["disableAllHooks"] = json!(false);
+        }));
+        let own = json!({"matcher": "Bash", "hooks": [{"type": "command", "command": "lint"}]});
+        assert!(install.after(|settings| {
+            let hooks = settings["hooks"].as_object_mut().unwrap();
+            for entries in hooks.values_mut() {
+                entries.as_array_mut().unwrap().insert(0, own.clone());
+            }
+            assert!(!hooks.contains_key("PreCompact"));
+            hooks.insert("PreCompact".to_owned(), json!([own]));
+        }));
+    }
+}
+
+#[test]
+fn guards_own_refresh_for_a_restarted_daemon_keeps_the_hooks_verified() {
+    let install = Install::new(false);
+    let moved = |url: &str| {
+        let text = install
+            .written
+            .to_string()
+            .replace("http://127.0.0.1:4781", url);
+        install.after(|settings| *settings = serde_json::from_str(&text).unwrap())
+    };
+    assert!(moved("http://127.0.0.1:4999"));
+    assert!(!moved("http://192.0.2.1:4781"));
+    assert!(!moved("http://127.0.0.1:4781@example.test"));
+}
+
+#[test]
+fn an_altered_or_missing_guard_entry_is_not_verified() {
+    let install = Install::new(false);
+    // Each keeps Guard's marker, so a search for the marker would pass it.
+    assert!(!install.after(|settings| pre_tool(settings)["command"] = json!("/usr/bin/true")));
+    assert!(!install.after(|settings| pre_tool(settings)["timeout"] = json!(0)));
+    assert!(!install.after(|settings| {
+        settings["hooks"]["PreToolUse"][0]["matcher"] = json!("Nothing");
+    }));
+    assert!(!install.after(|settings| {
+        let text = settings.to_string().replace(RUNTIME, "/usr/bin/true");
+        *settings = serde_json::from_str(&text).unwrap();
+    }));
+    for event in ["PreToolUse", "PermissionRequest", "SessionStart", "Stop"] {
+        assert!(
+            !install.after(|settings| {
+                settings["hooks"].as_object_mut().unwrap().remove(event);
+            }),
+            "{event}"
+        );
+    }
+    assert!(!install.after(|settings| settings["disableAllHooks"] = json!(true)));
+}
+
+#[test]
+fn unreadable_settings_and_files_only_guard_writes_still_fail() {
+    let install = Install::new(false);
+    fs::write(settings(&install.home), "{not json").unwrap();
+    assert!(!install.verified_for(&install.caller));
+    fs::remove_file(settings(&install.home)).unwrap();
+    assert!(!install.verified_for(&install.caller));
+    assert!(install.after(|settings| settings["theme"] = json!("dark")));
+    // A caller that does not say which Guard asks cannot vouch for a change.
+    assert!(!install.verified_for(&json!({})));
+    fs::write(&install.launcher, "changed").unwrap();
+    assert!(!install.verified_for(&install.caller));
+}

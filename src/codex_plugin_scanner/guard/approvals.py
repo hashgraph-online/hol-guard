@@ -1133,7 +1133,12 @@ def _live_hook_verification(
     from .runtime_health_probe_cache import get_or_probe_live_hook_verification
 
     installs = [
-        {"harness": harness, "active": install.get("active") is True, "manifest": install.get("manifest")}
+        {
+            "harness": harness,
+            "active": install.get("active") is True,
+            "manifest": install.get("manifest"),
+            "workspace": install.get("workspace"),
+        }
         for install in managed_installs
         if isinstance(harness := install.get("harness"), str)
     ]
