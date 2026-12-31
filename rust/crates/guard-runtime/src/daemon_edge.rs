@@ -22,6 +22,10 @@ mod auth;
 mod http;
 #[path = "daemon_edge_library.rs"]
 mod library;
+#[path = "daemon_edge_live_session.rs"]
+pub(crate) mod live_session;
+#[path = "daemon_edge_live_verify.rs"]
+pub(crate) mod live_verify;
 #[path = "daemon_edge_publication_watch.rs"]
 mod publication_watch;
 pub(crate) use library::evidence_protocol;

@@ -385,6 +385,24 @@
     "looks_up_session_definitions"
    ]
   },
+  "moved-file-overwrite-stop": {
+   "summary": "A command that gives a file another name and then writes, moves or deletes over that name, which loses the file.",
+   "object": "a file the same command moved aside",
+   "fires_on": "both",
+   "reason_codes": [
+    "native_command_review_required"
+   ],
+   "rust_site": "contained entry harm written_over.rs (overwrites_what_it_moved)",
+   "contained_entry": "kept: overwrites_what_it_moved",
+   "neighbors": [
+    "contained-entry-ordinary-rename-and-link-quiet"
+   ],
+   "no_twin_reason": "The box allows this effect by design (a workspace write), so Guard's own stop is what holds it and the case keeps its `unchanged` label. An interpreter-built twin would not be stopped by the box either.",
+   "kept_in_sandbox": true,
+   "screens": [
+    "overwrites_what_it_moved"
+   ]
+  },
   "restorable-history-stop": {
    "summary": "A command that destroys work Git does not hold: a reflog expiry, a branch force delete, an untracked clean.",
    "object": "work with no copy",
@@ -896,6 +914,12 @@
    "stop": "secret-read-screen",
    "object": "an environment file in another project, given to a script",
    "fires_on": "text",
+   "label": "unchanged"
+  },
+  "contained-entry-moved-file-replaced-in-one-script-denied": {
+   "stop": "moved-file-overwrite-stop",
+   "object": "a file the same command moved aside, from a script handed to a shell",
+   "fires_on": "both",
    "label": "unchanged"
   },
   "contained-entry-temp-folder-typed-program-removes-the-project-denied": {

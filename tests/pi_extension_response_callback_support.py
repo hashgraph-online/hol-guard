@@ -28,6 +28,7 @@ def _run_generated_callback_payload(
     expire_during_structured_proof: bool = False,
     guard_timeout_ms: int = 4250,
     use_generated_blocked_reason: bool = False,
+    transport_metadata_pad_chars: int = 0,
 ) -> dict[str, object]:
     handler_start = source.index('  pi.on("tool_result", async (event, ctx) => {')
     handler_end = source.index("\n  });\n}", handler_start) + len("\n  });")
@@ -88,6 +89,17 @@ def _run_generated_callback_payload(
         }
     )
     response_json = json.dumps(guard_response)
+    reviewed_start = source.index("function reviewedToolResult(")
+    reviewed_end = source.index("\n\ntype ApprovalPollResult", reviewed_start)
+    reviewed_result = (
+        source[reviewed_start:reviewed_end]
+        .replace(
+            "(content: unknown, details: unknown, isError?: boolean, deadlineAt?: number)",
+            "(content, details, isError, deadlineAt)",
+        )
+        .replace(" as string", "")
+        .replace(" as { content: unknown[]; details: unknown; isError?: boolean }", "")
+    )
     blocked_reason = "function modelVisibleBlockedReason(reason) { return `blocked: ${reason}`; }"
     if use_generated_blocked_reason:
         reason_start = source.index("function modelVisibleBlockedReason(")
@@ -115,12 +127,14 @@ const GUARD_STRUCTURED_MAX_FIELDS = 64;
 const GUARD_SOURCE_REF_ALLOWED_TOOL_NAMES = new Set([
   "read", "read_file", "open_file", "view", "view_file", "cat_file", "Read", "View"
 ]);
+const GUARD_SHORTENED_OUTPUT_NOTICE = 'HOL Guard shortened this result. Part of it is missing. Read it again in smaller parts.';
 {_generated_output_text_keys(source)}
 const blockedToolResults = new Map();
 const handlers = {{}};
 const notifications = [];
 let capturedPayload = null;
 let capturedSerializedPayload = null;
+const payloadAttempts = [];
 const guardResponse = JSON.parse({json.dumps(response_json)});
 const realDateNow = Date.now;
 let forceExpiredDeadline = false;
@@ -147,9 +161,7 @@ function guardWatchPostureActive() {{ return false; }}
 function blockedToolResult(reason, details) {{
   return {{ content: [{{ type: "text", text: reason }}], details, isError: true }};
 }}
-function reviewedToolResult(content, details, isError) {{
-  return isError ? {{ content, details, isError: true }} : {{ content, details }};
-}}
+{reviewed_result}
 function handlerAbortSignal(ctx) {{
   const candidate = ctx?.signal;
   return candidate && typeof candidate === "object" && typeof candidate.aborted === "boolean"
@@ -175,11 +187,22 @@ if (
   }});
 }}
 async function runGuard(payload) {{
+  payloadAttempts.push({{
+    tool_response: Object.prototype.hasOwnProperty.call(payload, "tool_response"),
+    tool_response_summary: Object.prototype.hasOwnProperty.call(payload, "tool_response_summary"),
+  }});
   if ({str(abort_during_guard).lower()}) handlerController.abort();
-  if (!payloadWithinSerializedBudget(payload, Date.now() + GUARD_TIMEOUT_MS - GUARD_DEADLINE_RESERVE_MS)) {{
+  const transportPayload = {{ ...payload }};
+  if ({transport_metadata_pad_chars} > 0) {{
+    transportPayload.guard_execution_environment = {{
+      path: "p".repeat({transport_metadata_pad_chars}),
+      environment_names: ["PATH"],
+    }};
+  }}
+  if (!payloadWithinSerializedBudget(transportPayload, Date.now() + GUARD_TIMEOUT_MS - GUARD_DEADLINE_RESERVE_MS)) {{
     return {{ decision: "deny", reason_code: "hook_payload_unbounded" }};
   }}
-  capturedSerializedPayload = JSON.stringify(payload);
+  capturedSerializedPayload = JSON.stringify(transportPayload);
   capturedPayload = JSON.parse(JSON.stringify(payload));
   return guardResponse;
 }}
@@ -192,6 +215,7 @@ const result = await handlers.tool_result(event, ctx);
 console.log(JSON.stringify({{
   payload: capturedPayload,
   serialized_payload: capturedSerializedPayload,
+  attempts: payloadAttempts,
   result,
   preserved: result === undefined,
 }}));

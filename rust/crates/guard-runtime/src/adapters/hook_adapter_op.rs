@@ -300,6 +300,9 @@ fn envelope_for(query: &ActionEnvelopeQueryV1, payload: &OMap) -> Result<OMap, F
     normalize_harness_envelope(&request, &mut provider).map_err(Failure::from)
 }
 
+#[path = "hook_adapter_client.rs"]
+pub(crate) mod client;
+
 #[path = "hook_adapter_codex_live_input.rs"]
 pub(crate) mod codex_live_input;
 

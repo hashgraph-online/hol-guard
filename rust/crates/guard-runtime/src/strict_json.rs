@@ -12,7 +12,7 @@ pub(crate) fn from_value<T: serde::de::DeserializeOwned>(
 }
 
 const MAX_JSON_DEPTH: usize = 32;
-const MAX_JSON_COLLECTION_ITEMS: usize = 4_096;
+pub(crate) const MAX_JSON_COLLECTION_ITEMS: usize = 4_096;
 /// A single string may carry a whole operation payload, so this sits at the
 /// largest per-operation request bound (`GUARD_STORE_MAX_REQUEST_BYTES`). The
 /// frame length check in `managed_resident_client_stream` is the real memory

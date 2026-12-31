@@ -154,7 +154,11 @@ def test_native_review_redacts_code_without_filesystem_io(tmp_path: Path, monkey
     payload = {"tool_name": "eval", "tool_input": {"code": code, "apiKey": "fixture-private-value"}}
     # The daemon's half of the presentation, the query, must do no file I/O;
     # the resident builds the request from it inside the queue write.
+    from codex_plugin_scanner.guard import native_runtime
+
+    status = native_runtime.native_runtime_status()
     with monkeypatch.context() as scoped:
+        scoped.setattr(native_runtime, "native_runtime_status", lambda **_kwargs: status)
         for method in ("resolve", "stat", "lstat", "read_text", "read_bytes", "is_symlink"):
             scoped.setattr(Path, method, forbidden)
         query = _query("omp", payload)

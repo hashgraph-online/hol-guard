@@ -11,6 +11,7 @@ from codex_plugin_scanner.guard.hook_review import hook_worker
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_edge import review_raw_hook_native
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.hook_transport_support import bind_driver
 from tests.test_native_hook_edge import _advertise, _edge_result
 
 # pyright: reportPrivateUsage=false
@@ -35,12 +36,19 @@ def test_hook_worker_uses_native_library_harness_override(
 ) -> None:
     guard_home = tmp_path / "guard-home"
 
-    def resolve(values: list[str], **kwargs: object) -> dict[str, object] | None:
+    def resolve(_payload: object, *, values: list[str], **kwargs: object) -> dict[str, object] | None:
         assert values == ["pi", value]
         assert kwargs["guard_home"] == guard_home
-        return projection
+        if projection is None:
+            return {}
+        return {
+            "harness": projection["runtime_harness"] or kwargs["default"],
+            "event": kwargs["event"],
+            "call": "review",
+            "claim": True,
+        }
 
-    monkeypatch.setattr(hook_worker, "native_runtime_harness_values", resolve)
+    monkeypatch.setattr(hook_worker, "native_worker_dispatch", resolve)
     monkeypatch.setattr(HookWorker, "_review_native_edge", lambda _self, **kwargs: {"harness": kwargs["harness"]})
     monkeypatch.setattr(hook_worker, "unavailable_event_response", lambda *_args, **_kwargs: {"harness": None})
     worker = HookWorker(store=GuardStore(guard_home), publish_native_policy=False)
@@ -70,6 +78,7 @@ def test_cli_question_resumes_only_before_settlement(tmp_path, monkeypatch, case
     from codex_plugin_scanner.guard import native_hook_direct as direct
     from codex_plugin_scanner.guard.cli import commands_hook_native_authority as authority
 
+    bind_driver(monkeypatch)
     features = ["hook-worker-route-v1", "post-tool-evidence-ack-v1"]
     if case != "legacy":
         features.append("hook-worker-continuation-v1")
@@ -91,9 +100,6 @@ def test_cli_question_resumes_only_before_settlement(tmp_path, monkeypatch, case
 
     monkeypatch.setattr(direct, "_resident_request", request)
     monkeypatch.setattr(direct, "native_hook_direct", lambda **kw: attempts.append(kw["lifecycle_only"]))
-    monkeypatch.setattr(
-        hook_worker, "native_worker_event_route", lambda *a, **kw: ("PostToolUse", "claude_question", None)
-    )
 
     def review(self, **kw):
         return {"claim": kw["claim_saved_approval"], "uncertain": kw["post_tool_evidence"].uncertain}
@@ -124,9 +130,6 @@ def test_question_continuation_does_not_replay_settlement_or_claim(
     guard_home = tmp_path / "guard-home"
     calls = []
     monkeypatch.setattr(direct, "native_hook_direct", lambda **kwargs: calls.append(kwargs))
-    monkeypatch.setattr(
-        hook_worker, "native_worker_event_route", lambda *a, **kw: ("PostToolUse", "claude_question", None)
-    )
     monkeypatch.setattr(HookWorker, "_review_native_edge", lambda _self, **kw: {"claim": kw["claim_saved_approval"]})
     worker = HookWorker(store=GuardStore(guard_home), publish_native_policy=False)
     try:

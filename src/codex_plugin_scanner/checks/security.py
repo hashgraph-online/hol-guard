@@ -38,9 +38,16 @@ from .security_secret_patterns import (
     _python_symbolic_reference_spans,
     _screen_route_map_spans,
     _token_union_spans,
+    is_pipeline_variable,
 )
 from .security_shell_reads import ShellCredentialRead, _runtime_credential_findings, _shell_credential_reads
-from .security_test_values import TEST_FILE_RE, is_complete_literal, is_self_described_test_value, is_test_surface
+from .security_test_values import (
+    TEST_FILE_RE,
+    is_complete_literal,
+    is_readable_payload,
+    is_self_described_test_value,
+    is_test_surface,
+)
 
 EXAMPLE_PATH_HINTS = {
     "docs",
@@ -538,6 +545,8 @@ def _should_skip_secret_match(
             return True
         if _is_generated_token_expression(relative_path, content, match):
             return True
+        if is_pipeline_variable(content, *match.span(detector.value_group)):
+            return True
         for spans in (field_name_spans, shell_read_spans):
             span_index = bisect.bisect_right(spans, (match.start(), len(content))) - 1
             if span_index >= 0:
@@ -558,6 +567,15 @@ def _should_skip_secret_match(
             and is_self_described_test_value(_normalize_secret_candidate(candidate))
         )
     if effective_kind == "provider":
+        payload = _provider_payload(candidate)
+        if (
+            payload is not None
+            and is_test_surface(relative_path)
+            and _looks_like_incomplete_provider_candidate(candidate)
+            and is_complete_literal(content, *match.span(detector.value_group))
+            and is_readable_payload(payload[0])
+        ):
+            return True
         if not _has_illustrative_context(relative_path, content, match.start(), lines=lines, offsets=offsets):
             return False
         return _looks_like_synthetic_provider_candidate(candidate) or _looks_like_incomplete_provider_candidate(

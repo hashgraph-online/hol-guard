@@ -4,28 +4,68 @@ Status: hook migration in progress. The foundation shipped separately. Track har
 
 ## Hook migration completion
 
-Keep implementation, removals, upgrade checks and review fixes in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Batch local checkpoints into one push for hosted verification. Use the final commit for the source inventory, wheel checks, review and merge.
+[PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) merged at `df9daf7b38`. Keep all remaining implementation, removals, end-to-end upgrade checks and review fixes in one follow-up PR. Batch local checkpoints into one push for hosted verification. Use the final commit for the source inventory, wheel checks, review and merge.
+
+[PR #11235](https://github.com/hashgraph-online/hol-guard/pull/11235) merged at `97b6c7ffb4`. Its head at `5956540958` contained 11,055 lines in 42 hook-related Python paths.
+
+This follow-up leaves 9,868 lines across 40 Python hook paths. Rust reconciles launcher acknowledgements, attaches transition observations to direct replies and checks structured outage deliveries against the settled response. It also selects the worker route, negotiates scalar review reuse, renders fallback decisions and coordinates approvals, retries, live decisions, witness delivery and repair publication. Python still holds process handles and the live owner, validates the grant, calls the store and handles rollback. The remaining Python removal and installed verification are still open.
+
+### Source verification
+
+- [x] Rust selects adapter fields and checks ordered reply keys. With the rebuilt source runtime, a 5 MiB tool response preserved the action envelope. An unsupported harness and oversized command failed closed, then a normal request succeeded. Command text, workspace labels, queue recovery, Pi CLI and direct and HTTP live decisions passed.
+
+- [x] With the rebuilt v10 driver, a live child blocked another launch until exit. Two traces referencing the same process session retired on separate probes. The original launcher confirmed its announcement protocol. Queue recovery, silent wait, two-receipt grants, oversized outage, Watch binding, live lookup and the Pi CLI request budget passed. Earlier runs during the driver rebuild failed recovery and queue delivery. These checks used source clients, not an installed wheel.
+
+- [x] The rebuilt runtime rejected a changed live action before review, then reviewed and settled the exact action using a temporary store. Direct and HTTP review, oversized outage input, Watch event binding, live lookup and a contained retry passed from source. The worker now runs the standalone outage renderer inside its Rust driver. A concurrent run returned 409 on direct approval. All seven live scenarios passed in isolation with the same deadline. Lost queue reply, silent wait and two-receipt scenarios also passed. Installed verification remains open.
+
+- [x] With the rebuilt runtime and a temporary store, inspection and a late spend preserved a one-use grant. A timely spend consumed it exactly once. Saved, custom and queue selection passed. The same build passed oversized outage, Watch, live lookup, direct and HTTP decision, queue recovery, two-receipt and contained retry checks.
+
+- [x] With a temporary store, the worker used the last runtime harness value to pass through a permission prompt. It withheld that response after the deadline and restored it on a fresh call. Seven live decision scenarios passed with the same rebuilt runtime.
+
+- [x] The source CLI resolver with a temporary daemon queued one request per operation, kept pending and blocked launches closed, and resumed the approved launch. The check used the CLI support registry and a real store.
+
+- [x] On macOS arm64 the rebuilt runtime passed seven live decision scenarios through the direct and HTTP routes. An earlier direct approval returned 409. The isolated direct rerun and the subsequent combined run passed without changing the deadline.
+- [x] Configured launcher repair committed with a matching runtime and refused a different runtime. Installed upgrade and inverse verification remain open.
+- [x] Raw client review passed lost queue reply and two-receipt checks. The CLI exceeded the request budget by one with two resident timeouts and passed on an isolated rerun with the same limit.
+
+### Installed verification
+
+- [x] The source checkout and rebuilt macOS arm64 runtime refused a wrapped package run when the package script disappeared. Restoring the script and obtaining a fresh parent decision ran the Node command inside the expected sandbox directory.
+
+- [x] On macOS arm64, the rebuilt Rust runtime and source checkout passed CLI review with alternating Git commands, HTTP approvals, changed command and session checks, witness retry, lost queue reply and two-receipt grants. Rendering the settled CLI answer locally brought resident requests back within budget. These checks used source, not an installed wheel.
+- [ ] Verify the Rust worker delivery and approval selection on the installed candidate. Check a lost queue response, late retry, receipt flush, containment denial and a successful retry without a second spend. The Python callbacks still reach the store and evidence writers.
+
+- [x] With the local macOS source checkout and rebuilt Rust driver, preview identified the managed handler. Noninteractive removal refused and the next preview preserved the file. Interrupting before install facts left it unchanged. The real store workflow verified removal, backups, retirement and repeat removal in a temporary home.
+- [ ] Exercise removal preview, refusal, authorized removal, interrupted delivery, receipt recovery and repeat removal through the installed application. Verify unrelated handlers and backup contents with both runtime selections.
+
+- [x] On macOS arm64, the 3.63.0 wheel built from `626f2f21b0` matched all 1,280 Guard source files. Repair preparation, publisher observations, outage handling, library refusals and retained entry points passed with the packaged runtime and the prior 3.62.0 selection.
+- [x] On that wheel with the current runtime, the HTTP live decision path released the approved action, rejected command and session changes and recovered on the witness retry. The Rust verifier reads the private daemon file locally and checks the signed continuation before the library handles store notifications.
+- [ ] Check approved repair publication and rollback with both runtime selections. Preparation alone does not exercise the write.
 
 ### Python removal
 
-- [ ] Finish the worker, launcher, evidence and control-plane migration together. At `f2421d7655`, the 42 remaining Guard Python paths containing `hook` total 11,159 lines, including adapters. Check indirect callers, stored launchers and wheel contents before closing #11095.
+- [ ] Finish the worker, launcher, evidence and control-plane migration together. The local inventory counts all tracked Guard Python paths containing `hook`, including adapters. Check indirect callers, stored launchers and wheel contents before merging the follow-up.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
-  | Worker, routes and server registry | 12 | 3,491 |
-  | Native adapters and projections | 9 | 3,023 |
-  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,819 |
-  | CLI | 4 | 947 |
-  | Other entry points, containment and removal | 8 | 1,879 |
+  | Worker, routes and server registry | 12 | 3,120 |
+  | Native adapters and projections | 8 | 2,549 |
+  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,718 |
+  | CLI | 4 | 915 |
+  | Other entry points, containment and removal | 7 | 1,566 |
 
-  Count each path once. At `f2421d7655`, 90 other Guard modules imported at least one of these 42 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
+  Count each path once. At `626f2f21b0`, 89 other Guard modules imported at least one of these 42 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
 
+- [ ] Verify the combined native repair and inverse review on the final wheel. At `6d9bfbb380` on macOS arm64, the optimized wheel verified the installation owner under both selections. Direct repair, captured replay and inverse retirement passed with 3.63.0. With 3.62.0 forced throughout, direct repair and replay refused admission. Preserve the original deadlines and receipt checks.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
 - [x] Compare the packaged worker exception replies with a live 3.63.0 resident for Pi, OMP and the three aliases on macOS arm64. Each returned an unrestricted destination with readable, empty configuration, withheld on invalid configuration and recovered after removal. The 3.62.0 probe returned `absent` in all three states. Its fallback withheld for all five names.
 - [x] Derive repair and inverse subjects during native capture. On macOS arm64, the installed wheel at `24100c2df4` requested a plan and then creation for each kind. At `5e9b7b5c17` both traces showed only creation. Both files reopened with the same plans and subjects. The installed repair checks with current and previous runtimes refused a changed operation or config and recovered after restoration. The inverse check refused a changed journal before creating a file.
 - [x] Verify inverse capture on the installed macOS arm64 wheel at `39a02a5187`. Rust refused changed decoded configuration and accepted the restored request. Reopening preserved the approval subject. The trace showed load and final verification with no separate plan call. All 49 installed verification commands completed successfully. Platform skips still need their own evidence.
 - [x] At `e09c23bc8b` on macOS arm64, the installed 3.63.0 wheel returned a comparison identity instead of three snapshots during repair publication. A substituted identity and a substituted legacy config both failed before the write. Configured-hook verification committed the valid repair. Recovery after process exit restored the authenticated pair. Capture and reopen checks with both runtime selections rejected changed plans and accepted the restored inputs.
 - [x] On macOS arm64 at `3827db1129`, the resident checked the journal, approval subject and live claim from one repair plan. The installed wheel refused a changed subject, receipt or timestamp and committed a valid configured-hook proof. Initial checks hit deadlines. All 11 publication and proof cases passed together after removing a duplicate comparison in the test. The same client source committed and rolled back with the earlier resident at `971f9cc53f`.
+- [x] Derive repair and inverse manifest expectations in Rust. At `9a14c9c808` on macOS arm64, the installed 3.63.0 wheel prepared the exact missing manifest with 3.63.0 and 3.62.0 selected before installation. Both selections refused substituted receipts before writing. Previously, repair expected the older resident’s path even when the packaged helper had installed the bridge. The current selection also passed inverse review, captured repair and rollback after publication failure.
+- [x] At `9a14c9c808`, review and reopen an interrupted publication with 3.62.0 selected after the interruption. With 3.62.0 selected throughout, rollback after publication failure passed. A separate command catalog mismatch refused review and recovered in automatic mode.
+- [ ] Verify the full older-runtime sequence in the same installed-wheel jobs. With 3.62.0 forced throughout, the stepwise installer failed authentication before the simulated interruption. A captured repair reached replay but failed with `admission_protection_failed`. Verify the exact cause and successful recovery without weakening admission.
 - [ ] Retire the remaining Python repair orchestration and verify capture, replay and recovery against the installed candidate.
 - [x] At `3e8fbcd3b3`, verify the Rust callback role and receipt source on the installed macOS arm64 wheel. The inline runner could carry a receipt. A capability could not reuse it. The 3.63.0 selection passed 14 installed checks. The 3.62.0 selection passed 13 and skipped the package retry that needs the current catalog. The current CLI and in-process launcher ran nested TypeScript and refused replay. Both sinks rejected a sibling working directory without consuming the request. The Python callback still transports each live request.
 - [x] Bind wrapper and directory planning to the original receipt in Rust. On macOS arm64 at `a3c423d2f3`, both runtime selections refused invalid receipts and retargeted aliases, then recovered. The nested TypeScript and Vitest runs passed. A separate TypeScript call with a tool-level working directory required review on both the previous build and this one. Neither executed it.
@@ -41,14 +81,15 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] On macOS arm64 at `9730a23e17`, compare the packaged review and availability contracts with the installed Rust CLI. Both matched. With 3.63.0 and 3.62.0, inspection preserved a one-time approval and honored a block. A new grant invalidated the original sandbox plan. Both runtime selections refused launch after the grant was blocked or its state directory changed. The installed wheel matched all 1,281 Guard Python files and excluded 32 retired paths.
 - [x] At `780a172cd0` on macOS arm64, the installed Rust command builder reached the pinned CLI from a temporary directory with both 3.63.0 and 3.62.0 selected. Quoted paths, Windows separator conversion and frozen command arguments passed. This checks the command format only for Windows and frozen executables. All 1,280 installed Guard Python files matched the source and 33 retired paths were absent.
 - [x] At `f2421d7655` on macOS arm64, an expired lookup failed and the next call reached the installed CLI. With both runtime selections the resident used its own executable for local Vitest requests and the supplied command for another host. The local check originally expected the compatibility command. It now checks the selected binary and the native sink. Both wheel variants passed cleanup, and the installed publisher and manifest checks passed.
+- [ ] Verify the grant observation driver with the current and previous residents in the same installed wheel. Check that the wheel excludes `local_cli_hook.py`. Check resident query binding and package entitlement with both selections and confirm `native_hook_artifact_compose.py` is absent. The local tree still has 10,606 lines across 40 Python paths containing `hook`. This count excludes the workspace adapter and indirect callers.
 - [ ] Retire the Python grant transport with the contained launcher. Keep the grant recheck immediately before launch.
 - [x] At `d31039898e`, verify the shared Rust workspace command check with both runtime selections on macOS arm64. Both accepted the original plans and refused altered digests, wrong shells, added scratch roots, changed publish chains and grants with extra capabilities. No publish command ran.
 - [ ] Confirm every saved launcher has a replacement before deleting the compatibility imports and repeat the owner-loss check after retirement.
 - [ ] Trace the remaining receipt and event queues separately before claiming durable admission for all evidence.
 - [x] Verify the installed macOS arm64 wheel at `9e6fdedbb9`. All 1,281 Guard Python modules matched the source and 32 retired paths were absent. The native outage contract matched the installed copy before and after a malformed request. All 22 event probes left activity recording to the caller. Both 3.63.0 and 3.62.0 passed the installed publisher checks. Windows job lifetime remains unverified.
 - [x] At `971f9cc53f`, the installed macOS arm64 publisher sent the expected observations with both 3.63.0 and 3.62.0. Replacing a binding cleared stale capabilities. Each optional flag could be enabled independently.
-- [ ] Remove the remaining Python framing in `native_policy_snapshot_direct_lane.py` and `native_policy_publisher_transitions.py` in #11095. The separate hook state module is gone. Check that both resident versions still receive the same bounded observations.
-- [ ] Finish the source and wheel inventory. At `f2421d7655`, the cleanup gate tracks 8,074 lines across 30 Python files for hook control and transport. This scope overlaps the filename inventory above. Both wheel variants passed the gate. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
+- [ ] Remove the remaining Python framing in `native_policy_snapshot_direct_lane.py` and `native_policy_publisher_transitions.py` in the follow-up. The separate hook state module is gone. Check that both resident versions still receive the same bounded observations.
+- [ ] Finish the source and wheel inventory. At `626f2f21b0`, the cleanup gate tracks 8,055 lines across 30 Python files for hook control and transport. This scope overlaps the filename inventory above. Both wheel variants passed the gate. Include the earlier 98 Guard files and 139 broader candidates, especially workspace callbacks, the shared process transport, ordered JSON codec, evidence drain and publisher. File counts include adapters. Trace each call through both runtime selections. The 27 resident probes cover only the exercised routes.
 
 ### Installed behavior
 
@@ -125,8 +166,8 @@ Keep implementation, removals, upgrade checks and review fixes in [PR #11095](ht
 - [x] Check hosted results at `3ad850a4f2`. After retrying a native gate that failed during lane setup, 310 checks passed and 42 skipped. Both Windows retirement selections passed. No review threads remained open. Approval was still required.
 
 - [ ] Compare the whole branch with current main. Rebuild after the final removals and verify the installed package, parity, platform results and source inventory together. Earlier results apply only to the named builds.
-- [ ] Verify the combined candidate in hosted CI. Repeat the Windows checks with the historical header regression. Keep all review fixes on #11095.
-- [ ] Push the combined candidate to the existing PR. Batch review fixes, rerun affected checks, verify hosted checks and review threads on the final commit, then verify the merged result.
+- [ ] Verify the combined candidate in hosted CI. Repeat the Windows checks with the historical header regression. Keep all review fixes in the follow-up.
+- [ ] Push the combined candidate to the single follow-up PR. Batch review fixes, rerun affected checks, verify hosted checks and review threads on the final commit, then verify the merged result.
 
 ### Deferred discovery work
 

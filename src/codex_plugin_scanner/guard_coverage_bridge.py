@@ -8,13 +8,16 @@ that a live harness honored a decision.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
+from copy import deepcopy
 from enum import Enum
 from functools import lru_cache
 from importlib.resources import files
 from typing import Any, NamedTuple, cast
 
+from .guard.contracts.scanner_coverage_table_pin import TABLE_SHA256
 from .models import PackageSummary, ScanResult
 
 GUARD_COVERAGE_BRIDGE_SCHEMA = "guard-coverage-bridge.v1"
@@ -46,15 +49,6 @@ _COMPONENT_SURFACES = {
     "mcp_servers": "mcp_tool",
 }
 
-_SURFACE_EVENT_NAMES = {
-    "prompt": ("prompt", "userpromptsubmit"),
-    "shell": ("shell", "bash", "terminal", "pretooluse", "beforeshellexecution"),
-    "mcp_tool": ("mcp", "pretooluse", "beforemcpexecution", "aftermcpexecution"),
-    "file_read": ("read", "pretooluse", "beforereadfile"),
-    "file_write": ("write", "edit", "patch", "pretooluse"),
-    "tool_result": ("posttooluse", "after"),
-}
-
 _DISPLAY_NAMES = {
     "claude-code": "Claude Code",
     "codex": "Codex",
@@ -62,25 +56,6 @@ _DISPLAY_NAMES = {
     "kimi": "Kimi Code",
     "opencode": "OpenCode",
 }
-
-
-@lru_cache(maxsize=1)
-def _harness_contracts() -> dict[str, dict[str, Any]]:
-    """Load the local contract without invoking the native runtime."""
-
-    try:
-        contract_path = files("codex_plugin_scanner.guard.contracts").joinpath("harness-protection-contracts.v1.json")
-        payload = json.loads(contract_path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, OSError, TypeError, json.JSONDecodeError):
-        return {}
-    contracts = payload.get("contracts") if isinstance(payload, dict) else None
-    if not isinstance(contracts, list):
-        return {}
-    return {
-        str(contract["harness"]): contract
-        for contract in contracts
-        if isinstance(contract, dict) and isinstance(contract.get("harness"), str)
-    }
 
 
 def _detected_surfaces_by_ecosystem(packages: tuple[PackageSummary, ...]) -> dict[str, tuple[str, ...]]:
@@ -91,52 +66,6 @@ def _detected_surfaces_by_ecosystem(packages: tuple[PackageSummary, ...]) -> dic
             _COMPONENT_SURFACES[component] for component in package.components if component in _COMPONENT_SURFACES
         )
     return {ecosystem: tuple(sorted(surfaces)) for ecosystem, surfaces in surfaces_by_ecosystem.items()}
-
-
-def _event_matches_surface(event: dict[str, Any], surface: str) -> bool:
-    event_name = str(event.get("event", "")).lower()
-    tools = tuple(str(tool).lower() for tool in event.get("tools", ()) if isinstance(tool, str))
-    tokens = _SURFACE_EVENT_NAMES[surface]
-    if any(token in event_name for token in tokens if token != "pretooluse"):
-        return True
-    if any(any(token in tool for token in tokens) for tool in tools):
-        return True
-    return event_name == "pretooluse" and not tools and "pretooluse" in tokens
-
-
-def _claim_rows(contract: dict[str, Any], surface: str) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for event in contract.get("capability_events", ()):
-        if not isinstance(event, dict) or not _event_matches_surface(event, surface):
-            continue
-        claim = event.get("claim")
-        state = claim.get("state") if isinstance(claim, dict) else None
-        rows.append(
-            {
-                "event": str(event.get("event", "unknown")),
-                "mode": str(event.get("mode", "unknown")),
-                "state": str(state or "unknown"),
-                "actions": sorted(
-                    str(action) for action in event.get("declared_actions", ()) if isinstance(action, str)
-                ),
-            }
-        )
-    unique: dict[tuple[str, str, str, tuple[str, ...]], dict[str, Any]] = {}
-    for row in rows:
-        key = (row["event"], row["mode"], row["state"], tuple(row["actions"]))
-        unique[key] = row
-    return list(unique.values())
-
-
-def _status(rows: list[dict[str, Any]]) -> str:
-    states = {row["state"] for row in rows}
-    if "configured" in states:
-        return "configured"
-    if "observe_only" in states:
-        return "observe_only"
-    if "unsupported" in states:
-        return "unsupported"
-    return "unknown"
 
 
 _NATIVE_SCHEMA = "guard.scanner-guard-coverage.v1"
@@ -152,19 +81,37 @@ _Selection = tuple[str, tuple[str, ...]]
 _Coverage = list[dict[str, object]]
 
 
+@lru_cache(maxsize=1)
+def _coverage_table() -> dict[str, dict[str, dict[str, object]]]:
+    """Load the native-owned static declaration projection for older/hostless scanners."""
+    try:
+        directory = files("codex_plugin_scanner.guard.contracts")
+        raw = directory.joinpath("scanner-guard-coverage-table.v1.json").read_bytes().replace(b"\r\n", b"\n")
+        if hashlib.sha256(raw).hexdigest() != TABLE_SHA256:
+            return {}
+        table = json.loads(raw)
+        contract = directory.joinpath("harness-protection-contracts.v1.json").read_bytes().replace(b"\r\n", b"\n")
+        if table["contract_sha256"] != hashlib.sha256(contract).hexdigest():
+            return {}
+    except (OSError, TypeError, UnicodeError, ValueError, KeyError):
+        return {}
+    if table.get("schema") != "guard.scanner-guard-coverage-table.v1":
+        return {}
+    result: dict[str, dict[str, dict[str, object]]] = {}
+    for harness in _NATIVE_HARNESSES:
+        rows = _checked_rows(table["coverage"].get(harness), _NATIVE_SURFACES)
+        if rows is None:
+            return {}
+        result[harness] = {cast(str, row["surface"]): row for row in rows}
+    return result
+
+
 def _legacy_projection(selections: list[_Selection]) -> list[_Coverage]:
-    contracts = _harness_contracts()
-    rows: list[_Coverage] = []
-    for harness, surfaces in selections:
-        contract = contracts.get(harness, {})
-        contract_surfaces = {str(surface) for surface in contract.get("event_surfaces", ())}
-        coverage: _Coverage = []
-        for surface in surfaces:
-            if surface in contract_surfaces:
-                claims = _claim_rows(contract, surface)
-                coverage.append({"surface": surface, "status": _status(claims), "claims": claims})
-        rows.append(coverage)
-    return rows
+    table = _coverage_table()
+    return [
+        [deepcopy(row) for surface in surfaces if (row := table.get(harness, {}).get(surface)) is not None]
+        for harness, surfaces in selections
+    ]
 
 
 def _checked_rows(value: object, surfaces: tuple[str, ...]) -> _Coverage | None:

@@ -277,7 +277,11 @@ def _scan_single_plugin(
 
     score = _score_categories(tuple(categories))
     findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)
-    trust_report = build_plugin_trust_report(plugin_dir, tuple(categories), skill_security_context)
+    trust_report = (
+        build_plugin_trust_report(plugin_dir, tuple(categories), skill_security_context)
+        if options.include_trust
+        else None
+    )
     return ScanResult(
         score=score,
         grade=get_grade(score),
@@ -350,8 +354,12 @@ def _scan_repository(
     if categories[:2]:
         repo_scores.append(repo_category_score)
     score = min(repo_scores) if repo_scores else 0
-    trust_report = build_repository_trust_report(
-        tuple(plugin.trust_report for plugin in plugin_results if plugin.trust_report is not None)
+    trust_report = (
+        build_repository_trust_report(
+            tuple(plugin.trust_report for plugin in plugin_results if plugin.trust_report is not None)
+        )
+        if options.include_trust
+        else None
     )
     ecosystems = tuple(sorted({ecosystem for plugin in plugin_results for ecosystem in plugin.ecosystems})) or (
         "codex",

@@ -431,6 +431,7 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
             "test_installed_policy_snapshot_hook_observations",
             "test_contained_plan_binding",
             "test_native_review_reuse_fail_closed",
+            "test_installed_contained_runner_retirement",
             "test_installed_policy_claim_binding",
             "test_installed_runtime_identity_launch_groups",
             "test_installed_policy_trust_bundle_pages",

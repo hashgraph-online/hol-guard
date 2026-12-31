@@ -2,7 +2,40 @@
 use serde_json::{json, Map, Value};
 
 use crate::hook_direct::{lifecycle::PASSTHROUGH_PERMISSION_HARNESSES, pi};
+use crate::hook_fail_closed_envelopes::{frozen, frozen_families};
 use crate::hook_payload_facts_op as facts;
+
+pub(super) fn outage_reply(matches: bool, identified: bool, response: bool) -> &'static str {
+    match (matches, identified, response) {
+        (false, true, _) => "stop",
+        (_, _, false) => "retry",
+        (true, _, true) => "accept",
+        _ => "stop",
+    }
+}
+
+/// Preserve the positional table for callers of the original CLI operation.
+pub(super) fn structured_delivery_plan() -> Value {
+    // An older worker can return a separate overlay. A positive restriction
+    // survives expiry, but only a timely, checked empty document can lift
+    // the offline restriction. Never merge arbitrary fields from a peer.
+    let mut delivery = Map::new();
+    for observation in ["missing", "empty", "nonempty"] {
+        let mut actions = Vec::new();
+        for legacy_absent in [false, true] {
+            for expired in [false, true] {
+                actions.push(super::overlay_action(
+                    observation == "nonempty",
+                    observation == "empty",
+                    legacy_absent,
+                    expired,
+                ));
+            }
+        }
+        delivery.insert(observation.to_owned(), json!(actions));
+    }
+    Value::Object(delivery)
+}
 
 /// Both worker entry points use read-only renders. A structured attempt
 /// shares its budget with the older helper if negotiation fails.
@@ -18,15 +51,11 @@ fn outage_protocol() -> Value {
         ],
         &mut json!({}),
         |facts| {
-            if facts["$matches"] != true && facts["$identified"] == true {
-                "stop"
-            } else if facts["$response"] != true {
-                "retry"
-            } else if facts["$matches"] == true {
-                "accept"
-            } else {
-                "stop"
-            }
+            outage_reply(
+                facts["$matches"] == true,
+                facts["$identified"] == true,
+                facts["$response"] == true,
+            )
         },
     );
     // A worker keeps the original permission label for offline delivery.
@@ -223,7 +252,7 @@ fn worker_fallback(permissions: &Value, structured: &Map<String, Value>) -> Resu
         let mut hosts = Map::new();
         for host in templates.keys() {
             let document = super::response(host, event, false, &Map::new())?;
-            hosts.insert(host.clone(), json!({"document": document}));
+            hosts.insert(host.clone(), json!({"document": frozen(&document)}));
         }
         if event == "PostToolUse" {
             for host in structured.keys() {
@@ -232,7 +261,7 @@ fn worker_fallback(permissions: &Value, structured: &Map<String, Value>) -> Resu
                 expired.extend(pi::outage_overlay(host, event, None));
                 hosts.insert(
                     host.clone(),
-                    json!({"document": document, "expired": expired}),
+                    json!({"document": frozen(&document), "expired": frozen(&Value::Object(expired))}),
                 );
             }
         }
@@ -245,7 +274,7 @@ fn worker_fallback(permissions: &Value, structured: &Map<String, Value>) -> Resu
     for (event, overrides) in permissions.as_object().ok_or(super::INVALID)? {
         let mut hosts = Map::new();
         for (host, document) in overrides.as_object().ok_or(super::INVALID)? {
-            hosts.insert(host.clone(), json!({"document": document}));
+            hosts.insert(host.clone(), json!({"document": frozen(document)}));
         }
         exact.insert(event.clone(), Value::Object(hosts));
     }
@@ -300,8 +329,7 @@ fn render_transport() -> Value {
     })
 }
 
-#[path = "hook_artifact_compose_transport.rs"]
-mod artifact;
+use crate::hook_artifact_compose_transport as artifact;
 
 /// Wire policy for the shared resident transport. Keep the pinned schema
 /// names with their producers, even when the selected resident is older.
@@ -404,7 +432,7 @@ pub(super) fn project() -> Result<Value, String> {
                 true,
             )?;
             let delivery = rendered.remove("delivery").ok_or(super::INVALID)?;
-            Ok((host.to_owned(), delivery))
+            Ok((host.to_owned(), frozen(&delivery)))
         })
         .collect::<Result<_, &'static str>>()?;
     let overlay = pi::outage_overlay("pi", "PostToolUse", None);
@@ -439,6 +467,7 @@ pub(super) fn project() -> Result<Value, String> {
         "contained_program": guard_command::contained_program_kind::plan(),
         "pre_tool": crate::resident_hook_handoff::delivery_plan(),
         "worker_aliases": worker_aliases,
+        "frozen_envelopes": frozen_families(),
         "worker_fallback": worker_fallback(&offline, &structured)?,
         "default_event": facts::runtime_event(&Map::new()),
         "wire_aliases": prompt_aliases,
@@ -457,7 +486,7 @@ pub(super) fn project() -> Result<Value, String> {
         "permission": offline,
         "stateless_permission": stateless,
         "structured": {"PostToolUse": structured},
-        "structured_delivery": super::structured_delivery_plan(),
+        "structured_delivery": structured_delivery_plan(),
         "review_refresh": crate::hook_policy_fence_window_op::refresh_plan(),
         "overlay": overlay,
     }))

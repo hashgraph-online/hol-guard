@@ -1,0 +1,158 @@
+{
+  "schema": "guard.instruction-trust-rubric.v1",
+  "terms": {
+    "scope": [
+      "scope",
+      "purpose",
+      "overview",
+      "requirements",
+      "constraints",
+      "responsibilities"
+    ],
+    "boundary": [
+      "must not",
+      "never",
+      "do not",
+      "allowed",
+      "forbidden",
+      "required",
+      "read-only",
+      "write access",
+      "network access"
+    ],
+    "capability": [
+      "shell",
+      "command",
+      "tool",
+      "network",
+      "write",
+      "delete",
+      "execute",
+      "remote code"
+    ],
+    "secret": [
+      "secret",
+      "token",
+      "password",
+      "credential",
+      "api key"
+    ],
+    "governance": [
+      "review",
+      "approval",
+      "owner",
+      "maintainer",
+      "change control",
+      "versioned",
+      "reviewed by"
+    ],
+    "provenance": [
+      "source",
+      "repository",
+      "repo",
+      "commit",
+      "homepage",
+      "reference",
+      "standard"
+    ]
+  },
+  "operational_roles": [
+    "agents_md",
+    "claude_md",
+    "cursor_rules",
+    "mcp_json",
+    "policy_md",
+    "prompt_pack",
+    "security_md",
+    "unknown_instruction"
+  ],
+  "operational_kinds": [
+    "agent",
+    "daemon_plugin",
+    "prompt_pack"
+  ],
+  "adapters": [
+    {
+      "id": "instruction.structure",
+      "scores": [
+        35,
+        35,
+        60,
+        60,
+        78,
+        78,
+        78,
+        92,
+        95,
+        95,
+        95,
+        95,
+        95,
+        95,
+        95,
+        95
+      ],
+      "rationales": [
+        "Instruction content is sparse or weakly structured, which lowers baseline trust.",
+        "Instruction content has enough structure to support deterministic local analysis."
+      ],
+      "evidence_limit": 3
+    },
+    {
+      "id": "instruction.scope-clarity",
+      "scores": [
+        35,
+        55,
+        75,
+        95
+      ],
+      "rationales": [
+        "Instruction content does not clearly state scope or purpose.",
+        "Instruction content explicitly describes scope, purpose, or requirements."
+      ],
+      "evidence_limit": 5
+    },
+    {
+      "id": "instruction.operational-boundaries",
+      "scores": [
+        35,
+        58,
+        78,
+        95
+      ],
+      "rationales": [
+        "Operational guidance lacks explicit capability boundaries or safety constraints.",
+        "Operational guidance includes capability boundaries and safety language."
+      ],
+      "evidence_limit": 6
+    },
+    {
+      "id": "instruction.governance",
+      "scores": [
+        30,
+        55,
+        70,
+        90
+      ],
+      "rationales": [
+        "No review, ownership, or versioning language was found in the instruction content.",
+        "Instruction content includes governance or change-control language."
+      ],
+      "evidence_limit": 5
+    },
+    {
+      "id": "instruction.provenance",
+      "scores": [
+        25,
+        55,
+        75,
+        100
+      ],
+      "rationales": [
+        "Instruction content does not reference an external source, repository, or standard.",
+        "Instruction content includes provenance or source references."
+      ],
+      "evidence_limit": 5
+    }
+  ]
+}

@@ -10,12 +10,11 @@ import pytest
 
 from codex_plugin_scanner.guard import codex_hook_file_integrity as integrity
 from codex_plugin_scanner.guard import native_runner_authority
-from codex_plugin_scanner.guard.codex_harness_client import _hook_manifest_spec
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
-from codex_plugin_scanner.guard.codex_publication_inverse_plan import prepare_authenticated_hook_publication_inverse
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from codex_plugin_scanner.guard.runtime_transition import TransitionError
 from tests.codex_hook_paths_support import hook_secret_path
+from tests.codex_manifest_support import unbound_inverse
 
 from .test_codex_hook_recovery import crash, installed  # noqa: F401 -- shared isolated fixture
 
@@ -79,7 +78,7 @@ raise RuntimeError('signed conflict boundary was not reached')
     config.write_bytes(config.read_bytes() + b"\n# private fixture config marker\n")
     before = participant_digests(context, config, manifest)
     with codex_install_transaction(context.guard_home, config, actor="review-publication-inverse"):
-        plan = prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context))
+        plan = unbound_inverse(context)
         plan.compare_before()
         assert plan.changes[0].after == predecessor[0]
         assert plan.changes[1].after == predecessor[1]
@@ -97,7 +96,7 @@ def test_inverse_plan_rejects_same_byte_replacement_after_preparation(installed,
     crash(context, "manifest")
     journal = context.guard_home / "managed/codex/pending-hook-publication.json"
     with codex_install_transaction(context.guard_home, config, actor="review-substituted-inverse"):
-        plan = prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context))
+        plan = unbound_inverse(context)
         selected = config if target == "config" else journal
         value = selected.read_bytes()
         selected.rename(selected.with_name("displaced-" + selected.name))
@@ -118,7 +117,7 @@ def test_inverse_plan_preserves_competing_authority_generation(installed):  # no
     before = participant_digests(context, config, manifest)
     with codex_install_transaction(context.guard_home, config, actor="review-competing-authority"):
         with pytest.raises(TransitionError) as failure:
-            prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context))
+            unbound_inverse(context)
         assert failure.value.reason == "publication_inverse_authority_generation_changed"
     assert participant_digests(context, config, manifest) == before
 
@@ -129,7 +128,7 @@ def test_inverse_plan_refuses_completed_publication(installed):  # noqa: F811
     before = participant_digests(context, config, manifest)
     with codex_install_transaction(context.guard_home, config, actor="review-committed-publication"):
         with pytest.raises(TransitionError) as failure:
-            prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context))
+            unbound_inverse(context)
         assert failure.value.reason == "publication_inverse_phase_invalid"
     assert participant_digests(context, config, manifest) == before
 
@@ -144,7 +143,7 @@ def test_inverse_plan_cannot_trust_tampered_journal(installed):  # noqa: F811
     before = participant_digests(context, config, manifest)
     with codex_install_transaction(context.guard_home, config, actor="review-tampered-publication"):
         with pytest.raises(CodexHookIntegrityError) as failure:
-            prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context))
+            unbound_inverse(context)
         assert failure.value.reason == "codex_hook_recovery_authentication_invalid"
     assert participant_digests(context, config, manifest) == before
 
@@ -152,10 +151,9 @@ def test_inverse_plan_cannot_trust_tampered_journal(installed):  # noqa: F811
 def test_inverse_plan_requires_current_exclusive_owner(installed):  # noqa: F811
     context, config, manifest = installed
     crash(context, "manifest")
-    spec = _hook_manifest_spec(context)
     before = participant_digests(context, config, manifest)
     with pytest.raises(CodexHookIntegrityError) as failure:
-        prepare_authenticated_hook_publication_inverse(spec)
+        unbound_inverse(context)
     assert failure.value.reason == "codex_hook_transaction_owner_missing"
     assert participant_digests(context, config, manifest) == before
 
@@ -163,14 +161,13 @@ def test_inverse_plan_requires_current_exclusive_owner(installed):  # noqa: F811
 def test_inverse_plan_preserves_original_validation_deadline(installed, monkeypatch):  # noqa: F811
     context, config, manifest = installed
     crash(context, "manifest")
-    spec = _hook_manifest_spec(context)
     before = participant_digests(context, config, manifest)
     clock = [0.0]
     with codex_install_transaction(context.guard_home, config, actor="review-expired-inverse"):
         monkeypatch.setattr(integrity.time, "monotonic", lambda: clock[0])
         with pytest.raises(CodexHookIntegrityError) as failure, integrity.hook_validation_deadline(1.0):
             clock[0] = 2.0
-            prepare_authenticated_hook_publication_inverse(spec)
+            unbound_inverse(context)
         assert failure.value.reason == "codex_hook_validation_deadline_expired"
     assert participant_digests(context, config, manifest) == before
 
@@ -181,7 +178,7 @@ def test_inverse_plan_revalidates_snapshots_and_dependencies_from_signed_journal
     crash(context, "manifest")
     before = participant_digests(context, config, manifest)
     with codex_install_transaction(context.guard_home, config, actor="review-altered-inverse"):
-        plan = prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context))
+        plan = unbound_inverse(context)
         if alteration == "inverse":
             plan = replace(
                 plan, changes=(replace(plan.changes[0], after=b"unauthorized fixture config"), *plan.changes[1:])
@@ -203,7 +200,7 @@ def test_inverse_plan_forwards_original_deadline_to_artifact_comparison(installe
     crash(context, "manifest")
     before = participant_digests(context, config, manifest)
     with codex_install_transaction(context.guard_home, config, actor="review-artifact-deadline"):
-        plan = prepare_authenticated_hook_publication_inverse(_hook_manifest_spec(context))
+        plan = unbound_inverse(context)
         monkeypatch.setattr(integrity.time, "monotonic", lambda: 0.0)
         forwarded: list[object] = []
         ask = native_runner_authority.native_runner_authority

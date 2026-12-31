@@ -151,6 +151,7 @@ class ScanOptions:
     cisco_mcp_scan: str = "auto"
     cisco_policy: str = "balanced"
     ecosystem: str = "auto"
+    include_trust: bool = True
 
 
 @dataclass(frozen=True, slots=True)

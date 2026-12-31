@@ -7,10 +7,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import cast
 
-from .native_hook_artifact_compose import (
-    NativeHookComposeError,
-    NativeHookComposeValidationError,
-    native_hook_compose,
+from .native_resident_query import (
+    ResidentQueryError,
+    ResidentQueryValidationError,
+    resident_query,
 )
 from .package_firewall_defaults import PACKAGE_FIREWALL_PAID_TIERS
 from .store import GuardStore
@@ -132,7 +132,7 @@ def resolve_package_firewall_entitlement(
     """
 
     resolved_now = now or datetime.now(timezone.utc)
-    answer = native_hook_compose(
+    answer = resident_query(
         "package_firewall_entitlement",
         {
             "bundle_payload": _dict_or_none(store.get_sync_payload("supply_chain_bundle_entitlement")),
@@ -177,7 +177,7 @@ def package_firewall_entitlement_or_denied(
 
     try:
         return resolve_package_firewall_entitlement(store, now=now)
-    except (NativeHookComposeError, NativeHookComposeValidationError):
+    except (ResidentQueryError, ResidentQueryValidationError):
         return {
             "allowed": False,
             "reason": PACKAGE_FIREWALL_RUNTIME_UNAVAILABLE_REASON,
@@ -215,12 +215,12 @@ def package_firewall_access(
     not, why. Which actions that leaves available, which the caller may still
     offer, what the block says, and whether one named operation may run are
     all composed by the resident. An unreachable resident raises
-    ``NativeHookComposeError``, so nothing here recomposes an allow from the
+    ``ResidentQueryError``, so nothing here recomposes an allow from the
     entitlement dict; callers answer with
     ``PACKAGE_FIREWALL_AUTHORITY_UNAVAILABLE`` instead of guessing.
     """
 
-    access = native_hook_compose(
+    access = resident_query(
         "package_firewall_access",
         {
             "entitlement": dict(entitlement),

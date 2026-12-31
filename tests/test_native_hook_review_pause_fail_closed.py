@@ -6,6 +6,7 @@ import pytest
 from codex_plugin_scanner.guard.hook_review import hook_fail_closed
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
 from codex_plugin_scanner.guard.hook_review import hook_native_review_pause_selection as selection
+from tests.hook_transport_support import bind_scalar
 
 
 @pytest.mark.parametrize("expired", [False, True])
@@ -27,7 +28,7 @@ def test_invalid_or_expired_peek_fails_closed_before_spending(
             return None
         return "unknown"
 
-    monkeypatch.setattr(review, "native_review_settle", settle)
+    bind_scalar(monkeypatch, settle)
     monkeypatch.setattr(
         hook_fail_closed,
         "native_render_fail_closed_response",

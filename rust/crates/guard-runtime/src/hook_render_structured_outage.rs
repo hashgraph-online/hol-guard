@@ -5,7 +5,7 @@ use std::path::Path;
 const FAILURE_REASON: &str = "HOL Guard could not complete the native hook decision safely.";
 const EXCEPTION: &str = "native_hook_worker_exception";
 
-pub(super) fn cli_plan() -> Result<Value, &'static str> {
+pub(crate) fn cli_plan() -> Result<Value, &'static str> {
     use crate::hook_direct::pi;
     use crate::policy_store::policy_store_direct_lane::DirectLaneDefer;
 

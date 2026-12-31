@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-iXyJH49G.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-D7R37VE4.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-Dd-RY6vj.js","assets/chunks/selection-settings-DSOUVhD6.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-CBsNVAUJ.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-CBgdfl09.js","assets/chunks/network-thread-BYsm9X7t.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-iXyJH49G.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-D7R37VE4.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-DR33WZH3.js","assets/chunks/selection-settings-DSOUVhD6.js","assets/chunks/index-DoSb_tty.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-CBsNVAUJ.js","assets/chunks/connect-guard-cloud-button-vvdpaul5.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-CBgdfl09.js","assets/chunks/network-thread-zmmJdvKV.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, n as harnessDisplayName, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, p as updateAgentNetworkWork, q as fetchWithGuardAuth, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, s as ask, t as parseContextScope, v as normalizeHarnessSlug, x as isConnectableAppHarness, y as listContextAgentSessions, z as registerAgentNetworkAgent, D as lazyWorkspace, S as SettingsSaveProofModal, E as prepareAgentNetworkContext, F as submitAgentNetworkHookEffect, G as AgentNetworkContextApprovalStaleError, I as fetchSettings, J as ConfirmDialog, K as previewAgentNetworkContext, L as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, M as applyAgentNetworkMembershipUpdate, N as refreshAgentNetworkKeys, O as listAgentNetworkMembershipUpdates, P as createAgentNetworkJoinRequest, Q as connectAgentNetworkRelay, R as prepareAgentNetworkInvite, U as clusterDevices, V as removeClusterDevice, a as HiMiniCommandLine, W as fetchAgentNetworkStatus, X as fetchAgentNetworkContextProposals, Y as fetchAgentNetworkAgents, Z as fetchAgentNetworkAudit, $ as fetchAgentNetworkRecovery, a0 as NetworkUnavailable, a1 as WorkspacePageHeader, a2 as HiMiniBeaker, a3 as SectionLabel, a4 as acknowledgeAgentNetworkRecovery, a5 as createAgentNetwork, a6 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-vvdpaul5.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
@@ -705,11 +705,17 @@ async function profileDevices(scope, profile_id, input) {
 async function connectPrivateInbox(page, profileId, network_id, device) {
   const profile = page.profiles.find((p) => p.id === profileId && p.thisDevice);
   if (!profile) throw new NetworkSelectionChanged();
+  return activateInbox(page.scope, profile.id, profile.name, network_id, device);
+}
+function activateRecipient(recipient, name, network, device) {
+  return activateInbox(recipient.scope, recipient.recipient_profile_id, name, network, device);
+}
+async function activateInbox(scope, profile_id, expected_name, network_id, device) {
   const result = await enrollmentRequest("pair", {
     profile_version: 1,
-    scope: page.scope,
-    profile_id: profile.id,
-    expected_name: profile.name,
+    scope,
+    profile_id,
+    expected_name,
     ...network_id === void 0 ? { action: "join_inbox", device_key_id: device } : { action: "private_inbox", network_id, agent_ref: device }
   });
   if (result.state !== "paired") throw new NetworkSelectionChanged();
@@ -718,8 +724,12 @@ async function connectPrivateInbox(page, profileId, network_id, device) {
     return result.relay_uaid;
   }
 }
-async function deviceProfiles(input) {
+async function deviceProfiles(input, inbox = false) {
   const result = await enrollmentRequest("pair", { profile_version: 1, ...input });
+  if ("recipient_profile_id" in result) {
+    if (inbox && input.action === "list" && result.scope && result.recipient_profile_id) return result;
+    throw new NetworkSelectionChanged();
+  }
   if (!Array.isArray(result.profiles) || !result.account || !result.scope || input.action === "setup" && (!result.profiles[0]?.isDefault || !result.profiles[0].thisDevice) || input.action !== "list" && result.scope !== input.scope) throw new NetworkSelectionChanged();
   return result;
 }
@@ -838,6 +848,174 @@ function EnrollmentSignIn({ finish, back, offer }) {
     offer && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: finish, children: "I’m already signed in" }) })
   ] });
 }
+function code(id) {
+  return id.replaceAll("-", "").slice(0, 12).toUpperCase().match(/.{4}/g)?.join(" ");
+}
+function ProfileDevices({ scope, profile, refresh, inboxOnly }) {
+  const [data, setData] = reactExports.useState();
+  const [busy, setBusy] = reactExports.useState(true);
+  const [error, setError] = reactExports.useState(false);
+  const [confirmed, confirm] = reactExports.useState("");
+  const [now, setNow] = reactExports.useState(Date.now);
+  const title = reactExports.useRef(null);
+  const warning = reactExports.useId();
+  const restore = reactExports.useRef("");
+  const label2 = (action, key) => `${action} for ${profile.name}, ${code(key)}`;
+  const ticket = reactExports.useRef(0);
+  const { id, thisDevice } = profile;
+  async function load(input) {
+    const current = ++ticket.current;
+    title.current?.focus();
+    setBusy(true);
+    setError(false);
+    confirm("");
+    try {
+      let result = await profileDevices(scope, id, input);
+      if (ticket.current !== current) return;
+      if ("updated" in result) result = await profileDevices(scope, id, { action: "review_devices" });
+      if (ticket.current !== current) return;
+      if ("updated" in result || thisDevice !== "devices" in result) throw new Error();
+      if ("devices" in result) {
+        for (const codes of [result.pending.map((r) => code(r.requestId)), result.devices.map((d) => code(d.id))]) {
+          if (new Set(codes).size !== codes.length) throw new Error();
+        }
+      }
+      setData(result);
+      setNow(Date.now());
+    } catch {
+      if (ticket.current === current) {
+        setData(void 0);
+        setError(true);
+      }
+    } finally {
+      if (ticket.current === current) setBusy(false);
+    }
+  }
+  reactExports.useEffect(() => {
+    void load({ action: thisDevice ? "review_devices" : "request_device" });
+    return () => {
+      ticket.current++;
+    };
+  }, [scope, id, thisDevice]);
+  reactExports.useEffect(() => {
+    if (!data) return;
+    const requests = "requestId" in data ? [data] : data.pending;
+    const next = Math.min(...requests.map((r) => Date.parse(r.expiresAt)).filter((time) => time > now));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(3e5, next - Date.now() + 1));
+    return () => window.clearTimeout(timer);
+  }, [data, now]);
+  const request = data && "requestId" in data ? data : void 0;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 basis-full space-y-3", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { tabIndex: -1, ref: title, className: "font-semibold", children: thisDevice ? "Linked devices" : "Approve on another device" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: inboxOnly ? "Approval lets this device use only the invited inbox." : "Linked devices can manage this profile. Cluster access and messages stay separate." }),
+    busy && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking devices…" }),
+    error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t confirm access. Return to profiles and check the current devices before trying again." }),
+    request && Date.parse(request.expiresAt) <= now && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Code expired. Check your profile before requesting another code." }),
+    request && Date.parse(request.expiresAt) > now && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-xl bg-slate-50 p-4", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+        "On your linked computer, open Clusters → Set up or manage profiles. Choose Devices beside ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: profile.name }),
+        ". Allow only if all three groups match."
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block font-mono text-xl tracking-wide", children: code(request.requestId) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+        "Expires at ",
+        new Date(request.expiresAt).toLocaleTimeString(),
+        ". Keep this code private."
+      ] })
+    ] }),
+    data && "devices" in data && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      data.pending.map(({ requestId, expiresAt }) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-xl bg-slate-50 p-4", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Compare with the computer you’re adding. Deny any request you didn’t start." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block font-mono text-xl tracking-wide", children: code(requestId) }),
+        Date.parse(expiresAt) <= now ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Expired" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "checkbox",
+                disabled: busy,
+                "aria-label": label2("The codes match", requestId),
+                checked: confirmed === requestId,
+                onChange: (e) => confirm(e.target.checked ? requestId : "")
+              }
+            ),
+            "The codes match"
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              "aria-label": label2("Allow device", requestId),
+              disabled: busy || confirmed !== requestId,
+              onClick: () => void load({ action: "approve_device", request_id: requestId }),
+              children: "Allow device"
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              variant: "quiet",
+              "aria-label": label2("Deny", requestId),
+              disabled: busy,
+              onClick: () => void load({ action: "deny_device", request_id: requestId }),
+              children: "Deny"
+            }
+          )
+        ] })
+      ] }, requestId)),
+      data.devices.map((device) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: device.current ? "This computer" : "Other computer" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono", children: code(device.id) }),
+        !device.current && (confirmed === device.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: warning, children: "Unlink the other computer from this profile? Its existing Cluster access will remain active." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              autoFocus: true,
+              variant: "quiet",
+              "aria-label": label2("Cancel", device.id),
+              "aria-describedby": warning,
+              disabled: busy,
+              onClick: () => {
+                restore.current = device.id;
+                confirm("");
+              },
+              children: "Cancel"
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              "aria-label": label2("Confirm unlink", device.id),
+              "aria-describedby": warning,
+              disabled: busy,
+              onClick: () => void load({ action: "remove_device", device_id: device.id }),
+              children: "Confirm unlink"
+            }
+          )
+        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ActionButton,
+          {
+            variant: "quiet",
+            "aria-label": label2("Unlink device", device.id),
+            ref: (button) => {
+              if (button && restore.current === device.id) {
+                restore.current = "";
+                button.focus();
+              }
+            },
+            disabled: busy,
+            onClick: () => confirm(device.id),
+            children: "Unlink device"
+          }
+        ))
+      ] }, device.id)),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void load({ action: "review_devices" }), children: "Refresh devices" })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: refresh, children: inboxOnly ? "Back" : thisDevice ? "Back to profiles" : "Check profile access" })
+  ] });
+}
 function MessagingSetup(props) {
   const cluster = props.status.local_networks?.find((n) => n.network_id === props.scope);
   if (!props.continueMessaging || !props.status.enrollment_available || !cluster || !isDeviceRef(cluster.device_enrollment_ref)) return props.children;
@@ -860,6 +1038,9 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
   const problemId = reactExports.useId();
   const [consent, setConsent] = reactExports.useState(signIn);
   const [page, setPage] = reactExports.useState();
+  const [recipient, setRecipient] = reactExports.useState();
+  const invitation = reactExports.useRef(false);
+  const [requesting, requestApproval] = reactExports.useState(false);
   const [selected, select] = reactExports.useState("");
   const [draft, rename] = reactExports.useState();
   const name = draft ?? (suggestion && !suggestion.includes("@") && suggestion.length <= 80 ? suggestion.trim() : "");
@@ -883,13 +1064,22 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
     setError("");
     setBusy(false);
     setPage(void 0);
-    deviceProfiles({ action: "list" }).then((result) => {
+    setRecipient(void 0);
+    requestApproval(false);
+    deviceProfiles({ action: "list" }, true).then((result) => {
       if (id !== version.current) return;
+      if ("recipient_profile_id" in result) {
+        invitation.current = true;
+        setRecipient(result);
+        return;
+      }
+      if (invitation.current) throw new NetworkConsentRequired();
       setPage(result);
       select(result.profiles.find((p) => p.thisDevice)?.id ?? "");
     }).catch((reason) => {
       if (id !== version.current) return;
-      if (reason instanceof NetworkConsentRequired) setConsent(true);
+      if (reason instanceof NetworkConsentRequired && invitation.current) setError("Open your Cluster invitation to reconnect this inbox.");
+      else if (reason instanceof NetworkConsentRequired) setConsent(true);
       else setError(enrollmentError(reason, false));
     });
     return () => {
@@ -897,12 +1087,20 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
     };
   }, [inactive, consent, revision, paired, listed]);
   async function connect() {
-    if (!page || busy || inactive || first && (!name.trim() || problem)) return;
+    if (!page && !recipient || busy || inactive || (first || recipient) && (!name.trim() || problem)) return;
     let creating = first;
     const id = version.current;
     setBusy(true);
     setError("");
     try {
+      if (recipient) {
+        const address2 = await activateRecipient(recipient, name.trim(), network, device);
+        if (id !== version.current) return;
+        setPaired(true);
+        done(address2);
+        return;
+      }
+      if (!page) return;
       const current = first ? await deviceProfiles({ action: "setup", scope: page.scope, name: name.trim() }) : page;
       if (id !== version.current) return;
       creating = false;
@@ -920,7 +1118,7 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
       done(address);
     } catch (reason) {
       if (id !== version.current) return;
-      if (recover && !creating && !(reason instanceof NetworkConsentRequired)) {
+      if (recover && !recipient && !creating && !(reason instanceof NetworkConsentRequired)) {
         const saved = await recover().catch(() => void 0);
         if (id !== version.current) return;
         if (saved) {
@@ -928,7 +1126,10 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
           return;
         }
       }
-      if (reason instanceof NetworkConsentRequired) setConsent(true);
+      if (recipient && (reason instanceof NetworkConsentRequired || reason instanceof NetworkSelectionChanged)) {
+        setRecipient(void 0);
+        setError(reason instanceof NetworkConsentRequired ? "Open your Cluster invitation to reconnect this inbox." : "Refresh your profile and check that the owner approved this device.");
+      } else if (reason instanceof NetworkConsentRequired) setConsent(true);
       else if (reason instanceof NetworkInviteProfileMismatch) {
         setError("This Cluster uses a different profile. Choose the one you joined with, or reconnect your listed agent.");
       } else if (reason instanceof NetworkSelectionChanged) {
@@ -963,7 +1164,33 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { ref: heading, tabIndex: -1, className: "font-semibold text-brand-dark", children: skip ? "Receive your invite here" : "Private messaging" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: skip ? "Connect this device to get the owner’s invite and exchange encrypted notes after you join." : "Send and receive encrypted messages on this device. Your profile stays out of the public directory." }),
     consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => setConsent(false) }),
-    !consent && !page && !error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking your profile…" }),
+    !consent && !page && !recipient && !error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking your profile…" }),
+    recipient && !inactive && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block", children: [
+        "Profile name on the invitation",
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            className: "mt-1 block w-full rounded-lg border p-2",
+            maxLength: 80,
+            value: name,
+            disabled: busy || requesting,
+            onChange: (event) => rename(event.target.value)
+          }
+        )
+      ] }),
+      problem && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: problem }),
+      requesting ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+        ProfileDevices,
+        {
+          scope: recipient.scope,
+          inboxOnly: true,
+          profile: { id: recipient.recipient_profile_id, name: name.trim(), thisDevice: false },
+          refresh: () => requestApproval(false)
+        }
+      ) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || !name.trim() || !!problem, onClick: () => requestApproval(true), children: "Request approval" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || !name.trim() || !!problem, onClick: () => void connect(), children: busy ? "Connecting…" : "Connect approved device" })
+    ] }),
     !consent && needsApproval && (network ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Open Profiles in the Agents tab and request approval from a device you’ve already connected." }) : children),
     !consent && page && !needsApproval && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "space-y-3", onSubmit: (event) => {
       event.preventDefault();
@@ -998,9 +1225,9 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: inactive || busy || (first ? !name.trim() || !!problem : !selected), children: busy ? "Connecting…" : "Connect this device" })
     ] }),
     error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error }),
-    !consent && (!page && error || needsApproval) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: inactive || busy || profilePending, onClick: refresh, children: "Refresh profile" }),
+    !consent && (!page && !recipient && error || needsApproval) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: inactive || busy || profilePending, onClick: refresh, children: "Refresh profile" }),
     skip && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: inactive || busy || profilePending, onClick: skip, children: "Join without messaging" }),
-    !consent && network && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: inactive || busy, onClick: () => showListed(true), children: "Reconnect a listed agent" })
+    !consent && !invitation.current && network && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: inactive || busy, onClick: () => showListed(true), children: "Reconnect a listed agent" })
   ] });
 }
 async function readProjectStatus(read, signal) {
@@ -1111,8 +1338,8 @@ function projectSessions(sessions, started) {
   }
   return { ids, next };
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Dd-RY6vj.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Dd-RY6vj.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DR33WZH3.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DR33WZH3.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
 const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster, network, receipt) {
@@ -3500,7 +3727,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Dd-RY6vj.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DR33WZH3.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
 function NetworkContextPanel({ answer, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -3923,174 +4150,6 @@ function NetworkContextPanel({ answer, initialProject, suggestion, setup, choose
         }
       }
     )
-  ] });
-}
-function code(id) {
-  return id.replaceAll("-", "").slice(0, 12).toUpperCase().match(/.{4}/g)?.join(" ");
-}
-function ProfileDevices({ scope, profile, refresh }) {
-  const [data, setData] = reactExports.useState();
-  const [busy, setBusy] = reactExports.useState(true);
-  const [error, setError] = reactExports.useState(false);
-  const [confirmed, confirm] = reactExports.useState("");
-  const [now, setNow] = reactExports.useState(Date.now);
-  const title = reactExports.useRef(null);
-  const warning = reactExports.useId();
-  const restore = reactExports.useRef("");
-  const label2 = (action, key) => `${action} for ${profile.name}, ${code(key)}`;
-  const ticket = reactExports.useRef(0);
-  const { id, thisDevice } = profile;
-  async function load(input) {
-    const current = ++ticket.current;
-    title.current?.focus();
-    setBusy(true);
-    setError(false);
-    confirm("");
-    try {
-      let result = await profileDevices(scope, id, input);
-      if (ticket.current !== current) return;
-      if ("updated" in result) result = await profileDevices(scope, id, { action: "review_devices" });
-      if (ticket.current !== current) return;
-      if ("updated" in result || thisDevice !== "devices" in result) throw new Error();
-      if ("devices" in result) {
-        for (const codes of [result.pending.map((r) => code(r.requestId)), result.devices.map((d) => code(d.id))]) {
-          if (new Set(codes).size !== codes.length) throw new Error();
-        }
-      }
-      setData(result);
-      setNow(Date.now());
-    } catch {
-      if (ticket.current === current) {
-        setData(void 0);
-        setError(true);
-      }
-    } finally {
-      if (ticket.current === current) setBusy(false);
-    }
-  }
-  reactExports.useEffect(() => {
-    void load({ action: thisDevice ? "review_devices" : "request_device" });
-    return () => {
-      ticket.current++;
-    };
-  }, [scope, id, thisDevice]);
-  reactExports.useEffect(() => {
-    if (!data) return;
-    const requests = "requestId" in data ? [data] : data.pending;
-    const next = Math.min(...requests.map((r) => Date.parse(r.expiresAt)).filter((time) => time > now));
-    if (!Number.isFinite(next)) return;
-    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(3e5, next - Date.now() + 1));
-    return () => window.clearTimeout(timer);
-  }, [data, now]);
-  const request = data && "requestId" in data ? data : void 0;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 basis-full space-y-3", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { tabIndex: -1, ref: title, className: "font-semibold", children: thisDevice ? "Linked devices" : "Approve on another device" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Linked devices can manage this profile. Cluster access and messages stay separate." }),
-    busy && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking devices…" }),
-    error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t confirm access. Return to profiles and check the current devices before trying again." }),
-    request && Date.parse(request.expiresAt) <= now && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Code expired. Check your profile before requesting another code." }),
-    request && Date.parse(request.expiresAt) > now && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-xl bg-slate-50 p-4", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        "On your linked computer, open Clusters → Set up or manage profiles. Choose Devices beside ",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: profile.name }),
-        ". Allow only if all three groups match."
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block font-mono text-xl tracking-wide", children: code(request.requestId) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        "Expires at ",
-        new Date(request.expiresAt).toLocaleTimeString(),
-        ". Keep this code private."
-      ] })
-    ] }),
-    data && "devices" in data && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      data.pending.map(({ requestId, expiresAt }) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-xl bg-slate-50 p-4", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Compare with the computer you’re adding. Deny any request you didn’t start." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block font-mono text-xl tracking-wide", children: code(requestId) }),
-        Date.parse(expiresAt) <= now ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Expired" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "input",
-              {
-                type: "checkbox",
-                disabled: busy,
-                "aria-label": label2("The codes match", requestId),
-                checked: confirmed === requestId,
-                onChange: (e) => confirm(e.target.checked ? requestId : "")
-              }
-            ),
-            "The codes match"
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              "aria-label": label2("Allow device", requestId),
-              disabled: busy || confirmed !== requestId,
-              onClick: () => void load({ action: "approve_device", request_id: requestId }),
-              children: "Allow device"
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              variant: "quiet",
-              "aria-label": label2("Deny", requestId),
-              disabled: busy,
-              onClick: () => void load({ action: "deny_device", request_id: requestId }),
-              children: "Deny"
-            }
-          )
-        ] })
-      ] }, requestId)),
-      data.devices.map((device) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: device.current ? "This computer" : "Other computer" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono", children: code(device.id) }),
-        !device.current && (confirmed === device.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: warning, children: "Unlink the other computer from this profile? Its existing Cluster access will remain active." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              autoFocus: true,
-              variant: "quiet",
-              "aria-label": label2("Cancel", device.id),
-              "aria-describedby": warning,
-              disabled: busy,
-              onClick: () => {
-                restore.current = device.id;
-                confirm("");
-              },
-              children: "Cancel"
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              "aria-label": label2("Confirm unlink", device.id),
-              "aria-describedby": warning,
-              disabled: busy,
-              onClick: () => void load({ action: "remove_device", device_id: device.id }),
-              children: "Confirm unlink"
-            }
-          )
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
-          ActionButton,
-          {
-            variant: "quiet",
-            "aria-label": label2("Unlink device", device.id),
-            ref: (button) => {
-              if (button && restore.current === device.id) {
-                restore.current = "";
-                button.focus();
-              }
-            },
-            disabled: busy,
-            onClick: () => confirm(device.id),
-            children: "Unlink device"
-          }
-        ))
-      ] }, device.id)),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void load({ action: "review_devices" }), children: "Refresh devices" })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: refresh, children: thisDevice ? "Back to profiles" : "Check profile access" })
   ] });
 }
 function useEnrollmentScope(profile, workspace) {
@@ -5507,7 +5566,7 @@ function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manag
     ] }, current.agent_id + ":" + current.fingerprint_prefix))
   ] });
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-BYsm9X7t.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-zmmJdvKV.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();

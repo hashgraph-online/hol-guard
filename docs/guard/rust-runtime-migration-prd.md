@@ -4,13 +4,23 @@ Status: foundation implemented and shipped on `main` (3.58.0 as of 2026-10-28). 
 
 ## Objective
 
-Finish the hook migration in [PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095). Use one branch and one installed candidate for the worker, CLI, launchers, control plane, evidence, repair and upgrades. Batch local changes before starting hosted CI. If review or CI requires fixes, group them on the same branch and repeat the affected checks. Record the revision, wheel, runtime selection and platform in the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion).
+[PR #11095](https://github.com/hashgraph-online/hol-guard/pull/11095) merged at `df9daf7b38`. Finish the remaining Python removal in one follow-up PR. Use one branch and one installed candidate for the worker, CLI, launchers, control plane, evidence, repair and upgrades. Batch local changes before starting hosted CI. If review or CI requires fixes, group them on the same branch and repeat the affected checks. Record the revision, wheel, runtime selection and platform in the [combined checklist](rust-runtime-migration-todo.md#hook-migration-completion).
 
-Review and merge the complete migration as one change. Keep intermediate commits local for verification and rollback. Update the checklist locally alongside the implementation so a progress report does not start another CI run. Before pushing a batch, check the platform inventory and type check the changed adapters alongside the installed build. Group review fixes into that push. If setup fails before a test runs, confirm the revision and retry only the failed jobs. Evidence from an earlier build applies only to that build.
+The native runtime must validate signed live continuations before the library can dispatch a worker or deliver store notifications. Preserve the signed byte sequence, reject mismatched steps and keep the original review budget. A recorded null verdict ends the review attempt. Keep the daemon key out of process arguments and request bodies.
+
+[PR #11235](https://github.com/hashgraph-online/hol-guard/pull/11235) merged before the migration was complete. For hook removal, Rust must scan the authorized roster, select the targets and execute each uninstall at most once. Retire the receipts only after the caller receives the report. A lost reply permits read-only recovery.
+
+Group the remaining migration work for review. Keep intermediate commits local for verification and rollback. Update the checklist locally alongside the implementation so a progress report does not start another CI run. Before pushing a batch, check the platform inventory and type check the changed adapters alongside the installed build. Group review fixes into that push. If setup fails before a test runs, confirm the revision and retry only the failed jobs. Evidence from an earlier build applies only to that build.
 
 Rust must build the contained command for source and frozen installations. Resolve the package root before quoting it and convert Windows separators before escaping the path for Git Bash. A cache miss must respect the caller’s deadline. A timeout must leave the next request free to retry. Verify that the installed command reaches the pinned CLI from outside the package directory with both runtime selections.
 
+Rust must create the observation identifier and bind the grant to the original request before the launcher receives it. Forward the observation once to the selected resident under the storage gate. A lost driver reply must stop the launch without a second observation.
+
 For contained runs, check the first decision and the final receipt against the same live authority. Retry an explicit temporary outage within the original time budget. Keep a policy denial final. Exercise a deadline miss and recovery through the installed callback with each matching authority and catalog. Verify the native sink separately, including the single host-step schedule. Check that a missing or mismatched grant reply prevents launch and that a fresh matching reply restores the permitted action. A suggestion about loopback access must leave the grant unchanged.
+
+Run install, repair, inverse review and replay as one sequence in the existing installed-wheel jobs. Select each supported resident before installation and keep it selected through recovery. Rust must derive the expected manifest from the same verified executable and launch facts used for installation. When the packaged helper owns installation, recovery must retain that identity without changing the selected resident or accepting a caller-supplied replacement manifest.
+
+Require one native review operation to inspect the installation owner, capture the repair or inverse, and bind its verifier within the original deadline. Check that the bridge path and digest match before collecting factors. On replay, require matching receipts from the configured hook before retiring the journal. Include refusal and rollback for conflicting runtime identities in the same PR and CI run.
 
 Use the same candidate for approval and recovery checks. Verify that an inspection cannot deliver a late approval and that a saved command block takes precedence. Compare packaged outage and approval plans with Rust. Exercise recovery across both the file and transport limits. A file within the snapshot limit can still exceed the encoded response budget.
 
@@ -232,7 +242,7 @@ The one-shot launcher and the packaged compatibility plan must agree on quaranti
 
 Include workspace convergence in the same PR. Rust specifies the order of publisher calls for both legacy clients and receipt-aware clients. A changed receipt must stop the old wait before it can observe a replacement publisher's acknowledgement. Closing the publisher during a retry must prevent the next condition wait.
 
-Verify both publisher generations with the same installed wheel in #11095. Compare the packaged field requirements with the running Rust binary, then check publication with the current and previous residents. Remove retired modules from both wheel variants and check indirect imports separately.
+Verify both publisher generations with the same installed wheel in the follow-up. Compare the packaged field requirements with the running Rust binary, then check publication with the current and previous residents. Remove retired modules from both wheel variants and check indirect imports separately.
 
 Use the same Rust validator for current and earlier direct lane publishers. Current publishers normalize observations during publication. For earlier versions, the packaged helper must validate the observations before the publisher adds any integrity key or evidence ownership. Missing proof must defer to the daemon. An invalid optional field must disable the capability that requires it.
 

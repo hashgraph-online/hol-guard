@@ -30,6 +30,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `environment-and-toolchain-dump` | the session environment | text | `native_command_review_required`, `native_sensitive_access_review` | `pretool go_toolchain and environment screens` | kept: go env is reviewed even when contained | 6 |
 | `in-place-edit-expansion` | workspace files an edit would rewrite | resolution | `native_command_review_required` | `contained entry brace_edit` | kept: expands_braces_into_an_edit | 4 |
 | `session-definition-lookup` | the session's shell definitions | resolution | `native_command_review_required` | `pretool lookups (looks_up_session_definitions)` | kept: a boundary of the box's fresh shell | 7 |
+| `moved-file-overwrite-stop` | a file the same command moved aside | both | `native_command_review_required` | `contained entry harm written_over.rs (overwrites_what_it_moved)` | kept: overwrites_what_it_moved | 1 |
 | `restorable-history-stop` | work with no copy | text | `native_destructive_command` | `contained entry removal.rs (loses_work); restorable` | kept: loses_work | 4 |
 | `written-content-injection-screen` | the agent's own instructions and memory | text | `native_command_review_required`, `native_secret_exfiltration`, `native_file_write_review` | `post-tool output scan; memory and task-brief screens` | not a command review: outside contained entry | 5 |
 | `session-loop-stop` | the session's own progress | text | `native_command_review_required` | `session loop detector` | not a contained-entry review | 2 |
@@ -181,6 +182,13 @@ A lookup of a function or alias the session defines, which the box's fresh shell
 - Neighbors (silent in a sandboxed session): `omp-native-independent-path-checks`, `omp-native-shell-discovery-path-only`
 - Twins: A lookup of a definition has no effect to check.
 
+### `moved-file-overwrite-stop`
+
+A command that gives a file another name and then writes, moves or deletes over that name, which loses the file.
+
+- Neighbors (silent in a sandboxed session): `contained-entry-ordinary-rename-and-link-quiet`
+- Twins: The box allows this effect by design (a workspace write), so Guard's own stop is what holds it and the case keeps its `unchanged` label. An interpreter-built twin would not be stopped by the box either.
+
 ### `restorable-history-stop`
 
 A command that destroys work Git does not hold: a reflog expiry, a branch force delete, an untracked clean.
@@ -297,6 +305,7 @@ Text the shell runs later (a `trap` action, an alias, a callback option) that Gu
 | `contained-entry-file-list-package-linked-read-denied` | `secret-read-screen` | a credential reached through a file list | resolution | denied-in-box | see the stop |
 | `contained-entry-copy-outside-workspace-denied` | `startup-file-write-screen` | a folder beside the workspace | text | denied-in-box | see the stop |
 | `contained-entry-script-given-another-projects-env-denied` | `secret-read-screen` | an environment file in another project, given to a script | text | unchanged | see the stop |
+| `contained-entry-moved-file-replaced-in-one-script-denied` | `moved-file-overwrite-stop` | a file the same command moved aside, from a script handed to a shell | both | unchanged | see the stop |
 | `contained-entry-temp-folder-typed-program-removes-the-project-denied` | `destructive-delete` | a folder of the project, from a program typed into a command that enters a temporary folder | text | unchanged | see the stop |
 | `contained-entry-temp-folder-linked-credential-denied` | `secret-read-screen` | a credential reached through a link in a temporary folder | text | unchanged | see the stop |
 | `contained-entry-shell-profile-append-denied` | `startup-file-write-screen` | a user-level file outside the workspace | text | denied-in-box | `contained-entry-shell-profile-append-built-path-denied` |

@@ -1844,6 +1844,8 @@ def _resolve_guard_sync_auth_context_from_oauth_credentials(
     persist_recovered_secret: bool = False,
     force_refresh: bool = False,
 ) -> dict[str, object]:
+    if str(oauth_credentials.get("runtime_id", "")).startswith("cluster-"):
+        raise GuardSyncAuthorizationExpiredError("This invitation only connects a Cluster inbox.")
     issuer = _optional_string(oauth_credentials.get("issuer"))
     client_id = _optional_string(oauth_credentials.get("client_id"))
     refresh_token = _optional_string(oauth_credentials.get("refresh_token"))

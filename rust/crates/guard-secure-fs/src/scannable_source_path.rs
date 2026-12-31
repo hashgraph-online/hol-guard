@@ -1,7 +1,8 @@
 use super::{
     classify_source_path, hidden_empty_work_tree_file, hidden_parts_allowed,
-    is_source_code_extension, lowered_parts, resolve_candidate, sensitive_external_filename,
-    sensitive_path_family, SourcePathDecision, EXTERNAL_SENSITIVE_PARTS,
+    is_source_code_extension, literal_name, lowered_parts, resolve_candidate,
+    sensitive_external_filename, sensitive_path_family, SourcePathDecision,
+    EXTERNAL_SENSITIVE_PARTS,
 };
 use crate::credential_store_names::{
     hidden_content_read_allowed, lowered_names, narrow_guidance_rule_owns, own_cache_file_allowed,
@@ -33,9 +34,9 @@ pub fn classify_scannable_source_path(
     }
     let stripped = target.trim().trim_matches(['\'', '"']);
     if stripped.is_empty()
-        || stripped
-            .chars()
-            .any(|character| matches!(character, '*' | '?' | '{' | '}' | '\0'))
+        || stripped.contains('\0')
+        || (literal_name::has_pattern_characters(stripped)
+            && !literal_name::names_existing_file(target, cwd, home))
     {
         return SourcePathDecision::deny("invalid_explicit_source_path");
     }
@@ -74,7 +75,7 @@ pub fn classify_scannable_source_path(
 /// Source code named for them, such as `auth-session.ts`, implements a
 /// credential feature rather than storing one, and its content is scanned
 /// like any other file; credential directories still apply to it.
-fn credential_named_file(path: &Path) -> bool {
+pub(super) fn credential_named_file(path: &Path) -> bool {
     let source_code = path
         .extension()
         .and_then(|value| value.to_str())

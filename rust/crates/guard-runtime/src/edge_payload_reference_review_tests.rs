@@ -151,3 +151,68 @@ fn refuses_a_reference_whose_payload_names_another_event() {
     let error = evaluate_isolated(envelope("PostToolUse", outer)).unwrap_err();
     assert_eq!(error, "native_hook_event_mismatch");
 }
+
+/// A file read too large to inline keeps its file reference inside the
+/// encrypted one, so Guard reads and scans the whole file as for a small read.
+#[cfg(unix)]
+#[test]
+fn reviews_a_large_file_read_through_its_encrypted_reference() {
+    use crate::policy_enforcement::tests::{policy, snapshot};
+    use sha2::{Digest, Sha256};
+
+    let policy = AdmittedPolicySnapshot::new(snapshot(policy("allow"))).unwrap();
+    let rows = "row of plain words here\n".repeat(1200);
+    let numbered = |text: &str| {
+        text.lines()
+            .enumerate()
+            .map(|(index, line)| format!("{}:{line}", index + 1))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    // The credential sits past the first 12,000 characters.
+    let secret = format!("{rows}ghp_{}\n", "A".repeat(36));
+    for (file, output, decision, code) in [
+        (&rows, rows.clone(), "allow", "source_full_scan_allow"),
+        (&rows, numbered(&rows), "allow", "output_scan_allow"),
+        (&secret, secret.clone(), "deny", "source_secret_match"),
+        (&secret, numbered(&secret), "deny", "source_secret_match"),
+    ] {
+        let workspace = tempfile::tempdir().unwrap();
+        let path = workspace.path().join("rows.md");
+        std::fs::write(&path, file).unwrap();
+        let digest = hex::encode(Sha256::digest(output.as_bytes()));
+        let inner = serde_json::json!({
+            "hook_event_name": "PostToolUse",
+            "tool_name": "read",
+            "tool_input": {"path": path.to_str().unwrap()},
+            "tool_response": [{"type": "text", "text": output}],
+            "guard_source_ref": {
+                "version": 1,
+                "kind": "source_file",
+                "path": path.to_str().unwrap(),
+                "tool_input_path": path.to_str().unwrap(),
+                "output_sha256": digest,
+                "output_chars": output.chars().count(),
+            },
+        });
+        let (_directory, outer) = crate::edge_payload_reference::tests::written_reference(&inner);
+        let mut request = envelope("PostToolUse", outer);
+        request.harness = "omp".into();
+        request.source.cwd = Some(workspace.path().to_string_lossy().into_owned());
+        let home = request.source.guard_home.clone();
+        let bytes = evaluate_validated_envelope(request, Some(&policy), None, (), false);
+        std::fs::remove_dir_all(home).unwrap();
+        let result: GuardHookEdgeResultV2 = serde_json::from_slice(&bytes.unwrap()).unwrap();
+        assert_eq!(
+            result.payload_kind,
+            GuardHookPayloadKindV2::EncryptedPayloadRef
+        );
+        assert_eq!(result.result["decision"], decision, "{}", result.result);
+        assert_eq!(result.result["reason_code"], code, "{}", result.result);
+        let proof = (decision == "allow").then_some(digest);
+        assert_eq!(
+            result.result["reviewed_output_sha256"].as_str(),
+            proof.as_deref()
+        );
+    }
+}

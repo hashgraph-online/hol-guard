@@ -2,6 +2,8 @@
 # same bytes as every other one. Narrower rules below still win.
 /rust/crates/** text=auto eol=lf
 /contracts/** text=auto eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/trust/plugin-baseline.v1.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/trust/plugin-rubric.v1.json text eol=lf
 /tests/fixtures/** text=auto eol=lf
 
 /tests/guard_command_corpus*.py text eol=lf
@@ -15,6 +17,9 @@
 /rust/crates/guard-runtime/data/sqlite-recovery-schema/include.rs text eol=lf
 
 /src/codex_plugin_scanner/guard/daemon/static/index.html text eol=lf
+/src/codex_plugin_scanner/guard/contracts/harness-protection-contracts.v1.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/scanner-guard-coverage-table.v1.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/trust/mcp-surface-rubric.v1.json text eol=lf
 /contracts/guard-cloud-review/v2/*.json text eol=lf
 /docs/guard/contracts/guard-cloud-review-v2.md text eol=lf
 
@@ -39,6 +44,8 @@
 /contracts/extensions/*.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/extensions/*.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/guides/*.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/trust/skill-baseline.v1.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/trust/skill-rubric.v1.json text eol=lf
 /src/codex_plugin_scanner/guard/extension_builder/*.json text eol=lf
 /rust/crates/guard-command/src/listing_schemas/*.json text eol=lf
 
@@ -69,6 +76,7 @@
 # The native runtime embeds the safety guide and hashes its earlier versions
 # as checkout bytes.
 /src/codex_plugin_scanner/guard/agent-safety-guidance.md text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/trust/instruction-rubric.v1.json text eol=lf
 /tests/fixtures/agent-safety-guidance-*.md text eol=lf
 
 # Keep evaluator prompts separate from development inputs.
@@ -77,3 +85,4 @@
 /evaluation/gauntlet/**/summary.json export-ignore
 /evaluation/gauntlet/**/paired-efficacy.json export-ignore
 /evaluation/gauntlet/**/assignments.json export-ignore
+/src/codex_plugin_scanner/guard/contracts/data/scanner/kimi-category.v1.json text eol=lf

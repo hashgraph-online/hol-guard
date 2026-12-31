@@ -26,7 +26,7 @@ pub(crate) use commit::commit_page;
 
 #[path = "hook_direct_evidence_delivery.rs"]
 mod delivery;
-pub(crate) use delivery::delivery_plan;
+pub(crate) use delivery::{delivery_plan, worker};
 
 #[path = "hook_direct_evidence_observation.rs"]
 mod observation;

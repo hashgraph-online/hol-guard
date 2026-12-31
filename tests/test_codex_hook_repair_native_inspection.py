@@ -12,10 +12,26 @@ from codex_plugin_scanner.guard.runtime_transition import TransitionError
 from .test_codex_publication_preparation import _tree
 
 
+def _inspect(*, deadline_monotonic):
+    remaining = deadline_monotonic - time.monotonic()
+    if remaining <= 0:
+        raise TransitionError("authority_repair_native_inspection_failed")
+    answer = inspection._ask(
+        {
+            **inspection.inspection_facts(),
+            "op": "publication_inspect_runtime",
+            "deadline": deadline_monotonic,
+            "now": time.monotonic(),
+        },
+        timeout_seconds=remaining,
+    )
+    return inspection.decode_runtime_identity(answer["value"]["identity"])
+
+
 def test_actual_native_inspection_is_read_only(native_hook_force, tmp_path):
     before = _tree(tmp_path)
     metadata = native_hook_force.stat()
-    identity = inspection.inspect_runtime(deadline_monotonic=time.monotonic() + 5)
+    identity = _inspect(deadline_monotonic=time.monotonic() + 5)
     assert identity.path == native_hook_force
     assert identity.size == metadata.st_size
     assert identity.mtime_ns == metadata.st_mtime_ns
@@ -59,7 +75,7 @@ def _capture(monkeypatch, answer):
 def test_expired_inspection_never_starts_a_transition(monkeypatch):
     sent = _capture(monkeypatch, {})
     with pytest.raises(TransitionError, match="authority_repair_native_inspection_failed"):
-        inspection.inspect_runtime(deadline_monotonic=time.monotonic() - 1)
+        _inspect(deadline_monotonic=time.monotonic() - 1)
     assert not sent
 
 
@@ -68,7 +84,7 @@ def test_inspection_sends_the_install_facts_only_this_process_holds(monkeypatch,
     monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
     monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(tmp_path / "override"))
     deadline = time.monotonic() + 5
-    identity = inspection.inspect_runtime(deadline_monotonic=deadline)
+    identity = _inspect(deadline_monotonic=deadline)
     assert (identity.path, identity.size, identity.mtime_ns, identity.sha256) == (
         tmp_path / "rt",
         3,
@@ -89,10 +105,10 @@ def test_inspection_offers_distribution_runtimes_in_force_mode_only(monkeypatch,
     sent = _capture(monkeypatch, answer)
     monkeypatch.setattr(native_runtime, "_distribution_candidates", lambda: (tmp_path / "dist",))
     monkeypatch.setenv("HOL_GUARD_NATIVE", "auto")
-    inspection.inspect_runtime(deadline_monotonic=time.monotonic() + 5)
+    _inspect(deadline_monotonic=time.monotonic() + 5)
     assert tuple(sent["distribution"]) == ()
     monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
-    inspection.inspect_runtime(deadline_monotonic=time.monotonic() + 5)
+    _inspect(deadline_monotonic=time.monotonic() + 5)
     assert sent["distribution"] == [str(tmp_path / "dist")]
 
 
@@ -112,4 +128,4 @@ def test_inspection_offers_distribution_runtimes_in_force_mode_only(monkeypatch,
 def test_inspection_refuses_an_identity_the_runtime_did_not_fully_give(monkeypatch, answer):
     _capture(monkeypatch, answer)
     with pytest.raises(TransitionError, match="native_transition_invalid"):
-        inspection.inspect_runtime(deadline_monotonic=time.monotonic() + 5)
+        _inspect(deadline_monotonic=time.monotonic() + 5)

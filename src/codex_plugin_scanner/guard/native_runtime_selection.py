@@ -8,7 +8,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .native_runtime_values import NativeRuntimeIdentity, NativeRuntimeStatus
+from .native_runtime_values import NativeRuntimeIdentity, NativeRuntimeManifest, NativeRuntimeStatus
+
+
+def verified_bundle() -> tuple[NativeRuntimeIdentity, NativeRuntimeManifest] | None:
+    """Validate the shipped binary without launching a capability probe."""
+    from . import native_runtime as runtime
+
+    identity = runtime._validate_binary(runtime._bundled_runtime_candidate())
+    if identity is None:
+        return None
+    manifest, error = runtime._manifest_for_bundled_identity(identity)
+    return (identity, manifest) if error is None and manifest is not None else None
 
 
 def _scoped_manifest_still_valid(status: NativeRuntimeStatus) -> bool:

@@ -8,7 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard import local_cli_hook as client
+from codex_plugin_scanner.guard.native_context import _canonical_request_sha256
+from codex_plugin_scanner.guard.runtime import restricted_workspace_grant_lookup as client
 from tests import runtime_wrapper_support
 
 
@@ -27,7 +28,7 @@ def _reply(
         request = kwargs["request"]
         assert isinstance(request, dict)
         calls.append(kwargs)
-        digest = "sha256:" + client._canonical_request_sha256(request)
+        digest = "sha256:" + _canonical_request_sha256(request)
         return {
             "schema": "guard-local-cli-hook-result.v1",
             "request_id": request["request_id"],

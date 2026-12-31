@@ -102,8 +102,9 @@ class PendingCodexPublicationInverse:
             raise TransitionError("publication_inverse_generation_changed")
         return guard, index
 
-    def _write_record(self, *, phase: str, observation: dict[str, object] | None = None) -> None:
-        self.compare()
+    def _write_record(
+        self, *, phase: str, observation: dict[str, object] | None = None
+    ) -> tuple[list[object], int | None]:
         plan = self.authorization.plan
         marker: dict[str, object] = {
             "schema": "hol-guard.codex-explicit-publication-inverse.v1",
@@ -137,7 +138,9 @@ class PendingCodexPublicationInverse:
         object.__setattr__(self, "_record", payload)
         object.__setattr__(self, "_journal_sha256", sha256)
         object.__setattr__(self, "_journal_identity", identity)
-        self.compare()
+        # Rust checks the newly written journal and selects the next generation.
+        # Consume that result immediately. The restore also checks the guard at write time.
+        return self._checked_step()
 
 
 def _identity(value: object) -> tuple[int, int, int, int, int] | None:
@@ -193,12 +196,9 @@ def publish_codex_publication_inverse(
                 _publications.pop(identifier, None)
             _publications[authorization.grant.grant_id] = pending
         # Persist the reviewed current generation before changing any target.
-        pending._write_record(phase="restoring")
+        guard, index = pending._write_record(phase="restoring")
         # Restore authority before publishing its matching configuration.
-        while True:
-            guard, index = pending._checked_step()
-            if index is None:
-                break
+        while index is not None:
             change = plan.changes[index]
             assert change.after is not None
             identity = pending._identities[index]
@@ -223,7 +223,7 @@ def publish_codex_publication_inverse(
             object.__setattr__(pending, "_identities", tuple(identities))
             object.__setattr__(pending, "_restored", (*pending._restored, index))
             # An exit before this record has an unknown inode and cannot replay.
-            pending._write_record(phase="restoring")
+            guard, index = pending._write_record(phase="restoring")
         pending._write_record(phase="restored")
         return pending
 

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner import scanner, scanner_integration_compat
+from codex_plugin_scanner import scanner
 from codex_plugin_scanner import scanner_integration_projection as projection
 from codex_plugin_scanner.checks.mcp_security import McpSecurityContext
 from codex_plugin_scanner.checks.skill_security import SkillSecurityContext
@@ -127,14 +127,15 @@ def test_matching_native_projects_batched_and_single_rows(
 ) -> None:
     _require_runtime()
     label = "package-label"
-    want_skill = scanner_integration_compat.build_skill_integration_results(skill, label)
-    want_mcp = scanner_integration_compat.build_mcp_integration_results(mcp, label)
+    with monkeypatch.context() as prior:
+        prior.setattr(projection, "runtime_answer", _none)
+        want_skill = projection.build_skill_integration_results(skill, label)
+        want_mcp = projection.build_mcp_integration_results(mcp, label)
 
     def no_compatibility(*_args: object, **_kwargs: object) -> None:
         pytest.fail("The matching runtime must project each integration row")
 
-    monkeypatch.setattr(scanner_integration_compat, "build_skill_integration_results", no_compatibility)
-    monkeypatch.setattr(scanner_integration_compat, "build_mcp_integration_results", no_compatibility)
+    monkeypatch.setattr(projection, "_legacy_row", no_compatibility)
     actual = projection.build_integration_results(skill, mcp, label)
     assert actual == want_skill + want_mcp
     assert [list(row.metadata) for row in actual] == [list(row.metadata) for row in want_skill + want_mcp]
@@ -166,8 +167,7 @@ def test_public_cli_preserves_integration_rows_and_coverage(
     def no_compatibility(*_args: object, **_kwargs: object) -> None:
         pytest.fail("Actual CLI should use native integration summaries")
 
-    monkeypatch.setattr(scanner_integration_compat, "build_skill_integration_results", no_compatibility)
-    monkeypatch.setattr(scanner_integration_compat, "build_mcp_integration_results", no_compatibility)
+    monkeypatch.setattr(projection, "_legacy_row", no_compatibility)
     actual = scan()
     assert json.dumps(actual["summary"]["integrations"], indent=2) == json.dumps(
         expected["summary"]["integrations"], indent=2
@@ -202,3 +202,30 @@ def test_public_cli_selected_refusal_is_a_coverage_gap(
         "cisco-skill-scanner",
         "cisco-mcp-scanner",
     }
+
+
+@pytest.mark.parametrize("target_present", [True, False])
+def test_selected_skip_applicability_must_match_the_request(
+    monkeypatch: pytest.MonkeyPatch, target_present: bool
+) -> None:
+    def contradictory(
+        _feature: str, _command: str, prepare: Callable[[], dict[str, object]], **_kwargs: object
+    ) -> dict[str, object]:
+        prepare()
+        return {
+            "schema": "guard.scanner-integration-summary.v1",
+            "integrations": [
+                {
+                    "kind": "mcp",
+                    "status": "skipped",
+                    "message": "skip",
+                    "findings": 0,
+                    "metadata": [{"field": "applicability"}] if target_present else [],
+                }
+            ],
+        }
+
+    monkeypatch.setattr(projection, "runtime_answer", contradictory)
+    (row,) = projection.build_mcp_integration_results(McpSecurityContext(None, "No matching targets", target_present))
+    assert row.status is CiscoIntegrationStatus.UNAVAILABLE
+    assert row.metadata == {}

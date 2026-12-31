@@ -90,6 +90,7 @@ fn exchange(
         | BrokerOperation::Register { .. }
         | BrokerOperation::RegistrationStatus { .. }
         | BrokerOperation::StartPairing { .. }
+        | BrokerOperation::RecipientInbox { .. }
         | BrokerOperation::Pair => ExchangeKind::Enrollment,
     };
     send_exchange(home, prepare_exchange(home, kind)?, operation, body)
@@ -167,7 +168,10 @@ fn send_exchange(
             Err((503, json!({"error":"broker_network_unavailable"})))
         }
         Ok(BrokerResponse::Refused(409))
-            if matches!(operation, BrokerOperation::StartPairing { .. }) =>
+            if matches!(
+                operation,
+                BrokerOperation::StartPairing { .. } | BrokerOperation::RecipientInbox { .. }
+            ) =>
         {
             Err((409, json!({"error":"network_selection_changed"})))
         }

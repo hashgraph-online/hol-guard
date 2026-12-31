@@ -12,18 +12,16 @@ from ..contracts.evidence import EVIDENCE_DELIVERY
 from ..native_hook_availability import (
     offline_availability,
     projected_route,
-    standalone_unavailable_event,
     unavailable_reason_fields,
 )
 from ..native_hook_render import (
     native_render_recording_only_pre_tool,
-    native_unavailable_event_response,
 )
 from ..native_resident_client import native_resident_client_failure_code
 from ..resident_evidence_dispatch import dispatch_writer, frame_edge_facts, worker_fields
 from ..resident_evidence_edge import writer_steps
 from .hook_fail_closed import fail_closed_response
-from .hook_worker_unavailable import deliver_outage, note_unanswered, render_outage
+from .hook_worker_unavailable import deliver_outage, note_unanswered, worker_outage
 
 if TYPE_CHECKING:
     from ..resident_evidence_edge import PostToolEvidenceAttempt
@@ -143,30 +141,17 @@ def _record_unavailable_native(
     render_deadline = reason_deadline if include_structured_outage else deadline
     plan = offline_availability()
     watch_fields = plan["outage_protocol"]["watch_fields"][int(watch_reason is not None)].get(event_name, {})
-    stamps = render_outage(
-        expected_event=event_name,
-        resident=lambda: native_unavailable_event_response(
-            payload,
-            harness,
-            guard_home=guard_home,
-            deadline=render_deadline,
-            record_post_tool_activity=False,
-            record_pre_tool_activity=False,
-            include_structured_outage=include_structured_outage,
-            workspace=structured_outage.workspace if include_structured_outage and structured_outage else None,
-            reason_code=reason_code,
-            **watch_fields,
-            **reason_fields,
-        ),
-        standalone=lambda: standalone_unavailable_event(
-            payload,
-            harness,
-            deadline=render_deadline,
-            include_structured_outage=include_structured_outage,
-            reason_code=reason_code,
-            **watch_fields,
-            **reason_fields,
-        ),
+    stamps = worker_outage(
+        payload,
+        harness,
+        event_name,
+        guard_home,
+        render_deadline,
+        structured_outage.workspace if include_structured_outage and structured_outage else None,
+        include_structured_outage,
+        reason_code=reason_code,
+        **watch_fields,
+        **reason_fields,
     )
     native_response = stamps.get("response")
     if isinstance(native_response, Mapping):

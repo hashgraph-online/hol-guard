@@ -441,12 +441,22 @@ def _assert_containment_routed_by_resident() -> None:
         raise RuntimeError(f"containment adapter writes or quotes the sink request itself: {sorted(imported)}")
     # The Rust client consumes the resident stamps even for an older peer.
     daemon = _read(_CONTAINMENT_DAEMON)
+    transport = _read(Path("src/codex_plugin_scanner/guard/native_hook_direct.py"))
+    dispatch = _read(Path("rust/crates/guard-runtime/src/worker_dispatch.rs"))
+    driver = _read(Path("rust/crates/guard-runtime/src/worker_delivery.rs"))
     handoff = _read(Path("rust/crates/guard-runtime/src/resident_hook_handoff.rs")).split("#[cfg(test)]")[0]
     client = _read(Path("rust/crates/guard-runtime/src/managed_resident_client_request.rs"))
     if (
         'edge["containment_route"] == "sink"' not in handoff
         or "plan.project(reply)" not in client
-        or "route = pre_tool_handoff(" not in daemon
+        or '"command": ["worker-delivery", "--stdio"]' not in transport
+        or "session.dispatch(&facts)" not in driver
+        or "hook_direct_evidence::worker()" not in dispatch
+        or "hook_policy_fence_window_op::refresh_plan()" not in dispatch
+        or "self.settle(&reply)" not in dispatch
+        or "exchange(path, limit, _DRIVER, facts, respond" not in daemon
+        or 'match edge.get("worker_handoff")' not in driver
+        or "resident_hook_handoff::route(edge," not in driver
         or "native_containment_route" in daemon
         or 'edge.get("containment_route"' in daemon
     ):
@@ -471,10 +481,18 @@ def _assert_containment_routed_by_resident() -> None:
         or '"exact_then_outage": ["exact", "outage"]' not in handoff
         or '"outage": ["outage"]' not in handoff
         or '"outage": {"failure": "outage"}' not in handoff
-        or "handoff = handoff_plan(route)" not in daemon
-        or "terminal = _SETTLEMENT[outcomes[int(failure is not None)][int(callback is not None)]]" not in daemon
-        or 'outage = _OUTAGES[terminal["failure"]]' not in daemon
-        or 'return unavailable(code, reason=outage.get("reason"))' not in daemon
+        or 'let handoff = &plan["handoffs"][route]' not in driver
+        or "compile_delivery(&mut plan)" not in handoff
+        or 'outcomes[name] = json!({"outage": plan["outages"][failure]})' not in handoff
+        or 'let key = finish[failed][returned].as_str().unwrap_or("invalid")' not in handoff
+        or 'handoff["delivery"] = json!([row(0), row(1)])' not in handoff
+        or 'handoff["delivery"][usize::from(!failure.is_null())]' not in driver
+        or "[usize::from(!callback.is_null())]" not in driver
+        or 'if let Some(outage) = terminal.get("outage")' not in driver
+        or "let mut result = outage.clone();" not in driver
+        or 'result["reason_code"] = json!(code);' not in driver
+        or 'reason_code=outcome.get("reason_code",' not in daemon
+        or 'reason=outcome.get("reason")' not in daemon
         or 'edge.get("containment_rewrite")' in daemon
     ):
         raise RuntimeError("daemon sink routing does not answer an unmarked edge with the outage")

@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 from time import monotonic
 from typing import Any, TypedDict
 
-_WORKER_ROUTE_REQUEST = "worker_route_request"
+_DISPATCH = "worker_dispatch"
 _RUNTIME_HARNESS_QUERY = "runtime_harness_query"
 _RUNTIME_HARNESS_VALUES = "runtime_harness_values"
 _RUNTIME_AVAILABILITY_CACHE: dict[tuple[tuple[str, str], ...], dict[str, object]] = {}
@@ -62,15 +61,6 @@ def projected_route(tree: object, stamps: Mapping[str, object], context: Mapping
     return route if isinstance(route, str) else None
 
 
-def worker_delivery(route: object, *, initial: bool = False) -> dict[str, Any] | None:
-    if not isinstance(route, str):
-        return None
-    row = offline_availability()["worker_routes"].get(route)
-    if not isinstance(row, dict) or (initial and row.get("continuation")):
-        return None
-    return row
-
-
 def offline_event_name(payload: Mapping[str, object], *, worker: bool = False) -> str:
     """Preserve a caller's wire label when Rust itself is unavailable."""
 
@@ -90,17 +80,11 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
     from .mdm.runtime_request import runtime_answer
 
     request = {key: payload[key] for key in offline_availability()["event_fields"] if key in payload}
-    worker_route = payload.get(_WORKER_ROUTE_REQUEST)
-    runtime_harness_query = payload.get(_RUNTIME_HARNESS_QUERY)
-    runtime_harness_values = payload.get(_RUNTIME_HARNESS_VALUES)
     cache_key = None
-    if isinstance(worker_route, dict):
-        request[_WORKER_ROUTE_REQUEST] = worker_route
-    if isinstance(runtime_harness_query, str):
-        request[_RUNTIME_HARNESS_QUERY] = runtime_harness_query
-    if isinstance(runtime_harness_values, list):
-        request[_RUNTIME_HARNESS_VALUES] = runtime_harness_values
-    if not any(key in request for key in (_WORKER_ROUTE_REQUEST, _RUNTIME_HARNESS_QUERY, _RUNTIME_HARNESS_VALUES)):
+    for key in (_DISPATCH, _RUNTIME_HARNESS_QUERY, _RUNTIME_HARNESS_VALUES):
+        if key in payload:
+            request[key] = payload[key]
+    if not any(key in request for key in (_DISPATCH, _RUNTIME_HARNESS_QUERY, _RUNTIME_HARNESS_VALUES)):
         cache_key = tuple((key, value) for key, value in request.items() if isinstance(value, str))
         with _RUNTIME_AVAILABILITY_LOCK:
             cached = _RUNTIME_AVAILABILITY_CACHE.get(cache_key)
@@ -109,6 +93,8 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
     # Event-only binaries silently ignore both harness overrides and worker
     # routes. Require the verified routing helper for every non-event query.
     route_features = (offline_availability()["worker_route_feature"],) if cache_key is None else ()
+    if _DISPATCH in request:
+        route_features = ("hook-worker-dispatch-v1",)
     answer = runtime_answer(
         _OUTAGE["facts_feature"],
         _OUTAGE["facts_command"],
@@ -138,36 +124,22 @@ def _native_availability(
     if guard_home is not None:
         resident = native_hook_availability(payload, guard_home=guard_home, deadline=deadline)
         if isinstance(resident, Mapping):
-            # An older resident may return only event facts. Try the installed
-            # binary for requested projections that the resident omitted.
-            route_missing = (
-                _WORKER_ROUTE_REQUEST in payload and worker_delivery(resident.get("worker_route"), initial=True) is None
-            )
-            harness_missing = (
-                _RUNTIME_HARNESS_QUERY in payload or _RUNTIME_HARNESS_VALUES in payload
-            ) and "runtime_harness" not in resident
-            if route_missing or harness_missing:
-                standalone = _runtime_availability(payload, deadline=deadline)
-                if (
-                    standalone is not None
-                    and (not route_missing or worker_delivery(standalone.get("worker_route"), initial=True) is not None)
-                    and (not harness_missing or "runtime_harness" in standalone)
-                ):
-                    return standalone
-            return dict(resident)
+            # Old residents can answer event queries without understanding
+            # dispatch. Only retry the read-only projection on that omission.
+            if _DISPATCH in payload:
+                if _DISPATCH in resident:
+                    return dict(resident)
+            elif (
+                not (_RUNTIME_HARNESS_QUERY in payload or _RUNTIME_HARNESS_VALUES in payload)
+                or "runtime_harness" in resident
+            ):
+                return dict(resident)
     return _runtime_availability(payload, deadline=deadline)
 
 
 def native_runtime_harness_query(query: str, *, guard_home: Path, deadline: float) -> dict[str, object] | None:
     """Project the override carried by an older daemon's authenticated request."""
     return _native_availability({_RUNTIME_HARNESS_QUERY: query}, guard_home=guard_home, deadline=deadline)
-
-
-def native_runtime_harness_values(
-    values: list[str], *, guard_home: Path, deadline: float | None
-) -> dict[str, object] | None:
-    """Project a direct library caller's decoded harness override values."""
-    return _native_availability({_RUNTIME_HARNESS_VALUES: values}, guard_home=guard_home, deadline=deadline)
 
 
 class UnavailableReasonFields(TypedDict, total=False):
@@ -336,13 +308,62 @@ def canonical_harness(harness: str) -> str:
     return harness.strip().lower().replace("_", "-")
 
 
-def permission_prompt_reply(harness: str, event: str) -> dict[str, object] | None:
-    """The fixed wire contract for a stateless native permission route."""
-    host = canonical_harness(harness)
-    reply = offline_availability()["stateless_permission"].get(event, {}).get(host)
-    if not isinstance(reply, dict):
-        return None
-    return deepcopy(reply)
+def native_worker_dispatch(
+    payload: Mapping[str, object],
+    *,
+    guard_home: Path,
+    deadline: float | None,
+    default: str,
+    harness: str | None,
+    event: str | None,
+    route: str | None = None,
+    uncertain: bool = False,
+    claim: bool = True,
+    values: list[str] | None = None,
+) -> dict[str, Any]:
+    """Project the call in Rust without forwarding tool input, environment or results."""
+    # The daemon already selected a route. Read its packaged delivery row
+    # without adding a resident round trip to every pre- and post-tool call.
+    if event and route and (harness is not None or not values):
+        row = offline_availability()["worker_routes"].get(route)
+        if row and row["calls"][int(uncertain)] == "review":
+            return {
+                "harness": harness or default,
+                "event": event,
+                "route": route,
+                "call": "review",
+                "claim": claim and row["claim"] is True,
+            }
+    request = {key: payload[key] for key in offline_availability()["event_fields"] if key in payload}
+    metadata: dict[str, object] = {
+        "default": default,
+        "harness": harness,
+        "event": event,
+        "route": route,
+        "uncertain": uncertain,
+        "claim": claim,
+    }
+    tool = payload.get("tool_name")
+    if isinstance(tool, str) and len(tool.strip()) <= _OUTAGE["tool_name_chars"]:
+        metadata["tool_name"] = tool.strip()
+    if harness is None and values:
+        request[_RUNTIME_HARNESS_VALUES] = values
+    request[_DISPATCH] = metadata
+    result = _native_availability(request, guard_home=guard_home, deadline=deadline)
+    plan = result.get(_DISPATCH) if result else None
+    if not isinstance(plan, dict) or type(plan.get("claim")) is not bool:
+        return {}
+    if not all(isinstance(plan.get(key), str) and plan[key] for key in ("event", "route", "call", "harness")):
+        return {}
+    if plan["call"] == "permission":
+        expected = (
+            offline_availability()["stateless_permission"]
+            .get(plan["event"], {})
+            .get(canonical_harness(plan["harness"]))
+        )
+        if not isinstance(expected, dict) or not _same_field(plan.get("response"), expected):
+            return {}
+    return plan
 
 
 def native_worker_event_route(
@@ -353,35 +374,10 @@ def native_worker_event_route(
     guard_home: Path,
     deadline: float | None,
 ) -> tuple[str | None, str | None, dict[str, object] | None]:
-    """Read the route and any settled prompt without tool arguments or results."""
-
-    fields = {key: payload[key] for key in offline_availability()["event_fields"] if key in payload}
-    route_request: dict[str, str] = {"harness": harness}
-    if event_name:
-        route_request["event_name"] = event_name
-    if isinstance(tool_name := payload.get("tool_name"), str):
-        tool_name = tool_name.strip()
-        # A name over the wire limit cannot be AskUserQuestion. Send the
-        # routing request without the name so Rust still routes the event.
-        if len(tool_name) <= _OUTAGE["tool_name_chars"]:
-            route_request["tool_name"] = tool_name
-    request = {**fields, _WORKER_ROUTE_REQUEST: route_request}
-    native = _native_availability(request, guard_home=guard_home, deadline=deadline)
-    if native is None:
-        return None, None, None
-    event = event_name or native.get("worker_event_name")
-    route = native.get("worker_route")
-    delivery = worker_delivery(route, initial=True)
-    if not isinstance(event, str) or not event or not isinstance(route, str) or delivery is None:
-        return None, None, None
-    reply = native.get("worker_response")
-    if (
-        delivery["calls"][0] == "permission"
-        and isinstance(reply, dict)
-        and _same_field(reply, permission_prompt_reply(harness, event))
-    ):
-        return event, route, reply
-    return event, route, None
+    plan = native_worker_dispatch(
+        payload, default=harness, harness=harness, event=event_name, guard_home=guard_home, deadline=deadline
+    )
+    return plan.get("event"), plan.get("route"), plan.get("response") if plan.get("call") == "permission" else None
 
 
 def native_render_fail_closed_response(

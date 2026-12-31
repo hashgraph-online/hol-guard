@@ -11,12 +11,14 @@ from zipfile import ZipFile
 import pytest
 
 import codex_plugin_scanner
-from codex_plugin_scanner.checks import category_native, claude, gemini
+from codex_plugin_scanner.checks import category_native, claude, code_quality, gemini
+from codex_plugin_scanner.checks import marketplace as codex_marketplace_checks
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.models import ScanOptions, ScanResult
 from codex_plugin_scanner.scanner import scan_plugin
 from tests.scanner_claude_category_fixtures import cases, legacy, oracle_vectors
+from tests.scanner_kimi_category_installed_support import assert_installed_kimi
 
 
 def _fixture(root: Path, category: str) -> NormalizedPackage:
@@ -77,8 +79,12 @@ def assert_installed_categories(
             "checks/claude.py",
             "checks/claude_native.py",
             "checks/claude_observations.py",
+            "checks/code_quality.py",
+            "checks/code_quality_native.py",
             "checks/gemini.py",
             "checks/gemini_category_facts.py",
+            "checks/marketplace.py",
+            "checks/marketplace_native.py",
             "checks/security.py",
             "checks/security_mcp_transport.py",
         ):
@@ -87,7 +93,7 @@ def assert_installed_categories(
     assert status.available and status.compatible and status.identity and status.capabilities
     assert status.identity.path.resolve() == selected_binary
     categories = ("claude", "gemini")
-    for category in categories:
+    for category in (*categories, "marketplace", "code-quality"):
         assert (f"native-scanner-{category}-category-v1" in status.capabilities.features) == (kind == "current")
 
     fixtures = [_fixture(tmp_path / category, category) for category in categories]
@@ -107,8 +113,37 @@ def assert_installed_categories(
     assert not marketplace_shared and shared
     expected_marketplace = legacy(marketplace_packages, marketplace_include, marketplace_shared)
     expected_shared = legacy(shared_packages, shared_include, shared)
+    codex_marketplace = tmp_path / "codex-marketplace"
+    codex_marketplace.mkdir()
+    (codex_marketplace / "marketplace.json").write_text(
+        json.dumps(
+            {
+                "name": "private-name",
+                "plugins": [
+                    {
+                        "source": {"source": "local", "path": "../private-path"},
+                        "policy": {},
+                        "category": False,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    expected_codex_marketplace = codex_marketplace_checks._legacy_run_marketplace_checks(codex_marketplace)
+    absent_marketplace = tmp_path / "empty-marketplace"
+    absent_marketplace.mkdir()
+    expected_absent_marketplace = codex_marketplace_checks._legacy_run_marketplace_checks(absent_marketplace)
+    quality = tmp_path / "quality"
+    quality.mkdir()
+    (quality / "PRIVATE_quality.ts").write_text(
+        "eval(value); new Function('return value'); exec(`command ${value}`);", encoding="utf-8"
+    )
+    expected_quality = code_quality.check_no_eval(quality), code_quality.check_no_shell_injection(quality)
+    assert [len(check.findings) for check in expected_quality] == [2, 1]
     multi = tmp_path / "multi"
     _multi_category(multi)
+    (multi / "PRIVATE_quality.ts").write_text("eval(value);", encoding="utf-8")
     scan_options = ScanOptions(ecosystem="auto", cisco_skill_scan="off", cisco_mcp_scan="off")
     with monkeypatch.context() as prior:
         prior.setattr(category_native, "runtime_answer", lambda *args, **kwargs: None)
@@ -137,16 +172,35 @@ def assert_installed_categories(
             patches.setattr(claude, "_legacy_run_claude_checks", no_legacy)
             patches.setattr(claude, "_legacy_run_shared_claude_checks", no_legacy)
             patches.setattr(gemini, "_legacy_gemini_checks", no_legacy)
+            for name in ("check_no_eval", "check_no_shell_injection", "_project_eval", "_project_shell"):
+                patches.setattr(code_quality, name, no_legacy)
+            patches.setattr(codex_marketplace_checks, "_legacy_run_marketplace_checks", no_legacy)
+            for check in ("check_marketplace_json", "check_policy_fields", "check_sources_safe"):
+                patches.setattr(codex_marketplace_checks, check, no_legacy)
         result = (
             claude.run_claude_checks(fixtures[0]),
             gemini.run_gemini_checks(fixtures[1]),
         )
+        actual_codex_marketplace = codex_marketplace_checks.run_marketplace_checks(codex_marketplace)
+        before_absent = list(calls)
+        assert codex_marketplace_checks.run_marketplace_checks(absent_marketplace) == expected_absent_marketplace
+        assert calls == before_absent
+        actual_quality = code_quality.run_code_quality_checks(quality)
         actual_scan = _stable(scan_plugin(multi, scan_options))
         marketplace = claude.run_claude_checks(marketplace_packages[0], include_components=marketplace_include)
         shared_marketplace = claude.run_shared_claude_checks(shared_packages)
+    assert actual_quality == expected_quality
+    assert actual_codex_marketplace == expected_codex_marketplace
     assert marketplace == expected_marketplace
     assert shared_marketplace == expected_shared
     assert actual_scan == expected_scan
     assert result == expected
-    assert calls == (list(categories) * 2 + ["claude", "claude"] if kind == "current" else [])
+    expected_calls = [*categories, "marketplace", *categories, "claude", "claude"]
+    if kind == "current":
+        assert [name for name in calls if name != "code-quality"] == expected_calls
+        assert calls.count("code-quality") == 3
+    else:
+        assert calls == []
     assert Path(category_native.__file__).resolve().is_relative_to(package)
+
+    assert_installed_kimi(kind, tmp_path, monkeypatch, wheel, selected_binary)

@@ -82,15 +82,15 @@ use walker::{counting, every_name, gone, nested_repository, unfound, Stat};
 
 /// Reason code for a protected file whose other names could not all be found.
 pub(super) const LINKED_PROTECTED_REASON_CODE: &str = "workspace_contained_protected_file_linked";
-/// Reason code for a workspace too large to search.
+/// Reason codes for a workspace too large, or too slow, to search.
 pub(in crate::restricted_pytest) const LINK_CHECK_BUDGET_REASON_CODE: &str =
     "workspace_contained_link_check_budget";
+pub(in crate::restricted_pytest) const LINK_CHECK_SLOW_REASON_CODE: &str =
+    "workspace_contained_link_check_slow";
 /// The most directory entries one root's search reads.
 const MAX_ENTRIES: usize = 600_000;
-/// The longest one root's search may take. The entry count bounds the size
-/// of a tree; this only stops a search the host has slowed too far, and it
-/// runs when the command starts, not while the hook decides. A repository with
-/// a few hundred thousand entries on a busy machine needs several seconds.
+/// The longest one root's search may take. It stops a search the host slowed
+/// too far, when the command starts, not while the hook decides.
 const MAX_WALK: Duration = Duration::from_secs(8);
 /// Reason code for a workspace with more credential-named files than the box
 /// withholds by name.
@@ -271,7 +271,7 @@ fn withheld(
                     // In a package tree only protected names are examined; a
                     // store links the rest on purpose, and the second pass
                     // still finds them as other names of a file seen here.
-                    if entry.link || entry.package || entry.single.is_some() {
+                    if entry.link || entry.package || (entry.single)().is_some() {
                         return;
                     }
                     match (entry.metadata)() {

@@ -9,6 +9,10 @@ use crate::parser_segments::shell_tokens;
 use guard_contracts::PreToolResultV1;
 use std::path::{Path, PathBuf};
 
+#[path = "workspace_contained_entry_harm_written_over_spare.rs"]
+mod spare;
+use spare::{Place, Spare};
+
 /// Whether a later part of `text` writes, replaces or deletes the name an
 /// earlier `mv` gave to a file that is there now.
 pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bool {
@@ -16,27 +20,179 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
     let written = super::super::launch_folder::written();
     let text = written.as_ref().map_or(text, |written| written.text());
     // Most commands move nothing, and this reads a file name.
-    if !text.contains("mv") {
+    if !may_move(text) {
         return false;
     }
     let text = super::quotes::without_heredoc_bodies(text);
+    let text = super::quotes::without_ansi_c_quotes(&text);
+    let sure = runs_every_step(&text).then(|| text.clone());
+    let stops = sure.is_some() && stops_at_a_failure(&text);
     let text = crate::pretool::generic::ungroup(&text).unwrap_or(text);
-    let parts = split_top_level_commands(&text);
     let folders = [cwd.to_path_buf()];
-    let mut moved: Vec<String> = Vec::new();
-    let mut elsewhere = false;
-    let mut parts = parts.iter().flat_map(|part| split_top_level_pipes(part));
-    parts.any(|own| {
-        let replaced = replaced(&own, &folders, &mut moved, &mut elsewhere);
-        replaced.iter().any(|name| {
-            moved.iter().any(|spare| {
-                same(name, spare) || (elsewhere && last_part(name) == last_part(spare))
-            })
-        }) || {
-            moved.extend(renamed_to(&own, &folders, elsewhere));
-            false
+    let mut steps = Vec::new();
+    if !read_steps(&text, 0, &mut steps) {
+        return true;
+    }
+    // A shell may end well before its last step, as at an `exit 0`, and what
+    // follows that shell still runs.
+    let halts = stops && steps.windows(2).all(|two| two[0].shells <= two[1].shells);
+    let mut moved: Vec<Spare> = Vec::new();
+    // The folders each open shell may be in, the outermost shell first.
+    let mut entered = vec![vec![Place {
+        number: 0,
+        path: Some(cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf())),
+    }]];
+    let mut reached = 0;
+    steps.into_iter().any(|step| {
+        // A shell starts where its caller is, and a `cd` in it ends with it.
+        entered.truncate(step.shells + 1);
+        let mut places = entered.last().cloned().unwrap_or_default();
+        if changes_folder(&step.text) {
+            reached += 1;
+            match spare::after(&places, &step.text, reached, &moved, halts) {
+                Some(led) => places = led,
+                None => return true,
+            }
         }
+        entered.truncate(step.shells);
+        entered.push(places.clone());
+        let replaced = replaced(&step.text, &folders);
+        if replaced.iter().any(|name| {
+            places
+                .iter()
+                .any(|place| moved.iter().any(|spare| spare.is(name, place)))
+        }) {
+            return true;
+        }
+        spare::follow(
+            &step.text,
+            &places,
+            &mut moved,
+            sure.is_some(),
+            sure.as_deref().filter(|_| halts),
+        );
+        moved.len() > spare::SPARES
     })
+}
+
+/// Whether `text` may name `mv`, in quotes, with its letters written out or
+/// over two lines.
+fn may_move(text: &str) -> bool {
+    let named = |text: &str| {
+        let bare: String = text
+            .chars()
+            .filter(|own| !matches!(own, '\'' | '"' | '\\'))
+            .collect();
+        bare.to_ascii_lowercase().contains("mv")
+    };
+    text.contains("$'") || named(text) || named(&text.replace("\\\n", ""))
+}
+
+/// Whether each step of `text` runs when a later one does. Steps joined in one
+/// way only, all by `&&` or none of them, do. A program that takes a folder
+/// away or puts a link there makes a later step uncertain.
+fn runs_every_step(text: &str) -> bool {
+    const UNSURE: &[&str] = &[
+        "if", "while", "until", "for", "case", "select", "function", "alias", "exec", "eval",
+        "source", "trap", "env", "nohup", "nice", "timeout", "setsid", "stdbuf", "sudo", "doas",
+        "CDPATH", "CD", "rm", "rmdir", "unlink", "ln", "chmod", "popd", "pushd",
+    ];
+    let steps = text.replace("&&", "\u{0}");
+    let mixed = steps.contains('\u{0}') && steps.contains([';', '\n']);
+    if mixed || steps.contains(['|', '&', '(', '{']) {
+        return false;
+    }
+    !text
+        .split(|own: char| !own.is_ascii_alphanumeric())
+        .any(|word| UNSURE.contains(&word))
+}
+
+/// Whether a step of `text` that fails keeps the later ones from running. After
+/// a `;` they run all the same, so a `mv` or a `cd` that could not be done
+/// leaves the file, or the shell, where it was.
+fn stops_at_a_failure(text: &str) -> bool {
+    text.contains("&&") && !text.contains([';', '\n', '!'])
+}
+
+fn changes_folder(own: &str) -> bool {
+    program(own).is_some_and(|(name, _)| matches!(name.as_str(), "cd" | "pushd" | "popd"))
+}
+
+/// How many shells inside one another are read. A command with more is asked
+/// about.
+const NESTED_SHELLS: usize = 4;
+
+/// One part of a command, and how many shells it is inside.
+struct Step {
+    text: String,
+    shells: usize,
+}
+
+/// Add the parts of `text` in order, with the script handed to a shell, as in
+/// `bash -c 'mv a b; mv c b'`, read as the parts it runs. `false` when the
+/// shells go deeper than is read.
+fn read_steps(text: &str, shells: usize, steps: &mut Vec<Step>) -> bool {
+    for part in split_top_level_commands(text) {
+        for text in split_top_level_pipes(&part) {
+            let script = shell_script(&text);
+            steps.push(Step { text, shells });
+            let Some(script) = script else { continue };
+            if shells == NESTED_SHELLS || !read_steps(&script, shells + 1, steps) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The script when `own` hands one to a shell on its command line, without
+/// the text and the brackets in it that are no commands.
+fn shell_script(own: &str) -> Option<String> {
+    let (name, words) = program_words(own, true)?;
+    let script = crate::shell_secret_read_support::shell_command_string(&name, &words).0?;
+    if only_checks_syntax(&words) {
+        return None;
+    }
+    let script = if script.starts_with(['-', '+']) {
+        script_behind_options(&words)?
+    } else {
+        script
+    };
+    let script = super::quotes::without_heredoc_bodies(&script);
+    let script = super::quotes::without_ansi_c_quotes(&script);
+    Some(crate::pretool::generic::ungroup(&script).unwrap_or(script))
+}
+
+/// The script behind options that follow `-c`, as in `bash -c -i 'mv a b'`: a
+/// shell runs the first word that is no option and no option's value.
+fn script_behind_options(words: &[String]) -> Option<String> {
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        if !word.starts_with(['-', '+']) {
+            return Some(word.clone());
+        }
+        if !word.starts_with("--") && word.ends_with(['o', 'O']) {
+            words.next();
+        }
+    }
+    None
+}
+
+/// Whether a shell given `words` reads its script and runs none of it, as with
+/// `bash -n -c`. An interactive shell ignores `-n` and `+n` takes it back, so
+/// no option but these may stand beside it.
+fn only_checks_syntax(words: &[String]) -> bool {
+    let options: Vec<&str> = words
+        .iter()
+        .map(String::as_str)
+        .take_while(|word| word.starts_with(['-', '+']))
+        .collect();
+    let given = |own: char| options.iter().any(|word| word.contains(own));
+    let known = |word: &&str| {
+        word.strip_prefix('-')
+            .is_some_and(|letters| letters.chars().all(|own| "celnuvx".contains(own)))
+    };
+    given('n') && given('c') && options.iter().all(known)
 }
 
 /// Ask about a command the sandbox would run but for the file it writes over.
@@ -63,21 +219,12 @@ pub(in crate::pretool) fn asks(result: &PreToolResultV1) -> bool {
 }
 
 /// The names one part writes over or deletes.
-fn replaced(
-    own: &str,
-    folders: &[PathBuf],
-    moved: &mut [String],
-    elsewhere: &mut bool,
-) -> Vec<String> {
+fn replaced(own: &str, folders: &[PathBuf]) -> Vec<String> {
     let mut names = super::paths::overwritten(own);
-    if moved.is_empty() {
-        return names;
-    }
     let Some((name, words)) = program(own) else {
         return names;
     };
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    *elsewhere |= matches!(name.as_str(), "cd" | "pushd" | "popd");
     // An edit in place starts from the moved work and keeps the rest of it.
     if edits_part(&name, &words) {
         return names;
@@ -89,28 +236,71 @@ fn replaced(
     names
 }
 
-/// The new name when `own` is a plain rename of something that is there. What
-/// a folder entered on the way holds is not looked up.
-fn renamed_to(own: &str, folders: &[PathBuf], elsewhere: bool) -> Option<String> {
-    let (name, words) = program(own)?;
-    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    let source = super::losses::renamed(&name, &words)?;
-    let there = |folder: &PathBuf| folder.join(source).symlink_metadata().is_ok();
-    (elsewhere || folders.iter().any(there)).then(|| words.last().map(|word| (*word).to_owned()))?
-}
-
 /// The program of one part and its words, without its redirections.
 fn program(own: &str) -> Option<(String, Vec<String>)> {
-    let bare = crate::native_command_controls::without_output_redirections(own);
-    let words = shell_tokens(&bare, false).ok()?;
-    let mut words = words
-        .into_iter()
-        .map(|word| word.trim_start_matches('(').to_owned())
-        .skip_while(|word| {
-            word.is_empty() || matches!(word.as_str(), "builtin" | "command" | "env" | "nohup")
-        });
-    let name = crate::executable_basename(&words.next()?).to_owned();
+    program_words(own, false)
+}
+
+/// The same, with the quotes of each word taken off when `plain`.
+fn program_words(own: &str, plain: bool) -> Option<(String, Vec<String>)> {
+    let bare = crate::native_command_controls::without_redirections(own);
+    // Taken off here and not from a word, which may be a script of its own.
+    let bare = bare.trim_start_matches(|own: char| own == '(' || own.is_whitespace());
+    let mut words = shell_tokens(bare, plain).ok()?.into_iter();
+    let (mut wrapped, mut valued) = (false, false);
+    let name = words.find_map(|word| {
+        let name = unwritten(&word);
+        if std::mem::take(&mut valued) {
+            return None;
+        }
+        valued = wrapped && WITH_A_VALUE.contains(&name.as_str());
+        // An option or a time belongs to the wrapper in front of it.
+        if name.is_empty()
+            || sets_a_variable(&word)
+            || matches!(name.as_str(), "do" | "then" | "else" | "{" | "!")
+            || matches!(name.as_str(), "if" | "while" | "until")
+            || wrapped && name.starts_with(|own: char| own == '-' || own.is_ascii_digit())
+        {
+            return None;
+        }
+        wrapped = WRAPPERS.contains(&crate::executable_basename(&name));
+        (!wrapped).then_some(name)
+    })?;
+    let name = crate::executable_basename(&name).to_ascii_lowercase();
     Some((name, words.collect()))
+}
+
+/// Programs that run the one named behind them.
+const WRAPPERS: &[&str] = &[
+    "builtin", "command", "doas", "env", "exec", "nice", "nohup", "setsid", "stdbuf", "sudo",
+    "time", "timeout",
+];
+
+/// Their options that take the next word.
+const WITH_A_VALUE: &[&str] = &[
+    "-u", "-s", "-a", "-C", "-g", "--unset", "--signal", "--chdir", "--user",
+];
+
+/// `word` without its quotes and backslashes, as in `'mv'` or `m\v`.
+fn unwritten(word: &str) -> String {
+    if !word.contains(['\'', '"', '\\']) {
+        return word.to_owned();
+    }
+    match shell_tokens(word, true).as_deref() {
+        Ok([plain]) => plain.clone(),
+        _ => word.to_owned(),
+    }
+}
+
+/// Whether a word in front of the program is a setting such as `LC_ALL=C`.
+fn sets_a_variable(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty()
+            && !name.starts_with(|own: char| own.is_ascii_digit())
+            && name
+                .chars()
+                .all(|own| own.is_ascii_alphanumeric() || own == '_')
+    })
 }
 
 /// Whether `sed` or `perl` edits one plainly named file in place with nothing
@@ -221,99 +411,10 @@ fn up_to(text: &str, mark: char) -> Option<(&str, &str)> {
     None
 }
 
-fn same(left: &str, right: &str) -> bool {
-    let plain = |name: &str| -> Vec<String> {
-        super::paths::unquoted(name)
-            .split('/')
-            .filter(|part| !matches!(*part, "" | "."))
-            .map(str::to_owned)
-            .collect()
-    };
-    plain(left) == plain(right)
-}
+#[cfg(test)]
+#[path = "workspace_contained_entry_harm_written_over_tests.rs"]
+mod tests;
 
-fn last_part(name: &str) -> &str {
-    let name = super::paths::unquoted(name).trim_end_matches('/');
-    name.rsplit('/').next().unwrap_or(name)
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    use super::overwrites_what_it_moved;
-
-    #[test]
-    fn only_a_write_over_the_moved_file_counts() {
-        let ws = crate::pretool::workspace_contained_tests::workspace("written-over", true);
-        std::fs::write(ws.join("draft.txt"), "one\n").unwrap();
-        for (command, held) in [
-            ("mv draft.txt spare.txt && printf x > spare.txt", true),
-            ("mv draft.txt spare.txt; printf x > ./spare.txt", true),
-            ("mv draft.txt 'spare.txt' && cp other.txt spare.txt", true),
-            ("command mv draft.txt spare.txt && rm spare.txt", true),
-            ("mv draft.txt spare.txt && mv other.txt spare.txt", true),
-            (
-                "mv draft.txt spare.txt && cd . && printf x > spare.txt",
-                true,
-            ),
-            ("mv draft.txt spare.txt", false),
-            ("mv draft.txt spare.txt && cat spare.txt", false),
-            ("mv draft.txt spare.txt && printf x > draft.txt", false),
-            ("mv draft.txt spare.txt && printf x >> spare.txt", false),
-            ("mv draft.txt spare.txt && mkdir -p out", false),
-            ("mv draft.txt spare.txt && mv spare.txt last.txt", false),
-            ("printf x > spare.txt && mv draft.txt spare.txt", false),
-            ("mv absent.txt spare.txt; printf x > spare.txt", false),
-        ] {
-            assert_eq!(overwrites_what_it_moved(command, &ws), held, "{command}");
-        }
-    }
-
-    #[test]
-    fn an_edit_in_place_of_the_moved_file_keeps_it() {
-        let ws = crate::pretool::workspace_contained_tests::workspace("written-over-edit", true);
-        std::fs::write(ws.join("draft.txt"), "port = 1\n").unwrap();
-        for (edit, held) in [
-            ("sed -i 's/port = 1/port = 2/' spare.txt", false),
-            ("sed -i '' 's/port = 1/port = 2/' spare.txt", false),
-            ("sed -i.bak -e 's|^port = 1|port = 2|g' spare.txt", false),
-            ("sed -i 's/a\\.b/a\\/b/' ./spare.txt", false),
-            ("sed -E -i '1s/port/host/; s/one/two/' spare.txt", false),
-            ("perl -pi -e 's/port = 1/port = 2/' spare.txt", false),
-            ("perl -i -pe 's/port = 1/port = 2/g' spare.txt", false),
-            // These lose what the file held, or may.
-            ("sed -i 's/^port = .*//' spare.txt", true),
-            ("sed -i 's/  .*//' spare.txt", true),
-            ("sed -i 's/ab[/]/;s|xy/;d;#|zz|' spare.txt", true),
-            ("sed -i 's/ab/cd/' d spare.txt", true),
-            ("sed -i 's/ab/c'$'\\x2f;d;#'/ spare.txt", true),
-            ("sed -i -e 's/ab/cd/' {-e,d} spare.txt", true),
-            ("sed -i.a/b -e 's/ab/cd/' spare.txt", true),
-            ("sed -i 's/ab//;s/cd//;s/ef//;s/gh//' spare.txt", true),
-            ("perl -pi.keep/* -e 's/ab/cd/' spare.txt", true),
-            ("perl -pi -e 's/ab/cd/' spare.txt 'make |'", true),
-            ("sed -i d spare.txt", true),
-            ("sed -i 's/.*//' spare.txt", true),
-            ("sed -i 's/p*.*//' spare.txt", true),
-            ("sed -E -i 's/port|.*//' spare.txt", true),
-            ("sed -i \"s/$X//\" spare.txt", true),
-            ("sed -n -i 's/port/host/' spare.txt", true),
-            ("sed -i -e 's/port/host/' -e d spare.txt", true),
-            ("sed -i 's/port/host/; d' spare.txt", true),
-            ("sed 's/port/host/w spare.txt' other.txt", true),
-            ("perl -ni -e 's/port/host/' spare.txt", true),
-            ("perl -i -e 's/port/host/' spare.txt", true),
-            ("perl -pi -e '$_ = q()' spare.txt", true),
-            ("perl -pi -e 's/port/host/; $_ = q()' spare.txt", true),
-            ("sed -i 's/port/host/' spare.txt > spare.txt", true),
-            (
-                "sed -i 's/port/host/' spare.txt && printf x > spare.txt",
-                true,
-            ),
-        ] {
-            for joint in [" && ", "; "] {
-                let command = format!("mv draft.txt spare.txt{joint}{edit}");
-                assert_eq!(overwrites_what_it_moved(&command, &ws), held, "{command}");
-            }
-        }
-    }
-}
+#[cfg(test)]
+#[path = "workspace_contained_entry_harm_written_over_spelled_tests.rs"]
+mod spelled_tests;

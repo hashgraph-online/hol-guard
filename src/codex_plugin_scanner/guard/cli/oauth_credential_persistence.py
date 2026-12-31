@@ -19,6 +19,7 @@ class OAuthCredentialUpdateParams(TypedDict):
     refresh_token: str
     dpop_key_material: GuardDpopKeyMaterial
     now: str
+    require_empty: NotRequired[bool]
     grant_id: NotRequired[str | None]
     machine_id: NotRequired[str | None]
     device_id: NotRequired[str | None]
@@ -39,6 +40,7 @@ def persist_oauth_local_credentials(
     refresh_token: str,
     dpop_key_material: GuardDpopKeyMaterial,
     now: str,
+    require_empty: bool = False,
     grant_id: str | None = None,
     machine_id: str | None = None,
     device_id: str | None = None,
@@ -57,6 +59,7 @@ def persist_oauth_local_credentials(
     plan_id = entitlement.get("supply_chain_plan_id")
     with store.hold_oauth_refresh_lock():
         store.set_oauth_local_credentials(
+            require_empty=require_empty,
             issuer=issuer,
             client_id=client_id,
             refresh_token=refresh_token,

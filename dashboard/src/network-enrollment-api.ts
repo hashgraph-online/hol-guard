@@ -133,8 +133,18 @@ export async function profileDevices(scope: string, profile_id: string, input: D
 export async function connectPrivateInbox(page: DeviceProfilePage, profileId: string, network_id: string | undefined, device: string) {
   const profile = page.profiles.find(p => p.id === profileId && p.thisDevice);
   if (!profile) throw new NetworkSelectionChanged();
+  return activateInbox(page.scope, profile.id, profile.name, network_id, device);
+}
+
+export type InboxRecipient = { scope: string; recipient_profile_id: string };
+
+export function activateRecipient(recipient: InboxRecipient, name: string, network: string | undefined, device: string) {
+  return activateInbox(recipient.scope, recipient.recipient_profile_id, name, network, device);
+}
+
+async function activateInbox(scope: string, profile_id: string, expected_name: string, network_id: string | undefined, device: string) {
   const result = await enrollmentRequest<{ state: string; relay_uaid?: string }>("pair", {
-    profile_version: 1, scope: page.scope, profile_id: profile.id, expected_name: profile.name,
+    profile_version: 1, scope, profile_id, expected_name,
     ...(network_id === undefined
       ? { action: "join_inbox", device_key_id: device }
       : { action: "private_inbox", network_id, agent_ref: device }),
@@ -146,8 +156,14 @@ export async function connectPrivateInbox(page: DeviceProfilePage, profileId: st
   }
 }
 
-export async function deviceProfiles(input: ProfileAction) {
-  const result = await enrollmentRequest<DeviceProfilePage>("pair", { profile_version: 1, ...input });
+export function deviceProfiles(input: ProfileAction): Promise<DeviceProfilePage>;
+export function deviceProfiles(input: { action: "list" }, inbox: true): Promise<DeviceProfilePage | InboxRecipient>;
+export async function deviceProfiles(input: ProfileAction, inbox = false) {
+  const result = await enrollmentRequest<DeviceProfilePage | InboxRecipient>("pair", { profile_version: 1, ...input });
+  if ("recipient_profile_id" in result) {
+    if (inbox && input.action === "list" && result.scope && result.recipient_profile_id) return result;
+    throw new NetworkSelectionChanged();
+  }
   if (!Array.isArray(result.profiles) || !result.account || !result.scope ||
       (input.action === "setup" && (!result.profiles[0]?.isDefault || !result.profiles[0].thisDevice)) ||
       (input.action !== "list" && result.scope !== input.scope)) throw new NetworkSelectionChanged();

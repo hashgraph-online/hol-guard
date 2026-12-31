@@ -75,83 +75,72 @@ def _object(value: object) -> dict[str, object]:
     return cast(dict[str, object], value) if isinstance(value, dict) else {}
 
 
-def _metadata(row: _Rows, source: str, raw: object) -> dict[str, str] | None:
-    if not isinstance(raw, list) or len(cast(list[object], raw)) > 5:
-        return None
+def _expected_metadata(row: _Rows) -> dict[str, str]:
+    """Local display values and the finite native metadata contract."""
     summary = row.selected_summary
+    if summary is None:
+        return (
+            {"applicability": "not_applicable"}
+            if row.request()["state"] == {"source": "skipped", "absent_target": True}
+            else {}
+        )
+    if isinstance(summary, CiscoMcpScanSummary):
+        metadata = {"scan_mode": summary.scan_mode, "targets_scanned": str(summary.targets_scanned)}
+        if summary.skipped_inputs:
+            metadata["input_coverage"] = "skipped"
+    else:
+        metadata = {"policy": summary.policy_name}
+        if summary.status == CiscoIntegrationStatus.ENABLED:
+            if summary.skills_skipped:
+                metadata["input_coverage"] = "skipped"
+            elif summary.skills_scanned <= 0:
+                metadata["input_coverage"] = "incomplete"
+    if summary.analyzers_used:
+        metadata["analyzers"] = ",".join(summary.analyzers_used)
+    if summary.analyzer_gaps:
+        metadata["analyzer_gaps"] = ",".join(summary.analyzer_gaps)
+    return metadata
+
+
+def _metadata(expected: dict[str, str], raw: object) -> dict[str, str] | None:
+    if not isinstance(raw, list) or len(cast(list[object], raw)) != len(expected):
+        return None
     metadata: dict[str, str] = {}
     for item in cast(list[object], raw):
         datum = _object(item)
         field = datum.get("field")
-        if not isinstance(field, str) or field in metadata:
+        if not isinstance(field, str) or field not in expected or field in metadata:
             return None
-        if field == "targets_scanned":
-            if (
-                set(datum) != {"field", "value"}
-                or not isinstance(summary, CiscoMcpScanSummary)
-                or datum["value"] != str(summary.targets_scanned)
-            ):
+        if field in {"targets_scanned", "input_coverage"}:
+            if set(datum) != {"field", "value"} or datum["value"] != expected[field]:
                 return None
-            metadata[field] = str(summary.targets_scanned)
-        elif field == "input_coverage":
-            value = datum.get("value")
-            if set(datum) != {"field", "value"} or value not in ("skipped", "incomplete") or summary is None:
-                return None
-            metadata[field] = cast(str, value)
         elif set(datum) != {"field"}:
             return None
-        elif field == "applicability" and source == "skip":
-            if row.request()["state"] != {"source": "skipped", "absent_target": True}:
-                return None
-            metadata[field] = "not_applicable"
-        elif field == "policy" and isinstance(summary, CiscoSkillScanSummary):
-            metadata[field] = summary.policy_name
-        elif field == "scan_mode" and isinstance(summary, CiscoMcpScanSummary):
-            metadata[field] = summary.scan_mode
-        elif field == "analyzers" and summary is not None and summary.analyzers_used:
-            metadata[field] = ",".join(summary.analyzers_used)
-        elif field == "analyzer_gaps" and summary is not None and summary.analyzer_gaps:
-            metadata[field] = ",".join(summary.analyzer_gaps)
-        else:
-            return None
-    # Never let a malformed reply erase known gaps or completeness requirements.
-    if summary is not None:
-        expected = {"policy"} if isinstance(summary, CiscoSkillScanSummary) else {"scan_mode", "targets_scanned"}
-        if summary.analyzers_used:
-            expected.add("analyzers")
-        if summary.analyzer_gaps:
-            expected.add("analyzer_gaps")
-        coverage = None
-        if isinstance(summary, CiscoMcpScanSummary) and summary.skipped_inputs:
-            coverage = "skipped"
-        if isinstance(summary, CiscoSkillScanSummary) and summary.status == CiscoIntegrationStatus.ENABLED:
-            if summary.skills_skipped:
-                coverage = "skipped"
-            elif summary.skills_scanned <= 0:
-                coverage = "incomplete"
-        if coverage is not None:
-            expected.add("input_coverage")
-        if metadata.get("input_coverage") != coverage or set(metadata) != expected:
-            return None
+        metadata[field] = expected[field]
     return metadata
+
+
+def _presentation(row: _Rows) -> tuple[str, CiscoIntegrationStatus, str, int]:
+    summary = row.selected_summary
+    message = row.context.skip_message
+    if message:
+        return "skip", CiscoIntegrationStatus.SKIPPED, message, 0
+    if summary is not None:
+        return "summary", summary.status, summary.message, summary.total_findings
+    unavailable = "Cisco scan context unavailable." if row.kind == "skill" else "Cisco MCP scan context unavailable."
+    return "context_unavailable", CiscoIntegrationStatus.SKIPPED, unavailable, 0
+
+
+def _legacy_row(row: _Rows, package_label: str) -> IntegrationResult:
+    _, status, message, count = _presentation(row)
+    return IntegrationResult(row.name(package_label), status, message, count, _expected_metadata(row))
 
 
 def _row(row: _Rows, value: object, package_label: str) -> IntegrationResult | None:
     response = _object(value)
     if set(response) != {"kind", "status", "message", "findings", "metadata"} or response["kind"] != row.kind:
         return None
-    summary = row.selected_summary
-    message = row.context.skip_message
-    if message:
-        selector = "skip"
-    elif summary is not None:
-        selector = "summary"
-        message = summary.message
-    else:
-        selector = "context_unavailable"
-        message = "Cisco scan context unavailable." if row.kind == "skill" else "Cisco MCP scan context unavailable."
-    status = summary.status if summary is not None else CiscoIntegrationStatus.SKIPPED
-    count = summary.total_findings if summary is not None else 0
+    selector, status, message, count = _presentation(row)
     if (
         response["message"] != selector
         or response["status"] != status
@@ -159,11 +148,10 @@ def _row(row: _Rows, value: object, package_label: str) -> IntegrationResult | N
         or response["findings"] != count
     ):
         return None
-    metadata = _metadata(row, selector, response["metadata"])
+    metadata = _metadata(_expected_metadata(row), response["metadata"])
     if metadata is None:
         return None
-    # Reuse the original status object for terminal rendering (the enum's string
-    # representation and its JSON string are different).
+    # Retain the original enum object for terminal rendering.
     return IntegrationResult(row.name(package_label), status, message, count, metadata)
 
 
@@ -186,17 +174,7 @@ def _project(inputs: tuple[_Rows, ...], package_label: str) -> tuple[Integration
     except (RecursionError, ValueError):
         return tuple(row.unavailable(package_label) for row in inputs)
     if reply is None and not selected:
-        from .scanner_integration_compat import build_mcp_integration_results, build_skill_integration_results
-
-        return tuple(
-            value
-            for row in inputs
-            for value in (
-                build_skill_integration_results(cast(SkillSecurityContext, row.context), package_label)
-                if row.kind == "skill"
-                else build_mcp_integration_results(cast(McpSecurityContext, row.context), package_label)
-            )
-        )
+        return tuple(_legacy_row(row, package_label) for row in inputs)
     if reply is not None and set(reply) == {"schema", "integrations"} and reply["schema"] == _SCHEMA:
         values = reply["integrations"]
         if isinstance(values, list):

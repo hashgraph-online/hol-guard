@@ -125,6 +125,12 @@ pub(crate) fn evaluate_resident(request: &Value) -> Result<Vec<u8>, String> {
 }
 
 fn respond(request: &LoadRequest) -> Result<Vec<u8>, String> {
+    if request.schema == "guard-cluster-access.v1" {
+        // Check the same managed policy and alpha switch as the inbox itself.
+        let enabled = agent_networks_enabled(&request.guard_home);
+        return serde_json::to_vec(&json!({"enabled": enabled}))
+            .map_err(|_| "guard_config_response_encode_failed".to_owned());
+    }
     if request.schema != SCHEMA {
         return Err("guard_config_request_invalid".to_owned());
     }
@@ -253,6 +259,22 @@ pub(crate) fn context_assistance_config(home: &Path) -> Result<AssistanceSetting
     let mut source = crate::managed_policy_load::ManagedPolicySource::native();
     source.write_cache = false;
     context_assistance_from_source(home, &source)
+}
+
+/// Evaluate live managed policy against a caller-cached `config.toml` map so
+/// background watchers avoid reparsing an unchanged TOML file while still
+/// enforcing machine-policy revocation on every tick.
+pub(crate) fn context_assistance_from_cached_home(
+    home: &Path,
+    home_config: &Map<String, Value>,
+) -> Result<AssistanceSettings, String> {
+    let mut source = crate::managed_policy_load::ManagedPolicySource::native();
+    source.write_cache = false;
+    context_assistance_from_home(home, None, &source, home_config)
+}
+
+pub(crate) fn read_home_config(home: &Path) -> Result<Map<String, Value>, String> {
+    context_snapshot::read_home(home)
 }
 
 pub(crate) fn context_assistance_from_source(
