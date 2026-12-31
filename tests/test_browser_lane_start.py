@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -102,3 +103,25 @@ def test_only_an_install_guard_was_too_busy_for_runs_again(
         with pytest.raises(RuntimeError, match=message):
             browser_lane_start.installed(install)
     assert len(made) == runs
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_the_server_is_fetched_into_the_folder_the_relay_leaves_npx(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, code: int
+) -> None:
+    ran: list[tuple[list[str], dict[str, str]]] = []
+
+    def run(argv: list[str], *, env: dict[str, str], **_: object) -> subprocess.CompletedProcess[str]:
+        ran.append((argv, env))
+        return subprocess.CompletedProcess(argv, code, "", "no network")
+
+    monkeypatch.setattr(browser_lane_start.subprocess, "run", run)
+    env = {"HOME": "home", "PATH": "", "LocalAppData": "elsewhere"}
+    if code:
+        with pytest.raises(RuntimeError, match="no network"):
+            browser_lane_start.fetched("driver@1.0.0", env, tmp_path)
+    else:
+        browser_lane_start.fetched("driver@1.0.0", env, tmp_path)
+    [(argv, handed_on)] = ran
+    assert argv[1:] == ["-y", "driver@1.0.0", "--version"]
+    assert handed_on == {"HOME": "home", "PATH": ""}

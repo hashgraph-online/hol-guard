@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from bench_browser_relay import start
+from browser_lane_windows import program
 from warm_path_probes import _ProxySession
 
 # Guard's relay may keep a call open while the person answers its card, and then gives the browser
@@ -19,6 +22,24 @@ _STARTS = 3
 # safely then, and the person runs it again.
 _BUSY = ("native_approval_gate_unavailable", "windows_user_profile_unavailable")
 _BUSY_PAUSE_SECONDS = 5.0
+_FETCH_SECONDS = 600
+
+
+def fetched(package: str, env: dict[str, str], folder: Path) -> None:
+    """Put the browser server where ``npx`` looks for it behind Guard's relay, before the relay runs.
+
+    The relay does not hand on ``LOCALAPPDATA``, so on Windows ``npx`` keeps its packages in another
+    folder there, and that one is empty in a new home. A download that the relay's 30 seconds cut
+    short leaves half a package, and no later start gets past it.
+    """
+
+    handed_on = {name: value for name, value in env.items() if name.upper() != "LOCALAPPDATA"}
+    argv = program(["npx", "-y", package, "--version"], handed_on)
+    done = subprocess.run(
+        argv, env=handed_on, cwd=folder, capture_output=True, text=True, timeout=_FETCH_SECONDS, check=False
+    )
+    if done.returncode != 0:
+        raise RuntimeError(f"npx could not fetch {package}: {(done.stderr or done.stdout)[-300:]}")
 
 
 def installed(install: Callable[[], object]) -> None:
