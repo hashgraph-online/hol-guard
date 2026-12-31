@@ -275,6 +275,10 @@ fn explicit_npm_selector_allow_requires_consistent_configured_source_evidence() 
         "pnpm_config_registry",
         "COREPACK_NPM_REGISTRY",
         "PATH",
+        "LD_PRELOAD",
+        "DYLD_INSERT_LIBRARIES",
+        "BASH_ENV",
+        "COMSPEC",
     ] {
         let id = identity_with_env_keys(&args, &[key.to_owned()]);
         assert_eq!(id["env_keys"], json!([key]));

@@ -41,7 +41,7 @@ pub(crate) fn default_package_environment(env_keys: Option<&Value>, selected_npm
             .any(|prefix| normalized.starts_with(prefix))
             || normalized.ends_with(":registry")
             || (selected_npm
-                && (["bun_", "pnpm_config_", "corepack_"]
+                && (["bun_", "pnpm_config_", "corepack_", "ld_", "dyld_"]
                     .iter()
                     .any(|prefix| normalized.starts_with(prefix))
                     || matches!(
@@ -60,6 +60,8 @@ pub(crate) fn default_package_environment(env_keys: Option<&Value>, selected_npm
                             | "prefix"
                             | "destdir"
                             | "path"
+                            | "bash_env"
+                            | "comspec"
                     ))))
     })
 }
