@@ -26,16 +26,24 @@ def test_verified_prior_and_hostless_use_legacy(tmp_path: Path, monkeypatch: pyt
 
 
 @pytest.mark.parametrize("available", [True, None])
+@pytest.mark.parametrize("include_manifest", [True, False])
 def test_failed_probe_or_selected_runtime_does_not_fall_back(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, available: bool | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, available: bool | None, include_manifest: bool
 ) -> None:
     monkeypatch.setattr(static, "_native_available", lambda: available)
-    monkeypatch.setattr(static, "runtime_answer", lambda *_a, **_k: None)
+
+    def fail_after_selection(_feature, _command, build, **_kwargs):
+        assert available is True
+        assert build() is not None
+        return None
+
+    monkeypatch.setattr(static, "runtime_answer", fail_after_selection)
     monkeypatch.setattr(legacy, "_check_manifest", lambda *_a: pytest.fail("legacy must not execute"))
-    assert all(
-        not row.passed and row.classification == "unavailable"
-        for row in static.project_static_verification(tmp_path, include_manifest=True)
-    )
+    monkeypatch.setattr(legacy, "_check_marketplace", lambda *_a: pytest.fail("legacy must not execute"))
+    cases = static.project_static_verification(tmp_path, include_manifest=include_manifest)
+    expected_components = ["manifest", "marketplace"] if include_manifest else ["marketplace"]
+    assert [row.component for row in cases] == expected_components
+    assert all(not row.passed and row.classification == "unavailable" for row in cases)
 
 
 @pytest.mark.parametrize("corruption", [None, "sha", "disposition", "message", "extra"])
@@ -89,6 +97,7 @@ def test_bound_native_projection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     if corruption is None:
         assert candidate == actual
     else:
+        assert [row.component for row in candidate] == ["manifest", "marketplace"]
         assert all(not row.passed and row.classification == "unavailable" for row in candidate)
 
 
