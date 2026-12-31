@@ -24,7 +24,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::shell_secret_read_support::classify_secret_path;
+use crate::shell_secret_read_support::{classify_secret_path, sensitive_basename_labels};
 
 /// The most directory entries one check reads.
 const MAX_ENTRIES: usize = 20_000;
@@ -190,20 +190,28 @@ fn gnupg_lock(path: &Path) -> bool {
 ///
 /// A credential nearly always has one name, so the set is empty and the
 /// search costs nothing more. Only a match found here stops a search. A
-/// store too large to read in the budget adds what was read, since refusing
-/// every search on such a machine would protect no named file.
+/// store or project too large to read in the budget adds what was read,
+/// nearest its top first, since refusing every search in a large project
+/// would protect no named file. This is a second line of defense: making
+/// such a link is itself reviewed, and Git does not carry one.
 #[derive(Default)]
-pub(crate) struct LinkedCredentials(HashSet<FileKey>);
+pub(crate) struct LinkedCredentials {
+    found: HashSet<FileKey>,
+    /// Those of `found` that belong to the home folder.
+    home: HashSet<FileKey>,
+}
 
 impl LinkedCredentials {
     /// Those the home folder's own files and stores name.
     pub(crate) fn in_home(home: &Path) -> Self {
         let mut found = Self::default();
-        for name in HOME_FILES {
+        let named = sensitive_basename_labels().keys();
+        for name in HOME_FILES.iter().chain(named) {
             found.add(&home.join(name), Some(home));
         }
         let stores = HOME_STORES.iter().map(|store| (home.join(store), 2));
         found.read(stores.collect(), MAX_ENTRIES, Some(home), |_| false);
+        found.home.clone_from(&found.found);
         found
     }
 
@@ -222,19 +230,27 @@ impl LinkedCredentials {
     }
 
     /// The project a search of `root` belongs to: its repository, or without
-    /// one the folder above it. A folder that holds the home folder is not a
-    /// project, so there only `root` itself is.
-    pub(crate) fn project<'a>(root: &'a Path, home_dir: Option<&Path>) -> &'a Path {
+    /// one the working folder that holds it, or else the folder above it. A
+    /// folder that holds the home folder is not a project, so there only
+    /// `root` itself is.
+    pub(crate) fn project<'a>(
+        root: &'a Path,
+        cwd: Option<&Path>,
+        home_dir: Option<&Path>,
+    ) -> &'a Path {
+        let above = |folder: &&Path| folder != &root && Some(*folder) == cwd;
         root.ancestors()
             .take(MAX_ANCESTORS)
             .find(|folder| std::fs::symlink_metadata(folder.join(".git")).is_ok())
+            .or_else(|| root.ancestors().find(above))
             .or_else(|| root.parent())
             .filter(|base| home_dir.is_none_or(|home| !home.starts_with(base)))
             .unwrap_or(root)
     }
 
     pub(crate) fn merge(&mut self, other: Self) {
-        self.0.extend(other.0);
+        self.found.extend(other.found);
+        self.home.extend(other.home);
     }
 
     /// Adds what each folder lists, down to the depth given beside it.
@@ -286,21 +302,25 @@ impl LinkedCredentials {
         if !gnupg_lock(path)
             && classify_secret_path(&path.to_string_lossy(), None, home_dir).is_some()
         {
-            self.0.insert(key);
+            self.found.insert(key);
         }
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.found.is_empty()
     }
 
-    /// Whether the file at `path` is one of these credentials under a name
-    /// that does not say so. One that does is for the checks that read names:
-    /// they know a search leaves out an ignored `.env`.
+    /// Whether `path` leads to one of these credentials. A project's own
+    /// credential under a name that says so, such as an ignored `.env`, is
+    /// for the checks that read names. One of the home folder counts under
+    /// any name, since those checks pass over test fixtures.
     pub(crate) fn hold(&self, path: &Path) -> bool {
         !self.is_empty()
-            && identity(path, false).is_some_and(|(key, _)| self.0.contains(&key))
-            && classify_secret_path(&path.to_string_lossy(), None, None).is_none()
+            && identity(path, true).is_some_and(|(key, _)| {
+                self.home.contains(&key)
+                    || self.found.contains(&key)
+                        && classify_secret_path(&path.to_string_lossy(), None, None).is_none()
+            })
     }
 }
 

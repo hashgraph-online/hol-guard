@@ -94,8 +94,6 @@ impl<'a> Reading<'a> {
             let pattern = read.positionals.remove(0);
             read.patterns.push(pattern);
         }
-        // `--json` prints the lines whatever listing option precedes it.
-        read.names_only &= !(rg && arguments.iter().any(|word| word == "--json"));
         read
     }
 
@@ -110,6 +108,8 @@ impl<'a> Reading<'a> {
                 self.names_only = true;
                 self.pattern_option = true;
             }
+            // The last output option decides: `-l --json` prints the lines.
+            "--json" | "--no-json" if rg => self.names_only = false,
             "--files-with-matches"
             | "--files-without-match"
             | "--count"
@@ -186,9 +186,10 @@ fn reads_linked_credential(segment: &crate::CommandSegmentV1, context: ReadConte
         .then(|| PatternClearance::any(&read.patterns))
         .flatten();
     let home = context.home_dir.map(Path::new);
+    let cwd = context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok());
     // A shell may drop a wildcard that matches nothing, and a recursive search
     // left without a folder reads the current one.
-    if read.recursive && operands.iter().any(|operand| operand.contains(WILD)) {
+    if read.recursive && operands.iter().all(|operand| operand.contains(WILD)) {
         operands.push(".");
     }
     // A wildcard is read as everything below its folder: shells differ in what
@@ -199,7 +200,7 @@ fn reads_linked_credential(segment: &crate::CommandSegmentV1, context: ReadConte
         .into_iter()
         .filter_map(|operand| root(operand, context))
         .any(|root| {
-            let linked = credentials(&root, home);
+            let linked = credentials(&root, cwd.as_deref(), home);
             !linked.is_empty() && reaches(&root, &linked, clearance.as_ref())
         })
 }
@@ -207,13 +208,17 @@ fn reads_linked_credential(segment: &crate::CommandSegmentV1, context: ReadConte
 /// The credentials with a second name that a search below `root` could print.
 /// One evaluation asks this for every search step and every reading of it, so
 /// each place found to hold none is read once.
-pub(in crate::pretool) fn credentials(root: &Path, home: Option<&Path>) -> LinkedCredentials {
+pub(in crate::pretool) fn credentials(
+    root: &Path,
+    cwd: Option<&Path>,
+    home: Option<&Path>,
+) -> LinkedCredentials {
     let mut found = home.map_or_else(LinkedCredentials::default, |home| {
         unless_none(format!("linked-home\0{home:?}"), || {
             LinkedCredentials::in_home(home)
         })
     });
-    let project = LinkedCredentials::project(root, home);
+    let project = LinkedCredentials::project(root, cwd, home);
     let key = format!("linked-project\0{home:?}\0{project:?}");
     found.merge(unless_none(key, || {
         LinkedCredentials::in_project(project, home, crate::secret_path_walk::is_ordinary)
@@ -257,6 +262,7 @@ fn reaches(root: &Path, linked: &LinkedCredentials, clearance: Option<&PatternCl
         return held(root);
     }
     let mut pending = vec![root.to_path_buf()];
+    let mut linked_folders = std::collections::HashSet::new();
     let mut entries = 0_usize;
     while let Some(folder) = pending.pop() {
         // The search cannot open what this walk cannot.
@@ -270,7 +276,16 @@ fn reaches(root: &Path, linked: &LinkedCredentials, clearance: Option<&PatternCl
             }
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() => pending.push(entry.path()),
-                Ok(kind) if kind.is_file() && held(&entry.path()) => return true,
+                Ok(_) if held(&entry.path()) => return true,
+                // A wildcard, `grep -R` and `rg -L` all open what a symbolic
+                // link leads to; each folder reached by one is read once.
+                Ok(kind) if kind.is_symlink() => {
+                    if let Ok(target) = std::fs::canonicalize(entry.path()) {
+                        if target.is_dir() && linked_folders.insert(target.clone()) {
+                            pending.push(target);
+                        }
+                    }
+                }
                 _ => {}
             }
         }

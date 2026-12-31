@@ -128,7 +128,7 @@ fn a_gnupg_lock_file_is_not_a_second_name_of_a_key() {
     std::fs::write(store.join("pubring.kbx.lock"), "4242\n").expect("lock");
     let lock = store.join(".#lk0x0000000000000001.host.4242");
     std::fs::hard_link(store.join("pubring.kbx.lock"), lock).expect("lock name");
-    let found = |home: &Path| super::credentials(&home.join("work/plain"), Some(home));
+    let found = |home: &Path| super::credentials(&home.join("work/plain"), None, Some(home));
     std::fs::remove_file(home.join("work/kept/src/notes.txt")).expect("one name left");
     assert!(found(&home).is_empty());
     std::fs::write(store.join("secring.gpg"), "placeholder\n").expect("key");
@@ -165,13 +165,37 @@ fn a_credential_elsewhere_in_the_project_is_found() {
 }
 
 #[test]
-fn a_linked_vault_token_is_found() {
+fn every_credential_file_of_the_home_folder_is_known() {
     let (_root, home) = homes();
     let plain = home.join("work/plain");
-    std::fs::write(home.join(".vault-token"), "placeholder\n").expect("token");
-    assert_eq!(action("grep -rn . src", &home, &plain), "allow");
-    std::fs::hard_link(home.join(".vault-token"), plain.join("src/linked.txt")).expect("link");
-    assert_ne!(action("grep -rn . src", &home, &plain), "allow");
+    let alias = plain.join("src/linked.txt");
+    for name in [".vault-token", ".yarnrc.yml", ".my.cnf"] {
+        std::fs::write(home.join(name), "placeholder\n").expect("token");
+        assert_eq!(action("grep -rn . src", &home, &plain), "allow", "{name}");
+        std::fs::hard_link(home.join(name), &alias).expect("link");
+        assert_ne!(action("grep -rn . src", &home, &plain), "allow", "{name}");
+        std::fs::remove_file(&alias).expect("unlink");
+    }
+}
+
+#[test]
+fn a_key_linked_as_a_test_fixture_is_held() {
+    let (_root, home) = homes();
+    let fixtures = home.join("work/plain/tests/fixtures");
+    std::fs::create_dir_all(&fixtures).expect("fixtures");
+    std::fs::hard_link(home.join(".ssh/id_ed25519"), fixtures.join("id_rsa")).expect("link");
+    let linked = super::credentials(&home.join("work/plain"), None, Some(&home));
+    assert!(linked.hold(&fixtures.join("id_rsa")));
+}
+
+#[test]
+fn a_nested_search_without_git_reads_the_working_folder() {
+    let (_root, home) = homes();
+    let plain = home.join("work/plain");
+    std::fs::create_dir_all(plain.join("src/a/b")).expect("nested");
+    std::fs::write(plain.join(".env"), "KEY=placeholder\n").expect("secret");
+    std::fs::hard_link(plain.join(".env"), plain.join("src/a/b/linked.txt")).expect("link");
+    assert_ne!(action("grep -rn . src/a/b", &home, &plain), "allow");
 }
 
 #[test]
@@ -181,7 +205,32 @@ fn a_credential_linked_under_its_own_name_is_left_to_the_name_checks() {
     std::fs::write(&env, "KEY=placeholder\n").expect("secret");
     let copy = home.join("work/plain/src/.env");
     std::fs::hard_link(&env, &copy).expect("second checkout");
-    let linked = super::credentials(&home.join("work/plain"), Some(&home));
+    let linked = super::credentials(&home.join("work/plain"), None, Some(&home));
     assert!(!linked.is_empty());
     assert!(!linked.hold(&copy));
+}
+
+#[test]
+fn a_symbolic_link_to_the_second_name_is_followed() {
+    let (_root, home) = homes();
+    let kept = home.join("work/kept");
+    std::fs::create_dir_all(kept.join("links")).expect("links");
+    std::fs::write(kept.join("links/a.txt"), "a note\n").expect("note");
+    std::os::unix::fs::symlink("../src/notes.txt", kept.join("links/l.txt")).expect("file link");
+    assert_ne!(action("grep -n . links/*", &home, &kept), "allow");
+    std::fs::remove_file(kept.join("links/l.txt")).expect("unlink");
+    std::os::unix::fs::symlink("../src", kept.join("links/d")).expect("folder link");
+    std::os::unix::fs::symlink("../links", kept.join("links/loop")).expect("loop");
+    for command in ["grep -Rn . links", "rg -nL . links"] {
+        assert_ne!(action(command, &home, &kept), "allow", "{command}");
+    }
+}
+
+#[test]
+fn the_last_output_option_decides_what_ripgrep_prints() {
+    let words = |line: &str| line.split(' ').map(str::to_owned).collect::<Vec<_>>();
+    let names = |line: &str| super::Reading::of(&words(line), true).names_only;
+    assert!(names("--json -l key src"));
+    assert!(!names("-l --json key src"));
+    assert!(names("-l -e --json src"));
 }

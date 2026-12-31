@@ -212,7 +212,7 @@ fn walk_scope_inner(
     let linked = if names || listing {
         LinkedCredentials::default()
     } else {
-        super::search::linked_credentials(root, home.map(Path::new))
+        super::search::linked_credentials(root, None, home.map(Path::new))
     };
     let prints_linked = |path: &Path| {
         linked.hold(path) && !clearance.is_some_and(|clearance| clearance.clears(path))
