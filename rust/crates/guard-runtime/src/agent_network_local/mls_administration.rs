@@ -237,15 +237,15 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
                 if owner_questions {
                     invite["reply_route"]["owner_questions"] = json!(true);
                 }
-                if owner_questions || label.is_some() {
-                    let Some(route) = network_mut(&mut state, &network_id)
-                        .and_then(|n| n.membership_routing.as_mut())
-                    else {
-                        return (409, json!({"error":"network_reply_route_invalid"}));
-                    };
-                    route.remember_invite(peer, uaid, owner_questions, label);
-                }
             }
+        }
+        if owner_questions || label.is_some() {
+            let Some(route) =
+                network_mut(&mut state, &network_id).and_then(|n| n.membership_routing.as_mut())
+            else {
+                return (409, json!({"error":"network_reply_route_invalid"}));
+            };
+            route.remember_invite(peer, uaid, owner_questions, label);
         }
     }
     if let Some(network) = network_mut(&mut state, &network_id) {

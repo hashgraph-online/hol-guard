@@ -439,7 +439,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
         Other members have the group keys and could read a copy. For privacy, use a Cluster with just the two of you.
       </p>
       {chosen?.local_label && <details className="break-all text-sm sm:col-span-2">
-        <summary>Connection details</summary>Name saved when invited · <bdi>{chosen.uaid}</bdi>
+        <summary>Connection details</summary>Connection address · <bdi>{chosen.uaid}</bdi>
       </details>}
       {(epoch != null || work) && <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2">Send
         <select className="min-h-11 rounded-lg border border-slate-300 bg-white px-3" value={work?.mode ?? "note"}
