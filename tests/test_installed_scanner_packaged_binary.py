@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -87,7 +88,15 @@ def test_installed_packaged_binary_parent_alias_current_or_prior(tmp_path: Path)
     else:
         alias.symlink_to(target, target_is_directory=True)
     assert binaries.inspect_packaged_binary(alias / "fixture") == binaries.PackagedBinary("mach-o", 1, True)
-    if os.name != "nt":
-        non_unicode = target / os.fsdecode(b"fixture-\xff")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX filesystem bytes only")
+def test_installed_packaged_binary_non_utf8_current_or_prior(tmp_path: Path) -> None:
+    non_unicode = tmp_path / os.fsdecode(b"fixture-\xff")
+    try:
         non_unicode.write_bytes(_thin(8192))
-        assert binaries.inspect_packaged_binary(non_unicode) == binaries.PackagedBinary("mach-o", 1, True)
+    except OSError as exc:
+        if exc.errno != errno.EILSEQ:
+            raise
+        pytest.skip("filesystem rejects non-UTF-8 names")
+    assert binaries.inspect_packaged_binary(non_unicode) == binaries.PackagedBinary("mach-o", 1, True)
