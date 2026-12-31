@@ -322,6 +322,8 @@ struct RecoveryState {
 mod agents;
 #[cfg(feature = "agent_network_mls")]
 mod broker;
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use broker::inbox_setup;
 mod context;
 #[cfg(feature = "agent_network_mls")]
 mod context_documents;

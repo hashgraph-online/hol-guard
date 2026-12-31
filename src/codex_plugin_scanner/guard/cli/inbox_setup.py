@@ -1,0 +1,21 @@
+"""Let the packaged runtime read an invited device's setup step directly from stdin."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+from ..native_recovery_store import recovery_runtime_path
+
+
+def run_inbox_setup(home: Path) -> int:
+    try:
+        result = subprocess.run(
+            [recovery_runtime_path(), "cluster-inbox", "--guard-home", str(home), "--stdin"],
+            stderr=subprocess.DEVNULL,
+            timeout=90,
+            check=False,
+        )
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+        print("Could not confirm inbox setup. Check the device in Guard before retrying.", file=sys.stderr)
+        return 1
+    return 0 if result.returncode == 0 else 1
