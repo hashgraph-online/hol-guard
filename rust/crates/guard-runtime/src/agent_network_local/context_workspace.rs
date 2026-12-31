@@ -70,6 +70,7 @@ pub(crate) struct CigarNetworkContextAdmission {
 }
 
 pub(crate) struct ReviewedNetworkSource {
+    pub(crate) reply_order: Option<usize>,
     pub(crate) note_network: Option<String>,
     pub(crate) package_id: String,
     pub(crate) source_digest: String,
@@ -96,7 +97,8 @@ pub(super) fn reviewed_sources(
     state
         .context_proposals
         .iter()
-        .filter_map(|proposal| {
+        .enumerate()
+        .filter_map(|(position, proposal)| {
             let source = proposal.verified_source.as_ref()?;
             (proposal.state == "admitted"
                 && proposal.cigar_source_installed
@@ -109,6 +111,8 @@ pub(super) fn reviewed_sources(
                         &proposal.package.package_id,
                     ),
                     ReviewedNetworkSource {
+                        reply_order: (proposal.package.disclosure_class == "answer-v1")
+                            .then_some(position),
                         note_network: (matches!(
                             proposal.package.disclosure_class.as_str(),
                             "summary" | "project" | "answer-v1"

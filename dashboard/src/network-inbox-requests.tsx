@@ -62,19 +62,18 @@ export function InboxRequests({ disabled, select }: {
       if (error instanceof NetworkAccessError) setMessage(error.message);
       else if (error instanceof NetworkConsentRequired) {
         setNeedsConsent(true);
-        setMessage("Sign in to find your cloud agent. Guard will check again after you sign in.");
-      }
-      else setMessage("Couldn’t check requests. Try again in a moment.");
+        setMessage("Allow Clusters access in Guard Cloud to find your agent. Already allowed it? Check again.");
+      } else setMessage("Couldn’t check requests. Try again in a moment.");
     } finally {
       if (current === ticket.current) setBusy(false);
     }
   }
 
   return <div className="my-3 space-y-2">
-    {!needsConsent && <ActionButton variant="outline" disabled={disabled || busy} onClick={() => void load()}>
+    <ActionButton variant={needsConsent ? "quiet" : "outline"} disabled={disabled || busy} onClick={() => void load()}>
       {busy && "Checking…"}
-      {!busy && (page ? "Check again" : "Find my cloud agent")}
-    </ActionButton>}
+      {!busy && (page || needsConsent ? "Check again" : "Find my cloud agent")}
+    </ActionButton>
     {page && page.profiles.length > 1 && <div className="flex flex-wrap gap-2">
       {page.profiles.map(p => <ActionButton key={p.id} variant="quiet" disabled={disabled || busy}
         onClick={() => void load(p.id)}><bdi>{p.name}</bdi></ActionButton>)}
