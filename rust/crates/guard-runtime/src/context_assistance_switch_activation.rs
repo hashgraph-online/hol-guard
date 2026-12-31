@@ -144,9 +144,11 @@ pub(super) fn verify_selected(
 }
 
 /// A Guard update changes the compiled-in engine, and with it the identity of
-/// the reserved built-in installation. With memory-only data there is no saved
-/// evidence tied to the old engine, so the re-measured built-in selection
-/// stands in for the saved one. Saved data generations keep the strict check.
+/// the reserved built-in installation. The re-measured built-in selection
+/// stands in for the saved one when no evidence can cross engines: memory-only
+/// data has none, and private saved slots are keyed by the engine's worker
+/// fingerprint, so the new engine opens its own slot and the old one expires
+/// unread. Saved data generations keep the strict check.
 pub(super) fn builtin_upgrade(
     selected: &guard_cigar_release::SelectionPointer,
     measured: &guard_cigar_release::SelectionPointer,
@@ -154,7 +156,10 @@ pub(super) fn builtin_upgrade(
     let builtin = crate::policy_store::context_assistance_registry::BUILTIN_ID;
     selected.runtime.installation_id == builtin
         && measured.runtime.installation_id == builtin
-        && matches!(selected.data, SelectionData::Memory)
+        && matches!(
+            selected.data,
+            SelectionData::Memory | SelectionData::LegacySaved
+        )
         && measured.data == selected.data
 }
 
@@ -189,5 +194,22 @@ mod builtin_upgrade_tests {
             &other
         ));
         assert!(!builtin_upgrade(&old, &other));
+    }
+
+    #[test]
+    fn builtin_saved_selection_survives_an_engine_update() {
+        let old = pointer("builtin", 'a', SelectionData::LegacySaved);
+        let new = pointer("builtin", 'b', SelectionData::LegacySaved);
+        assert!(builtin_upgrade(&old, &new));
+        let memory = pointer("builtin", 'b', SelectionData::Memory);
+        assert!(!builtin_upgrade(&old, &memory));
+        assert!(!builtin_upgrade(&memory, &new));
+        let other = pointer("catalog-runtime", 'b', SelectionData::LegacySaved);
+        assert!(!builtin_upgrade(&old, &other));
+        let generation = |sha| {
+            let generation_id = "9".repeat(64);
+            pointer("builtin", sha, SelectionData::Generation { generation_id })
+        };
+        assert!(!builtin_upgrade(&generation('a'), &generation('b')));
     }
 }
