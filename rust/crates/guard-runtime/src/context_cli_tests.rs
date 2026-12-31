@@ -192,13 +192,19 @@ fn a_lost_lean_answer_does_not_claim_nothing_changed() {
 
 #[test]
 fn an_older_guard_is_not_asked_to_turn_workflows_off() {
-    use super::codex::{ignores_workflows, lean_failure};
+    use super::codex::{lean_failure, workflows_stop};
+    let stop = |status| workflows_stop(LeanApp::ClaudeCode, status);
     let older = json!({"ok": true, "state": {"state": "on", "subagents": false}});
-    assert!(ignores_workflows(&older));
+    assert_eq!(
+        stop(Some(older)).unwrap()["code"],
+        "claude_settings_older_guard"
+    );
     let current = json!({"ok": true, "state": {"state": "off", "workflows": true}});
-    assert!(!ignores_workflows(&current));
-    // A refusal is left to the change itself, which names the reason.
-    assert!(!ignores_workflows(&json!({"ok": false, "code": "busy"})));
+    assert_eq!(stop(Some(current)), None);
+    // Without a clear answer the change is not sent either.
+    assert_eq!(stop(None).unwrap()["code"], "claude_settings_unavailable");
+    let refused = json!({"ok": false, "code": "busy", "text": "Try again."});
+    assert_eq!(stop(Some(refused.clone())), Some(refused));
     let told = lean_failure(LeanApp::ClaudeCode, "claude_settings_older_guard");
     assert!(
         told.contains("Nothing was changed. Restart Guard"),

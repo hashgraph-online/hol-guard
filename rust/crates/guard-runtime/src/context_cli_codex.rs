@@ -174,10 +174,17 @@ fn status_of(lean: &Lean) -> Lean {
     }
 }
 
-/// Whether the Guard that gave this status does not know `workflows`. It
-/// would leave the tool on, or even take back its own rule, and report success.
-pub(super) fn ignores_workflows(status: &Value) -> bool {
-    status["ok"] == Value::Bool(true) && !status["state"]["workflows"].is_boolean()
+/// The answer to give instead of the change, unless the running Guard's
+/// status shows that it knows `workflows`. An older one would leave the tool
+/// on, or even take back its own rule, and report success.
+pub(super) fn workflows_stop(app: LeanApp, status: Option<Value>) -> Option<Value> {
+    let code = match status {
+        None => app.unavailable(),
+        Some(status) if status["ok"] != Value::Bool(true) => return Some(status),
+        Some(status) if status["state"]["workflows"].is_boolean() => return None,
+        Some(_) => OLDER_GUARD,
+    };
+    Some(json!({"ok": false, "code": code, "text": null}))
 }
 
 pub(super) fn lean(home: &str, lean: &Lean, as_json: bool, out: &mut dyn Write) -> i32 {
@@ -193,8 +200,10 @@ pub(super) fn lean(home: &str, lean: &Lean, as_json: bool, out: &mut dyn Write) 
                 )
             };
             // Asked before the change, so that an older Guard changes nothing.
-            if !lean.workflows && ask(&status_of(lean)).is_ok_and(|now| ignores_workflows(&now)) {
-                return json!({"ok": false, "code": OLDER_GUARD, "text": null});
+            if !lean.workflows {
+                if let Some(stop) = workflows_stop(app, ask(&status_of(lean)).ok()) {
+                    return stop;
+                }
             }
             // A lost answer does not show that the switch was left alone.
             ask(lean).unwrap_or_else(|code| {
