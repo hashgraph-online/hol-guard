@@ -10,6 +10,14 @@ const LIMIT: usize = 4 * 1024 * 1024;
 const INVALID: &str = "resident_query_frame_invalid";
 
 pub(crate) fn receive(input: &mut impl BufRead, limit: usize) -> Result<Value, String> {
+    receive_with(input, limit, crate::strict_json_value)
+}
+
+pub(crate) fn receive_with(
+    input: &mut impl BufRead,
+    limit: usize,
+    parse: impl FnOnce(&[u8]) -> Result<Value, String>,
+) -> Result<Value, String> {
     let mut frame = Vec::new();
     input
         .take(limit as u64 + 1)
@@ -18,7 +26,7 @@ pub(crate) fn receive(input: &mut impl BufRead, limit: usize) -> Result<Value, S
     if frame.len() > limit || !frame.ends_with(b"\n") {
         return Err(INVALID.into());
     }
-    crate::strict_json_value(&frame)
+    parse(&frame)
 }
 
 pub(crate) fn emit(output: &mut impl Write, frame: Value, limit: usize) -> Result<(), String> {

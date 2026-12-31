@@ -12,6 +12,7 @@ import pytest
 from codex_plugin_scanner.guard.hook_review import hook_worker_native as native_module
 from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 from codex_plugin_scanner.guard.hook_review import hook_worker_native_review as review
+from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable as outage_transport
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_edge import review_raw_hook_native
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
@@ -20,6 +21,7 @@ from codex_plugin_scanner.guard.native_resident_client import (
     record_native_resident_client_failure_code,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.hook_transport_support import bind_standalone
 
 
 @pytest.fixture
@@ -195,7 +197,7 @@ def test_missing_or_expired_deadline_stays_blocked(
     native = Mock(side_effect=review.NativePolicyBindingRefreshError("native_command_control_authority_not_current"))
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
     monkeypatch.setattr(
-        evidence,
+        outage_transport,
         "native_unavailable_event_response",
         Mock(return_value={"event_name": "UserPromptSubmit", "response": {"decision": "block"}}),
     )
@@ -489,7 +491,7 @@ def test_legacy_watch_continuation_requires_matching_event(
     )
     # A reply for a different event must never supply the pre-tool verdict.
     reply = {"event_name": event, "response": {"policy_action": "block" if event == "PreToolUse" else "allow"}}
-    monkeypatch.setattr(evidence, "native_unavailable_event_response", Mock(return_value=reply))
+    monkeypatch.setattr(outage_transport, "native_unavailable_event_response", Mock(return_value=reply))
     recording_only = Mock(return_value={"policy_action": "warn"})
     monkeypatch.setattr(evidence, "native_render_recording_only_pre_tool", recording_only)
 
@@ -513,8 +515,8 @@ def test_superseded_watch_snapshot_blocks_if_both_renderers_miss(
             )
         ),
     )
-    monkeypatch.setattr(evidence, "native_unavailable_event_response", Mock(return_value=None))
-    monkeypatch.setattr(evidence, "standalone_unavailable_event", Mock(return_value=None))
+    monkeypatch.setattr(outage_transport, "native_unavailable_event_response", Mock(return_value=None))
+    bind_standalone(monkeypatch, Mock(return_value=None))
     recording_only = Mock()
     monkeypatch.setattr(evidence, "native_render_recording_only_pre_tool", recording_only)
 

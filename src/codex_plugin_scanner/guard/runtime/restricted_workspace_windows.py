@@ -48,6 +48,11 @@ _STAGING_GRACE_SECONDS = 120
 _MAX_STEPS = 8
 
 
+def chain_execution_budget(timeout_seconds: int) -> int:
+    """Allow each authorized step its execution and staging time."""
+    return _MAX_STEPS * (max(0, timeout_seconds) + _STAGING_GRACE_SECONDS)
+
+
 def _expect_mapping(value: object) -> Mapping[str, object]:
     if not isinstance(value, Mapping):
         raise _reject("Invalid workspace sandbox plan.")

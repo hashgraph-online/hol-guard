@@ -341,6 +341,7 @@ class HookWorkerNativeMixin:
                 event_name=native_event,
                 reason_code=outcome.get("reason_code", _OUTAGES["invalid"]["reason_code"]),
                 reason=outcome.get("reason"),
+                structured_outage=StructuredOutage(workspace, deadline),
                 guard_home=guard_home,
                 deadline=deadline,
             ), False

@@ -28,7 +28,7 @@ from ..native_context import ensure_resident_prerequisite
 from ..native_execution import _resident_request
 from ..native_guard_store import _raise_for_code
 from ..native_hook_availability import offline_availability
-from ..native_stdio import resident_exchange
+from ..native_stdio import DriverUnavailableError, resident_exchange
 from ..sqlite_tuning import sqlite_connect_timeout_seconds, sqlite_operation_deadline_monotonic
 from .contained_denial_note import denial_answer, denial_note
 from .restricted_pytest_model import PYTEST_INVALID_COMMAND_REASON_CODE, RestrictedPytestError
@@ -139,6 +139,8 @@ def local_cli_contained_grant(
     with store_storage_gate.hold_storage_gate(store.guard_home, exclusive=False):
         try:
             verdict = resident_exchange(_OBSERVATION, facts, store.guard_home, deadline, _resident_request)
+        except DriverUnavailableError:
+            return None
         except (RuntimeError, OSError, ValueError) as error:
             raise GrantVerificationError from error
         finally:

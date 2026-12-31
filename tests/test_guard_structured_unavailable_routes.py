@@ -10,10 +10,10 @@ from codex_plugin_scanner.guard import native_hook_render
 from codex_plugin_scanner.guard.hook_review import (
     hook_worker,
     hook_worker_native,
-    hook_worker_native_evidence,
     hook_worker_unavailable,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.hook_transport_support import bind_standalone
 from tests.structured_output_mediation_support import OUTAGE_WITHHOLD
 
 
@@ -45,7 +45,7 @@ def test_daemon_unavailable_routes_withhold_only_required_structured_content(
 
     # Exercise the separate projection with an older resident's reply shape.
     monkeypatch.setattr(
-        hook_worker_native_evidence,
+        hook_worker_unavailable,
         "native_unavailable_event_response",
         lambda *_args, **_kwargs: {"event_name": "PostToolUse", "response": {"decision": "allow"}},
     )
@@ -110,7 +110,7 @@ def test_unavailable_event_renders_read_only_and_hands_off_activity_once(
         return native if resident_replied else None
 
     monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", render)
-    monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", lambda *_a, **_k: native)
+    bind_standalone(monkeypatch, lambda *_a, **_k: native)
     payload: dict[str, object] = {"hook_event_name": "post_toolcall"}
     result = hook_worker_unavailable.unavailable_event_response(
         Mock(spec=hook_worker.HookWorker, wraps=StubWorker()),
@@ -128,6 +128,9 @@ def test_unavailable_event_uses_standalone_rust_without_sending_tool_contents(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from codex_plugin_scanner.guard.mdm import runtime_request
+    from codex_plugin_scanner.guard.native_hook_availability import standalone_unavailable_event
+
+    bind_standalone(monkeypatch, standalone_unavailable_event)
 
     def standalone(feature, command, request, *, deadline, **_transport):
         assert feature == "native-hook-unavailable-structured-outage-v1"
@@ -193,7 +196,7 @@ def test_earlier_resident_uses_packaged_activity_without_replacing_its_response(
     def bundled(*args, **kwargs):
         pytest.fail("a settled resident answer must not trigger another render")
 
-    monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", bundled)
+    bind_standalone(monkeypatch, bundled)
     payload: dict[str, object] = {"event": event}
     response = hook_worker_unavailable.unavailable_event_response(
         Mock(spec=hook_worker.HookWorker, wraps=Worker()),
@@ -213,7 +216,7 @@ def test_earlier_resident_uses_packaged_activity_without_replacing_its_response(
 )
 def test_offline_permission_reply_is_isolated(monkeypatch, tmp_path, harness, event):
     monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", lambda *_a, **_k: None)
-    monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", lambda *_a, **_k: None)
+    bind_standalone(monkeypatch, lambda *_a, **_k: None)
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.native_hook_availability._native_availability", lambda *a, **k: None
     )
@@ -240,7 +243,7 @@ def test_offline_permission_reply_is_isolated(monkeypatch, tmp_path, harness, ev
 
 def test_offline_worker_uses_native_aliases(monkeypatch, tmp_path):
     monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", lambda *_a, **_k: None)
-    monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", lambda *_a, **_k: None)
+    bind_standalone(monkeypatch, lambda *_a, **_k: None)
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.native_hook_availability._native_availability", lambda *a, **k: None
     )

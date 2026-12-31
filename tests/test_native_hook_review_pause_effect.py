@@ -88,9 +88,6 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
         lambda *_a, **_k: {"decision": "deny", "status": "saved"} if saved else None,
     )
     monkeypatch.setattr(review, "admit_accepted_call", lambda *_a, **kwargs: kwargs["response"])
-    monkeypatch.setattr(review, "kept_for_retry", lambda *_a, **_k: {"decision": "deny", "status": "pending"})
-    monkeypatch.setattr(review, "native_render_cli", lambda *_a, **_k: ("document", {"decision": "allow"}))
-    monkeypatch.setattr(review, "native_render_containment_review", lambda *_a, **_k: {"decision": "deny"})
 
     pause = partial(
         review.pause_native_pre_tool_for_approval,
@@ -211,16 +208,9 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
     monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: None)
     monkeypatch.setattr(
         review,
-        "native_render_cli",
-        (lambda *_a, **_k: ("document", {"decision": "allow"})) if outcome == "oversize" else unexpected,
-    )
-    monkeypatch.setattr(
-        review,
         "admit_accepted_call",
         (lambda *_a, **kwargs: kwargs["response"]) if outcome == "oversize" else unexpected,
     )
-    monkeypatch.setattr(review, "native_render_containment_review", lambda *_a, **_k: {"decision": "deny"})
-    monkeypatch.setattr(review, "kept_for_retry", lambda *_a, **_k: {"decision": "deny", "reason_code": "kept"})
     monkeypatch.setattr(
         review, "fail_closed_pre_tool", lambda *_a, **kwargs: {"decision": "deny", "reason_code": kwargs["reason_code"]}
     )
@@ -245,7 +235,9 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
     if outcome in {"lost", "scalar_lost", "scalar_malformed"}:
         assert response["reason_code"] == "native_review_reuse_completion_unavailable"
     if outcome == "pending":
-        assert response["reason_code"] == "kept"
+        from codex_plugin_scanner.guard.hook_review.hook_fail_closed import kept_for_retry
+
+        assert response == kept_for_retry("codex")
 
 
 def test_oversized_completion_cannot_start_a_scalar_spend_after_expiry(tmp_path: Path, monkeypatch) -> None:

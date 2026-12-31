@@ -40,7 +40,7 @@ from .restricted_package_test import resolve_package_test
 from .restricted_pytest import RestrictedPytestError, prepare_restricted_pytest, run_restricted_pytest
 from .restricted_pytest_model import PYTEST_INVALID_COMMAND_REASON_CODE
 from .restricted_workspace import receipt_matches
-from .restricted_workspace_windows import run_windows_chain, run_workspace_contained
+from .restricted_workspace_windows import chain_execution_budget, run_windows_chain, run_workspace_contained
 
 
 class _Run(TypedDict):
@@ -181,7 +181,7 @@ def run_authorized_contained_test(
         entry,
         lambda: receipt,
         phase="entry",
-        execution_seconds=timeout_seconds if windows else 0,
+        execution_seconds=chain_execution_budget(timeout_seconds) if windows else 0,
         windows=windows,
         directory="cwd" in tool_input,
     )

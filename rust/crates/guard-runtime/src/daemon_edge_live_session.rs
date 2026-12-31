@@ -244,7 +244,18 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
     };
     let result = continue_call(args, signed, |request| {
         emit(&mut output, json!({"request":request}), LIMIT)?;
-        let reply = receive(&mut input, LIMIT)?;
+        let reply = if request["op"] == "prepare" {
+            // The decoded live input permits 96 levels inside the store and reply envelopes.
+            crate::resident_query_driver::receive_with(&mut input, LIMIT, |bytes| {
+                crate::strict_json::parse_with_limits(
+                    bytes,
+                    crate::strict_json::MAX_JSON_COLLECTION_ITEMS,
+                    96 + 8,
+                )
+            })?
+        } else {
+            receive(&mut input, LIMIT)?
+        };
         reply
             .get("value")
             .cloned()

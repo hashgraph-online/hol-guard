@@ -9,8 +9,10 @@ from typing import Any, cast
 
 import pytest
 
+from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable as outage_transport
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.hook_transport_support import bind_standalone
 
 
 @pytest.mark.parametrize("harness", ["codex", "claude-code", "copilot", "cursor", "pi", "omp", "zcode", "grok"])
@@ -127,7 +129,7 @@ def test_unavailable_native_prefers_the_rust_event_document(monkeypatch: pytest.
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 
     monkeypatch.setattr(
-        evidence,
+        outage_transport,
         "native_unavailable_event_response",
         lambda *_args, **_kwargs: {"event_name": "PreToolUse", "response": {"decision": "allow"}},
     )
@@ -155,12 +157,12 @@ def test_unavailable_native_uses_the_fixed_deny_when_renderers_are_down(
         called = True
         return None
 
-    monkeypatch.setattr(evidence, "native_unavailable_event_response", unexpected_native)
+    monkeypatch.setattr(outage_transport, "native_unavailable_event_response", unexpected_native)
 
     def unavailable_standalone(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("native runtime unavailable")
 
-    monkeypatch.setattr(evidence, "standalone_unavailable_event", unavailable_standalone)
+    bind_standalone(monkeypatch, unavailable_standalone)
     host = SimpleNamespace(metrics=SimpleNamespace(record_route=lambda _route: None), activity_writer=None)
     response = evidence._record_unavailable_native(
         cast(Any, host),
@@ -185,10 +187,9 @@ def test_unavailable_native_uses_standalone_rust_document_when_resident_is_down(
         assert kwargs["record_pre_tool_activity"] is False
         assert kwargs["record_post_tool_activity"] is False
 
-    monkeypatch.setattr(evidence, "native_unavailable_event_response", lost_resident_reply)
-    monkeypatch.setattr(
-        evidence,
-        "standalone_unavailable_event",
+    monkeypatch.setattr(outage_transport, "native_unavailable_event_response", lost_resident_reply)
+    bind_standalone(
+        monkeypatch,
         lambda *_a, **_k: {"event_name": "PreToolUse", "response": {"decision": "deny"}},
     )
     handoffs: list[dict[str, object]] = []
@@ -228,7 +229,7 @@ def test_unavailable_native_encodes_the_failure_for_the_installed_runtime(
         seen.update(kwargs)
         return {"response": {"decision": "deny"}}
 
-    monkeypatch.setattr(evidence, "native_unavailable_event_response", native)
+    monkeypatch.setattr(outage_transport, "native_unavailable_event_response", native)
     features = {"hook-unavailable-failure-reason-v1"} if native_reason else set()
     deadlines: list[float] = []
 

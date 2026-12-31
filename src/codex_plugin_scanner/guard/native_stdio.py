@@ -35,6 +35,10 @@ def driver_path(plan: Mapping[str, Any], deadline: float, status: NativeRuntimeS
     return offered(native_bundled_helper_status(deadline_monotonic=deadline))
 
 
+class DriverUnavailableError(RuntimeError):
+    """No resident request was dispatched."""
+
+
 class FrameTooLargeError(ValueError):
     """The frame was rejected before any bytes were sent."""
 
@@ -147,14 +151,39 @@ def exchange(
     assert process.stdin is not None and process.stdout is not None
     done = threading.Event()
 
+    completing = threading.Lock()
+
+    def callback(step: dict[str, object], handler: Responder) -> dict[str, object] | None:
+        nonlocal deadline
+        if step.get("op") != "effect" or step.get("attach") != "complete":
+            return handler(step)
+        # The store enforces spend_before_ms. Once sent, let it confirm the
+        # spend, then give Rust time to validate and deliver that one reply.
+        completing.acquire()
+        try:
+            if time.monotonic() >= deadline or (stop is not None and stop.is_set()):
+                return None
+            return handler(step)
+        finally:
+            deadline = max(deadline, time.monotonic() + 1)
+            completing.release()
+
     def stop_at_deadline() -> None:
         while not done.is_set():
-            remaining = deadline - time.monotonic()
-            if remaining <= 0 or (stop is not None and stop.is_set()):
-                with suppress(OSError):
-                    process.kill()
-                return
+            if stop is not None and stop.is_set():
+                break
+            if not completing.acquire(timeout=0.05):
+                continue
+            try:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+            finally:
+                completing.release()
             done.wait(min(0.05, remaining))
+        if not done.is_set():
+            with suppress(OSError):
+                process.kill()
 
     def send(message: dict[str, object], size: int) -> None:
         frame = encode_frame(message, size)
@@ -179,7 +208,7 @@ def exchange(
             data = message.get(plan["request"])
             if not isinstance(data, dict):
                 break
-            frame = respond_nested(data)
+            frame = callback(data, respond_nested)
         raise RuntimeError("Native callback interrupted")
 
     in_callback = False
@@ -207,7 +236,7 @@ def exchange(
             reply = (
                 nested_responder(data, nested)
                 if nested_responder is not None and data.get("op") in plan["nested_ops"]
-                else respond(data)
+                else callback(data, respond)
             )
             in_callback = False
             if reply is None or time.monotonic() >= deadline or (stop is not None and stop.is_set()):
@@ -241,7 +270,7 @@ def resident_exchange(
     status = native_runtime_status(deadline_monotonic=deadline)
     path = driver_path(plan, deadline, status)
     if path is None:
-        raise RuntimeError("Native driver unavailable")
+        raise DriverUnavailableError("Native driver unavailable")
     dispatched = False
     answered = False
 
@@ -258,6 +287,8 @@ def resident_exchange(
     result = exchange(path, deadline, plan, facts, forward)
     if isinstance(result, dict) and not dispatched and set(result) == {"error"} and isinstance(result["error"], str):
         return result
-    if not isinstance(result, dict) or not dispatched:
+    if not dispatched:
+        raise DriverUnavailableError("Native driver did not start a request")
+    if not isinstance(result, dict):
         raise RuntimeError("Native driver did not complete")
     return result if answered else None

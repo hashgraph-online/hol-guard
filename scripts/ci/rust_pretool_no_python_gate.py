@@ -321,7 +321,8 @@ def _bridge_failures(root: Path) -> list[str]:
             root / "src/codex_plugin_scanner/guard/native_hook_edge.py",
             (
                 'offline_availability()["resident_transport"]["edge"]',
-                'result = edge_projection({"raw": facts}, nested, deadline_monotonic, forward)',
+                'limit = deadline_monotonic + (_EDGE["rule_seconds"] if local_cli_rules is not None else 0)',
+                'result = edge_projection({"raw": facts}, nested, limit, forward)',
                 '"features": list(status.capabilities.features)',
                 'if step["op"] != "transmit":',
                 'encoded = encode_frame_payload(step["frame"], raw)',
