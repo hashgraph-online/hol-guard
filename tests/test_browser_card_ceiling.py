@@ -87,11 +87,15 @@ def test_the_reports_the_numbers_come_from_are_in_the_repository() -> None:
 
 
 def test_a_page_without_the_element_is_a_failed_step_with_the_steps_before_it_kept(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(routine, "READ_PAUSE_SECONDS", 0)
+    log = tmp_path / "relay.log"
+    log.write_text("hol-guard mcp-relay: no native decision: mcp_relay_load_unanswered\n", encoding="utf-8")
 
     class Bench:
+        lane = SimpleNamespace(stderr=log)
+
         def attempt(self, *_: object, **__: object) -> object:
             return SimpleNamespace(answer=SimpleNamespace(text="an empty page"), went=True, asks=[])
 
@@ -103,10 +107,13 @@ def test_a_page_without_the_element_is_a_failed_step_with_the_steps_before_it_ke
         f"codex with playwright, shipped, a: 2 of {len(routine.TASK)} steps went through"
     ]
     assert "an empty page" in str(rows[-1]["answer"])
+    assert "mcp_relay_load_unanswered" in str(rows[-1]["answer"])
 
 
 class _LateBench:
     """A browser whose first ``late`` reads miss the page, and a Guard that may ask or refuse on them."""
+
+    lane = SimpleNamespace(stderr=Path("no-such-relay.log"))
 
     def __init__(self, late: int, *, asks: int = 0, refuses: bool = False) -> None:
         self.late, self.asks, self.refuses = late, asks, refuses
