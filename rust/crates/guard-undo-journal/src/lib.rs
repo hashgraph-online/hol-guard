@@ -39,6 +39,8 @@ mod expiring;
 #[cfg(unix)]
 mod git_seal;
 #[cfg(unix)]
+mod listing;
+#[cfg(unix)]
 pub mod locate;
 #[cfg(unix)]
 mod locks;

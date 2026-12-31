@@ -24,12 +24,11 @@ use std::collections::{HashMap, HashSet};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
-use nix::sys::stat::FileStat;
-
 use crate::at::{self, Kind};
-use crate::capture::{list, Capture};
+use crate::capture::Capture;
 use crate::catalog::Catalog;
 use crate::git_seal::GitSeal;
+use crate::listing::{self, Seen};
 use crate::record::{encode, Prior};
 use crate::settle_trees;
 use crate::store::CallWriter;
@@ -47,12 +46,12 @@ struct Mark {
 }
 
 impl Mark {
-    fn of(stat: &FileStat, kind: Kind) -> Mark {
+    fn of(seen: &Seen) -> Mark {
         Mark {
-            kind,
-            ino: stat.st_ino,
-            ctime: (stat.st_ctime, stat.st_ctime_nsec),
-            mode: at::mode(stat),
+            kind: seen.kind,
+            ino: seen.ino,
+            ctime: seen.ctime,
+            mode: seen.mode,
         }
     }
 
@@ -200,47 +199,43 @@ impl Snapshot {
         {
             let mut capture = Capture::new(&mut writer, &root, budget)?;
             let scope = scope.as_deref();
-            let mut visit =
-                |dir: BorrowedFd<'_>, path: &[u8], stat: &FileStat, kind: Kind| -> Result<bool> {
-                    let reached = reach(scope, path);
-                    match reached {
-                        Reach::Out => {
-                            plan.left_out(path);
-                            return Ok(false);
-                        }
-                        Reach::Above if kind != Kind::Dir => {
-                            plan.left_out(path);
-                            return Ok(false);
-                        }
-                        _ => {}
+            let mut visit = |dir: BorrowedFd<'_>, path: &[u8], seen: &Seen| -> Result<bool> {
+                let kind = seen.kind;
+                let reached = reach(scope, path);
+                match reached {
+                    Reach::Out => {
+                        plan.left_out(path);
+                        return Ok(false);
                     }
-                    capture.tick()?;
-                    marks.insert(path.to_vec(), Mark::of(stat, kind));
-                    match kind {
-                        Kind::File => plan.file(
-                            path,
-                            at::mode(stat),
-                            u64::try_from(stat.st_size).unwrap_or(0),
-                        ),
-                        Kind::Link => {
-                            let target = at::read_link(dir, crate::capture::leaf_of(path))
-                                .map_err(unavailable("cannot read a link"))?;
-                            let target = encode(&target);
-                            plan.link(path, Prior::Link { target });
-                        }
-                        Kind::Dir => {
-                            let mode = at::mode(stat);
-                            plan.dir(path, stat.st_ino, Prior::Dir { mode });
-                            if reached == Reach::Above {
-                                plan.partial(path);
-                            }
-                        }
-                        // A socket or a pipe has no contents to keep, but it
-                        // is marked, so settling never takes it for new.
-                        Kind::Other => plan.left_out(path),
+                    Reach::Above if kind != Kind::Dir => {
+                        plan.left_out(path);
+                        return Ok(false);
                     }
-                    Ok(kind == Kind::Dir)
-                };
+                    _ => {}
+                }
+                capture.tick()?;
+                marks.insert(path.to_vec(), Mark::of(seen));
+                match kind {
+                    Kind::File => plan.file(path, seen.mode, seen.len),
+                    Kind::Link => {
+                        let target = at::read_link(dir, crate::capture::leaf_of(path))
+                            .map_err(unavailable("cannot read a link"))?;
+                        let target = encode(&target);
+                        plan.link(path, Prior::Link { target });
+                    }
+                    Kind::Dir => {
+                        let mode = seen.mode;
+                        plan.dir(path, seen.ino, Prior::Dir { mode });
+                        if reached == Reach::Above {
+                            plan.partial(path);
+                        }
+                    }
+                    // A socket or a pipe has no contents to keep, but it
+                    // is marked, so settling never takes it for new.
+                    Kind::Other => plan.left_out(path),
+                }
+                Ok(kind == Kind::Dir)
+            };
             // An object with a second name is kept: the box can rewrite it
             // through that name, which the seal does not cover.
             let mut skip = |parent: &Path, name: &[u8], path: &[u8], kind: Kind, shared: bool| {
@@ -258,6 +253,7 @@ impl Snapshot {
                 &mut visit,
                 &mut skip,
                 &mut excluded,
+                false,
             )?;
             for path in &excluded {
                 plan.left_out(path);
@@ -361,9 +357,10 @@ impl Snapshot {
         };
         let marks = &self.marks;
         let mut visit =
-            |_: BorrowedFd<'_>, path: &[u8], stat: &FileStat, kind: Kind| -> Result<bool> {
-                now.insert(path.to_vec(), Mark::of(stat, kind));
-                Ok(kind == Kind::Dir && marks.get(path).is_some_and(|mark| mark.kind == Kind::Dir))
+            |_: BorrowedFd<'_>, path: &[u8], seen: &Seen| -> Result<bool> {
+                now.insert(path.to_vec(), Mark::of(seen));
+                Ok(seen.kind == Kind::Dir
+                    && marks.get(path).is_some_and(|mark| mark.kind == Kind::Dir))
             };
         // A walk that fails part way leaves the rest unjudged, which keeps it.
         let (exclusions, seal) = (self.exclusions, self.seal);
@@ -387,13 +384,14 @@ impl Snapshot {
             &mut visit,
             &mut skip,
             &mut HashSet::new(),
+            true,
         )
         .is_ok();
         (now, complete)
     }
 }
 
-type Visit<'v> = dyn FnMut(BorrowedFd<'_>, &[u8], &FileStat, Kind) -> Result<bool> + 'v;
+type Visit<'v> = dyn FnMut(BorrowedFd<'_>, &[u8], &Seen) -> Result<bool> + 'v;
 /// Whether to skip an entry, by its parent, its name, its path, its kind and
 /// whether it has more than one name.
 type Skip<'s> = dyn FnMut(&Path, &[u8], &[u8], Kind, bool) -> bool + 's;
@@ -402,6 +400,8 @@ type Skip<'s> = dyn FnMut(&Path, &[u8], &[u8], Kind, bool) -> bool + 's;
 /// first, in name order, never following a link and never looking at an
 /// entry `skip` names (a rebuildable directory, or one the seal leaves out),
 /// whose path goes into `excluded`. `visit` says whether to enter a directory.
+/// `again` looks once more at each entry a listing already described: what a
+/// run changed is judged by the entry itself.
 fn walk(
     root: &Path,
     dir: OwnedFd,
@@ -409,27 +409,37 @@ fn walk(
     visit: &mut Visit<'_>,
     skip: &mut Skip<'_>,
     excluded: &mut HashSet<Vec<u8>>,
+    again: bool,
 ) -> Result<()> {
     let parent_path = root.join(at::name(prefix));
-    for name in list(&dir)? {
+    for entry in listing::entries(&dir)? {
+        let name = &entry.name;
         let mut path = prefix.to_vec();
         if !path.is_empty() {
             path.push(b'/');
         }
-        path.extend_from_slice(&name);
-        let Some(stat) =
-            at::stat(dir.as_fd(), &name).map_err(unavailable("cannot read a writable root"))?
+        path.extend_from_slice(name);
+        let Some(mut seen) = entry
+            .look(dir.as_fd())
+            .map_err(unavailable("cannot read a writable root"))?
         else {
             continue;
         };
-        let kind = at::kind(&stat);
-        if skip(&parent_path, &name, &path, kind, stat.st_nlink > 1) {
+        if skip(&parent_path, name, &path, seen.kind, seen.shared) {
             excluded.insert(path);
             continue;
         }
-        if visit(dir.as_fd(), &path, &stat, kind)? {
-            match at::open_dir(dir.as_fd(), &name) {
-                Ok(child) => walk(root, child, &path, visit, skip, excluded)?,
+        if again && entry.seen.is_some() {
+            match listing::look(dir.as_fd(), name)
+                .map_err(unavailable("cannot read a writable root"))?
+            {
+                Some(now) => seen = now,
+                None => continue,
+            }
+        }
+        if visit(dir.as_fd(), &path, &seen)? {
+            match at::open_dir(dir.as_fd(), name) {
+                Ok(child) => walk(root, child, &path, visit, skip, excluded, again)?,
                 Err(_) => return Err(JournalError::Unavailable("cannot read a writable root")),
             }
         }

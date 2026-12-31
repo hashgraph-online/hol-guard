@@ -211,11 +211,11 @@ fn verify_directory(
     }
     // The listing is closed before any child is opened, so verification holds
     // one descriptor per level, as the capture walk does.
-    let names = crate::capture::list(dir)?;
+    let entries = crate::listing::entries(dir)?;
     let mut count = 0;
-    for leaf in &names {
+    for listed in &entries {
         capture.check_time()?;
-        let leaf = leaf.as_slice();
+        let leaf = listed.name.as_slice();
         let mut path = prefix.to_vec();
         if !path.is_empty() {
             path.push(b'/');
@@ -228,13 +228,14 @@ fn verify_directory(
                 // Looked at, not opened: on macOS an open costs several
                 // times a stat, and a large workspace spent its whole time
                 // budget here. The owner read bit stands in for the open.
-                let stat = at::stat(dir.as_fd(), leaf)
+                let seen = listed
+                    .look(dir.as_fd())
                     .map_err(unavailable("cannot inspect a cloned file"))?
                     .ok_or_else(mismatch)?;
-                if at::kind(&stat) != Kind::File || u64::try_from(stat.st_size).ok() != Some(*len) {
+                if seen.kind != Kind::File || seen.len != *len {
                     return Err(mismatch());
                 }
-                if at::mode(&stat) & 0o400 == 0 {
+                if seen.mode & 0o400 == 0 {
                     return Err(JournalError::Unavailable("cannot open a cloned file"));
                 }
             }
