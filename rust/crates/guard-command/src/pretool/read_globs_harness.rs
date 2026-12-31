@@ -8,12 +8,16 @@
 //!
 //! Wildcard components follow the last-component model of the parent: only
 //! `*` and `?`, ASCII case ignored, a non-ASCII entry the pattern could match
-//! under some locale screened as a match, and a hidden entry that a pattern
-//! would match sends the read to review. The last component is read
+//! under some locale screened as a match, and a word that passes through a
+//! hidden entry sends the read to review. An entry that leads to no word
+//! does not: Finder leaves a `.DS_Store` file beside the projects, and Codex
+//! keeps its own skills in `skills/.system`, which holds no `SKILL.md` of its
+//! own. The last component is read
 //! the same way, even when literal, and must name Markdown. Literal
 //! directory components are resolved as the shell resolves them, by name.
 //! Every match must clear the literal read proof and resolve to a visible,
-//! non-transcript Markdown file below a harness home.
+//! non-transcript Markdown file below a harness home, or to a document in a
+//! user skill tree, where an installer links `~/.claude/skills/<skill>`.
 
 use std::path::Path;
 
@@ -70,7 +74,16 @@ pub(super) fn harness_directory_glob_matches(
                 if !super::may_name(component, name) {
                     continue;
                 }
-                if name.starts_with('.') || next.len() >= super::MAX_MATCHES {
+                // The shell continues only through a directory, or a link that
+                // may lead to one.
+                if index + 1 < components.len()
+                    && std::fs::symlink_metadata(path.join(name)).is_ok_and(|metadata| {
+                        !metadata.is_dir() && !metadata.file_type().is_symlink()
+                    })
+                {
+                    continue;
+                }
+                if next.len() >= super::MAX_MATCHES {
                     return None;
                 }
                 next.push((format!("{word}/{name}"), path.join(name)));
@@ -83,7 +96,12 @@ pub(super) fn harness_directory_glob_matches(
     }
     level
         .into_iter()
-        .map(|(word, path)| harness_note(&word, &path, context).then_some(word))
+        .map(|(word, path)| {
+            // No component of the pattern starts with `.`, so a hidden one
+            // here is an entry a wildcard matched.
+            let below = word.strip_prefix(root)?;
+            (!below.contains("/.") && harness_note(&word, &path, context)).then_some(word)
+        })
         .collect()
 }
 
@@ -108,6 +126,8 @@ fn harness_note(word: &str, path: &Path, context: super::super::super::PathConte
         return false;
     };
     super::readable_match(word, name, base, context)
-        && std::fs::canonicalize(path)
-            .is_ok_and(|canonical| notes::harness_home_document(&canonical, context.home_dir))
+        && std::fs::canonicalize(path).is_ok_and(|canonical| {
+            notes::harness_home_document(&canonical, context.home_dir)
+                || crate::pretool::read_paths::agent_skill_document(&canonical, context.home_dir)
+        })
 }
