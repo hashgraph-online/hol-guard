@@ -25,6 +25,17 @@ _BUSY_PAUSE_SECONDS = 5.0
 _FETCH_SECONDS = 600
 
 
+def relayed_package(entry: dict[str, object]) -> str:
+    """The npm package Guard's relay starts, as the settings entry names it. ``npx`` files it by that text."""
+
+    words = [str(word) for word in entry.get("args", [])]  # type: ignore[union-attr]
+    given = [word.removeprefix("--arg=") for word in words if word.startswith("--arg=")]
+    packages = [word for word in given if not word.startswith("-")]
+    if "npx" not in words or not packages:
+        raise RuntimeError("the relay's settings entry names no npm package")
+    return packages[0]
+
+
 def fetched(package: str, env: dict[str, str], folder: Path) -> None:
     """Put the browser server where ``npx`` looks for it behind Guard's relay, before the relay runs.
 

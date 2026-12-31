@@ -125,3 +125,10 @@ def test_the_server_is_fetched_into_the_folder_the_relay_leaves_npx(
     [(argv, handed_on)] = ran
     assert argv[1:] == ["-y", "driver@1.0.0", "--version"]
     assert handed_on == {"HOME": "home", "PATH": ""}
+
+
+def test_the_package_is_the_one_the_settings_entry_names() -> None:
+    relayed = ["codex-mcp-proxy", "--command", "npx", "--arg=-y", "--arg=driver@1.0.0", "--arg=--isolated"]
+    assert browser_lane_start.relayed_package({"args": relayed}) == "driver@1.0.0"
+    with pytest.raises(RuntimeError, match="names no npm package"):
+        browser_lane_start.relayed_package({"args": ["codex-mcp-proxy", "--command", "node", "--arg=server.js"]})

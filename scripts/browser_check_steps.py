@@ -13,9 +13,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from browser_fixture_person import Person
-from browser_lane_drivers import DRIVERS
-from browser_lane_home import Answer, Lane
-from browser_lane_start import fetched, installed
+from browser_lane_home import _SETTINGS, Answer, Lane, server_entry
+from browser_lane_start import fetched, installed, relayed_package
 
 # How long a stopped call may take to put its card in the queue.
 _CARD_SECONDS = 10.0
@@ -64,7 +63,9 @@ class Bench:
         if relayed:
             again = ("install", self.lane.tool, "--workspace", str(self.lane.workspace), "--json")
             installed(lambda: self.lane.guard(*again))
-            fetched(DRIVERS[self.lane.driver].package, self.lane.env, self.lane.workspace)
+            settings = self.lane.home / _SETTINGS[self.lane.tool]
+            _, entry = server_entry(self.lane.tool, self.lane.driver, settings)
+            fetched(relayed_package(entry), self.lane.env, self.lane.workspace)
         self.lane.start_agent()
 
     def answer(self, ask: dict[str, object], allow: bool, picture: str | None) -> list[str]:
