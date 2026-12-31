@@ -494,6 +494,10 @@ fn sync_blood_list(store: &BundleStore) -> Result<(), SyncError> {
 
 /// Download the list where Blood is used and record its state for
 /// `hol-guard status`.
+///
+/// Only the background service calls this. A command hook never waits for the
+/// network, so installs stay unchecked and the status shows no line until the
+/// first refresh after Guard has seen Blood.
 fn refresh_blood_list(store: &BundleStore, refreshed_at: &str) {
     use guard_command::blood_free_list::{verify, CACHE_KEY, STATUS_KEY};
     if !crate::runtime_known_vulnerable::uses_blood(&store.guard_home) {
