@@ -74,9 +74,12 @@ def _check(root: Path, wheel: Path, cleanup: ExitStack) -> None:
     assert console.is_file() and console.resolve().is_relative_to(prefix)
     assert module.is_relative_to(package) and native_root.is_relative_to(prefix)
     manifest_file = native_root / "runtime-manifest.json"
-    rubric = package / "guard/contracts/data/trust/mcp-baseline.v1.json"
+    trust_assets = tuple(
+        package / "guard/contracts/data/trust" / filename
+        for filename in ("mcp-baseline.v1.json", "instruction-baseline.v1.json", "instruction-rubric.v1.json")
+    )
     with ZipFile(wheel) as archive:
-        for installed in (module, manifest_file, rubric, Path(native_aibom_stored_export.__file__).resolve()):
+        for installed in (module, manifest_file, *trust_assets, Path(native_aibom_stored_export.__file__).resolve()):
             member = f"codex_plugin_scanner/{installed.relative_to(package).as_posix()}"
             assert installed.read_bytes() == archive.read(member), member
     status = abom_export.native_runtime_status()

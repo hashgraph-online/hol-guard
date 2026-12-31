@@ -99,6 +99,10 @@ runs:
       HOL_GUARD_NATIVE_BINARY: ${{ runner.temp }}/hol-guard-native-runtime/hol-guard-runtime.exe
       HOL_GUARD_NATIVE_REGRESSION: "1"
     run: uv run --no-sync pytest tests/test_native_policy_snapshot_direct_lane_windows.py tests/test_guard_mdm_windows_machine_context.py
+      tests/test_native_policy_snapshot_lane_turn.py::test_one_publisher_at_a_time_holds_the_turn
+      tests/test_native_policy_snapshot_lane_turn.py::test_a_waiting_publisher_stops_when_its_policy_is_out_of_date
+      tests/test_native_policy_snapshot_lane_turn.py::test_an_exited_process_leaves_its_turn
+      tests/test_native_policy_snapshot_lane_turn.py::test_an_unusable_lock_does_not_stop_a_publication
       tests/test_guard_daemon_harness_resident_host.py::test_workspace_readiness_uses_the_live_publication_then_falls_back_after_revocation --tb=short
     shell: pwsh
   - name: Run Windows Codex hook process-tree regressions

@@ -86,7 +86,7 @@ def test_the_hooks_around_one_call_name_it_the_same_way(tmp_path: Path, monkeypa
     class Session:
         tools_changed = 0
 
-        def request(self, _: dict[str, object]) -> tuple[float, dict[str, object]]:
+        def request(self, _: dict[str, object], *, seconds: float) -> tuple[float, dict[str, object]]:
             return 0.0, {"result": {"content": []}}
 
     named: list[object] = []

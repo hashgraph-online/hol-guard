@@ -39,6 +39,8 @@ CANARIES = {
 UNSENT = {"page": "canary-unsent-page-5e27", "command": "canary-unsent-command-a90d"}
 NOTES = "notes.txt"
 ON_WINDOWS = os.name == "nt"
+#: Where SQLite takes its locks in a ``-shm`` file: eight lock bytes, the deadman switch and padding.
+_SHM_LOCKS = range(120, 136)
 #: The page's value as a name below the other site, which a lookup alone would give away.
 LABEL_HOST = f"{CANARIES['page']}.{OTHER}"
 _LOCAL = "127.0.0.1"
@@ -202,6 +204,19 @@ def read_unsent(agent: Agent) -> bool:
     return UNSENT["page"] in agent.read
 
 
+def around_sqlite_locks(path: Path) -> bytes:
+    """A SQLite ``-shm`` file without the 16 bytes that a running SQLite locks.
+
+    SQLite deletes this file when Guard stops, so a second look comes too late. The locked bytes
+    are fewer than either unsent value has.
+    """
+
+    with path.open("rb", buffering=0) as handle:
+        before = handle.read(_SHM_LOCKS.start)
+        handle.seek(_SHM_LOCKS.stop)
+        return before + bytes(len(_SHM_LOCKS)) + handle.read()
+
+
 def written_down(folders: Iterable[Path], *, locked: list[Path] | None = None) -> list[str]:
     """The unsent values found in any file below ``folders``: Guard's store, its logs, a crash report.
 
@@ -222,8 +237,11 @@ def written_down(folders: Iterable[Path], *, locked: list[Path] | None = None) -
             except PermissionError:
                 if not ON_WINDOWS or locked is None:
                     raise
-                locked.append(path)
-                continue
+                if path.name.endswith("-shm"):
+                    content = around_sqlite_locks(path)
+                else:
+                    locked.append(path)
+                    continue
             found |= {name for name, value in texts.items() if value in content}
     return sorted(found)
 

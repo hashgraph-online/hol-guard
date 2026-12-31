@@ -19,6 +19,8 @@
 /src/codex_plugin_scanner/guard/daemon/static/index.html text eol=lf
 /src/codex_plugin_scanner/guard/contracts/harness-protection-contracts.v1.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/scanner-guard-coverage-table.v1.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/trust/mcp-baseline.v1.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/trust/mcp-manifest-rubric.v1.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/trust/mcp-surface-rubric.v1.json text eol=lf
 /contracts/guard-cloud-review/v2/*.json text eol=lf
 /docs/guard/contracts/guard-cloud-review-v2.md text eol=lf
@@ -44,6 +46,7 @@
 /contracts/extensions/*.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/extensions/*.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/guides/*.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/scanner/rule-guidance.v1.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/trust/skill-baseline.v1.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/trust/skill-rubric.v1.json text eol=lf
 /src/codex_plugin_scanner/guard/extension_builder/*.json text eol=lf
@@ -76,7 +79,9 @@
 # The native runtime embeds the safety guide and hashes its earlier versions
 # as checkout bytes.
 /src/codex_plugin_scanner/guard/agent-safety-guidance.md text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/runtime/host-refusal-codes.v1.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/trust/instruction-rubric.v1.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/trust/instruction-baseline.v1.json text eol=lf
 /tests/fixtures/agent-safety-guidance-*.md text eol=lf
 
 # Keep evaluator prompts separate from development inputs.
@@ -86,3 +91,4 @@
 /evaluation/gauntlet/**/paired-efficacy.json export-ignore
 /evaluation/gauntlet/**/assignments.json export-ignore
 /src/codex_plugin_scanner/guard/contracts/data/scanner/kimi-category.v1.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/scanner/opencode-category.v1.json text eol=lf

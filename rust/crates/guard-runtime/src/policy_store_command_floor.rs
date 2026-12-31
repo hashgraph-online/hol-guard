@@ -51,16 +51,32 @@ pub(crate) fn read_hook_acked_snapshot(
     state_base: &Path,
     verifier_key: &[u8; VERIFIER_KEY_BYTES],
 ) -> Option<PolicySnapshotV3> {
-    let (value, bytes) = read_private_json(
+    let (value, bytes) = read_acked_record(guard_home, state_base).ok()??;
+    authenticate_acked_record(value, &bytes, verifier_key)
+}
+
+/// The stored ACK record, not yet authenticated. An error is a record that
+/// could not be read; `None` is one that is not there.
+pub(crate) fn read_acked_record(
+    guard_home: &Path,
+    state_base: &Path,
+) -> Result<Option<(serde_json::Value, Vec<u8>)>, String> {
+    read_private_json(
         &state_base.join(SNAPSHOT_FILE_NAME),
         AUTHORITY_RECORD_MAX_BYTES,
         "state",
         guard_home,
     )
-    .ok()??;
+}
+
+pub(crate) fn authenticate_acked_record(
+    value: serde_json::Value,
+    bytes: &[u8],
+    verifier_key: &[u8; VERIFIER_KEY_BYTES],
+) -> Option<PolicySnapshotV3> {
     let snapshot = match value.get("schema")?.as_str()? {
         AUTHORITY_RECORD_SCHEMA => {
-            let record = authenticate_authority_record(&value, &bytes, verifier_key).ok()?;
+            let record = authenticate_authority_record(&value, bytes, verifier_key).ok()?;
             let candidate = record.snapshot?;
             if record.generation_floor != candidate.generation
                 || record.policy_digest != candidate.policy_digest

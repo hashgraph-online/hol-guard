@@ -12,6 +12,7 @@ _SCRIPTS = str(Path(__file__).resolve().parents[1] / "scripts")
 sys.path.insert(0, _SCRIPTS)
 try:
     import browser_lane_windows as lane
+    from browser_lane_drivers import relay_cause
 finally:
     # Other modules on this worker assert the scripts directory stays off the import path.
     sys.path[:] = [entry for entry in sys.path if entry != _SCRIPTS]
@@ -54,3 +55,13 @@ def test_the_stand_in_browser_keeps_the_whole_address(tmp_path: Path) -> None:
     address = "http://127.0.0.1:5474/requests#sign-in=abc1"
     subprocess.run([str(lane.opener(tmp_path, opened)), address], check=True, timeout=30)
     assert opened.read_text(encoding="utf-8").split() == [address]
+
+
+def test_a_missed_decision_names_the_relays_last_cause_and_nothing_else(tmp_path: Path) -> None:
+    log = tmp_path / "session.stderr"
+    assert relay_cause(log) == "not written"
+    log.write_text("a page said something\n", encoding="utf-8")
+    assert relay_cause(log) == "not named"
+    line = "hol-guard mcp-relay: no native decision: "
+    log.write_text(f"{line}first_cause\nother text\n{line}second_cause\n{line}Not a code\n", encoding="utf-8")
+    assert relay_cause(log) == "second_cause"

@@ -63,6 +63,8 @@ pub(crate) const POSTURE_RETIREMENT_PLAN_FEATURE: &str =
 pub(crate) const POSTURE_RESIDENT_CONFIRMATION_FEATURE: &str =
     "native-policy-snapshot-resident-confirmation-v1";
 
+#[path = "hook_watch_posture_ack.rs"]
+mod posture_ack;
 #[path = "policy_snapshot_resident_confirmation.rs"]
 pub(crate) mod resident_confirmation;
 const POSTURES: [&str; 3] = ["protected", "extra_careful", "watch"];
@@ -221,15 +223,15 @@ pub(crate) fn commit_posture_command(input: &[u8]) -> Result<Value, String> {
         .canonicalize()
         .map_err(|_| "native_policy_snapshot_posture_home_invalid".to_owned())?;
     let scope_digest = crate::policy_store::snapshot_scope_digest(&resolved_home.to_string_lossy());
-    let current_snapshot = || {
-        crate::policy_store::read_hook_acked_snapshot(&request.guard_home, &state_base, &key)
-            .filter(|snapshot| {
-                snapshot.generation == request.generation
-                    && snapshot.policy_digest == request.policy_digest
-                    && snapshot.scope_contract.scope_digest == scope_digest
-            })
-            .ok_or_else(|| "native_policy_snapshot_posture_ack_changed".to_owned())
+    let expected = posture_ack::Expected {
+        guard_home: &request.guard_home,
+        state_base: &state_base,
+        key: &key,
+        generation: request.generation,
+        policy_digest: &request.policy_digest,
+        scope_digest: &scope_digest,
     };
+    let current_snapshot = || expected.current();
     let snapshot = current_snapshot()?;
     if request
         .resident_confirmation

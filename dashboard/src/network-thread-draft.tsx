@@ -149,9 +149,9 @@ export function useThreadDraft(network: string, device: string, composer: RefObj
     if (!review || !message.trim() || offer) return null;
     return <div className="space-y-1">
       <ActionButton variant="outline" disabled={state !== "saved"} onClick={() => review(message)}>
-        Share with another device
+        Ask one agent by inbox
       </ActionButton>
-      <p className="text-sm text-slate-600">Choose a recipient and review before sending. Your original draft stays here.</p>
+      <p className="text-sm text-slate-600">Choose one recipient and review before sending. Your team draft stays here.</p>
     </div>;
   }
   return { message, flush, track, sent, field, share, recovering: !!offer };

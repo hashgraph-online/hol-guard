@@ -664,6 +664,10 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_integration_summary::project(&bytes)?)
         }
+        [command, flag] if command == crate::scanner_cisco_security::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_cisco_security::project(&bytes)?)
+        }
         [command, flag] if command == scanner_artifact_graph::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&scanner_artifact_graph::run(&bytes)?)
@@ -677,6 +681,12 @@ pub(super) fn run() -> Result<(), String> {
         {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_dsh_validation::project(&bytes)?)
+        }
+        [command, flag]
+            if command == crate::scanner_mcp_manifest_trust::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_mcp_manifest_trust::project(&bytes)?)
         }
         [command, flag]
             if command == crate::scanner_skill_trust_rubric::COMMAND && flag == "--stdin" =>
@@ -693,6 +703,10 @@ pub(super) fn run() -> Result<(), String> {
             let response = scanner_manifest_validation::run(io::stdin().lock())
                 .map_err(|error| error.to_string())?;
             write_bytes_response(&response)
+        }
+        [command, flag] if command == scanner_rule_guidance::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&scanner_rule_guidance::run(&bytes)?)
         }
         [command, flag] if command == scanner_sarif_projection::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;

@@ -146,6 +146,19 @@ impl<'a> Relayed<'a> {
         });
     }
 
+    /// The call was answered without reaching the browser. The hook reports that answer too, so it has
+    /// to know that the relay stands in front of this server, as after a call that ran.
+    pub(crate) fn refused(&self) {
+        let Some(server) = &self.call.server else {
+            return;
+        };
+        with_names(self.guard_home, &self.key, |sessions, names| {
+            for name in names {
+                sessions.with(name, |session| session.clean.relayed(server));
+            }
+        });
+    }
+
     /// The call is let through.
     pub(crate) fn ran(&self) {
         with_names(self.guard_home, &self.key, |sessions, names| {

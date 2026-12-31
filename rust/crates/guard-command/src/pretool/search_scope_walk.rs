@@ -17,6 +17,7 @@ use super::search_scope_late::out_of_time;
 use super::search_scope_listing::{inherited_tiers, listing_may_hold, read_listing};
 use super::search_scope_plain_skips::PlainSkips;
 use super::search_scope_tracked::{Tracked, TrackedFiles};
+use crate::shell_secret_read_links::LinkedCredentials;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
@@ -207,6 +208,15 @@ fn walk_scope_inner(
         tiers: Rc::new(tiers),
         beyond: false,
     }];
+    // A search that prints contents prints a credential under any name.
+    let linked = if names || listing {
+        LinkedCredentials::default()
+    } else {
+        super::search::linked_credentials(root, None, home.map(Path::new))
+    };
+    let prints_linked = |path: &Path| {
+        linked.hold(path) && !clearance.is_some_and(|clearance| clearance.clears(path))
+    };
     let mut inspected = 0_usize;
     let mut tracked = TrackedFiles::default();
     let mut nested_repositories = 0_usize;
@@ -409,6 +419,10 @@ fn walk_scope_inner(
                         || (selected && is_ignored(&tiers, &rendered, is_directory)?)
                         || PlainSkips::hit(&skips, &rendered, is_directory)))
             };
+            if searched && !is_directory && prints_linked(&path) {
+                *blocker = Some(path);
+                return Err(ScopeUnproven);
+            }
             if is_directory {
                 let beyond = beyond()?;
                 pending.push(PendingDirectory {

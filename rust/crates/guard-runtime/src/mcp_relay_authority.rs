@@ -13,13 +13,15 @@ use serde_json::{json, Map, Value};
 
 use crate::mcp_relay_catalog::{CatalogSnapshot, RelayCatalog};
 
-const BLOCKED_CODE: i64 = -32001;
+pub(crate) const BLOCKED_CODE: i64 = -32001;
 const NO_DECISION: &str = "HOL Guard could not obtain a native decision for this tool call.";
 const VERSION_SKEW: &str = "HOL Guard was updated while this MCP session was running, so this \
      session cannot decide the tool call. Restart the session, or run `hol-guard repair` if this \
      message returns.";
 const SYNC_FAILED: &str =
     "HOL Guard could not synchronize the MCP server notification stream before this tool call.";
+/// What the agent is told about a call that was not decided, and so never reached the server.
+pub(crate) const UNDECIDED: [&str; 3] = [NO_DECISION, VERSION_SKEW, SYNC_FAILED];
 
 /// A `tools/call` the authority allowed, bound to the catalog it saw.
 #[derive(Debug, Clone, PartialEq)]

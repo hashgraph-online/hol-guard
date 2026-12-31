@@ -21,11 +21,11 @@ export function NotePreview({ attachment, notes, app, setAttachment }: {
           className="block w-full rounded-lg border p-2"
           aria-label="Change attached note"
           value=""
-          onChange={(e) => setAttachment(notes.find((note) => note.note_id === e.target.value))}
+          onChange={(e) => setAttachment(notes[Number(e.target.value)])}
         >
           <option disabled value="">Choose another note</option>
-          {notes.filter((n) => n.note_id !== attachment.note_id).map((note) => (
-            <option key={note.note_id} value={note.note_id}>{received(note) && "Received · "}{note.text.slice(0, 80)}</option>
+          {notes.map((note, index) => note !== attachment && (
+            <option key={index} value={index}>{received(note) && "Received · "}{note.text.slice(0, 80)}</option>
           ))}
         </select>
       )}

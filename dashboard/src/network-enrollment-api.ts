@@ -1,7 +1,7 @@
 import { fetchWithGuardAuth, type AgentNetworkJoinRequest, type AgentNetworkJoinInvite as ManualInvite } from "./guard-api";
 
 type AgentNetworkJoinInvite = ManualInvite & {
-  reply_route?: { device: string; owner: string; recipient: string; signature: string };
+  reply_route?: { device: string; owner: string; recipient: string; signature: string; owner_questions?: true };
 };
 
 export class NetworkInviteRejected extends Error {}
@@ -37,9 +37,12 @@ export function readInvite(input: string): AgentNetworkJoinInvite | null {
     if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
     const { reply_route, ...fields } = value as Record<string, unknown>;
     if (!validFields(fields, inviteFields)) return null;
-    if (reply_route !== undefined && !validFields(reply_route, {
-      device: 128, owner: 512, recipient: 512, signature: 128,
-    })) return null;
+    if (reply_route !== undefined) {
+      if (!reply_route || typeof reply_route !== "object" || Array.isArray(reply_route)) return null;
+      const { owner_questions, ...route } = reply_route as Record<string, unknown>;
+      if (owner_questions !== undefined && owner_questions !== true) return null;
+      if (!validFields(route, { device: 128, owner: 512, recipient: 512, signature: 128 })) return null;
+    }
     const invite = value as AgentNetworkJoinInvite;
     if (!/^[a-f0-9]{64}$/.test(invite.owner_fingerprint_sha256)) return null;
     return invite;
