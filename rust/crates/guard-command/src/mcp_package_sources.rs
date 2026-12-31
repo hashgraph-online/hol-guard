@@ -1,21 +1,67 @@
 //! Source selectors and launcher configuration must not inherit default-source grants.
 
-use serde_json::json;
+use serde_json::{json, Value};
 
+use crate::contributed_mcp_decision::python_strip;
 use crate::mcp_decision::{package_launcher_name, package_token, stable_digest};
 
+const PACKAGE_CONFIG_ENV_PREFIXES: &[&str] = &["npm_config_", "yarn_", "uv_", "pip_", "pipx_"];
 const LEGACY_SOURCE_FLAGS: &[&str] = &["--registry", "--index-url", "--extra-index-url", "--index"];
 
 /// Whether a selector names one stable npm version, not a range or tag.
-/// npm reads `v1.2.3`, `=1.2.3` and `=v1.2.3` as that same single version.
+/// npm reads `v1.2.3` as that same single version.
 pub(crate) fn exact_stable_npm_version(value: &str) -> bool {
     let part = |s: &str| {
         !s.is_empty() && (s == "0" || !s.starts_with('0')) && s.bytes().all(|b| b.is_ascii_digit())
     };
-    let value = value.strip_prefix('=').unwrap_or(value);
     let value = value.strip_prefix('v').unwrap_or(value);
     let mut parts = value.split('.');
     (0..3).all(|_| parts.next().is_some_and(part)) && parts.next().is_none()
+}
+
+/// `_default_package_environment`.
+pub(crate) fn default_package_environment(env_keys: Option<&Value>, selected_npm: bool) -> bool {
+    let Some(Value::Array(keys)) = env_keys else {
+        return false;
+    };
+    if selected_npm && keys.len() > 256 {
+        return false;
+    }
+    keys.iter().all(|key| {
+        let Some(text) = key.as_str() else {
+            return false;
+        };
+        let stripped = python_strip(text);
+        if stripped.is_empty() {
+            return false;
+        }
+        let normalized = stripped.to_lowercase();
+        !(PACKAGE_CONFIG_ENV_PREFIXES
+            .iter()
+            .any(|prefix| normalized.starts_with(prefix))
+            || normalized.ends_with(":registry")
+            || (selected_npm
+                && (["bun_", "pnpm_config_", "corepack_"]
+                    .iter()
+                    .any(|prefix| normalized.starts_with(prefix))
+                    || matches!(
+                        normalized.as_str(),
+                        "home"
+                            | "userprofile"
+                            | "homedrive"
+                            | "homepath"
+                            | "appdata"
+                            | "localappdata"
+                            | "xdg_config_home"
+                            | "xdg_config_dirs"
+                            | "node_options"
+                            | "node_path"
+                            | "node_tls_reject_unauthorized"
+                            | "prefix"
+                            | "destdir"
+                            | "path"
+                    ))))
+    })
 }
 
 /// Recognize value-bearing source options in both source and package parsing.

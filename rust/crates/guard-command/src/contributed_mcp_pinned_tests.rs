@@ -325,6 +325,12 @@ fn a_prefixed_exact_version_needs_the_same_source_evidence() {
     );
     let id = identity_with_env_keys(&args, &["HOME".to_owned()]);
     assert_eq!(decide_one(&item, id, "review", "read", false), None);
+    // The parser keeps the `@` of these spellings in the name, so they never
+    // match the entry and stay under review.
+    for spelling in ["rei-skills@=6.2.0", "rei-skills@=v6.2.0"] {
+        let id = identity(&["-y", spelling, "mcp"]);
+        assert_eq!(decide_one(&item, id, "review", "read", false), None);
+    }
 }
 
 #[test]
@@ -356,7 +362,7 @@ fn unversioned_and_range_allow_keep_their_prior_environment_contract() {
 fn new_source_proof_guard_scope_is_exact_stable_npm_versions() {
     use crate::mcp_package_sources::exact_stable_npm_version;
 
-    for version in ["0.0.0", "1.2.3", "12.34.56", "v1.2.3", "=1.2.3", "=v1.2.3"] {
+    for version in ["0.0.0", "1.2.3", "12.34.56", "v1.2.3"] {
         assert!(exact_stable_npm_version(version), "{version}");
     }
     for version in [

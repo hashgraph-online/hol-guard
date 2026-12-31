@@ -73,7 +73,6 @@ const DIRECT_RESERVED: &[&str] = &[
 const DIRECT_VERSIONED_BASES: &[&str] = &[
     "java", "lua", "node", "nodejs", "perl", "php", "py", "python", "pythonw", "ruby",
 ];
-const PACKAGE_CONFIG_ENV_PREFIXES: &[&str] = &["npm_config_", "yarn_", "uv_", "pip_", "pipx_"];
 
 /// One packaged MCP contribution.
 pub struct Contribution<'a> {
@@ -115,7 +114,7 @@ pub fn contributions(program: &NativeCommandProgram) -> Vec<Contribution<'_>> {
         .collect()
 }
 
-fn python_strip(text: &str) -> &str {
+pub(crate) fn python_strip(text: &str) -> &str {
     text.trim_matches(python_is_whitespace)
 }
 
@@ -426,7 +425,10 @@ fn matches_package_launch_for_allow(
         && as_str(identity.get("package_source")) == Some("default")
         && as_str(identity.get("transport")) == Some("stdio")
         && registry_package_selector(identity.get("package_version"))
-        && default_package_environment(identity.get("env_keys"), selected_npm)
+        && crate::mcp_package_sources::default_package_environment(
+            identity.get("env_keys"),
+            selected_npm,
+        )
 }
 
 /// `_registry_package_selector`.
@@ -451,51 +453,6 @@ fn registry_package_selector(version: Option<&Value>) -> bool {
                 && bytes[bytes.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
         });
     first_ok && rest_ok && !archive
-}
-
-/// `_default_package_environment`.
-fn default_package_environment(env_keys: Option<&Value>, selected_npm: bool) -> bool {
-    let Some(Value::Array(keys)) = env_keys else {
-        return false;
-    };
-    if selected_npm && keys.len() > 256 {
-        return false;
-    }
-    keys.iter().all(|key| {
-        let Some(text) = key.as_str() else {
-            return false;
-        };
-        let stripped = python_strip(text);
-        if stripped.is_empty() {
-            return false;
-        }
-        let normalized = stripped.to_lowercase();
-        !(PACKAGE_CONFIG_ENV_PREFIXES
-            .iter()
-            .any(|prefix| normalized.starts_with(prefix))
-            || normalized.ends_with(":registry")
-            || (selected_npm
-                && (["bun_", "pnpm_config_", "corepack_"]
-                    .iter()
-                    .any(|prefix| normalized.starts_with(prefix))
-                    || matches!(
-                        normalized.as_str(),
-                        "home"
-                            | "userprofile"
-                            | "homedrive"
-                            | "homepath"
-                            | "appdata"
-                            | "localappdata"
-                            | "xdg_config_home"
-                            | "xdg_config_dirs"
-                            | "node_options"
-                            | "node_path"
-                            | "node_tls_reject_unauthorized"
-                            | "prefix"
-                            | "destdir"
-                            | "path"
-                    ))))
-    })
 }
 
 #[cfg(test)]
