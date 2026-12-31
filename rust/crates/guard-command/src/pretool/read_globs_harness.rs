@@ -128,6 +128,10 @@ fn harness_note(word: &str, path: &Path, context: super::super::super::PathConte
     super::readable_match(word, name, base, context)
         && std::fs::canonicalize(path).is_ok_and(|canonical| {
             notes::harness_home_document(&canonical, context.home_dir)
-                || crate::pretool::read_paths::agent_skill_document(&canonical, context.home_dir)
+                || (super::tilde_names_home(word, context)
+                    && crate::pretool::read_paths::agent_skill_document(
+                        &canonical,
+                        context.home_dir,
+                    ))
         })
 }

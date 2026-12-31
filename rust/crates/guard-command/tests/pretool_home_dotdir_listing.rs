@@ -2,6 +2,7 @@
 //! Name-only listings of home dot-directories that store no credentials
 //! proceed; credential stores, recursive walks, content reads and writes keep
 //! review.
+use crate::pretool_cd_into_tool_folders::action as shell_action;
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -332,7 +333,7 @@ fn patterns_over_agent_notes_read_as_their_files_do() {
             "head -3 ~/.codex/skills/*/SKILL.md",
         ] {
             assert_eq!(
-                action(&home, harness, command),
+                shell_action(&home, harness, command),
                 "allow",
                 "{harness}: {command}"
             );
@@ -347,7 +348,11 @@ fn note_folder_patterns_over_anything_else_keep_review() {
         std::fs::create_dir_all(home.join(".claude/skills")).unwrap();
         std::fs::create_dir_all(home.join(".agents/skills/key")).unwrap();
         std::os::unix::fs::symlink(home.join(target), home.join(link)).unwrap();
-        assert_ne!(action(&home, "claude-code", command), "allow", "{command}");
+        assert_ne!(
+            shell_action(&home, "claude-code", command),
+            "allow",
+            "{command}"
+        );
     };
     // One match that opens something else holds back the whole pattern.
     review(
@@ -374,6 +379,11 @@ fn note_folder_patterns_over_anything_else_keep_review() {
         ".ssh/config",
         "cat ~/.agents/skills/*/SKILL.md",
     );
+    // A quoted `~` is a folder of that name in the project, not the home.
+    let home = memory_home("note-glob-quoted");
+    std::fs::create_dir_all(home.join("work/project/~/.codex/plans")).unwrap();
+    let quoted = "cat '~/.codex/plans'/*.md";
+    assert_ne!(shell_action(&home, "claude-code", quoted), "allow");
     let home = memory_home("note-glob-other");
     std::fs::write(home.join(".codex/plans/credentials.json"), "{}\n").unwrap();
     std::fs::write(home.join(".codex/plans/.private.md"), "# Private\n").unwrap();
@@ -387,7 +397,11 @@ fn note_folder_patterns_over_anything_else_keep_review() {
         "ln -s ~/.ssh/config ~/.codex/plans/k.md; cat ~/.codex/plans/*.md",
         "sed -i s/a/b/ ~/.codex/plans/t*.md",
     ] {
-        assert_ne!(action(&home, "claude-code", command), "allow", "{command}");
+        assert_ne!(
+            shell_action(&home, "claude-code", command),
+            "allow",
+            "{command}"
+        );
     }
 }
 

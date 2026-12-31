@@ -215,9 +215,7 @@ fn skill_folder(directory: &str, context: super::super::PathContext<'_>) -> bool
 /// directory it is, so a link never stands in for one, and every match still
 /// has to clear the per-file rule below.
 fn note_folder(directory: &str, context: super::super::PathContext<'_>) -> bool {
-    // `~` is the shell's HOME, so it names the folder checked here only while
-    // that is the home this proof reads.
-    if directory.starts_with('~') && !context.shell_home_matches {
+    if !tilde_names_home(directory, context) {
         return false;
     }
     directory_path(directory, context)
@@ -227,6 +225,17 @@ fn note_folder(directory: &str, context: super::super::PathContext<'_>) -> bool 
             super::super::directory_targets::notes::verified_note_directory_target(base, context)
                 .is_some()
         })
+}
+
+/// Whether a leading `~` in `word` can only mean the home this proof reads.
+/// The shell expands it from its own HOME, and does not expand a quoted one,
+/// which names an entry called `~` in the working directory instead.
+fn tilde_names_home(word: &str, context: super::super::PathContext<'_>) -> bool {
+    !word.starts_with('~')
+        || (context.shell_home_matches
+            && context
+                .cwd
+                .is_some_and(|cwd| std::fs::symlink_metadata(Path::new(cwd).join("~")).is_err()))
 }
 
 /// The literal read of a missing name is admitted on the listing rule, so a
