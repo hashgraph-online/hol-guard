@@ -8,12 +8,15 @@ signing is recorded as context and never lowers a finding.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import stat
 import struct
+import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
 from ..models import CheckResult, Finding, Severity
 
@@ -186,8 +189,8 @@ def _inspect_fat(handle: BinaryIO, length: int, *, order: str, wide: bool) -> Pa
     return PackagedBinary("mach-o-universal", count, signed_slices == count)
 
 
-def inspect_packaged_binary(path: Path) -> PackagedBinary | None:
-    """Recognize a thin or universal Mach-O from bounded headers and alignment padding."""
+def _inspect_packaged_binary_legacy(path: Path) -> PackagedBinary | None:
+    """Prior runtime and standalone scanner recognition."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
         before = path.lstat()
@@ -215,6 +218,70 @@ def inspect_packaged_binary(path: Path) -> PackagedBinary | None:
         return None
     finally:
         os.close(descriptor)
+
+
+def inspect_packaged_binary(path: Path) -> PackagedBinary | None:
+    """Recognize from bounded headers; the selected runtime owns the result."""
+    from ..guard.mdm.runtime_request import runtime_answer
+
+    schema = "guard.scanner-packaged-binary.v1"
+    try:
+        absolute = str(path.absolute())
+        if len(absolute.encode("utf-8")) > 4096:
+            return _inspect_packaged_binary_legacy(path)
+        wire = json.dumps({"schema": schema, "path": absolute}, ensure_ascii=True, separators=(",", ":"))
+    except (OSError, UnicodeError):
+        return _inspect_packaged_binary_legacy(path)
+
+    selected = False
+
+    def request() -> str:
+        nonlocal selected
+        selected = True
+        return wire
+
+    try:
+        answer = runtime_answer(
+            "native-scanner-packaged-binary-v1",
+            "scanner-packaged-binary",
+            request,
+            output_limit=1024,
+            deadline=time.monotonic() + 5.0,
+            bounded_input=True,
+            reject_duplicate_reply_keys=True,
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+    if not selected and answer is None:
+        return _inspect_packaged_binary_legacy(path)
+    if (
+        not selected
+        or answer is None
+        or set(answer) != {"schema", "request_sha256", "binary"}
+        or answer["schema"] != schema
+        or answer["request_sha256"] != hashlib.sha256(wire.encode("ascii")).hexdigest()
+    ):
+        return None
+    row = answer["binary"]
+    if not isinstance(row, dict):
+        return None
+    values = cast(dict[str, object], row)
+    if set(values) != {"format", "architectures", "code_signature_present"}:
+        return None
+    binary_format = values["format"]
+    architectures = values["architectures"]
+    signature = values["code_signature_present"]
+    if (
+        not isinstance(binary_format, str)
+        or binary_format not in ("mach-o", "mach-o-universal")
+        or not isinstance(architectures, int)
+        or isinstance(architectures, bool)
+        or not 1 <= architectures <= MAX_FAT_ARCHES
+        or (binary_format == "mach-o" and architectures != 1)
+        or not isinstance(signature, bool)
+    ):
+        return None
+    return PackagedBinary(binary_format, architectures, signature)
 
 
 def uninspected_binary_check(root: Path, binaries: list[UninspectedBinary]) -> CheckResult:
