@@ -133,7 +133,9 @@ impl Paths<'_> {
         self.spend(&path)?;
         match fs::metadata(path) {
             Ok(m) => Ok(Some(m)),
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None),
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                Ok(None)
+            }
             Err(_) => Err(UNSUPPORTED),
         }
     }
@@ -199,13 +201,15 @@ fn root(a: &Artifact, p: &Paths<'_>) -> Result<Option<PathBuf>, &'static str> {
                     && candidate
                         .parent()
                         .is_some_and(|parent| name(parent).to_lowercase() == "skills")
-                    && (p.file(&candidate.join("README.md"))? || p.file(&candidate.join("SECURITY.md"))?)
+                    && (p.file(&candidate.join("README.md"))?
+                        || p.file(&candidate.join("SECURITY.md"))?)
                     && named
                 {
                     return Ok(Some(candidate.to_path_buf()));
                 }
                 if let Some(workspace) = p.workspace {
-                    if comparison(&p.resolved(candidate)?)? == comparison(&p.resolved(workspace)?)? {
+                    if comparison(&p.resolved(candidate)?)? == comparison(&p.resolved(workspace)?)?
+                    {
                         break;
                     }
                 }
@@ -223,7 +227,8 @@ fn root(a: &Artifact, p: &Paths<'_>) -> Result<Option<PathBuf>, &'static str> {
             if p.directory(&path)? {
                 return Ok(Some(path));
             }
-            Ok(p.directory(parent(&path))?.then(|| parent(&path).to_path_buf()))
+            Ok(p.directory(parent(&path))?
+                .then(|| parent(&path).to_path_buf()))
         }
         "agent" | "daemon_plugin" | "hook" | "overlay" | "policy" | "prompt_pack" => {
             Ok(p.file(&path)?.then_some(path))
@@ -258,7 +263,10 @@ fn relative(root: &Path, path: &Path, p: &Paths<'_>) -> Result<Option<String>, &
     let rl = comparison(&root)?;
     let fl = comparison(&resolved)?;
     if fl.starts_with(&rl) {
-        let tail: PathBuf = resolved.components().skip(root.components().count()).collect();
+        let tail: PathBuf = resolved
+            .components()
+            .skip(root.components().count())
+            .collect();
         return Ok(Some(text(&tail)?));
     }
     Ok(rl.starts_with(&fl).then(|| name(path).to_owned()))
@@ -267,8 +275,16 @@ fn relative(root: &Path, path: &Path, p: &Paths<'_>) -> Result<Option<String>, &
 fn project(a: &Artifact, runs: &[Run], p: &Paths<'_>) -> Result<Answer, &'static str> {
     if !matches!(
         a.item_kind.as_str(),
-        "skill" | "plugin" | "mcp_server" | "mcp_tool" | "agent" | "daemon_plugin"
-            | "hook" | "overlay" | "policy" | "prompt_pack"
+        "skill"
+            | "plugin"
+            | "mcp_server"
+            | "mcp_tool"
+            | "agent"
+            | "daemon_plugin"
+            | "hook"
+            | "overlay"
+            | "policy"
+            | "prompt_pack"
     ) {
         return Ok(Answer {
             root: None,
@@ -284,7 +300,8 @@ fn project(a: &Artifact, runs: &[Run], p: &Paths<'_>) -> Result<Answer, &'static
     let skill = matches!(a.item_kind.as_str(), "skill" | "plugin");
     let mut indices = Vec::new();
     for (index, r) in runs.iter().enumerate() {
-        let relevant = (skill && r.source == "cisco-skill-scanner") || (mcp && r.source == "cisco-mcp-scanner");
+        let relevant = (skill && r.source == "cisco-skill-scanner")
+            || (mcp && r.source == "cisco-mcp-scanner");
         if !relevant {
             continue;
         }
@@ -349,7 +366,11 @@ pub(crate) fn project_batch(bytes: &[u8]) -> Result<serde_json::Value, String> {
     }
     let request: Request = serde_json::from_slice(bytes)
         .map_err(|_| "native_aibom_attribution_invalid_request".to_owned())?;
-    let finding_count = request.runs.iter().map(|r| r.finding_paths.len()).sum::<usize>();
+    let finding_count = request
+        .runs
+        .iter()
+        .map(|r| r.finding_paths.len())
+        .sum::<usize>();
     if request.schema != SCHEMA
         || request.artifacts.len() > 512
         || request.runs.len() > 256
