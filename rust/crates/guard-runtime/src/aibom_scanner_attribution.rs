@@ -353,8 +353,8 @@ fn project(a: &Artifact, runs: &[Run], p: &Paths<'_>) -> Result<Answer, &'static
             if let Some(file) = file {
                 // The caller may supply thousands of findings. Reserve a
                 // conservative JSON size before retaining each relative name.
-                finding_bytes = finding_bytes
-                    .saturating_add(file.len().saturating_mul(6).saturating_add(64));
+                finding_bytes =
+                    finding_bytes.saturating_add(file.len().saturating_mul(6).saturating_add(64));
                 if finding_bytes > MAX_OUTPUT {
                     return Err(BUDGET);
                 }

@@ -245,5 +245,7 @@ fn budget_refusal_is_local_to_the_entry_and_preserves_completed_results() {
     let paths = paths(dir.path());
     let marker = serde_json::to_vec(&Entry::BudgetExhausted).unwrap().len() + 1;
     let entries = project_entries(&artifacts, &[], &paths, 256 + artifacts.len() * marker).unwrap();
-    assert!(entries.iter().all(|entry| matches!(entry, Entry::BudgetExhausted)));
+    assert!(entries
+        .iter()
+        .all(|entry| matches!(entry, Entry::BudgetExhausted)));
 }
