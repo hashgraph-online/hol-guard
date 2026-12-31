@@ -19,7 +19,7 @@ import { InviteShortcut, reviewClusterRequest, NetworkJoinPanel } from "./networ
 import { ClusterAccess, ClusterCreateForm } from "./network-membership";
 import { WorkspacePageHeader } from "./workspace-page-header";
 import { keyStatus, NetworkDiagnostics } from "./network-diagnostics";
-import { NetworkSwarm } from "./network-swarm";
+import { LinkedInboxes, NetworkSwarm } from "./network-swarm";
 import { useNetworkDraft } from "./use-network-draft";
 import { NetworkProfiles, useEnrollmentScope } from "./network-profiles";
 
@@ -86,6 +86,8 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const savedNetwork = !status?.enabled || status.recovery_required ? undefined :
     localNetworks.find((network) => network.network_id === routeNetworkId);
   const selectedNetwork = statusUnavailable ? undefined : savedNetwork;
+  const inboxes = status?.recovery_required ? undefined : selectedNetwork?.context_recipients;
+  const linkedInboxes = inboxes?.length ? <LinkedInboxes recipients={inboxes} open={() => openContext()} /> : null;
   const needsPeer = savedNetwork && !savedNetwork.context_recipients?.length &&
     !savedNetwork.pending_context_sends?.length && !savedNetwork.mls_epoch_update_required;
   function tabRef(value: string) {
@@ -429,7 +431,8 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
               ? request => showContext({ request, connect: !!needsPeer }) : undefined}
             canStart={savedNetwork.can_start_codex === true} canStartOmp={savedNetwork.can_start_omp === true} settings={localPicker && canAdd && !status?.recovery_required ? openCigarSettings : undefined}
             rosterReady={rosterState==="ready"} nativeSetup={savedNetwork.local_app_setup === true} device={savedNetwork.device_enrollment_ref} apps={roster.filter(a=>a.state==="local").map(a=>a.provider)} /></Suspense>}
-        <NetworkSwarm key={savedNetwork.network_id} clusterName={networkLabel(savedNetwork)} agents={roster}
+        {linkedInboxes}
+        <NetworkSwarm key={savedNetwork.network_id} clusterName={networkLabel(savedNetwork)} agents={roster} hasInboxes={!!linkedInboxes}
           canAdd={canAdd} manageApp={localPicker && canAdd ? app => openAgentPicker(route, app) : undefined} retry={() => setRosterRevision(v => v + 1)}
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
         {savedNetwork.mls_epoch_update_required && <p role="status">{keyStatus(savedNetwork)}</p>}
@@ -474,6 +477,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
             checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} onNavigate={props.onNavigate} />
           {!selectedNetwork?.local_app_setup && <DesktopAppHints apps={status.desktop_apps} onReview={selectedNetwork ? () => openContext() : undefined} />}
         </div> : null}
+    {activeTab === "agents" && linkedInboxes}
     {savedNetwork && !savedNetwork.can_invite && activeTab === "agents" && profiles}
     {activeTab === 'agents' && !localPicker && rosterState === 'failed' && <div role="status">
       Guard could not read the live agent roster. <ActionButton variant="quiet" onClick={() => setRosterRevision(v => v + 1)}>Retry app list</ActionButton>
@@ -494,7 +498,10 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           </option>)}
         </select>
       </label>
-      <input aria-label="Agent id" placeholder="Agent id" value={agentForm.agent_id} onChange={(event) => setAgentForm((form) => ({ ...form, agent_id: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Display name" placeholder="Display name" value={agentForm.display_name} onChange={(event) => setAgentForm((form) => ({ ...form, display_name: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Provider" placeholder="Provider" value={agentForm.provider} onChange={(event) => setAgentForm((form) => ({ ...form, provider: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Fingerprint sha256" placeholder="Fingerprint SHA-256" value={agentForm.fingerprint_sha256} onChange={(event) => setAgentForm((form) => ({ ...form, fingerprint_sha256: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Capability digest" placeholder="Capability digest" value={agentForm.capability_digest} onChange={(event) => setAgentForm((form) => ({ ...form, capability_digest: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Public key" placeholder="Public key, base64url" value={agentForm.public_key} onChange={(event) => setAgentForm((form) => ({ ...form, public_key: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><div className="sm:col-span-2 flex justify-end"><ActionButton disabled={!canRegister || Object.values(agentForm).some((value) => !value.trim())} onClick={pairAgent}>{pairing ? "Registering…" : "Register securely"}</ActionButton></div></fieldset> : null}</div><div className="mt-4 space-y-3">{rosterState === 'loading' ? <p role={localPicker ? undefined : "status"}>Loading agents…</p> : rosterState !== 'ready' ? null : roster.length === 0 ? <p className="text-sm text-slate-500">{routeNetworkId ? "No agents in this Cluster yet." : "No agents on this device yet."}</p> : roster.map(agent => (
+      <input aria-label="Agent id" placeholder="Agent id" value={agentForm.agent_id} onChange={(event) => setAgentForm((form) => ({ ...form, agent_id: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Display name" placeholder="Display name" value={agentForm.display_name} onChange={(event) => setAgentForm((form) => ({ ...form, display_name: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Provider" placeholder="Provider" value={agentForm.provider} onChange={(event) => setAgentForm((form) => ({ ...form, provider: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Fingerprint sha256" placeholder="Fingerprint SHA-256" value={agentForm.fingerprint_sha256} onChange={(event) => setAgentForm((form) => ({ ...form, fingerprint_sha256: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Capability digest" placeholder="Capability digest" value={agentForm.capability_digest} onChange={(event) => setAgentForm((form) => ({ ...form, capability_digest: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><input aria-label="Public key" placeholder="Public key, base64url" value={agentForm.public_key} onChange={(event) => setAgentForm((form) => ({ ...form, public_key: event.target.value }))} className="rounded-lg border px-3 py-2 text-sm" /><div className="sm:col-span-2 flex justify-end"><ActionButton disabled={!canRegister || Object.values(agentForm).some((value) => !value.trim())} onClick={pairAgent}>{pairing ? "Registering…" : "Register securely"}</ActionButton></div></fieldset> : null}</div><div className="mt-4 space-y-3">
+      {rosterState === 'loading' && <p role={localPicker ? undefined : "status"}>Loading agents…</p>}
+      {rosterState === 'ready' && !roster.length && !linkedInboxes && <p className="text-sm text-slate-500">{routeNetworkId ? "No agents in this Cluster yet." : "No agents on this device yet."}</p>}
+      {rosterState === 'ready' && roster.map(agent => (
         <NetworkAgentRecord key={JSON.stringify([agent.network_id, agent.agent_id, agent.fingerprint_prefix, agent.state])} agent={agent} change={changeAgent} cluster={clusterNames.get(agent.network_id)} />
       ))}</div></section> : null}
     {activeTab === 'audit' ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-4 sm:p-6" aria-live="polite">

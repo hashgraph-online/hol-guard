@@ -1,12 +1,15 @@
 //! Headless counterpart of the dashboard's invited-device setup.
 //! Keep owner credentials, device proofs and pairing material inside Guard.
 use super::*;
+use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource, ManagedPolicyStatus};
+use guard_command::egress_caller_policy::HostedInboxPolicy;
 mod questions;
 pub(crate) use questions::Endpoint;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum Step {
+    CheckConnection {},
     CheckQuestion {},
     CheckOwnerQuestion {},
     ReplyToOwner {
@@ -28,8 +31,41 @@ enum Step {
     },
 }
 
-pub(crate) fn run(home: &Path, input: &[u8]) -> Value {
-    match setup(home, input) {
+thread_local! {
+    static HOSTED: std::cell::RefCell<Option<HostedInboxPolicy>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn brokered<T>(sync: impl FnMut() -> Result<T, SyncError>) -> Result<T, SyncError> {
+    HOSTED.with_borrow(|policy| match policy {
+        None => crate::cloud_bundle_fetch::brokered(sync),
+        Some(policy) => {
+            if load_managed_policy(&ManagedPolicySource::native()).status
+                != ManagedPolicyStatus::Absent
+            {
+                return Err(SyncError::Failed("inbox_policy_changed".into()));
+            }
+            crate::cloud_bundle_fetch::brokered_with_policy(sync, policy)
+        }
+    })
+}
+
+pub(crate) fn run(home: &Path, input: &[u8], hosted: bool) -> Value {
+    if hosted {
+        if let Err((_, failure)) = gate(home) {
+            return failure;
+        }
+        if load_managed_policy(&ManagedPolicySource::native()).status != ManagedPolicyStatus::Absent
+        {
+            return json!({"error":"use_managed_network"});
+        }
+        let Some(policy) = HostedInboxPolicy::from_environment() else {
+            return json!({"error":"hosted_network_unavailable"});
+        };
+        HOSTED.set(Some(policy));
+    }
+    let result = setup(home, input);
+    HOSTED.set(None);
+    match result {
         Ok(result) => result,
         Err((_, failure)) => {
             json!({"error":failure["error"].as_str().unwrap_or("inbox_unavailable")})
@@ -44,6 +80,19 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
     }
     gate(home)?;
     let step: Step = serde_json::from_slice(input).map_err(|_| invalid())?;
+    if matches!(step, Step::CheckConnection {}) {
+        return match brokered(|| {
+            let reachable = agent_network_transport::inbox_reachable();
+            if guard_command::egress_broker::needs_pending() {
+                Err(SyncError::Pending)
+            } else {
+                Ok(reachable)
+            }
+        }) {
+            Ok(true) => Ok(json!({"state":"reachable"})),
+            _ => Err((503, json!({"error":"inbox_connection_failed"}))),
+        };
+    }
     let owner = Owner::start(home)?;
     let profile = owner
         .recipient_profile()
@@ -51,6 +100,7 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
     let mut body =
         json!({"profile_version":1,"scope":profiles::scope(&owner),"profile_id":profile});
     match step {
+        Step::CheckConnection {} => Err(invalid()),
         Step::CheckQuestion {} => questions::process(home, &owner, questions::Kind::Check, None),
         Step::CheckOwnerQuestion {} => {
             questions::process(home, &owner, questions::Kind::Owner, None)

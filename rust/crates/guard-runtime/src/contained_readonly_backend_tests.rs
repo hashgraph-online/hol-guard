@@ -101,3 +101,64 @@ fn only_a_node_run_under_bubblewrap_takes_nodes_memory_bounds() {
         assert!(!node_memory(&plan(BUBBLEWRAP, profile)), "{profile}");
     }
 }
+
+#[test]
+fn a_plan_that_makes_a_folder_to_write_is_prepared_only_once() {
+    assert!(tried_again(&plan(BUBBLEWRAP, NODE_TEST_PROFILE)));
+    let mut build = plan(BUBBLEWRAP, NODE_BUILD_PROFILE);
+    build.output_roots = vec!["/work/dist".to_owned()];
+    assert!(!tried_again(&build));
+}
+
+/// How often the launch was prepared when each attempt failed with `code`.
+#[cfg(target_os = "linux")]
+fn attempts_failing_with(code: &str) -> usize {
+    let mut attempts = 0;
+    let answer = twice_when_slow(|| {
+        attempts += 1;
+        Err(unavailable(code))
+    });
+    assert!(answer.is_err_and(|failure| failure.message.contains(code)));
+    attempts
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_launch_that_ran_out_of_time_reading_folders_is_prepared_once_more() {
+    let mut attempts = 0;
+    let answer = twice_when_slow(|| {
+        attempts += 1;
+        if attempts == 1 {
+            Err(unavailable("native_budget_spent_after_workspace_index"))
+        } else {
+            Ok(json!(["bwrap"]))
+        }
+    });
+    assert!(answer.is_ok_and(|words| words == json!(["bwrap"])));
+    assert_eq!(attempts, 2);
+    for code in [
+        "native_budget_spent_after_images",
+        "native_budget_spent_after_runtime_roots",
+        "native_budget_spent_after_workspace_index",
+        "native_budget_spent_after_system_index",
+        "native_budget_spent_after_aliases",
+    ] {
+        assert_eq!(attempts_failing_with(code), 2, "{code}");
+    }
+}
+
+/// A plan may already be on disk after the last reading step, and any other refusal is an
+/// answer about the run, not about the disk.
+#[cfg(target_os = "linux")]
+#[test]
+fn no_other_refusal_is_tried_again() {
+    for code in [
+        "native_budget_spent_before_images",
+        "native_budget_spent_after_mapping_evidence",
+        "native_budget_spent_after_plan_write",
+        "native_request_context_budget_exceeded",
+        "invalid_reply",
+    ] {
+        assert_eq!(attempts_failing_with(code), 1, "{code}");
+    }
+}

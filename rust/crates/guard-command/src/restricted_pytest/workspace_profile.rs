@@ -14,7 +14,7 @@ use crate::restricted_pytest::git_folders;
 #[path = "workspace_profile_control.rs"]
 mod control;
 pub use control::{carries_server_setting, server_setting};
-use control::{guard_home_paths, served_ports};
+use control::{guard_home_paths, port_rules};
 #[path = "workspace_profile_git_seal.rs"]
 mod git_seal;
 #[path = "workspace_profile_links.rs"]
@@ -346,6 +346,15 @@ pub(super) fn loopback_rules(ports: &[u16]) -> Vec<String> {
         .collect()
 }
 
+/// The line for a program that only connects to its port. No server in the box
+/// can answer there, so nothing beside the program has to be read for one.
+pub(super) fn connect_rules(ports: &[u16]) -> Vec<String> {
+    ports
+        .iter()
+        .map(|port| format!("(allow network-outbound (remote ip \"localhost:{port}\"))"))
+        .collect()
+}
+
 fn regex_rule(operations: &str, pattern: &str) -> String {
     format!("(deny {operations} (regex {}))", seatbelt_string(pattern))
 }
@@ -656,11 +665,11 @@ pub(super) fn compose_with(
     // on may have changed since the command was judged.
     let home = std::env::var("HOME").ok();
     if !input.withhold_served_ports {
-        lines.extend(loopback_rules(&served_ports(
+        lines.extend(port_rules(
             &input.command,
             input.cwd.to_str(),
             home.as_deref(),
-        )));
+        ));
     }
     lines.extend(grant.network.iter().cloned());
     // The egress broker, when the run has a session: its port is the one

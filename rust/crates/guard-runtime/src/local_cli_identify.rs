@@ -557,7 +557,7 @@ fn strip_windows_suffix(name: &str) -> String {
     base
 }
 
-fn is_interpreter_name(name: &str) -> bool {
+pub(crate) fn is_interpreter_name(name: &str) -> bool {
     let base = strip_windows_suffix(name);
     INTERPRETER_NAMES.contains(&base.as_str()) || base.starts_with("python3.")
 }

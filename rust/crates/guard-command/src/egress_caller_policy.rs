@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 #[path = "egress_resolved_policy.rs"]
 mod resolved;
-pub use resolved::ManagedEgressPolicy;
+pub use resolved::{HostedInboxPolicy, ManagedEgressPolicy};
 
 /// `platform_system_proxies` runs one short-lived probe; past this it is a
 /// read of OS configuration that did not answer, which is "no proxy".

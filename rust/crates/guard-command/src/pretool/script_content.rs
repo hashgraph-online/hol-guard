@@ -32,6 +32,8 @@ pub(in crate::pretool) mod linked_modules;
 mod local_servers;
 mod loopback;
 mod loopback_bases;
+mod loopback_clients;
+mod node_comments;
 mod pure_urllib;
 mod python_comments;
 mod python_path_entries;
@@ -823,6 +825,8 @@ fn assess_programs(
         return findings;
     };
     let segments = segments.as_slice();
+    // `text` may read a background job as a step that ends first.
+    let asked = model.normalized_text.as_str();
     let stdin = Stdin::new(&text);
     for (index, segment) in segments.iter().enumerate() {
         let Some((language, program, remote)) = launch::launched_program(segment) else {
@@ -895,11 +899,7 @@ fn assess_programs(
         // A script file the sandbox runs from the workspace may earn the
         // loopback grant too; one fed on standard input does not.
         let workspace_script = match &entry {
-            Entry::File(path) => {
-                script_file
-                    && loopback::in_working_directory(path, context)
-                    && !loopback::may_rewrite(segments, index)
-            }
+            Entry::File(path) => script_file && loopback::in_working_directory(path, context),
             Entry::Text { .. } => false,
         };
         let fed_python = fed_text && language == Language::Python;
@@ -938,10 +938,12 @@ fn assess_programs(
             found.mark_unread();
         }
         let complete = complete && !paths.unread;
-        if (inline || workspace_script) && complete && language == Language::Node {
-            found.loopback = loopback::kept_on_this_machine(segments, index, &sources, context)
-                .then(|| loopback::program_ports(&sources, context.home_dir))
-                .flatten();
+        let bound = inline
+            || (workspace_script
+                && loopback_clients::runs_as_read(asked, segments, index, &sources));
+        if bound && complete && language == Language::Node {
+            found.loopback = loopback_clients::port_use(asked, segments, index, &sources, context)
+                .and_then(|_| loopback::program_ports(&sources, context.home_dir));
         }
         found.sources = sources;
         found.language = Some(language);

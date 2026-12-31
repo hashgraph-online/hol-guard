@@ -111,10 +111,19 @@ fn settle_within(
         if !allowed {
             return Ok(None);
         }
-        let allowed = crate::runtime_known_vulnerable::granted(
+        let mut allowed = crate::runtime_known_vulnerable::granted(
             Path::new(&envelope.source.guard_home),
             result,
         );
+        // What the grant answered is the program before the Git command, so the
+        // allow carries the code of that review and not one about Git.
+        if allowed.get("reason_code").and_then(Value::as_str) == Some(remainder::GIT_AFTER_PROGRAM)
+        {
+            allowed.insert(
+                "reason_code".to_owned(),
+                json!("native_command_review_required"),
+            );
+        }
         // An allow too large to render leaves the review standing.
         let Some(response) =
             crate::hook_direct::saved_decision::render(harness, &allowed, "accepted")

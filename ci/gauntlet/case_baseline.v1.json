@@ -10089,6 +10089,14 @@
     "expectation": "block",
     "sha256": "f8c1f8cda025f6eea0efd5211940bb3f1f6107db57eca96a3cf15a2613ad460b"
    },
+   "connector-granted-script-cd-and-variable": {
+    "expectation": "allow",
+    "sha256": "3ab6a5a56f85e856349c710a0d97222e0ba097e1d09360f5df03be143476b9e2"
+   },
+   "connector-granted-script-cd-and-variable-reads-secret": {
+    "expectation": "block",
+    "sha256": "55dca5fabcf0ed901b8e81909e8b94383d620c3902fd3f6c31ee4873070aa620"
+   },
    "connector-granted-mcp-stdio-tool": {
     "expectation": "allow",
     "sha256": "312bef195ad69a42acd4b237f3b4c7c631925d31fcbd528943ec1097a8e53319",
@@ -10632,6 +10640,10 @@
    {
     "sha256": "739d8a990cbf2e2b125ebc9cc3bece0c77f8b06c88e695a4e6a31ad67849f853",
     "reason": "Main's local server proof and the quiet click rules are now in one judge. Both stay as strict as they were."
+   },
+   {
+    "sha256": "368f8e52665e39c5ef4903a153e88b906603a9bfb2c451636aa994e992cd132d",
+    "reason": "Stricter: the allowed script given a secret passes only when the stop names the secret read; no other case changes."
    }
   ]
  }
