@@ -295,6 +295,8 @@ pub mod redacted_command_tokens;
 mod runtime_read_paths;
 #[path = "../../guard-command/src/secret_path_probe.rs"]
 pub mod secret_path_probe;
+#[path = "../../guard-command/src/secret_path_walk.rs"]
+mod secret_path_walk;
 #[path = "../../guard-command/src/sed_substitution.rs"]
 mod sed_substitution;
 // Static shell rule-source modules keep their original crate-root paths.
