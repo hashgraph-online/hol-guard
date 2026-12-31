@@ -132,6 +132,18 @@ def test_installed_plugin_release_evidence_current_or_prior(tmp_path: Path, monk
     assert _selected_identity(kind) == selected
 
 
+def test_installed_codex_hygiene_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.scanner_best_practices_category_installed_support import assert_installed_best_practices
+    from tests.scanner_operational_security_category_installed_support import assert_installed_operational
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    wheel = Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"])
+    assert_installed_best_practices(kind, tmp_path, monkeypatch, wheel, selected[0])
+    assert_installed_operational(kind, tmp_path, monkeypatch, wheel, selected[0])
+    assert _selected_identity(kind) == selected
+
+
 def test_installed_scanner_score_decision_current_or_prior(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.scanner_score_decision_installed_support import assert_installed_score_decision
 

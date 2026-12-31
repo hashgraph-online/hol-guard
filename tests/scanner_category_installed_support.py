@@ -197,7 +197,9 @@ def assert_installed_categories(
     assert result == expected
     expected_calls = [*categories, "marketplace", *categories, "claude", "claude"]
     if kind == "current":
-        assert [name for name in calls if name != "code-quality"] == expected_calls
+        assert [
+            name for name in calls if name not in {"code-quality", "operational-security", "best-practices"}
+        ] == expected_calls
         assert calls.count("code-quality") == 3
     else:
         assert calls == []

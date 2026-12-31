@@ -1,0 +1,261 @@
+{
+  "schema": "guard.best-practices-rubric.v1",
+  "checks": {
+    "readme": {
+      "pass": [
+        "README.md found",
+        3,
+        true,
+        true,
+        true,
+        "README.md found",
+        null
+      ],
+      "missing": [
+        "README.md found",
+        3,
+        false,
+        true,
+        true,
+        "README.md not found",
+        "README_MISSING"
+      ]
+    },
+    "skills": {
+      "unparsed": [
+        "Skills directory exists if declared",
+        0,
+        true,
+        false,
+        true,
+        "Cannot parse manifest, skipping check",
+        null
+      ],
+      "absent": [
+        "Skills directory exists if declared",
+        0,
+        true,
+        false,
+        true,
+        "No skills field declared, check not applicable",
+        null
+      ],
+      "type": [
+        "Skills directory exists if declared",
+        3,
+        false,
+        true,
+        true,
+        "Manifest \"skills\" field must be a string path",
+        null
+      ],
+      "outside": [
+        "Skills directory exists if declared",
+        3,
+        false,
+        true,
+        true,
+        "Cannot check a skills directory outside the plugin.",
+        null
+      ],
+      "ignored": [
+        "Skills directory exists if declared",
+        3,
+        false,
+        true,
+        true,
+        "{label} is ignored by Codex, which loads skills only from ./skills/ instead.",
+        "SKILLS_PATH_IGNORED_BY_CODEX"
+      ],
+      "pass": [
+        "Skills directory exists if declared",
+        3,
+        true,
+        true,
+        true,
+        "{label} exists.",
+        null
+      ],
+      "missing": [
+        "Skills directory exists if declared",
+        3,
+        false,
+        true,
+        true,
+        "{label} was not found.",
+        "SKILLS_DIR_MISSING"
+      ]
+    },
+    "frontmatter": {
+      "unparsed": [
+        "SKILL.md frontmatter",
+        0,
+        true,
+        false,
+        true,
+        "Cannot parse manifest, skipping check",
+        null
+      ],
+      "absent": [
+        "SKILL.md frontmatter",
+        0,
+        true,
+        false,
+        true,
+        "No skills field declared, check not applicable",
+        null
+      ],
+      "outside": [
+        "SKILL.md frontmatter",
+        4,
+        false,
+        true,
+        false,
+        "Manifest \"skills\" field must be a string path within the plugin",
+        null
+      ],
+      "missing": [
+        "SKILL.md frontmatter",
+        0,
+        true,
+        false,
+        true,
+        "Skills directory not found, skipping check",
+        null
+      ],
+      "unsafe": [
+        "SKILL.md frontmatter",
+        3,
+        false,
+        true,
+        false,
+        "Linked or unsafe entries prevented complete skill verification",
+        null
+      ],
+      "empty": [
+        "SKILL.md frontmatter",
+        0,
+        true,
+        false,
+        true,
+        "No SKILL.md files found, nothing to check",
+        null
+      ],
+      "pass": [
+        "SKILL.md frontmatter",
+        3,
+        true,
+        true,
+        true,
+        "All SKILL.md files have valid frontmatter",
+        null
+      ],
+      "invalid": [
+        "SKILL.md frontmatter",
+        3,
+        false,
+        true,
+        true,
+        "SKILL.md missing valid frontmatter in: {issues}",
+        "SKILL_FRONTMATTER_INVALID"
+      ]
+    },
+    "env": {
+      "pass": [
+        "No .env files committed",
+        3,
+        true,
+        true,
+        true,
+        "No .env files found",
+        null
+      ],
+      "found": [
+        "No .env files committed",
+        3,
+        false,
+        true,
+        true,
+        ".env files found: {issues}",
+        "ENV_FILE_COMMITTED"
+      ]
+    },
+    "ignore": {
+      "pass": [
+        ".codexignore found",
+        3,
+        true,
+        true,
+        true,
+        ".codexignore found",
+        null
+      ],
+      "missing": [
+        ".codexignore found",
+        3,
+        false,
+        true,
+        true,
+        ".codexignore not found",
+        "CODEXIGNORE_MISSING"
+      ]
+    }
+  },
+  "issues": {
+    "README_MISSING": [
+      "low",
+      "README.md is missing",
+      "Plugins should document installation, usage, and security expectations in README.md.",
+      "Add a README.md that explains setup, usage, and operational constraints.",
+      "README.md"
+    ],
+    "SKILLS_PATH_IGNORED_BY_CODEX": [
+      "medium",
+      "Codex ignores the declared skills path",
+      "Codex accepts a \"skills\" path only when it starts with \"./\", names a directory below the plugin root, and has no \"..\" component. It ignores any other value and falls back to the plugin's skills/ directory.",
+      "Point \"skills\" at a subdirectory such as \"./skills/\" and keep each skill in its own folder with a SKILL.md inside it.",
+      ".codex-plugin/plugin.json"
+    ],
+    "SKILLS_DIR_MISSING": [
+      "medium",
+      "Declared skills directory is missing",
+      "The skills directory declared in the manifest does not exist.",
+      "Create the skills directory or correct the manifest path.",
+      ".codex-plugin/plugin.json"
+    ],
+    "SKILL_FRONTMATTER_INVALID": [
+      "medium",
+      "Skill frontmatter is invalid",
+      "{path} is missing valid skill frontmatter: {reason}.",
+      "Supply a name and description in YAML frontmatter and correct the indicated field.",
+      null
+    ],
+    "ENV_FILE_COMMITTED": [
+      "high",
+      "Environment file is committed",
+      "The file \"{path}\" is present in the plugin directory.",
+      "Remove committed environment files and rely on local, ignored configuration.",
+      null
+    ],
+    "CODEXIGNORE_MISSING": [
+      "info",
+      ".codexignore is missing",
+      "A .codexignore file helps prevent accidental inclusion of local artifacts and secrets.",
+      "Add a .codexignore file with generated assets, local state, and secret paths.",
+      ".codexignore"
+    ]
+  },
+  "reasons": [
+    "file could not be read",
+    "frontmatter is missing or invalid",
+    "name and description are required",
+    "name must match its directory and use lowercase hyphenated form",
+    "description must be at most 1024 characters",
+    "license must be a string",
+    "compatibility must be a string",
+    "compatibility must be a non-empty string",
+    "compatibility must be at most 500 characters",
+    "allowed-tools must be a string",
+    "metadata must map strings to strings"
+  ]
+}

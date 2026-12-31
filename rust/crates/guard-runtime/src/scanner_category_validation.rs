@@ -5,6 +5,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+#[path = "scanner_category_best_practices.rs"]
+mod best_practices;
+#[path = "scanner_category_operational_security.rs"]
+mod operational_security;
 #[path = "scanner_category_claude.rs"]
 mod claude;
 #[path = "scanner_category_code_quality.rs"]
@@ -17,6 +21,8 @@ mod kimi;
 mod marketplace;
 
 pub(crate) const COMMAND: &str = "scanner-category-validation";
+pub(crate) const BEST_PRACTICES_FEATURE: &str = "native-scanner-best-practices-category-v1";
+pub(crate) const OPERATIONAL_SECURITY_FEATURE: &str = "native-scanner-operational-security-category-v1";
 pub(crate) const CLAUDE_FEATURE: &str = "native-scanner-claude-category-v1";
 pub(crate) const GEMINI_FEATURE: &str = "native-scanner-gemini-category-v1";
 pub(crate) const MARKETPLACE_FEATURE: &str = "native-scanner-marketplace-category-v1";
@@ -54,6 +60,8 @@ pub(crate) fn run(reader: impl Read) -> io::Result<Vec<u8>> {
         return Err(invalid("invalid scanner category request"));
     }
     let checks = match request.category.as_str() {
+        "best-practices" => best_practices::evaluate(request.facts, request.slot_count),
+        "operational-security" => operational_security::evaluate(request.facts, request.slot_count),
         "claude" => claude::evaluate(request.facts, request.slot_count),
         "gemini" => gemini::evaluate(request.facts, request.slot_count),
         "marketplace" => marketplace::evaluate(request.facts, request.slot_count),
