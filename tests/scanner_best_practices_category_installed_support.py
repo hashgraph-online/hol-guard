@@ -32,6 +32,7 @@ def assert_installed_best_practices(
     assert status.available and status.compatible and status.identity and status.capabilities
     assert status.identity.path.resolve() == selected_binary
     assert ("native-scanner-best-practices-category-v1" in status.capabilities.features) == (kind == "current")
+    assert ("native-scanner-codex-hygiene-category-v1" in status.capabilities.features) == (kind == "current")
 
     root = tmp_path / "best-practices"
     manifest = root / ".codex-plugin/plugin.json"
@@ -61,11 +62,11 @@ def assert_installed_best_practices(
         if args == ("scanner-category-validation", "--stdin"):
             wire = kwargs["input_text"]
             request = json.loads(wire)
-            if request["category"] == "best-practices":
+            if request["category"] in ("best-practices", "codex-hygiene"):
                 assert Path(path).resolve() == selected_binary
                 for private in ("private-skill", "private-value", str(tmp_path), "README.md", ".env"):
                     assert private not in wire
-                calls.append("best-practices")
+                calls.append(request["category"])
         return original(path, args, **kwargs)
 
     def no_legacy(*args, **kwargs):
@@ -77,4 +78,4 @@ def assert_installed_best_practices(
             current.setattr(best_practices, "materialize", no_legacy)
         assert best_practices.run_best_practice_checks(root) == expected
         assert _stable(scan_plugin(root, options)) == expected_scan
-    assert calls == (["best-practices", "best-practices"] if kind == "current" else [])
+    assert calls == (["best-practices", "codex-hygiene"] if kind == "current" else [])

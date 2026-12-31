@@ -1,5 +1,6 @@
 """Operational security checks over a canonical bounded category rubric."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 from ..models import CheckResult
@@ -14,7 +15,6 @@ from .operational_security_observations import (
 )
 from .operational_security_observations import (
     Observation,
-    observe,
     observe_actions,
     observe_checkout,
     observe_dependabot,
@@ -22,6 +22,7 @@ from .operational_security_observations import (
     observe_npm_install,
     observe_permissions,
 )
+from .operational_security_observations import observe as observe
 from .operational_security_rubric import binding, materialize, wire
 from .sbom_inventory import check_sbom_inventory
 
@@ -50,18 +51,18 @@ def check_npm_install_scripts(plugin_dir: Path) -> CheckResult:
     return materialize(observe_npm_install(plugin_dir))
 
 
-def run_operational_security_checks(plugin_dir: Path) -> tuple[CheckResult, ...]:
+def project_operational_observations(read: Callable[[], tuple[Observation, ...]]) -> tuple[CheckResult, ...]:
     captured: list[tuple[Observation, ...]] = []
 
     def prepare() -> tuple[dict[str, object], tuple[str, ...]]:
         if captured:
             raise NativeCategoryValidationError("Repeated operational-security category observation.")
-        observations = observe(plugin_dir)
+        observations = read()
         captured.append(observations)
         return wire(observations)
 
     def compatibility() -> tuple[CheckResult, ...]:
-        return tuple(materialize(row) for row in (captured[0] if captured else observe(plugin_dir)))
+        return tuple(materialize(row) for row in (captured[0] if captured else read()))
 
     def contracts():
         return tuple(binding(row)[0] for row in captured[0])
@@ -76,4 +77,15 @@ def run_operational_security_checks(plugin_dir: Path) -> tuple[CheckResult, ...]
     )
     if captured:
         require_observed_checks(result, tuple(binding(row)[1] for row in captured[0]))
-    return (*result, check_npm_dependency_scripts(plugin_dir), *check_sbom_inventory(plugin_dir))
+    return result
+
+
+def supplemental_operational_checks(plugin_dir: Path) -> tuple[CheckResult, ...]:
+    return (check_npm_dependency_scripts(plugin_dir), *check_sbom_inventory(plugin_dir))
+
+
+def run_operational_security_checks(plugin_dir: Path) -> tuple[CheckResult, ...]:
+    return (
+        *project_operational_observations(lambda: observe(plugin_dir)),
+        *supplemental_operational_checks(plugin_dir),
+    )

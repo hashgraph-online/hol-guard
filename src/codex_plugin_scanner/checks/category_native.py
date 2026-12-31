@@ -19,7 +19,7 @@ from ..models import CheckResult
 from .manifest_native import NativeManifestValidationError
 from .manifest_native import _check as decode_check
 
-_HYGIENE_CATEGORIES = frozenset({"best-practices", "operational-security"})
+_HYGIENE_CATEGORIES = frozenset({"best-practices", "operational-security", "codex-hygiene"})
 _REQUEST_SCHEMA = "guard-scanner-category-request.v1"
 _RESULT_SCHEMA = "guard-scanner-category-result.v1"
 _REQUEST_LIMIT = 512 * 1024

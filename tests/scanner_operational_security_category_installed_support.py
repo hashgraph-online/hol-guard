@@ -32,6 +32,7 @@ def assert_installed_operational(
     assert status.available and status.compatible and status.identity and status.capabilities
     assert status.identity.path.resolve() == selected_binary
     assert ("native-scanner-operational-security-category-v1" in status.capabilities.features) == (kind == "current")
+    assert ("native-scanner-codex-hygiene-category-v1" in status.capabilities.features) == (kind == "current")
 
     root = tmp_path / "operational"
     manifest = root / ".codex-plugin/plugin.json"
@@ -60,7 +61,7 @@ def assert_installed_operational(
         if args == ("scanner-category-validation", "--stdin"):
             wire = kwargs["input_text"]
             request = json.loads(wire)
-            if request["category"] == "operational-security":
+            if request["category"] in ("operational-security", "codex-hygiene"):
                 assert Path(path).resolve() == selected_binary
                 for private in (
                     "private-workflow",
@@ -70,7 +71,7 @@ def assert_installed_operational(
                     "package.json",
                 ):
                     assert private not in wire
-                calls.append("operational-security")
+                calls.append(request["category"])
         return original(path, args, **kwargs)
 
     def no_legacy(*args, **kwargs):
@@ -82,4 +83,4 @@ def assert_installed_operational(
             current.setattr(operational_security, "materialize", no_legacy)
         assert operational_security.run_operational_security_checks(root) == expected
         assert _stable(scan_plugin(root, options)) == expected_scan
-    assert calls == (["operational-security", "operational-security"] if kind == "current" else [])
+    assert calls == (["operational-security", "codex-hygiene"] if kind == "current" else [])

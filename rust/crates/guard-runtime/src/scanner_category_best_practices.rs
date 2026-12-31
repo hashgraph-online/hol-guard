@@ -70,7 +70,7 @@ fn slot(index: usize) -> String {
     format!("__hol_scanner_slot_{index}__")
 }
 
-fn check(row: Observation, table: &Rubric) -> Result<Value, &'static str> {
+fn check(row: Observation, table: &Rubric, offset: usize) -> Result<Value, &'static str> {
     let name = row.check.as_str();
     let state = row.state.as_str();
     let (title, maximum, passed, applicable, mut completed, message, rule) = table
@@ -118,7 +118,7 @@ fn check(row: Observation, table: &Rubric) -> Result<Value, &'static str> {
                 }
                 ""
             };
-            let path = slot(issue.path);
+            let path = slot(offset + issue.path);
             details.push(if frontmatter {
                 format!("{path} ({reason})")
             } else {
@@ -133,8 +133,9 @@ fn check(row: Observation, table: &Rubric) -> Result<Value, &'static str> {
     } else if !row.issues.is_empty() {
         return Err(INVALID);
     }
+    let label = row.label.map(|label| slot(offset + label)).unwrap_or_default();
     let message = message
-        .replace("{label}", &row.label.map(slot).unwrap_or_default())
+        .replace("{label}", &label)
         .replace("{issues}", &details.join(", "));
     Ok(json!({
         "name":title,"passed":passed,"max_points":maximum,"points":if passed {maximum} else {0},
@@ -144,6 +145,14 @@ fn check(row: Observation, table: &Rubric) -> Result<Value, &'static str> {
 }
 
 pub(super) fn evaluate(value: Value, slot_count: usize) -> Result<Value, &'static str> {
+    evaluate_at(value, slot_count, 0)
+}
+
+pub(super) fn evaluate_at(
+    value: Value,
+    slot_count: usize,
+    offset: usize,
+) -> Result<Value, &'static str> {
     let facts: Facts = serde_json::from_value(value).map_err(|_| INVALID)?;
     if facts.rubric_sha256 != format!("{:x}", Sha256::digest(TABLE.as_bytes()))
         || facts.checks.len() != ORDER.len()
@@ -171,7 +180,7 @@ pub(super) fn evaluate(value: Value, slot_count: usize) -> Result<Value, &'stati
     facts
         .checks
         .into_iter()
-        .map(|row| check(row, table))
+        .map(|row| check(row, table, offset))
         .collect::<Result<Vec<_>, _>>()
         .map(Value::Array)
 }

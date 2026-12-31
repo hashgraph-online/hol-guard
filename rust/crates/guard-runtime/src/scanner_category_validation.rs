@@ -7,6 +7,9 @@ use sha2::{Digest, Sha256};
 
 #[path = "scanner_category_best_practices.rs"]
 mod best_practices;
+#[path = "scanner_category_operational_security.rs"]
+mod operational_security;
+
 #[path = "scanner_category_claude.rs"]
 mod claude;
 #[path = "scanner_category_code_quality.rs"]
@@ -17,13 +20,12 @@ mod gemini;
 mod kimi;
 #[path = "scanner_category_marketplace.rs"]
 mod marketplace;
-#[path = "scanner_category_operational_security.rs"]
-mod operational_security;
 
 pub(crate) const COMMAND: &str = "scanner-category-validation";
 pub(crate) const BEST_PRACTICES_FEATURE: &str = "native-scanner-best-practices-category-v1";
 pub(crate) const OPERATIONAL_SECURITY_FEATURE: &str =
     "native-scanner-operational-security-category-v1";
+pub(crate) const HYGIENE_BATCH_FEATURE: &str = "native-scanner-codex-hygiene-category-v1";
 pub(crate) const CLAUDE_FEATURE: &str = "native-scanner-claude-category-v1";
 pub(crate) const GEMINI_FEATURE: &str = "native-scanner-gemini-category-v1";
 pub(crate) const MARKETPLACE_FEATURE: &str = "native-scanner-marketplace-category-v1";
@@ -44,6 +46,35 @@ struct Request {
     facts: Value,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HygieneBatch {
+    operational: Value,
+    operational_slots: usize,
+    best: Value,
+    best_slots: usize,
+}
+
+fn hygiene_batch(facts: Value, slots: usize) -> Result<Value, &'static str> {
+    const INVALID: &str = "invalid Codex hygiene batch";
+    let facts: HygieneBatch = serde_json::from_value(facts).map_err(|_| INVALID)?;
+    if facts.operational_slots.checked_add(facts.best_slots) != Some(slots) {
+        return Err(INVALID);
+    }
+    let Value::Array(mut operational) =
+        operational_security::evaluate(facts.operational, facts.operational_slots)?
+    else {
+        return Err(INVALID);
+    };
+    let Value::Array(best) =
+        best_practices::evaluate_at(facts.best, facts.best_slots, facts.operational_slots)?
+    else {
+        return Err(INVALID);
+    };
+    operational.extend(best);
+    Ok(Value::Array(operational))
+}
+
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
@@ -61,6 +92,7 @@ pub(crate) fn run(reader: impl Read) -> io::Result<Vec<u8>> {
         return Err(invalid("invalid scanner category request"));
     }
     let checks = match request.category.as_str() {
+        "codex-hygiene" => hygiene_batch(request.facts, request.slot_count),
         "best-practices" => best_practices::evaluate(request.facts, request.slot_count),
         "operational-security" => operational_security::evaluate(request.facts, request.slot_count),
         "claude" => claude::evaluate(request.facts, request.slot_count),
@@ -108,6 +140,46 @@ mod tests {
             format!("{:x}", Sha256::digest(wire))
         );
         assert_eq!(result["checks"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn combined_hygiene_binds_independent_slot_ranges() {
+        let operational_table = include_bytes!(
+            "../../../../src/codex_plugin_scanner/guard/contracts/data/scanner/operational-security.v1.json"
+        );
+        let best_table = include_bytes!(
+            "../../../../src/codex_plugin_scanner/guard/contracts/data/scanner/best-practices.v1.json"
+        );
+        let operational_digest = format!("{:x}", Sha256::digest(operational_table));
+        let best_digest = format!("{:x}", Sha256::digest(best_table));
+        let operational = json!({"rubric_sha256":operational_digest,"checks":[
+            {"check":"actions","state":"fail","completed":true,"issues":[{"kind":"unpinned","path":0,"reference":1,"events":[],"line":7}]},
+            {"check":"permissions","state":"pass","completed":true,"issues":[]},
+            {"check":"checkout","state":"pass","completed":true,"issues":[]},
+            {"check":"dependabot","state":"missing","completed":true,"issues":[{"kind":"dependabot-missing","path":2,"reference":null,"events":[],"line":null}]},
+            {"check":"lockfiles","state":"pass","completed":true,"issues":[]},
+            {"check":"npm-install","state":"observed","completed":true,"issues":[]}
+        ]});
+        let best = json!({"rubric_sha256":best_digest,"checks":[
+            {"check":"readme","state":"missing","label":null,"issues":[{"path":0,"reason":null}]},
+            {"check":"skills","state":"type","label":null,"issues":[]},
+            {"check":"frontmatter","state":"invalid","label":null,"issues":[{"path":1,"reason":"file could not be read"}]},
+            {"check":"env","state":"pass","label":null,"issues":[]},
+            {"check":"ignore","state":"pass","label":null,"issues":[]}
+        ]});
+        let facts = json!({"operational":operational,"operational_slots":3,"best":best,"best_slots":2});
+        let result = hygiene_batch(facts.clone(), 5).unwrap();
+        let rows = result.as_array().unwrap();
+        assert_eq!(rows.len(), 11);
+        assert_eq!(rows[0]["findings"][0]["file_path"], "__hol_scanner_slot_0__");
+        assert_eq!(rows[0]["findings"][0]["line_number"], 7);
+        assert_eq!(rows[6]["findings"][0]["file_path"], "__hol_scanner_slot_3__");
+        assert_eq!(rows[8]["findings"][0]["file_path"], "__hol_scanner_slot_4__");
+        assert_eq!(rows[8]["completed"], false);
+        assert!(hygiene_batch(facts.clone(), 6).is_err());
+        let mut crossed = facts;
+        crossed["best"]["checks"][0]["issues"][0]["path"] = json!(3);
+        assert!(hygiene_batch(crossed, 5).is_err());
     }
 
     #[test]
