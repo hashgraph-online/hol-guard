@@ -133,7 +133,10 @@ fn check(row: Observation, table: &Rubric, offset: usize) -> Result<Value, &'sta
     } else if !row.issues.is_empty() {
         return Err(INVALID);
     }
-    let label = row.label.map(|label| slot(offset + label)).unwrap_or_default();
+    let label = row
+        .label
+        .map(|label| slot(offset + label))
+        .unwrap_or_default();
     let message = message
         .replace("{label}", &label)
         .replace("{issues}", &details.join(", "));

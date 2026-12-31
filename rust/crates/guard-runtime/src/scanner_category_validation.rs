@@ -167,14 +167,24 @@ mod tests {
             {"check":"env","state":"pass","label":null,"issues":[]},
             {"check":"ignore","state":"pass","label":null,"issues":[]}
         ]});
-        let facts = json!({"operational":operational,"operational_slots":3,"best":best,"best_slots":2});
+        let facts =
+            json!({"operational":operational,"operational_slots":3,"best":best,"best_slots":2});
         let result = hygiene_batch(facts.clone(), 5).unwrap();
         let rows = result.as_array().unwrap();
         assert_eq!(rows.len(), 11);
-        assert_eq!(rows[0]["findings"][0]["file_path"], "__hol_scanner_slot_0__");
+        assert_eq!(
+            rows[0]["findings"][0]["file_path"],
+            "__hol_scanner_slot_0__"
+        );
         assert_eq!(rows[0]["findings"][0]["line_number"], 7);
-        assert_eq!(rows[6]["findings"][0]["file_path"], "__hol_scanner_slot_3__");
-        assert_eq!(rows[8]["findings"][0]["file_path"], "__hol_scanner_slot_4__");
+        assert_eq!(
+            rows[6]["findings"][0]["file_path"],
+            "__hol_scanner_slot_3__"
+        );
+        assert_eq!(
+            rows[8]["findings"][0]["file_path"],
+            "__hol_scanner_slot_4__"
+        );
         assert_eq!(rows[8]["completed"], false);
         assert!(hygiene_batch(facts.clone(), 6).is_err());
         let mut crossed = facts;
