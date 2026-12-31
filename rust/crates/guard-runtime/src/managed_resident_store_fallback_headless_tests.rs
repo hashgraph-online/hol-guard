@@ -134,7 +134,7 @@ fn only_local_translation_can_emit_the_headless_no_write_marker() {
     let (request, response) = request();
     let payload = serde_json::to_vec(&request).unwrap();
     let old_refusal = serde_json::to_vec(&response).unwrap();
-    assert!(!headless_peer_response_invalid(&payload, &old_refusal));
+    assert!(!bound_store_peer_response_invalid(&payload, &old_refusal));
     let deadline = Instant::now() + Duration::from_millis(500);
     assert_eq!(
         ask(&request, &response, deadline)["payload"],
@@ -148,10 +148,10 @@ fn only_local_translation_can_emit_the_headless_no_write_marker() {
     let marker = serde_json::to_vec(&peer).unwrap();
     // A peer response may reach either the same-runtime or foreign path;
     // neither is a producer of the local compatibility marker.
-    assert!(headless_peer_response_invalid(&payload, &marker));
+    assert!(bound_store_peer_response_invalid(&payload, &marker));
     peer["payload"] =
         json!({"id":"receipt","operation":"scan","status":"completed","timestamp":"time"});
-    assert!(!headless_peer_response_invalid(
+    assert!(!bound_store_peer_response_invalid(
         &payload,
         &serde_json::to_vec(&peer).unwrap()
     ));
@@ -159,14 +159,55 @@ fn only_local_translation_can_emit_the_headless_no_write_marker() {
     let mut duplicate = serde_json::to_vec(&peer).unwrap();
     duplicate.pop();
     duplicate.extend_from_slice(br#", "payload": "headless_receipt_unsupported"}"#);
-    assert!(headless_peer_response_invalid(&payload, &duplicate));
-    assert!(headless_peer_response_invalid(&payload, b"{"));
-    assert!(headless_peer_response_invalid(&payload, b"[]"));
+    assert!(bound_store_peer_response_invalid(&payload, &duplicate));
+    assert!(bound_store_peer_response_invalid(&payload, b"{"));
+    assert!(bound_store_peer_response_invalid(&payload, b"[]"));
 
     let mut unrelated = request.clone();
     unrelated["request"]["method"] = json!("add_receipt");
-    assert!(!headless_peer_response_invalid(
+    assert!(!bound_store_peer_response_invalid(
         &serde_json::to_vec(&unrelated).unwrap(),
         &marker
     ));
+}
+
+#[test]
+fn bound_consumer_refusal_is_the_only_legacy_persistence_marker() {
+    let (mut request, mut response) = request();
+    request["request"]["method"] = json!("record_consumer_artifact_persistence");
+    request["request"]["args"] = json!({
+        "inventory": {}, "capability_json": "{}", "provenance_json": null,
+        "diff": null, "snapshot_json": null,
+    });
+    let parsed: GuardStoreRequestV1 =
+        serde_json::from_value(request["request"].clone()).unwrap();
+    response["request_sha256"] = json!(crate::guard_store_op::request_digest(&parsed).unwrap());
+    let payload = serde_json::to_vec(&request).unwrap();
+    let soon = || Instant::now() + Duration::from_millis(500);
+    let answer = ask(&request, &response, soon());
+    assert_eq!(answer["payload"], CONSUMER_PERSISTENCE_UNSUPPORTED);
+    assert!(!answerable_in_isolation("record_consumer_artifact_persistence"));
+    assert!(bound_store_peer_response_invalid(
+        &payload,
+        &serde_json::to_vec(&answer).unwrap()
+    ));
+    assert!(!bound_store_peer_response_invalid(
+        &payload,
+        &serde_json::to_vec(&response).unwrap()
+    ));
+    for (key, value) in [
+        ("request_id", json!("other")),
+        ("request_sha256", json!("sha256:wrong")),
+        ("payload", json!({"message": METHOD_UNKNOWN, "extra": true})),
+        ("outbox_generation", json!(0)),
+        ("code", json!("native_guard_store_busy")),
+    ] {
+        let mut malformed = response.clone();
+        malformed[key] = value;
+        assert_eq!(ask(&request, &malformed, soon()), malformed, "{key}");
+    }
+    let mut duplicate = serde_json::to_vec(&response).unwrap();
+    duplicate.pop();
+    duplicate.extend_from_slice(br#", "status": "error"}"#);
+    assert!(bound_store_peer_response_invalid(&payload, &duplicate));
 }

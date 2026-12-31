@@ -9,8 +9,15 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from codex_plugin_scanner.guard.models import GuardArtifact
-from codex_plugin_scanner.guard.native_guard_store import CONSUMER_PERSISTENCE_FEATURE
+from codex_plugin_scanner.guard.native_guard_store import (
+    CONSUMER_PERSISTENCE_FEATURE,
+    CONSUMER_PERSISTENCE_UNSUPPORTED,
+    GUARD_STORE_FEATURE,
+    HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE,
+)
 from codex_plugin_scanner.guard.store_inventory import StoreInventoryMixin
+
+_CURRENT_FEATURES = (GUARD_STORE_FEATURE, CONSUMER_PERSISTENCE_FEATURE, HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE)
 
 
 class TestConsumerArtifactPersistence(unittest.TestCase):
@@ -29,7 +36,7 @@ class TestConsumerArtifactPersistence(unittest.TestCase):
             available=True,
             compatible=True,
             identity=object(),
-            capabilities=SimpleNamespace(features=(CONSUMER_PERSISTENCE_FEATURE,)),
+            capabilities=SimpleNamespace(features=_CURRENT_FEATURES),
         )
 
     def call(self, **changes: object) -> bool:
@@ -85,6 +92,13 @@ class TestConsumerArtifactPersistence(unittest.TestCase):
             self.assertFalse(self.call(snapshot={"label": "\ud800"}))
         self.probe._native_store_call_selected.assert_not_called()
 
+    def test_valid_astral_character_uses_atomic_write(self) -> None:
+        with patch("codex_plugin_scanner.guard.native_runtime.native_runtime_status", return_value=self.status):
+            self.assertTrue(self.call(snapshot={"label": "fixture🌱"}))
+        self.assertEqual(
+            json.loads(self.probe._native_store_call_selected.call_args.args[1]["snapshot_json"])["label"], "fixture🌱"
+        )
+
     def test_uncertain_selected_write_never_reports_legacy_route(self) -> None:
         self.probe._native_store_call_selected.side_effect = RuntimeError("synthetic unavailable")
         with (
@@ -99,14 +113,16 @@ def test_actual_consumer_persistence_caller_selects_once_or_reuses_legacy() -> N
     from codex_plugin_scanner.guard.consumer import service
 
     class Probe(StoreInventoryMixin):
-        def __init__(self) -> None:
+        def __init__(self, answer: object) -> None:
             self.calls: list[str] = []
+            self.answer = answer
 
         def _native_store_call(self, method, args) -> None:
             self.calls.append(method)
 
-        def _native_store_call_selected(self, method, args, *, selected_runtime_status) -> None:
+        def _native_store_call_selected(self, method, args, *, selected_runtime_status) -> object:
             self.calls.append(method)
+            return self.answer
 
     artifact = GuardArtifact("fixture", "Fixture", "codex", "skill", "project", "example/SKILL.md")
     evidence = {
@@ -117,20 +133,20 @@ def test_actual_consumer_persistence_caller_selects_once_or_reuses_legacy() -> N
         "capability_snapshot": {"network_hosts": []},
         "provenance": {"source": "fixture"},
     }
-    for features, expected in (
-        ((CONSUMER_PERSISTENCE_FEATURE,), ["record_consumer_artifact_persistence"]),
-        (
-            (),
-            [
-                "record_inventory_artifact",
-                "save_artifact_capability",
-                "upsert_provenance_cache",
-                "record_artifact_diff",
-                "save_artifact_snapshot",
-            ],
-        ),
+    legacy = [
+        "record_inventory_artifact",
+        "save_artifact_capability",
+        "upsert_provenance_cache",
+        "record_artifact_diff",
+        "save_artifact_snapshot",
+    ]
+    for features, answer, expected in (
+        (_CURRENT_FEATURES, None, ["record_consumer_artifact_persistence"]),
+        ((), None, legacy),
+        ((GUARD_STORE_FEATURE, CONSUMER_PERSISTENCE_FEATURE), None, legacy),
+        (_CURRENT_FEATURES, CONSUMER_PERSISTENCE_UNSUPPORTED, ["record_consumer_artifact_persistence", *legacy]),
     ):
-        probe = Probe()
+        probe = Probe(answer)
         status = SimpleNamespace(
             available=True, compatible=True, identity=object(), capabilities=SimpleNamespace(features=features)
         )
