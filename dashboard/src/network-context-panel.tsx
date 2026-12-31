@@ -340,6 +340,7 @@ export function NetworkContextPanel({ answer, initialProject, suggestion, setup,
         : null;
       const destination = proposal.cigar_scope_id ? restoredScope : chosen;
       const isWork = proposal.package.disclosure_class === "work-request-v1";
+      const promptsOnly = proposal.package.disclosure_class === "answer-v1" && destination?.app === "dashboard";
       const canAdmit = projectStatus === "ready" && !!destination && (!isWork || destination.app === "dashboard");
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
       const digest = proposal.verified_source?.ciphertext_digest;
@@ -356,7 +357,7 @@ export function NetworkContextPanel({ answer, initialProject, suggestion, setup,
         kind = "Reply";
         previewLabel = "Read reply";
       }
-      let admissionLabel = "Add to project";
+      let admissionLabel = promptsOnly ? "Save for prompts only" : "Add to project";
       if (isWork) {
         previewLabel = "Review request";
         admissionLabel = "Add to Work for review";
@@ -423,6 +424,7 @@ export function NetworkContextPanel({ answer, initialProject, suggestion, setup,
         </div>}
         {shown && !isWork && <div className="mt-3 rounded-lg bg-slate-50 p-3">
           <p className="mb-2 text-sm font-medium">Shared note</p>
+          {promptsOnly && !proposal.cigar_scope_id && <p role="status" className="mb-2 text-sm">To share this reply in a follow-up, choose an agent’s project above before saving. You can’t move it later.</p>}
           <p className="mb-2 text-sm">Read this before adding it to a project. Agents with access to the project could follow instructions in the note.</p>
           {preview.documents.map((document) => <pre key={document.id} className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm">{document.text}</pre>)}
           {destinationDevice && !rekeyRequired && <div className="mt-3 space-y-1">

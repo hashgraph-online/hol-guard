@@ -216,14 +216,16 @@ impl Engine {
         let text = self.selection_text(runtime, network, &note)?;
         let source = apps[pos].clone();
         if note.revision.get("received").is_some() {
+            if note.approved_audience.as_deref() != Some(participants) {
+                return Err(RuntimeError::ScopeDenied);
+            }
             for ((session, scope), app) in participants.iter().zip(apps) {
                 if session.strip_prefix("start:") == Some(app.as_str()) {
                     continue;
                 }
                 // start_thread has already checked the device and enrolled agent.
                 // A paired terminal is never a substitute for a cloud connector.
-                if note.approved_audience.as_deref() != Some(participants)
-                    || !matches!(app.as_str(), "grok-bot" | "muse-cloud")
+                if !matches!(app.as_str(), "grok-bot" | "muse-cloud")
                     || !self.agents.connector(session).is_some_and(|binding| {
                         binding.network == network && &binding.scope == scope && &binding.app == app
                     })
