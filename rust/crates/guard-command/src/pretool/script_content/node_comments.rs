@@ -98,7 +98,7 @@ pub(super) fn ranges(source: &str) -> Vec<Range<usize>> {
             },
             _ => at + 1,
         };
-        if !bytes[end - 1].is_ascii_whitespace() {
+        if !space(bytes[end - 1]) {
             before = Some(end - 1);
         }
         at = end;
@@ -227,12 +227,18 @@ const KEYWORDS: [&str; 15] = [
 /// Words that are a value in one program and not in another.
 const UNCLEAR: [&str; 4] = ["of", "yield", "await", "new"];
 
+/// Whether the language reads `byte` as a space. The vertical tab is one too,
+/// which Rust's own ASCII rule leaves out.
+fn space(byte: u8) -> bool {
+    byte.is_ascii_whitespace() || byte == b'\x0b'
+}
+
 /// The last byte of `source` before `end` that is no space and no comment.
 fn earlier(source: &str, comments: &[Range<usize>], mut end: usize) -> Option<usize> {
     loop {
         let last = source.as_bytes()[..end]
             .iter()
-            .rposition(|byte| !byte.is_ascii_whitespace())?;
+            .rposition(|&byte| !space(byte))?;
         let next = comments.partition_point(|comment| comment.end <= last);
         match comments.get(next) {
             Some(comment) if comment.start <= last => end = comment.start,
