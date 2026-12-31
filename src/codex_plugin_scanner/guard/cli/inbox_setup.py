@@ -18,4 +18,7 @@ def run_inbox_setup(home: Path) -> int:
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
         print("Could not confirm inbox setup. Check the device in Guard before retrying.", file=sys.stderr)
         return 1
-    return 0 if result.returncode == 0 else 1
+    if result.returncode:
+        print("Inbox setup failed. Check the approval and that Guard alpha supports inbox setup.", file=sys.stderr)
+        return 1
+    return 0

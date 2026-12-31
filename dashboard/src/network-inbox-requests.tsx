@@ -66,7 +66,8 @@ export function InboxRequests({ disabled, select }: {
 
   return <div className="my-3 space-y-2">
     <ActionButton variant="outline" disabled={disabled || busy} onClick={() => void load()}>
-      {busy ? "Checking…" : page ? "Check again" : "Find my cloud agent"}
+      {busy && "Checking…"}
+      {!busy && (page ? "Check again" : "Find my cloud agent")}
     </ActionButton>
     {page && page.profiles.length > 1 && <div className="flex flex-wrap gap-2">
       {page.profiles.map(p => <ActionButton key={p.id} variant="quiet" disabled={disabled || busy}

@@ -58,7 +58,7 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
             if !profiles::valid_name(&body["expected_name"]) {
                 return Err(invalid());
             }
-            let (status, package) = key_package(home);
+            let (status, package) = mls_lifecycle::inbox_package(home, profile);
             if status != 200 {
                 return Err((status, package));
             }
@@ -91,11 +91,24 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
             {
                 return Err(invalid());
             }
-            let (status, mut preview) = preview_invite(home, &join_request);
-            if status != 200 {
-                return Err((status, preview));
+            let pins = Some((
+                network_id.as_str(),
+                confirmed_owner_fingerprint_sha256.as_str(),
+            ));
+            let mut preview = membership::preview(home, &join_request, pins)?;
+            // A headless invocation must follow the cursor before its process exits.
+            let mut pages = 1;
+            while preview["invite"].is_null() && preview["more"] == true {
+                if pages >= 64 {
+                    return Err((503, json!({"error":"inbox_scan_incomplete"})));
+                }
+                preview = membership::preview(home, &join_request, pins)?;
+                pages += 1;
             }
             owner.verify(home)?;
+            if preview["state"] == "joined" {
+                return Ok(preview);
+            }
             let mut invite = preview["invite"].take();
             if invite.is_null() {
                 return Ok(json!({"state":"awaiting_invite"}));
@@ -108,7 +121,9 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
             invite["confirmed_owner_fingerprint_sha256"] =
                 json!(confirmed_owner_fingerprint_sha256);
             match core::join(home, &invite) {
-                (201, receipt) => Ok(json!({"state":"joined","network_id":receipt["network_id"]})),
+                (201 | 202, receipt) => {
+                    Ok(json!({"state":"joined","network_id":receipt["network_id"]}))
+                }
                 failure => Err(failure),
             }
         }

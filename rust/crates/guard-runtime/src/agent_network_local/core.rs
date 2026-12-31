@@ -30,6 +30,8 @@ pub(crate) fn fresh() -> State {
         #[cfg(feature = "agent_network_mls")]
         mls_member_snapshot: None,
         #[cfg(feature = "agent_network_mls")]
+        inbox_offer: None,
+        #[cfg(feature = "agent_network_mls")]
         mls_send_windows: Default::default(),
         #[cfg(feature = "agent_network_mls")]
         membership_outbox: Vec::new(),

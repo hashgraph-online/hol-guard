@@ -458,7 +458,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
             }}>Set up messaging on this device</ActionButton>}
           </div>}
           {joinRequest && <RequestCheck cloud={!!cloud} request={joinRequest} onConfirm={setVerified} verified={verified} disabled={locked} />}
-          {cloud ? null : joinRequest?.relay_uaid ? (
+          {!cloud && joinRequest?.relay_uaid && (
             <div className="mt-3 rounded-lg bg-surface-2 p-3">
               <details><summary>Member’s relay address</summary>
                 <code className="mt-1 block break-all text-xs">{joinRequest.relay_uaid}</code>
@@ -476,7 +476,8 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
               </fieldset>
               {delivery === "send" && !pending && !error && <NetworkRelayConnect onPending={setConnecting} />}
             </div>
-          ) : joinRequest && <p className="mt-3 text-sm text-slate-700">This request adds a member without messaging. Send them the invite privately. Once they join, open Shared context → Set up messaging on both devices to exchange notes.</p>}
+          )}
+          {!cloud && joinRequest && !joinRequest.relay_uaid && <p className="mt-3 text-sm text-slate-700">This request adds a member without messaging. Send them the invite privately. Once they join, open Shared context → Set up messaging on both devices to exchange notes.</p>}
           <div className="mt-3">
             <ActionButton variant="outline" disabled={!canApprove} onClick={() => void prepare()}>
               {approveLabel}

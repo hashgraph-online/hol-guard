@@ -185,6 +185,7 @@ pub(crate) const KNOWN_SUBCOMMANDS: &[&str] = &[
     "claude-hook-bridge",
     "cline-hook-worker",
     "cloud-action",
+    "cluster-inbox",
     "codex-binding-capture",
     "codex-hook-bridge",
     "codex-sandbox-check",
