@@ -166,6 +166,36 @@ def test_best_practices_bound_selected_route(tmp_path: Path, monkeypatch: pytest
     assert observations == [tmp_path]
 
 
+@pytest.mark.parametrize("skills", [True, 17, {"path": "./skills"}, ["./skills"]])
+def test_prior_runtime_finding_free_failure_keeps_zero_points(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skills: object
+) -> None:
+    _sample(tmp_path)
+    (tmp_path / ".codex-plugin/plugin.json").write_text(json.dumps({"skills": skills}), encoding="utf-8")
+    monkeypatch.setattr(category_native, "runtime_answer", lambda *args, **kwargs: None)
+    result = best_practices.run_best_practice_checks(tmp_path)[1]
+    assert result.name == "Skills directory exists if declared"
+    assert result.passed is False
+    assert result.points == 0
+    assert result.max_points == 3
+    assert result.applicable and result.completed
+    assert not result.findings
+
+
+@pytest.mark.parametrize("skills", [False, 0, {}, []])
+def test_prior_runtime_empty_skills_remains_inapplicable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skills: object
+) -> None:
+    _sample(tmp_path)
+    (tmp_path / ".codex-plugin/plugin.json").write_text(json.dumps({"skills": skills}), encoding="utf-8")
+    monkeypatch.setattr(category_native, "runtime_answer", lambda *args, **kwargs: None)
+    result = best_practices.run_best_practice_checks(tmp_path)[1]
+    assert result.passed and result.completed
+    assert not result.applicable
+    assert result.points == result.max_points == 0
+    assert not result.findings
+
+
 def test_best_practices_historical_category_digest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.scanner_best_practices_category_vectors import category_digest
 

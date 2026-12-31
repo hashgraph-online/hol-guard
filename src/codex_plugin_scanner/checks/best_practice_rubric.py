@@ -5,9 +5,9 @@ from typing import TypedDict, cast
 
 from ..models import CheckResult
 from .best_practice_observations import Issue, Observation
-from .category_hygiene_rubric import label_slot, materialize_observed_check, read_category_rubric
+from .category_hygiene_rubric import label_slot
 from .category_native import CheckContract
-from .category_observed_binding import CheckBinding, FindingBinding
+from .category_observed_binding import CheckBinding, FindingBinding, materialize_observed_check, read_category_rubric
 
 RUBRIC_SHA = "f34808700d0166142613b0cc6c005943855a56dd42fed9b763fcd87581aff56a"
 

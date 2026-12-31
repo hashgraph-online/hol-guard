@@ -4,9 +4,9 @@ from functools import lru_cache
 from typing import TypedDict, cast
 
 from ..models import CheckResult
-from .category_hygiene_rubric import label_slot, materialize_observed_check, read_category_rubric
+from .category_hygiene_rubric import label_slot
 from .category_native import CheckContract
-from .category_observed_binding import CheckBinding, FindingBinding
+from .category_observed_binding import CheckBinding, FindingBinding, materialize_observed_check, read_category_rubric
 from .operational_security_observations import Observation
 
 RUBRIC_SHA = "ab99e9fd6b719c9a131fc5639cc9d88cf1934c329b7ad07d9e01e1554d66c139"

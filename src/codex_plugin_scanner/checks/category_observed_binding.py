@@ -125,14 +125,16 @@ def materialize_observed_check(contract: CheckContract, expected: CheckBinding, 
             row.description,
             row.remediation,
             row.path,
+            row.line_number,
         )
         for row in expected.findings
     )
     maximum = contract.max_points if expected.applicable else 0
+    passed = not findings if expected.passed is None else expected.passed
     return CheckResult(
         contract.name,
-        not findings,
-        maximum if not findings else 0,
+        passed,
+        maximum if passed else 0,
         maximum,
         expected.message,
         findings,
