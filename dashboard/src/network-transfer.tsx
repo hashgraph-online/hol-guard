@@ -1,5 +1,16 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
+
+export function useExpired(deadline: number) {
+  const [, tick] = useState(0);
+  const expired = !Number.isFinite(deadline) || deadline <= Date.now();
+  useEffect(() => {
+    if (expired) return;
+    const timer = window.setTimeout(() => tick(value => value + 1), Math.min(deadline - Date.now() + 1, 2147483647));
+    return () => window.clearTimeout(timer);
+  });
+  return expired;
+}
 
 export function TransferInput({ id, label, limit, value, disabled, onChange }: {
   id: string; label: string; limit: number; value: string; disabled: boolean; onChange: (text: string) => void;

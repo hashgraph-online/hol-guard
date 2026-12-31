@@ -145,6 +145,15 @@ impl Owner {
         };
         let assertion: AgentNetworkAlphaCapability =
             serde_json::from_slice(&raw).map_err(|_| unavailable())?;
+        // A hosted clock can trail the issuer. Wait once for this assertion to
+        // become valid instead of repeatedly fetching a newer start time.
+        if let Ok(start) = chrono::DateTime::parse_from_rfc3339(&assertion.issued_at) {
+            if let Ok(delay) = (start.to_utc() - chrono::Utc::now()).to_std() {
+                if delay <= std::time::Duration::from_secs(3) {
+                    std::thread::sleep(delay);
+                }
+            }
+        }
         let now = chrono::Utc::now();
         if !valid_for_build(&assertion, now)
             || !fresh(&assertion.expires_at, now)
