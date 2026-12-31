@@ -102,6 +102,36 @@ impl Request {
     }
 }
 
+/// Only an explicit unknown-method reply permits another write. The host
+/// retains the payload, relay launch and timestamp for the whole exchange.
+pub(crate) fn record_pause(
+    facts: &Value,
+    action: &Value,
+    selected: &Value,
+    call: &mut impl FnMut(Value) -> Result<Value, String>,
+) -> Result<(), String> {
+    let unavailable = "native_hook_review_pause_unavailable";
+    let request = Request {
+        harness: facts["harness"].as_str().ok_or(unavailable)?.to_owned(),
+        approval_reuse_status: selected["response"]["approval_reuse_status"].clone(),
+        bridge: selected["bridge"] == true,
+        direct: selected["direct"] == true,
+        legacy: selected["legacy"] == true,
+        stage: Stage::Pause {
+            action: action.as_str().ok_or(unavailable)?.to_owned(),
+            claim_saved_approval: facts["claim"].as_bool().ok_or(unavailable)?,
+            claimed: facts["claimed"].as_bool().ok_or(unavailable)?,
+        },
+    };
+    for route in request.routes() {
+        let reply = call(json!({"op":"record","route":route,"action":action}))?;
+        if reply["unknown"] != true {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// Compile the native planner for a worker that cannot afford a separate
 /// resident call between final settlement and recording the witness.
 pub(super) fn delivery_plan() -> Value {

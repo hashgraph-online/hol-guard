@@ -18,7 +18,7 @@ from ..native_hook_render import (
     native_saved_decision_response,
 )
 from ..native_hook_review_binding import (
-    admit_accepted_call,
+    AdmissionWriter,
     relay_launch,
 )
 from ..native_hook_review_pause import (
@@ -135,23 +135,25 @@ def pause_native_pre_tool_for_approval(
         responses["package"] = outcome.response
         return outcome.response is not None
 
+    writer: AdmissionWriter | None = None
+
     def delivery(step: dict[str, Any]) -> dict[str, object]:
-        if step["op"] == "admit":
+        nonlocal writer
+        if step["op"] == "record":
+            if writer is None:
+                return {"ok": False}
+            return {"ok": True, "unknown": writer.record(step["route"], step["action"])}
+        if step["op"] == "selected":
             response = step["response"] if step["source"] == "admit" else responses.get(step["source"])
             if not isinstance(response, dict):
                 return {"ok": False}
+            writer = AdmissionWriter(store, harness, payload, response.get("approval_reuse_status"), launch)
             return {
                 "ok": True,
-                "response": admit_accepted_call(
-                    store,
-                    harness=harness,
-                    payload=payload,
-                    response=response,
-                    pause_action=step["action"],
-                    relay_launch=launch,
-                    claim_saved_approval=claim_saved_approval,
-                    claimed=claimed_saved_allow_hash is not None,
-                ),
+                "response": response,
+                "bridge": callable(writer.bridge),
+                "direct": callable(writer.direct),
+                "legacy": callable(writer.legacy),
             }
         queued = queue_native_pre_tool_review(
             store,

@@ -26,9 +26,10 @@ class _Store:
 
 class _LegacyStore(_Store):
     def record_native_review_admission(self, **kwargs: object) -> object:
-        error = RuntimeError("legacy resident")
-        error.reason = "native_guard_store_method_unknown"  # type: ignore[attr-defined]
-        raise error
+        class UnknownMethodError(RuntimeError):
+            reason = "native_guard_store_method_unknown"
+
+        raise UnknownMethodError("legacy resident")
 
     def record_native_admitted_call(self, **kwargs: object) -> object:
         self.calls.append(kwargs)
@@ -233,11 +234,15 @@ def test_a_saved_allow_admits_the_call_with_its_launch_the_first_time(
     )
     paused: list[dict[str, object]] = []
 
-    def admit(_store: object, **kwargs: object) -> object:
-        paused.append(kwargs)
-        return kwargs["response"]
+    original = store.native_review_pause_effect
 
-    monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_native_review_approval.admit_accepted_call", admit)
+    def observe(**kwargs):
+        if kwargs["method"] == "record_native_review_admission":
+            paused.append(kwargs["args"]["relay_call"])
+            return True
+        return original(**kwargs)
+
+    monkeypatch.setattr(store, "native_review_pause_effect", observe)
     try:
         worker.review_http_payload(
             payload={
@@ -255,7 +260,7 @@ def test_a_saved_allow_admits_the_call_with_its_launch_the_first_time(
     finally:
         worker.close()
     launch = {"workspace": str(tmp_path), "home_dir": str(tmp_path / "home")}
-    assert [call["relay_launch"] for call in paused] == [launch]
+    assert [{key: call[key] for key in launch} for call in paused] == [launch]
 
 
 def test_a_pause_that_may_not_claim_hands_the_relay_no_launch(tmp_path: Path) -> None:

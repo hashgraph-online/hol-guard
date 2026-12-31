@@ -203,7 +203,44 @@ def admitted_call_payload(payload: Mapping[str, object]) -> dict[str, object]:
     return {key: payload[key] for key in PAUSE_DELIVERY["admission"]["witness"] if key in payload}
 
 
-_Response = TypeVar("_Response", dict[str, object], None)
+class AdmissionWriter:
+    """Keep witness data local and expose one store operation per callback."""
+
+    def __init__(
+        self,
+        store: object,
+        harness: str,
+        payload: Mapping[str, object],
+        status: object,
+        relay_launch: Mapping[str, object] | None,
+    ) -> None:
+        self.bridge = getattr(store, "native_review_pause_effect", None)
+        self.direct = getattr(store, "record_native_review_admission", None)
+        self.legacy = getattr(store, "record_native_admitted_call", None)
+        self.witness = {
+            "harness": harness,
+            "payload": admitted_call_payload(payload),
+            "now": datetime.now(tz=timezone.utc).isoformat(),
+        }
+        self.args = {**self.witness, "approval_reuse_status": status}
+        if relay_launch is not None:
+            self.args["relay_call"] = {**relay_launch, "payload": dict(payload)}
+
+    def record(self, route: str, action: str | None) -> bool:
+        """Report only a definitive unsupported operation."""
+        try:
+            if route == "pause" and callable(self.bridge):
+                self.bridge(action=action, method="record_native_review_admission", args=self.args)
+            elif route == "direct" and callable(self.direct):
+                self.direct(**self.args)
+            elif route == "legacy" and callable(self.legacy):
+                self.legacy(**self.witness)
+        except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
+            return getattr(error, "reason", None) == "native_guard_store_method_unknown"
+        return False
+
+
+_Response = TypeVar("_Response", bound=Mapping[str, object] | None)
 
 
 def admit_accepted_call(
@@ -254,34 +291,11 @@ def admit_accepted_call(
     family = projected_route(tree, stamps, {})
     if family not in plan["routes"] or not isinstance(harness, str):
         return response
-    direct = getattr(store, "record_native_review_admission", None)
-    bridge = getattr(store, "native_review_pause_effect", None)
-    legacy = getattr(store, "record_native_admitted_call", None)
-    mask = 4 * callable(bridge) + 2 * callable(direct) + callable(legacy)
-    routes = plan["routes"][family][mask]
-    if not routes:
-        return response
-    witness = {
-        "harness": harness,
-        "payload": admitted_call_payload(payload),
-        "now": datetime.now(tz=timezone.utc).isoformat(),
-    }
-    record_args = {**witness, "approval_reuse_status": status}
-    if relay_launch is not None:
-        record_args["relay_call"] = {**relay_launch, "payload": dict(payload)}
-    for route in routes:
-        try:
-            if route == "pause" and callable(bridge):
-                bridge(action=pause_action, method="record_native_review_admission", args=record_args)
-            elif route == "direct" and callable(direct):
-                direct(**record_args)
-            elif route == "legacy" and callable(legacy):
-                legacy(**witness)
+    writer = AdmissionWriter(store, harness, payload, status, relay_launch)
+    mask = 4 * callable(writer.bridge) + 2 * callable(writer.direct) + callable(writer.legacy)
+    for route in plan["routes"][family][mask]:
+        if not writer.record(route, pause_action):
             break
-        except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
-            # Only a definitive unsupported operation can advance the plan.
-            if getattr(error, "reason", None) != "native_guard_store_method_unknown":
-                break
     return response
 
 

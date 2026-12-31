@@ -21,7 +21,7 @@ pub(crate) fn select(
         let harness = facts["harness"].as_str().ok_or(INVALID)?;
         let result = finish(choice, harness, &mut call)?;
         if facts["deliver"] == true {
-            return deliver(result, harness, &mut call);
+            return deliver(result, facts, &mut call);
         }
         return Ok(result);
     }
@@ -96,7 +96,7 @@ fn finish(
 // nor a malformed answer may cause a second store mutation.
 fn deliver(
     mut choice: Value,
-    harness: &str,
+    facts: &Value,
     call: &mut impl FnMut(Value) -> Result<Value, String>,
 ) -> Result<Value, String> {
     if choice["expired"] == true || choice["lost"] == true {
@@ -109,13 +109,19 @@ fn deliver(
         None if choice["response"].is_object() => return Ok(choice),
         Some("queue") => {
             let row = call(json!({"op":"enqueue"}))?;
-            queued_response(harness, &row, call)?
+            queued_response(facts["harness"].as_str().ok_or(INVALID)?, &row, call)?
         }
         Some(source @ ("admit" | "saved" | "custom" | "package")) => {
             let mut reply = call(json!({
-                "op":"admit","source":source,"action":choice["disposition"],
+                "op":"selected","source":source,
                 "response":choice["response"]
             }))?;
+            crate::hook_review_admission_plan::record_pause(
+                facts,
+                &choice["disposition"],
+                &reply,
+                call,
+            )?;
             reply["response"].take()
         }
         _ => return Err(INVALID.into()),

@@ -145,7 +145,7 @@ def _exchange_pause(
     def forward(step: dict[str, Any]) -> dict[str, object]:
         nonlocal measured
         op = step["op"]
-        if op in ("enqueue", "admit") and finish and delivery is not None:
+        if op in ("enqueue", "selected", "record") and finish and delivery is not None:
             return delivery(step)
         if op == "package" and finish and package is not None:
             return {"ok": True, "answered": package()}
