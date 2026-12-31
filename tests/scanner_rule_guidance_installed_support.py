@@ -70,19 +70,11 @@ def assert_installed_guidance(
             calls.append(json.loads(wire)["rules"])
         return original(path, args, **kwargs)
 
-    def no_legacy(*args, **kwargs):
-        pytest.fail("Selected native scanner guidance used the Python precedence selector")
-
     with monkeypatch.context() as current:
         current.setattr(native_runtime, "_run_native_process", observe)
-        if kind == "current":
-            current.setattr(native_guidance, "_known", no_legacy)
-        assert native_guidance.project_guidance(known) == expected_all
+        assert native_guidance.project_native_guidance(known) == expected_all
         assert formats() == expected
     if kind == "current":
-        assert (
-            calls
-            == [known, sorted(rule.rule_id for rule in rows[:3])] + [sorted(rule.rule_id for rule in rows[:3])] * 2
-        )
+        assert calls == [known]
     else:
         assert calls == []

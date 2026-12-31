@@ -8,12 +8,15 @@ from functools import lru_cache
 from importlib.resources import files
 from typing import TypedDict, cast
 
-GUIDANCE_SHA256 = "2c58926f943dc89df079f7630ee8d8a0ec05fb3c71f0aab2e9f638a2954337d1"
+GUIDANCE_SHA256 = "62ad096a83b63de5f97c1c8112aaa8b61e67825dd192ec1b358e2d38c9cb9935"
 
 
 class VerificationRow(TypedDict):
     rule_id: str
     sha256: str
+    source: str
+    docs: str
+    fixable: bool
 
 
 class GuidanceTable(TypedDict):

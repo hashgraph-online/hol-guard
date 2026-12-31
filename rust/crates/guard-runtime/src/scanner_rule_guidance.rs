@@ -28,6 +28,9 @@ struct Guidance {
 struct VerificationRow {
     rule_id: String,
     sha256: String,
+    source: String,
+    docs: String,
+    fixable: bool,
 }
 
 #[derive(Deserialize)]
@@ -57,15 +60,15 @@ fn table() -> Result<&'static Guidance, String> {
         .map_err(Clone::clone)
 }
 
-fn row(rule: &str, table: &Guidance) -> Result<Value, String> {
+fn row(rule: &str, table: &Guidance) -> Result<(Value, &'static str), String> {
     if let Some((safe, dangerous, docs, fixable)) = table.specs.get(rule) {
-        return Ok(json!([rule, safe, dangerous, docs, fixable]));
+        return Ok((json!([rule, safe, dangerous, docs, fixable]), "spec"));
     }
-    let (safe, dangerous, section) =
+    let (safe, dangerous, section, source) =
         if let Some((section, safe, dangerous)) = table.package.get(rule) {
-            (safe, dangerous, section.as_str())
+            (safe, dangerous, section.as_str(), "package")
         } else if let Some((_, _, safe, dangerous)) = table.analyzer.get(rule) {
-            (safe, dangerous, "analyzer-findings")
+            (safe, dangerous, "analyzer-findings", "analyzer")
         } else {
             return Err(INVALID.to_owned());
         };
@@ -74,7 +77,7 @@ fn row(rule: &str, table: &Guidance) -> Result<Value, String> {
     } else {
         format!("{}/README.md#{}", table.docs_root, section)
     };
-    Ok(json!([rule, safe, dangerous, docs, false]))
+    Ok((json!([rule, safe, dangerous, docs, false]), source))
 }
 
 pub(crate) fn run(bytes: &[u8]) -> Result<Value, String> {
@@ -95,14 +98,20 @@ pub(crate) fn run(bytes: &[u8]) -> Result<Value, String> {
         .rules
         .iter()
         .map(|rule| {
-            let projected = row(rule, table)?;
+            let (projected, source) = row(rule, table)?;
             let encoded = serde_json::to_vec(&projected).map_err(|_| INVALID.to_owned())?;
             let digest = format!("{:x}", Sha256::digest(encoded));
             let index = table
                 .verification
                 .binary_search_by(|entry| entry.rule_id.as_str().cmp(rule.as_str()))
                 .map_err(|_| INVALID.to_owned())?;
-            if table.verification[index].sha256 != digest {
+            let expected = &table.verification[index];
+            let docs = format!("{}/{}", table.docs_root, expected.docs);
+            if expected.sha256 != digest
+                || expected.source != source
+                || projected[3].as_str() != Some(docs.as_str())
+                || projected[4].as_bool() != Some(expected.fixable)
+            {
                 return Err(INVALID.to_owned());
             }
             Ok(projected)
