@@ -147,6 +147,8 @@ fn another_server_beside_the_program_earns_no_port() {
         "rg --hostname-bin ./serve word notes.txt",
         "trap 'python3 serve.py' EXIT",
         "trap 'kill 1; python3 serve.py' EXIT",
+        "trap 'kill 1\npython3 serve.py' EXIT",
+        "trap 'kill 1 || true\npython3 serve.py' EXIT",
         "echo \"$(python3 serve.py)\"",
         "cat <(python3 serve.py)",
         "python3 -c 'import subprocess; subprocess.run([\"./serve\"])'",
@@ -182,6 +184,7 @@ fn a_command_that_starts_no_server_may_run_beside_the_program() {
 
 #[test]
 fn a_program_that_leaves_the_start_up_code_behind_earns_no_port() {
+    let mut missed = Vec::new();
     for extra in [
         "const { Worker } = require('worker_threads');",
         "require('http').createServer().listen(3000); require('dgram').createSocket('udp4').bind(3000)",
@@ -193,6 +196,28 @@ fn a_program_that_leaves_the_start_up_code_behind_earns_no_port() {
         "require('node:' + 'dg' + 'ram').createSocket('udp4').bind(3000);",
         "const cp = require('child_process'); cp['sp' + 'awn']('python3', ['serve.py']);",
         "const cp = require('child_process'); cp[name]('python3', ['serve.py']);",
+        "require('node:'.concat('dg', 'ram')).createSocket('udp4').bind(3000);",
+        "require('dgr\\u0061m').createSocket('udp4').bind(3000);",
+        "import('node:'.concat('dg', 'ram')).then((udp) => udp);",
+        "const load = require\nload(['dg', 'ram'].join(''));",
+        "(require as any)(['dg', 'ram'].join(''));",
+        "import udp from 'dgr\\u0061m';",
+        "import(['dg', 'ram'].join('')).then((udp) => udp);",
+        "import(`./open.js`);",
+        "const load = require; load(['dg', 'ram'].join(''));",
+        "(0, require)(['dg', 'ram'].join(''));",
+        "eval(atob(text));",
+        "new Function(atob(text))();",
+        "require('vm').runInThisContext(atob(text));",
+        "const cp = require('child_process'); const start = cp[['sp', 'awn'].join('')]; start('python3', ['serve.py']);",
+        "const cp = require('child_process'); const { ['sp'.concat('awn')]: start } = cp; start('python3', ['serve.py']);",
+        "const cp = require('child_process'); const start = Object.values(cp)[5]; start('python3', ['serve.py']);",
+        "const cp = require('child_process'); const start = Reflect.get(cp, name); start('python3', ['serve.py']);",
+        "import * as cp from 'node:child_process'; const start = cp[name]; start('python3', ['serve.py']);",
+        "const start = require('child_process')[name]; start('python3', ['serve.py']);",
+        "const { spawn } = require('child_process'); const start = [spawn, 0][0]; start('python3', ['serve.py']);",
+        "const { ChildProcess } = require('child_process'); new ChildProcess();",
+        "import { spawn as start } from 'child_process'; start('python3', ['serve.py']);",
         "delete process.env.NODE_OPTIONS;",
         "process.env = {};",
         "process.binding('tcp_wrap');",
@@ -221,12 +246,21 @@ fn a_program_that_leaves_the_start_up_code_behind_earns_no_port() {
         "require('cluster').setupPrimary({ exec: './helper.js' });",
     ] {
         let source = format!("{OPEN}{extra}\n");
-        assert!(!stays("node server.js", 0, &[&source]), "{extra}");
-        assert!(!stays("node server.js", 0, &[OPEN, extra]), "{extra}");
+        if stays("node server.js", 0, &[&source]) || stays("node server.js", 0, &[OPEN, extra]) {
+            missed.push(extra);
+        }
     }
+    assert!(missed.is_empty(), "{missed:#?}");
     for extra in [
         "const cp = require('child_process'); cp.execFileSync('git', ['rev-parse', 'HEAD']);",
         "const cp = require('child_process'); const port = process.env.PORT || 3000; if (process.env.CI === '1') cp.execFileSync('git', ['rev-parse', 'HEAD']);",
+        "const { execFileSync } = require('node:child_process'); execFileSync('git', ['rev-parse', 'HEAD']);",
+        "import { execFileSync } from 'node:child_process'; execFileSync('git', ['rev-parse', 'HEAD']);",
+        "import * as cp from 'child_process'; cp.execFileSync('git', ['rev-parse', 'HEAD']);",
+        "import path from 'node:path'; import './set-up.js';",
+        "const text = 'These steps require a build.';",
+        "if (require.main === module) console.log('started');",
+        "import('./later.js').then((later) => later);",
         "const port = process.env.PORT;",
         "const text = 'Listening on port ' + port + '.';",
         "const routes = {}; routes[request.url](request, response);",
@@ -255,6 +289,9 @@ fn code_loaded_before_the_program_earns_no_port() {
         "-e 1 --require ./open.js",
         "--eval=1 --import ./open.mjs",
         "-p -e 1 -r ./open.js",
+        "-e 1 -e 2",
+        "-e 1 --eval=2",
+        "--print=1 -p 2",
     ] {
         let command = format!("node {options} server.js");
         assert!(!stays(&command, 0, &[OPEN]), "{command}");
@@ -273,6 +310,9 @@ fn another_script_beside_the_server_is_read() {
     let write = |name: &str, text: &str| std::fs::write(folder.path().join(name), text).unwrap();
     write("quiet.js", "console.log('ready');\n");
     write("open.js", "const { Worker } = require('worker_threads');\n");
+    // Each is safe itself, and Node would run another file instead.
+    write("@(quiet).js", "console.log('ready');\n");
+    write("q*.js", "console.log('ready');\n");
     write("loads.js", "require('./open.js');\n");
     let cwd = folder.path().to_str().unwrap();
     let context = super::PathContext {
@@ -287,6 +327,9 @@ fn another_script_beside_the_server_is_read() {
         ("node open.js", false),
         ("node loads.js", false),
         ("node --test open.js", false),
+        ("node --test 'q*.js'", false),
+        ("node --test '@(quiet).js'", false),
+        ("node --test '{quiet,open}.js'", false),
         ("node missing.js", false),
         ("node -", false),
         ("cd sub && node quiet.js", false),
@@ -298,7 +341,14 @@ fn another_script_beside_the_server_is_read() {
 
 #[test]
 fn an_inline_program_may_still_be_given_words_of_its_own() {
-    for beside in ["node -e 1 name", "node -p 1", "node -e 1 --no-warnings"] {
+    for beside in [
+        "node -e 1 name",
+        "node -p 1",
+        "node -p -e 1",
+        "node -e 1 --no-warnings",
+        "node -e 1 -- -e 2",
+        "node -e 1 name --inspect=example",
+    ] {
         let command = format!("node server.js & {beside}");
         assert!(stays(&command, 0, &[OPEN]), "{command}");
     }
@@ -364,11 +414,16 @@ fn a_server_under_another_runtime_names_its_own_loopback_host() {
             "const s = require('http').createServer(); s['listen'](3000)",
             "const s = require('http').createServer(); const go = s.listen; go.call(s, 3000)",
             "require('http').createServer().listen(3000, '127.0.0.1' + rest)",
+            "const s = require('http').createServer(); const go = s['lis'.concat('ten')]; go.call(s, 3000)",
+            "const s = require('http').createServer(); const { [name]: go } = s; go.call(s, 3000)",
+            "require(['ht', 'tp'].join('')).createServer().close()",
             "Bun.serve({ port: 3000 })",
             "Deno.serve({ port: 3000 })",
         ] {
             assert!(!stays(command, 0, &[source]), "{command}: {source}");
         }
         assert!(!stays(command, 0, &[NEAR, OPEN]), "{command}");
+        let indexed = format!("{NEAR}const first = process.argv[2]; const list = [first];\n");
+        assert!(stays(command, 0, &[&indexed]), "{command}");
     }
 }

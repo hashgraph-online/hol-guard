@@ -20,7 +20,8 @@ use super::{code_lines, read_graph, resolve, Entry, Language, PathContext, NODE_
 /// Runs in each Node process before its program. It is handed over inside the
 /// option itself, so no file in the box can replace it. A connection to the
 /// second listener is counted as the server's own, so closing the server stops
-/// both and waits for the connections of both.
+/// both and waits for the connections of both. The last part holds the sockets
+/// below `listen` to the same addresses, however the program reaches them.
 const NODE_START_UP: &str = r#"import net from "node:net";
 const { apply } = Reflect;
 const { listen, close } = net.Server.prototype;
@@ -65,6 +66,18 @@ net.Server.prototype.close = function (...given) {
   twins.delete(this);
   return apply(close, this, given);
 };
+const bindTo = (type, name, near) => {
+  const bind = type.prototype[name];
+  type.prototype[name] = function (host, ...rest) {
+    return apply(bind, this, [near.includes(host) ? host : near[0], ...rest]);
+  };
+};
+try {
+  for (const type of [process.binding("tcp_wrap").TCP, process.binding("udp_wrap").UDP]) {
+    bindTo(type, "bind", ["127.0.0.1"]);
+    bindTo(type, "bind6", ["::1"]);
+  }
+} catch {}
 "#;
 
 /// The `NODE_OPTIONS` that keep a box's Node servers on this machine.
@@ -89,7 +102,7 @@ const BESIDE: &[&str] = &[
 const GIT_READ: &str = "rev-parse";
 /// A `trap` whose handler only stops processes, as `trap 'kill $pid' EXIT`.
 static STOPS_ON_EXIT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^trap\s+'kill\s[^';&|()`<]*(?:\|\|\s*(?:true|:)\s*)?'(?:\s+[A-Z0-9]+)+\s*$")
+    Regex::new(r"^trap[ \t]+'kill[ \t][^';&|()`<\r\n]*(?:\|\|[ \t]*(?:true|:)[ \t]*)?'(?:[ \t]+[A-Z0-9]+)+[ \t]*$")
         .unwrap()
 });
 /// What lets a Python program start another one, or run code it is handed.
@@ -170,45 +183,37 @@ static ENV_OPTION: LazyLock<Regex> =
 /// read, an environment it replaced, or what lies below `listen`.
 static LOSES_START_UP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"NODE_OPTIONS|\bworker_threads\b|\binspector\b|\bdgram\b|\bgetBuiltinModule\b|\bcreateRequire\b|\b_(?:listen2|createServerHandle|setupListenHandle)\b|\bprocess\s*\.\s*(?:binding|_linkedBinding)\b|\bprocess\s*\.\s*env\s*=[^=]|\bprocess\s*\[|\bsetup(?:Primary|Master)\b",
+        r#"NODE_OPTIONS|\bworker_threads\b|\binspector\b|\bdgram\b|\bgetBuiltinModule\b|\bcreateRequire\b|\b_(?:listen2|createServerHandle|setupListenHandle)\b|\bprocess\s*\.\s*(?:binding|_linkedBinding)\b|\bprocess\s*\.\s*env\s*=[^=]|\bprocess\s*\[|\beval\s*\(|\bnew\s+Function\b|["'](?:node:)?vm["']|\bsetup(?:Primary|Master)\b"#,
     )
     .unwrap()
 });
-static CHILD_PROCESS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bchild_process\b").unwrap());
-/// A call that starts another process, up to its first argument.
-static STARTS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(?:spawn|spawnSync|execFile|execFileSync|exec|execSync)\s*\(\s*").unwrap()
+/// A load of a module, and the forms in which its name is written out.
+static LOADS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\brequire\b|\bimport\s*\(|\b(?:from|import)\s*["'`]"#).unwrap());
+static LOADS_WRITTEN_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"^(?:(?:require|import)\s*\(\s*(?:"[^"'`\\\n]*"|'[^"'`\\\n]*')\s*[),]|(?:from|import)\s*(?:"[^"'`\\\n]*"|'[^"'`\\\n]*')|require\s*\.\s*(?:main|resolve)\b|require[ \t]+(\w+))"#,
+    )
+    .unwrap()
 });
-/// The same names anywhere, and the forms in which they keep their meaning: a
-/// call, or a place in an import list.
-static STARTERS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(?:spawn|spawnSync|execFile|execFileSync|exec|execSync)\b").unwrap()
-});
-static STARTER_KEPT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*[(,}]").unwrap());
-/// A Git command that starts no other program, with its words written out. The file
-/// another Node process would run is not read, and a package tool runs
-/// whatever its script names, so neither is accepted.
-static STARTS_GIT_READ: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"^["'`]git["'`]\s*,\s*\[\s*["'`]rev-parse["'`]"#).unwrap());
-static FORKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bfork\b|\bshell\b").unwrap());
-/// A read of one environment variable. In a program that starts Git, any other
-/// use of the environment could choose which program runs.
-static READS_VARIABLE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\bprocess\s*\.\s*env\s*\.\s*\w+\s*([-+*/%|&?]{0,3}=?=?)").unwrap()
-});
-static ENVIRONMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\benv\b").unwrap());
 
 /// The servers Bun and Deno bring themselves.
 static OWN_SERVER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bBun\b|\bDeno\b|\bserve\b").unwrap());
+/// A name put together from written-out pieces, as in `'_listen' + '2'`, which
+/// the checks for that name do not see. A program can hide a member's name in
+/// other ways, and the start-up code holds the sockets reached that way.
+static JOINED_NAME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"["'`][\w:$]*["'`]\s*\+\s*["'`][\w:$]*["'`]"#).unwrap());
+/// A member whose name is not simply written out, as in `server[name]` or
+/// `{ [name]: start }`.
+static COMPUTED_MEMBER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"[\w)\]]\s*(?:\?\.\s*)?\[\s*(?:[^\s\d\]"']|["'][^"'\]]*(?:["']\s*[^\s\]]|\]))|[{,]\s*\[[^\]]*\]\s*:"#)
+        .unwrap()
+});
 /// A call of a method whose name is worked out, as in `server[name](3000)`.
 static COMPUTED_CALL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\]\s*(?:\?\.\s*)?\(").unwrap());
-/// A name put together from written-out pieces, as in `'_listen' + '2'`, which
-/// the checks for that name do not see. A program can hide a name in other
-/// ways, and those are not looked for.
-static JOINED_NAME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"["'`][\w:$]*["'`]\s*\+\s*["'`][\w:$]*["'`]"#).unwrap());
 static LISTENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\blisten\b").unwrap());
 /// `.listen(PORT, "127.0.0.1"`, with the port as one plain argument.
 static LISTENS_NEAR: LazyLock<Regex> = LazyLock::new(|| {
@@ -287,26 +292,36 @@ fn loads_nothing_first(segment: &crate::CommandSegmentV1) -> bool {
     if !matches!(program(segment), "node" | "nodejs" | "tsx" | "bun" | "deno") {
         return true;
     }
-    // Deno also reads options behind the text of `eval`.
-    if segment
-        .arguments
-        .iter()
-        .any(|word| word.starts_with("--inspect"))
+    // These also read options behind the program. For Node and Bun such a word
+    // belongs to the program.
+    if matches!(program(segment), "tsx" | "deno")
+        && segment
+            .arguments
+            .iter()
+            .any(|word| word.starts_with("--inspect"))
     {
         return false;
     }
     let mut words = segment.arguments.iter().map(String::as_str).peekable();
     words.next_if(|word| matches!(*word, "run" | "eval"));
+    // Only one program given in the command is read.
+    let mut given = false;
     while let Some(word) = words.next() {
         if !word.starts_with('-') || matches!(word, "-" | "--") {
             return true;
         }
         // Options are still read after a program given in the command.
         if matches!(word, "-e" | "--eval" | "-p" | "--print") {
-            words.next_if(|source| !source.starts_with('-'));
+            let source = words.next_if(|source| !source.starts_with('-'));
+            if source.is_some() && std::mem::replace(&mut given, true) {
+                return false;
+            }
             continue;
         }
         if word.starts_with("--eval=") || word.starts_with("--print=") {
+            if std::mem::replace(&mut given, true) {
+                return false;
+            }
             continue;
         }
         if PLAIN_OPTIONS.contains(&word) {
@@ -386,39 +401,38 @@ fn sources_stay(program: &str, sources: &[String]) -> bool {
 }
 
 fn node_source_stays(code: &str) -> bool {
-    if LOSES_START_UP.is_match(code) || JOINED_NAME.is_match(code) {
+    if LOSES_START_UP.is_match(code) || JOINED_NAME.is_match(code) || !names_its_modules(code) {
         return false;
     }
-    if !CHILD_PROCESS.is_match(code) {
-        return true;
-    }
-    let rest = READS_VARIABLE.replace_all(code, |found: &regex::Captures<'_>| {
-        if found[1].ends_with('=') && !found[1].ends_with("==") {
-            "env"
-        } else {
-            ""
-        }
-    });
-    !FORKS.is_match(code)
-        && !ENVIRONMENT.is_match(&rest)
-        && !COMPUTED_CALL.is_match(code)
-        && STARTERS
-            .find_iter(code)
-            .all(|name| STARTER_KEPT.is_match(&code[name.end()..]))
-        && STARTS
-            .find_iter(code)
-            .all(|call| STARTS_GIT_READ.is_match(&code[call.end()..]))
+    child_process::starts_only_git_read(code)
+}
+
+/// Whether every module the program loads is named in plain text.
+fn names_its_modules(code: &str) -> bool {
+    LOADS.find_iter(code).all(|load| {
+        // In a sentence a word follows. TypeScript's `require as any` is the
+        // function itself, which may then be called with any name.
+        LOADS_WRITTEN_NAME
+            .captures(&code[load.start()..])
+            .is_some_and(|found| {
+                found
+                    .get(1)
+                    .is_none_or(|word| !matches!(word.as_str(), "as" | "satisfies"))
+            })
+    })
 }
 
 /// Bun and Deno do not read `NODE_OPTIONS`, so each server names its host and
 /// the program starts no other.
 fn names_its_loopback_host(code: &str) -> bool {
     // The names are looked for in strings as well, for `server['listen']`.
-    !CHILD_PROCESS.is_match(code)
+    !child_process::NAMED.is_match(code)
         && !LOSES_START_UP.is_match(code)
         && !JOINED_NAME.is_match(code)
         && !OWN_SERVER.is_match(code)
         && !COMPUTED_CALL.is_match(code)
+        && !COMPUTED_MEMBER.is_match(code)
+        && names_its_modules(code)
         && LISTENS
             .find_iter(code)
             .all(|call| LISTENS_NEAR.is_match(&code[call.start()..]))
@@ -432,6 +446,8 @@ fn script_stays(program: &str, script: &str, context: PathContext<'_>) -> bool {
         .is_some_and(|(sources, complete)| complete && sources_stay(program, &sources))
 }
 
+#[path = "local_servers_child_process.rs"]
+mod child_process;
 #[path = "local_servers_test_files.rs"]
 mod test_files;
 

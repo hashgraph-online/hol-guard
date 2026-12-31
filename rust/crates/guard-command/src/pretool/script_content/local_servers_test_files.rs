@@ -34,6 +34,13 @@ pub(super) fn stay(
     }
     let named = named_files(&segment.arguments);
     let moved = segments[..at].iter().any(changes_directory);
+    // Node expands these itself, so the files it runs are not the ones named.
+    if named
+        .iter()
+        .any(|file| file.contains(['*', '?', '[', '{', '(', '\\']))
+    {
+        return false;
+    }
     if !named.is_empty() {
         let read = match launched_program(segment) {
             Some((_, Program::Script(script), _)) if is_launch => Some(script),

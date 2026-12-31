@@ -51,9 +51,10 @@ sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
   that code, so it must name `127.0.0.1` itself or it asks first. A server also asks first, whatever
   address it names, when its program uses worker threads or starts another program, or when a
   command beside it could start a server of its own: a package script, a Git command other
-  than `rev-parse`, a program or a test file Guard cannot read. The code is a default for ordinary servers, not a wall
-  against a program written to get around it. Guard reads the program for the known ways, also
-  when a name is joined from pieces, but a program can hide a name from any reading.
+  than `rev-parse`, a program or a test file Guard cannot read. The code also holds the sockets
+  below a server's `listen` to the local address. It does not run in worker threads or in other
+  programs, so Guard reads the program for those, and a program that names a module in a worked-out
+  way asks first. A program can still hide such a use from any reading.
   An older Node than 18.18 does not know the option that loads the code, so a server there stops
   with an error before it starts. On macOS a program may also
   reserve a TCP port, because a common pytest plugin does so at startup, but it cannot listen on it
