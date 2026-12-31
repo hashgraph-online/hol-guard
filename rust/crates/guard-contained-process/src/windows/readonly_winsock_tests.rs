@@ -56,6 +56,7 @@ fn run_with(
         git_metadata: None,
         winsock,
         node_preload: None,
+        errors_to_output: false,
     })
 }
 

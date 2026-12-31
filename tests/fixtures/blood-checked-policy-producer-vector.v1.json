@@ -1,0 +1,90 @@
+{
+  "response": {
+    "bundle": {
+      "advisories": [
+        {
+          "advisoryId": "GHSA-uni0-code-test",
+          "aliases": [
+            "CVE-2026-0001"
+          ],
+          "confidence": 900,
+          "exploitLevel": "none",
+          "knownExploited": false,
+          "malwareState": "none",
+          "normalizedSeverity": "high",
+          "recommendedFixVersion": "2.0.1",
+          "sourceKey": "ghsa",
+          "summary": "Path traversal — the parser doesn’t reject “..” segments in café パッケージ names 😀",
+          "title": "Création de chemin non sécurisée"
+        }
+      ],
+      "bundleVersion": "1792000000000-unicode01",
+      "emergencyDenylist": [],
+      "expiresAt": "2026-10-25T12:00:00.000Z",
+      "feedSnapshotHash": "feed-snapshot-unicode",
+      "generatedAt": "2026-10-25T00:00:00.000Z",
+      "keyId": "synthetic-blood-policy-fixture-key",
+      "packages": [
+        {
+          "confidence": 900,
+          "defaultAction": "warn",
+          "ecosystem": "npm",
+          "exploitLevel": "none",
+          "knownExploited": false,
+          "malwareState": "none",
+          "name": "unicode-demo",
+          "namespace": null,
+          "normalizedSeverity": "high",
+          "packageAgeState": "established",
+          "purl": "pkg:npm/unicode-demo@2.0.0",
+          "reachability": "unknown",
+          "recommendedFixVersion": "2.0.1",
+          "relatedAdvisoryIds": [
+            "GHSA-uni0-code-test"
+          ],
+          "riskScore": 700,
+          "sourceIntegrityState": "verified",
+          "version": "2.0.0"
+        }
+      ],
+      "policyHash": "e8e5087dd486353f0fea57bb66c16811e8eafe2f82a31333ccd65ea534e4d4c8",
+      "policyRules": [
+        {
+          "ruleId": "blood-device-checked-fixture",
+          "action": "block",
+          "enabled": true,
+          "ecosystemSelector": "blood-device-v1",
+          "packageSelector": "unchecked",
+          "expiresAt": null,
+          "harnessSelector": null,
+          "priority": null,
+          "severityThreshold": null,
+          "versionRangeSelector": null
+        }
+      ],
+      "scoringVersion": "scf-v1",
+      "sourceHashes": [
+        {
+          "payloadHash": "ghsa-feed-hash",
+          "sourceKey": "ghsa",
+          "staleStatus": "fresh"
+        }
+      ],
+      "tier": "premium",
+      "workspaceId": "11111111-1111-4111-8111-111111111111"
+    },
+    "payloadHash": "1301bad41acb8f65e0e4b9550d05a3fe57d67973c2220db5f6c83eedfae7438f",
+    "signature": "YmQgxWScPlX+zH54PIaDiSx/IAwrEwvvOHRvkXhV32KhQhR8PjzHHHokE9JeHaVJxOyrcI7lEiodpzi3ypw/W91mm88mZl8SKfz/NvGavyD9PkJ3/QMVqvvj26ny42v7IMX7OHBDBrxPHrhI3kDI06RhzmZBuAozIw9VVzXeBr+OQnvBDuhQ0PQwbqogoXhwtS56QRAuV3b+yzUHAg5vHMtS3h/v2YVDxbBDw7jEsvD/zQ4eEcsDatPNO146h8AJxjBkeNepMds6ZRRPH08iGq5+HNuhGDHZ4EA4YnNv6IDYXUdy0n3ykuLTuqWaWuWMAMUNwjH3rLXbUgMZFIsLYA==",
+    "signatureAlgorithm": "rsa-pss-sha256",
+    "verificationKeys": [
+      {
+        "fingerprintSha256": "4e1160639f905075fcd3b1b058096fb5ff621151e84f231aea3a8bc5df4f1cb7",
+        "keyId": "synthetic-blood-policy-fixture-key",
+        "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvUkceVwQiRVUvwQeAqV3\nVcG/n4UjXh1NjaToaUml25nGVpUggj7CyMRce7as91MYzQTqGUypGxaAqzUOuXsV\nLVzWhk2sOat+9bwoqH6JffilCfYXhOeuXWTWaEL3rwBSK7Tb6AyXIw7E316acgNh\n8iKtF6OMNBvwHlUOghGYiI61IPvzjatov2whpmnn//z+BlnkZ1OIeVs3lfDYSamy\nM1bbzIO3iI/+WD43Grp6x7AYUu4HssLorpwfQX1OTbrVc0ofR8f0Yhkm6+hWb1Ua\nKaeXOL0OIWJpltiSbQAzG2kMn3ROMIwUtCr/JCEyIqOmT3ktdnz/Oz6Us9vJXkf2\nWwIDAQAB\n-----END PUBLIC KEY-----\n",
+        "state": "active",
+        "validUntil": null
+      }
+    ]
+  },
+  "verify_at_epoch_seconds": 1792890000
+}

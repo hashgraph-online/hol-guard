@@ -398,7 +398,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     // reports declares none and leaves the live workspace untouched.
     let workspace_writes = profile == Some(crate::windows_workspace::PROFILE);
     let (build, node, publishes, pytest) = match profile {
-        None => (false, false, false, false),
+        None | Some(PROFILE) => (false, false, false, false),
         Some(NODE_PROFILE) => (false, true, false, false),
         Some(profile) if profile == crate::windows_pytest::PROFILE => (false, false, false, true),
         Some(profile) if profile == crate::windows_node_build::PROFILE => (true, true, true, false),
@@ -814,6 +814,7 @@ fn outside_environment_withheld(patterns: &[Regex]) -> impl Fn(&Path) -> bool + 
 fn capture(
     launch: &Launch,
     refuse_withheld: bool,
+    errors_to_output: bool,
     started: &std::cell::Cell<bool>,
     refused: &std::cell::Cell<bool>,
 ) -> Result<guard_contained_process::CapturedOutput, RestrictedPytestError> {
@@ -950,6 +951,7 @@ fn capture(
             ));
         }
     }
+    let protected = guard_command::sandbox_write_rule(&launch.workspace);
     let build = launch
         .build
         .as_ref()
@@ -961,11 +963,13 @@ fn capture(
             outputs: &build.outputs,
             max_output_entries: MAX_ENTRIES,
             max_output_bytes: MAX_BYTES,
+            protected,
             workspace_writes: launch.workspace_writes.then_some(
                 guard_contained_process::WorkspaceWrites {
                     max_entries: MAX_ENTRIES,
                     max_bytes: MAX_BYTES,
                     refuse_withheld,
+                    protected,
                 },
             ),
             // A workspace Python run starts an interpreter that needs the
@@ -998,11 +1002,12 @@ fn capture(
         git_metadata,
         winsock: winsock(&launch.executable),
         node_preload: preload.map(|text| guard_contained_process::NodePreload { text, refused }),
+        errors_to_output,
     };
     guard_contained_process::run_readonly_snapshot_noted(run, started).map_err(|failure| {
         error(
             UNAVAILABLE,
-            &format!("Protected evaluation could not run; execution was not completed: {failure}"),
+            &crate::windows_box::refusal::program_failure(&failure.to_string()),
         )
     })
 }
@@ -1010,7 +1015,7 @@ fn capture(
 fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
     let launch = parse(arguments)?;
     let unset = || std::cell::Cell::new(false);
-    let output = capture(&launch, false, &unset(), &unset())?;
+    let output = capture(&launch, false, false, &unset(), &unset())?;
     let _ = std::io::stdout().write_all(&output.stdout);
     let _ = std::io::stderr().write_all(&output.stderr);
     if output.output_limited {

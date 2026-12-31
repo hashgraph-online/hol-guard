@@ -201,9 +201,25 @@ fn only_decode_budget_stalls(actual: &[Value], expected: &[Value]) -> bool {
 
 #[test]
 fn parity_vectors_match_the_recorded_python_outputs() {
-    let fixture = crate::store_vectors_support_tests::gunzip_json(include_bytes!(
+    let mut fixture = crate::store_vectors_support_tests::gunzip_json(include_bytes!(
         "../tests/fixtures/runtime_detector_vectors.json.gz"
     ));
+    // The archived Python output called every HTTP request an upload.
+    // Preserve the signal identity and all policy fields in that baseline.
+    for vector in fixture.as_array_mut().unwrap() {
+        for detector in vector["expected"].as_array_mut().unwrap() {
+            if detector["detector_id"] != "skill.content" {
+                continue;
+            }
+            for signal in detector["signals"].as_array_mut().unwrap() {
+                if signal["signal_id"] == "skill.exfil-sink" {
+                    signal["title"] = "Skill content makes a network request".into();
+                    signal["technical_detail"] = "HTTP request in skill content".into();
+                    signal["plain_reason"]="Check which address the skill contacts and whether the request includes local data.".into();
+                }
+            }
+        }
+    }
     let vectors = fixture.as_array().unwrap();
     assert!(vectors.len() > 700);
     let mut mismatches = Vec::new();

@@ -1,5 +1,5 @@
 //! Seal executable images only after making every namespace mount noexec.
-use super::mapping_copy::{identity, seal};
+use super::mapping_copy::{identity, seal_all};
 use super::mapping_records::validate;
 use super::mounts::{targets, BIND, NODEV, NOEXEC, NOSUID, READONLY, REMOUNT};
 use super::plan::{Plan, Result};
@@ -148,12 +148,9 @@ pub(super) fn enforce(plan: &Plan) -> Result<BTreeMap<PathBuf, (u64, u64)>> {
         }
     }
     let mut identities = BTreeMap::new();
-    for (index, record) in records.iter().enumerate() {
+    let copies = seal_all(&records, store)?;
+    for (index, (record, sealed)) in records.iter().zip(&copies).enumerate() {
         let destination = store.join(index.to_string());
-        let descriptor = seal(record, &destination)?;
-        let sealed = descriptor
-            .metadata()
-            .map_err(|_| "Linux sealed mapping could not be verified.")?;
         for target in &record.aliases {
             let alias = OpenOptions::new()
                 .read(true)

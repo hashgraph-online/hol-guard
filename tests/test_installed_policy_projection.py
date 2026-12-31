@@ -293,3 +293,73 @@ def test_installed_cold_get_never_mints_policy_master(tmp_path: Path, monkeypatc
         assert not verifier.exists() and vault.get_secret(store._policy_integrity_key_ref) is None
     finally:
         close_native_residents(store.guard_home)
+
+
+def test_installed_workspace_policy_publication_without_retired_clients(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import native_policy_effective as client
+    from codex_plugin_scanner.guard import native_runtime
+
+    kind = _installed_kind()
+    package = Path(codex_plugin_scanner.__file__).resolve().parent
+    path = "guard/native_policy_effective.py"
+    with ZipFile(Path(os.environ["HOL_GUARD_MCP_INSTALLED_WHEEL"]).resolve()) as archive:
+        assert (package / path).read_bytes() == archive.read(f"codex_plugin_scanner/{path}")
+        manifest = json.loads(archive.read("codex_plugin_scanner/_native/runtime-manifest.json"))
+    for obsolete in ("compose_effective_native_policies", "compose_native_publication", "_compose_publication"):
+        assert not hasattr(client, obsolete)
+
+    selected = native_runtime_status()
+    assert selected.identity is not None and selected.capabilities is not None
+    features = set(selected.capabilities.features)
+    has_workspace = {client.POLICY_EFFECTIVE_FEATURE, client.POLICY_WORKSPACE_PUBLICATION_FEATURE} <= features
+    if kind == "current":
+        assert has_workspace
+
+    # The exact same synthetic inputs as test_watch_revert_deadline_compose.
+    # No keyring, store, launch, real workspace or policy mutation is involved.
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (tmp_path / "config.toml").write_text(
+        "watch_auto_revert_hours = 1\n"
+        "[harness_postures]\ncodex = 'watch'\ncursor = 'protected'\n"
+        "[harness_watch_entered_at]\ncodex = '2026-09-30T23:30:00Z'\ncursor = '2026-10-01T00:00:00Z'\n"
+    )
+    (workspace / ".hol-guard.toml").write_text("[harness_postures]\ncursor = 'watch'\n")
+    helper_paths = []
+    real_helper = native_runtime.native_bundled_helper_status
+
+    def helper(**kwargs):
+        result = real_helper(**kwargs)
+        assert result.available and result.compatible and result.identity and result.manifest
+        assert result.identity.sha256 == result.manifest.runtime_sha256 == manifest["runtime_sha256"]
+        assert result.manifest.source_sha == manifest["source_sha"]
+        helper_paths.append(result.identity.path)
+        return result
+
+    native_calls = []
+    real_run = native_runtime._run_native_process
+
+    def observe(executable, args, **kwargs):
+        if args == (client.POLICY_EFFECTIVE_COMMAND, "--stdin"):
+            request = json.loads(kwargs["input_text"])
+            native_calls.append((Path(executable).resolve(), request))
+        return real_run(executable, args, **kwargs)
+
+    monkeypatch.setattr(native_runtime, "native_bundled_helper_status", helper)
+    monkeypatch.setattr(native_runtime, "_run_native_process", observe)
+    result = client.compose_native_workspace_publication(tmp_path, (workspace,), observed={})
+    assert result is not None
+    assert result[0]["harness_postures"] == {"codex": "watch", "cursor": "protected"}
+    assert result[3].watch_ends == (None, {"codex": 1_790_814_600_000_000})
+    assert len(native_calls) == 1
+    called_path, request = native_calls[0]
+    assert request["op"] == "publish" and request["configs"] == [] and request["observed"] == {}
+    assert request["workspace_publication"] == {"guard_home": str(tmp_path), "workspaces": [str(workspace)]}
+    if has_workspace:
+        assert not helper_paths and called_path == selected.identity.path
+    else:
+        assert kind == "previous" and len(helper_paths) == 1
+        assert called_path == helper_paths[0].resolve() and called_path != selected.identity.path
+    assert native_runtime_status().identity == selected.identity

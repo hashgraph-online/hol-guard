@@ -85,7 +85,7 @@ impl Window {
 }
 
 /// The place of the last ask in the ledger. Ids only grow, so every later ask is after it.
-pub(super) fn last_ask(connection: &Connection) -> rusqlite::Result<i64> {
+pub(crate) fn last_ask(connection: &Connection) -> rusqlite::Result<i64> {
     if !super::has_table(connection, "browser_ask_ledger")? {
         return Ok(0);
     }

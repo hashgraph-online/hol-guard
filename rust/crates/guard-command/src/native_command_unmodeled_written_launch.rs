@@ -242,6 +242,20 @@ pub(super) fn changes_nothing(step: &Step) -> bool {
         }
 }
 
+/// [`changes_nothing`] for the words of a command whose output is kept.
+pub(super) fn only_prints_or_looks(words: &[String]) -> bool {
+    let step = Step {
+        words: words.to_vec(),
+        writes: None,
+        body: String::new(),
+        fed: false,
+        joined_by: String::new(),
+        negated: false,
+        repeats: false,
+    };
+    changes_nothing(&step)
+}
+
 /// Whether the operands of a `sed` print lines by number, as in
 /// `-n 1,80p notes.md`. Other scripts can write a file or run a program.
 fn prints_lines(operands: &[String]) -> bool {

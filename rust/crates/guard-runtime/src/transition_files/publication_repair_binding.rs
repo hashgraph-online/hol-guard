@@ -22,7 +22,56 @@ pub(crate) fn bind_repair_verification(args: &Map<String, Value>) -> Result<Valu
     })
 }
 
-fn bind(args: &Map<String, Value>, ask: &Ask) -> Step<Map<String, Value>> {
+/// Compare the approved plan in a single read-only call. Only the observation
+/// step can request a proof generation, and only after publication.
+pub(crate) fn compare_repair(args: &Map<String, Value>) -> Result<Value, String> {
+    let ask = Ask::parse(args).map_err(str::to_owned)?;
+    Ok(match compare_approved(args, &ask) {
+        Ok(answer) => answer,
+        Err(fault) => json!({"artifact_error": fault.to_json()}),
+    })
+}
+
+pub(super) fn compare_approved(args: &Map<String, Value>, ask: &Ask) -> Step<Value> {
+    let stage = args.get("stage").and_then(Value::as_str);
+    let generation = match stage {
+        Some("before") => "before",
+        Some("after" | "observe") => "after",
+        _ => return Err(Fault::Transition("generation_invalid")),
+    };
+    let mut call = Call {
+        args,
+        budget: &ask.budget,
+        events: Vec::new(),
+    };
+    let deadline = deadline_of(&call)?;
+    ask.budget.hook()?;
+    let plan = super::publication_repair_plan::plan(&mut call)?;
+    if args.get("approved_subject") != Some(&plan["subject"]) {
+        return Err(Fault::Transition("authority_repair_authorization_invalid"));
+    }
+    let payload = plan["payload"].as_object().ok_or(INVALID)?;
+    let changes = files(payload)?;
+    super::checked(changes)?;
+    compare(changes, generation, false, ask)?;
+    ask.budget.hook()?;
+    alive(deadline)?;
+    if stage != Some("observe") {
+        return Ok(json!({"compared": generation}));
+    }
+    let request = json!({
+        "kind": "repair", "subject": plan["subject"],
+        "bound": payload.contains_key("native_runtime") && payload.contains_key("verification_workspace"),
+    });
+    let proof = super::publication_artifact_generation::generation_op(&mut Call {
+        args: request.as_object().ok_or(INVALID)?,
+        budget: &ask.budget,
+        events: Vec::new(),
+    })?;
+    Ok(json!({"compared": generation, "artifact_generation": proof}))
+}
+
+pub(super) fn bind(args: &Map<String, Value>, ask: &Ask) -> Step<Map<String, Value>> {
     let call = Call {
         args,
         budget: &ask.budget,

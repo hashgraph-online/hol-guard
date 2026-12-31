@@ -129,22 +129,17 @@ fn bounded_nonempty(value: &str, maximum: usize, code: &str) -> Result<(), Strin
     Ok(())
 }
 
-fn canonical_harness(value: &str) -> Result<String, String> {
+#[path = "edge_harness_aliases.rs"]
+mod harness_aliases;
+pub(crate) use harness_aliases::HARNESS_ALIASES;
+
+pub(crate) fn canonical_harness(value: &str) -> Result<String, String> {
     bounded_nonempty(value, MAX_HARNESS_BYTES, "native_hook_harness_invalid")?;
     let normalized = value.trim().to_ascii_lowercase().replace('_', "-");
-    let canonical = match normalized.as_str() {
-        "claude" => "claude-code",
-        "cline-cli" | "cline-vscode" => "cline",
-        "kimi-code" | "kimi-cli" => "kimi",
-        "grok-build" | "grok-build-cli" | "xai-grok" => "grok",
-        "pi-agent" | "pi-coding-agent" => "pi",
-        "oh-my-pi" => "omp",
-        "zai" | "z-code" | "zai-zcode" => "zcode",
-        "devin-cli" | "cognition-devin" => "devin",
-        "muse-code" => "muse",
-        "qoder-cli" | "qodercli" => "qoder",
-        _ => normalized.as_str(),
-    };
+    let canonical = HARNESS_ALIASES
+        .iter()
+        .find_map(|&(alias, name)| (alias == normalized).then_some(name))
+        .unwrap_or(&normalized);
     if !canonical
         .bytes()
         .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
@@ -312,9 +307,7 @@ fn evaluate_validated_envelope<Lease>(
         execution_intent_digest: Some(&intent_digest),
         review_anchor_digest: Some(&anchor_digest),
     };
-    if kind == GuardHookPayloadKindV2::EncryptedPayloadRef {
-        envelope.raw_payload = crate::edge_payload_reference::hydrate(&event_name, &envelope)?;
-    }
+    let review_kind = crate::edge_payload_reference::settle(&event_name, &mut envelope, &kind)?;
     let (mut result, mut receipt) = match event_name.as_str() {
         "PreToolUse" | "UserPromptSubmit" => {
             let evaluated =
@@ -359,7 +352,7 @@ fn evaluate_validated_envelope<Lease>(
                 crate::policy_enforcement::apply_post_tool_policy_for_hook(
                     snapshot,
                     &request,
-                    kind.clone(),
+                    review_kind,
                     native,
                     origin_store,
                     envelope.recording_only,

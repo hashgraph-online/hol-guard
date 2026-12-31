@@ -2,6 +2,55 @@ use crate::policy_store::PolicySnapshotStore;
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
+const FAILURE_REASON: &str = "HOL Guard could not complete the native hook decision safely.";
+const EXCEPTION: &str = "native_hook_worker_exception";
+
+pub(crate) fn cli_plan() -> Result<Value, &'static str> {
+    use crate::hook_direct::pi;
+    use crate::policy_store::policy_store_direct_lane::DirectLaneDefer;
+
+    // Only retry a known pre-dispatch refusal while the daemon publishes
+    // its acknowledgement. Never replay a request after a lost reply.
+    let reopening = [
+        DirectLaneDefer::Unbound,
+        DirectLaneDefer::SnapshotUnavailable,
+        DirectLaneDefer::AckMissing,
+        DirectLaneDefer::AckMismatch,
+        DirectLaneDefer::AckExpired,
+    ]
+    .map(DirectLaneDefer::code);
+    let retry = json!(["reason", reopening, "retry", "stop"]);
+    let deferred = json!(["outcome", ["defer"], retry, "stop"]);
+    let within_budget = json!(["$within_budget", [true], deferred, "stop"]);
+
+    // Older residents only answer the destination probe. Package both
+    // complete replies so a second RPC cannot outlive that observation.
+    let mut legacy = Map::new();
+    for host in pi::PI_HARNESSES
+        .into_iter()
+        .chain(pi::PI_ALIASES.map(|(alias, _)| alias))
+    {
+        let event = "PostToolUse";
+        let clear = failure_document(host, event)?;
+        let mut restricted = clear.clone();
+        restricted.extend(pi::outage_overlay(host, event, None));
+        legacy.insert(host.into(), json!([clear, restricted]));
+    }
+    Ok(json!({
+        "failure_render": "cli_worker_failure",
+        // A late or incomplete observation cannot clear a destination.
+        "legacy_route": ["$current", [true], ["$restricted", [false], 0, 1], 1],
+        "legacy": {"PostToolUse": legacy},
+        "reason": FAILURE_REASON,
+        "exception": EXCEPTION,
+        "unavailable": "native_hook_worker_unavailable",
+        "delivery_seconds": 1.0,
+        "retry_route": ["$uncertain", [false], within_budget, "stop"],
+        "retry_seconds": 0.25,
+        "emit": crate::hook_cli_emit::transport(),
+    }))
+}
+
 pub(super) fn workspace(params: &Map<String, Value>) -> Result<Option<&Path>, &'static str> {
     params
         .get("workspace")
@@ -15,6 +64,17 @@ pub(super) fn workspace(params: &Map<String, Value>) -> Result<Option<&Path>, &'
         .transpose()
 }
 
+fn failure_document(harness: &str, event: &str) -> Result<Map<String, Value>, &'static str> {
+    guard_command::hook_responses::fail_closed::response(
+        harness,
+        event,
+        FAILURE_REASON,
+        EXCEPTION,
+        None,
+    )
+    .map_err(|_| "native_hook_render_invalid")
+}
+
 pub(super) fn worker_failure(
     harness: &str,
     params: &Map<String, Value>,
@@ -24,14 +84,7 @@ pub(super) fn worker_failure(
         .get("event_name")
         .and_then(Value::as_str)
         .ok_or("native_hook_render_invalid")?;
-    let mut response = guard_command::hook_responses::fail_closed::response(
-        harness,
-        event,
-        "HOL Guard could not complete the native hook decision safely.",
-        "native_hook_worker_exception",
-        None,
-    )
-    .map_err(|_| "native_hook_render_invalid")?;
+    let mut response = failure_document(harness, event)?;
     // Without a binding or a workspace-aware config check, absence of a
     // managed policy alone cannot clear the destination restriction.
     let outage = unavailable_event(harness, event, store, workspace(params)?)

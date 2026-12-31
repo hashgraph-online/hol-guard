@@ -66,6 +66,7 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
   if (loading) return <p role="status">Checking agents…</p>;
   const members = agents.filter(agent => agent.state !== "revoked");
   // The status can interrupt the focused Overview button's announcement.
+  if (!members.length && manageApp) return <h2 className="sr-only">No agents yet</h2>;
   if (!members.length) return <div role="status" aria-atomic="true" className="space-y-2 text-brand-dark">
     <span className="sr-only">{clusterName}. </span>
     <HiMiniComputerDesktop aria-hidden="true" className="hidden size-10 rounded-xl bg-white p-2 text-blue-700 shadow-sm sm:block" />
@@ -76,9 +77,8 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
   </div>;
   const current = members.find(agent => agent.agent_id === selected) ?? members[0];
   if (!current) return null;
-  if (manageApp && members.every(agent => agent.state === "local")) return <>
-    <h2 className="text-lg font-semibold text-brand-dark">Apps on this device</h2>
-    <p className="text-sm text-slate-700">Choose an app to connect a conversation or review project access.</p>
+  if (manageApp && members.every(agent => agent.state === "local")) return <details className="text-sm text-brand-dark">
+    <summary className="cursor-pointer py-3 font-semibold">Manage apps and project access</summary>
     <ul className="grid gap-2 sm:grid-cols-2">
       {members.map(agent => {
         const name = localName(agent.provider, harnessDisplayName(agent.provider));
@@ -91,7 +91,7 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
         </li>;
       })}
     </ul>
-  </>;
+  </details>;
   const labels = rosterLabels(members);
   const label = labels.get(current.agent_id) ?? current.display_name;
   const term = query.trim().toLowerCase();

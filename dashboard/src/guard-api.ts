@@ -1347,7 +1347,7 @@ export async function fetchBrowserProtectionApi(input: string, init?: RequestIni
     }
     return fetchWithGuardAuth(input, init);
   }
-  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|secrets(?:\/remove)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|weekly-note|secrets(?:\/remove)?|signed-in(?:\/forget)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
@@ -2634,7 +2634,16 @@ export async function fetchSettings(init?: Pick<RequestInit, "signal">): Promise
   return readJson<GuardSettingsPayload>("/v1/settings", init);
 }
 
-export type AgentNetworkContextRecipient = { key_id: string; uaid: string };
+export async function cancelAgentNetworkContextSend(digest: string) {
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error();
+  const response = await fetchWithGuardAuth(`/v1/agent-network/hooks/effect/${digest}/cancel`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+  });
+  const result = response.ok && await response.json();
+  if (result?.state !== "canceled" || result.effect_digest !== digest) throw new Error();
+}
+
+export type AgentNetworkContextRecipient = { key_id: string; uaid: string; owner_questions?: boolean; local_label?: string };
 export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
 export type AgentNetworkPendingContextSend = {
   can_cancel?: boolean;
@@ -2660,6 +2669,7 @@ export type AgentNetworkLocalStatus = {
     device_enrollment_ref?: string;
     local_app_setup?: boolean;
     can_start_codex?: boolean;
+    can_start_omp?: boolean;
     display_name: string;
     can_invite: boolean;
     membership_removed?: boolean;
@@ -2725,7 +2735,7 @@ export type AgentNetworkPreparedInvite = {
   relayQueued: boolean;
 };
 
-export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string };
+export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string; device_key_id?: string };
 
 export async function connectAgentNetworkRelay(pairingCode: string): Promise<{ relay_uaid: string | null }> {
   return readJson("/v1/agent-network/connect-relay", {
@@ -2748,6 +2758,8 @@ export async function prepareAgentNetworkInvite(
   keyPackage: string,
   confirmedRelayUaid?: string,
   mode: "approve" | "lookup" = "approve",
+  ownerQuestions = false,
+  localLabel?: string,
 ): Promise<AgentNetworkPreparedInvite | "queue_full" | "invalid_request" | "already_member" | "connect_owner"> {
   type Prepared = AgentNetworkMembershipUpdate & {
     mls_epoch?: number;
@@ -2767,6 +2779,8 @@ export async function prepareAgentNetworkInvite(
       [mode === "lookup" ? "receipt_for_package" : "key_package"]: keyPackage,
       confirmed_relay_uaid: confirmedRelayUaid,
       deliver_invite: confirmedRelayUaid ? true : undefined,
+      owner_questions: ownerQuestions || undefined,
+      local_label: localLabel,
     }),
   });
   if (mode === "lookup" && result.status !== 200) throw new Error("Invite unavailable");
@@ -2893,7 +2907,7 @@ export type NetworkSenderSelection = { scope: string; profile_id: string; name: 
 
 export function prepareAgentNetworkContext(input: {
   sender?: NetworkSenderSelection;
-  disclosure?: "work-request-v1";
+  disclosure?: "work-request-v1" | "question-v1" | "owner-question-v1";
   networkId: string;
   recipientKeyId: string;
   packageId: string;

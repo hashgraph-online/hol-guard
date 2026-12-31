@@ -14,6 +14,23 @@ use crate::claude_session_start_contract::{
 };
 use crate::claude_session_start_live::{installed_runtime_dependency, verified_installed_daemon};
 
+/// Stored launchers need a route before contacting the resident. Never bind
+/// malformed vectors to a caller-supplied Guard home or reenter a held lease.
+pub(crate) fn entry_plan() -> Value {
+    use crate::daemon_manage::claude_session_start;
+    json!({
+        "daemon": crate::claude_hook_bridge::BRIDGE_MARKER,
+        "session": crate::claude_session_start::SESSION_START_MARKER,
+        "stale": ["This HOL Guard hook predates the native runtime, so Guard blocked the call. Run `hol-guard repair`.", 2],
+        "invalid": claude::SESSION_START_ERROR,
+        "arity": claude::SESSION_ARITY,
+        "actor": super::claude_live_refresh::REFRESH_ACTOR,
+        "refresh_ms": claude_session_start::REFRESH_LIMIT.as_millis(),
+        "eligible": ["$absolute", [true], ["$owned", [false], ["$serving", [false], "managed", null], null], null],
+        "launch": claude_session_start::launch_plan(),
+    })
+}
+
 pub(crate) struct Prepared {
     ctx: Ctx,
     contract: HookGroupsContract,

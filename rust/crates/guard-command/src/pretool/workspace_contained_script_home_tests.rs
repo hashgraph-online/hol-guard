@@ -152,3 +152,24 @@ fn a_process_home_inside_a_tool_folder_does_not_hide_the_account_home() {
         Some(script)
     );
 }
+
+/// The text a tool left in its cache may be read; a script there may not run.
+#[test]
+fn a_script_in_a_tool_cache_folder_is_not_granted() {
+    let home = Home::new();
+    for relative in [
+        ".cache/release-check/run.sh",
+        ".cache/release-check/check.py",
+        ".cache/release-check/steps/render.js",
+    ] {
+        let script = home.write(relative);
+        assert_eq!(home.grant(&script), None, "{relative}");
+        assert!(
+            crate::pretool::read_paths::hidden_listing::resolved_home_hidden_content_read(
+                &script,
+                home.home().to_str(),
+            ),
+            "{relative} may be read"
+        );
+    }
+}

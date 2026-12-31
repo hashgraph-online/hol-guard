@@ -14,7 +14,7 @@ from ..integrations.cisco_skill_scanner import (
     _build_unavailable_summary,
     run_cisco_skill_scan,
 )
-from ..models import SEVERITY_ORDER, CheckResult, Finding, ScanOptions, Severity, max_severity
+from ..models import CheckResult, Finding, ScanOptions, Severity
 from ..path_support import (
     is_safe_relative_path,
     iter_safe_matching_files,
@@ -23,6 +23,7 @@ from ..path_support import (
     resolves_within_root,
 )
 from ..skill_frontmatter import resolve_skill_files
+from .cisco_security_projection import cisco_checks, skipped_checks
 from .manifest import load_manifest
 from .manifest_support import codex_skill_path
 from .skill_command_urls import CommandUrlPattern
@@ -49,204 +50,7 @@ _RISKY_SKILL_PATTERNS: tuple[tuple[re.Pattern[str] | CommandUrlPattern, str], ..
 
 
 def _not_applicable_results(message: str) -> tuple[CheckResult, ...]:
-    return (
-        CheckResult(
-            name="Cisco skill scan completed",
-            passed=True,
-            points=0,
-            max_points=0,
-            message=message,
-            applicable=False,
-        ),
-        CheckResult(
-            name="No elevated Cisco skill findings",
-            passed=True,
-            points=0,
-            max_points=0,
-            message=message,
-            applicable=False,
-        ),
-        CheckResult(
-            name="Skills analyzable",
-            passed=True,
-            points=0,
-            max_points=0,
-            message=message,
-            applicable=False,
-        ),
-    )
-
-
-def _elevated_findings(findings: tuple[Finding, ...]) -> tuple[Finding, ...]:
-    return tuple(finding for finding in findings if SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[Severity.MEDIUM])
-
-
-def _availability_check(summary: CiscoSkillScanSummary, mode: str) -> CheckResult:
-    if summary.status == CiscoIntegrationStatus.ENABLED:
-        return CheckResult(
-            name="Cisco skill scan completed",
-            passed=True,
-            points=3,
-            max_points=3,
-            message=summary.message,
-        )
-
-    if summary.status == CiscoIntegrationStatus.SKIPPED:
-        return CheckResult(
-            name="Cisco skill scan completed",
-            passed=True,
-            points=0,
-            max_points=0,
-            message=summary.message,
-            applicable=False,
-        )
-
-    findings = ()
-    # An optional analyzer may be absent, but a failed attempt is a coverage gap.
-    if mode == "on" or summary.status in (CiscoIntegrationStatus.FAILED, CiscoIntegrationStatus.TIMED_OUT):
-        if summary.status == CiscoIntegrationStatus.TIMED_OUT:
-            recovery = "Check the time limit and available resources for the full skill scan."
-        elif summary.status == CiscoIntegrationStatus.FAILED:
-            recovery = "Check for symbolic links and unreadable skill files, then review the analyzer error locally."
-        else:
-            recovery = (
-                "Install the hol-guard[cisco] extra from a trusted source in the scanner environment. "
-                "Check that local files do not shadow the skill_scanner package."
-            )
-        findings = (
-            Finding(
-                rule_id="CISCO-SCANNER-UNAVAILABLE",
-                severity=Severity.LOW,
-                category="skill-security",
-                title="Cisco skill scanner unavailable",
-                description=summary.message,
-                remediation=f"{recovery} Rerun with --cisco-skill-scan on and verify coverage of all expected skills.",
-                source="cisco-skill-scanner",
-            ),
-        )
-        return CheckResult(
-            name="Cisco skill scan completed",
-            passed=False,
-            points=0,
-            max_points=3,
-            message=summary.message,
-            findings=findings,
-            completed=False,
-        )
-
-    return CheckResult(
-        name="Cisco skill scan completed",
-        passed=True,
-        points=0,
-        max_points=0,
-        message=summary.message,
-        applicable=False,
-    )
-
-
-def _findings_check(summary: CiscoSkillScanSummary) -> CheckResult:
-    if summary.status != CiscoIntegrationStatus.ENABLED:
-        return CheckResult(
-            name="No elevated Cisco skill findings",
-            passed=True,
-            points=0,
-            max_points=0,
-            message="Cisco scan not executed; elevated findings check not applicable.",
-            applicable=False,
-        )
-
-    elevated = _elevated_findings(summary.findings)
-    completed = summary.skills_scanned > 0 and not summary.skills_skipped and not summary.analyzer_gaps
-    if not completed and not elevated:
-        return CheckResult(
-            name="No elevated Cisco skill findings",
-            passed=False,
-            points=0,
-            max_points=8,
-            message="Cisco did not complete analysis of the declared skills.",
-            findings=summary.findings,
-            completed=False,
-        )
-    if not elevated:
-        advisory_count = summary.total_findings
-        if advisory_count:
-            return CheckResult(
-                name="No elevated Cisco skill findings",
-                passed=True,
-                points=8,
-                max_points=8,
-                message=f"Cisco scan found only advisory-level findings ({advisory_count}).",
-                findings=summary.findings,
-            )
-        return CheckResult(
-            name="No elevated Cisco skill findings",
-            passed=True,
-            points=8,
-            max_points=8,
-            message="Cisco scan found no elevated skill findings.",
-        )
-
-    severity = max_severity(elevated)
-    top_titles = ", ".join(finding.title for finding in elevated[:3])
-    return CheckResult(
-        name="No elevated Cisco skill findings",
-        passed=False,
-        points=0,
-        max_points=8,
-        message=f"Elevated Cisco findings detected ({severity.value if severity else 'unknown'}): {top_titles}",
-        findings=elevated,
-        completed=completed,
-    )
-
-
-def _analyzability_check(summary: CiscoSkillScanSummary) -> CheckResult:
-    if summary.status != CiscoIntegrationStatus.ENABLED:
-        return CheckResult(
-            name="Skills analyzable",
-            passed=True,
-            points=0,
-            max_points=0,
-            message="Cisco scan not executed; analyzability not applicable.",
-            applicable=False,
-        )
-
-    if summary.skills_skipped:
-        return CheckResult(
-            name="Skills analyzable",
-            passed=False,
-            points=0,
-            max_points=4,
-            message=f"Cisco skipped {len(summary.skills_skipped)} skill(s).",
-            completed=False,
-        )
-
-    if summary.analyzer_gaps:
-        return CheckResult(
-            name="Skills analyzable",
-            passed=False,
-            points=0,
-            max_points=4,
-            message="Cisco reported incomplete analysis. Resolve the analyzer gaps and rescan.",
-            completed=False,
-        )
-
-    if summary.skills_scanned > 0:
-        return CheckResult(
-            name="Skills analyzable",
-            passed=True,
-            points=4,
-            max_points=4,
-            message=f"Cisco analyzed {summary.skills_scanned} skill(s).",
-        )
-
-    return CheckResult(
-        name="Skills analyzable",
-        passed=False,
-        points=0,
-        max_points=4,
-        message="Cisco scan ran but did not analyze any skills.",
-        completed=False,
-    )
+    return skipped_checks("skill", message)
 
 
 def _relative_skill_path(plugin_dir: Path, skill_path: Path) -> str:
@@ -486,8 +290,6 @@ def run_skill_security_checks(
 
     scan_options = options or ScanOptions()
     return (
-        _availability_check(summary, scan_options.cisco_skill_scan),
-        _findings_check(summary),
-        _analyzability_check(summary),
+        *cisco_checks("skill", summary, scan_options.cisco_skill_scan),
         _local_skill_instruction_check(plugin_dir, resolved_context.skills_dir),
     )

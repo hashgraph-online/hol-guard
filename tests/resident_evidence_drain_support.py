@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 
 def _batch(*, record_count: int, pages: int = 1, more: bool = False, failed: bool = False, **signals: object) -> bytes:
@@ -18,9 +17,12 @@ def _batch(*, record_count: int, pages: int = 1, more: bool = False, failed: boo
     return json.dumps(value).encode()
 
 
-def _host(tmp_path: Path) -> SimpleNamespace:
-    return SimpleNamespace(
-        guard_home=tmp_path,
-        policy_snapshot_publisher=object(),
-        activity_writer=None,
-    )
+class _Host:
+    def __init__(self, guard_home: Path) -> None:
+        self.guard_home = guard_home
+        self.policy_snapshot_publisher: object = object()
+        self.activity_writer: object | None = None
+
+
+def _host(tmp_path: Path) -> _Host:
+    return _Host(tmp_path)

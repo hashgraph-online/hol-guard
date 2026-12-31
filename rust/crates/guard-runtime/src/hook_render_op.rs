@@ -30,7 +30,7 @@ pub(crate) const CONTAINMENT_CLI_COMMAND: &str = "hook-render-containment";
 pub(crate) const CONTAINMENT_CLI_FEATURE: &str = "native-hook-render-containment-v1";
 
 #[path = "hook_render_structured_outage.rs"]
-mod structured_outage;
+pub(crate) mod structured_outage;
 
 #[path = "hook_render_saved_approval.rs"]
 mod saved_approval;
@@ -251,7 +251,7 @@ fn render(
         );
         return Ok(cli_payload(CliOutcome::Document(document)));
     }
-    if request.kind == "terminal_policy_action" {
+    if request.kind == crate::hook_render_posture::TERMINAL {
         // Whether an approval could still change the outcome is a verdict about
         // the verdict: a block or sandbox-required answer is not a question to
         // put to a user. The resident reads its own evaluation rather than
@@ -293,7 +293,7 @@ fn render(
         );
         return Ok(cli_payload(CliOutcome::Document(document)));
     }
-    if request.kind == "binding_recording_only" {
+    if request.kind == crate::hook_render_posture::RECORDING {
         // Whether an acknowledged binding records instead of stopping is the
         // resident's reading of the posture map and the snapshot mode; the
         // daemon asks it before it acts on the binding.

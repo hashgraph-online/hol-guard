@@ -5,6 +5,8 @@ from datetime import datetime
 from decimal import Decimal
 
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
+SESSION_VERSIONS = (MCP_PROTOCOL_VERSIONS[1], "2025-06-18", "2025-03-26")
+SUPPORTED_VERSIONS = (MCP_PROTOCOL_VERSIONS[0], *SESSION_VERSIONS)
 _DISCOVERY_FIELDS = ("tools", "resources", "prompts")
 
 
@@ -170,7 +172,7 @@ def _valid_server_capabilities(capabilities: object, *, modern: bool) -> bool:
 def _valid_legacy_mcp_initialization(result: object) -> bool:
     return (
         isinstance(result, dict)
-        and result.get("protocolVersion") == MCP_PROTOCOL_VERSIONS[1]
+        and result.get("protocolVersion") in SESSION_VERSIONS
         and _valid_server_capabilities(result.get("capabilities"), modern=False)
     )
 

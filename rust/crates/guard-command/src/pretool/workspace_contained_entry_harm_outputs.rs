@@ -342,9 +342,11 @@ fn moved(
     if name == "mv" {
         lost.extend(sources.iter().map(|word| (*word).to_owned()));
     }
-    let directory = folders
-        .iter()
-        .any(|folder| folder.join(unquoted(target)).is_dir());
+    // A target spelled with a slash at its end can only be a folder.
+    let directory = unquoted(target).ends_with('/')
+        || folders
+            .iter()
+            .any(|folder| folder.join(unquoted(target)).is_dir());
     for source in sources {
         let kept = source
             .trim_end_matches('/')

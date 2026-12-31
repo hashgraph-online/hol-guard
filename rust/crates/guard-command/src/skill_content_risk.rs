@@ -410,10 +410,10 @@ pub fn detect_skill_content_risk(content: &str) -> Vec<RiskSignalV2> {
             "skill.exfil-sink",
             Network,
             High,
-            "Skill content sends data to a remote endpoint",
-            "This skill contains HTTP upload or network exfiltration instructions."
+            "Skill content makes a network request",
+            "Check which address the skill contacts and whether the request includes local data."
         ),
-        "outbound HTTP sink in skill content",
+        "HTTP request in skill content",
         &mut s,
     );
     check(

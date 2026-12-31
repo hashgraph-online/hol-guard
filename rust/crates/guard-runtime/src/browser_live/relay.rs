@@ -2,9 +2,10 @@
 //! connected (BPN-T069, BPN-T070).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use guard_browser_relay::stop::StopCheck;
+use rusqlite::Connection;
 
 use super::control;
 use crate::local_store_read::{open_read_only, STORE_FILE_NAME};
@@ -15,6 +16,34 @@ use crate::local_store_read::{open_read_only, STORE_FILE_NAME};
 pub(crate) struct SessionHold {
     guard_home: PathBuf,
     key: Option<String>,
+    kept: Mutex<Option<Kept>>,
+}
+
+/// The store as the last command found it. To open it takes longer than everything else the relay
+/// does with a command, because each new connection reads the whole schema first.
+struct Kept {
+    file: FileName,
+    connection: Connection,
+}
+
+/// Which file a path leads to. Another one means that the store was replaced.
+#[cfg(unix)]
+type FileName = (u64, u64);
+#[cfg(not(unix))]
+type FileName = ();
+
+#[cfg(unix)]
+fn file_name(path: &Path) -> Option<FileName> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path)
+        .ok()
+        .map(|file| (file.dev(), file.ino()))
+}
+
+/// Windows refuses to replace or remove a file somebody holds open, so nothing is kept there.
+#[cfg(not(unix))]
+fn file_name(_path: &Path) -> Option<FileName> {
+    None
 }
 
 impl SessionHold {
@@ -25,15 +54,37 @@ impl SessionHold {
     }
 
     pub(crate) fn of(guard_home: PathBuf, key: Option<String>) -> Self {
-        Self { guard_home, key }
+        Self {
+            guard_home,
+            key,
+            kept: Mutex::new(None),
+        }
     }
 
     /// The plain line that refuses a command now, or `None` while the session runs.
     pub(crate) fn line(&self) -> Option<&'static str> {
         let key = self.key.as_deref()?;
-        let refusal = match open_read_only(&self.guard_home.join(STORE_FILE_NAME)) {
+        let now = super::now_unix();
+        let store = self.guard_home.join(STORE_FILE_NAME);
+        let file = file_name(&store);
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(held) = kept.take().filter(|held| file.as_ref() == Some(&held.file)) {
+            if let Ok(refusal) = control::refusal(&held.connection, key, now) {
+                *kept = Some(held);
+                return refusal.map(|(_, line)| line);
+            }
+        }
+        let refusal = match open_read_only(&store) {
             Ok(None) => return None,
-            Ok(Some(connection)) => control::refusal(&connection, key, super::now_unix()).ok(),
+            Ok(Some(connection)) => {
+                let refusal = control::refusal(&connection, key, now).ok();
+                // A store replaced while it was opened is opened again for the next command.
+                if let Some(file) = file.filter(|_| refusal.is_some() && file_name(&store) == file)
+                {
+                    *kept = Some(Kept { file, connection });
+                }
+                refusal
+            }
             Err(_) => None,
         };
         match refusal {
@@ -93,3 +144,7 @@ pub(super) fn stopped(guard_home: &Path, key: Option<&str>, stops_at_start: Opti
             control::stops_of_all(&connection).is_ok_and(|stops| stops > before)
         })
 }
+
+#[cfg(test)]
+#[path = "../browser_live_relay_tests.rs"]
+mod tests;

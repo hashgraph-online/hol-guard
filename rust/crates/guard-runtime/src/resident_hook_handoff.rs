@@ -70,15 +70,74 @@ impl Plan {
     }
 }
 
+const CHANNELS: [(&str, &str); 2] = [("claude-code", "notice"), ("codex", "live_wait")];
+const ORDINARY: &str = "ordinary";
+const NOTICE_RESERVE_MS: u64 = 1000;
+const MAX_NOTICE_RESERVE_MS: u64 = 60_000;
+
 // Only the queue transaction may use a live wait payload or notice key.
 // Reserve a second for the write on both sides of the optional key read.
 fn queue_delivery(harness: &str) -> Value {
-    let channel = match harness.trim().to_lowercase().replace('_', "-").as_str() {
-        "claude-code" => "notice",
-        "codex" => "live_wait",
-        _ => "ordinary",
-    };
-    json!({"harness": harness, "channel": channel, "notice_reserve_ms": 1000})
+    let name = guard_command::hook_responses::canonical_hook_harness(harness);
+    let channel = CHANNELS
+        .iter()
+        .find_map(|&(host, channel)| (name == host).then_some(channel))
+        .unwrap_or(ORDINARY);
+    json!({"harness": harness, "channel": channel, "notice_reserve_ms": NOTICE_RESERVE_MS})
+}
+
+/// A stamp is optional for older clients. A conflicting stamp must never
+/// be treated as absent, even when the caller has time to query the store.
+pub(crate) fn checked_delivery(facts: &Value) -> Option<Value> {
+    let harness = facts["harness"].as_str()?;
+    let mut expected = queue_delivery(harness);
+    let stamp = facts.get("stamp")?;
+    if stamp.is_null() {
+        return (facts["expired"] == false).then_some(expected);
+    }
+    let reserve = stamp["notice_reserve_ms"].as_u64()?;
+    if stamp["harness"] != harness
+        || stamp["channel"] != expected["channel"]
+        || !(1..=MAX_NOTICE_RESERVE_MS).contains(&reserve)
+    {
+        return None;
+    }
+    expected["notice_reserve_ms"] = json!(reserve);
+    Some(expected)
+}
+
+const REASON: &str = "reason";
+const SETUP_REASON: &str = "setup_reason";
+const QUEUED_FIELDS: &str = "verdict_fields";
+
+fn setup_fields(setup: &Value) -> Option<Value> {
+    setup[SETUP_REASON]
+        .as_str()
+        .map(|reason| json!({(REASON): reason}))
+}
+
+pub(crate) fn stamp_setup(setup: &mut Value) {
+    if let Some(fields) = setup_fields(setup) {
+        setup[QUEUED_FIELDS] = fields;
+    }
+}
+
+/// A readback can change one presentation field, never the decision or link.
+/// A missing legacy stamp may be reconstructed. A conflicting stamp cannot.
+fn completion_transport() -> Value {
+    json!({
+        "feature": COMPLETION_FEATURE, "command": COMMAND,
+        "queued_review": {
+            "timeout_ms": 1000,
+            "source":"connector_setup", "input":SETUP_REASON, "stamp":QUEUED_FIELDS,
+            "output":REASON, "type":"string"
+        },
+        "transition": {
+            "timeout_ms": 4000,
+            "source":"transition_hook_observation", "input":"observation", "wrapper":"transition",
+            "output":crate::transition_hook_observation::RESPONSE_FIELD, "type":"object"
+        }
+    })
 }
 
 /// A selected older client cannot project the route in process. The bundled
@@ -104,9 +163,7 @@ pub(crate) fn legacy(bytes: &[u8]) -> Result<Value, String> {
         let mut fields = json!({});
         match completion["kind"].as_str() {
             Some("queued_review") => {
-                if let Some(reason) = completion["setup_reason"].as_str() {
-                    fields["reason"] = json!(reason);
-                }
+                fields = setup_fields(completion).unwrap_or(fields);
             }
             Some("transition") => {
                 crate::transition_hook_observation::attach(
@@ -155,43 +212,200 @@ pub(crate) fn exact_completion(
     }
 }
 
+/// Compile the same route function for launchers that predate the handoff
+/// stamp. A null sample represents anything outside a field's exact matches.
+/// Drop tests that cannot change the result (e.g. a prior local denial).
+pub(crate) fn project_routes(
+    fields: &[(&str, Value)],
+    edge: &mut Value,
+    select: fn(&Value) -> &'static str,
+) -> Value {
+    let Some(((key, accepted), rest)) = fields.split_first() else {
+        return json!(select(edge));
+    };
+    edge[*key] = accepted[0].clone();
+    let yes = project_routes(rest, edge, select);
+    edge[*key] = Value::Null;
+    let no = project_routes(rest, edge, select);
+    if yes == no {
+        return yes;
+    }
+    json!([key, accepted, yes, no])
+}
+
+/// An integrity lookup is only requested after deriving a command. The
+/// terminal reply cannot drop that command, even when the original edge
+/// supplied no hint. Older renderers omit the completion stamp.
+fn exact_delivery() -> Value {
+    let terminal = [false, true].map(|required| {
+        [false, true].map(|facts| {
+            [false, true].map(|command| {
+                [false, true]
+                    .map(|response| exact_completion(required, facts, command, false, response))
+            })
+        })
+    });
+    json!({
+        "terminal": terminal,
+        "required": ([false, true].map(|hint| [hint, true])),
+        "completed": ["block", "continue"],
+        "missing": exact_completion(false, false, false, false, false),
+        "fields": {"facts_available":"boolean", "command_available":"boolean",
+                   "needs_lookup":false, "value":"object?"},
+        "lookup": {"facts_available":true, "command_available":true, "needs_lookup":true},
+        "optional": {"value":"null", "completion":[exact_completion(true, true, true, true, false)]},
+        "accept": [[true, false], [true, true]],
+        "command": [[false, false], [true, false]],
+        "request": {"check":"command"},
+        "kind": "exact_command_block"
+    })
+}
+
+fn legacy_routes() -> Value {
+    project_routes(
+        &[
+            ("local_cli_rule_blocked", json!([true])),
+            ("recording_only_response", json!([true])),
+            ("requires_approval", json!([true])),
+            ("$recording", json!([true])),
+            ("exact_command_block", json!([false])),
+            ("$workspace", json!([true])),
+            ("containment_route", json!(["sink"])),
+            ("containment_rewrite", json!(["routed", "kept"])),
+        ],
+        &mut json!({}),
+        |edge| route(edge, edge["$recording"] == true, edge["$workspace"] == true),
+    )
+}
+
+/// Index by failure, then by response presence. Failure always wins.
+fn handoffs(routes: &Value) -> Value {
+    let mut plans = json!({});
+    for (name, steps) in routes.as_object().expect("static handoff routes") {
+        let first = &steps[0];
+        plans[name] = match first.as_str() {
+            Some("exact") => {
+                json!({"call": first, "finish": [[steps[1], first], ["failed", "failed"]]})
+            }
+            Some("approval") => json!({"call": first, "finish": [["invalid", first]]}),
+            _ => json!({"finish": [[first]]}),
+        };
+    }
+    plans
+}
+
+/// Only an unchanged edge or the original rule can reuse recorded activity.
+fn settlement() -> Value {
+    json!({
+        "custom_block": {"source": "rule", "recorded": true},
+        "approval": {"source": "callback", "reviewed": true},
+        "exact": {"source": "callback"},
+        "rendered": {"source": "edge", "recorded": true},
+        "outage": {"failure": "outage"},
+        "failed": {"failure": "exact"},
+        "invalid": {"failure": "invalid"}
+    })
+}
+
+/// Compile the final delivery before packaging. The callback never chooses
+/// its own precedence, activity credit, or the response to expose.
+fn compile_delivery(plan: &mut Value) {
+    let terminals = settlement();
+    let mut outcomes = json!({});
+    for (name, terminal) in terminals.as_object().expect("settlement table") {
+        if let Some(failure) = terminal["failure"].as_str() {
+            outcomes[name] = json!({"outage": plan["outages"][failure]});
+            continue;
+        }
+        let source = terminal["source"].as_str().expect("response source");
+        outcomes[name] = json!({
+            "path": plan["response_paths"][source],
+            "reviewed": terminal["reviewed"] == true,
+            "recorded": [false, terminal["recorded"] == true]
+        });
+    }
+    for handoff in plan["handoffs"]
+        .as_object_mut()
+        .expect("worker routes")
+        .values_mut()
+    {
+        let finish = &handoff["finish"];
+        let resolve = |failed: usize, returned: usize| {
+            let key = finish[failed][returned].as_str().unwrap_or("invalid");
+            outcomes[key].clone()
+        };
+        let row = |failed| [resolve(failed, 0), resolve(failed, 1)];
+        handoff["delivery"] = json!([row(0), row(1)]);
+    }
+}
+
 /// A worker can receive a route from either generation of the launcher.
 /// Expand compound routes here so exact denials precede containment outages
 /// in both cases. No helper can be started for an expired legacy answer.
 pub(crate) fn delivery_plan() -> Value {
-    let mut expired = Vec::new();
-    for recording in [false, true] {
-        for stamped in [false, true] {
-            for blocked in [false, true] {
-                let edge = json!({
-                    "recording_only_response": stamped,
-                    "local_cli_rule_blocked": blocked,
-                });
-                let selected = route(&edge, recording, false);
-                if recording && stamped && selected == "rendered" {
-                    expired.push(json!([[recording, stamped, blocked], selected]));
-                }
-            }
-        }
-    }
-    json!({
-        "stamps": [
-            "local_cli_rule_blocked", "recording_only_response", "requires_approval",
-            "exact_command_block", "containment_route", "containment_rewrite"
+    let routes = json!({
+        "custom_block": ["custom_block"],
+        "approval": ["approval"],
+        "exact": ["exact", "rendered"],
+        "exact_then_outage": ["exact", "outage"],
+        "outage": ["outage"],
+        "rendered": ["rendered"]
+    });
+    let expired = project_routes(
+        &[
+            ("$recording", json!([true])),
+            ("recording_only_response", json!([true])),
+            ("local_cli_rule_blocked", json!([true])),
         ],
+        &mut json!({}),
+        |edge| {
+            if edge["$recording"] == true
+                && edge["recording_only_response"] == true
+                && route(edge, true, false) == "rendered"
+            {
+                "rendered"
+            } else {
+                ""
+            }
+        },
+    );
+    let mut plan = json!({
+        "legacy": legacy_routes(),
+        "outages": {
+            "invalid": {"reason_code": INVALID},
+            "exact": {"reason": "HOL Guard could not identify this command safely."},
+            "outage": {"reason_code": "native_containment_rewrite_unavailable"}
+        },
+        "completion": completion_transport(),
+        "exact": exact_delivery(),
         "expired": expired,
-        "routes": {
-            "custom_block": ["custom_block"],
-            "approval": ["approval"],
-            "exact": ["exact", "rendered"],
-            "exact_then_outage": ["exact", "outage"],
-            "outage": ["outage"],
-            "rendered": ["rendered"]
-        }
-    })
+        "queue": {
+            // The store owns row identity and connector grouping. A one-time
+            // review must never carry a reusable package key, even to a peer
+            // that predates the current store-side check.
+            "input": crate::hook_adapter_op::review_request::queue_input(),
+            "live_wait_fields": crate::codex_live_wait_build::BRIDGE_FIELDS,
+            "channels": std::collections::BTreeMap::from(CHANNELS),
+            "default": ORDINARY,
+            "notice_reserve_ms": NOTICE_RESERVE_MS,
+            "max_notice_reserve_ms": MAX_NOTICE_RESERVE_MS
+        },
+        "settlement": settlement(),
+        // A stored rule can carry a different note from the outer answer.
+        // Pin the response path before any completion fields are applied.
+        "response_paths": {
+            "rule": ["edge", "local_cli_rule", "harness_response"],
+            "edge": ["edge", "harness_response"],
+            "callback": ["callback"]
+        },
+        "handoffs": handoffs(&routes),
+        "routes": routes
+    });
+    compile_delivery(&mut plan);
+    plan
 }
 
-fn route(edge: &Value, recording: bool, workspace: bool) -> &'static str {
+pub(crate) fn route(edge: &Value, recording: bool, workspace: bool) -> &'static str {
     if edge["local_cli_rule_blocked"] == true {
         return "custom_block";
     }
@@ -218,149 +432,5 @@ fn route(edge: &Value, recording: bool, workspace: bool) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn legacy_expiry_keeps_only_the_completed_watch_route() {
-        let plan = delivery_plan();
-        assert_eq!(plan["expired"], json!([[[true, true, false], "rendered"]]));
-        let sink = json!({"containment_route": "sink"});
-        let check = route(&sink, false, true);
-        assert_eq!(plan["routes"][check], json!(["exact", "outage"]));
-        let denied = json!({"containment_route": "sink", "local_cli_rule_blocked": true});
-        assert_eq!(
-            plan["routes"][route(&denied, false, true)],
-            json!(["custom_block"])
-        );
-    }
-
-    #[test]
-    fn legacy_counters_share_resident_epoch_and_regression_rules() {
-        let before = json!({"epoch":"a","totals":{"pages":1,"records":2,"failures":1}});
-        let mut after = json!({"epoch":"a","totals":{"pages":2,"records":5,"failures":1}});
-        let project = |current: &Value| {
-            legacy(
-                json!({"evidence_cursor":{"previous":before,"current":current}})
-                    .to_string()
-                    .as_bytes(),
-            )
-        };
-        assert_eq!(
-            project(&after).unwrap(),
-            json!({
-                "cursor":after,"quiesced":null,"delta":{"pages":1,"records":3,"failures":0}
-            })
-        );
-        assert_eq!(project(&before).unwrap()["delta"]["records"], 0);
-        after["totals"]["failures"] = json!(0);
-        assert!(project(&after).is_err());
-        after["epoch"] = json!("b");
-        assert_eq!(project(&after).unwrap()["delta"], after["totals"]);
-        for bad in [json!(-1), json!(true), Value::Null, json!(1e30)] {
-            after["totals"]["records"] = bad;
-            assert!(project(&after).is_err());
-        }
-        assert!(legacy(br#"{"evidence_cursor":{},"queue_harness":"test"}"#).is_err());
-    }
-
-    #[test]
-    fn queue_delivery_is_opt_in_and_bound_to_the_answering_harness() {
-        let body = br#""harness":"caller","raw_payload":{"queue_delivery":true}}"#;
-        let client = prepare(&[PREFIX, MARKER, QUEUE_MARKER, body].concat())
-            .unwrap()
-            .unwrap();
-        assert_eq!(client.payload, [PREFIX, body].concat());
-        let old = prepare(&[PREFIX, MARKER, body].concat()).unwrap().unwrap();
-        for (harness, channel) in [
-            (" Claude_Code ", "notice"),
-            ("CODEX", "live_wait"),
-            ("pi", "ordinary"),
-        ] {
-            let reply = json!({"schema":"guard-hook-edge-result.v2","event_name":"PreToolUse",
-                "requires_approval":true, "harness":harness})
-            .to_string()
-            .into_bytes();
-            let current =
-                crate::strict_json_value(&client.project(reply.clone()).unwrap()).unwrap();
-            let previous = crate::strict_json_value(&old.project(reply).unwrap()).unwrap();
-            assert!(previous.get("queue_delivery").is_none());
-            let helper = legacy(json!({"queue_harness":harness}).to_string().as_bytes()).unwrap();
-            assert_eq!(current["queue_delivery"], helper);
-            assert_eq!(helper["channel"], channel);
-            assert_eq!(helper["harness"], harness);
-        }
-        assert!(legacy(br#"{"queue_harness":"pi","channel":"live_wait"}"#).is_err());
-    }
-
-    #[test]
-    fn completion_fields_cannot_replace_the_decision_or_approval_link() {
-        let fields = |stamp: Value| {
-            let bytes = serde_json::to_vec(&json!({"completion_fields": stamp})).unwrap();
-            legacy(&bytes).map(|answer| answer["fields"].clone())
-        };
-        assert_eq!(
-            fields(
-                json!({"kind":"queued_review","setup_reason":"Set up the tool.",
-                "approval_url":"ignored","decision":"allow"})
-            )
-            .unwrap(),
-            json!({"reason":"Set up the tool."})
-        );
-        assert_eq!(
-            fields(json!({"kind":"queued_review","setup_reason":false})).unwrap(),
-            json!({})
-        );
-        assert_eq!(
-            fields(json!({"kind":"transition","transition":{
-                "observation":{"request_id":"request"},"decision":"allow"}}))
-            .unwrap(),
-            json!({"guard_transition_observation":{"request_id":"request"}})
-        );
-        assert_eq!(
-            fields(json!({"kind":"transition","transition":{"observation":null}})).unwrap(),
-            json!({})
-        );
-        assert!(fields(json!({"kind":"unknown"})).is_err());
-    }
-
-    #[test]
-    fn handoff_preserves_legacy_bytes_and_binds_the_workspace() {
-        let body = br#""source":{"cwd":"/work"},"raw_payload":{"worker_handoff":true}}"#;
-        let original = [PREFIX, body].concat();
-        assert!(prepare(&original).unwrap().is_none());
-        let plan = prepare(&[PREFIX, MARKER, body].concat()).unwrap().unwrap();
-        assert_eq!(plan.payload, original);
-        let reply = br#"{"schema":"guard-hook-edge-result.v2","event_name":"PreToolUse","containment_route":"sink"}"#;
-        let answer = plan.project(reply.to_vec()).unwrap();
-        let projected = crate::strict_json_value(&answer).unwrap();
-        assert_eq!(projected["worker_handoff"], "exact_then_outage");
-        assert!(plan.project(answer).is_err());
-        let refusal = br#"{"error":"native_policy_snapshot_not_current"}"#;
-        assert_eq!(plan.project(refusal.to_vec()).unwrap(), refusal);
-    }
-
-    #[test]
-    fn custom_and_watch_precede_approval_and_exact_review() {
-        let mut edge = json!({"local_cli_rule_blocked":true, "recording_only_response":true,
-            "requires_approval":true,"containment_route":"sink","exact_command_block":true});
-        assert_eq!(route(&edge, false, true), "custom_block");
-        edge["local_cli_rule_blocked"] = json!(false);
-        assert_eq!(route(&edge, false, true), "rendered");
-        edge["recording_only_response"] = json!(false);
-        assert_eq!(route(&edge, false, true), "approval");
-        edge["requires_approval"] = json!(false);
-        assert_eq!(route(&edge, true, true), "outage");
-        assert_eq!(route(&edge, false, false), "exact");
-        edge["containment_rewrite"] = json!("kept");
-        assert_eq!(route(&edge, false, true), "exact");
-        edge["exact_command_block"] = json!(false);
-        assert_eq!(route(&edge, false, true), "rendered");
-        edge["workspace"] = json!(true);
-        edge["recording"] = json!(false);
-        assert_eq!(
-            legacy(&serde_json::to_vec(&edge).unwrap()).unwrap()["worker_handoff"],
-            "rendered"
-        );
-    }
-}
+#[path = "resident_hook_handoff_tests.rs"]
+mod tests;

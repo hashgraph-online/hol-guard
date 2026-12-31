@@ -236,3 +236,57 @@ fn discard_reports_deferred_cleanup_without_republishing_a_never_run_snapshot() 
     expire_at(&journal, Retention::default(), crate::store::now_secs()).unwrap();
     assert!(!retired.exists());
 }
+
+/// Leaves `count` folders in the session, as runs that ended early do.
+fn leave_behind(path: &Path, count: usize) -> Vec<PathBuf> {
+    let session = path.parent().unwrap();
+    (0..count)
+        .map(|_| {
+            let call = crate::store::new_call_id().unwrap();
+            let left = session.join(format!("{STAGING_PREFIX}{call}"));
+            fs::create_dir_all(left.join("tree")).unwrap();
+            for file in 0..50 {
+                fs::write(left.join("tree").join(file.to_string()), b"old").unwrap();
+            }
+            left
+        })
+        .collect()
+}
+
+#[test]
+fn a_leftover_is_removed_without_holding_up_the_run() {
+    let (_home, _root, journal, snapshot, path) = fixture();
+    drop(snapshot);
+    let left = leave_behind(&path, 1);
+    let sweep = journal.try_sweep().unwrap().unwrap();
+    journal.remove_staging(&sweep, Duration::ZERO).unwrap();
+    let started = Instant::now();
+    while left[0].exists() && started.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!left[0].exists());
+}
+
+#[test]
+fn leftovers_do_not_pile_up() {
+    let (_home, _root, journal, snapshot, path) = fixture();
+    drop(snapshot);
+    let left = leave_behind(&path, MAX_LEFTOVERS + 3);
+    let sweep = journal.try_sweep().unwrap().unwrap();
+    journal.remove_staging(&sweep, Duration::ZERO).unwrap();
+    let remaining = left.iter().filter(|left| left.exists()).count();
+    assert!(remaining <= MAX_LEFTOVERS, "{remaining}");
+}
+
+#[test]
+fn a_full_disk_waits_for_every_leftover() {
+    let (_home, _root, journal, snapshot, path) = fixture();
+    drop(snapshot);
+    let left = leave_behind(&path, 2);
+    let retention = Retention {
+        min_free: u64::MAX,
+        ..Retention::default()
+    };
+    assert!(crate::retention::prepare(&journal, retention).is_err());
+    assert!(left.iter().all(|left| !left.exists()));
+}

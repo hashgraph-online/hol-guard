@@ -1,7 +1,7 @@
 //! Only the Cloud issuer and the broker verify signatures and authorize requests.
 //! These extra client checks prevent mixing pairings across an account switch.
 use super::*;
-use crate::cloud_bundle_fetch::resolve_auth;
+use crate::cloud_bundle_fetch::auth_error;
 use crate::package_authority_op::ResidentSupplyChainStore;
 use agent_network_transport::enrollment::{self as oauth, DeviceKey};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod issuance;
+mod recipient;
 pub(super) use issuance::{relay_capability, verify_relay_binding};
 
 const ISSUER: &str = "https://hol.org";
@@ -73,6 +74,7 @@ fn binding(claims: &Value) -> Option<Binding> {
 }
 
 struct Pairing {
+    recipient: Option<String>,
     account_suffix: String,
     workspace_suffix: String,
     subject: Zeroizing<String>,
@@ -100,13 +102,46 @@ fn display_suffix(id: &Value) -> Option<String> {
     .then(|| suffix.to_owned())
 }
 
+pub(crate) fn draft_owner(home: &Path) -> Option<Option<Binding>> {
+    use guard_command::local_supply_chain::SupplyChainStore;
+    let store =
+        ResidentSupplyChainStore::new(&home.join(crate::local_store_read::STORE_FILE_NAME), home);
+    if store.checked_local_credentials().ok()?.is_none() {
+        return Some(None);
+    }
+    match store.get_oauth_local_credential_health()?["state"].as_str()? {
+        "healthy" => {
+            // Use the existing pairing only as a local scope. Typing
+            // must never refresh credentials or contact a service.
+            let credentials =
+                crate::package_authority_op::read_guard_oauth_credentials(&store).ok()?;
+            let claims = claims(
+                credentials["access_token"].as_str()?,
+                "local-daemon",
+                credentials["dpop_public_jwk_thumbprint"].as_str()?,
+                chrono::Utc::now().timestamp(),
+            )?;
+            Some(Some(binding(&claims)?))
+        }
+        _ => None,
+    }
+}
+
 impl Pairing {
     fn read(home: &Path) -> Result<Self, Failure> {
         let store = ResidentSupplyChainStore::new(
             &home.join(crate::local_store_read::STORE_FILE_NAME),
             home,
         );
-        let context = brokered(|| resolve_auth(&store, false, None)).map_err(|e| match e {
+        let runner = crate::package_authority_op::ResidentGuardSyncRunner {
+            auth_context_override: None,
+        };
+        let context = brokered(|| {
+            runner
+                .resolve_device_auth(&store, true, false)
+                .map_err(auth_error)
+        })
+        .map_err(|e| match e {
             SyncError::AuthExpired(reason) if reason == "credentials_secret_unavailable" => {
                 unavailable()
             }
@@ -129,14 +164,11 @@ impl Pairing {
         if !matches!(
             parent["authMethod"].as_str()?,
             "oauth2_pkce" | "device_code" | "refresh_token"
-        ) || !parent["scope"]
-            .as_str()?
-            .split_ascii_whitespace()
-            .any(|s| s == "guard:runtime.sync")
-        {
+        ) {
             return None;
         }
         Some(Self {
+            recipient: recipient::profile(&parent)?,
             account_suffix: display_suffix(&parent["sub"])?,
             workspace_suffix: display_suffix(&parent["workspace"]["workspaceId"])?,
             subject,
@@ -159,10 +191,11 @@ impl Pairing {
         let mut reply: Map<String, Value> = serde_json::from_slice(raw).ok()?;
         let token = take_secret(&mut reply, "access_token")?;
         let ttl = reply.get("expires_in")?.as_i64()?;
+        let scope = self.exchange_scope();
         if reply.len() != 4
             || reply.get("token_type")? != "DPoP"
             || reply.get("issued_token_type")? != "urn:ietf:params:oauth:token-type:access_token"
-            || reply.get("scope")? != SCOPE
+            || reply.get("scope")? != scope
             || !(1..=300).contains(&ttl)
         {
             return None;
@@ -170,8 +203,9 @@ impl Pairing {
         let child = claims(&token, oauth::RESOURCE, &self.thumbprint, now)?;
         let expires = child["exp"].as_i64()?;
         if child["authMethod"] != "token_exchange"
-            || child["scope"] != SCOPE
-            || child["grant"]["scopeIds"] != json!([SCOPE])
+            || child["scope"] != scope
+            || child["grant"]["scopeIds"] != json!([scope])
+            || !self.matches_recipient(&child)
             || binding(&child)? != self.binding
             || expires > self.expires
             || expires.checked_sub(child["iat"].as_i64()?)? != ttl
@@ -350,6 +384,9 @@ pub(super) struct Owner {
 
 impl Owner {
     pub(super) fn authorize_preview(&self, home: &Path) -> Result<(), Failure> {
+        if self.recipient_profile().is_some() {
+            return Err((403, json!({"error":"inbox_only"})));
+        }
         CACHE.get(self.generation, self.binding(), || self.pairing.exchange())?;
         self.verify(home)
     }
@@ -378,7 +415,7 @@ impl Owner {
         self.issue_capability(home)
     }
 
-    fn start(home: &Path) -> Result<Self, Failure> {
+    pub(super) fn start(home: &Path) -> Result<Self, Failure> {
         gate(home)?;
         let generation = generation(home)?;
         let pairing = Pairing::read(home).inspect_err(clear_on_reconnect)?;
@@ -393,11 +430,15 @@ impl Owner {
         self.pairing.binding
     }
 
+    pub(super) fn recipient_profile(&self) -> Option<&str> {
+        self.pairing.recipient.as_deref()
+    }
+
     pub(super) fn verify(&self, home: &Path) -> Result<(), Failure> {
         check_generation(home, self.generation)?;
         gate(home)?;
         let current = Pairing::read(home).inspect_err(clear_on_reconnect)?;
-        if current.binding != self.binding() {
+        if current.binding != self.binding() || current.recipient != self.pairing.recipient {
             CACHE.clear();
             return Err(reconnect());
         }
@@ -421,6 +462,7 @@ impl Owner {
         before_send: impl FnOnce() -> Result<Option<Intent>, Failure>,
     ) -> Result<Zeroizing<Vec<u8>>, Failure> {
         self.verify(home)?;
+        self.pairing.check_action(&action, body)?;
         let exchange = prepare_exchange(home, ExchangeKind::Enrollment)?;
         self.verify(home)?;
         // Release renewal can perform network I/O. Fetch the short-lived token after it.
@@ -443,6 +485,9 @@ impl Owner {
             Action::Quote => BrokerOperation::Quote { owner },
             Action::Register => BrokerOperation::Register { owner },
             Action::Status(runtime_id) => BrokerOperation::RegistrationStatus { owner, runtime_id },
+            Action::Pair if self.pairing.recipient.is_some() => {
+                BrokerOperation::RecipientInbox { owner }
+            }
             Action::Pair => BrokerOperation::StartPairing { owner },
         };
         let result = send_exchange(home, exchange, operation, body);

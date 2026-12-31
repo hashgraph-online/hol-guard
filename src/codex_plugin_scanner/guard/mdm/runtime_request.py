@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
+
+from ..strict_json_pairs import unique_json_object
 
 _STATUS_TIMEOUT_SECONDS = 10.0
 # Same line cap as guard-runtime's hook_launch_cli.rs, not the child op's
@@ -53,6 +57,7 @@ def runtime_answer(
     bounded_input: bool = False,
     allow_bundled_helper: bool = False,
     launcher_escaped_input_upper_bound: int | None = None,
+    reject_duplicate_reply_keys: bool = False,
 ) -> dict[str, object] | None:
     """The runtime's JSON object answer to one request.
 
@@ -151,11 +156,72 @@ def runtime_answer(
         output_limit=output_limit(status.capabilities.features) if callable(output_limit) else output_limit,
         **options,
     )
+    if output is None:
+        return None
     try:
-        answer = cast(object, json.loads(output)) if output is not None else None
+        hook = unique_json_object if reject_duplicate_reply_keys else None
+        answer = cast(object, json.loads(output, object_pairs_hook=hook))
     except ValueError:
         return None
+    except RecursionError:
+        if not reject_duplicate_reply_keys:
+            raise
+        return None
     return cast(dict[str, object], answer) if isinstance(answer, dict) else None
+
+
+def terminal_plan_status(plan: Mapping[str, object], contract: Mapping[str, Any]) -> int | None:
+    """Run a packaged foreground prompt, keeping the terminal out of JSON transport."""
+    from ..native_runtime import (
+        _isolated_environment,
+        _run_native_process,
+        native_bundled_helper_status,
+        native_runtime_status,
+    )
+
+    encoded = json.dumps(plan, ensure_ascii=True, separators=(",", ":"))
+    large = len(encoded) > contract["inline_limit"]
+    if len(encoded) > contract["scope_limit"]:
+        return None
+    required = contract["features"][int(large)]
+    try:
+        for provider in (native_runtime_status, native_bundled_helper_status):
+            runtime = provider(deadline_monotonic=time.monotonic() + 5)
+            # Development overrides cannot attest to terminal presence.
+            if (
+                runtime.available
+                and runtime.compatible
+                and runtime.manifest is not None
+                and runtime.identity is not None
+                and runtime.capabilities is not None
+                and set(required).issubset(runtime.capabilities.features)
+            ):
+                executable = runtime.identity.path
+                break
+        else:
+            return None
+        command = contract["command"]
+        args = [contract["inline_flag"], encoded]
+        if large:
+            if not sys.stdin or not sys.stdin.isatty():
+                return int(contract["nonterminal"])
+            scope = _run_native_process(
+                executable,
+                (command, contract["scope_flag"]),
+                input_text=encoded,
+                timeout_seconds=contract["scope_timeout"],
+                output_limit=contract["inline_limit"],
+            )
+            if not scope or not scope.strip() or scope.startswith("-"):
+                return None
+            args = [scope]
+        sys.stdout.flush()
+        sys.stderr.flush()
+        return subprocess.run(
+            [str(executable), command, *args], cwd=executable.parent, env=_isolated_environment(), check=False
+        ).returncode
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        return None
 
 
 def runtime_offers(

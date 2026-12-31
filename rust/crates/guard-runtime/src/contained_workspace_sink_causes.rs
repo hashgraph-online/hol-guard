@@ -4,9 +4,9 @@
 //! text from the call.
 
 /// Every site `Failure::unauthorized_at` names, with a sentence that says what to do.
-pub(super) const SITES: [(&str, &str); 19] = [
+pub(super) const SITES: [(&str, &str); 20] = [
     ("workspace_not_a_folder", "The workspace folder could not be opened; start the agent from the project folder."),
-    ("first_authorize", "Guard's resident did not answer in time; run the command again."),
+    ("first_authorize", "Guard could not obtain a live decision. Check the review status before retrying."),
     ("path_not_text", "A path in the command is not readable text; use a plain path."),
     ("request_no_parent", "The reviewed command's record is missing; run the command again."),
     ("request_file_shape", "The reviewed command's record is not the one Guard wrote; run the command again."),
@@ -22,6 +22,7 @@ pub(super) const SITES: [(&str, &str); 19] = [
     ("peeled_no_receipt", "The command inside the wrapper was not reviewed; run it on its own."),
     ("peeled_authorize", "Guard did not answer for the command inside the wrapper; run it on its own."),
     ("cd_receipt_mismatch", "A command after a folder change does not match what was reviewed; run it from the folder."),
+    ("nested_tool_receipt", "Guard could not verify the tool in both folders. Check the project and workspace policies."),
     ("cd_authorize", "Guard did not answer for the command after the folder change; run it from the folder."),
     ("output_nested", "A command that redirects output cannot be wrapped again; run it without the extra wrapper."),
 ];
@@ -56,6 +57,7 @@ mod tests {
     fn every_site_the_sink_names_has_one_clear_sentence() {
         let sources = [
             include_str!("contained_workspace_sink.rs"),
+            include_str!("contained_readonly_nested.rs"),
             include_str!("contained_workspace_sink_directory.rs"),
             include_str!("contained_workspace_sink_grant.rs"),
             include_str!("contained_workspace_sink_request.rs"),

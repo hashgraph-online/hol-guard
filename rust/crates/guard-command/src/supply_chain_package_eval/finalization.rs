@@ -218,14 +218,15 @@ pub(super) fn finalize_evaluation_with_uv_copy(
         "monitor" => format!("{prefix} `{package_ref}` for continued monitoring."),
         _ => format!("{prefix} `{package_ref}` as trusted by policy."),
     };
-    let mut reason_message = draft
-        .reasons
-        .first()
-        .and_then(|r| optional_string(r.get("message")));
-    let mut reason_code = draft
-        .reasons
-        .first()
-        .and_then(|r| optional_string(r.get("code")));
+    let primary_reason = if packages.len() == 1
+        && primary_package.get("ecosystem").and_then(Value::as_str) == Some("blood")
+    {
+        crate::blood_releases::display_reason(&draft.reasons)
+    } else {
+        draft.reasons.first()
+    };
+    let mut reason_message = primary_reason.and_then(|r| optional_string(r.get("message")));
+    let mut reason_code = primary_reason.and_then(|r| optional_string(r.get("code")));
     let mut risk_summary = risk_summary;
     if reason_code.as_deref() == Some("installed_release_reinstall") && draft.decision != "allow" {
         if let Some(restrictive_reason) = draft.reasons.iter().find(|r| {
@@ -236,6 +237,18 @@ pub(super) fn finalize_evaluation_with_uv_copy(
             reason_message = optional_string(restrictive_reason.get("message"));
             reason_code = optional_string(restrictive_reason.get("code"));
         }
+    }
+    if draft.decision == "block"
+        && crate::blood_releases::refresh_block_reason(&primary_package, &draft.reasons)
+    {
+        reason_message = Some(crate::blood_releases::POLICY_REFRESH_MESSAGE.into());
+        reason_code = Some(crate::blood_releases::POLICY_UNAVAILABLE.into());
+    }
+    if matches!(draft.decision.as_str(), "ask" | "block")
+        && packages.len() == 1
+        && primary_package.get("ecosystem").and_then(Value::as_str) == Some("blood")
+    {
+        reason_message = crate::blood_releases::checksum_message(&draft.reasons, reason_message);
     }
     let policy_action =
         if draft.decision == "ask" && reason_code.as_deref() == Some("external_tarball_source") {

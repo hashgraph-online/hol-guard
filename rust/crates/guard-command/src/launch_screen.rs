@@ -25,7 +25,9 @@ pub struct LaunchRisk {
     pub privileged: bool,
 }
 
-const SHELLS: &[&str] = &["ash", "bash", "dash", "fish", "ksh", "mksh", "sh", "zsh"];
+const SHELLS: &[&str] = &[
+    "ash", "bash", "dash", "fish", "ksh", "ksh93", "mksh", "sh", "zsh",
+];
 const PRIVILEGE_VALUE_OPTIONS: &[&str] = &[
     "-C", "-D", "-U", "-g", "-h", "-p", "-r", "-t", "-u", "--chdir", "--group", "--user",
 ];
@@ -47,7 +49,7 @@ pub fn screen_argv(argv: &[String]) -> LaunchRisk {
 /// The risk of running `script` with `sh -c`.
 pub fn screen_script(script: &str) -> LaunchRisk {
     let mut screen = Screen::default();
-    screen.script(script);
+    screen.script(script, &[]);
     screen.risk
 }
 
@@ -58,7 +60,7 @@ struct Screen {
 }
 
 impl Screen {
-    fn argv(&mut self, argv: &[String]) {
+    fn argv(&mut self, argv: &[String]) -> Vec<String> {
         let mut argv = after_assignments(argv).to_vec();
         for _ in 0..MAX_WRAPPERS {
             if let Some(next) = after_env(&argv) {
@@ -72,11 +74,12 @@ impl Screen {
             }
         }
         if let Some(script) = shell_script(&argv) {
-            self.script(script);
+            self.script(script, &argv);
         }
+        argv
     }
 
-    fn script(&mut self, script: &str) {
+    fn script(&mut self, script: &str, shell: &[String]) {
         if self.scripts >= MAX_SCRIPTS {
             return;
         }
@@ -102,17 +105,265 @@ impl Screen {
         // segments, so each command is split from the raw script, as the
         // pipeline screen does.
         let preserve_backslash = cfg!(windows);
-        let Ok(commands) = split_pipelines_including_background(script, preserve_backslash) else {
-            return;
-        };
         let chars: Vec<char> = script.chars().collect();
-        for command in commands {
+        let commands = match split_pipelines_including_background(script, preserve_backslash) {
+            Ok(commands) => commands,
+            Err("command_redirect_not_yet_supported") => {
+                // Only for locating segment boundaries. Keep offsets into the
+                // original script so each launch sees its own output path.
+                let mut masked = chars.clone();
+                for redirect in crate::command_structure::extract_command_redirects(script, &[]) {
+                    if matches!(redirect.operator.as_str(), ">" | "1>" | ">>" | "1>>") {
+                        masked[redirect.start..redirect.end].fill('_');
+                    }
+                }
+                let Ok(commands) = split_pipelines_including_background(
+                    &masked.iter().collect::<String>(),
+                    preserve_backslash,
+                ) else {
+                    return;
+                };
+                commands
+            }
+            Err(_) => return,
+        };
+        // Each possible directory has its own history. Never match across branches.
+        let mut paths = vec![(std::path::PathBuf::new(), std::collections::BTreeSet::new())];
+        let interpreter = shell.first().map_or("sh", |exe| program(exe));
+        let mut pipeline = crate::command_model::PipelineOptions::for_shell(interpreter);
+        if interpreter == "bash" {
+            pipeline.update("set", &shell[1..]);
+        }
+        let mut commands = commands.into_iter().peekable();
+        while let Some(command) = commands.next() {
             let text: String = chars[command.start..command.end].iter().collect();
-            if let Ok(words) = shell_tokens(&text, preserve_backslash) {
-                self.argv(&words);
+            let redirects = crate::command_structure::extract_command_redirects(&text, &[]);
+            let words = if redirects.is_empty() {
+                shell_tokens(&text, preserve_backslash)
+            } else {
+                Ok(
+                    crate::command_segment_parsing::shell_tokens_without_redirects(
+                        &text, 0, &redirects,
+                    ),
+                )
+            };
+            if let Ok(words) = words {
+                let argv = self.argv(&words);
+                if let Some((exe, args)) = argv.split_first() {
+                    let name = program(exe);
+                    let mut tail = chars[command.end..]
+                        .iter()
+                        .skip_while(|c| c.is_whitespace());
+                    let background = tail.next() == Some(&'&') && tail.next() != Some(&'&');
+                    let parent = !background
+                        && (command.pipeline_index == 0
+                            || pipeline.last_in_parent()
+                            || pipeline.uncertain)
+                        && commands
+                            .peek()
+                            .is_none_or(|next| next.group_index != command.group_index);
+                    let conditional =
+                        crate::command_model::PipelineOptions::conditional(&chars, command.start);
+                    if parent {
+                        pipeline.observe(name, args, conditional);
+                    }
+                    if name == "cd" {
+                        if !parent {
+                            continue;
+                        }
+                        if let [dir] = args {
+                            let original = paths.len();
+                            if conditional || (command.pipeline_index != 0 && pipeline.uncertain) {
+                                // Bound branching for a long sequence of conditional changes.
+                                paths.extend_from_within(..original.min(16 - original));
+                            }
+                            for (cwd, _) in &mut paths[..original] {
+                                *cwd = download_path(cwd, dir);
+                            }
+                        } else {
+                            paths.clear();
+                            paths.push(Default::default());
+                        }
+                        continue;
+                    }
+                    let downloaded = |path: &str| {
+                        paths
+                            .iter()
+                            .any(|(cwd, files)| files.contains(&download_path(cwd, path)))
+                    };
+                    self.risk.remote_code |= (exe.contains('/') && downloaded(exe))
+                        || if SHELLS.contains(&name) {
+                            shell_file(args).is_some_and(downloaded)
+                        } else {
+                            runs_download(name, args, downloaded)
+                        };
+                    if matches!(name, "curl" | "wget")
+                        && args.iter().any(|w| {
+                            w.split_once("://").is_some_and(|(scheme, host)| {
+                                !host.is_empty()
+                                    && (scheme.eq_ignore_ascii_case("https")
+                                        || scheme.eq_ignore_ascii_case("http"))
+                            })
+                        })
+                    {
+                        let mut record = |file: &str| {
+                            for (cwd, files) in &mut paths {
+                                files.insert(download_path(cwd, file));
+                            }
+                        };
+                        for redirect in redirects {
+                            if matches!(redirect.operator.as_str(), ">" | "1>" | ">>" | "1>>") {
+                                record(&redirect.target);
+                            }
+                        }
+                        let flags = if name == "curl" {
+                            ["-o", "--output"]
+                        } else {
+                            ["-O", "--output-document"]
+                        };
+                        for (i, arg) in args.iter().enumerate() {
+                            let path = if flags.contains(&arg.as_str()) {
+                                args.get(i + 1).map(String::as_str)
+                            } else {
+                                arg.strip_prefix(flags[1])
+                                    .and_then(|s| s.strip_prefix('='))
+                                    .or_else(|| arg.strip_prefix(flags[0]))
+                            };
+                            if let Some(file) = path.filter(|p| !p.is_empty() && *p != "-") {
+                                record(file);
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+/// Check every executable operand, including modules loaded before the main script.
+fn runs_download(name: &str, args: &[String], downloaded: impl Fn(&str) -> bool) -> bool {
+    let name = if name
+        .strip_prefix("python3.")
+        .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+    {
+        "python3"
+    } else {
+        name
+    };
+    if !matches!(name, "python" | "python3" | "node" | "nodejs" | "ruby") {
+        return false;
+    }
+    let mut words = args.iter().map(String::as_str);
+    let mut preload = false;
+    let mut inline = false;
+    let mut local_modules = true;
+    while let Some(word) = words.next() {
+        let (flag, attached) = word
+            .split_once('=')
+            .map_or((word, None), |(f, v)| (f, Some(v)));
+        match (name, flag) {
+            (_, "--") => return preload || (!inline && words.next().is_some_and(downloaded)),
+            (_, "-") => return preload,
+            (
+                "node" | "nodejs",
+                "-r" | "--require" | "--import" | "--loader" | "--experimental-loader",
+            )
+            | ("ruby", "-r") => {
+                preload |= attached.or_else(|| words.next()).is_some_and(&downloaded);
+            }
+            ("ruby", w) if w.starts_with("-r") => preload |= downloaded(&word[2..]),
+            ("python" | "python3", "-W" | "-X" | "--check-hash-based-pycs")
+            | (
+                "node" | "nodejs",
+                "--input-type" | "--conditions" | "-C" | "--env-file" | "--env-file-if-exists",
+            )
+            | ("ruby", "-I" | "-E" | "-C" | "-F") => {
+                if attached.is_none() {
+                    words.next();
+                }
+            }
+            ("python" | "python3", w) if w.starts_with('-') && !w.starts_with("--") => {
+                for (i, flag) in word.char_indices().skip(1) {
+                    match flag {
+                        'I' | 'P' => local_modules = false,
+                        'c' => return false,
+                        'W' | 'X' => {
+                            if i + 1 == word.len() {
+                                words.next();
+                            }
+                            break;
+                        }
+                        'm' => {
+                            let module = if i + 1 == word.len() {
+                                words.next().unwrap_or_default()
+                            } else {
+                                &word[i + 1..]
+                            };
+                            // Bound prefix expansion before deriving package initializers.
+                            return local_modules
+                                && module.len() <= 4096
+                                && module.split('.').take(129).count() <= 128
+                                && crate::browser_download_ledger::module_files(module)
+                                    .iter()
+                                    .any(|p| downloaded(p));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            ("node" | "nodejs", "-e" | "--eval" | "-p" | "--print") | ("ruby", "-e") => {
+                inline = true;
+                if attached.is_none() {
+                    words.next();
+                }
+            }
+            ("node" | "nodejs", "-c" | "--check") | ("ruby", "-c") => return false,
+            (_, w) if !w.starts_with('-') => return preload || (!inline && downloaded(word)),
+            _ => {}
+        }
+    }
+    preload
+}
+
+fn shell_file(args: &[String]) -> Option<&str> {
+    let mut words = args.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        if word == "--" {
+            return words.next();
+        }
+        if SHELL_VALUE_OPTIONS.contains(&word) {
+            let value = words.next()?;
+            if word == "-o" && value == "noexec" {
+                return None;
+            }
+        } else if matches!(word, "--command" | "--noexec") || word.starts_with("--command=") {
+            return None;
+        } else if word.starts_with("--") || word.starts_with('+') {
+            continue;
+        } else if let Some(flags) = word.strip_prefix('-') {
+            if flags.is_empty() || flags.contains(['c', 's', 'n']) {
+                return None;
+            }
+        } else {
+            return Some(word);
+        }
+    }
+    None
+}
+
+fn download_path(cwd: &std::path::Path, file: &str) -> std::path::PathBuf {
+    let mut path = cwd.to_owned();
+    for part in std::path::Path::new(file).components() {
+        use std::path::Component;
+        match part {
+            Component::CurDir => (),
+            Component::ParentDir if path.file_name().is_some() => {
+                path.pop();
+            }
+            _ => path.push(part),
+        }
+    }
+    path
 }
 
 fn shell_request(script: &str) -> CommandModelRequestV1 {

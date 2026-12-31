@@ -130,3 +130,33 @@ def test_missing_trust_root_never_selects_a_surface(monkeypatch: pytest.MonkeyPa
     assert _enrich(home, _surface()) == {"name": "inventory fixture"}
     capability.assert_not_called()
     authority.assert_not_called()
+
+
+def test_shared_manifest_servers_keep_single_claim_operation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner import trust_mcp_scoring as scoring
+
+    config = tmp_path / ".mcp.json"
+    config.write_text('{"mcpServers":{"a":{"command":"fixture"},"b":{"command":"fixture"}}}', encoding="utf-8")
+    monkeypatch.setattr(scoring, "runtime_answer", Mock(return_value=None))
+    expected = scoring.build_mcp_domain(tmp_path, ())
+    assert expected is not None
+    dispatch = Mock(side_effect=AssertionError("separate manifest rubric dispatch"))
+    monkeypatch.setattr(scoring, "runtime_answer", dispatch)
+    authority = Mock(return_value=_claims())
+    monkeypatch.setattr(trust, "native_runner_authority", authority)
+    for name in ("a", "b"):
+        artifact = SimpleNamespace(
+            name=name,
+            config_path=str(config),
+            artifact_type="mcp_server",
+            command="fixture",
+            url=None,
+            transport="stdio",
+        )
+        assert _enrich(tmp_path, artifact)["trustResolution"] == _claims()["resolution"]
+    dispatch.assert_not_called()
+    assert authority.call_count == 2
+    for call in authority.call_args_list:
+        kind, args = call.args
+        assert kind == "aibom_trust_claims"
+        assert args["domain"] == trust._domain_request(expected)

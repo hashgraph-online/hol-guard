@@ -12,6 +12,9 @@ use crate::mcp_relay_decide::McpRelayDecideRequestV1;
 #[path = "mcp_relay_resident_noise_tests.rs"]
 mod noise;
 
+#[path = "mcp_relay_resident_commit_tests.rs"]
+mod commit;
+
 fn temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "mcp_relay_resident_{}_{}_{}",
@@ -623,7 +626,7 @@ fn result(id: i64) -> Value {
 /// Settle with a resident that answers every ticket with `answer`.
 fn settle_with(commits: &mut Commits, answer: impl Fn(&str) -> Sent) -> Vec<String> {
     let mut sent = Vec::new();
-    commits.settle(|ticket| {
+    commits.settle(|ticket, _| {
         sent.push(ticket.to_owned());
         answer(ticket)
     });
@@ -698,6 +701,7 @@ fn retained_tickets_are_bounded_and_drop_the_oldest() {
     let mut commits = Commits {
         due: (0..MAX_RETAINED + 2).map(|n| format!("e:{n}")).collect(),
         retained: VecDeque::new(),
+        filled: Vec::new(),
     };
     settle_with(&mut commits, |_| Sent::Retained);
     assert_eq!(commits.retained.len(), MAX_RETAINED);
@@ -706,26 +710,4 @@ fn retained_tickets_are_bounded_and_drop_the_oldest() {
         commits.retained.back().cloned(),
         Some(format!("e:{}", MAX_RETAINED + 1))
     );
-}
-
-#[test]
-fn commit_answers_map_to_what_the_resident_kept() {
-    let answer = |committed: Value, retained: Value| {
-        let body =
-            json!({"schema": COMMIT_RESULT_SCHEMA, "committed": committed, "retained": retained});
-        committed_answer(&body)
-    };
-    assert_eq!(answer(json!(true), json!(false)), Sent::Committed);
-    assert_eq!(answer(json!(false), json!(true)), Sent::Retained);
-    assert_eq!(answer(json!(false), json!(false)), Sent::Gone);
-    assert_eq!(answer(json!(null), json!(false)), Sent::Retained);
-    let foreign = json!({"schema": "other", "committed": false, "retained": false});
-    assert_eq!(committed_answer(&foreign), Sent::Retained);
-    assert_eq!(committed(b"not json"), Sent::Retained);
-    // Without a reachable resident the ticket is kept for a retry.
-    assert_eq!(authority().commit("e:1"), Sent::Retained);
-}
-
-fn committed_answer(body: &Value) -> Sent {
-    committed(&serde_json::to_vec(body).unwrap())
 }

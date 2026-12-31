@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+import pytest
+
 from tests.pi_extension_response_callback_support import (
     _run_generated_callback_payload,
     _run_generated_source_ref_fixture,
@@ -133,12 +135,16 @@ def test_generated_omp_tool_result_preserves_daemon_allow_without_hash(tmp_path:
     assert result["valid"] is True
     assert result["missing_directive"] is True
     assert result["image_preserved"] is True
-    assert result["contradictory_directive"]["content"][0]["text"] == "reviewed-safe"
+    contradictory_text = result["contradictory_directive"]["content"][0]["text"]
+    assert contradictory_text.startswith("HOL Guard shortened this result.")
+    assert "reviewed-safe" in contradictory_text
     assert result["contradictory_directive"].get("isError") is not True
     assert result["missing_excerpt"]["isError"] is True
     assert result["missing_digest"]["isError"] is True
     assert result["mismatched_digest"]["isError"] is True
-    assert result["reviewed_excerpt"]["content"][0]["text"] == "reviewed-long"
+    reviewed_text = result["reviewed_excerpt"]["content"][0]["text"]
+    assert reviewed_text.startswith("HOL Guard shortened this result.")
+    assert "reviewed-long" in reviewed_text
     assert result["reviewed_excerpt"].get("isError") is not True
     assert result["observe_mode"] is True
 
@@ -297,10 +303,16 @@ def test_generated_omp_selector_review_uses_host_resolved_source_path(tmp_path: 
 def test_generated_tool_result_keeps_checked_excerpt_after_local_content_cap(tmp_path: Path) -> None:
     source = _generated_source(tmp_path)
     content = [{"type": "text", "text": f"block-{index}"} for index in range(25)]
+    excerpt = "\n".join(f"block-{index}" for index in range(24))
     result = _run_generated_callback_payload(
         source,
         content,
-        {"decision": "allow", "notice": "excerpt"},
+        {
+            "decision": "allow",
+            "notice": "excerpt",
+            "model_output_action": "replace_with_reviewed_excerpt",
+            "reviewed_excerpt": excerpt,
+        },
     )
 
     returned = result["result"]
@@ -308,6 +320,129 @@ def test_generated_tool_result_keeps_checked_excerpt_after_local_content_cap(tmp
     assert returned.get("isError") is not True
     returned_text = returned["content"][0]["text"]
     assert isinstance(returned_text, str)
-    assert returned_text.startswith("block-0\n")
+    assert returned_text.startswith("HOL Guard shortened this result.")
+    assert "\nblock-0\n" in returned_text
     assert "block-23" in returned_text
     assert "block-24" not in returned_text
+
+
+@pytest.mark.parametrize("harness", ["pi", "omp"])
+@pytest.mark.parametrize(
+    ("reason_code", "matched"),
+    [
+        ("output_secret_match", True),
+        ("sensitive_path", True),
+        ("no_output_to_review", False),
+        ("scanner_budget_exhausted", False),
+        ("output_too_large", False),
+    ],
+)
+def test_watch_notice_claims_a_match_only_when_a_rule_matched(
+    tmp_path: Path, harness: str, reason_code: str, matched: bool
+) -> None:
+    result = _run_generated_callback_payload(
+        _generated_source(tmp_path, harness=harness),
+        [{"type": "text", "text": "original fixture text"}],
+        {"decision": "deny", "observe_mode": True, "reason_code": reason_code, "reason": "fixture"},
+    )
+
+    text = result["result"]["content"][0]["text"]
+    assert "original fixture text" not in text
+    assert ("matched a sensitive-output rule" in text) is matched
+    assert ("could not finish reviewing it" in text) is not matched
+
+
+def _read_result(source: str, text: str, response: dict[str, object], **kwargs: object) -> dict[str, object]:
+    return _run_generated_callback_payload(
+        source,
+        [{"type": "text", "text": text}],
+        response,
+        tool_name="read",
+        tool_input={"path": "notes/rows.md"},
+        details={},
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize("harness", ["pi", "omp"])
+def test_generated_long_read_is_sent_whole_with_its_source_ref(tmp_path: Path, harness: str) -> None:
+    source = _generated_source(tmp_path, harness=harness)
+    text = "row of plain words here\n" * 900
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    allow = {"decision": "allow", "model_output_action": "allow_original", "reviewed_output_sha256": digest}
+    result = _read_result(source, text, allow)
+
+    payload = result["payload"]
+    assert payload["tool_response"] == [{"type": "text", "text": text}]
+    assert payload["guard_source_ref"]["output_sha256"] == digest
+    assert "tool_response_summary" not in payload
+    assert result["preserved"] is True
+
+    short = _read_result(source, "row of plain words here\n", {"decision": "allow"})["payload"]
+    assert short["tool_response_summary"]["excerpt_truncated"] is False
+
+
+@pytest.mark.parametrize("harness", ["pi", "omp"])
+def test_generated_unreviewed_long_read_says_it_was_shortened(tmp_path: Path, harness: str) -> None:
+    source = _generated_source(tmp_path, harness=harness)
+    text = "row of plain words here\n" * 900
+    response = {"decision": "allow", "reason_code": "native_post_tool_unavailable"}
+    result = _read_result(source, text, response)["result"]["content"][0]["text"]
+
+    note, delivered = result.split("\n", 1)
+    assert note.startswith("HOL Guard shortened this result.")
+    assert len(result) <= 12_000
+    assert len(delivered) > 11_000 and text.startswith(delivered)
+
+
+def test_generated_read_too_large_to_send_whole_keeps_its_source_ref(tmp_path: Path) -> None:
+    # Each tab takes two characters in JSON, so the text outgrows the limit
+    # for a sent payload while the file itself is still small enough to scan.
+    text = "\t" * (3 * 1024 * 1024)
+    payload = _read_result(_generated_source(tmp_path), text, {"decision": "allow"})["payload"]
+
+    assert payload["guard_source_ref"]["output_chars"] == len(text)
+    assert len(payload["tool_response"]) == 12_000
+    assert payload["tool_response_summary"]["excerpt_truncated"] is True
+
+
+def test_generated_near_limit_read_falls_back_to_source_summary_after_transport_metadata(tmp_path: Path) -> None:
+    # Control characters measure as six JSON bytes each, so this payload sits
+    # just below the reference cap before runGuard adds transport metadata.
+    text = "\x01" * 873_391
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    allow = {"decision": "allow", "model_output_action": "allow_original", "reviewed_output_sha256": digest}
+    result = _read_result(
+        _generated_source(tmp_path),
+        text,
+        allow,
+        transport_metadata_pad_chars=4_096,
+    )
+
+    assert result["attempts"] == [
+        {"tool_response": True, "tool_response_summary": False},
+        {"tool_response": True, "tool_response_summary": True},
+    ]
+    payload = result["payload"]
+    assert len(payload["tool_response"]) == 12_000
+    assert payload["tool_response_summary"]["output_chars"] == len(text)
+    assert payload["tool_response_summary"]["output_sha256"] == digest
+    assert payload["tool_response_summary"]["excerpt_truncated"] is True
+    assert result["preserved"] is True
+
+
+def test_generated_near_limit_read_does_not_retry_after_abort(tmp_path: Path) -> None:
+    text = "\x01" * 873_391
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    allow = {"decision": "allow", "model_output_action": "allow_original", "reviewed_output_sha256": digest}
+    result = _read_result(
+        _generated_source(tmp_path),
+        text,
+        allow,
+        transport_metadata_pad_chars=4_096,
+        abort_during_guard=True,
+    )
+
+    assert result["attempts"] == [{"tool_response": True, "tool_response_summary": False}]
+    assert result["payload"] is None
+    assert "cancelled or exceeded its deadline" in result["result"]["content"][0]["text"]

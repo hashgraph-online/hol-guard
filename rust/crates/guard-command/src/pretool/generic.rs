@@ -34,6 +34,10 @@ mod remote_login_tests;
 mod windows_host_steps;
 #[path = "windows_note_steps.rs"]
 mod windows_note_steps;
+#[path = "windows_saved_lists.rs"]
+mod windows_saved_lists;
+#[path = "windows_settings.rs"]
+mod windows_settings;
 #[cfg(unix)]
 pub(super) use env_prefix_projection::project_heredoc_script;
 pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
@@ -127,6 +131,7 @@ mod quoted_targets;
 mod read_note;
 #[path = "redirect_projection.rs"]
 mod redirect_projection;
+pub(in crate::pretool) use redirect_projection::saved_list_raw_keeps_review;
 #[path = "redirect_tee.rs"]
 mod redirect_tee;
 #[path = "restated_input.rs"]
@@ -174,7 +179,7 @@ pub fn contained_target(command: &str, context: super::PathContext<'_>) -> Optio
 }
 
 /// Each text [`contained_target`] passes through on the way to its answer:
-/// the ungrouped list, the activation's command, the home-resolved spelling,
+/// the ungrouped list, one without redundant `PATH` settings, the activation's command, the home-resolved spelling,
 /// then a project spelled in full, for whichever of those steps apply. Empty
 /// when the call is its own answer.
 pub(super) fn contained_target_steps(
@@ -184,6 +189,10 @@ pub(super) fn contained_target_steps(
     let mut steps = Vec::new();
     if let Some(ungrouped) = super::runnable_ungrouped_command_list(command) {
         steps.push(ungrouped);
+    }
+    let text = steps.last().map_or(command, String::as_str);
+    if let Some(plain) = env_prefix_projection::planned_without_path(text, context) {
+        steps.push(plain);
     }
     let text = steps.last().map_or(command, String::as_str);
     if let Some(activated) = venv_activation_target(text, context) {
@@ -585,7 +594,11 @@ fn judged_in_directory(
                 let call = (harness, event);
                 let judged = contained_publish::rejudge(judged, payload, context, call, evaluate);
                 let judged = windows_host_steps::rejudge(judged, payload, context, evaluate);
-                windows_note_steps::rejudge(judged, payload, context, call, evaluate)
+                let judged = windows_note_steps::rejudge(judged, payload, context, call, evaluate);
+                windows_saved_lists::rejudge(judged, payload, context, call, evaluate)
+            };
+            let judge = |payload: &Value| {
+                windows_settings::rejudge(judge(payload), payload, context, (harness, event), judge)
             };
             let settle = |payload: &Value| {
                 substituted_input::rejudge(judge(payload), payload, context, judge)
@@ -899,6 +912,33 @@ fn evaluate_envelope(
                 super::omp_hashline_writes::evaluate_hashline_edit(patch, home_dir, cwd)
             })
         });
+    // A `PATH` setting shown to change nothing leaves the verdict to the rest.
+    if let Some(plain) = signals
+        .command
+        .as_deref()
+        .filter(|_| !search_scope_proven && !patch_is_data)
+        .filter(|_| tools::command_dialect(signals.tool_name.as_deref()) == "posix")
+        .and_then(|command| env_prefix_projection::without_redundant_path(command, context))
+    {
+        let raw_text = signals.command.as_deref().unwrap_or_default();
+        let plain_payload = payload_with_command(payload, raw_text, &plain.text);
+        if plain_payload != *payload {
+            let judged = evaluate_envelope(
+                harness,
+                event,
+                &plain_payload,
+                controls,
+                deadline,
+                context,
+                execution_environment,
+                project_redirects,
+            );
+            // The sandbox runs the plain text, with the shim in its place.
+            if !plain.passes_shim || judged.minimum_action == "sandbox-required" {
+                return judged;
+            }
+        }
+    }
     // Exporting only Git-config isolation (`GIT_CONFIG_GLOBAL=/dev/null`)
     // removes configuration sources, so the remaining command's allow carries.
     if let Some(projected) = signals
@@ -1175,6 +1215,12 @@ fn evaluate_envelope(
                     // command into steps instead of running a shell.
                     super::workspace_contained::host_eligible(harness, event, payload)
                         || super::workspace_contained::windows_eligible(harness, event),
+                    super::workspace_contained::entry::serves(
+                        context.guard_home,
+                        harness,
+                        event,
+                        payload,
+                    ),
                 )
             {
                 return projected;
@@ -1281,16 +1327,18 @@ fn evaluate_envelope(
                 signals.command.as_deref().unwrap_or_default(),
                 &projection.written,
             );
-            evaluate_envelope(
-                harness,
-                event,
-                &projected_payload,
-                controls,
-                deadline,
-                context,
-                execution_environment,
-                false,
-            )
+            super::chain_temporary::with_saved_files(&projection.saved, || {
+                evaluate_envelope(
+                    harness,
+                    event,
+                    &projected_payload,
+                    controls,
+                    deadline,
+                    context,
+                    execution_environment,
+                    false,
+                )
+            })
         };
         // A chain that writes a workspace file beside local Git writes keeps
         // the review unless the Git proof and the written paths both hold.
@@ -1329,7 +1377,40 @@ fn evaluate_envelope(
                         false,
                     )
                 });
-            return redirect_projection::join(projected, raw, &projection, planned);
+            let mut joined = redirect_projection::join(projected, raw, &projection, planned);
+            // `python3 ~/check.py < notes.md` was judged as a pipe above, which
+            // no longer shows the redirect. Its full spelling still does.
+            let reviewed = joined.clone();
+            let judge = |payload: &Value, project_redirects| {
+                evaluate_envelope(
+                    harness,
+                    event,
+                    payload,
+                    controls,
+                    deadline,
+                    caller_context,
+                    execution_environment,
+                    project_redirects,
+                )
+            };
+            nested_spelling::settle(
+                &mut joined,
+                signals.command.as_deref(),
+                payload,
+                context,
+                controls,
+                |full| {
+                    // The rules `joined` lists are the pipe's, so those of
+                    // the command as issued are compared here.
+                    let (issued, whole) = (judge(payload, false), judge(full, false));
+                    if nested_spelling::no_rule_lost(&issued, &whole) {
+                        judge(full, true)
+                    } else {
+                        reviewed
+                    }
+                },
+            );
+            return joined;
         }
     }
     let task_metadata = event == "PreToolUse"

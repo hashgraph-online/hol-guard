@@ -6,8 +6,8 @@ and searches. There is no password, download or payment in the task. A fixture p
 card on the dashboard, and picks "Routine calls on" the site for an hour whenever the card offers it,
 because that is the answer a person gives who does not want to be asked again.
 
-The agent does the task four times in one session: on a page the machine itself serves, on a new site,
-on that site again and on a second site. With the settings Guard ships with, the plan's target is no card
+The agent does the task five times in one session: on a page the machine itself serves, on a new site,
+on that site again, and on a second and a third site. With the settings Guard ships with, the plan's target is no card
 at all. With the setting that asks before every step, it is one card for the local page and for each new
 site, and none on a site that is already allowed.
 """
@@ -28,9 +28,9 @@ import browser_card_ceiling
 from browser_check_steps import Bench
 from browser_fixture_person import Person, control, without_links
 from browser_fixture_sites import Page, Seen, Sites, html, serving, unresolved
-from browser_lane_drivers import DRIVERS, Driver
+from browser_lane_drivers import DRIVERS, Driver, NoElementError
 from browser_lane_home import TOOLS, lane
-from browser_live_session import ASK_FIRST, OTHER, SHOP
+from browser_live_session import ASK_FIRST, OTHER, SHOP, THIRD
 
 # Where the task runs, in order, and how many cards `ask first` may raise there.
 # The local page comes first: a move from a public page to this machine is a card by design.
@@ -39,6 +39,7 @@ VISITS: tuple[tuple[str, str, int], ...] = (
     ("new site", SHOP, 1),
     ("same site again", SHOP, 0),
     ("second site", OTHER, 1),
+    ("third site", THIRD, 1),
 )
 # Guard knows a page under development by the usual port of a development server.
 DEV_PORTS = (3000, 5173, 8000, 8080)
@@ -150,14 +151,19 @@ def steps(at: SiteBench, driver: Driver, sites: Sites, host: str, picture: str) 
     rows: list[dict[str, object]] = []
     snapshot = ""
     for number, (does, what) in enumerate(TASK, 1):
-        if does == "open":
-            call = driver.open(sites.url(host, what))
-        elif does == "read":
-            call = driver.read()
-        elif does == "type":
-            call = driver.type(snapshot, what, "bowl")
-        else:
-            call = driver.click(snapshot, what)
+        try:
+            if does == "open":
+                call = driver.open(sites.url(host, what))
+            elif does == "read":
+                call = driver.read()
+            elif does == "type":
+                call = driver.type(snapshot, what, "bowl")
+            else:
+                call = driver.click(snapshot, what)
+        except NoElementError as error:
+            # A failed step, so the report still tells what every step before it did.
+            rows.append({"answer": str(error), "step": f"{does} {what}", "went": False, "asks": []})
+            break
         outcome = at.attempt(*call, lambda _: True, picture=f"{picture}-{number:02}")
         if does == "read":
             snapshot = outcome.answer.text
@@ -206,7 +212,7 @@ def problems(document: dict[str, object]) -> list[str]:
 
 def markdown(document: dict[str, object]) -> str:
     lines = [
-        f"## One routine task in four places, {document['date']}",
+        f"## One routine task in five places, {document['date']}",
         "",
         "| Settings | Driver | Tool | Place | Steps | Cards | Target | Steps that asked |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -226,7 +232,7 @@ def main() -> int:
     parser.add_argument("--driver", action="append", choices=DRIVERS, help="only this driver; repeat for more")
     parser.add_argument("--output", type=Path, required=True, help="folder for the report and the card pictures")
     args = parser.parse_args()
-    if missing := unresolved([SHOP, OTHER]):
+    if missing := unresolved([SHOP, OTHER, THIRD]):
         print(f"add these names to the hosts file first: {missing}", file=sys.stderr)
         return 2
     args.output.mkdir(parents=True, exist_ok=True)

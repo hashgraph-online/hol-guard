@@ -11,7 +11,7 @@ from codex_plugin_scanner.guard.hook_review.hook_fail_closed import (
     render_pre_tool_review,
 )
 from codex_plugin_scanner.guard.mdm import runtime_request
-from codex_plugin_scanner.guard.native_hook_decision import NativeHookDecisionError
+from codex_plugin_scanner.guard.native_resident_decision import ResidentDecisionError
 
 _HOME = Path("unused-guard-home")
 
@@ -31,18 +31,18 @@ def test_scalar_pending_uses_the_original_deadline_and_rejects_a_changed_deny(mo
 
 
 def _resident_unavailable(*_args: object, **_kwargs: object) -> dict[str, object]:
-    raise NativeHookDecisionError("resident unavailable")
+    raise ResidentDecisionError("resident unavailable")
 
 
 @pytest.fixture
 def standalone_review_renderer(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
+    monkeypatch.setattr(hook_fail_closed, "_review_document", _resident_unavailable)
     monkeypatch.setattr(hook_fail_closed, "native_render_fail_closed_verdict", lambda *_a, **_k: None)
 
 
 @pytest.fixture
 def offline_review_renderers(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
+    monkeypatch.setattr(hook_fail_closed, "_review_document", _resident_unavailable)
     for name in (
         "native_render_fail_closed_response",
         "native_render_fail_closed_verdict",
@@ -160,7 +160,7 @@ def test_unavailable_resident_never_renders_an_allow() -> None:
 
 
 def test_unavailable_verdict_uses_the_native_fail_closed_renderer(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
+    monkeypatch.setattr(hook_fail_closed, "_review_document", _resident_unavailable)
     monkeypatch.setattr(
         hook_fail_closed,
         "native_render_fail_closed_verdict",
@@ -189,7 +189,7 @@ def test_review_outage_uses_standalone_native_verdict(monkeypatch: pytest.Monkey
         assert kwargs["deadline"] == 100.125
         return native_deny
 
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
+    monkeypatch.setattr(hook_fail_closed, "_review_document", _resident_unavailable)
     monkeypatch.setattr(hook_fail_closed, "native_render_fail_closed_verdict", lambda *_a, **_k: None)
     monkeypatch.setattr(native_hook_availability, "monotonic", lambda: 100.0)
     monkeypatch.setattr(runtime_request, "runtime_answer", answer)
@@ -212,7 +212,7 @@ def test_paused_review_asks_the_resident_with_the_link_fields_only(monkeypatch: 
         seen.append((kind, inputs, guard_home))
         return {"decision": "deny", "from": "resident"}
 
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", respond)
+    monkeypatch.setattr(hook_fail_closed, "_review_document", respond)
     approval = {"approval_url": "http://127.0.0.1/a", "request_id": "r", "status": "pending"}
     rendered = render_pre_tool_review("pi", {"reason": "needs review"}, approval=approval, guard_home=_HOME)
     assert rendered == {"decision": "deny", "from": "resident"}
@@ -314,78 +314,62 @@ def test_every_event_kind_answers_from_the_shared_contract() -> None:
     }
 
 
-def test_guard_home_uses_the_rust_hook_failure_renderer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    seen: dict[str, object] = {}
+@pytest.mark.parametrize(
+    ("harness", "event", "prompt"),
+    [
+        ("copilot", "userPromptSubmitted", None),
+        ("copilot", "userPromptSubmitted", "Pause prompt."),
+        ("codex", "PreToolUse", "Pause prompt."),
+        ("claude_code", "PermissionRequest", None),
+        ("grok", "Stop", None),
+    ],
+)
+def test_previous_resident_uses_standalone_failure_renderer(monkeypatch, tmp_path, harness, event, prompt):
+    from time import monotonic
 
-    def native_failure(*_args: object, **kwargs: object) -> tuple[str, int]:
-        seen.update(kwargs)
-        return '{"decision":"deny","reason_code":"native_hook_worker_unavailable"}', 2
+    deadline = monotonic() + 5
+    calls = []
 
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_failure_bridge.native_hook_failure",
-        native_failure,
+    def previous(kind, host, params, **options):
+        assert options == {"guard_home": tmp_path, "deadline": deadline}
+        calls.append((kind, host, params))
+        return None
+
+    monkeypatch.setattr(native_hook_render, "native_render_cli", previous)
+    expected = hook_fail_closed.fail_closed_response(harness, event, reason="Pause tool.", prompt_reason=prompt)
+    monkeypatch.setattr(hook_fail_closed, "_envelope", lambda *a, **kw: pytest.fail("offline fallback"))
+    actual = hook_fail_closed.fail_closed_response(
+        harness, event, reason="Pause tool.", prompt_reason=prompt, guard_home=tmp_path, deadline=deadline
     )
-    assert hook_fail_closed.fail_closed_response("codex", "PreToolUse", guard_home=tmp_path) == {
-        "decision": "deny",
-        "reason_code": "native_hook_worker_unavailable",
-    }
-    assert seen["reason_code"] == "native_hook_render_unavailable"
-
-
-def test_guard_home_preserves_default_prompt_guidance_for_native_failure(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    seen: dict[str, object] = {}
-
-    def native_failure(*args: object, **kwargs: object) -> tuple[str, int]:
-        seen["args"] = args
-        seen.update(kwargs)
-        return '{"behavior":"deny"}', 2
-
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_failure_bridge.native_hook_failure",
-        native_failure,
-    )
-    assert hook_fail_closed.fail_closed_response("copilot", "userPromptSubmitted", guard_home=tmp_path) == {
-        "behavior": "deny"
-    }
-    assert seen["args"] == ("copilot", "userPromptSubmitted", hook_fail_closed.RENDER_UNAVAILABLE_REASON)
-    assert seen["prompt_reason"] == hook_fail_closed.PROMPT_UNAVAILABLE_REASON
-
-
-@pytest.mark.parametrize("event, expected", [("userPromptSubmitted", "Pause prompt."), ("PreToolUse", "Pause tool.")])
-def test_previous_failure_renderer_receives_only_the_selected_reason(monkeypatch, tmp_path, event, expected):
-    from codex_plugin_scanner.guard import native_runner_authority as authority
-
-    requests = []
-
-    def old_renderer(kind, args, *, deadline_monotonic):
-        assert kind == "hook_failure"
-        assert deadline_monotonic == 123.0
-        requests.append(dict(args))
-        if "prompt_reason" in args:
-            raise authority.NativeRunnerAuthorityRefusalError("native_runner_authority_invalid")
-        return {"document": '{"decision":"deny"}', "exit_code": 2}
-
-    monkeypatch.setattr(authority, "native_runner_authority", old_renderer)
-    assert hook_fail_closed.fail_closed_response(
-        "copilot", event, reason="Pause tool.", prompt_reason="Pause prompt.", guard_home=tmp_path, deadline=123.0
-    ) == {"decision": "deny"}
-    assert len(requests) == 2
-    assert requests[0]["prompt_reason"] == "Pause prompt."
-    assert "prompt_reason" not in requests[1]
-    assert requests[1]["reason"] == expected
+    assert actual == expected
+    assert calls == [
+        (
+            "availability_response",
+            harness.replace("_", "-"),
+            {
+                "event_name": event,
+                "reason": "Pause tool.",
+                "reason_code": "native_hook_render_unavailable",
+                "prompt_reason": prompt,
+            },
+        )
+    ]
 
 
 def test_fail_closed_response_uses_the_native_contract_renderer(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_failure_bridge.native_hook_failure_document",
-        lambda *args, **kwargs: {"from": "rust", "policy_action": "block"},
-    )
-    assert hook_fail_closed.fail_closed_response("pi", "PreToolUse", guard_home=_HOME) == {
-        "from": "rust",
-        "policy_action": "block",
-    }
+    response = {"from": "rust", "policy_action": "block"}
+    monkeypatch.setattr(native_hook_render, "native_render_cli", lambda *a, **kw: ("document", response))
+    assert hook_fail_closed.fail_closed_response("pi", "PreToolUse", guard_home=_HOME) == response
+
+
+def test_failure_renderer_exception_keeps_the_fixed_prompt_deny(monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise OSError("renderer unavailable")
+
+    monkeypatch.setattr(native_hook_render, "native_render_cli", unavailable)
+    assert hook_fail_closed.fail_closed_response(
+        "copilot", "userPromptSubmitted", guard_home=_HOME
+    ) == hook_fail_closed.fail_closed_response("copilot", "userPromptSubmitted")
 
 
 @pytest.mark.usefixtures("standalone_review_renderer")
@@ -409,7 +393,7 @@ def test_review_render_failure_drops_a_raw_approval_url() -> None:
 def test_review_render_failure_uses_the_native_link_redaction(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard import native_hook_render
 
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", _resident_unavailable)
+    monkeypatch.setattr(hook_fail_closed, "_review_document", _resident_unavailable)
     url = "/approvals/fixture"
     verdict = {"decision": "deny", "reason": f"Needs review: {url}."}
     response = {"decision": "deny", "reason": "Needs review."}

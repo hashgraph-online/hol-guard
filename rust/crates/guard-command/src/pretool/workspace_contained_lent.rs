@@ -201,7 +201,7 @@ fn lendable(
     guard_home: Option<&Path>,
 ) -> Option<PathBuf> {
     let path = crate::contained_prompt_reads::admissible(written, workspace, home, guard_home)?;
-    if path != named_reads::behind_root_alias(written)
+    if path != scratch::behind_root_alias(written)
         || crate::contained_box_view::another_sessions(&path)
     {
         return None;
@@ -331,7 +331,7 @@ fn in_a_repository(path: &Path, home: &Path) -> bool {
 /// Whether `written`, a full path, names something in `lent` that the run can
 /// read: no hidden step, no step up and no credential name on the way.
 pub(crate) fn covers(lent: &[PathBuf], written: &str) -> bool {
-    let path = named_reads::behind_root_alias(Path::new(written));
+    let path = scratch::behind_root_alias(Path::new(written));
     let plain = path
         .components()
         .skip(1)

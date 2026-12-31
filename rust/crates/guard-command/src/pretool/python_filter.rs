@@ -18,6 +18,7 @@
 //!   known, no other step of the command may create a file, and no
 //!   importable entry in it may carry a standard library module's name.
 
+mod json_tool;
 mod names;
 mod program;
 mod spelled;
@@ -43,7 +44,9 @@ pub(super) fn inline_program(
     context: super::PathContext<'_>,
 ) -> bool {
     super::pure_expression::safe_inline_expression(basename, &segment.arguments)
-        || (matches!(basename, "python" | "python3") && safe_filter(model, segment, context))
+        || (matches!(basename, "python" | "python3")
+            && (safe_filter(model, segment, context)
+                || json_tool::reads_only(model, segment, context)))
 }
 
 fn safe_filter(
@@ -54,12 +57,23 @@ fn safe_filter(
     let Some(options) = interpreter_options(&segment.arguments) else {
         return false;
     };
+    program::screened(&segment.arguments[options.program])
+        && loads_only_its_own_modules(&options, model, segment, context)
+}
+
+/// Whether the words reach the interpreter as written and nothing but its own
+/// library answers for the modules it loads.
+fn loads_only_its_own_modules(
+    options: &Options,
+    model: &crate::CanonicalCommandV1,
+    segment: &crate::CommandSegmentV1,
+    context: super::PathContext<'_>,
+) -> bool {
     ['$', '`'].iter().all(|character| {
         !segment.text.contains(*character)
             || super::shell_literal::literal_everywhere(&segment.text, *character)
     }) && !unquoted_glob(&segment.text)
         && (options.no_site || interpreter_outside_workspace(segment, context))
-        && program::screened(&segment.arguments[options.program])
         && (options.ignores_environment || environment_settled(model, segment, context))
         && (options.safe_path || working_directory_clean(model, segment, context))
 }
@@ -67,6 +81,12 @@ fn safe_filter(
 /// Reads `-I`, `-E`, `-P` and the switches that only change buffering,
 /// bytecode writing or the user site, up to `-c PROGRAM`.
 fn interpreter_options(arguments: &[String]) -> Option<Options> {
+    options_before('c', arguments)
+}
+
+/// The same switches up to `last`, `c` for a program or `m` for a module,
+/// with the index of the word that follows it.
+fn options_before(last: char, arguments: &[String]) -> Option<Options> {
     let mut options = Options::default();
     for (index, argument) in arguments.iter().enumerate() {
         let flags = argument
@@ -82,7 +102,7 @@ fn interpreter_options(arguments: &[String]) -> Option<Options> {
                 'P' => options.safe_path = true,
                 'S' => options.no_site = true,
                 's' | 'B' | 'u' | 'q' => {}
-                'c' if position + 1 == flags.len() && index + 1 < arguments.len() => {
+                _ if flag == last && position + 1 == flags.len() && index + 1 < arguments.len() => {
                     options.program = index + 1;
                     return Some(options);
                 }
@@ -155,7 +175,9 @@ pub(super) fn interpreter_outside_workspace(
 }
 
 /// Compares resolved paths: a `..` step or a link could otherwise name a
-/// workspace interpreter by a path that does not start with the cwd.
+/// workspace interpreter by a path that does not start with the cwd. The
+/// workspace is the checkout around the cwd, so a virtual environment at its
+/// top is inside for a command run from a folder below.
 fn path_outside_workspace(executable: &str, cwd: Option<&str>) -> bool {
     if !executable.contains('/') {
         return true;
@@ -178,14 +200,16 @@ fn path_outside_workspace(executable: &str, cwd: Option<&str>) -> bool {
                 std::fs::canonicalize(cwd),
             ) {
                 (Ok(interpreter), Ok(invocation_parent), Ok(resolved_cwd)) => {
+                    let workspace = super::venv_program_path::nearest_checkout(&resolved_cwd)
+                        .unwrap_or(resolved_cwd);
                     // CPython chooses a virtual environment from the invoked
                     // path, even when .venv/bin/python3 links to /usr/bin.
                     // The final canonical executable alone cannot prove that
                     // workspace .pth startup files will be skipped.
                     !path.starts_with(std::path::Path::new(cwd))
-                        && !path.starts_with(&resolved_cwd)
-                        && !invocation_parent.starts_with(&resolved_cwd)
-                        && !interpreter.starts_with(&resolved_cwd)
+                        && !path.starts_with(&workspace)
+                        && !invocation_parent.starts_with(&workspace)
+                        && !interpreter.starts_with(&workspace)
                 }
                 _ => false,
             }

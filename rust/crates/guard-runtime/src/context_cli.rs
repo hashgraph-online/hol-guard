@@ -59,9 +59,7 @@ fn execute(command: &Command, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     };
     match &command.action {
         args::Action::Usage => codex::usage(home, command.json, out, err),
-        args::Action::Lean { action, limit } => {
-            codex::lean(home, action, *limit, command.json, out)
-        }
+        args::Action::Lean(lean) => codex::lean(home, lean, command.json, out),
         args::Action::Control(kind) => match control(home, kind) {
             Ok(state) if command.json => print_json(out, &state),
             Ok(state) => {

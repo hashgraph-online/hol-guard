@@ -58,6 +58,9 @@ pub(crate) use execution::Lane as ExecutionLane;
 mod request;
 pub(crate) use request::Request;
 #[cfg(feature = "agent_network_mls")]
+#[path = "context_assistance_engine_draft.rs"]
+pub(crate) mod draft;
+#[cfg(feature = "agent_network_mls")]
 #[path = "context_assistance_engine_network_work.rs"]
 mod network_work;
 #[cfg(feature = "agent_network_mls")]
@@ -247,22 +250,40 @@ impl Engine {
                 device_ref,
                 workspace,
                 apps,
-            } => self.grant_cluster_projects(runtime, &network_id, &device_ref, workspace, apps),
+                previous_thread,
+            } => self.grant_cluster_projects(
+                runtime,
+                &network_id,
+                &device_ref,
+                workspace,
+                apps,
+                previous_thread.as_deref(),
+            ),
+            #[cfg(feature = "agent_network_mls")]
+            Request::ClusterDraft { .. } => Err(RuntimeError::ScopeDenied),
             #[cfg(feature = "agent_network_mls")]
             Request::StartClusterThread {
+                draft_revision,
                 network_id,
                 device_ref,
                 participants,
                 message,
                 attachment,
-            } => self.start_thread(
-                runtime,
-                network_id,
-                device_ref,
-                participants,
-                message,
-                attachment,
-            ),
+            } => {
+                let draft = draft_revision
+                    .map(|revision| {
+                        draft::checked(&self.home, &network_id, &device_ref, &revision, &message)
+                    })
+                    .transpose()?;
+                self.start_thread(
+                    runtime,
+                    network_id,
+                    device_ref,
+                    participants,
+                    (message, draft),
+                    attachment,
+                )
+            }
             #[cfg(feature = "agent_network_mls")]
             Request::ClusterThread { network_id } => self.thread_status(runtime, &network_id),
             #[cfg(feature = "agent_network_mls")]
@@ -285,9 +306,16 @@ impl Engine {
                 text,
             } => self.save_cluster_reply(runtime, &network_id, &thread_id, &app, &text),
             #[cfg(feature = "agent_network_mls")]
-            Request::ClusterNotes { scope_id } => self.cluster_notes(runtime, &scope_id),
+            Request::ClusterNotes {
+                scope_id,
+                network_id,
+            } => self.thread_notes(runtime, &scope_id, network_id.as_deref()),
             Request::ListAgents => {
-                Ok(json!({"agent_sessions":self.agents.metadata(std::time::Instant::now())}))
+                let now = std::time::Instant::now();
+                Ok(json!({
+                    "agent_sessions": self.agents.metadata(now),
+                    "occupied_sessions": self.agents.occupied(now),
+                }))
             }
             Request::Data
             | Request::ForgetHistory
@@ -343,6 +371,9 @@ impl Engine {
                         #[cfg(feature = "agent_network_mls")]
                         if networks_enabled {
                             let mut result = result;
+                            if !scope.revoked && !scope.graph.note_networks.is_empty() {
+                                result["received_note_networks"] = json!(scope.graph.note_networks);
+                            }
                             result["network_context_admission"] = json!(
                                 !scope.revoked && scope.graph.can_admit_network_context(runtime)
                             );

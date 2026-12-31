@@ -1,0 +1,243 @@
+{
+  "schema": "guard.kimi-category-rubric.v1",
+  "checks": {
+    "manifest": [
+      "Kimi manifest parses",
+      5,
+      "",
+      "Kimi manifest and plugin identity are valid.",
+      "Kimi manifest issues: {count}"
+    ],
+    "paths": [
+      "Kimi declared paths resolve",
+      5,
+      "",
+      "Kimi bundle paths stay inside the plugin.",
+      "Kimi path issues: {count}"
+    ],
+    "shapes": [
+      "Kimi manifest field shapes",
+      4,
+      "",
+      "Kimi manifest field shapes are valid.",
+      "Kimi field-shape issues: {count}"
+    ],
+    "mcp": [
+      "Kimi MCP servers",
+      5,
+      "No Kimi MCP servers declared.",
+      "Kimi MCP server declarations are valid.",
+      "Kimi MCP issues: {count}"
+    ]
+  },
+  "issues": {
+    "interface-invalid": [
+      "KIMI_INTERFACE_INVALID",
+      "low",
+      "Kimi interface metadata is invalid",
+      "interface must be an object with string values for documented display fields.",
+      "Use strings for displayName, shortDescription, longDescription, developerName and websiteURL.",
+      0
+    ],
+    "manifest-invalid": [
+      "KIMI_MANIFEST_INVALID",
+      "medium",
+      "Kimi plugin manifest is invalid",
+      "The Kimi manifest could not be parsed: {0}.",
+      "Provide a readable JSON object in kimi.plugin.json or .kimi-plugin/plugin.json.",
+      1
+    ],
+    "markdown-path-invalid": [
+      "KIMI_MARKDOWN_PATH_INVALID",
+      "low",
+      "Kimi {0} file is not Markdown",
+      "{0} path \"{1}\" must be a directory or .md file.",
+      "Point {0} to a directory or Markdown file.",
+      2
+    ],
+    "mcp-arg-path-contained": [
+      "KIMI_MCP_ARG_PATH_INVALID",
+      "medium",
+      "Kimi MCP argument path is unsafe",
+      "MCP server \"{0}\" local argument \"{1}\" must exist inside the plugin and not be a symlink.",
+      "Use a regular in-plugin path for local MCP arguments.",
+      2
+    ],
+    "mcp-arg-path-prefix": [
+      "KIMI_MCP_ARG_PATH_INVALID",
+      "medium",
+      "Kimi MCP argument path is unsafe",
+      "MCP server \"{0}\" path-like argument \"{1}\" must use an in-plugin ./ path.",
+      "Use an existing regular in-plugin path for local MCP arguments.",
+      2
+    ],
+    "mcp-args-invalid": [
+      "KIMI_MCP_ARGS_INVALID",
+      "medium",
+      "Kimi MCP args are invalid",
+      "MCP server \"{0}\" args must be an array of strings.",
+      "Use string arguments.",
+      1
+    ],
+    "mcp-command-dangerous": [
+      "KIMI_MCP_COMMAND_DANGEROUS",
+      "high",
+      "Kimi MCP command is dangerous",
+      "MCP server \"{0}\" uses a dangerous shell command pattern.",
+      "Use a structured executable and argument list without shell indirection.",
+      1
+    ],
+    "mcp-command-not-file": [
+      "KIMI_MCP_COMMAND_NOT_FILE",
+      "medium",
+      "Kimi MCP command is not a file",
+      "MCP server \"{0}\" command must reference an executable file.",
+      "Point command to an in-plugin executable file.",
+      1
+    ],
+    "mcp-command-path-contained": [
+      "KIMI_MCP_COMMAND_PATH_INVALID",
+      "medium",
+      "Kimi MCP command path is invalid",
+      "MCP server \"{0}\" command must remain inside the plugin.",
+      "Use an existing in-plugin executable path.",
+      1
+    ],
+    "mcp-command-path-prefix": [
+      "KIMI_MCP_COMMAND_PATH_INVALID",
+      "medium",
+      "Kimi MCP command path is invalid",
+      "MCP server \"{0}\" path-like command must use an in-plugin ./ path.",
+      "Use a bare executable name or existing in-plugin executable path.",
+      1
+    ],
+    "mcp-command-symlink-unsupported": [
+      "KIMI_MCP_COMMAND_SYMLINK_UNSUPPORTED",
+      "medium",
+      "Kimi MCP command path is a symlink",
+      "MCP server \"{0}\" command must not be a symlink.",
+      "Use a regular in-plugin executable file.",
+      1
+    ],
+    "mcp-cwd-invalid": [
+      "KIMI_MCP_CWD_INVALID",
+      "medium",
+      "Kimi MCP working directory is invalid",
+      "MCP server \"{0}\" cwd must be an existing ./ path inside the plugin.",
+      "Use an in-plugin working directory.",
+      1
+    ],
+    "mcp-env-invalid": [
+      "KIMI_MCP_ENV_INVALID",
+      "medium",
+      "Kimi MCP environment is invalid",
+      "MCP server \"{0}\" env must map string names to string values.",
+      "Use string environment values.",
+      1
+    ],
+    "mcp-server-invalid": [
+      "KIMI_MCP_SERVER_INVALID",
+      "medium",
+      "Kimi MCP server entry is invalid",
+      "Each mcpServers entry must have a string name and object value.",
+      "Use an object-shaped MCP server declaration.",
+      0
+    ],
+    "mcp-servers-invalid": [
+      "KIMI_MCP_SERVERS_INVALID",
+      "medium",
+      "Kimi MCP servers are invalid",
+      "mcpServers must be an object keyed by server name.",
+      "Use an object for Kimi MCP server declarations.",
+      0
+    ],
+    "mcp-transport-invalid": [
+      "KIMI_MCP_TRANSPORT_INVALID",
+      "medium",
+      "Kimi MCP transport is ambiguous",
+      "MCP server \"{0}\" must declare exactly one of command or url.",
+      "Choose one supported MCP transport.",
+      1
+    ],
+    "mcp-url-insecure": [
+      "KIMI_MCP_URL_INSECURE",
+      "high",
+      "Kimi MCP URL is insecure",
+      "MCP server \"{0}\" must use HTTPS unless it is loopback-only.",
+      "Use HTTPS for remote MCP servers.",
+      1
+    ],
+    "name-invalid": [
+      "KIMI_NAME_INVALID",
+      "medium",
+      "Kimi plugin name is invalid",
+      "Kimi plugin names must match [a-z0-9][a-z0-9_-]{0,63}.",
+      "Set name to a valid Kimi plugin id.",
+      0
+    ],
+    "path-symlink-unsupported": [
+      "KIMI_PATH_SYMLINK_UNSUPPORTED",
+      "medium",
+      "Kimi {0} path is a symlink",
+      "{0} path \"{1}\" must not be a symlink.",
+      "Use a regular in-plugin path for {0}.",
+      2
+    ],
+    "path-unsafe-or-missing": [
+      "KIMI_PATH_UNSAFE_OR_MISSING",
+      "medium",
+      "Kimi {0} path is unsafe or missing",
+      "{0} path \"{1}\" must resolve inside the plugin and exist.",
+      "Use an existing ./ path within the plugin for {0}.",
+      2
+    ],
+    "paths-invalid": [
+      "KIMI_PATHS_INVALID",
+      "medium",
+      "Kimi {0} paths are invalid",
+      "{0} must be a ./ path or an array of ./ paths.",
+      "Update {0} to use in-plugin paths.",
+      1
+    ],
+    "session-start-invalid": [
+      "KIMI_SESSION_START_INVALID",
+      "low",
+      "Kimi sessionStart is invalid",
+      "sessionStart must be an object with a string skill field.",
+      "Reference a declared plugin skill by name.",
+      0
+    ],
+    "system-prompt-invalid": [
+      "KIMI_SYSTEM_PROMPT_INVALID",
+      "low",
+      "Kimi system prompt is invalid",
+      "systemPrompt must be a UTF-8 string no larger than 32 KiB.",
+      "Shorten or remove the inline system prompt.",
+      0
+    ],
+    "system-prompt-path-invalid": [
+      "KIMI_SYSTEM_PROMPT_PATH_INVALID",
+      "medium",
+      "Kimi system prompt path is invalid",
+      "systemPromptPath must reference an existing ./ file inside the plugin.",
+      "Use an existing in-plugin UTF-8 text file.",
+      0
+    ],
+    "unsupported-runtime-fields": [
+      "KIMI_UNSUPPORTED_RUNTIME_FIELDS",
+      "low",
+      "Kimi manifest contains unsupported runtime fields",
+      "Kimi ignores these runtime fields: {0}.",
+      "Remove fields that Kimi Code ignores.",
+      1
+    ],
+    "version-invalid": [
+      "KIMI_VERSION_INVALID",
+      "low",
+      "Kimi plugin version is invalid",
+      "When present, the Kimi plugin version must use X.Y.Z semantic versioning.",
+      "Set version to a semantic version or remove it.",
+      0
+    ]
+  }
+}

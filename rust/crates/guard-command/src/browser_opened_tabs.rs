@@ -31,7 +31,7 @@ const BLANK: [&str; 4] = [
 
 /// Where a page stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Site {
+pub(crate) enum Site {
     /// A site on the web or in the network, by its registrable domain.
     Remote(String),
     /// A development server on this computer, by its origin.
@@ -40,7 +40,7 @@ enum Site {
 
 impl Site {
     /// `None` for an address that keeps its question wherever the agent goes.
-    fn of(address: &str) -> Option<Self> {
+    pub(crate) fn of(address: &str) -> Option<Self> {
         if !routine_address(address) {
             return None;
         }

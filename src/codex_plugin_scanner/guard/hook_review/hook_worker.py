@@ -33,37 +33,26 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast, final
 
 from ..codex_hook_launch_runtime import hook_processes_contained
-from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from ..native_hook_adapter import hook_adapter_memo
-from ..native_hook_availability import (
-    native_runtime_harness_values,
-    native_worker_event_route,
-    permission_prompt_reply,
-    worker_delivery,
-)
+from ..native_hook_availability import native_worker_dispatch
 from ..native_hook_edge import review_raw_hook_native
+from ..native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY
 from ..native_policy_snapshot import get_native_policy_snapshot_publisher
 from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store as acked_snapshot_binding_for_store
 from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS
-from ..native_post_tool_evidence import PostToolEvidenceAttempt
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 from ..native_runtime_status_share import share_verified_runtime_status
-from ..resident_evidence_dispatch import dispatch_hook_evidence
+from ..native_stdio import NestedExchange
+from ..resident_evidence_dispatch import dispatch_writer
+from ..resident_evidence_edge import PostToolEvidenceAttempt
 from ..runtime.extension_control_runtime import current_extension_control_binding_digest
 from .hook_worker_native import HookWorkerNativeMixin
 from .hook_worker_readiness import prepare_workspace_policy, workspace_readiness_facts
 from .hook_worker_unavailable import unavailable_event_response
 
 if TYPE_CHECKING:
-    from typing import TypedDict
-
     from ..resident_evidence_drain import ResidentEvidenceDrain
     from ..store import GuardStore
-
-    class _NativeReviewOptions(TypedDict, total=False):
-        post_tool_evidence: PostToolEvidenceAttempt
-        request_id: str
-        source_route_harness: str
 
 
 class CommandActivityWriter(Protocol):
@@ -173,17 +162,12 @@ class HookWorker(HookWorkerNativeMixin):
         post_tool_evidence: PostToolEvidenceAttempt | None = None,
         structured_output_config: Mapping[str, object] | None = None,
         containment_sink: bool = False,
+        nested: NestedExchange | None = None,
     ) -> dict[str, object] | None:
         runtime_status = self._native_runtime_status()
         store_path = getattr(self.store, "path", None)
-        options: _NativeReviewOptions = {}
-        if post_tool_evidence is not None:
-            options["post_tool_evidence"] = post_tool_evidence
-        if request_id is not None:
-            options["request_id"] = request_id
-        if source_route_harness is not None:
-            options["source_route_harness"] = source_route_harness
         return review_raw_hook_native(
+            nested=nested,
             payload=payload,
             harness=harness,
             event=event,
@@ -199,7 +183,9 @@ class HookWorker(HookWorkerNativeMixin):
             record_receipt=record_receipt,
             record_activity=record_activity,
             record_pre_tool_activity=record_pre_tool_activity,
-            **options,
+            post_tool_evidence=post_tool_evidence,
+            request_id=request_id,
+            source_route_harness=source_route_harness,
             # The edge settles the daemon's custom extension rules and proves a
             # review's evidence; a launch resolves against the daemon's home and
             # environment.
@@ -328,6 +314,7 @@ class HookWorker(HookWorkerNativeMixin):
         event_name: str | None = None,
         worker_route: str | None = None,
         direct_uncertain: bool = False,
+        post_tool_evidence: PostToolEvidenceAttempt | None = None,
         claim_saved_approval: bool = True,
         claimed_saved_allow_hash: str | None = None,
         claimed_approval_request_id: str | None = None,
@@ -350,53 +337,32 @@ class HookWorker(HookWorkerNativeMixin):
         # caller context and must not be replaced with the daemon environment.
         payload = dict(payload)
         payload.setdefault(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
-        if runtime_harness is None and params:
-            values = params.get("runtime-harness", [])
-            if values:
-                projection = native_runtime_harness_values(values, guard_home=guard_home, deadline=deadline)
-                resolved = projection.get("runtime_harness", False) if projection is not None else False
-                if resolved is not None and not isinstance(resolved, str):
-                    return unavailable_event_response(
-                        self,
-                        payload=payload,
-                        harness=default_harness,
-                        guard_home=guard_home,
-                        workspace=workspace,
-                        deadline=deadline,
-                    )
-                runtime_harness = resolved
-        harness = runtime_harness or default_harness
-        # Direct library callers may omit the daemon's Rust route. Project it
-        # alongside the event so that they use the same routing rules.
-        delivery = worker_delivery(worker_route)
-        if delivery is None or not event_name:
-            event_name, worker_route, reply = native_worker_event_route(
-                payload, harness=harness, event_name=event_name, guard_home=guard_home, deadline=deadline
-            )
-            # Reconstruct missing event metadata without losing a continuation
-            # sent by the resident after an attempted settlement.
-            if delivery is None or not delivery.get("continuation"):
-                if reply is not None:
-                    return reply
-                delivery = worker_delivery(worker_route, initial=True)
-        if direct_uncertain and delivery is not None and "after_loss" in delivery:
-            delivery = worker_delivery(delivery["after_loss"])
-        if delivery is None or not event_name:
+        plan = native_worker_dispatch(
+            payload,
+            guard_home=guard_home,
+            deadline=deadline,
+            default=default_harness,
+            harness=runtime_harness,
+            event=event_name,
+            route=worker_route,
+            values=params.get("runtime-harness") if params else None,
+            uncertain=direct_uncertain,
+            claim=claim_saved_approval,
+        )
+        if not plan:
             return unavailable_event_response(
                 self,
+                post_tool_evidence=post_tool_evidence,
                 payload=payload,
-                harness=harness,
+                harness=runtime_harness or default_harness,
                 guard_home=guard_home,
                 workspace=workspace,
                 deadline=deadline,
             )
-        if delivery["call"] == "permission":
-            # Rust packages the exact stateless response for older callers
-            # that send only a route. Never settle from an unverified reply.
-            expected = permission_prompt_reply(harness, event_name)
-            if expected is not None:
-                return expected
-        elif delivery["call"] == "question":
+        harness, resolved_event, call = plan["harness"], plan["event"], plan["call"]
+        if call == "permission":
+            return plan["response"]
+        if call == "question":
             from ..native_hook_direct import native_hook_direct
 
             settled = native_hook_direct(
@@ -410,11 +376,7 @@ class HookWorker(HookWorkerNativeMixin):
             )
             if isinstance(settled, Mapping) and settled.get("harness_response") == {}:
                 return {}
-        if "next" in delivery:
-            delivery = worker_delivery(delivery["next"])
-            if delivery is None:
-                raise RuntimeError("invalid native worker continuation")
-        if delivery["call"] == "cursor":
+        elif call == "cursor":
             from ..native_hook_render import native_cursor_shell_route
 
             routed = native_cursor_shell_route(
@@ -434,9 +396,10 @@ class HookWorker(HookWorkerNativeMixin):
         # these methods through the worker rather than the mixin class.
         with hook_adapter_memo(guard_home):
             return self._review_native_edge(
+                post_tool_evidence=post_tool_evidence,
                 payload=payload,
                 harness=harness,
-                event_name=event_name,
+                event_name=resolved_event,
                 default_harness=default_harness,
                 guard_home=guard_home,
                 home_dir=home_dir,
@@ -444,7 +407,7 @@ class HookWorker(HookWorkerNativeMixin):
                 deadline=deadline,
                 claimed_saved_allow_hash=claimed_saved_allow_hash,
                 claimed_approval_request_id=claimed_approval_request_id,
-                claim_saved_approval=claim_saved_approval and delivery["claim"] is True,
+                claim_saved_approval=plan["claim"],
                 workspace_policy_observed=workspace_policy_observed,
             )
 
@@ -462,10 +425,10 @@ class HookWorker(HookWorkerNativeMixin):
             return
 
         # Keep the writer round trip out of the hook's decision budget.
-        dispatch_hook_evidence(
-            "submit_post_tool_activity",
+        dispatch_writer(
+            writer,
+            "activity",
             {"harness": harness, "event": event, "payload": payload},
-            writer.submit_post_tool_activity,
         )
 
 

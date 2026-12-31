@@ -59,6 +59,7 @@ def _discard(argv: list[str]) -> None:
     ],
 )
 def test_routes_multifile_vitest_to_authenticated_sink(containment_resident, tmp_path, monkeypatch, harness, keys):
+    native_host = sys.platform == "darwin"
     monkeypatch.setattr(sys, "platform", "darwin")
     event_key, tool_key, input_key = keys
     payload = {
@@ -73,7 +74,14 @@ def test_routes_multifile_vitest_to_authenticated_sink(containment_resident, tmp
     assert updated["timeout"] == 120000
     argv = _argv(result)
     try:
-        assert "execute-contained-test" in argv
+        if native_host:
+            from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+
+            identity = native_runtime_status().identity
+            assert identity is not None
+            assert argv[:2] == [str(identity.path), "contained-workspace-sink"]
+        else:
+            assert "execute-contained-test" in argv
         assert argv[argv.index("--harness") + 1] == harness
         assert argv[argv.index("--guard-home") + 1] == str(tmp_path / "guard")
         assert argv[argv.index("--home") + 1] == str(tmp_path)
@@ -133,7 +141,8 @@ def test_without_a_workspace_the_receipt_stands_unasked(monkeypatch, tmp_path):
 
 @pytest.fixture
 def routing_inputs(containment_resident, tmp_path, monkeypatch):
-    monkeypatch.setattr(sys, "platform", "darwin")
+    # Request another host so the resident uses the supplied launcher.
+    monkeypatch.setattr(sys, "platform", "linux" if sys.platform == "darwin" else "darwin")
     return {
         "hookEventName": "PreToolUse",
         "toolName": "Bash",
@@ -185,7 +194,7 @@ def test_frozen_routing_preserves_home_and_workspace_arguments(routing_inputs, m
 
 @pytest.mark.parametrize("routed", [None, {"policy_action": "allow"}])
 def test_authority_edge_returns_routed_response_or_original(monkeypatch, tmp_path, routed):
-    from codex_plugin_scanner.guard import contained_sink_command as adapter
+    from codex_plugin_scanner.guard import native_caller as adapter
 
     original = {"decision": "deny"}
 
@@ -232,18 +241,19 @@ def test_linux_routes_every_profile_its_sink_runs(containment_resident, tmp_path
     _discard(_argv(result))
 
 
-def test_windows_sink_bootstrap_has_no_escaped_backslashes(tmp_path, monkeypatch):
+def test_windows_sink_bootstrap_has_no_escaped_backslashes(tmp_path):
     """Git Bash halves doubled backslashes, so the bootstrap must not need them."""
-    from codex_plugin_scanner.guard import contained_sink_command as adapter
+    from codex_plugin_scanner.guard import native_caller as adapter
 
     package_root = tmp_path / "site\\packages"
     package_root.mkdir(parents=True)
-    config = {"python_executable": sys.executable, "package_root": str(package_root)}
-    monkeypatch.setattr(sys, "platform", "darwin")
-    unchanged = adapter._sink_command_prefix(config)
+    unchanged = adapter._contained_cli_command(
+        adapter._LauncherFacts(sys.executable, str(package_root), None, False, None)
+    )
     assert repr(str(package_root.resolve())) in unchanged[-1]
-    monkeypatch.setattr(sys, "platform", "win32")
-    windows = adapter._sink_command_prefix(config)
+    windows = adapter._contained_cli_command(
+        adapter._LauncherFacts(sys.executable, str(package_root), None, True, None)
+    )
     assert windows[:-1] == unchanged[:-1]
     assert "\\" not in windows[-1]
     assert repr(str(package_root.resolve()).replace("\\", "/")) in windows[-1]

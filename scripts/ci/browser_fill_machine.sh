@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare a throwaway Linux runner for scripts/browser_live_fill.py: a certificate for the two
+# Prepare a throwaway Linux or macOS runner for scripts/browser_live_fill.py: a certificate for the two
 # fixture hosts that the machine's Chrome trusts, and an open system keychain.
 #
 # Usage: browser_fill_machine.sh FOLDER
@@ -12,7 +12,10 @@ if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
   exit 2
 fi
 
-sudo apt-get install --yes --no-install-recommends dbus gnome-keyring libglib2.0-bin libsecret-tools openssl
+system=$(uname -s)
+if [[ "$system" == Linux ]]; then
+  sudo apt-get install --yes --no-install-recommends dbus gnome-keyring libglib2.0-bin libsecret-tools openssl
+fi
 umask 077
 mkdir -p "$folder"
 
@@ -29,6 +32,12 @@ cat "$folder/shop.key" "$folder/shop.crt" > "$folder/shop.pem"
 # The authority can sign for any host, so its key does not outlive this step.
 rm "$folder/authority.key"
 
+if [[ "$system" == Darwin ]]; then
+  # The machine's own trust settings, because the lane gives every browser a home of its own.
+  sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$folder/authority.crt"
+  exit 0
+fi
+
 # A machine policy, because the lane gives every browser a home of its own.
 sudo mkdir -p /etc/opt/chrome/policies/managed
 openssl x509 -in "$folder/authority.crt" -outform DER | base64 -w0 \
@@ -37,7 +46,12 @@ openssl x509 -in "$folder/authority.crt" -outform DER | base64 -w0 \
 sudo chmod 0644 /etc/opt/chrome/policies/managed/browser-live-fill.json
 
 # A message bus of our own. The runner's bus may start a second keychain service, and that one is locked.
-runtime=$(mktemp -d "${TMPDIR:-/tmp}/fill-bus.XXXXXX")
+# It stands at the system's place for this user's bus, because Guard's background service looks nowhere else.
+runtime=/run/user/$(id -u)
+sudo mkdir -p "$runtime"
+sudo chown "$(id -u):$(id -g)" "$runtime"
+chmod 0700 "$runtime"
+rm -f "$runtime/bus"
 export XDG_RUNTIME_DIR=$runtime DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus
 dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork --nopidfile
 # A fresh keyring for this runner, opened with a throwaway word.

@@ -99,6 +99,10 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "native_route_unpinned: exercise the real route transport, skipping the default-off route pinning",
     )
+    config.addinivalue_line(
+        "markers",
+        "native_launcher_unpinned: exercise real native launcher selection, skipping the built-runtime test pin",
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -308,8 +312,8 @@ def _python_mcp_proxy_launcher(request: pytest.FixtureRequest, monkeypatch: pyte
 
     advertised = native_caller._native_runtime
 
-    def without_relay() -> dict[str, object] | None:
-        runtime = advertised()
+    def without_relay(deadline: float | None = None) -> dict[str, object] | None:
+        runtime = advertised(deadline)
         if runtime is None:
             return None
         features = [

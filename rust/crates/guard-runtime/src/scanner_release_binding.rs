@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 pub(crate) const FEATURE: &str = "native-scanner-release-binding-v1";
 pub(crate) const COMMAND: &str = "scanner-release-binding";
 const SCHEMA: &str = "guard.scanner-release-binding.v1";
+const MIXED_SCHEMA: &str = "guard.scanner-release-binding.v2";
 const INVALID: &str = "invalid scanner release binding";
 
 #[derive(Deserialize)]
@@ -38,10 +39,30 @@ fn oid(kind: &str, body: &[u8], width: usize) -> Vec<u8> {
     }
 }
 
+// A colon cannot occur in a validated export path. Preserve the original
+// frame for regular UTF-8 files, including the existing snapshot digest.
+pub(crate) fn frame(path: &str) -> (&str, bool, bool) {
+    for (prefix, executable, binary) in [
+        (":x:", true, false),
+        (":b:", false, true),
+        (":X:", true, true),
+    ] {
+        if let Some(name) = path.strip_prefix(prefix) {
+            return (name, executable, binary);
+        }
+    }
+    (path, false, false)
+}
+
+struct Blob {
+    mode: &'static str,
+    bytes: Vec<u8>,
+}
+
 #[derive(Default)]
 struct Tree<'a> {
     names: BTreeMap<String, &'a str>,
-    files: BTreeMap<&'a str, &'a str>,
+    files: BTreeMap<&'a str, Blob>,
     folders: BTreeMap<&'a str, Tree<'a>>,
 }
 
@@ -51,7 +72,7 @@ impl<'a> Tree<'a> {
         (*original == name).then_some(())
     }
 
-    fn insert(&mut self, path: &'a str, content: &'a str) -> Option<()> {
+    fn insert(&mut self, path: &'a str, content: Blob) -> Option<()> {
         let mut current = self;
         let mut parts = path.rsplitn(2, '/');
         let name = parts.next()?;
@@ -77,7 +98,7 @@ impl<'a> Tree<'a> {
         for (name, body) in &self.files {
             entries.insert(
                 (*name).to_owned(),
-                ("100644", oid("blob", body.as_bytes(), width)),
+                (body.mode, oid("blob", &body.bytes, width)),
             );
         }
         for (name, folder) in &self.folders {
@@ -97,8 +118,9 @@ fn source_tree(snapshot: &str) -> Option<Tree<'_>> {
     let mut fields = snapshot.strip_suffix('\0')?.split('\0');
     let mut files = 0;
     let mut previous = "";
-    while let Some(path) = fields.next() {
-        if path <= previous
+    while let Some(key) = fields.next() {
+        let (path, executable, binary) = frame(key);
+        if key <= previous
             || path.len() > 512
             || files >= 2048
             || path.split('/').count() > 32
@@ -116,16 +138,35 @@ fn source_tree(snapshot: &str) -> Option<Tree<'_>> {
         {
             return None;
         }
-        tree.insert(path, fields.next()?)?;
+        let body = fields.next()?;
+        let bytes = if binary {
+            let bytes = hex::decode(body).ok()?;
+            if hex::encode(&bytes) != body
+                || (!bytes.contains(&0) && std::str::from_utf8(&bytes).is_ok())
+            {
+                return None;
+            }
+            bytes
+        } else {
+            body.as_bytes().to_vec()
+        };
+        let mode = if executable { "100755" } else { "100644" };
+        tree.insert(path, Blob { mode, bytes })?;
         files += 1;
-        previous = path;
+        previous = key;
     }
     Some(tree)
 }
 
 fn bind(input: &Request) -> Option<Value> {
     let width = input.revision.len();
-    if input.schema != SCHEMA
+    let mixed = input
+        .snapshot
+        .split('\0')
+        .step_by(2)
+        .any(|key| key.starts_with(':'));
+    let schema = if mixed { MIXED_SCHEMA } else { SCHEMA };
+    if input.schema != schema
         || !matches!(width, 40 | 64)
         || input.commit.len() > 65536
         || input.commit.contains('\0')
@@ -143,7 +184,7 @@ fn bind(input: &Request) -> Option<Value> {
         return None;
     }
     Some(json!({
-        "schema": SCHEMA,
+        "schema": schema,
         "revision": input.revision,
         "sha256": hex::encode(Sha256::digest(input.snapshot.as_bytes())),
     }))

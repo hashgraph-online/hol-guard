@@ -75,6 +75,11 @@ impl CleanSession {
     pub(super) fn holds(&self) -> bool {
         self.0
     }
+
+    /// The person had the browser.
+    pub(super) fn end(&mut self) {
+        self.0 = false;
+    }
 }
 
 #[cfg(test)]

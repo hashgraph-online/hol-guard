@@ -121,6 +121,60 @@ def test_token_union_keeps_adjacent_assignments_and_non_typescript_matches() -> 
     assert _first_hardcoded_secret_line(Path("input.ts"), f"const text = `\n{TOKEN_UNION}\n`;") == 2
 
 
+WORD_UNIONS = [
+    "type VerdictToken = 'APPROVED' | 'NEEDS_REVISION' | 'REJECTED';",
+    "export type Token = 'instance'\n  | 'constant';",
+    "interface Kind {\n  id: string;\n  readonly token: 'instance' | 'constant';\n  other: RegExp;\n}",
+    "type Token = 'instance' | 'constant'",
+    "interface Kind {\n  readonly token: 'instance' | 'constant'\n}",
+]
+
+
+@pytest.mark.parametrize(
+    ("before", "found"),
+    [
+        ("", False),
+        ("const names: Array<string> = [];\n", False),
+        ("const half = (total) / 2;\n", False),
+        ("const view = <p>It's</p>;\n", True),
+        ("const view = () => { return<p>It's</p>; };\nconst text = `\n", True),
+        ("const text = `<p>\n", True),
+        ("const text = `\n", True),
+    ],
+)
+@pytest.mark.parametrize("union", WORD_UNIONS)
+def test_a_type_union_counts_only_before_the_first_tag(union: str, before: str, found: bool) -> None:
+    source = f"{before}{union}\nexport const End = () => <p>It's `done`</p>;\n"
+    assert (_first_hardcoded_secret_line(Path("src/input.tsx"), source) is not None) is found
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx", "mts", "cts"])
+@pytest.mark.parametrize("union", WORD_UNIONS)
+def test_a_type_union_of_words_holds_no_value(union: str, extension: str) -> None:
+    source = f"const before = `text`;\n{union}\n"
+    path = Path(f"src/input.{extension}")
+    assert _first_hardcoded_secret_line(path, source) is None
+    line = source.count("\n") + 1
+    assert _first_hardcoded_secret_line(path, source + "const token = 'instance';") == line
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        *(f"const text = `\n{union}\n`;" for union in WORD_UNIONS),
+        "type Token = 'instance';",
+        "type Token = 'mixed-937' | 'constant';",
+        "type Token = 'instanceAbCdEf' | 'constant';",
+        "const token = 'instance' | 'constant';",
+        "class Kind {\n  readonly token = 'instance';\n}",
+        "type Token = 'instance' | 'constant' + suffix;",
+        "type Token = 'instance' | 'constant'\n  + suffix;",
+    ],
+)
+def test_other_text_near_a_type_union_remains_a_finding(source: str) -> None:
+    assert _first_hardcoded_secret_line(Path("src/input.ts"), source) is not None
+
+
 @pytest.mark.parametrize("path", ["scripts/start.sh", "src/config.py", "src/provider.ts"])
 @pytest.mark.parametrize(
     "content",
@@ -152,6 +206,38 @@ def test_interpolations_with_literal_payloads_still_fire(content):
 def test_interpolated_assignment_does_not_hide_adjacent_secret():
     content = 'API_KEY="${GEMINI_API_KEY:-}"\npassword="actual-pass-937"'
     assert _first_hardcoded_secret_line(Path("scripts/start.sh"), content) == 2
+
+
+@pytest.mark.parametrize(
+    ("content", "line"),
+    [
+        ('OPENAI_API_KEY: "$(OPENAI_API_KEY)"', None),
+        ('SYSTEM_ACCESSTOKEN: "$(System.AccessToken)"', None),
+        ('PASSWORD: "$(PASSWORD)"', None),
+        ('PASSWORD: "$(HUNTER22HUNTER22)"', 1),
+        ("""includes(yaml, 'BOT_TOKEN: "$(BOT_TOKEN)"');""", None),
+        ('BOT_TOKEN: "$(BOT_TOKEN)"\npassword: "actual-pass-937"', 2),
+        ('BOT_TOKEN: "$(BOT_TOKEN)actual-pass-937"', 1),
+        ('BOT_TOKEN: "$(BOT_TOKEN) actual-pass-937"', 1),
+        ('BOT_TOKEN: "$(hunter2hunter2)"', 1),
+        ('BOT_TOKEN: "$(printf actual-pass-937)"', 1),
+        ('publish --api_key="$(API_KEY)" --source feed', None),
+        ('publish --api_key="$(API_KEY)" \\\n  --source feed', None),
+        ('<add token="$(BOT_TOKEN)" name="feed" />', None),
+        ('<add token="$(BOT_TOKEN)"/>', None),
+        ('{"env": {BOT_TOKEN: "$(BOT_TOKEN)"}}', None),
+        ('BOT_TOKEN: "$(BOT_TOKEN)" # from the library', None),
+        ('BOT_TOKEN="$(BOT_TOKEN)" + "actual-pass-937"', 1),
+        ('BOT_TOKEN="$(BOT_TOKEN)"\n  + "actual-pass-937"', 1),
+        ('BOT_TOKEN="$(BOT_TOKEN)" "actual-pass-937"', 1),
+        ('BOT_TOKEN="$(BOT_TOKEN)""actual-pass-937"', 1),
+        ("BOT_TOKEN=\"$(BOT_TOKEN)\"'actual-pass-937'", 1),
+        ('BOT_TOKEN="$(BOT_TOKEN)"actual-pass-937', 1),
+        ('BOT_TOKEN="$(BOT_TOKEN)" -join "actual-pass-937"', 1),
+    ],
+)
+def test_a_whole_pipeline_variable_is_a_reference(content, line):
+    assert _first_hardcoded_secret_line(Path("azure-pipelines.yml"), content) == line
 
 
 @pytest.mark.parametrize("path", ["README.md", "examples/docker.md", "scripts/start.sh"])
@@ -268,6 +354,20 @@ def _test_assignment(*parts: str) -> str:
         ("DUMMY_", "SESSION"),
         ("456:", "other-", "bot-", "token"),
         ("expired-", "refresh-", "token"),
+        ("whsec", "_short"),
+        ("a-test-", "secret-of-", "32-characters", "!!"),
+        ("4004:", "made-", "up"),
+        ("fake-not-", "a-real-", "token"),
+        ("test-key-", "not-real"),
+        ("placeholder-", "never-sent"),
+        ("registry-value-", "that-must-", "not-escape"),
+        ("e2e-", "secret-", "xyz"),
+        ("tok-", "abc123"),
+        ("from", "-env"),
+        ("operator-", "secret"),
+        ("explicit",),
+        ("sword", "fish"),
+        ("gh", "s_installation"),
     ],
 )
 def test_self_described_test_values_are_not_credentials(path, parts):
@@ -303,6 +403,16 @@ def test_self_described_test_values_are_not_credentials(path, parts):
         ("test-", "1234567", "890123"),
         ("test-", "482915-", "730648-", "159"),
         ("test482-", "token915-", "fake730"),
+        ("not-real-", "prod-", "token"),
+        ("made-up-", "Zk4p", "Vw8s"),
+        ("made", "upton9"),
+        ("whsec_", "Zk4p", "Vw8sTn2x"),
+        ("whsec_", "velvet"),
+        ("abc123", "Zk4pVw8s"),
+        ("swordfish", "937"),
+        ("gh", "s_Zk4p", "Vw8s"),
+        ("gh", "s_xkcdqzrt"),
+        ("from-", "velvet-", "that"),
     ],
 )
 def test_unreadable_or_live_values_in_tests_remain_findings(parts):
@@ -312,6 +422,7 @@ def test_unreadable_or_live_values_in_tests_remain_findings(parts):
 @pytest.mark.parametrize("path", ["src/relay.py", "README.md", "examples/relay.py", "scripts/start.sh"])
 def test_self_described_values_outside_tests_remain_findings(path):
     assert _first_hardcoded_secret_line(Path(path), _test_assignment("fake-", "bot-", "token")) == 1
+    assert _first_hardcoded_secret_line(Path(path), _test_assignment("sword", "fish")) == 1
 
 
 def test_self_described_value_does_not_hide_a_later_secret():
@@ -334,6 +445,9 @@ def test_self_described_value_does_not_hide_a_later_secret():
         "\nif ready:\n    pass",
         "\nelse:\n    pass",
         "\nif (ready) return;",
+        ')["error"]["code"], 1)',
+        ")['error'] == 1",
+        ')["error"] is None',
     ],
 )
 def test_complete_test_literal_is_not_a_credential(tail):
@@ -356,6 +470,14 @@ def test_complete_test_literal_is_not_a_credential(tail):
         "  # note\n",
         "  # note\n    + ",
         ".replace('test-secret-', ",
+        ")['concat'](",
+        ")['concat']?.(",
+        ")['concat'].call('', ",
+        ")['concat']?.call('', ",
+        ")['concat']['call']('', ",
+        ")['concat']\n  .call('', ",
+        ")['concat'] /* note */ (",
+        ")[0] + ",
         " if flag else ",
         " or ",
         "\n    or ",

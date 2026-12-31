@@ -122,3 +122,31 @@ pub(super) fn fast_forward_inert(
     }) && probe.hooks_inert(["reference-transaction", "pre-auto-gc"])
         && pull::pull_inert(effective, repository, shape, probe)
 }
+
+/// Whether no pager is configured for the listing itself.
+///
+/// Git pages `ls-remote` as it pages any other builtin, under that command's
+/// own `pager.ls-remote` key, so the fetch's key says nothing about it. With
+/// one set and stdout a terminal, an approved listing starts the program it
+/// names.
+pub(super) fn listing_pager_free(effective: &config::GitConfig) -> bool {
+    !pull::pager_enabled(effective, "ls-remote")
+}
+
+/// Whether each remote-tracking ref that a single-branch refspec names, on
+/// the command line or in `remote.origin.fetch`, is a ref of its own. Git
+/// writes a fetch through a symbolic ref to the ref it points at, which could
+/// be a local branch.
+pub(super) fn tracking_refs_direct(
+    effective: &config::GitConfig,
+    arguments: &[String],
+    probe: &Probe,
+) -> bool {
+    effective
+        .get("remote.origin.fetch")
+        .into_iter()
+        .flatten()
+        .chain(arguments)
+        .filter_map(|refspec| crate::command_compatibility::tracked_ref(refspec.trim()))
+        .all(|name| probe.ref_is_direct(name))
+}

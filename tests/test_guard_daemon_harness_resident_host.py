@@ -89,11 +89,12 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
 
     def tapped_step(
         worker: HookWorker,
-        workspace: Path,
+        workspace: Path | None,
         step: object,
         *,
         deadline: float,
         include_proof: bool,
+        allow_late_ready: bool = False,
         registration_probe: object = None,
         registration: object = None,
     ) -> dict[str, object]:
@@ -103,6 +104,7 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
             step,
             deadline=deadline,
             include_proof=include_proof,
+            allow_late_ready=allow_late_ready,
             registration_probe=registration_probe,
             registration=registration,
         )
@@ -316,7 +318,6 @@ def test_a_host_that_does_not_stop_fails_cleanup(tmp_path: Path, monkeypatch: py
     assert daemon._finish_service() is False
 
 
-
 @pytest.mark.parametrize("closes", [False, True])
 def test_stop_retires_unregistered_request_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, closes: bool) -> None:
     from codex_plugin_scanner.guard.routes import hook_calls
@@ -472,7 +473,8 @@ def test_library_call_drains_only_handler_work(monkeypatch: pytest.MonkeyPatch, 
 
     monkeypatch.setattr(library_calls, "run_library_call", lambda *_args: {"ok": True})
     monkeypatch.setattr(
-        request_host.threading, "enumerate",
+        request_host.threading,
+        "enumerate",
         lambda: [
             background_thread("MainThread", daemon=False),
             background_thread("other-test-work", daemon=False),

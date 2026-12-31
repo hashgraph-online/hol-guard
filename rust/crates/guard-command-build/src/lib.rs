@@ -1,9 +1,5 @@
-//! Host-side compile surface for the command catalog compiler. The lib
-//! root reaches only the modules that `native_command_program` and
-//! `source_cli` import, path-mounting the production sources instead of
-//! copying any lowering or admission algorithm. `command_parse_surface`
-//! carries the crate-root model and parser entry points that reachable
-//! modules import through `crate::` paths.
+//! Host-side catalog compiler. Path mounts share the production parser and
+//! lowering code with the command runtime.
 #![forbid(unsafe_code)]
 // This unit is a reachability mirror: reachable modules legitimately keep
 // public items that only the production crate's wider surface calls.
@@ -111,6 +107,8 @@ pub mod contained_package_test;
 pub mod contained_path_classes;
 #[path = "../../guard-command/src/contained_prefix.rs"]
 mod contained_prefix;
+#[path = "../../guard-command/src/contained_program_kind.rs"]
+pub mod contained_program_kind;
 #[cfg(unix)]
 #[path = "../../guard-command/src/contained_prompt_reads.rs"]
 pub mod contained_prompt_reads;
@@ -297,96 +295,12 @@ pub mod redacted_command_tokens;
 mod runtime_read_paths;
 #[path = "../../guard-command/src/secret_path_probe.rs"]
 pub mod secret_path_probe;
+#[path = "../../guard-command/src/secret_path_walk.rs"]
+mod secret_path_walk;
 #[path = "../../guard-command/src/sed_substitution.rs"]
 mod sed_substitution;
-#[path = "../../guard-command/src/sfrs_constants.rs"]
-mod sfrs_constants;
-#[path = "../../guard-command/src/sfrs_developer_graph.rs"]
-mod sfrs_developer_graph;
-#[path = "../../guard-command/src/sfrs_developer_inspection.rs"]
-mod sfrs_developer_inspection;
-#[path = "../../guard-command/src/sfrs_docker_args.rs"]
-mod sfrs_docker_args;
-#[path = "../../guard-command/src/sfrs_file_identity.rs"]
-mod sfrs_file_identity;
-#[path = "../../guard-command/src/sfrs_gh_bindings.rs"]
-mod sfrs_gh_bindings;
-#[path = "../../guard-command/src/sfrs_gh_body_file.rs"]
-mod sfrs_gh_body_file;
-#[path = "../../guard-command/src/sfrs_gh_body_file_check.rs"]
-mod sfrs_gh_body_file_check;
-#[path = "../../guard-command/src/sfrs_gh_body_safety.rs"]
-mod sfrs_gh_body_safety;
-#[path = "../../guard-command/src/sfrs_gh_control_flow.rs"]
-mod sfrs_gh_control_flow;
-#[path = "../../guard-command/src/sfrs_gh_definitions.rs"]
-mod sfrs_gh_definitions;
-#[path = "../../guard-command/src/sfrs_gh_environment.rs"]
-mod sfrs_gh_environment;
-#[path = "../../guard-command/src/sfrs_gh_pr_expansion.rs"]
-mod sfrs_gh_pr_expansion;
-#[path = "../../guard-command/src/sfrs_gh_pyshim.rs"]
-mod sfrs_gh_pyshim;
-#[path = "../../guard-command/src/sfrs_gh_redirections.rs"]
-mod sfrs_gh_redirections;
-#[path = "../../guard-command/src/sfrs_gh_service.rs"]
-mod sfrs_gh_service;
-#[path = "../../guard-command/src/sfrs_gh_shell.rs"]
-mod sfrs_gh_shell;
-#[path = "../../guard-command/src/sfrs_gh_static_body_safety.rs"]
-mod sfrs_gh_static_body_safety;
-#[path = "../../guard-command/src/sfrs_git_cached_diff.rs"]
-mod sfrs_git_cached_diff;
-#[path = "../../guard-command/src/sfrs_git_index.rs"]
-mod sfrs_git_index;
-#[path = "../../guard-command/src/sfrs_interpreter_scripts.rs"]
-mod sfrs_interpreter_scripts;
-#[path = "../../guard-command/src/sfrs_jq.rs"]
-mod sfrs_jq;
-#[path = "../../guard-command/src/sfrs_json.rs"]
-mod sfrs_json;
-#[path = "../../guard-command/src/sfrs_kubernetes_options.rs"]
-mod sfrs_kubernetes_options;
-#[path = "../../guard-command/src/sfrs_kubernetes_support.rs"]
-mod sfrs_kubernetes_support;
-#[path = "../../guard-command/src/sfrs_node_redaction.rs"]
-mod sfrs_node_redaction;
-#[path = "../../guard-command/src/sfrs_path_word_lookups.rs"]
-mod sfrs_path_word_lookups;
-#[path = "../../guard-command/src/sfrs_patterns.rs"]
-mod sfrs_patterns;
-#[path = "../../guard-command/src/sfrs_pytest_target.rs"]
-mod sfrs_pytest_target;
-#[path = "../../guard-command/src/sfrs_python_imports.rs"]
-mod sfrs_python_imports;
-#[path = "../../guard-command/src/sfrs_quote_parsing.rs"]
-mod sfrs_quote_parsing;
-#[path = "../../guard-command/src/sfrs_quote_tokens.rs"]
-mod sfrs_quote_tokens;
-#[path = "../../guard-command/src/sfrs_read_only_filters.rs"]
-mod sfrs_read_only_filters;
-#[path = "../../guard-command/src/sfrs_request_data.rs"]
-mod sfrs_request_data;
-#[path = "../../guard-command/src/sfrs_requests.rs"]
-mod sfrs_requests;
-#[path = "../../guard-command/src/sfrs_search_filters.rs"]
-mod sfrs_search_filters;
-#[path = "../../guard-command/src/sfrs_selectors.rs"]
-mod sfrs_selectors;
-#[path = "../../guard-command/src/sfrs_shell_tokens.rs"]
-mod sfrs_shell_tokens;
-#[path = "../../guard-command/src/sfrs_shlex.rs"]
-mod sfrs_shlex;
-#[path = "../../guard-command/src/sfrs_source_edit.rs"]
-mod sfrs_source_edit;
-#[path = "../../guard-command/src/sfrs_source_edit_context.rs"]
-mod sfrs_source_edit_context;
-#[path = "../../guard-command/src/sfrs_static_safety.rs"]
-mod sfrs_static_safety;
-#[path = "../../guard-command/src/sfrs_substitution.rs"]
-mod sfrs_substitution;
-#[path = "../../guard-command/src/sfrs_tool_request.rs"]
-mod sfrs_tool_request;
+// Static shell rule-source modules keep their original crate-root paths.
+include!("sfrs_mounts.rs");
 #[path = "../../guard-command/src/shell_command_wrappers.rs"]
 mod shell_command_wrappers;
 #[path = "../../guard-command/src/shell_execution_context.rs"]
@@ -428,6 +342,8 @@ pub mod windows_path_spelling;
 pub mod windows_script_ops;
 #[path = "../../guard-command/src/workspace_inventory.rs"]
 pub mod workspace_inventory;
+#[path = "../../guard-command/src/workspace_launch.rs"]
+pub mod workspace_launch;
 #[cfg(unix)]
 #[path = "../../guard-command/src/workspace_roots.rs"]
 pub mod workspace_roots;
@@ -438,6 +354,10 @@ use guard_hook_payload::{
 pub use guard_hook_payload::{
     hook_adapter_prepare, hook_adapter_prepare_cline, hook_adapter_value,
 };
+#[path = "../../guard-command/src/blood_index.rs"]
+pub mod blood_index;
+#[path = "../../guard-command/src/blood_releases.rs"]
+mod blood_releases;
 #[path = "../../guard-command/src/command_parse_surface.rs"]
 mod command_parse_surface;
 #[path = "../../guard-command/src/harness_delivery.rs"]

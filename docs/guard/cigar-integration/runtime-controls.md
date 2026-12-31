@@ -46,6 +46,22 @@ Guard records the value it wrote and only ever removes that value. If your confi
 
 The dashboard's CIGAR **Settings** tab has the same control under **Shorter Codex chats**. Turning it on writes the size Guard picks for you, turning it off removes what Guard wrote, and a limit you set yourself is shown but left alone. It asks for the approval Guard requires for settings changes when an approval gate is on.
 
+### Claude Code summary size
+
+`hol-guard context lean on --app claude-code` does the same for Claude Code. It writes two of Claude Code's own settings to `~/.claude/settings.json`: `autoCompactWindow` and the environment variable `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`. Together they make Claude Code sum up a session once it passes a size. `--limit N` picks your own size, from 48,000 to 500,000. `off` and `status` work as they do for Codex, always with `--app claude-code`. Start a new Claude Code session after a change.
+
+Without `--limit`, Guard reads the token counts in your recent Claude Code sessions and takes the largest size any of them went on with after a summary. Up to 30,000 tokens it uses 48,000, the size that was measured. Above that it leaves about two thirds more room, up to 100,000. If your sessions go on with more than 85,000 tokens, it changes nothing and says so.
+
+A summary can lose things, so while the switch is on, Guard's session start hook hands some of them back right after each summary: your most recent messages, the changes made for the current job, the last test run and the last files read. A message of more than 60 characters starts a new job; a shorter one, such as "yes, carry on", continues the current one. Of a very long session, only the last 32 MB are read. This text comes from the session's own transcript on your machine, goes only to that session, and stays under the 10,000 characters Claude Code accepts from a hook. Your messages take most of that room. When they do not all fit, the longest ones lose their middle first, so in a session with a great many messages a rule can still get lost; keep a rule that has to hold for good in `CLAUDE.md`.
+
+`--no-workflows` also adds `Workflow` to `permissions.deny`. In Claude Code 2.1.350 that tool's description took about 6,600 of the 22,700 tokens of a first request without your own instructions, tools or skills. Claude Code then cannot run workflows, and skills or commands that need them stop working. Sub-agents started with the `Agent` tool keep working. Run `on` again without the option to get workflows back.
+
+`--no-subagents` adds both `Agent` and `Workflow` to `permissions.deny`. Their descriptions are part of every request, so each request gets smaller. In return, Claude Code cannot start sub-agents, and skills or commands that need them stop working. Run `on` again without the option to get them back.
+
+Guard writes only when its hooks for Claude Code, including the session start hook, are installed and not turned off with `disableAllHooks`. One Guard home keeps this switch for one Claude Code home at a time. It records what it wrote, and `off` or uninstalling Guard for Claude Code takes back exactly that. If you already set one of the two size settings, the command reports `yours` and leaves the file as it is. A tool you denied yourself stays denied. If `CLAUDE_CONFIG_DIR` points somewhere other than `~/.claude`, nothing is changed.
+
+[What it does to the bill](tool-output-and-usage.md#what-it-does-on-claude-code) has the measurements.
+
 Keep Guard's desktop app or daemon running for `check`, `start` and context tools. These commands control the existing service; they do not launch a persistent Guard host. If a standalone CLI invocation accepts a job but subsequent status reports `runtime_not_verified`, open Guard and explicitly start assistance again. Off-state status and runtime listing remain available.
 
 ## Runtime requirement

@@ -56,6 +56,26 @@ def test_an_unreachable_runtime_is_not_mistaken_for_a_verdict() -> None:
     assert not authority_unavailable("native_hook_worker_exception")
 
 
+def test_malformed_reason_does_not_retry_a_block() -> None:
+    blocked = {**UNAVAILABLE, "reason_code": ["native_hook_worker_exception"]}
+    assert settled_authority(lambda _: blocked, {}, pause=lambda _: pytest.fail("unexpected retry")) is blocked
+
+
+def test_receipt_check_only_discloses_resume_presence(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import native_restricted_pytest
+    from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt
+
+    def ask(operation, payload, expected):
+        assert operation == "contained_expectation"
+        assert expected is dict
+        assert payload["check"]["receipt"] == {**ALLOW, "approval_resume": {}}
+        return {"action": "reject"}
+
+    monkeypatch.setattr(native_restricted_pytest, "restricted_native", ask)
+    answer = {**ALLOW, "approval_resume": {"id": "private"}, "reason": "private", "command_binding_digest": "x"}
+    assert check_receipt("pytest", None, ["pytest"], answer) == "reject"
+
+
 def test_a_missing_resident_reply_is_asked_again() -> None:
     """The contained authorizer reports a missing resident edge as this reason."""
     miss = {**UNAVAILABLE, "reason_code": "native_pre_tool_unavailable"}
@@ -144,18 +164,20 @@ def test_a_silent_runtime_is_reported_as_silent_not_as_a_refusal(
     from codex_plugin_scanner.guard.runtime import contained_authority
 
     monkeypatch.setattr(contained_authority.time, "sleep", lambda _seconds: None)
-    monkeypatch.setattr(
-        native_restricted_pytest,
-        "restricted_native",
-        lambda *_args, **_kwargs: {
-            "inline_eval": False,
-            "node_test": False,
-            "vitest": False,
-            "git": False,
-            "node_tool": False,
-            "package_test": False,
-        },
-    )
+
+    def native(operation: str, fields: dict[str, object], _expected: object) -> object:
+        if operation == "contained_execution_step":
+            return {"plan": None, "refusal": None}
+        if operation == "contained_program":
+            assert fields["command_text"] == "ls src"
+            return {"core": ["ls", "src"], "seconds": None, "classification": {"runner": "pytest"}}
+        if operation == "pytest_command":
+            return False
+        if operation == "contained_expectation":
+            return contained_expectation_reply(fields)
+        return None
+
+    monkeypatch.setattr(native_restricted_pytest, "restricted_native", native)
     monkeypatch.setattr(sink, "prepare_restricted_pytest", _not_a_pytest)
     silent = {**UNAVAILABLE, "reason_code": "native_pre_tool_unavailable"}
     with pytest.raises(RestrictedPytestError) as failure:
@@ -234,13 +256,12 @@ def test_only_a_command_that_never_named_pytest_loses_the_planner_error(
             words = fields["command"]
             assert isinstance(words, list)
             return any(tuple(words[: len(named)]) == named for named in names_pytest)
-        if operation == "command_words":
-            # The commands above are plain words, so the stand-in hands them
-            # back split on spaces. It must answer this operation at all: the
-            # sink reads every contained command through it, and the kind
-            # answer below is a mapping whose keys are strings, which a reader
-            # looking for words would take for the command itself.
-            return str(fields["command_text"]).split()
+        if operation == "contained_program":
+            return {
+                "core": str(fields["command_text"]).split(),
+                "seconds": None,
+                "classification": {"runner": "pytest"},
+            }
         return {
             "inline_eval": False,
             "node_test": False,
@@ -283,10 +304,12 @@ def test_a_later_contained_receipt_waits_for_the_resident(tmp_path: Path, monkey
     def native(operation: str, fields: dict[str, object], _expected: object) -> object:
         if operation == "contained_expectation":
             return contained_expectation_reply(fields)
-        # `command_words` is the sink's reading of every contained command, and
-        # a kind mapping returned in its place reads as the command's words.
-        if operation == "command_words":
-            return str(fields["command_text"]).split()
+        if operation == "contained_program":
+            return {
+                "core": str(fields["command_text"]).split(),
+                "seconds": None,
+                "classification": {"runner": "node_test"},
+            }
         # The sink asks again for the argv the plan runs; a Node test plan
         # runs the argv it was routed for.
         if operation == "planned_route_argv":
@@ -347,3 +370,94 @@ def test_a_later_contained_receipt_waits_for_the_resident(tmp_path: Path, monkey
         "/usr/bin/node --test tests/test.mjs",
     ]
     assert queued == []
+
+
+@pytest.mark.parametrize(
+    ("project", "fresh"), [("same", False), ("nested", False), ("sibling", False), ("nested", True), ("sibling", True)]
+)
+def test_a_wrapped_retry_stays_in_the_original_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, project: str, fresh: bool
+) -> None:
+    """Only an unchanged project may ask for the original wrapped receipt again."""
+    from contextlib import nullcontext
+
+    workspace = tmp_path / "workspace"
+    directory = (tmp_path if project == "sibling" else workspace) / "target"
+    directory.mkdir(parents=True)
+    workspace.mkdir(exist_ok=True)
+    workspace = workspace.resolve(strict=True)
+    directory = directory.resolve(strict=True)
+    chosen = workspace if project == "same" else directory
+    original, core = "wrapped request", "planned request"
+    original_receipt = {"fixture": "original"}
+    planned_receipt = {"fixture": "planned"}
+    asked: list[tuple[object, object]] = []
+    prepared: list[tuple[Path, Path]] = []
+    entered: list[tuple[Path, Path]] = []
+
+    def authorize(payload: dict[str, object]) -> object:
+        tool_input = payload["tool_input"]
+        assert isinstance(tool_input, dict)
+        command = tool_input["command"]
+        asked.append((command, payload["cwd"]))
+        if command == original:
+            return original_receipt
+        assert command == core
+        return planned_receipt
+
+    def prepare(_command, *, workspace, cwd, **_kwargs):
+        prepared.append((workspace, cwd))
+
+    def execute(_command, *, workspace, cwd, **_kwargs):
+        entered.append((workspace, cwd))
+        return 0
+
+    def check(_kind, _profile, _command, response, *, role, mode="live", issued=False):
+        assert role == "planned"
+        if response is original_receipt:
+            assert mode == "live"
+            return "finish"
+        assert response is planned_receipt
+        assert mode == "initial"
+        return "finish" if fresh else "reject" if issued else "original"
+
+    monkeypatch.setattr(sink, "runs_from_workspace", lambda *_args: False)
+    monkeypatch.setattr(
+        sink,
+        "peel_contained_wrapper",
+        lambda command, **_kwargs: (core, directory, None) if command == original else None,
+    )
+    monkeypatch.setattr(
+        sink, "wrapper_scope", lambda *_args, **_kwargs: (chosen, "wrapped" if project == "same" else "core")
+    )
+    monkeypatch.setattr(sink, "bounded_output", lambda _output: nullcontext())
+    monkeypatch.setattr(sink, "anchored_sibling_root", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(sink, "receipt_route", lambda _receipt: "contained")
+    monkeypatch.setattr(sink, "receipt_matches", lambda _receipt: False)
+    monkeypatch.setattr(sink, "run_workspace_contained", lambda *_args, **_kwargs: pytest.fail("wrong sink"))
+    monkeypatch.setattr(sink, "read_program_preflight", lambda _text: ([core], None, None, {}))
+    monkeypatch.setattr(sink, "read_program_kind", lambda *_args: "pytest")
+    monkeypatch.setattr(sink, "prepare_restricted_pytest", prepare)
+    monkeypatch.setattr(sink, "carried_receipt", lambda receipt, _issued: receipt)
+    monkeypatch.setattr(sink, "check_receipt", check)
+    monkeypatch.setattr(sink, "run_restricted_pytest", execute)
+
+    payload: dict[str, object] = {"cwd": str(workspace), "tool_input": {"command": original}}
+
+    def launch() -> int:
+        return sink.run_authorized_contained_test(payload, workspace=workspace, authorize=authorize, timeout_seconds=30)
+
+    if project == "same" or fresh:
+        assert launch() == 0
+        assert entered == [(chosen, directory)]
+        expected = [(original, str(workspace)), (core, str(directory))]
+        if project == "same":
+            expected.append((original, str(workspace)))
+        assert asked == expected
+    else:
+        with pytest.raises(RestrictedPytestError) as failure:
+            launch()
+        assert failure.value.reason_code == "contained_run_authorization_failed"
+        assert entered == []
+        assert asked == [(original, str(workspace)), (core, str(directory))]
+    assert prepared == [(chosen, directory)]

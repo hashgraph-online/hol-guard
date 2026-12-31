@@ -112,6 +112,12 @@ pub trait RelayDecider {
         self.decide(&load.facts())
     }
 
+    /// The cookies the browser gets before the forwarded page load `load` leaves, as
+    /// `Network.setCookie` takes each of them.
+    fn sign_in_for(&mut self, _load: &PageLoad) -> Vec<Value> {
+        Vec::new()
+    }
+
     /// Decides a download of a browser the relay started, once it is complete in the holding
     /// folder. Anything but `Forward` deletes the file. A decider that knows nothing of downloads
     /// refuses them.

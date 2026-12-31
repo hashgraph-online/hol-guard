@@ -252,19 +252,13 @@ fn hook_launcher_code(import_roots: &[String]) -> String {
         "import os,sys;".to_owned(),
         format!("trusted={};", dumps(&trusted)),
         "sys.path[:0]=trusted;".to_owned(),
-        "from codex_plugin_scanner.guard.codex_hook_windows_job import ".to_owned(),
-        "assign_current_process_to_windows_hook_job;".to_owned(),
-        "_windows_job=assign_current_process_to_windows_hook_job() if os.name=='nt' else None;"
-            .to_owned(),
-        "sys.stderr.write('HOL_GUARD_WINDOWS_JOB_CONTAINED\\n') if _windows_job is not None else None;"
-            .to_owned(),
-        "sys.stderr.flush() if _windows_job is not None else None;".to_owned(),
+        crate::hook_launch_cli::job_bootstrap(crate::hook_launch_cli::JobBootstrap::Bounded),
         "from pathlib import Path;".to_owned(),
         "import codex_plugin_scanner;".to_owned(),
-        "from codex_plugin_scanner.guard.bounded_cli_hook_bridge import forward_native;".to_owned(),
+        "from codex_plugin_scanner.guard.cli.runtime_forward import forward_native;".to_owned(),
         "root=Path(codex_plugin_scanner.__file__).resolve().parent.parent;".to_owned(),
         format!(
-            "sys.exit(forward_native([sys.executable,str(root)],'{}','--opencode-forward',{}))",
+            "sys.exit(forward_native([sys.executable,str(root)],'{}','bounded-hook-bridge','--opencode-forward',{}))",
             opencode::FEATURE, opencode::TIMEOUT
         ),
     ]

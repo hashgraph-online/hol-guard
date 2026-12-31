@@ -26,6 +26,30 @@ use super::publication_repair_plan::{canonical_uuid, payload, ACTION, SCHEMA};
 use super::python_equal::python_equal;
 use super::{resolve_lenient, Budget, Fault, Step};
 
+/// Build the signed fields directly from the captured transition files.
+pub(crate) fn build_review_fields(
+    args: &Map<String, Value>,
+    inverse: bool,
+    budget: &Budget,
+) -> Step<Map<String, Value>> {
+    budget.inverse()?;
+    let mut call = Call {
+        args,
+        budget,
+        events: Vec::new(),
+    };
+    let mut checked = if inverse {
+        plan_op(&mut call)?
+    } else {
+        super::publication_repair_plan::plan(&mut call)?
+    };
+    budget.inverse()?;
+    Ok(Map::from_iter([
+        ("plan".into(), checked["payload"].take()),
+        ("subject".into(), checked["subject"].take()),
+    ]))
+}
+
 const MAX_FILES: usize = 128;
 const PLAN_INVALID: Fault = Fault::Transition("authority_repair_request_plan_invalid");
 const CONTEXT_INVALID: Fault = Fault::Transition("authority_repair_request_context_invalid");
@@ -154,7 +178,7 @@ pub(crate) fn rebuild_reviewed_inverse(args: &Map<String, Value>) -> Result<Valu
         .ok_or(PLAN_INVALID)
         .and_then(|value| rebuild(&call, value));
     Ok(match result {
-        Ok(payload) => json!({"payload": payload}),
+        Ok(mut plan) => json!({"payload": plan["payload"].take()}),
         Err(fault) => json!({"artifact_error": fault.to_json()}),
     })
 }
@@ -162,12 +186,37 @@ pub(crate) fn rebuild_reviewed_inverse(args: &Map<String, Value>) -> Result<Valu
 fn rebuild(call: &Call<'_>, reviewed: &Value) -> Step<Value> {
     inverse(reviewed)?;
     let mut args = Map::new();
-    for key in ["home", "config", "context", "spec", "package_roots"] {
+    for key in [
+        "home",
+        "config",
+        "context",
+        "spec",
+        "package_roots",
+        "owner_launch",
+    ] {
         if let Some(value) = call.args.get(key) {
             args.insert(key.to_owned(), value.clone());
         }
     }
     args.insert("operation_id".to_owned(), reviewed["operation_id"].clone());
+    let fresh = prepare(&mut Call {
+        args: &args,
+        budget: call.budget,
+        events: Vec::new(),
+    })?;
+    let plan = bind_inverse(call, args, fresh, reviewed)?;
+    if !python_equal(&plan["payload"], reviewed) {
+        return Err(PLAN_INVALID);
+    }
+    Ok(plan)
+}
+
+pub(super) fn bind_inverse(
+    call: &Call<'_>,
+    mut args: Map<String, Value>,
+    mut fresh: Value,
+    binding: &Value,
+) -> Step<Value> {
     let step = |args: &Map<String, Value>, operation: fn(&mut Call<'_>) -> Step<Value>| {
         operation(&mut Call {
             args,
@@ -175,7 +224,6 @@ fn rebuild(call: &Call<'_>, reviewed: &Value) -> Step<Value> {
             events: Vec::new(),
         })
     };
-    let mut fresh = step(&args, prepare)?;
     for (key, captured) in [
         ("config", "config"),
         ("interrupted_operation_id", "interrupted_operation_id"),
@@ -193,16 +241,96 @@ fn rebuild(call: &Call<'_>, reviewed: &Value) -> Step<Value> {
     }
     step(&args, verify)?;
     for key in ["native_runtime", "verification_workspace"] {
-        args.insert(key.to_owned(), reviewed[key].clone());
+        args.insert(key.to_owned(), binding[key].clone());
     }
     let mut bound = step(&args, bind)?;
     args.insert("dependencies".to_owned(), bound["files"].take());
     step(&args, verify)?;
-    let mut plan = step(&args, plan_op)?;
-    if !python_equal(&plan["payload"], reviewed) {
+    step(&args, plan_op)
+}
+
+/// Verify the inverse as captured, without deriving a new journal identity
+/// or borrowing roots and deadlines from the reviewed artifact.
+pub(crate) fn checked_inverse_capture(
+    context: &Map<String, Value>,
+    home: &str,
+    config: &str,
+    reviewed: &Value,
+) -> Step<Value> {
+    let ask = super::Ask::parse(context).map_err(|_| PLAN_INVALID)?;
+    ask.budget.inverse()?;
+    ask.budget.hook()?;
+    let mut args = context.clone();
+    args.insert("home".into(), json!(home));
+    args.insert("config".into(), json!(config));
+    for key in [
+        "operation_id",
+        "interrupted_operation_id",
+        "resumed_inverse_operation_id",
+        "journal_sha256",
+        "journal_identity",
+        "files",
+        "file_identities",
+        "dependencies",
+        "native_runtime",
+        "verification_workspace",
+    ] {
+        args.insert(key.into(), reviewed.get(key).ok_or(PLAN_INVALID)?.clone());
+    }
+    let mut call = Call {
+        args: &args,
+        budget: &ask.budget,
+        events: Vec::new(),
+    };
+    let checked = plan_op(&mut call)?;
+    if checked["payload"] != *reviewed {
         return Err(PLAN_INVALID);
     }
-    Ok(plan["payload"].take())
+    verify(&mut call)?;
+    ask.budget.hook()?;
+    ask.budget.inverse()?;
+    Ok(checked)
+}
+
+/// Resolve the captured plan in the same process that opened the private
+/// review file. Use only live context for the inverse journal and root set.
+pub(crate) fn check_reviewed_plan(
+    context: &Map<String, Value>,
+    home: &str,
+    config: &str,
+    is_inverse: bool,
+    reviewed: &Value,
+) -> Step<Value> {
+    let ask = super::Ask::parse(context).map_err(|_| PLAN_INVALID)?;
+    ask.budget.hook()?;
+    ask.budget.inverse()?;
+    let mut args = context.clone();
+    args.insert("guard_home".into(), json!(home));
+    args.insert("config_path".into(), json!(config));
+    let call = Call {
+        args: &args,
+        budget: &ask.budget,
+        events: Vec::new(),
+    };
+    let result = if is_inverse {
+        if call.text("home")? != home || call.text("config")? != config {
+            return Err(CONTEXT_INVALID);
+        }
+        rebuild(&call, reviewed)?
+    } else {
+        let (fields, index) = repair_fields(&call, reviewed)?;
+        let (mut checked, _) = super::publication_repair_plan::checked_before(
+            &fields,
+            &ask,
+            "authority_repair_request_plan_invalid",
+            super::publication_receipt::load,
+        )?;
+        checked["change"] = json!(index);
+        checked
+    };
+    ask.budget.hook()?;
+    ask.budget.inverse()?;
+    Ok(result)
 }
 
 /// The binding every inverse request carries, before it is rebuilt.
@@ -232,6 +360,11 @@ fn bound(call: &Call<'_>, value: &Value) -> Step<Value> {
 
 /// `_plan_from_payload`: answers which of the files is the manifest change.
 fn repair(call: &Call<'_>, value: &Value) -> Step<Value> {
+    let (_, index) = repair_fields(call, value)?;
+    Ok(json!({ "change": index }))
+}
+
+fn repair_fields(call: &Call<'_>, value: &Value) -> Step<(Map<String, Value>, usize)> {
     let Value::Object(object) = value else {
         return Err(PLAN_INVALID);
     };
@@ -285,7 +418,7 @@ fn repair(call: &Call<'_>, value: &Value) -> Step<Value> {
     if !python_equal(&Value::Object(payload(&args)?), value) || !files.iter().all(normalized) {
         return Err(PLAN_INVALID);
     }
-    Ok(json!({ "change": index }))
+    Ok((args, index))
 }
 
 fn field(object: &Map<String, Value>, key: &str) -> Value {

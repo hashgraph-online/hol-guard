@@ -63,6 +63,42 @@ pub(crate) fn evaluate(request: &ContainedWrapperPlanRequestV1) -> Value {
     encode(&plan)
 }
 
+/// Read through a group, activation or inline shell before trying a directory
+/// or output wrapper. The caller must still authorize each projected command.
+pub(crate) fn execution_step(input: &Value) -> Value {
+    let Some(text) = input["text"].as_str() else {
+        return Value::Null;
+    };
+    let (Some(workspace), Some(cwd)) = (input["workspace"].as_str(), input["cwd"].as_str()) else {
+        return Value::Null;
+    };
+    let home = input["home"].as_str();
+    let Some(target) = guard_command::contained_argv::evaluate("contained_target", input) else {
+        return Value::Null;
+    };
+    if let Some(command) = target["value"].as_str() {
+        return json!({"value": {"projected": command}});
+    }
+    // Preserve the canonical wrapper request limit, including the old
+    // launcher's fixed-width request ID. No second dispatch is needed.
+    let request = ContainedWrapperPlanRequestV1 {
+        schema: CONTAINED_WRAPPER_PLAN_REQUEST_SCHEMA.into(),
+        request_id: format!("contained-wrapper-plan-{:032x}", 0_u128),
+        command: text.into(),
+        workspace: workspace.into(),
+        cwd: Some(cwd.into()),
+        home_dir: home.map(str::to_owned),
+        project_root_query: None,
+    };
+    if refusal(&request).is_some()
+        || request_digest_with_limit(&request, CONTAINED_WRAPPER_PLAN_MAX_BYTES).is_err()
+    {
+        return Value::Null;
+    }
+    let reply = evaluate(&request);
+    json!({"value": {"refusal": reply["refusal"], "plan": reply["plan"]}})
+}
+
 fn encode(plan: &ContainedWrapperPlan) -> Value {
     json!({
         "plan": plan.plan.as_ref().map(|core| json!({

@@ -143,10 +143,6 @@ fn request_for_candidate(
         wrapper_chain = normalized.wrapper_chain;
     }
     let normalized_command_text = command_text.clone();
-    if let Some(request) = unverified_git_fetch_request(requested, effective, &command_text, inputs)
-    {
-        return Ok(Some(request));
-    }
     let wrap = |request: ToolActionRequestMatch| {
         if wrapper_chain.is_empty() {
             request
@@ -154,6 +150,19 @@ fn request_for_candidate(
             request_with_wrapper_context(request, raw_command_text, &wrapper_chain)
         }
     };
+    if let Some(mut request) =
+        unverified_git_fetch_request(requested, effective, &command_text, inputs)
+    {
+        if !wrapper_chain.iter().any(|name| name == "thorn") {
+            return Ok(Some(request));
+        }
+        if let Some(reason) =
+            crate::shell_command_wrappers::thorn::review_command(raw_command_text, cwd, home_dir)
+        {
+            request.reason = format!("{reason} {}", request.reason);
+        }
+        return Ok(Some(wrap(request)));
+    }
     if let Some(request) = docker_sensitive_tool_action_request(requested, effective, &command_text)
     {
         let request =

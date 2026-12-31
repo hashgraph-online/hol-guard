@@ -144,6 +144,15 @@ def test_a_moved_view_rebinds_the_lane(tmp_path: Path, compiled: dict[str, objec
     assert publisher._direct_lane_mcp_relay is None
 
 
+def test_changing_a_boolean_to_an_integer_invalidates_the_bound_view(tmp_path: Path) -> None:
+    publisher = _Publisher(tmp_path)
+    publisher._compiled_mcp_relay_harnesses = {"example": {"enabled": True}}
+    publisher._bind_mcp_relay_view(publisher._with_mcp_relay_view({}))
+    publisher._compiled_mcp_relay_harnesses = {"example": {"enabled": 1}}
+    publisher._recheck_direct_lane_mcp_relay()
+    assert publisher.rebound == 1
+
+
 def test_an_unbound_or_closed_lane_is_not_rechecked(tmp_path: Path) -> None:
     publisher = _Publisher(tmp_path)
     publisher._compiled_mcp_relay_harnesses = None

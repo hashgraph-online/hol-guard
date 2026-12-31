@@ -6731,6 +6731,10 @@
     --tw-ring-inset: inset;
   }
 
+  :is(:where(.group):is([open], :popover-open, :open) .group-open\:hidden) {
+    display: none;
+  }
+
   :is(:where(.group):is([open], :popover-open, :open) .group-open\:rotate-90) {
     rotate: 90deg;
   }
@@ -6980,6 +6984,10 @@
   .focus-within\:ring-2:focus-within {
     --tw-ring-shadow: var(--tw-ring-inset, ) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+
+  .focus-within\:ring-blue-700:focus-within {
+    --tw-ring-color: var(--color-blue-700);
   }
 
   .focus-within\:ring-brand-blue:focus-within, .focus-within\:ring-brand-blue\/20:focus-within {
@@ -9560,6 +9568,10 @@
     height: calc(var(--spacing) * 11);
   }
 
+  .\[\&_button\]\:scroll-my-24 button {
+    scroll-margin-block: calc(var(--spacing) * 24);
+  }
+
   @media (min-width: 48rem) {
     .md\:\[\&_button\]\:h-9 button {
       height: calc(var(--spacing) * 9);
@@ -9580,6 +9592,10 @@
 
   .\[\&\:\:-webkit-details-marker\]\:hidden::-webkit-details-marker {
     display: none;
+  }
+
+  .\[\&\:has\(\+details\[open\]\)\]\:block:has( + details[open]) {
+    display: block;
   }
 
   .\[\&\>article\:last-child\]\:border-b-0 > article:last-child {

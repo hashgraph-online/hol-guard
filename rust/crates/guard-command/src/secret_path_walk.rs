@@ -47,7 +47,7 @@ impl<'a> SecretPathWalk<'a> {
 /// Whether `name` cannot complete any rule of the secret tables. Only a name of
 /// plain characters is answered here: one that is hidden, ends in a dot or
 /// holds a space, a quote, a colon or a backslash may be read another way.
-fn is_ordinary(name: &str) -> bool {
+pub(crate) fn is_ordinary(name: &str) -> bool {
     let plain = |byte: u8| byte.is_ascii_alphanumeric() || b"._-+@=,".contains(&byte);
     if name.is_empty() || name.starts_with('.') || name.ends_with('.') || !name.bytes().all(plain) {
         return false;

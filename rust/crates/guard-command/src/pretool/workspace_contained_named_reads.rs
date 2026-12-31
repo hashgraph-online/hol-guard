@@ -24,8 +24,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// Programs that only read the files they are handed. `sort -o`, `uniq`'s
-/// second operand, `sed -i` and `find -delete` write, so none of those
-/// programs is here.
+/// second operand and `find -delete` write, so none of those programs is here.
+/// `sed` is, but [`granted`] takes it only beside steps that write nothing.
 const READERS: &[&str] = &[
     "cat",
     "cmp",
@@ -40,6 +40,7 @@ const READERS: &[&str] = &[
     "md5sum",
     "nl",
     "rg",
+    "sed",
     "sha1sum",
     "sha256sum",
     "shasum",
@@ -74,7 +75,7 @@ fn grantable(program: &str, operand: &str, workspace: &Path) -> Option<PathBuf> 
         guard_home.as_deref(),
     )?;
     // No link anywhere on the way: a swapped link would move the grant.
-    if canonical != written && canonical != behind_root_alias(written) {
+    if canonical != written && canonical != super::scratch::behind_root_alias(written) {
         return None;
     }
     if !under_home_or_temp(&canonical, home.as_deref()) {
@@ -171,6 +172,12 @@ pub(super) fn granted(
     program: &str,
     workspace: &Path,
 ) -> Vec<(String, PathBuf)> {
+    // The read proof also admits an edit in place of a workspace file, and it
+    // reads this segment alone: in `sed -n 1p LOG | sed 's/a/b/w OUT'` the
+    // later step names a file to write that no reach check sees.
+    if program == "sed" && !model.segments.iter().all(script_writes_nothing) {
+        return Vec::new();
+    }
     let found: Vec<(String, PathBuf)> = segment
         .arguments
         .iter()
@@ -186,6 +193,19 @@ pub(super) fn granted(
         return Vec::new();
     }
     found
+}
+
+/// Whether `segment` is not a `sed` or an `awk` whose script could write a
+/// file or start a program. Their scripts name such a file inside one word.
+fn script_writes_nothing(segment: &CommandSegmentV1) -> bool {
+    let program = segment.executable.as_deref().unwrap_or_default();
+    match program.rsplit('/').next().unwrap_or_default() {
+        "sed" | "gsed" => crate::pretool::safe_reads::sed_writes_nothing(&segment.arguments),
+        "awk" | "gawk" | "mawk" | "nawk" => {
+            crate::pretool::awk_reads::prints_only(&segment.arguments)
+        }
+        _ => true,
+    }
 }
 
 fn read_proof_accepts(
@@ -216,20 +236,6 @@ fn read_proof_accepts(
         ..crate::pretool::PathContext::default()
     };
     crate::pretool::segment_proof::exact_safe_segment_with_context(&alone, &local, false, context)
-}
-
-/// `path` with the root links macOS keeps (`/tmp`, `/var`) resolved.
-pub(super) fn behind_root_alias(path: &Path) -> PathBuf {
-    if cfg!(target_os = "macos") {
-        for alias in ["/tmp", "/var"] {
-            if let Ok(rest) = path.strip_prefix(alias) {
-                return Path::new("/private")
-                    .join(alias.trim_start_matches('/'))
-                    .join(rest);
-            }
-        }
-    }
-    path.to_path_buf()
 }
 
 /// Whether `path` lies under the account home, outside the macOS `Library`

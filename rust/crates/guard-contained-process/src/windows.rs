@@ -253,7 +253,10 @@ fn capture_native(
             "this program is built for x64 and this ARM64 machine runs it only through emulation, which Guard's sandbox does not allow; install the ARM64 build to run it contained",
         ));
     }
-    let pipes = guard_runtime_windows_process::capture_pipes()?;
+    let mut pipes = guard_runtime_windows_process::capture_pipes()?;
+    if isolation.errors_to_output {
+        pipes.share_output()?;
+    }
     let mut handles = [
         pipes.child_stdin.as_raw_handle() as HANDLE,
         pipes.child_stdout.as_raw_handle() as HANDLE,

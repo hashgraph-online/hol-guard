@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol, TypeVar, cast
 
-from .codex_hook_windows_job import assign_current_process_to_windows_hook_job
+from .native_process_stop_scope import windows_process_lease
 from .worker_process_tree import terminate_worker_tree
 
 LocalTrustMode = Literal[
@@ -159,7 +159,7 @@ def _load_trust_backend_operation(operation_path: str) -> Callable[[], object]:
 def _trust_backend_check_worker(operation_path: str, ready_path: str, result_path: str) -> None:
     if hasattr(os, "setsid"):
         os.setsid()
-    windows_job = assign_current_process_to_windows_hook_job() if os.name == "nt" else None
+    windows_job = windows_process_lease() if os.name == "nt" else None
     try:
         operation = _load_trust_backend_operation(operation_path)
         Path(ready_path).touch(mode=0o600)

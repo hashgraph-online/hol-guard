@@ -102,7 +102,7 @@ pub(crate) fn read_platform_secret_with_service(
     max_bytes: usize,
 ) -> Result<Option<String>, String> {
     let output = super::bounded_transport::run_helper(
-        std::path::Path::new("/usr/bin/secret-tool"),
+        super::session_bus::secret_tool(service),
         &["lookup", "service", service, "account", account],
         None,
         max_bytes.saturating_add(1),
@@ -118,7 +118,7 @@ pub(crate) fn read_platform_secret_with_service_trim(
     max_bytes: usize,
 ) -> Result<Option<String>, String> {
     let output = super::bounded_transport::run_helper(
-        std::path::Path::new("/usr/bin/secret-tool"),
+        super::session_bus::secret_tool(service),
         &["lookup", "service", service, "account", account],
         None,
         max_bytes.saturating_add(1),
@@ -136,7 +136,7 @@ pub(crate) fn write_platform_secret_with_service(
 ) -> Result<(), String> {
     validate_secret_tool_value(value, max_bytes)?;
     let output = super::bounded_transport::run_helper(
-        std::path::Path::new("/usr/bin/secret-tool"),
+        super::session_bus::secret_tool(service),
         &[
             "store",
             "--label",
@@ -181,7 +181,7 @@ pub(crate) fn delete_platform_secret_with_service(
     account: &str,
 ) -> Result<(), String> {
     let output = super::bounded_transport::run_helper(
-        std::path::Path::new("/usr/bin/secret-tool"),
+        super::session_bus::secret_tool(service),
         &["clear", "service", service, "account", account],
         None,
         1,

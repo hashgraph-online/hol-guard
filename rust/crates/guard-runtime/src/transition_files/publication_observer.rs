@@ -84,10 +84,12 @@ pub(super) fn observed(call: &mut Call<'_>, syntax: &mut Syntax) -> Step<Launch>
         return Err(Fault::Transition(MISSING));
     };
     let home_text = home.to_str().ok_or(Fault::Transition("files_invalid"))?;
-    // The caller words a manifest refusal from its reason.
     let manifest = manifest_auth::load_path(home_text, &manifest_path)
         .map(manifest_auth::unsigned)
-        .map_err(|reason| Fault::Integrity(reason.to_owned(), reason.to_owned()))?;
+        .map_err(|reason| {
+            let (code, message) = crate::codex_hook_manifest_refusal::refusal(reason);
+            Fault::Integrity(code, message)
+        })?;
     call.budget.hook()?;
     let config = std::str::from_utf8(&config_bytes)
         .ok()
@@ -104,9 +106,29 @@ pub(super) fn observed(call: &mut Call<'_>, syntax: &mut Syntax) -> Step<Launch>
         .map(PathBuf::from)
         .collect();
     let mut launch = Object::new();
-    for key in ["runtime_path", "frozen"] {
-        if let Some(value) = call.args.get(key) {
-            launch.insert(key.to_owned(), value.clone());
+    if let Some(binding) = crate::daemon_manage::ExpectedArtifact::from_args(call.args) {
+        // A retained executable and a package path are mutually exclusive.
+        // Never let an invalid retained identity fall through to source launch.
+        if call.args.contains_key("runtime_path") || call.args.contains_key("frozen") {
+            return Err(invalid());
+        }
+        let artifact = binding.map_err(|_| invalid())?;
+        launch.insert(
+            "frozen".into(),
+            json!({
+                "executable": artifact.executable,
+                "artifact": {
+                    "executable": artifact.executable,
+                    "sha256": artifact.sha256,
+                    "package_version": artifact.version,
+                }
+            }),
+        );
+    } else {
+        for key in ["runtime_path", "frozen"] {
+            if let Some(value) = call.args.get(key) {
+                launch.insert(key.to_owned(), value.clone());
+            }
         }
     }
     launch.insert("manifest_path".to_owned(), json!(bridge.manifest_path));

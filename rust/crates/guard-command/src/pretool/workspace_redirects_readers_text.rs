@@ -1,12 +1,11 @@
 //! The readers a command runs beside the Python program it feeds on standard
 //! input: a lead before it, as in `git status --short && python3 - <<'EOF'`,
-//! or a tail after it, as in `git diff --check` below the heredoc. Readers on
-//! both sides of one program keep their review.
+//! or a tail after it, as in `git diff --check` below the heredoc, or both.
 
 use super::{plain_commands, reader, runs_configured_ripgrep, trailing_reader};
 
 /// The readers `projected` runs beside the program, with the separators that
-/// join them to it. Exactly one side is empty.
+/// join them to it. At least one side is not empty.
 pub(super) struct Readers<'a> {
     lead: &'a str,
     tail: &'a str,
@@ -23,7 +22,7 @@ fn fed_python(command: &str) -> bool {
 
 impl<'a> Readers<'a> {
     /// The readers of `projected`, when it is one program fed to Python
-    /// with plain readers before it or after it and nothing else. No pipe may
+    /// with plain readers before it, after it or both, and nothing else. No pipe may
     /// feed the program, whose standard input is the heredoc.
     pub(super) fn of(projected: &'a str) -> Option<Self> {
         let commands = plain_commands(projected)?;
@@ -31,8 +30,7 @@ impl<'a> Readers<'a> {
             .iter()
             .position(|(start, end, piped)| !piped && fed_python(&projected[*start..*end]))?;
         let (start, end, _) = commands[at];
-        let one_side = (at == 0) != (at + 1 == commands.len());
-        let plain = one_side
+        let plain = commands.len() > 1
             && commands[..at]
                 .iter()
                 .all(|(start, end, _)| reader(&projected[*start..*end]))

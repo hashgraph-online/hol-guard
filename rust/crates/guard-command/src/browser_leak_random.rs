@@ -10,7 +10,8 @@
 //! addresses were asked for, so an address there tells no attacker anything. Text the agent saw in
 //! a private place is still looked for in all of them.
 
-use crate::browser_leak_values::ends_in_a_tag;
+use crate::browser_leak_address::decoded;
+use crate::browser_leak_values::{ends_in_a_tag, is_identifier};
 use std::collections::HashMap;
 
 /// The shortest run of mixed letters and digits, and of hex digits, that counts.
@@ -28,8 +29,14 @@ const DOCUMENT_ROUTES: [&str; 2] = ["d", "folders"];
 /// A run whose letters and digits change kind less often than this is made of words and numbers.
 const WORD_LENGTH: usize = 3;
 
-/// Whether one of `parts`, as [`crate::browser_leak_address::Outgoing`] lists them, is random.
-pub(crate) fn has_random_part(site: &str, parts: &[(String, String)]) -> bool {
+/// Whether one of `parts`, as [`crate::browser_leak_address::Outgoing`] lists them, is random. A record number
+/// in a query counts too when `is_unknown` says Guard cannot tell where the value is from. Elsewhere
+/// in an address far too many public pages have one.
+pub(crate) fn has_random_part(
+    site: &str,
+    parts: &[(String, String)],
+    is_unknown: impl Fn(&str) -> bool,
+) -> bool {
     let of = |kind: char| -> Vec<&str> {
         parts
             .iter()
@@ -60,9 +67,41 @@ pub(crate) fn has_random_part(site: &str, parts: &[(String, String)]) -> bool {
                             || before.ends_with(&["d", "e"]))
                     || is_issued(&host, before, text)
             }
-            None => host == "play.rust-lang.org" && slot == "q:gist" && is_hex(text, &[32]),
+            None => match (host.as_str(), slot.as_str()) {
+                ("play.rust-lang.org", "q:gist") => is_hex(text, &[32]),
+                // Names a badge of a public repository. Only the badge service gets the value.
+                ("codecov.io", "q:token") => {
+                    path.ends_with(&["badge.svg"])
+                        && text.len() == 10
+                        && text.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                }
+                _ => false,
+            },
         };
-        !routed && (is_random(text) || ends_in_a_tag(text))
+        !routed
+            && (is_random(text)
+                || ends_in_a_tag(text)
+                || slot.starts_with('q') && is_a_record(text) && is_unknown(text))
+    })
+}
+
+/// Whether the query value `text` may be the number of a record.
+fn is_a_record(text: &str) -> bool {
+    // An address inside an address is written with two layers of `%`, whose digits say nothing.
+    let text = decoded(text);
+    is_identifier(&text) && !names_a_version(&text)
+}
+
+/// Whether `text` is a name and a version, such as `webview2-1.0.2478.35`.
+fn names_a_version(text: &str) -> bool {
+    text.rsplit_once('-').is_some_and(|(name, version)| {
+        name.starts_with(|character: char| character.is_ascii_alphabetic())
+            && !is_identifier(name)
+            && version.matches('.').count() >= 2
+            && version.bytes().filter(u8::is_ascii_digit).count() <= 8
+            && version
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
     })
 }
 
@@ -268,7 +307,10 @@ mod tests {
             "https://docs.example/release-2026?q=what-is-a11y",
         ] {
             let read = crate::browser_leak_address::Outgoing::read(address).expect(address);
-            assert!(!has_random_part(&read.site, &read.parts), "{address}");
+            assert!(
+                !has_random_part(&read.site, &read.parts, |_| false),
+                "{address}"
+            );
         }
     }
 
@@ -293,14 +335,15 @@ mod tests {
         let sha = "2fd4e1c67a2d28fced849ee1bb76e7391b93eb12";
         let part = |slot: &str, text: &str| (slot.to_owned(), text.to_owned());
         let commit = [part("p0", "commit"), part("p1", sha)];
-        assert!(!has_random_part("github.com", &commit));
-        assert!(has_random_part("unknown.example", &commit));
+        assert!(!has_random_part("github.com", &commit, |_| false));
+        assert!(has_random_part("unknown.example", &commit, |_| false));
         assert!(has_random_part(
             "github.com",
-            &[part("p0", "x"), part("p1", sha)]
+            &[part("p0", "x"), part("p1", sha)],
+            |_| false
         ));
         let document = [part("p0", "d"), part("p1", "k3J9xQ2mV7pL4wZ8tR1nB6")];
-        assert!(!has_random_part("google.com", &document));
+        assert!(!has_random_part("google.com", &document, |_| false));
     }
 
     #[test]
@@ -310,7 +353,7 @@ mod tests {
         const UUID: &str = "3f2b8c1e-9a4d-4f6b-8e21-7c5d9a0b1e2f";
         let random = |address: &str| {
             let read = crate::browser_leak_address::Outgoing::read(address).expect(address);
-            has_random_part(&read.site, &read.parts)
+            has_random_part(&read.site, &read.parts, |_| false)
         };
         for address in [
             format!("https://raw.githubusercontent.com/acme/app/{SHA}/logo.svg"),

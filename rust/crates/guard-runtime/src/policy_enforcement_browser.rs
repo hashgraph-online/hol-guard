@@ -34,9 +34,10 @@ use super::policy_enforcement_helpers::{policy_floor_with_cause_and_delivery, Fl
 use super::policy_enforcement_mcp_provider::mcp_tool_name;
 use super::policy_enforcement_policy::policy_map_action;
 use super::AdmittedPolicySnapshot;
-use crate::browser_delegated_task::{DELEGATION_CATEGORY, TRANSFER_CATEGORY};
+use crate::browser_delegated_task::{DELEGATION_CATEGORY, PAGE_TOOL_CATEGORY, TRANSFER_CATEGORY};
 use crate::browser_fill::hook_types_saved_secret;
 use crate::browser_grant_eligibility::grant_tier;
+use crate::browser_turn::tool::hook_calls;
 use guard_command::local_supply_chain::{posture_risk_actions, security_level_risk_actions};
 use guard_contracts::{NativeHookRequestV1, PreToolResultV1};
 use guard_policy_snapshot::EffectiveNativePolicyV3;
@@ -47,6 +48,7 @@ mod saved;
 use saved::blocked_or_unknown;
 #[path = "policy_enforcement_browser_opened.rs"]
 mod opened;
+use opened::on_driver_pages;
 pub(crate) use opened::{product_asked, ships_with_product};
 
 const MCP_TOOL_RISK: &str = "mcp_dangerous_tool";
@@ -71,7 +73,9 @@ pub(super) fn routine_browser_call(
     session_cwd: Option<&str>,
     home_dir: Option<&str>,
 ) -> bool {
-    if product_asked(payload, harness, session_cwd, home_dir) {
+    if product_asked(payload, harness, session_cwd, home_dir)
+        || on_driver_pages(payload, harness, event, session_cwd, home_dir)
+    {
         return true;
     }
     with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
@@ -336,6 +340,7 @@ fn site_grantable(harness: &str, payload: &Value) -> bool {
     match hook_browser_decision(&call) {
         Some(HookBrowserDecision::Routine) => true,
         Some(HookBrowserDecision::Review(_)) if hook_types_saved_secret(&call) => true,
+        Some(HookBrowserDecision::Review(_)) if hook_calls(&call) => true,
         Some(HookBrowserDecision::Review(risks)) => {
             let delegated = call.delegates_task();
             [
@@ -346,6 +351,7 @@ fn site_grantable(harness: &str, payload: &Value) -> bool {
             ]
             .into_iter()
             .chain(delegated.then_some(DELEGATION_CATEGORY))
+            .chain(call.runs_page_tool().then_some(PAGE_TOOL_CATEGORY))
             .any(|category| grant_tier(category, &risks).is_some())
         }
         Some(HookBrowserDecision::GuardOrigin) | None => false,
@@ -429,9 +435,10 @@ pub(super) fn lift_unless_held(
     home_dir: Option<&str>,
 ) -> bool {
     let harness = result.action.harness.as_str();
-    let product = product_asked(payload, harness, cwd, home_dir);
     let event = result.action.event.as_str();
-    !blocked_or_unknown(payload, harness, event, cwd, home_dir, product)
+    let exact = product_asked(payload, harness, cwd, home_dir)
+        || on_driver_pages(payload, harness, event, cwd, home_dir);
+    !blocked_or_unknown(payload, harness, event, cwd, home_dir, exact)
         && lift_unless_stale(result, home_dir)
 }
 

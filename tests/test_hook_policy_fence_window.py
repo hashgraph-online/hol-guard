@@ -49,7 +49,7 @@ def test_review_reacquires_its_binding_after_a_source_fence_wait(monkeypatch, tm
 
     assert result == {"policy_action": "allow"}
     assert [call.kwargs["workspace_policy_observed"] for call in attempt.call_args_list] == [True, False]
-    assert all(call.kwargs["policy_snapshot"] is None for call in attempt.call_args_list)
+    assert all(call.kwargs.get("policy_snapshot") is None for call in attempt.call_args_list)
     wait.pause.assert_called_once_with()
     wait.finish.assert_called_once_with()
 
@@ -113,7 +113,10 @@ def test_bridge_consumes_a_resident_retry_plan_without_requesting_wait_again(mon
     assert clock.sleeps == [0.1]
 
 
-def test_review_fence_routes_enter_and_leave_through_the_resident_owner(monkeypatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("bounded", [True, False])
+def test_review_fence_routes_enter_and_leave_through_the_resident_owner(
+    monkeypatch, tmp_path: Path, bounded: bool
+) -> None:
     calls = []
 
     def request(**kwargs):
@@ -129,9 +132,9 @@ def test_review_fence_routes_enter_and_leave_through_the_resident_owner(monkeypa
         event_name="PreToolUse",
         recording_only=False,
         guard_home=tmp_path,
-        deadline=None,
+        deadline=fence.time.monotonic() + 5 if bounded else None,
     ) as fenced:
-        assert fenced is True
+        assert fenced is (True if bounded else None)
 
     assert [call["request"]["action"] for call in calls] == ["review_enter", "review_leave"]
     assert all(call["required_feature"] == "hook-review-fence-v1" for call in calls)
@@ -264,11 +267,12 @@ def test_standalone_refresh_stops_waiting_while_the_launcher_is_still_busy(monke
             fence._REFRESH_PLAN_SLOT.release()
 
 
-def test_native_review_refusal_does_not_enter_the_compatibility_lock(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(fence, "_fence_request", lambda *_args, **_kwargs: {"fenced": None})
+@pytest.mark.parametrize("answer", [None, False, 1, "true"])
+def test_native_review_refusal_does_not_enter_the_compatibility_lock(monkeypatch, tmp_path: Path, answer) -> None:
+    monkeypatch.setattr(fence, "_fence_request", lambda *_args, **_kwargs: {"fenced": answer})
     monkeypatch.setattr(
         fence,
-        "hold_review_lease",
+        "native_stdio_lease",
         lambda *_args, **_kwargs: pytest.fail("native refusal must not start the compatibility helper"),
     )
     with fence.native_review_fence(
@@ -289,7 +293,7 @@ def test_missing_resident_review_transport_uses_the_bundled_lease(monkeypatch, t
         calls.append(kwargs)
         return nullcontext(True)
 
-    monkeypatch.setattr(fence, "hold_review_lease", legacy_lock)
+    monkeypatch.setattr(fence, "native_stdio_lease", legacy_lock)
     with fence.native_review_fence(
         policy_snapshot={"command_extensions_bound": True},
         event_name="PreToolUse",

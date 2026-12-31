@@ -13,8 +13,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard import local_cli_hook as client
+from codex_plugin_scanner.guard.native_context import _canonical_request_sha256
 from codex_plugin_scanner.guard.runtime import restricted_workspace as workspace_sink
+from codex_plugin_scanner.guard.runtime import restricted_workspace_grant_lookup as client
 from codex_plugin_scanner.guard.runtime import restricted_workspace_grant_lookup as lookup
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
 from tests import runtime_wrapper_support
@@ -59,7 +60,7 @@ def _resident(monkeypatch: pytest.MonkeyPatch, payload_value: object) -> list[di
         return {
             "schema": "guard-local-cli-hook-result.v1",
             "request_id": request["request_id"],
-            "request_sha256": "sha256:" + client._canonical_request_sha256(request),
+            "request_sha256": "sha256:" + _canonical_request_sha256(request),
             "status": "ok",
             "code": "ok",
             "payload": payload_value,
@@ -137,6 +138,11 @@ def test_client_sends_the_reason_and_presents_the_contained_grant(
             "contained_grant": GRANT,
             "contained_route": ROUTE | {"reason_code": ""},
         },
+        {
+            "action": client.ALLOW_CONTAINED_WITH_GRANT,
+            "contained_grant": GRANT,
+            "contained_route": ROUTE | {"decision": "allow"},
+        },
         # A route on an answer no grant widened.
         {"action": "review", "contained_route": ROUTE},
         {"action": "review", "contained_grant": GRANT, "contained_route": ROUTE},
@@ -154,7 +160,20 @@ def test_client_widens_only_a_sandbox_bound_action(monkeypatch: pytest.MonkeyPat
     _resident(
         monkeypatch, {"action": client.ALLOW_CONTAINED_WITH_GRANT, "contained_grant": GRANT, "contained_route": ROUTE}
     )
+    assert (
+        runtime_wrapper_support.native_local_cli_hook(
+            _store(tmp_path),  # type: ignore[arg-type]
+            command="lanectl status",
+            cwd=tmp_path,
+            home_dir=tmp_path,
+            current_action="sandbox-required",
+            grant_allowed=False,
+        )
+        is None
+    )
     assert _contained(tmp_path, "warn", None) is None
+    assert _contained(tmp_path, "review", None) is None
+    assert _contained(tmp_path, "review", "independent_risk") is None
 
 
 def _decides(monkeypatch: pytest.MonkeyPatch, *answers: object) -> list[dict[str, object]]:
@@ -230,9 +249,19 @@ def test_sink_widens_by_the_store_grant_and_passes_capabilities_to_the_profile(
     assert profile["capabilities"] == ["loopback-network"]
     assert profile["home"] == tmp_path
     assert seen["launched"] == 1
-    # Asked when planning and again after the second receipt.
-    assert [call["current_action"] for call in calls] == ["sandbox-required", "sandbox-required"]
+    # Plan, validate the second receipt and confirm after building the backend.
+    assert [call["current_action"] for call in calls] == ["sandbox-required"] * 3
     assert calls[0]["command"] == COMMAND
+
+
+def test_revocation_during_profile_preparation_stops_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    granted = (client.ALLOW_CONTAINED_WITH_GRANT, CONTAINED, ROUTE)
+    _decides(monkeypatch, granted, granted, ("block", None, None))
+    seen = _sink(monkeypatch, tmp_path, _granted_plan(tmp_path))
+    with pytest.raises(RestrictedPytestError, match=lookup.GRANT_CHANGED):
+        _run(tmp_path)
+    assert "macos_profile" in seen
+    assert seen["launched"] == 0
 
 
 @pytest.mark.parametrize(
@@ -360,18 +389,31 @@ def test_sink_keeps_the_base_sandbox_when_the_store_cannot_answer(
     assert seen["launched"] == 1
 
 
-def _state_plan(*capabilities: str) -> dict[str, object]:
-    return {"capabilities": list(capabilities)}
+def _link(
+    monkeypatch: pytest.MonkeyPatch, home: Path, private: Path, grant: client.ContainedGrant | None, capability: str
+) -> None:
+    monkeypatch.setattr(lookup, "decided_grant", lambda *args, **kwargs: grant)
+    state = lookup.require_unchanged(
+        grant,
+        COMMAND,
+        workspace=private,
+        home=home,
+        expected=lookup.expected_grant(grant, home) if grant else None,
+        effective_capabilities=[capability],
+    )
+    lookup.link_state_dir(private, state)
 
 
-def test_state_directory_is_linked_where_the_private_home_looks_for_it(tmp_path: Path) -> None:
+def test_state_directory_is_linked_where_the_private_home_looks_for_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     home = tmp_path / "home"
     state = home / ".lanectl"
     state.mkdir(parents=True)
     private = tmp_path / "private"
     private.mkdir()
     stateful = client.ContainedGrant("local-cli.lanectl", HASH, "lanectl", ("state-dir-read",))
-    lookup.link_state_dir(private, _state_plan("state-dir-read"), lookup.expected_grant(stateful, home))
+    _link(monkeypatch, home, private, stateful, "state-dir-read")
     link = private / ".lanectl"
     assert link.is_symlink()
     assert link.resolve() == state.resolve()
@@ -379,25 +421,25 @@ def test_state_directory_is_linked_where_the_private_home_looks_for_it(tmp_path:
 
 @pytest.mark.parametrize("kind", ["no-capability-in-plan", "no-grant", "no-state-capability", "missing", "link"])
 def test_state_directory_is_not_linked_without_the_grant_a_directory_and_a_capability(
-    tmp_path: Path, kind: str
+    tmp_path: Path, kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     home = tmp_path / "home"
     home.mkdir()
     private = tmp_path / "private"
     private.mkdir()
     stateful = client.ContainedGrant("local-cli.lanectl", HASH, "lanectl", ("state-dir-read",))
-    expected = lookup.expected_grant(stateful, home)
-    plan_value = _state_plan("state-dir-read")
+    grant: client.ContainedGrant | None = stateful
+    capability = "state-dir-read"
     if kind != "missing":
         (home / ".lanectl").mkdir()
     if kind == "link":
         (home / ".lanectl").rmdir()
         (home / ".lanectl").symlink_to(tmp_path)
     if kind == "no-capability-in-plan":
-        plan_value = _state_plan("loopback-network")
+        capability = "loopback-network"
     if kind == "no-grant":
-        expected = None  # type: ignore[assignment]
+        grant = None
     if kind == "no-state-capability":
-        expected = lookup.expected_grant(CONTAINED, home)
-    lookup.link_state_dir(private, plan_value, expected)
+        grant = CONTAINED
+    _link(monkeypatch, home, private, grant, capability)
     assert list(private.iterdir()) == []

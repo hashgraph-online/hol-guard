@@ -1,6 +1,9 @@
 //! Receipt authority writes. Every persisted receipt action is derived here in
 //! the resident; Python never recalculates a verdict.
 
+#[path = "guard_store_headless_receipt.rs"]
+pub(crate) mod headless;
+
 #[path = "guard_store_receipt_evidence.rs"]
 pub(crate) mod authority_evidence;
 
@@ -197,6 +200,24 @@ pub(crate) fn insert_receipt(
         context.now,
     )?;
     record_insert(connection, &final_receipt, final_policy)
+}
+
+pub(crate) fn handles(method: &str) -> bool {
+    matches!(method, "add_receipt" | "record_headless_receipt")
+}
+
+pub(crate) fn dispatch(
+    connection: &Connection,
+    method: &str,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    match method {
+        "add_receipt" => add_receipt(connection, args),
+        "record_headless_receipt" => headless::record(connection, args),
+        _ => Err(crate::guard_store_db::StoreError::Invalid(
+            "native_guard_store_args_invalid",
+        )),
+    }
 }
 
 pub(crate) fn add_receipt(connection: &Connection, args: &Args<'_>) -> StoreResult<Value> {

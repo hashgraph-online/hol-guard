@@ -134,6 +134,15 @@ def test_hook_readiness_only_returns_a_publication_proof_to_the_negotiated_calle
         assert result == {"prepared": True}
 
 
+@pytest.mark.parametrize(("streak", "expected"), [(True, 0), (-1, 0), (1_000_001, 1_000_000)])
+def test_publication_failure_limits_are_shared_between_observation_and_refusal(streak, expected) -> None:
+    from codex_plugin_scanner.guard.hook_review.hook_worker_readiness import publication_failure
+
+    publisher = SimpleNamespace(last_error="x" * 129, resident_failure_streak=lambda: streak)
+    for phase, error in (("observation", "native_workspace_publication_error"), ("refusal", None)):
+        assert publication_failure(publisher, phase) == {"last_error": error, "resident_failure_streak": expected}
+
+
 @pytest.mark.parametrize("ready", [True, False])
 def test_hook_prepare_reports_publisher_readiness(monkeypatch, tmp_path: Path, ready: bool) -> None:
     worker = SimpleNamespace(
@@ -259,6 +268,43 @@ def test_hook_prepare_reads_existing_workspace_coverage_in_grace(monkeypatch, tm
         nudge.assert_not_called()
     finally:
         publisher.close()
+
+
+@pytest.mark.parametrize("phase", ["before_send", "lost", "recorded", "direct", "submitted"])
+def test_worker_exception_shares_the_original_activity_attempt(monkeypatch, tmp_path: Path, phase: str) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable as outage
+    from codex_plugin_scanner.guard.resident_evidence_edge import PostToolEvidenceAttempt
+
+    worker = Mock()
+    server = SimpleNamespace(hook_worker=worker, home_dir=tmp_path)
+    monkeypatch.setattr(hook_calls, "_server", lambda *_args: server)
+    reply = {"event_name": "PostToolUse", "response": {}, "structured_outage_response": {}, "structured_outage": {}}
+    monkeypatch.setattr(outage, "native_unavailable_event_response", Mock(return_value=reply))
+
+    def fail(*, post_tool_evidence: PostToolEvidenceAttempt, **kwargs: object) -> None:
+        if phase == "lost":
+            post_tool_evidence.mark_uncertain()
+        elif phase == "submitted":
+            outage.unavailable_event_response(
+                worker,
+                payload={"event": "PostToolUse"},
+                harness="pi",
+                guard_home=tmp_path,
+                workspace=None,
+                deadline=None,
+                post_tool_evidence=post_tool_evidence,
+            )
+        else:
+            post_tool_evidence.observe_edge(phase == "direct", phase == "recorded")
+        raise RuntimeError("worker failed")
+
+    worker.review_http_payload.side_effect = fail
+    result = hook_calls.hook_review(
+        Mock(guard_home=tmp_path),
+        {"harness": "pi", "payload": {"event": "afterShellExecution"}, "remaining_seconds": 2},
+    )
+    assert result == {"answer": {}}
+    assert worker._record_post_tool_activity.call_count == int(phase in {"before_send", "submitted"})
 
 
 def test_hook_review_uses_the_resident_unavailable_renderer_on_worker_failure(monkeypatch, tmp_path: Path) -> None:

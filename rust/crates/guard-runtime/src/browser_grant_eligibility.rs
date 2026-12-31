@@ -27,7 +27,10 @@
 
 use serde_json::{Map, Value};
 
-use crate::browser_delegated_task::{uploads, DELEGATION_CATEGORY, TRANSFER_CATEGORY};
+use crate::browser_delegated_task::{
+    uploads, DELEGATION_CATEGORY, PAGE_TOOL_CATEGORY, TRANSFER_CATEGORY,
+};
+use crate::browser_page_tool_mark::marked;
 use crate::browser_site_grant::DURABLE_TARGET;
 use crate::browser_site_upload::files_are_ordinary;
 use crate::mcp_tool_policy_grants::risks_allow_grant;
@@ -49,6 +52,16 @@ const SHARED_TARGETS: [&str; 2] = ["session-site", "site-verb"];
 pub(crate) const UPLOAD_RISKS: [&str; 2] = ["browser_sensitive_surface", "filesystem_access"];
 /// The surface flag of an upload.
 const UPLOAD_SURFACE: &str = "upload";
+/// What a call to a tool of the page carries for being one. Some drivers name the operation
+/// "execute", and that word alone reads as a command. The mark is filed only for the operations
+/// Guard knows, which run code of the page and never a command of this computer.
+pub(crate) const PAGE_TOOL_RISKS: [&str; 3] = [
+    "browser_sensitive_surface",
+    "command_execution",
+    DELEGATION_CATEGORY,
+];
+/// The surface flag of a step that runs code of the page.
+const SCRIPT_SURFACE: &str = "script_eval";
 
 /// How far a filed intent may be granted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +70,7 @@ pub(crate) enum GrantTier {
     SharedSession,
     Delegated,
     Upload,
+    PageTool,
 }
 
 impl GrantTier {
@@ -67,7 +81,7 @@ impl GrantTier {
             Self::Routine => LEGACY_TARGETS.contains(&target) || surface_clean,
             Self::SharedSession => SHARED_TARGETS.contains(&target) && surface_clean,
             Self::Delegated => target == "session-site" && surface_clean,
-            Self::Upload => target == DURABLE_TARGET && surface_clean,
+            Self::Upload | Self::PageTool => target == DURABLE_TARGET && surface_clean,
         }
     }
 }
@@ -86,6 +100,17 @@ pub(crate) fn grant_tier<S: AsRef<str>>(category: &str, risks: &[S]) -> Option<G
             .filter(|risk| !UPLOAD_RISKS.contains(risk))
             .collect();
         return risks_allow_grant(category, &rest).then_some(GrantTier::Upload);
+    }
+    if category == PAGE_TOOL_CATEGORY {
+        let runs = risks
+            .iter()
+            .any(|risk| risk.as_ref() == DELEGATION_CATEGORY);
+        let rest = risks
+            .iter()
+            .map(AsRef::as_ref)
+            .filter(|risk| !PAGE_TOOL_RISKS.contains(risk));
+        let named: Vec<&str> = std::iter::once(PAGE_TOOL_CATEGORY).chain(rest).collect();
+        return (runs && risks_allow_grant(category, &named)).then_some(GrantTier::PageTool);
     }
     if risks_allow_grant(category, risks) {
         return Some(GrantTier::Routine);
@@ -107,7 +132,10 @@ pub(crate) fn surface_clean(intent: &Map<String, Value>) -> bool {
     let flags_clean = match intent.get("sensitive_surface_flags") {
         None | Some(Value::Null) => true,
         Some(Value::Array(flags)) => {
-            flags.is_empty() || (uploads(intent) && flags.iter().all(|flag| flag == UPLOAD_SURFACE))
+            let only = |surface: &str| flags.iter().all(|flag| flag == surface);
+            flags.is_empty()
+                || (uploads(intent) && only(UPLOAD_SURFACE))
+                || (marked(intent).is_some() && only(SCRIPT_SURFACE))
         }
         Some(_) => false,
     };

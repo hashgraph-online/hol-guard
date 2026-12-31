@@ -6,12 +6,12 @@ import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
-from codex_plugin_scanner.guard.native_hook_review_pause import PausePlan
 from codex_plugin_scanner.guard.runtime.local_cli_identity import (
     identify_unlisted_cli,
     is_local_cli_id,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.hook_transport_support import bind_scalar
 
 from .local_cli_native_fixture import native_local_cli_grant_resident, review_rule_verdict  # noqa: F401
 
@@ -184,10 +184,7 @@ def test_saved_exact_action_block_wins_over_custom_extension_allow(
     saved_block = {"decision": "deny", "source": "saved"}
     monkeypatch.setattr(hook_native_review_approval, "native_saved_decision_response", lambda *_a, **_k: saved_block)
     monkeypatch.setattr(hook_native_review_approval, "native_exact_command_block_response", lambda *_a, **_k: None)
-    monkeypatch.setattr(hook_native_review_approval, "native_review_settle", lambda *_a, **_k: None)
-    monkeypatch.setattr(
-        hook_native_review_approval, "native_hook_review_pause", lambda *_a, **_k: PausePlan("saved_decision")
-    )
+    bind_scalar(monkeypatch, lambda *_a, **_k: None)
 
     response = hook_native_review_approval.pause_native_pre_tool_for_approval(
         object(),

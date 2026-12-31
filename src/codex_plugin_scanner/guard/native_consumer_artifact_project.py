@@ -17,10 +17,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from uuid import uuid4
 
-from .native_consumer_artifact_compose import record_binding_health
+from .native_consumer_artifact_compose import _field_valid, record_binding_health
 from .native_context import _canonical_request_sha256, _resolve_digest_home, ensure_resident_prerequisite
 from .native_execution import _resident_request
-from .native_hook_artifact_compose import _field_valid
 
 CONSUMER_ARTIFACT_PROJECT_FEATURE = "consumer-artifact-project-v2"
 _REQUEST_SCHEMA = "guard-consumer-artifact-project-request.v1"

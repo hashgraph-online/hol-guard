@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from .package_verdict_cases import HELD_NAME, HELD_VERSION
+from .private_files import new_private_file
 
 SHIM_LAUNCH_CASE = "broker-package-shim-session-hook-held"
 # The same start-up fetch where the person has a registry settings file in their home folder, as
@@ -96,9 +97,9 @@ def stage_shim_launch(
     )
     install_package_shims(context, managers=("npx",))
     shim_directory = guard_home / "package-shims" / "bin"
-    if not (shim_directory / "npx").exists():
+    if not any((shim_directory / name).exists() for name in ("npx", "npx.cmd")):
         raise RuntimeError("Guard did not install its npx shim")
-    descriptor = os.open(guard_home / GATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    descriptor = new_private_file(guard_home / GATE_FILE)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         gate = {
             "schema": GATE_SCHEMA,

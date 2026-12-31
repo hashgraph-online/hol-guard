@@ -24,6 +24,7 @@ const INVOCATION_PREVIEW_MAX_CHARS: usize = 4_096;
 
 /// The journal seam backed by this host's filesystem.
 pub struct NativeEvidenceJournal {
+    max_bytes: usize,
     receipts: Arc<dyn ReceiptValidationApi + Send + Sync>,
     composio: Arc<dyn ComposioApi + Send + Sync>,
 }
@@ -35,7 +36,17 @@ impl NativeEvidenceJournal {
         receipts: Arc<dyn ReceiptValidationApi + Send + Sync>,
         composio: Arc<dyn ComposioApi + Send + Sync>,
     ) -> Self {
-        Self { receipts, composio }
+        Self {
+            receipts,
+            composio,
+            max_bytes: usize::MAX,
+        }
+    }
+
+    /// Keep background appends within the same limit used by recovery.
+    pub fn with_max_bytes(mut self, max_bytes: usize) -> Self {
+        self.max_bytes = max_bytes;
+        self
     }
 
     fn parse(&self, value: &Map<String, Value>) -> Option<EvidenceRecord> {
@@ -67,6 +78,46 @@ impl NativeEvidenceJournal {
 }
 
 impl EvidenceJournalApi for NativeEvidenceJournal {
+    fn admit_activity(
+        &self,
+        path: &Path,
+        record: &EvidenceRecord,
+        max_bytes: usize,
+    ) -> io::Result<bool> {
+        if !matches!(record, EvidenceRecord::CommandActivity(_)) {
+            return Err(io::Error::other("expected command activity"));
+        }
+        // The decision path must never wait behind a journal rewrite or
+        // another process holding its lock. Both copies use private files
+        // and the same separate preview format as ordinary batch recovery.
+        if self.try_admit(path, record, max_bytes).is_ok() {
+            return Ok(true);
+        }
+        self.try_admit(&pending_path(path), record, max_bytes)?;
+        Ok(false)
+    }
+
+    fn recover_pending_activities(
+        &self,
+        path: &Path,
+        max_bytes: usize,
+    ) -> io::Result<(Vec<Map<String, Value>>, u64)> {
+        let pending = pending_path(path);
+        if !pending.try_exists()? {
+            return Ok((Vec::new(), 0));
+        }
+        self.recover_journal_records(&pending, max_bytes)
+    }
+
+    fn retire_pending_activities(
+        &self,
+        path: &Path,
+        ids: &[String],
+        max_bytes: usize,
+    ) -> io::Result<u64> {
+        self.rewrite_journal_batch(&pending_path(path), ids, max_bytes)
+    }
+
     fn append_journal(&self, path: &Path, record: &EvidenceRecord) -> Result<(), io::Error> {
         self.append_records(path, &[record])
     }
@@ -167,6 +218,18 @@ struct JournalLock {
 
 impl JournalLock {
     fn acquire(path: &Path) -> Result<Self, io::Error> {
+        let file = Self::open(path)?;
+        fs2::FileExt::lock_exclusive(&file)?;
+        Ok(Self { file })
+    }
+
+    fn try_acquire(path: &Path) -> io::Result<Self> {
+        let file = Self::open(path)?;
+        fs2::FileExt::try_lock_exclusive(&file)?;
+        Ok(Self { file })
+    }
+
+    fn open(path: &Path) -> io::Result<File> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -177,8 +240,7 @@ impl JournalLock {
             .create(true)
             .open(lock_path)?;
         require_private_regular_file(&file)?;
-        fs2::FileExt::lock_exclusive(&file)?;
-        Ok(Self { file })
+        Ok(file)
     }
 }
 
@@ -188,9 +250,13 @@ impl Drop for JournalLock {
     }
 }
 
-/// `_open_journal(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY)`.
+/// Inspect the tail and append through the same private file handle.
 fn open_journal_append(path: &Path) -> Result<File, io::Error> {
-    let file = private_options().append(true).create(true).open(path)?;
+    let file = private_options()
+        .read(true)
+        .append(true)
+        .create(true)
+        .open(path)?;
     require_private_regular_file(&file)?;
     Ok(file)
 }
@@ -240,6 +306,10 @@ fn read_journal_lines(
         }
     }
     Ok((records, invalid_records))
+}
+
+fn pending_path(path: &Path) -> PathBuf {
+    sibling(path, |name| format!("{name}.pending.jsonl"))
 }
 
 /// `_preview_sidecar_path` — `{stem}.preview{suffix}` beside the journal.
@@ -406,7 +476,7 @@ fn private_options() -> OpenOptions {
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(JOURNAL_FILE_MODE);
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
     }
     options
 }

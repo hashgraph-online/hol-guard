@@ -81,10 +81,10 @@ def test_linked_exact_gap_fingerprint_and_confidence_many_frames(monkeypatch: py
         old.setattr(scanner_analyzer_availability, "runtime_answer", unavailable)
         legacy = _decision(scan)
 
-    def wrong_legacy(_scan: ScanResult) -> None:
+    def wrong_legacy(_facts: object) -> None:
         pytest.fail("selected analyzer projection must not fall back")
 
-    monkeypatch.setattr(scanner_analyzer_availability, "_analyzer_gaps", wrong_legacy)
+    monkeypatch.setattr(scanner_analyzer_availability, "_legacy_rows", wrong_legacy)
     candidate = _decision(scan)
     assert (
         json.dumps(candidate.coverage, ensure_ascii=False).encode()
@@ -178,3 +178,111 @@ def test_selected_analyzer_refusal_preserves_both_artifacts(
     captured = capsys.readouterr()
     assert "native_scanner_analyzer_availability_unavailable" in captured.err
     assert "Report written" not in captured.out
+
+
+def test_prior_projection_uses_one_probe_and_preserves_gap_details(monkeypatch: pytest.MonkeyPatch) -> None:
+    metadata = {"input_coverage": "skipped", "analyzer_gaps": " z, z, æ ", "analyzers": " β, \u03b1, β "}
+    integrations = (
+        IntegrationResult("ready", "enabled", "", metadata=metadata),
+        IntegrationResult("offline", "unavailable", "", metadata={"analyzers": "a, a"}),
+        IntegrationResult("absent", "skipped", "", metadata={"applicability": "not_applicable"}),
+    ) * 1400
+    scan = ScanResult(95, "A", (), "2026-01-01T00:00:00Z", "example", integrations=integrations)
+    calls = 0
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        nonlocal calls
+        calls += 1
+
+    monkeypatch.setattr(scanner_analyzer_availability, "runtime_answer", unavailable)
+    incomplete, gaps, basis = scanner_analyzer_availability.analyzer_availability(scan)
+    assert calls == 1 and incomplete == 1400
+    assert basis == [("ready", ["\u03b1", "β"]), ("offline", ["a"])] * 1400
+    assert (
+        gaps
+        == [
+            {"id": "analyzer_skipped:ready", "kind": "analyzer_skipped", "name": "ready", "status": "partial"},
+            {
+                "id": "analyzer_failed:ready:z",
+                "kind": "analyzer_failed",
+                "name": "ready",
+                "status": "partial",
+                "analyzer": "z",
+            },
+            {
+                "id": "analyzer_failed:ready:æ",
+                "kind": "analyzer_failed",
+                "name": "ready",
+                "status": "partial",
+                "analyzer": "æ",
+            },
+            {
+                "id": "analyzer_unavailable:offline",
+                "kind": "analyzer_unavailable",
+                "name": "offline",
+                "status": "unavailable",
+                "analyzers": ["a", "a"],
+            },
+        ]
+        * 1400
+    )
+
+
+def test_later_selected_batch_cannot_fall_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    scan = ScanResult(
+        95,
+        "A",
+        (),
+        "2026-01-01T00:00:00Z",
+        "example",
+        integrations=(IntegrationResult("offline", "unavailable", ""),) * 4097,
+    )
+    calls = 0
+
+    def failed_second(
+        _feature: str, _command: str, request: Callable[[], dict[str, object]], **_kwargs: object
+    ) -> dict[str, object] | None:
+        nonlocal calls
+        calls += 1
+        facts = request()
+        if calls == 1:
+            return {"schema": facts["schema"], "rows": [[True, True, 0, 2]] * 4096}
+        return None
+
+    monkeypatch.setattr(scanner_analyzer_availability, "runtime_answer", failed_second)
+    with pytest.raises(scanner_analyzer_availability.NativeAnalyzerAvailabilityError):
+        scanner_analyzer_availability.analyzer_availability(scan)
+    assert calls == 2
+
+
+def test_fact_collection_cannot_consume_the_native_capability_probe_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    scan = ScanResult(
+        95,
+        "A",
+        (),
+        "2026-01-01T00:00:00Z",
+        "example",
+        integrations=(IntegrationResult("offline", "unavailable", ""),),
+    )
+    now = 0.0
+    original = scanner_analyzer_availability._input_coverage
+
+    def collect(integration: IntegrationResult) -> int:
+        nonlocal now
+        now = 11.0
+        return original(integration)
+
+    def probe(
+        _feature: str, _command: str, request: Callable[[], dict[str, object]], *, deadline: float, **_kwargs: object
+    ) -> dict[str, object] | None:
+        if now >= deadline:
+            return None  # no selected native capability
+        facts = request()  # selected capability, deadline exhausted by fact collection
+        assert facts["rows"] == [(3, 0, False, False)]
+        return {"schema": facts["schema"], "rows": [[True, True, 0, 2]]}
+
+    monkeypatch.setattr(scanner_analyzer_availability.time, "monotonic", lambda: now)
+    monkeypatch.setattr(scanner_analyzer_availability, "_input_coverage", collect)
+    monkeypatch.setattr(scanner_analyzer_availability, "runtime_answer", probe)
+    with pytest.raises(scanner_analyzer_availability.NativeAnalyzerAvailabilityError):
+        scanner_analyzer_availability.analyzer_availability(scan)

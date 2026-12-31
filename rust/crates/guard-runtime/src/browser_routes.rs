@@ -1,5 +1,4 @@
-//! The browser protection routes (PRD 6.9, BP-T073): live sessions and live
-//! grants, and revoking one grant.
+//! The browser protection routes (PRD 6.9, BP-T073): live sessions, live grants, revoking one.
 //!
 //! | Route                                  | Method | Answer                              |
 //! | -------------------------------------- | ------ | ----------------------------------- |
@@ -14,15 +13,15 @@
 //! | `/v1/browser/holds...`                 |        | see `browser_holds_routes.rs`       |
 //! | `/v1/browser/live...`                  |        | see `browser_live_routes.rs`        |
 //! | `/v1/browser/{history,forget-device}`  |        | see `browser_memory_routes.rs`      |
+//! | `/v1/browser/{signed-in,weekly-note}`  |        | see the module of the same name     |
 //! | `/v1/browser/drivers/unlisted`         | GET    | see `browser_unlisted_tools.rs`     |
 //!
-//! The daemon edge authenticates the caller (`daemon_edge_browser.rs`) and
-//! hands the request here with the store open. A challenge is bound to the
-//! grant row and its selector, expires after
-//! [`PROOF_TTL_MS`](crate::provider_integration_proof::PROOF_TTL_MS) and is spent by
-//! the first revoke that presents it, refused or not. The revoke itself is
-//! the edge's: it clears the row through the resident store, which re-signs
-//! the remaining policy rows, so this module only names the row to clear.
+//! The daemon edge authenticates the caller (`daemon_edge_browser.rs`) and hands the request
+//! here with the store open. A challenge is bound to the grant row and its selector, expires after
+//! [`PROOF_TTL_MS`](crate::provider_integration_proof::PROOF_TTL_MS) and is spent by the first
+//! revoke that presents it, refused or not. The revoke itself is the edge's: it clears the row
+//! through the resident store, which re-signs the remaining policy rows, so this module only
+//! names the row to clear.
 //!
 //! A grant row names its site by digest. The list names the site in plain
 //! text only when a live session is on an origin with that digest; otherwise

@@ -36,7 +36,8 @@ from browser_lane_home import TOOLS, lane
 
 SHOP = "browser-live.test"
 OTHER = "browser-live-other.test"
-HOSTS = [SHOP, OTHER]
+THIRD = "browser-live-third.test"
+HOSTS = [SHOP, OTHER, THIRD]
 PASSWORD = "synthetic-live-password"
 # Settings that make Guard ask before an ordinary browser step as well.
 ASK_FIRST = 'mode = "enforce"\nblocked_request_mode = "ask"\n\n[risk_actions]\nmcp_dangerous_tool = "review"\n'

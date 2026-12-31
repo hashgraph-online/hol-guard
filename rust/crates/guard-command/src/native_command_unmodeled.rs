@@ -331,7 +331,7 @@ impl CompiledNativeCommandControls {
                         });
                     (batch, Some(floor))
                 })
-                .or_else(|| self.inline_shell_observations(command, deadline, context, environment))
+                .or_else(|| self.launch_observations(command, deadline, context, environment))
                 .ok_or(error),
             observed => observed.map(|batch| (batch, None)),
         }
@@ -2240,6 +2240,10 @@ mod funsub_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_prefix_tests.rs"]
 mod prefix_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_syntax_check_tests.rs"]
+mod syntax_check_tests;
 
 #[cfg(test)]
 #[path = "native_command_unmodeled_operands_tests.rs"]

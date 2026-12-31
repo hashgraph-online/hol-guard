@@ -298,13 +298,28 @@ pub(super) fn argv(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
         .set("UserPromptSubmit", int(HOOK_TIMEOUT_SECONDS))
         .set("PostToolUse", int(long))
         .set("SessionStart", int(HOOK_TIMEOUT_SECONDS));
+    // Older clients supply the path explicitly. Resolve the config target
+    // here for new clients, using the same home and cwd as managed install.
+    let manifest = match fields.get("manifest_path") {
+        Some(_) => text(fields, "manifest_path")?.to_owned(),
+        None => {
+            let config = ctx.absolute(Path::new(&codex_spec::spelled(ctx, &config_path(ctx))));
+            if !config.is_absolute() {
+                return Err(Failure::Invalid);
+            }
+            path_text(&crate::codex_hook_paths_op::manifest_path(
+                &runtime_home,
+                &config,
+            ))
+        }
+    };
     let mut config = Doc::default();
     config
         .set(
             "state_path",
             files::path_value(&runtime_home.join("daemon-state.json")),
         )
-        .set("manifest_path", files::text(text(fields, "manifest_path")?))
+        .set("manifest_path", files::text(manifest))
         .set("fallback_command", str_list(&fallback))
         .set("start_command", str_list(&start))
         .set("query", files::text(urlencode(&query)))
@@ -322,8 +337,25 @@ pub(super) fn argv(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
 
 /// The environment each handler runs with: the launcher's pinned package
 /// and native bindings, then the Codex home it reviews.
-fn hook_env(ctx: &Ctx) -> Step<Vec<(String, PyVal)>> {
-    let mut env: Vec<(String, PyVal)> = super::caller::launcher_env(ctx)?
+fn hook_env(ctx: &Ctx, argv: &[String]) -> Step<Vec<(String, PyVal)>> {
+    let mut bindings = super::caller::launcher_env(ctx)?;
+    // An override ignored in auto mode must not become active later when
+    // the child runs in force mode. Pin only the verified bundled bridge.
+    if let [binary, command, _] = argv {
+        let runtime = ctx.caller.get("native_runtime");
+        if command == NATIVE_HOOK_COMMAND
+            && runtime.is_some_and(|r| {
+                r["bundled"] == true && r["path"].as_str() == Some(binary.as_str())
+            })
+        {
+            for (key, value) in &mut bindings {
+                if key == "HOL_GUARD_NATIVE_BINARY" {
+                    value.clone_from(binary);
+                }
+            }
+        }
+    }
+    let mut env: Vec<(String, PyVal)> = bindings
         .into_iter()
         .map(|(name, value)| (name, files::text(value)))
         .collect();
@@ -334,13 +366,16 @@ fn hook_env(ctx: &Ctx) -> Step<Vec<(String, PyVal)>> {
     Ok(env)
 }
 
-/// The stopping hooks' argv under the shell guard, on macOS and Linux.
+/// The stopping hooks' argv under the guard this system has.
 fn guarded(ctx: &Ctx, argv: &[String]) -> Option<Vec<String>> {
     let [_, command, config] = argv else {
         return None;
     };
-    if ctx.windows || command != NATIVE_HOOK_COMMAND {
+    if command != NATIVE_HOOK_COMMAND {
         return None;
+    }
+    if ctx.windows {
+        return crate::codex_hook_fail_closed::wrap_windows(argv);
     }
     let watch = crate::codex_hook_fail_closed::watch_file(config)?;
     Some(crate::codex_hook_fail_closed::wrap(
@@ -353,13 +388,18 @@ fn guarded(ctx: &Ctx, argv: &[String]) -> Option<Vec<String>> {
 /// `_managed_hook_groups` and `_manifest_event_bindings`, as ordered JSON.
 pub(super) fn groups(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     let argv = strings(fields.get("argv"))?;
-    let names = hook_render::names_for(fields, [&argv[..]], ctx.windows)?;
+    let wrapped = guarded(ctx, &argv);
+    let named = wrapped.as_deref().filter(|_| ctx.windows).unwrap_or(&argv);
+    let mut names = hook_render::names_for(fields, [named], ctx.windows)?;
     let command = &hook_render::render(&argv, ctx.windows, &names)?;
-    let guarded = &match guarded(ctx, &argv) {
-        Some(wrapped) => hook_render::render(&wrapped, ctx.windows, &names)?,
+    let guarded = &match wrapped {
+        Some(wrapped) if ctx.windows => {
+            hook_render::guarded(&argv, &wrapped, &mut names)?.unwrap_or_else(|| command.clone())
+        }
+        Some(wrapped) => hook_render::render(&wrapped, false, &names)?,
         None => command.clone(),
     };
-    let env = PyVal::Dict(hook_env(ctx)?);
+    let env = PyVal::Dict(hook_env(ctx, &argv)?);
     let long = fields
         .get("long_timeout")
         .and_then(Value::as_i64)

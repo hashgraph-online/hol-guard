@@ -1,15 +1,22 @@
 """The execution CLI preserves authority checks and validated snapshot cleanup."""
 
+import hashlib
+import json
+import os
+import tempfile
 import time
 from argparse import Namespace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.guard.cli import commands_dispatch_contained as contained
 from codex_plugin_scanner.guard.cli import commands_dispatch_local as cli
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
+from codex_plugin_scanner.guard.store import GuardStore
 
 
 # OMP and Pi are included because a call that moves to the background settles
@@ -19,12 +26,22 @@ from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytes
 def test_dispatch_cleans_validated_requests_even_when_execution_fails(tmp_path, monkeypatch, failed, harness):
     from codex_plugin_scanner.guard.cli import commands_hook_native_authority as authority
 
-    directory = tmp_path / "hol-guard-contained-test-dispatch"
-    directory.mkdir()
+    temp = Path.home() / "AppData/Local/Temp" if os.name == "nt" else tmp_path
+    directory = Path(tempfile.mkdtemp(prefix="hol-guard-contained-test-", dir=temp))
     request = directory / "request.json"
-    request.write_text("synthetic")
-    original = {"tool_input": {"command": "bunx vitest run"}}
-    monkeypatch.setattr(sink, "read_contained_test_request", lambda *args, **kwargs: original)
+    original = {"hook_event_name": "PreToolUse", "tool_name": "bash", "tool_input": {"command": "bunx vitest run"}}
+    raw = json.dumps(
+        {"schema": "guard-contained-test-request.v1", "workspace": str(tmp_path), "payload": original}
+    ).encode()
+    request.write_bytes(raw)
+    request.chmod(0o600)
+    digest = hashlib.sha256(raw).hexdigest()
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(RestrictedPytestError):
+        sink.read_contained_test_request(request, "0" * 64, workspace=tmp_path, consume=True)
+    assert request.read_bytes() == raw
+    assert sink.read_contained_test_request(request, digest, workspace=tmp_path) == original
+    assert request.exists()
     receipt = {"decision": "deny", "required_execution_profile": "vitest-readonly-v1"}
 
     def authorize(**kwargs):
@@ -40,20 +57,23 @@ def test_dispatch_cleans_validated_requests_even_when_execution_fails(tmp_path, 
     monkeypatch.setattr(authority, "try_native_hook_authority", authorize)
 
     def execute(payload, **kwargs):
-        assert payload is original
+        assert payload == original
+        assert not request.exists()
+        with pytest.raises(RestrictedPytestError):
+            sink.read_contained_test_request(request, digest, workspace=tmp_path, consume=True)
         assert kwargs["authorize"](payload) is receipt
         if failed:
             raise RestrictedPytestError("synthetic_denial", "denied")
         return 0
 
     monkeypatch.setattr(sink, "run_authorized_contained_test", execute)
-    args = Namespace(request_file=str(request), request_sha256="a" * 64, harness=harness, timeout_seconds=30)
+    args = Namespace(request_file=str(request), request_sha256=digest, harness=harness, timeout_seconds=30)
     result = cli._run_guard_execute_contained_test_command(
         args,
         guard_home=tmp_path,
         workspace=tmp_path,
-        context=SimpleNamespace(home_dir=tmp_path),
-        store=object(),
+        context=HarnessContext(tmp_path, tmp_path, tmp_path),
+        store=GuardStore(tmp_path),
     )
     assert result == (126 if failed else 0)
     assert not request.exists()
@@ -87,8 +107,8 @@ def _dispatch_asks(tmp_path, monkeypatch, asks):
             args,
             guard_home=tmp_path,
             workspace=tmp_path,
-            context=SimpleNamespace(home_dir=tmp_path),
-            store=object(),
+            context=HarnessContext(tmp_path, tmp_path, tmp_path),
+            store=GuardStore(tmp_path),
         )
         == 0
     )

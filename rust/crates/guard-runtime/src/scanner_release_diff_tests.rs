@@ -59,3 +59,81 @@ fn tool_inventory_requires_every_receipt_to_be_eligible() {
     batch[0].receipts = Some(vec![Some(receipt(true)), Some(receipt(false))]);
     assert_eq!(tool_inventories(Some(&batch)), None);
 }
+
+#[test]
+fn task_coverage_retains_declaration_and_preserves_measured_absence() {
+    let side = |declared: bool, observed: bool| {
+        json!({
+            "artifact": {"artifactKind":"plugin"},
+            "declared": if declared { vec!["capability:tasks"] } else { vec![] },
+            "observed": if observed {
+                vec!["capability:tasks","transport:stdio"]
+            } else {
+                vec!["transport:stdio"]
+            },
+        })
+    };
+    for (declared, measured, reverse) in [
+        (false, false, false),
+        (false, true, false),
+        (true, false, false),
+        (true, true, false),
+        (false, false, true),
+        (true, false, true),
+    ] {
+        let positive = side(declared, true);
+        let absent = side(false, false);
+        let (now, old) = if reverse {
+            (positive, absent)
+        } else {
+            (absent, positive)
+        };
+        let mut request = request_with(now, old);
+        request["task_coverage"] =
+            json!({"current_absence":!reverse&&measured,"baseline_absence":reverse&&measured});
+        let output = compare(&to_vec(&request).unwrap()).unwrap();
+        let reply: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(
+            reply["capabilities"]["status"],
+            if measured { "compared" } else { "unknown" }
+        );
+        assert_eq!(
+            reply["status"],
+            if declared || measured {
+                "changed"
+            } else {
+                "unknown"
+            }
+        );
+        assert_eq!(
+            reply["capabilities"][if reverse { "added" } else { "removed" }],
+            if declared || measured {
+                json!(["capability:tasks"])
+            } else {
+                json!([])
+            }
+        );
+        if !measured {
+            assert_eq!(reply["reason"], "task_coverage_unavailable");
+            assert!(String::from_utf8(output)
+                .unwrap()
+                .ends_with("\"reason\":\"task_coverage_unavailable\"}"));
+        } else {
+            assert!(reply.get("reason").is_none());
+        }
+    }
+}
+
+#[test]
+fn task_comparison_rejects_untyped_absence_facts() {
+    let side = json!({"artifact":{"artifactKind":"plugin"}});
+    for coverage in [
+        json!({"current_absence":true}),
+        json!({"current_absence":1,"baseline_absence":false}),
+        json!({"current_absence":false,"baseline_absence":false,"raw":"synthetic"}),
+    ] {
+        let mut request = request_with(side.clone(), side.clone());
+        request["task_coverage"] = coverage;
+        assert!(compare(&to_vec(&request).unwrap()).is_err());
+    }
+}

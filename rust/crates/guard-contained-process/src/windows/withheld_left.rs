@@ -21,6 +21,19 @@ const REPARSE_POINT: u32 = 0x400;
 /// The text of the error a run that left a withheld name ends with.
 pub const WITHHELD_LEFT: &str = "the command wrote a name the sandbox withholds";
 
+/// The text of the error a run that changed a protected name ends with.
+pub const PROTECTED_LEFT: &str = "the command changed a file that an agent, an editor or Git loads";
+
+pub(super) fn refuse_protected(path: &Path, protected: fn(&Path) -> bool) -> io::Result<()> {
+    match protected(path) {
+        true => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            PROTECTED_LEFT,
+        )),
+        false => Ok(()),
+    }
+}
+
 /// `secret` judges what lies in a scratch folder, by its path below it.
 pub(super) fn refuse_all(
     snapshot: &Path,

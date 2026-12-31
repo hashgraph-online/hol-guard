@@ -269,6 +269,11 @@ pub(crate) enum Fill {
 }
 
 impl Fill {
+    /// Whether Guard types a saved password in this call.
+    pub(crate) fn types(&self) -> bool {
+        matches!(self, Self::First { .. } | Self::Bound { .. })
+    }
+
     pub(crate) fn refusal(&self) -> Option<Refusal> {
         match self {
             Self::Refused(refusal) => Some(*refusal),
