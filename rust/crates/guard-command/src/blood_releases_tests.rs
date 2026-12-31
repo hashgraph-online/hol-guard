@@ -363,10 +363,7 @@ fn a_package_rule_and_a_project_exception_match_one_exact_version() {
     let ask = rule("manual", "ask", "blood", "V2");
     assert_eq!(code(&[block.clone()], None), Some("blood_rule_stop"));
     assert_eq!(code(&[ask], None), Some("blood_rule_ask"));
-    assert_eq!(
-        code(&[rule("manual", "block", "blood", "V3")], None),
-        None
-    );
+    assert_eq!(code(&[rule("manual", "block", "blood", "V3")], None), None);
 
     let mut allowed = rule("exception:1", "allow", PROJECT, "=V2");
     allowed.harness_selector = Some("shop".into());
