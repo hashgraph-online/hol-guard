@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -53,9 +54,9 @@ def test_an_oversized_connector_environment_leaves_an_ordinary_queue_input(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     limit = native_hook_adapter._MAX_REQUEST_BYTES
-    # Keep the mandatory path field within the reduced transport budget.
-    monkeypatch.setenv("PATH", "/daemon/bin")
-    monkeypatch.setenv("EXAMPLE_OVERSIZED_VALUE", "a" * limit)
+    # Exercise the frame limit without exceeding the Windows variable size limit.
+    environment = {**os.environ, "PATH": "/daemon/bin", "EXAMPLE_OVERSIZED_VALUE": "a" * limit}
+    monkeypatch.setattr(os, "environ", environment)
     ordinary = native_hook_adapter.native_review_input(
         "codex",
         {"tool_name": "Read"},
