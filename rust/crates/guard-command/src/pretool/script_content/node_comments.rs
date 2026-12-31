@@ -8,8 +8,9 @@ use std::ops::Range;
 
 /// The comments of `source`, in order. Where the scan cannot tell a division
 /// from a regular expression that matters, or a string is left open, it stops:
-/// what follows stays in the text. None at all when the source holds markup,
-/// whose text follows other rules.
+/// what follows stays in the text. It stops where markup may begin too, whose
+/// text follows other rules, and reports none at all once it has read a tag's
+/// end.
 pub(super) fn ranges(source: &str) -> Vec<Range<usize>> {
     let bytes = source.as_bytes();
     let mut found = Vec::new();
@@ -17,6 +18,7 @@ pub(super) fn ranges(source: &str) -> Vec<Range<usize>> {
     let mut templates: Vec<usize> = Vec::new();
     // The last byte that is no space and no comment.
     let mut before: Option<usize> = None;
+    let last_tag = last_tag_end(source);
     // Node leaves out a first line that names an interpreter.
     let mut at = if source.trim_start_matches('\u{feff}').starts_with("#!") {
         line_end(source, 0)
@@ -49,6 +51,13 @@ pub(super) fn ranges(source: &str) -> Vec<Range<usize>> {
                 found.push(at..end);
                 at = end;
                 continue;
+            }
+            // Inside markup a quote or `/*` is text, so nothing after the first
+            // tag can be read by these rules.
+            b'<' if last_tag.is_some_and(|end| end > at)
+                && !divides(source, &found, before, at) =>
+            {
+                return found;
             }
             b'/' => match slash(source, &found, before, at) {
                 Some(end) => end,
@@ -99,6 +108,33 @@ pub(super) fn ranges(source: &str) -> Vec<Range<usize>> {
 
 fn markup(comment: &[u8]) -> bool {
     comment.windows(2).any(|pair| matches!(pair, b"</" | b"/>"))
+}
+
+/// Where the last text stands that could end a tag, as in `</b>` or `<b />`,
+/// with any space or comment inside it. A string may hold it as well.
+fn last_tag_end(source: &str) -> Option<usize> {
+    let space = |letter: char| letter.is_whitespace() || letter == '\u{feff}';
+    source
+        .rmatch_indices(['<', '>'])
+        .find(|&(at, sign)| {
+            if sign == "<" {
+                return source[at + 1..].trim_start_matches(space).starts_with('/');
+            }
+            let text = source[..at].trim_end_matches(space);
+            // A line comment may stand between the two, on the line before.
+            text.ends_with('/')
+                || source[text.len()..at].contains(['\n', '\r', '\u{2028}', '\u{2029}'])
+        })
+        .map(|(at, _)| at + 1)
+}
+
+/// Whether what stands before the sign at `at` is surely a value on the same
+/// line, so the sign compares it or gives it types.
+fn divides(source: &str, comments: &[Range<usize>], before: Option<usize>, at: usize) -> bool {
+    before.is_some_and(|last| {
+        !source[last + 1..at].contains(['\n', '\r', '\u{2028}', '\u{2029}'])
+            && matches!(place(source, comments, before), Place::Value)
+    })
 }
 
 /// Where the line that holds `at` ends, by the rules of the language.
