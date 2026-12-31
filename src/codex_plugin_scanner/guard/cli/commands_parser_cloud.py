@@ -62,6 +62,7 @@ def _configure_guard_cloud_parsers(
     inbox = connect_parser.add_mutually_exclusive_group()
     inbox.add_argument("--cluster-inbox", help=argparse.SUPPRESS)
     inbox.add_argument("--inbox-setup", action="store_true", help=argparse.SUPPRESS)
+    connect_parser.add_argument("--hosted-network", action="store_true", help=argparse.SUPPRESS)
     connect_parser.add_argument(
         "--ci-safe",
         action="store_true",

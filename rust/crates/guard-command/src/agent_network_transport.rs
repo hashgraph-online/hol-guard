@@ -182,6 +182,25 @@ pub fn request(operation: BrokerOperation<'_>, capability: &str, body: Vec<u8>) 
     exchange(endpoint.to_owned(), "POST", headers, Some(body), 16 * 1024)
 }
 
+/// Probe the public route before requesting sign-in. Never send a credential.
+pub fn inbox_reachable() -> bool {
+    let request = GuardSyncRequest {
+        url: "https://hol.org/registry/api/v1/agent-runtimes/me".into(),
+        method: "GET".into(),
+        headers: BTreeMap::from([("Accept".into(), "application/json".into())]),
+        ..Default::default()
+    };
+    let body = match egress_broker::exchange(EgressClass::Cloud, &request, 10.0, 0, 4096) {
+        Err(SyncHttpError::Http {
+            status: 401, body, ..
+        }) => body,
+        Ok(response) if response.status == 401 => response.body_bytes,
+        _ => return false,
+    };
+    serde_json::from_slice::<serde_json::Value>(&body)
+        .is_ok_and(|value| value["error"]["code"] == "AUTH_REQUIRED")
+}
+
 fn exchange(
     url: String,
     method: &str,

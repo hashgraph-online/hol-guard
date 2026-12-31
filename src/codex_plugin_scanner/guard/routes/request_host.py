@@ -29,6 +29,7 @@ from ..store import GuardStore
 from .request_state import (
     _STATE_LIMIT_BYTES,
     _PersistedMapping,
+    _process_alive,
     _ReplayDiscoveryJobs,
     _ReplayState,
     _SyncedLock,
@@ -76,6 +77,24 @@ def _republish_trust_status(guard_home: Path) -> Callable[[dict[str, object]], N
         republish_guard_daemon_trust_status(guard_home, trust_status)
 
     return republish
+
+
+def _listener_alive(pid: object) -> bool:
+    if os.name != "nt":
+        return _process_alive(pid)
+    if not isinstance(pid, int) or not 0 < pid <= 0xFFFFFFFF:
+        return False
+    # os.kill(pid, 0) can terminate a process on Windows.
+    import _winapi
+
+    try:
+        handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+    except OSError:
+        return False
+    try:
+        return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
+    finally:
+        _winapi.CloseHandle(handle)
 
 
 def _replay_server_class() -> type:
@@ -165,23 +184,51 @@ def _replay_server_class() -> type:
             # The edge names the daemon it serves; this process is short-lived.
             return self._replay_daemon_pid or os.getpid()
 
+        def _connect_state(self, field: str) -> dict[str, object] | None:
+            # The browser listener belongs to a bridge process, not the daemon.
+            # Never return a dead listener's URL or expose the private lease.
+            with self._replay_state.lock:
+                value = self._replay_state.get(field)
+                if not isinstance(value, dict):
+                    return None
+                lease = value.pop("_listener", None)
+                if value.get("state") not in ("starting", "running"):
+                    return value
+                published = load_runtime_identity(self.store.guard_home).get("session_id", "")
+                if published != self.runtime_session_id:
+                    return None
+                if isinstance(lease, dict) and lease.get("daemon") == published:
+                    deadline = lease.get("deadline")
+                    if (
+                        isinstance(deadline, (float, int))
+                        and time.time() < deadline
+                        and (value["state"] == "starting" or _listener_alive(lease.get("pid")))
+                    ):
+                        return value
+                return None
+
+        def _save_connect_state(self, field: str, value: dict[str, object] | None) -> None:
+            if value and value.get("state") in ("starting", "running"):
+                duration = 150 if value["state"] == "starting" else _BACKGROUND_LIMIT_SECONDS
+                lease = {"daemon": self.runtime_session_id, "pid": os.getpid(), "deadline": time.time() + duration}
+                value = {**value, "_listener": lease}
+            self._replay_state.set(field, value)
+
         @property
         def guard_cloud_connect_state(self) -> dict[str, object] | None:  # pyright: ignore[reportIncompatibleVariableOverride]
-            value = self._replay_state.get("guard_cloud_connect_state")
-            return value if isinstance(value, dict) else None
+            return self._connect_state("guard_cloud_connect_state")
 
         @guard_cloud_connect_state.setter
         def guard_cloud_connect_state(self, value: dict[str, object] | None) -> None:  # pyright: ignore[reportIncompatibleVariableOverride]
-            self._replay_state.set("guard_cloud_connect_state", value)
+            self._save_connect_state("guard_cloud_connect_state", value)
 
         @property
         def package_firewall_connect_state(self) -> dict[str, object] | None:  # pyright: ignore[reportIncompatibleVariableOverride]
-            value = self._replay_state.get("package_firewall_connect_state")
-            return value if isinstance(value, dict) else None
+            return self._connect_state("package_firewall_connect_state")
 
         @package_firewall_connect_state.setter
         def package_firewall_connect_state(self, value: dict[str, object] | None) -> None:  # pyright: ignore[reportIncompatibleVariableOverride]
-            self._replay_state.set("package_firewall_connect_state", value)
+            self._save_connect_state("package_firewall_connect_state", value)
 
         # The extension-control service is the resident's, one per Guard home.
         @property
