@@ -17,7 +17,11 @@ fn a_program_that_saves_data_writes_no_code() {
         "const { promises: fs } = require('fs');\nawait fs.writeFile('a.txt', text);",
         "const fs = require('fs').promises;\nawait fs.unlink('a.txt');",
         "const fs = require('fs'), path = require('path');\nfs.rmSync(path.join(__dirname, 'a.db'));",
+        "const http = require('http'), fs = require('fs');\nfs.readFile(name, done);",
+        "const a=require('http'),fs=require('node:fs'),b=require('path');fs.writeFileSync('a.txt', text);",
         "require('fs').writeFileSync('a.csv', rows);",
+        "const fs = require('fs'), fsp = require('fs/promises');\nfsp.writeFile('a.csv', rows);",
+        "const fs = require('fs'), fsp = fs.promises, http = require('http');\nfsp.unlink('a.csv');",
         "const fs = require('fs');\nawait fs.promises.writeFile('a.csv', rows);",
         "const fs = require('fs');\nconst FILE = path.join(process.cwd(), 'todos.json');\n\
          if (fs.existsSync(FILE)) { fs.readFileSync(FILE); }\nfs.writeFileSync(FILE, text);",
@@ -86,6 +90,21 @@ fn a_program_that_may_replace_code_is_seen() {
         }
     }
     assert!(missed.is_empty(), "{missed:#?}");
+    for source in [
+        "const a = require('a'), fs = require('fs'); fs.copyFileSync('a.txt', 'helper.js');",
+        "const a = require('a'), files = require('fs'); files[name]('helper.js', text);",
+        "const a = require('a'), fs = require('fs'), go = fs; go[name]('helper.js', text);",
+        "const a = require('a'), { cpSync: copy } = require('fs'); copy('a.txt', 'helper.js');",
+        "const a = require('a'), save = require('fs').writeFileSync; save('helper.js', text);",
+        "function run(a, fs = require('fs')) { fs.copyFileSync('a.txt', 'helper.js'); }",
+        "const run = (a, io) => io.copyFileSync('a.txt', 'helper.js');\nlet fs;\nrun(0, fs = require('fs'), 0);",
+        "const a = 1; run(0, fs = require('fs'), 0); function run(a, io) { io.copyFileSync('a.txt', 'helper.js'); }",
+        "const fs = require('fs');\nrun(0, fs = require('fs'), 0); function run(a, io) { io.copyFileSync('a.txt', 'helper.js'); }",
+        "run('const a', fs = require('fs'), 0); function run(a, io) { io.copyFileSync('a.txt', 'helper.js'); }",
+        "const all = [0, fs = require('fs'), 0]; all[1].copyFileSync('a.txt', 'helper.js');",
+    ] {
+        assert!(writes(source), "{source}");
+    }
     assert!(writes("export { cp } from 'fs';"));
     assert!(writes(
         "import { writeFile as save } from 'fs';\nsave('helper.js', text);"
