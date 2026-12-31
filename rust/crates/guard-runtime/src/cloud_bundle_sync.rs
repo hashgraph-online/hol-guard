@@ -422,7 +422,7 @@ fn sync_blood_index(store: &BundleStore) -> Result<(), SyncError> {
         .as_ref()
         .and_then(|_| old.as_ref()?["payloadHash"].as_str());
     let set_index_digest = |raw: &Value| {
-        if !crate::runtime_known_vulnerable::uses_blood(&store.guard_home) {
+        if !crate::runtime_known_vulnerable::checks_blood(&store.guard_home) {
             return Ok(());
         }
         set_digest(

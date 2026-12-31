@@ -4,7 +4,7 @@ use crate::blood_free_list::{
     clear_compiler_version, notice_covers, same_commit, Problem, ProblemList,
 };
 use crate::blood_index::VerifiedIndex;
-use crate::blood_releases::{self, source_address, Policy};
+use crate::blood_releases::{self, project_names, source_address, Policy};
 use crate::local_supply_chain::SupplyChainStore;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -63,11 +63,23 @@ fn rank(decision: &str) -> u8 {
 impl Lists<'_> {
     /// Known problems, contents that differ and the rules of the workspace.
     /// "Nobody checked this version" alone is counted, not reported.
-    fn reasons(&self, package: &Outside) -> (Vec<Reason>, Vec<String>) {
+    /// A package that several projects use gets the strictest of their answers.
+    fn reasons(&self, package: &Outside, root: &Path) -> (Vec<Reason>, Vec<String>) {
+        let answers = package.folders().into_iter().map(|folder| {
+            let mut names = project_names(Some(&root.join(folder)));
+            names.extend(folder_name(root));
+            self.reasons_in(package, &self.policy.for_projects(names))
+        });
+        answers
+            .max_by_key(|(reasons, _)| (reasons.first().map(|r| rank(r.decision)), reasons.len()))
+            .unwrap_or_default()
+    }
+
+    fn reasons_in(&self, package: &Outside, policy: &Policy) -> (Vec<Reason>, Vec<String>) {
         let mut reasons: Vec<Reason> = Vec::new();
         // The rules for a package hold without an index as well.
         for (code, message) in
-            blood_releases::findings(self.index.as_ref(), &package.target, self.now, &self.policy)
+            blood_releases::findings(self.index.as_ref(), &package.target, self.now, policy)
         {
             if matches!(
                 code,
@@ -205,6 +217,10 @@ fn row(name: &str, version: &str, reasons: &[Reason]) -> Map<String, Value> {
     }
 }
 
+fn folder_name(folder: &Path) -> Option<String> {
+    Some(folder.file_name()?.to_str()?.to_lowercase())
+}
+
 /// A name for a package HOL does not know. It stays the same for a project
 /// and does not reveal the package outside this machine.
 fn private_name(workspace: &Path, name: &str) -> String {
@@ -252,14 +268,7 @@ pub fn check(
     let list = raw_list
         .as_ref()
         .and_then(|raw| crate::blood_free_list::verify(raw, now, true));
-    let mut policy = blood_releases::workspace_policy(
-        store,
-        now,
-        &root
-            .file_name()
-            .and_then(|name| Some(vec![name.to_str()?.to_lowercase()]))
-            .unwrap_or_default(),
-    );
+    let mut policy = blood_releases::workspace_policy(store, now, &[]);
     let notices = index
         .as_ref()
         .and(raw_index.as_ref())
@@ -318,7 +327,7 @@ fn evaluate(lists: &Lists<'_>, contents: &Contents, root: &Path, decision: Optio
         {
             unchecked += 1;
         }
-        let (reasons, pages) = lists.reasons(package);
+        let (reasons, pages) = lists.reasons(package, root);
         if reasons.is_empty() {
             continue;
         }

@@ -104,6 +104,7 @@ fn warning(
             .unwrap_or_default()
     };
     let mut unread = false;
+    let mut unread_update = false;
     let mut resolves_dependencies = false;
     let mut policies: Vec<(Vec<String>, Policy)> = Vec::new();
     let mut items = Vec::new();
@@ -120,6 +121,7 @@ fn warning(
             policies.push((step.projects, policy));
             policies.len() - 1
         });
+        unread_update |= unread && step.updates;
         resolves_dependencies |= step.updates && policies[number].1.requires_refresh();
         items.extend(step.targets.into_iter().map(|target| (number, target)));
     }
@@ -203,7 +205,8 @@ fn warning(
         warnings.push(POLICY_REFRESH_MESSAGE.to_owned());
         block = true;
     }
-    if unread && outside && warnings.is_empty() {
+    // An update can bring in packages that no file names yet.
+    if unread && (outside || unread_update) && warnings.is_empty() {
         let ruled = read("oauth_local_credentials")
             .and_then(|scope| bundle(scope["workspace_id"].as_str()?))
             .is_some_and(|raw| names_blood_rule(&raw, now));
@@ -303,6 +306,12 @@ mod tests {
         ] {
             assert_eq!(names(command), bad, "{command}");
         }
+        let mut nested = "blood pkg add github:example-org/bad@v1".to_owned();
+        for _ in 0..8 {
+            let quoted = nested.replace('\\', "\\\\").replace('"', "\\\"");
+            nested = format!("sh -c \"{quoted}\"");
+        }
+        assert_eq!(names(&nested), bad);
         assert!(names("blood pkg remove old && blood test").is_empty());
         assert!(names("sh -c 'blood pkg remove old' && bash run.sh").is_empty());
     }

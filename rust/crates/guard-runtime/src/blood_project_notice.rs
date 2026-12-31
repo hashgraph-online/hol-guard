@@ -12,6 +12,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const LIST_NOTICE: &str = "blood-list-notice";
 const LIST_NOTICE_TEXT: &str = "Guard downloads a list of known Blood problems from hol.org and checks it on this machine. It does not send what you install.";
 
+/// Present once Guard has checked a Blood project, with or without Blood here.
+const PROJECT_MARK: &str = "blood-project-checked";
+
 /// What this machine knows about published compiler notices.
 #[derive(Default)]
 struct Notices {
@@ -77,6 +80,11 @@ pub(crate) fn uses_blood(guard_home: &Path) -> bool {
         || on_path()
 }
 
+/// Whether the index of the workspace can change a result on this machine.
+pub(crate) fn checks_blood(guard_home: &Path) -> bool {
+    guard_home.join(PROJECT_MARK).exists() || uses_blood(guard_home)
+}
+
 fn dirs_home() -> Option<std::path::PathBuf> {
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     std::env::var_os(name)
@@ -107,7 +115,11 @@ fn first_notice(guard_home: &Path) -> Option<&'static str> {
 /// Say the same in the result of a project check, for a machine where no agent
 /// has run Blood yet.
 pub(crate) fn announce_list(guard_home: &Path, credentials: Option<&Value>, checked: &mut Value) {
-    if checked["present"] != true || credentials.and_then(workspace_id).is_some() {
+    if checked["present"] != true {
+        return;
+    }
+    if credentials.and_then(workspace_id).is_some() {
+        let _ = std::fs::write(guard_home.join(PROJECT_MARK), "");
         return;
     }
     if let (Some(text), Some(warnings)) =

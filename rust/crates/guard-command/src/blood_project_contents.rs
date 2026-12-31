@@ -36,21 +36,24 @@ pub fn is_unrelated(workspace: &Path, relative: &str) -> bool {
     name == LOCK && !names_lock(workspace, relative)
 }
 
-/// Whether a `package.lock` is Blood's, told from its first bytes so that size
-/// does not hide it. One Guard cannot open counts beside a Blood project.
+/// Whether a `package.lock` is Blood's, told from how it starts so that size
+/// does not hide it. Blanks and comments may come first. One Guard cannot open,
+/// or that holds nothing else, counts beside a Blood project.
 fn names_lock(workspace: &Path, relative: &str) -> bool {
     let Some(file) = resolve_path_within_workspace(workspace, relative) else {
         return false;
     };
     let mut start = Vec::new();
-    match crate::pretool::regular_file::open_regular(&file)
-        .and_then(|open| open.take(4096).read_to_end(&mut start))
-    {
-        Ok(_) => is_lock(&String::from_utf8_lossy(&start)),
-        Err(_) => MANIFESTS
-            .iter()
-            .any(|name| file.with_file_name(name).is_file()),
+    let opened = crate::pretool::regular_file::open_regular(&file)
+        .and_then(|open| open.take(MAX_LOCK_BYTES).read_to_end(&mut start));
+    let text = String::from_utf8_lossy(&start);
+    let text = without_comments(&text);
+    if opened.is_ok() && !text.trim_start_matches('\u{feff}').trim().is_empty() {
+        return is_lock(&text);
     }
+    MANIFESTS
+        .iter()
+        .any(|name| file.with_file_name(name).is_file())
 }
 
 fn read(workspace: &Path, relative: &str, limit: u64) -> Option<String> {
@@ -70,6 +73,40 @@ pub(super) struct Contents {
 pub(super) struct Outside {
     pub target: Map<String, Value>,
     pub commit: Option<String>,
+    /// The folders whose lock file names it.
+    locked: BTreeSet<PathBuf>,
+    /// The folders whose `package.blood` names it.
+    declared: BTreeSet<PathBuf>,
+}
+
+impl Outside {
+    /// The folders of the projects that use the package. A lock file speaks for
+    /// its own folder when no project below it names the package.
+    pub fn folders(&self) -> Vec<&Path> {
+        let shared = self.locked.iter().filter(|lock| {
+            let covered = |dir: &PathBuf| dir.starts_with(lock);
+            !self.declared.iter().any(covered)
+        });
+        self.declared
+            .iter()
+            .chain(shared)
+            .map(PathBuf::as_path)
+            .collect()
+    }
+
+    fn hash(&self) -> Option<String> {
+        pinned_hash(&self.target)
+    }
+}
+
+fn pinned_hash(target: &Map<String, Value>) -> Option<String> {
+    let tokens = crate::shell_tokens(target.get("raw_spec")?.as_str()?, false).ok()?;
+    let words: Vec<_> = tokens.iter().map(String::as_str).collect();
+    crate::blood_index::option(&words, "--hash").map(str::to_owned)
+}
+
+fn folder_of(path: &str) -> PathBuf {
+    Path::new(path).parent().unwrap_or(Path::new("")).to_owned()
 }
 
 pub(super) fn warning(code: &str, message: &str, path: Option<&str>) -> Value {
@@ -144,9 +181,9 @@ impl Contents {
                 ));
                 continue;
             };
-            covered.push(Path::new(path).parent().unwrap_or(Path::new("")).to_owned());
+            covered.push(folder_of(path));
             for entry in &entries {
-                contents.add_locked(entry);
+                contents.add_locked(entry, folder_of(path));
             }
         }
         for path in manifests
@@ -172,10 +209,7 @@ impl Contents {
             // A pin the lock does not have yet is the next one to be installed.
             let (targets, complete) = manifest_targets(&file);
             for target in &targets {
-                let target = target_map(target);
-                if !contents.has(&target) {
-                    contents.add(target, None);
-                }
+                contents.declare(target_map(target), folder_of(path));
             }
             if !complete && !covered.iter().any(|dir| Path::new(path).starts_with(dir)) {
                 contents.unread(path);
@@ -184,19 +218,37 @@ impl Contents {
         contents
     }
 
-    /// Whether a package is already listed at the version `target` pins.
-    fn has(&self, target: &Map<String, Value>) -> bool {
-        let Some((repo, folder, kind, pin)) = source_address(target) else {
-            return false;
-        };
-        self.outside.values().any(|known| {
-            source_address(&known.target).is_some_and(|(r, f, k, p)| {
-                (&r, &f) == (&repo, &folder)
-                    && ((k, p) == (kind, pin)
-                        || kind == "rev"
-                            && known.commit.as_deref().is_some_and(|c| same_commit(c, pin)))
+    /// Add a pin of a `package.blood`. A version that is already listed keeps
+    /// one entry, unless the two name different checksums.
+    fn declare(&mut self, target: Map<String, Value>, folder: PathBuf) {
+        let hash = pinned_hash(&target);
+        let same: Vec<String> = self
+            .outside
+            .iter()
+            .filter(|(_, known)| {
+                same_version(known, &target)
+                    && (hash.is_none() || known.hash().is_none() || known.hash() == hash)
             })
-        })
+            .map(|(key, _)| key.clone())
+            .collect();
+        if same.is_empty() {
+            if let Some(added) = self.add(target, None) {
+                added.declared.insert(folder);
+            }
+            return;
+        }
+        for key in same {
+            let Some(mut known) = self.outside.remove(&key) else {
+                continue;
+            };
+            known.declared.insert(folder.clone());
+            if hash.is_none() || known.hash().is_some() {
+                self.outside.insert(key, known);
+            } else if let Some(added) = self.add(target.clone(), known.commit) {
+                added.declared.append(&mut known.declared);
+                added.locked.append(&mut known.locked);
+            }
+        }
     }
 
     fn unread(&mut self, path: &str) {
@@ -207,7 +259,7 @@ impl Contents {
         ));
     }
 
-    fn add_locked(&mut self, entry: &LockEntry) {
+    fn add_locked(&mut self, entry: &LockEntry, folder: PathBuf) {
         // An entry without an address is a folder of the project itself.
         let Some(url) = entry.url.as_deref() else {
             return;
@@ -224,10 +276,12 @@ impl Contents {
             return;
         }
         let target = locked_target(entry, known.as_deref().unwrap_or(url));
-        self.add(target_map(&target), entry.commit.clone());
+        if let Some(added) = self.add(target_map(&target), entry.commit.clone()) {
+            added.locked.insert(folder);
+        }
     }
 
-    fn add(&mut self, target: Map<String, Value>, commit: Option<String>) {
+    fn add(&mut self, target: Map<String, Value>, commit: Option<String>) -> Option<&mut Outside> {
         if target
             .get("source_url")
             .and_then(Value::as_str)
@@ -235,7 +289,7 @@ impl Contents {
             .as_deref()
             == Some(OFFICIAL)
         {
-            return;
+            return None;
         }
         // A tag that was moved gives two entries that differ in the commit only.
         let key = format!(
@@ -246,8 +300,23 @@ impl Contents {
                 .unwrap_or_default(),
             commit.as_deref().unwrap_or_default()
         );
-        self.outside
-            .entry(key)
-            .or_insert(Outside { target, commit });
+        Some(self.outside.entry(key).or_insert(Outside {
+            target,
+            commit,
+            locked: BTreeSet::new(),
+            declared: BTreeSet::new(),
+        }))
     }
+}
+
+/// Whether a listed package is the version `target` pins.
+fn same_version(known: &Outside, target: &Map<String, Value>) -> bool {
+    let (Some((repo, folder, kind, pin)), Some((r, f, k, p))) =
+        (source_address(target), source_address(&known.target))
+    else {
+        return false;
+    };
+    (r, f) == (repo, folder)
+        && ((k, p) == (kind, pin)
+            || kind == "rev" && known.commit.as_deref().is_some_and(|c| same_commit(c, pin)))
 }

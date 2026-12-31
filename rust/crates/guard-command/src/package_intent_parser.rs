@@ -328,6 +328,10 @@ pub(crate) fn blood_installs(
     blood_installs_below(command_text, workspace, home_dir, 0)
 }
 
+/// Each shell inside a shell doubles the quoting, so a command that a machine
+/// can run stays far below this. It only protects the stack.
+const MAX_SHELLS: usize = 64;
+
 fn blood_installs_below(
     command_text: &str,
     workspace: Option<&Path>,
@@ -339,7 +343,7 @@ fn blood_installs_below(
         .flat_map(|segment| {
             let name = segment.tokens.first().map(|word| command_name(word));
             let name = name.as_deref().unwrap_or_default();
-            if matches!(name, "sh" | "bash" | "dash" | "ash" | "zsh") && depth < 4 {
+            if matches!(name, "sh" | "bash" | "dash" | "ash" | "zsh") && depth < MAX_SHELLS {
                 let folder = segment
                     .effective_cwd
                     .as_deref()

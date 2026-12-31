@@ -436,16 +436,23 @@ fn an_exception_can_name_a_commit() {
         ..Default::default()
     };
     let target = json!({"ecosystem":"blood","source_url":"github:Example/Repo","raw_spec":format!("github:Example/Repo --rev {commit}"),"source_revision_kind":"rev","requested_specifier":commit});
-    let code = |rules: &[Rule]| {
-        release_warning(
-            None,
-            target.as_object().unwrap(),
-            1,
-            &preferences(rules, 1, &[]),
-        )
-        .map(|w| w.0)
+    let find = |target: &serde_json::Value, rules: &[Rule]| {
+        let policy = preferences(rules, 1, &[]);
+        release_warning(None, target.as_object().unwrap(), 1, &policy).map(|w| w.0)
     };
     let block = rule("manual", "block");
-    assert_eq!(code(std::slice::from_ref(&block)), Some("blood_rule_stop"));
-    assert_eq!(code(&[block, rule("exception:1", "allow")]), None);
+    assert_eq!(
+        find(&target, std::slice::from_ref(&block)),
+        Some("blood_rule_stop")
+    );
+    let mut rules = [block, rule("exception:1", "allow")];
+    assert_eq!(find(&target, &rules), None);
+    // The same text as a tag is another version, and so is a tag as a commit.
+    for (kind, pin) in [("tag", commit.as_str()), ("rev", "abc1234")] {
+        for rule in &mut rules {
+            rule.version_range_selector = Some(format!("={pin}"));
+        }
+        let other = json!({"ecosystem":"blood","source_url":"github:Example/Repo","raw_spec":format!("github:Example/Repo --{kind} {pin}"),"source_revision_kind":kind,"requested_specifier":pin});
+        assert_eq!(find(&other, &rules), Some("blood_rule_stop"), "{kind}");
+    }
 }

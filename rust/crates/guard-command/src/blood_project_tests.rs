@@ -155,3 +155,81 @@ fn a_result_of_another_ecosystem_stays_without_a_blood_finding() {
     let result = evaluate(&lists, &contents(dir.path()), dir.path(), Some("allow"));
     assert_eq!(result["evaluation"], json!({}));
 }
+
+#[test]
+fn a_lock_behind_blanks_or_a_comment_is_still_read() {
+    for start in ["\n".repeat(5000), "// note\n".into()] {
+        let dir = project(&format!("{start}Lock {{ deps: [] }}\n"));
+        assert!(!is_unrelated(dir.path(), LOCK));
+        assert!(contents(dir.path()).present);
+    }
+}
+
+#[test]
+fn an_address_guard_cannot_read_is_reported() {
+    let dir = project("Lock { deps: [LockedDep { name: \"a\", url: 123 }] }\n");
+    assert_eq!(contents(dir.path()).warnings.len(), 1);
+    let dir = project("Lock { deps: [LockedDep { name: \"a\", path: \"lib\" }] }\n");
+    assert!(contents(dir.path()).warnings.is_empty());
+}
+
+/// A repository with one `package.blood` per folder, each with one pin.
+fn nested(folders: &[(&str, &str)]) -> (tempfile::TempDir, Vec<String>) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    let mut paths = Vec::new();
+    for (folder, hash) in folders {
+        std::fs::create_dir(dir.path().join(folder)).unwrap();
+        let path = format!("{folder}/package.blood");
+        let text = format!("Package {{ deps: [Dep {{ name: \"a\", source: .Git {{ url: \"https://github.com/example-org/a\", tag: \"v1\"{hash} }} }}] }}\n");
+        std::fs::write(dir.path().join(&path), text).unwrap();
+        paths.push(path);
+    }
+    (dir, paths)
+}
+
+#[test]
+fn two_checksums_for_one_version_stay_two_entries() {
+    let hash = |letter: &str| format!(", hash: \"blake3:{}\"", letter.repeat(64));
+    let (a, b) = (hash("a"), hash("b"));
+    for (first, second, expected) in [("", &a, 1), (&*a, &a, 1), (&*a, &b, 2)] {
+        let (dir, paths) = nested(&[("one", first), ("two", second)]);
+        let found = Contents::read(dir.path(), &paths, &[]);
+        assert_eq!(found.outside.len(), expected);
+        let hashed = |package: &Outside| package.target["raw_spec"].to_string().contains("blake3");
+        assert!(found.outside.values().all(hashed));
+    }
+}
+
+#[test]
+fn an_exception_for_one_project_holds_only_where_it_is_the_only_user() {
+    let rule = |id: &str, action: &str, ecosystem: &str| {
+        crate::supply_chain_bundle::SupplyChainBundlePolicyRule {
+            rule_id: id.into(),
+            enabled: Some(true),
+            action: action.into(),
+            ecosystem_selector: Some(ecosystem.into()),
+            package_selector: Some("example-org/a".into()),
+            version_range_selector: Some("=v1".into()),
+            ..Default::default()
+        }
+    };
+    let mut allowed = rule("exception:1", "allow", "blood-project-v1");
+    allowed.harness_selector = Some("app".into());
+    allowed.expires_at = Some("2100-01-01T00:00:00Z".into());
+    let lists = Lists {
+        index: None,
+        list: None,
+        notices: None,
+        policy: blood_releases::policy_for_tests(&[rule("manual", "block", "blood"), allowed]),
+        now: 1,
+    };
+    let decision = |folders: &[(&str, &str)]| {
+        let (dir, paths) = nested(folders);
+        let found = Contents::read(dir.path(), &paths, &[]);
+        evaluate(&lists, &found, dir.path(), None)["evaluation"]["decision"].clone()
+    };
+    assert_eq!(decision(&[("app", "")]), "monitor");
+    assert_eq!(decision(&[("other", "")]), "block");
+    assert_eq!(decision(&[("app", ""), ("other", "")]), "block");
+}

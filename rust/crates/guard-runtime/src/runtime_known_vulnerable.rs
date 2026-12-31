@@ -24,7 +24,7 @@ use crate::runtime_known_vulnerable_source as source;
 
 #[path = "blood_project_notice.rs"]
 mod blood_project;
-pub(crate) use blood_project::{announce_list, uses_blood};
+pub(crate) use blood_project::{announce_list, checks_blood, uses_blood};
 
 pub(crate) const RISK_KEY: &str = "runtime_known_vulnerable";
 const FINDING: &str = "native_runtime_known_vulnerable";

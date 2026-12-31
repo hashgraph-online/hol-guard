@@ -11,6 +11,13 @@ pub(crate) use policy::{
     install_policy, names_blood_rule, project_names, workspace_policy, Policy,
 };
 
+#[cfg(test)]
+pub(crate) fn policy_for_tests(
+    rules: &[crate::supply_chain_bundle::SupplyChainBundlePolicyRule],
+) -> Policy {
+    policy::preferences(rules, 1, &[])
+}
+
 type Target = Map<String, Value>;
 pub(crate) const POLICY_UNAVAILABLE: &str = "blood_policy_unavailable";
 pub(crate) const POLICY_REFRESH_MESSAGE: &str =
@@ -272,15 +279,8 @@ fn release_warning(
             }
         }
     }
-    if let Some((repo, folder, _, pin)) = source_address(target) {
-        let name = package_name(&repo, &folder);
-        if policy
-            .exceptions
-            .iter()
-            .any(|(package, version)| package == &name && version == pin)
-        {
-            return review;
-        }
+    if policy.allows(target) {
+        return review;
     }
     let ruled = policy.package_rule(target);
     if let Some(true) = ruled {

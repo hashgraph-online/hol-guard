@@ -39,6 +39,8 @@ pub(crate) fn lock_entries(text: &str) -> Option<Vec<LockEntry>> {
     static FIELD: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?m)(?:^|[,{])[ \t]*(url|ref|commit|rev|path)\s*:\s*"([^"\\\n]*)""#).unwrap()
     });
+    static ADDRESS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?m)(?:^|[,{])\s*url\s*:").unwrap());
     let lock = LOCK.captures(text)?;
     let mut entries = lock[1].trim();
     let mut found = Vec::new();
@@ -61,9 +63,14 @@ pub(crate) fn lock_entries(text: &str) -> Option<Vec<LockEntry>> {
                 .map(|c| c[2].to_owned())
                 .filter(|value| !value.is_empty())
         };
+        let url = field("url");
+        // An address Guard cannot read is not a folder of the project.
+        if url.is_none() && ADDRESS.is_match(block) {
+            return None;
+        }
         found.push(LockEntry {
             name: name[1].to_owned(),
-            url: field("url"),
+            url,
             reference: field("ref"),
             // Older locks name the commit `rev`.
             commit: field("commit").or_else(|| field("rev")),

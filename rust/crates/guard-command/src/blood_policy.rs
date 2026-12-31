@@ -10,14 +10,25 @@ pub(super) const DEVICE: &str = "blood-device-v1";
 /// and leave the exception out.
 pub(super) const PROJECT: &str = "blood-project-v1";
 
-#[derive(Default)]
+/// One allowed version of one package.
+#[derive(Clone)]
+pub(super) struct Exception {
+    /// The folder name of the only project it holds for.
+    project: Option<String>,
+    package: String,
+    version: String,
+}
+
+#[derive(Clone, Default)]
 pub(crate) struct Policy {
     pub report: bool,
     pub(super) checked: bool,
     pub(super) refresh_required: bool,
     pub(super) days: u64,
     pub(super) access: bool,
-    pub(super) exceptions: Vec<(String, String)>,
+    pub(super) exceptions: Vec<Exception>,
+    /// The names of the projects around the package in question.
+    pub(super) projects: Vec<String>,
     /// Rules for one package: name, version or every version, and stop or ask.
     pub(super) rules: Vec<(String, Option<String>, bool)>,
 }
@@ -31,6 +42,37 @@ impl Policy {
     pub(crate) fn without_refresh(mut self) -> Self {
         self.refresh_required = false;
         self
+    }
+
+    /// The same rules for a package of other projects.
+    pub(crate) fn for_projects(&self, projects: Vec<String>) -> Self {
+        Self {
+            projects,
+            ..self.clone()
+        }
+    }
+
+    /// Whether an exception allows exactly this version. Forty hexadecimal
+    /// digits name a commit, which a tag cannot look like. Everything else
+    /// names a tag.
+    pub(super) fn allows(&self, target: &Target) -> bool {
+        let Some((repo, folder, kind, pin)) = source_address(target) else {
+            return false;
+        };
+        let name = package_name(&repo, &folder);
+        let is_commit =
+            |text: &str| text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit());
+        self.exceptions.iter().any(|exception| {
+            exception.package == name
+                && exception
+                    .project
+                    .as_ref()
+                    .is_none_or(|project| self.projects.contains(project))
+                && match kind {
+                    "rev" => is_commit(pin) && exception.version.eq_ignore_ascii_case(pin),
+                    _ => !is_commit(pin) && exception.version == pin,
+                }
+        })
     }
 
     /// Without a current index Guard cannot say which versions were checked.
@@ -242,7 +284,10 @@ pub(super) fn device_only(settings: &Policy, rules: &[Rule], now: u64) -> bool {
 }
 
 pub(super) fn preferences(rules: &[Rule], now: u64, projects: &[String]) -> Policy {
-    let mut policy = Policy::default();
+    let mut policy = Policy {
+        projects: projects.to_vec(),
+        ..Default::default()
+    };
     for rule in rules {
         if rule.enabled != Some(true)
             || rule
@@ -256,18 +301,15 @@ pub(super) fn preferences(rules: &[Rule], now: u64, projects: &[String]) -> Poli
         // Keep catalog findings and other direct-source checks independent.
         let everywhere =
             rule.ecosystem_selector.as_deref() == Some("blood") && rule.harness_selector.is_none();
-        let here = project_exception(rule)
-            && rule
-                .harness_selector
-                .as_ref()
-                .is_some_and(|name| projects.contains(name));
-        if exception(rule) && (everywhere || here) {
+        if exception(rule) && (everywhere || project_exception(rule)) {
             if let (Some(package), Some(tag)) =
                 (&rule.package_selector, &rule.version_range_selector)
             {
-                policy
-                    .exceptions
-                    .push((package.clone(), tag.trim_start_matches('=').to_owned()));
+                policy.exceptions.push(Exception {
+                    project: rule.harness_selector.clone(),
+                    package: package.clone(),
+                    version: tag.trim_start_matches('=').to_owned(),
+                });
             }
         }
         policy.rules.extend(package_rule(rule));

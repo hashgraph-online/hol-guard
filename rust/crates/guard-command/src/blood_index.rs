@@ -47,28 +47,30 @@ pub fn verify<'a>(
     })
 }
 
-/// The parts of an index that change the answer about an added project.
+/// The parts of an index that change the answer about an added project. The
+/// dates and the signature of the download are left out.
 pub fn findings_digest(index: &Value) -> String {
-    let unavailable: Vec<_> = index["packages"]
+    let versions: Vec<_> = index["packages"]
         .as_array()
         .into_iter()
         .flatten()
         .flat_map(|package| {
             let versions = package["versions"].as_array().into_iter().flatten();
-            versions
-                .filter(|v| matches!(v["state"].as_str(), Some("blocked" | "withdrawn" | "moved")))
-                .map(|v| {
-                    (
-                        &package["repository"],
-                        &package["folder"],
-                        &v["tag"],
-                        &v["state"],
-                    )
-                })
+            versions.map(|v| {
+                (
+                    &package["repository"],
+                    &package["folder"],
+                    &v["tag"],
+                    &v["commit"],
+                    &v["state"],
+                    &v["checksum"],
+                )
+            })
         })
         .collect();
     let parts = serde_json::json!([
-        unavailable,
+        versions,
+        index["releases"]["facts"],
         index["releases"]["problems"],
         index["compilerNotices"]
     ]);
@@ -269,7 +271,7 @@ pub(crate) fn finding(
                     "The new Blood version asks for additional access.",
                 );
             }
-        } else {
+        } else if version["state"] != "review" {
             return warn(
                 "blood_unknown_installed",
                 "The installed Blood checksum is unknown.",
@@ -329,6 +331,27 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn a_changed_checksum_or_fact_changes_the_digest_and_a_date_does_not() {
+        let index = json!({
+            "generatedAt": 1,
+            "packages": [{"repository": "example-org/widgets", "folder": "", "versions": [
+                {"tag": "v1", "commit": "c", "state": "clear", "checksum": "a"}
+            ]}],
+            "releases": {"facts": ["AAAA"], "problems": {}},
+            "compilerNotices": []
+        });
+        let changed = |pointer: &str, value: Value| {
+            let mut next = index.clone();
+            *next.pointer_mut(pointer).unwrap() = value;
+            findings_digest(&next) != findings_digest(&index)
+        };
+        assert!(!changed("/generatedAt", json!(2)));
+        assert!(changed("/packages/0/versions/0/checksum", json!("b")));
+        assert!(changed("/packages/0/versions/0/state", json!("moved")));
+        assert!(changed("/releases/facts/0", json!("AAAB")));
+    }
+
+    #[test]
     fn local_blood_findings_bind_revision_folder_checksum_and_access() {
         let mut packages = vec![json!({
             "repository": "example-org/widgets", "folder": "lib",
@@ -380,6 +403,15 @@ mod tests {
         assert_eq!(
             outcome(&packages, "--path lib --installed a --update"),
             Some("blood_access_increase")
+        );
+        assert_eq!(
+            outcome(&packages, "--path lib --installed other --update"),
+            Some("blood_unknown_installed")
+        );
+        packages[0]["versions"][0]["state"] = json!("review");
+        assert_eq!(
+            outcome(&packages, "--path lib --installed other --update"),
+            Some("blood_catalog_review")
         );
         packages[0]["versions"][0]["state"] = json!("blocked");
         assert_eq!(
