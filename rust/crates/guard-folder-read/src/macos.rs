@@ -1,12 +1,13 @@
 //! `getattrlistbulk`, read into owned entries.
 
 use std::ffi::{OsStr, OsString};
-use std::fs::{File, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// One batch. A name is at most 1 KiB, so many entries fit.
 const BATCH_BYTES: usize = 256 * 1024;
@@ -62,18 +63,42 @@ pub struct Entry {
     pub state: Option<State>,
 }
 
-/// When a name in the open folder last changed.
-fn names_changed(folder: &File) -> Option<(i64, i64)> {
-    folder
-        .metadata()
-        .ok()
-        .map(|found| (found.ctime(), found.ctime_nsec()))
+/// Which folder one is, and when a name in it last changed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Stamp {
+    device: u64,
+    inode: u64,
+    changed: (i64, i64),
 }
 
-/// An open folder, and when a name in it last changed before it was opened.
+impl From<Metadata> for Stamp {
+    fn from(found: Metadata) -> Self {
+        Self {
+            device: found.dev(),
+            inode: found.ino(),
+            changed: (found.ctime(), found.ctime_nsec()),
+        }
+    }
+}
+
+fn stamp(folder: &File) -> Option<Stamp> {
+    folder.metadata().ok().map(Stamp::from)
+}
+
+/// Whether a later change to the folder must show in its time. A disk that
+/// keeps whole seconds gives two changes within one second the same time.
+pub(super) fn settled((seconds, nanos): (i64, i64), now: SystemTime) -> bool {
+    nanos != 0
+        || now
+            .duration_since(UNIX_EPOCH)
+            .is_ok_and(|now| i64::try_from(now.as_secs()).is_ok_and(|now| now > seconds + 1))
+}
+
+/// An open folder, and what it was when it was opened. That is not known of
+/// one changed so lately that a further change might not show.
 pub struct Folder {
     file: File,
-    opened: Option<(i64, i64)>,
+    opened: Option<Stamp>,
 }
 
 impl Folder {
@@ -90,7 +115,16 @@ impl Folder {
     /// opened. A batch read before then may describe a file that is gone.
     #[must_use]
     pub fn changed(&self) -> bool {
-        self.opened.is_none() || names_changed(&self.file) != self.opened
+        self.opened.is_none() || stamp(&self.file) != self.opened
+    }
+
+    /// Whether `path` still leads to this folder, with the names it held when
+    /// it was opened. A folder opened ahead of its turn is asked this once its
+    /// turn comes.
+    #[must_use]
+    pub fn unchanged_at(&self, path: &Path) -> bool {
+        let now = std::fs::symlink_metadata(path).ok().map(Stamp::from);
+        now.is_some() && now == self.opened
     }
 }
 
@@ -99,7 +133,7 @@ impl Folder {
 impl From<File> for Folder {
     fn from(file: File) -> Self {
         Self {
-            opened: names_changed(&file),
+            opened: stamp(&file).filter(|stamp| settled(stamp.changed, SystemTime::now())),
             file,
         }
     }

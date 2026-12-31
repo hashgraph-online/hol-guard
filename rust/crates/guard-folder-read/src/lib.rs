@@ -11,9 +11,15 @@
 //! This crate only reads folders. What an answer means is for its caller.
 
 #[cfg(target_os = "macos")]
+mod ahead;
+#[cfg(all(test, target_os = "macos"))]
+mod ahead_tests;
+#[cfg(target_os = "macos")]
 mod macos;
 #[cfg(all(test, target_os = "macos"))]
 mod macos_tests;
 
+#[cfg(target_os = "macos")]
+pub use ahead::{Ahead, Opened};
 #[cfg(target_os = "macos")]
 pub use macos::{Entry, Folder, Identity, Kind, Reader, State};
