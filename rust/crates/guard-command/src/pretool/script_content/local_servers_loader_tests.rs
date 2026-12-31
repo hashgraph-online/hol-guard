@@ -106,6 +106,20 @@ fn a_program_that_hands_on_process_or_hides_a_name_earns_no_port() {
         "const held = Reflect.get(globalThis as any, name);",
         "const name = 'getBuiltin'.concat('Module');",
         "const name = ['getBuiltin', 'Module'].join('');",
+        "function held() { return this.process; }",
+        "function held() { return this?.process?.[name]; }",
+        "const all = (function () { return this; })(); all.process[name]('module');",
+        "(function () { return this; })().process.version;",
+        "(function () { return this['process']; })();",
+        "function held() { const { process: found } = this; return found; }",
+        "function held({ process: found }) { return found; } held(this);",
+        "function held() { return Reflect.get(this, name); }",
+        "function held() { return Object.getOwnPropertyDescriptors(this); }",
+        "function held() { with (this) { return name; } }",
+        "const name = String.fromCharCode(112, 114); held[name];",
+        "const name = Buffer.from('70726f', 'hex').toString(); held[name];",
+        "const name = atob('cHJv'); Reflect.get(held, name);",
+        "const name = 'ssecorp'.split('').reverse().join(); held[name];",
     ] {
         let source = format!("{OPEN}{extra}\n");
         if stays("node server.js", 0, &[&source]) || stays("node server.js", 0, &[OPEN, extra]) {
@@ -130,6 +144,12 @@ fn a_program_that_names_what_it_asks_of_process_keeps_its_port() {
         "const text = ['one', 'two'].join(' ');",
         "const all = [1].concat([2]);",
         "// Hand the work to another process.",
+        "const port = globalThis.process.env.PORT;",
+        "queue.process(async (job) => job.id);",
+        "class Queue { run() { return this.process(this.next); } }",
+        "class Options { constructor(given) { Object.assign(this, given); } }",
+        "const name = Buffer.from('b25l', 'base64').toString();",
+        "const kinds = { '.js': 'text/javascript' }; console.log(kinds[name]);",
     ] {
         let source = format!("{OPEN}{extra}\n");
         if !stays("node server.js", 0, &[&source]) {

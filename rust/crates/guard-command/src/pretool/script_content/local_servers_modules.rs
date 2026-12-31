@@ -90,14 +90,48 @@ static LOOKS_UP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\bReflect\b|\bObject\s*\.\s*(?:values|entries|assign|create|getOwn\w+)\b").unwrap()
 });
 
+/// `process` taken from an object that is not called global. In a function that
+/// is not strict, `this` is the global object, and it may have been handed on.
+/// A method of that name, as `queue.process(job)`, is not meant.
+static PROCESS_OF: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:\b(?P<holder>[\w$]+)|[)\]}])\s*(?:\?\.|\.)\s*process\b\s*(?P<called>\()?")
+        .unwrap()
+});
+static TAKES_PROCESS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?x)
+        \{[^{}]*\bprocess["']?\s*:[^{}]*\}\s*(?:=[^=]|\))
+        | [\[,]\s*["'`]process["'`]\s*[\]),]
+        | \bwith\s*\(\s*this\b
+        | \b(?:Reflect\s*\.\s*\w+|Object\s*\.\s*(?:values|entries|getOwn\w+))\s*\(\s*this\b
+        "#,
+    )
+    .unwrap()
+});
+/// A text that is not written out. Used as the name of a member it may be any.
+static DECODES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"\bfromCharCode\b|\bfromCodePoint\b|\batob\b|\bunescape\b|\bfrom\s*\([^)]*["'`](?i:hex|base64|base64url|binary|latin1|ascii|ucs-?2|utf-?16le)["'`]|\breverse\s*\(\s*\)\s*\.\s*join\b"#,
+    )
+    .unwrap()
+});
+
 /// Whether the program names each member it asks of `process` and of the
 /// global object.
 fn names_process_members(code: &str) -> bool {
     // The usual import keeps the name, so it hands nothing on.
     let code = USUAL_IMPORT.replace_all(code, "");
+    let of_the_global = |found: regex::Captures<'_>| {
+        found.name("called").is_some()
+            || found
+                .name("holder")
+                .is_some_and(|holder| matches!(holder.as_str(), "globalThis" | "global"))
+    };
+    let looks_up = || LOOKS_UP.is_match(&code) || COMPUTED_MEMBER.is_match(&code);
     !HANDS_ON_PROCESS.is_match(&code)
-        && !(RETYPED.is_match(&code)
-            && (LOOKS_UP.is_match(&code) || COMPUTED_MEMBER.is_match(&code)))
+        && PROCESS_OF.captures_iter(&code).all(of_the_global)
+        && !TAKES_PROCESS.is_match(&code)
+        && !((RETYPED.is_match(&code) || DECODES.is_match(&code)) && looks_up())
 }
 static USUAL_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
