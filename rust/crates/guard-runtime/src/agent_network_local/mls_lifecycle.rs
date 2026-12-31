@@ -385,6 +385,15 @@ pub(crate) fn join_material(
             &route.owner,
             Some(&route.recipient),
         )?;
+        if let Some((scope, _, _)) = &state.inbox_offer {
+            state.inbox_endpoint = Some(super::broker::inbox_setup::Endpoint::new(
+                scope,
+                network_id,
+                route.device,
+                route.owner,
+                route.recipient,
+            ));
+        }
     }
     let remaining = Zeroizing::new(
         member

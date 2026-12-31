@@ -1,10 +1,17 @@
 //! Headless counterpart of the dashboard's invited-device setup.
 //! Keep owner credentials, device proofs and pairing material inside Guard.
 use super::*;
+mod questions;
+pub(crate) use questions::Endpoint;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum Step {
+    CheckQuestion {},
+    AnswerQuestion {
+        question_id: String,
+        text: String,
+    },
     RequestDevice {},
     OpenInbox {
         expected_name: String,
@@ -39,6 +46,10 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
     let mut body =
         json!({"profile_version":1,"scope":profiles::scope(&owner),"profile_id":profile});
     match step {
+        Step::CheckQuestion {} => questions::process(home, &owner, None),
+        Step::AnswerQuestion { question_id, text } => {
+            questions::process(home, &owner, Some((question_id, text)))
+        }
         Step::RequestDevice {} => {
             body["action"] = json!("request_device");
             let pending = profiles::manage(home, &body)?;
@@ -58,7 +69,7 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
             if !profiles::valid_name(&body["expected_name"]) {
                 return Err(invalid());
             }
-            let (status, package) = mls_lifecycle::inbox_package(home, profile);
+            let (status, package) = mls_lifecycle::inbox_package(home, &profiles::scope(&owner));
             if status != 200 {
                 return Err((status, package));
             }
@@ -120,7 +131,11 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
             }
             invite["confirmed_owner_fingerprint_sha256"] =
                 json!(confirmed_owner_fingerprint_sha256);
-            match core::join(home, &invite) {
+            match core::join_selected(
+                home,
+                &invite,
+                Some((&profiles::scope(&owner), &join_request)),
+            ) {
                 (201 | 202, receipt) => {
                     Ok(json!({"state":"joined","network_id":receipt["network_id"]}))
                 }

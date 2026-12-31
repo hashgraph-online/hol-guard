@@ -32,6 +32,8 @@ pub(crate) fn fresh() -> State {
         #[cfg(feature = "agent_network_mls")]
         inbox_offer: None,
         #[cfg(feature = "agent_network_mls")]
+        inbox_endpoint: None,
+        #[cfg(feature = "agent_network_mls")]
         mls_send_windows: Default::default(),
         #[cfg(feature = "agent_network_mls")]
         membership_outbox: Vec::new(),
@@ -248,6 +250,19 @@ pub(crate) fn join(home: &Path, body: &Value) -> (u16, Value) {
 }
 
 pub(super) fn join_enabled(home: &Path, body: &Value) -> (u16, Value) {
+    join_selected(home, body, None)
+}
+
+pub(super) fn join_selected(
+    home: &Path,
+    body: &Value,
+    inbox: Option<(&str, &Value)>,
+) -> (u16, Value) {
+    if inbox.is_some() {
+        if let Err(answer) = gate(home) {
+            return answer;
+        }
+    }
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -392,6 +407,24 @@ pub(super) fn join_enabled(home: &Path, body: &Value) -> (u16, Value) {
         #[cfg(feature = "agent_network_mls")]
         membership_routing: None,
     });
+    #[cfg(feature = "agent_network_mls")]
+    match inbox {
+        None => state.inbox_offer = None,
+        Some((scope, request)) => {
+            if !state
+                .inbox_offer
+                .as_ref()
+                .is_some_and(|(bound, _, package)| {
+                    scope == bound && request["key_package"].as_str() == Some(package.as_str())
+                })
+                || body["reply_route"]["recipient"].as_str().is_none()
+                || body["reply_route"]["recipient"] != request["relay_uaid"]
+                || state.inbox_endpoint.is_some()
+            {
+                return (409, json!({"error":"inbox_invitation_changed"}));
+            }
+        }
+    }
     #[cfg(feature = "agent_network_mls")]
     if let Err(answer) = crate::agent_network_local::join_material(
         home,

@@ -346,6 +346,14 @@ export function NetworkContextPanel({ answer, initialProject, suggestion, setup,
       const destinationDevice = shown && !isWork && recipients.find(r => r.key_id === sender);
       const work = isWork && shown ? preview.work : null;
       let previewLabel = "Preview note";
+      let kind = "Context note";
+      if (proposal.package.disclosure_class === "question-v1") {
+        kind = "Question";
+        previewLabel = "Read question";
+      } else if (proposal.package.disclosure_class === "answer-v1") {
+        kind = "Reply";
+        previewLabel = "Read reply";
+      }
       let admissionLabel = "Add to project";
       if (isWork) {
         previewLabel = "Review request";
@@ -359,15 +367,15 @@ export function NetworkContextPanel({ answer, initialProject, suggestion, setup,
       return <div key={digest ?? id} className="rounded-xl border border-slate-200 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="font-medium text-brand-dark">{isWork ? "Work request" : "Context note"}</p>
+            <p className="font-medium text-brand-dark">{isWork ? "Work request" : kind}</p>
             {sender && <p className="mt-1 break-all text-sm font-medium text-brand-dark">From <bdi>{sender}</bdi></p>}
             {shown && preview.profile && <div className="mt-1 break-words text-sm">
               Sent as <bdi className="font-medium">{preview.profile.name}</bdi> · Name supplied by the sending device
               <details><summary>Profile at send time</summary><code className="break-all">{preview.profile.profile_tag}</code></details>
             </div>}
-            {!isWork && <p className="mt-1 break-all text-sm text-slate-600">
+            {!isWork && <details className="mt-1 break-all text-sm text-slate-600"><summary>Message details</summary>
               <bdi>{proposal.package.disclosure_class}</bdi> · revision {proposal.package.revision} · Package <bdi>{id}</bdi>
-            </p>}
+            </details>}
             {isWork && proposal.state === "admitted" && <p className="mt-1 text-sm">Open Work to check the request. Execution needs separate approval.</p>}
             {!sender && <p className="mt-1 text-sm text-slate-600">Locally staged · Sender unverified</p>}
             {restoredScope && proposal.state === "quarantined" && <p className="mt-1 text-sm text-slate-600">Bound project · {projectLabel(restoredScope)}</p>}

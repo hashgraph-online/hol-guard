@@ -65,6 +65,9 @@ pub(crate) struct State {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     inbox_offer: Option<(String, i64, String)>,
     #[cfg(feature = "agent_network_mls")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inbox_endpoint: Option<broker::inbox_setup::Endpoint>,
+    #[cfg(feature = "agent_network_mls")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     membership_outbox: Vec<broker::membership_outbox::PendingMembership>,
     #[cfg(feature = "agent_network_mls")]
