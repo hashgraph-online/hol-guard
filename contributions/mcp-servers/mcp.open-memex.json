@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.open-memex",
+  "version": "1.0.0",
+  "name": "open-memex",
+  "description": "Open Memex stores notes in local Markdown files and shares them across editors. Once enabled, Guard asks before writing memory or proposing changes to a shared repository. Searches and other reads keep your existing policy.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.stoneskin",
+    "displayName": "stoneskin",
+    "url": "https://github.com/stoneskin/open-memex"
+  },
+  "icon": { "kind": "none" },
+  "homepage": "https://github.com/stoneskin/open-memex",
+  "license": "Apache-2.0",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "open-memex"
+  },
+  "riskClasses": [
+    "local-file-write",
+    "local-data-access",
+    "external-shared-state-write"
+  ],
+  "tools": [
+    { "name": "memory_add", "state": "review" },
+    { "name": "memory_search", "state": "inherit" },
+    { "name": "memory_recall", "state": "inherit" },
+    { "name": "memory_list", "state": "inherit" },
+    { "name": "memory_status", "state": "inherit" },
+    { "name": "memory_workingstate", "state": "review" },
+    { "name": "memory_useful", "state": "review" },
+    { "name": "memory_propose", "state": "review" },
+    { "name": "memory_pr_status", "state": "inherit" },
+    { "name": "memory_forget", "state": "review" },
+    { "name": "memory_submit", "state": "review" },
+    { "name": "memory_promote", "state": "review" },
+    { "name": "memory_resolve", "state": "review" },
+    { "name": "memory_supersede", "state": "review" },
+    { "name": "other", "state": "inherit" }
+  ],
+  "referenceUrls": [
+    "https://github.com/stoneskin/open-memex",
+    "https://www.npmjs.com/package/open-memex"
+  ],
+  "saferAlternatives": [
+    "Use memory_search to check existing notes before approving a new one. Review memory_workingstate even for reads because the same tool can write session notes.",
+    "Check the draft and target repository before approving memory_submit or memory_propose."
+  ]
+}
