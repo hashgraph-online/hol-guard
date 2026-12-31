@@ -45,12 +45,15 @@ const SKIPPED: [&str; 6] = [
     "venv",
     "__pycache__",
 ];
-/// Credential folders under the home folder, searched two levels deep.
+/// Credential folders under the home folder, searched two levels deep. A
+/// folder that keeps its keys deeper is listed beside the one that holds it:
+/// reading every store further down meets large caches on each search.
 const HOME_STORES: &[&str] = &[
     ".ssh",
     ".aws",
     ".config/gh",
     ".docker",
+    ".docker/contexts/tls",
     ".kube",
     ".gnupg",
     ".azure",

@@ -187,6 +187,29 @@ fn every_credential_file_of_the_home_folder_is_known() {
 }
 
 #[test]
+fn the_deepest_key_of_each_store_is_known() {
+    let (_root, home) = homes();
+    let plain = home.join("work/plain");
+    let alias = plain.join("src/linked.txt");
+    for name in [
+        ".docker/contexts/tls/0a1b/docker/key.pem",
+        ".config/gcloud/legacy_credentials/account/adc.json",
+        ".aws/sso/cache/token.json",
+        ".gnupg/private-keys-v1.d/0A1B.key",
+    ] {
+        let path = home.join(name);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("store");
+        std::fs::write(&path, "placeholder\n").expect("key");
+        assert_eq!(action("grep -rn . src", &home, &plain), "allow", "{name}");
+        std::fs::hard_link(&path, &alias).expect("link");
+        for command in ["grep -rn . src", "cat src/linked.txt"] {
+            assert_ne!(action(command, &home, &plain), "allow", "{name}: {command}");
+        }
+        std::fs::remove_file(&alias).expect("unlink");
+    }
+}
+
+#[test]
 fn a_crowded_store_does_not_hide_the_home_folders_files() {
     let (_root, home) = homes();
     let plain = home.join("work/plain");
