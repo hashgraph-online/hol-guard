@@ -7,12 +7,17 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::{Entry, Folder, Reader};
 
 /// With more of them a walk of 320,000 entries was no faster.
 const HELPERS: usize = 3;
+/// The most helpers of all walks together. One that a slow disk holds counts
+/// until it ends, so walks that gave up on that disk leave no more than these.
+const ALL_HELPERS: usize = 2 * HELPERS;
+static RUNNING: AtomicUsize = AtomicUsize::new(0);
 /// The most folders held open ahead of the walk. A process may have only
 /// 256 files open.
 const AHEAD: usize = 24;
@@ -43,6 +48,27 @@ impl Opened {
     #[must_use]
     pub fn into_parts(self) -> (Folder, Vec<Entry>) {
         (self.folder, self.batch)
+    }
+}
+
+/// One helper of those that may run at a time.
+pub(crate) struct Place(&'static AtomicUsize);
+
+impl Place {
+    /// `None` when `most` are taken.
+    pub(crate) fn take(taken: &'static AtomicUsize, most: usize) -> Option<Self> {
+        taken
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                (count < most).then_some(count + 1)
+            })
+            .ok()
+            .map(|_| Self(taken))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -77,7 +103,8 @@ pub struct Ahead<T: Send + 'static> {
 }
 
 impl<T: Send + 'static> Ahead<T> {
-    /// If no thread is to be had, no folder is opened ahead.
+    /// If no thread is to be had, or earlier walks still hold every place, no
+    /// folder is opened ahead.
     #[must_use]
     pub fn start(pending: Vec<Named<T>>) -> Self {
         let shared = Arc::new(Shared {
@@ -91,9 +118,16 @@ impl<T: Send + 'static> Ahead<T> {
             ready: Condvar::new(),
         });
         for _ in 0..HELPERS {
+            let Some(place) = Place::take(&RUNNING, ALL_HELPERS) else {
+                break;
+            };
             let shared = Arc::clone(&shared);
             let helper = std::thread::Builder::new().name("guard-folders".into());
-            if helper.spawn(move || help(&shared)).is_err() {
+            let run = move || {
+                let _place = place;
+                help(&shared);
+            };
+            if helper.spawn(run).is_err() {
                 break;
             }
         }
@@ -143,8 +177,13 @@ impl<T: Send + 'static> Ahead<T> {
 /// wait for them: a slow disk may hold one long after a limit was reached.
 impl<T: Send + 'static> Drop for Ahead<T> {
     fn drop(&mut self) {
-        self.shared.work().over = true;
+        let mut work = self.shared.work();
+        work.over = true;
+        let ready = std::mem::take(&mut work.ready);
+        drop(work);
         self.shared.wanted.notify_all();
+        // A helper that is held must not keep these open as well.
+        drop(ready);
     }
 }
 
@@ -160,7 +199,7 @@ impl<T> Drop for Taken<'_, T> {
     fn drop(&mut self) {
         let mut work = self.shared.work();
         work.busy -= 1;
-        if let Some(named) = self.named.take() {
+        if let Some(named) = self.named.take().filter(|_| !work.over) {
             work.ready.push_back((named, self.opened.take()));
         }
         drop(work);

@@ -2,8 +2,10 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicUsize;
 use std::time::{Duration, Instant};
 
+use crate::ahead::Place;
 use crate::macos_tests::Scratch;
 use crate::{Ahead, Opened, Reader};
 
@@ -113,4 +115,18 @@ fn a_folder_is_used_only_if_nothing_about_it_changed() {
     fs::remove_dir(&folder).unwrap();
     symlink(&moved, &folder).unwrap();
     assert!(opened.unchanged_at(&folder).is_none(), "a link is there");
+}
+
+/// Helpers that a disk holds keep their places, so later walks start no more.
+#[test]
+fn a_helper_that_has_not_ended_keeps_its_place() {
+    static TAKEN: AtomicUsize = AtomicUsize::new(0);
+    let first = Place::take(&TAKEN, 2).unwrap();
+    let second = Place::take(&TAKEN, 2).unwrap();
+    assert!(Place::take(&TAKEN, 2).is_none());
+    drop(first);
+    let third = Place::take(&TAKEN, 2).unwrap();
+    assert!(Place::take(&TAKEN, 2).is_none());
+    drop((second, third));
+    assert!(Place::take(&TAKEN, 2).is_some());
 }
