@@ -73,7 +73,7 @@ impl Endpoint {
         Ok(endpoint)
     }
 
-    fn question(&self, state: &State, runtime: &str) -> Option<(String, String, Value)> {
+    fn question(&self, state: &State, runtime: &str) -> Option<(String, String, String)> {
         state.context_proposals.iter().find_map(|p| {
             let source = p.verified_source.as_ref()?;
             let receipt = p.relay_receipt.as_ref()?;
@@ -89,7 +89,7 @@ impl Endpoint {
             {
                 return None;
             }
-            let (200, mut preview) =
+            let (200, preview) =
                 context_workspace::preview_verified_context(state, &package.package_id)
             else {
                 return None;
@@ -99,10 +99,18 @@ impl Endpoint {
             {
                 return None;
             }
+            // Scheduled agents can have other tools. Never forward a free-form
+            // prompt or embed one in the reply. Leave ordinary questions for review.
+            let digits = preview["documents"][0]["text"]
+                .as_str()?
+                .strip_prefix("Connection check ")?;
+            if digits.len() != 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
             Some((
                 receipt.message_id.clone(),
                 package.expires_at.clone(),
-                preview["documents"][0]["text"].take(),
+                digits.to_owned(),
             ))
         })
     }
@@ -140,31 +148,38 @@ pub(super) fn process(home: &Path, owner: &Owner, answer: Option<(String, String
         }
     }
     owner.verify(home)?;
-    let (id, expiry, text, endpoint) = {
+    let (endpoint, next) = {
         let _lock = read();
         let state = core::load(home);
         let endpoint = Endpoint::current(&state, &scope, &grant)?;
-        let Some((id, expiry, text)) = endpoint.question(&state, &grant.runtime_id) else {
-            return if answer.is_none() {
-                Ok(json!({"state":"idle"}))
-            } else {
-                Err(changed())
-            };
-        };
-        (id, expiry, text, endpoint.clone())
+        (
+            endpoint.clone(),
+            endpoint.question(&state, &grant.runtime_id),
+        )
     };
-    if answer.as_ref().is_some_and(|(expected, _)| expected != &id) {
+    let mismatched = |id: &str| answer.as_ref().is_some_and(|(expected, _)| expected != id);
+    if let Some((pending, _)) = &endpoint.pending {
+        if mismatched(pending) {
+            return Err(changed());
+        }
+        return submit(home, owner, &grant, &endpoint);
+    }
+    let Some((id, expiry, challenge)) = next else {
+        return if answer.is_none() {
+            Ok(json!({"state":"idle"}))
+        } else {
+            Err(changed())
+        };
+    };
+    if mismatched(&id) {
         return Err(changed());
     }
-    if let Some((pending, _)) = &endpoint.pending {
-        if pending == &id {
-            return submit(home, owner, &grant, &endpoint);
-        }
-    }
     let Some((_, reply)) = answer else {
-        return Ok(json!({"state":"question","question_id":id,"text":text,"expires_at":expiry}));
+        return Ok(
+            json!({"state":"question","question_id":id,"challenge":challenge,"expires_at":expiry}),
+        );
     };
-    if reply.len() > 4096 || reply.trim().is_empty() {
+    if reply != challenge {
         return Err(changed());
     }
     let (200, mut packet) = mls_lifecycle::encrypt(
@@ -173,7 +188,7 @@ pub(super) fn process(home: &Path, owner: &Owner, answer: Option<(String, String
             "network_id": endpoint.network,
             "context_documents":{"package_id":format!("answer-{id}"), "disclosure_class":"answer-v1",
                 "recipient_key_id":endpoint.peer,"expires_at":expiry,
-                "documents":[{"id":"answer","text":reply,"start_line":1}]}
+                "documents":[{"id":"answer","text":format!("Received connection check {reply}"),"start_line":1}]}
         }),
     ) else {
         return Err((409, json!({"error":"inbox_answer_unavailable"})));
@@ -212,26 +227,29 @@ fn submit(home: &Path, owner: &Owner, grant: &PairedGrant, endpoint: &Endpoint) 
         return Err(changed());
     }
     owner.verify(home)?;
-    {
+    let known = membership_outbox::retained_ciphertext_receipt(home, grant, packet)?;
+    let current = {
         let _lock = read();
         let state = core::load(home);
         let group = mls_lifecycle::restore_group(&state, &endpoint.network)?;
         if Endpoint::current(&state, &scope, grant)? != endpoint
-            || endpoint
-                .question(&state, &grant.runtime_id)
-                .is_none_or(|q| q.0 != *id)
-            || packet.epoch != group.current_epoch()
             || packet.recipient_key_id != endpoint.peer
             || packet.sender_key_id != state.device_key_id
             || packet.network_id != endpoint.network
-            || !not_expired(&packet.expires_at)
         {
             return Err(changed());
         }
-    }
+        packet.epoch == group.current_epoch()
+            && not_expired(&packet.expires_at)
+            && endpoint
+                .question(&state, &grant.runtime_id)
+                .is_some_and(|q| q.0 == *id)
+    };
     // The encrypted journal pins the exact packet across a lost response.
-    let receipt = match membership_outbox::retained_ciphertext_receipt(home, grant, packet)? {
+    let receipt = match known {
         Some(known) => known.state,
+        // Never re-encrypt an uncertain delivery into a different membership.
+        None if !current => "unconfirmed".to_owned(),
         None => {
             owner.verify(home)?;
             unattended(home)?;
@@ -255,10 +273,10 @@ fn submit(home: &Path, owner: &Owner, grant: &PairedGrant, endpoint: &Endpoint) 
     });
     done.answered.push(id.clone());
     state.inbox_endpoint = Some(done);
-    let outcome = if receipt == "expired" {
-        "expired"
-    } else {
-        "submitted"
+    let outcome = match receipt.as_str() {
+        "expired" => "expired",
+        "unconfirmed" => "unconfirmed",
+        _ => "submitted",
     };
     audit_event(
         &mut state,

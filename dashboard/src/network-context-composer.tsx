@@ -351,7 +351,8 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   if (receipt) heading = "Delivery details";
   else if (work) heading = "Request work";
   else if (question) heading = "Ask your agent";
-  const sendDescription = question ? "this question and request one reply" : "this note";
+  const checking = question && /^Connection check [0-9]{8}$/.test(text);
+  const sendDescription = checking ? "this connection check" : question ? "this question and request one reply" : "this note";
   return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
     <h3 ref={title} tabIndex={-1} className="font-medium text-brand-dark">{heading}</h3>
     {importFailed && <div className="space-y-2">
@@ -454,16 +455,16 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
       </label>}
       {!work && <label className="text-sm sm:col-span-2">
         <input type="checkbox" checked={question} onChange={event => setQuestion(event.target.checked)} /> Ask for a reply
-        {question && <span className="block">A connected agent can read this and answer once on its next inbox check. Its provider can see the question. This gives it no access to your files.</span>}
+        {question && <span className="block">{checking ? "The scheduled agent can return this number on its next check." : "This question needs a person to review it before replying. A scheduled check only answers connection checks."}</span>}
       </label>}
       {!work && !text && <div className="sm:col-span-2">
         <ActionButton variant="quiet" onClick={() => {
           setError(null);
           document.getElementById(id + "-note")?.focus();
-          setText("Hello from Guard. Can you confirm you received this encrypted note?");
+          setText("Connection check " + String(crypto.getRandomValues(new Uint32Array(1))[0] % 100000000).padStart(8, "0"));
           setQuestion(true);
         }}>Draft a connection check</ActionButton>
-        <p className="mt-1 text-sm text-slate-600">Review the note before sending. It requests a reply and gives no permission to run work.</p>
+        <p className="mt-1 text-sm text-slate-600">Send a random number and check that the same number comes back.</p>
       </div>}
     </fieldset>}
     {canceled && <p role="status">Send canceled before delivery started.</p>}
