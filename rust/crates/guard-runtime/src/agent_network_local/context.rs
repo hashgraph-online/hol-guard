@@ -290,6 +290,7 @@ pub(super) fn apply_relay_context_enabled(
     let relay_receipt = runtime_id.map(|runtime_id| ContextRelayReceipt {
         runtime_id: runtime_id.to_owned(),
         message_id: envelope.message_id.clone(),
+        received_epoch: Some(envelope.epoch),
         expires_at: envelope.expires_at.clone(),
         last_attempt_sequence: 0,
         displayed: false,

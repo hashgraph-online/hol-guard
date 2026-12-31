@@ -292,6 +292,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
 }) {
   const [request, setRequest] = useState("");
   const [cloud, setCloud] = useState<CloudOffer>();
+  const [trustedInvite, setTrustedInvite] = useState<AgentNetworkPreparedInvite>();
   const [delivery, setDelivery] = useState<"send" | "manual">();
   const deliveryGroup = useId();
   const [connecting, setConnecting] = useState(false);
@@ -393,9 +394,16 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
         <>
           {cloud && !expired && prepared.inviteQueued ? <div className="my-3 space-y-2 text-sm">
             <p role="status">Invite queued. Send this confirmation to <bdi>{cloud.name}</bdi> in the same private chat to finish joining.</p>
-            <CopyValue id="cloud-owner-confirmation" label="Setup confirmation" value={
+            <label className="block">
+              <input type="checkbox" checked={trustedInvite === prepared}
+                onChange={event => setTrustedInvite(event.target.checked ? prepared : undefined)} />
+              {" "}Let this agent answer questions I send from this device
+            </label>
+            <p>Only enable this for your own agent. Each time you send, choose which question it may read. Your provider can see those questions and the agent can use its connected tools. Remove its device to stop access.</p>
+            <CopyValue key={String(trustedInvite === prepared)} id="cloud-owner-confirmation" label="Setup confirmation" value={
               "Finish my Guard invitation with your saved join_request. Use these owner-confirmed details for the join step. " +
               JSON.stringify({ action: "join", network_id: prepared.invite.network_id,
+                allow_owner_questions: trustedInvite === prepared || undefined,
                 confirmed_owner_fingerprint_sha256: prepared.invite.owner_fingerprint_sha256 })
             } />
           </div> : <p role="status" className="mt-2 text-sm text-slate-700">{inviteStatus}</p>}

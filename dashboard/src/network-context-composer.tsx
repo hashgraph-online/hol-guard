@@ -38,7 +38,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   const [recipient, setRecipient] = useState<AgentNetworkContextRecipient>();
   const [project, setProject] = useState<ContextWorkspaceScope>();
   const [text, setText] = useState(answer ?? "");
-  const [question, setQuestion] = useState(false);
+  const [question, setQuestion] = useState<boolean | "owner">(false);
   const [work, setWork] = useState<typeof initialWork | null>(null);
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
   const [expiresAt, setExpiresAt] = useState("");
@@ -210,7 +210,7 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
       }
       if (!packet) {
         const content = work ? await workDocument(work, Number(epoch), networkId, recipientKeyId) : {
-          disclosure: question ? "question-v1" as const : undefined,
+          disclosure: question === "owner" ? "owner-question-v1" as const : question ? "question-v1" as const : undefined,
           packageId: crypto.randomUUID(),
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), text,
         };
@@ -352,7 +352,8 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
   else if (work) heading = "Request work";
   else if (question) heading = "Ask your agent";
   const checking = question && /^Connection check [0-9]{8}$/.test(text);
-  const sendDescription = checking ? "this connection check" : question ? "this question and request one reply" : "this note";
+  const sendDescription = question === "owner" ? "this question for an automatic reply" : checking ? "this connection check" : question ? "this question and request one reply" : "this note";
+  if (question === "owner" && !busy && !envelope) sendLabel = "Send to my agent for a reply";
   return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
     <h3 ref={title} tabIndex={-1} className="font-medium text-brand-dark">{heading}</h3>
     {importFailed && <div className="space-y-2">
@@ -447,16 +448,28 @@ export function NetworkContextComposer({ answer, draftRef, replyRef, fromApp, ne
       : <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2" htmlFor={`${id}-note`}>
         {question ? "Question" : "Context"}
         <textarea id={`${id}-note`} value={text} rows={5} maxLength={noteByteLimit} aria-invalid={!fits}
-          aria-describedby={`${id}-privacy ${id}-limit`} onChange={(event) => setText(event.target.value)}
+          aria-describedby={`${id}-privacy ${id}-limit`} onChange={(event) => {
+            if (question === "owner") setQuestion(true);
+            setText(event.target.value);
+          }}
           className="resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm" />
         <span id={`${id}-limit`} className="text-xs font-normal text-slate-600">
           {fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes."}
         </span>
       </label>}
       {!work && <label className="text-sm sm:col-span-2">
-        <input type="checkbox" checked={question} onChange={event => setQuestion(event.target.checked)} /> Ask for a reply
-        {question && <span className="block">{checking ? "The scheduled agent can return this number on its next check." : "This question needs a person to review it before replying. A scheduled check only answers connection checks."}</span>}
+        <input type="checkbox" checked={!!question} onChange={event => setQuestion(event.target.checked)} /> Ask for a reply
+        {checking && <span className="block">The scheduled agent can return this number on its next check.</span>}
       </label>}
+      {question && !work && !checking && <div className="text-sm sm:col-span-2">
+        {chosen && text.trim() && !fromApp && !fromAnswer.current && <label className="block">
+          <input type="checkbox" checked={question === "owner"}
+            onChange={event => setQuestion(event.target.checked ? "owner" : true)} /> Let my linked agent answer automatically
+        </label>}
+        <p>{question === "owner"
+          ? "Only send a question you wrote and trust. Your provider can read it and the agent may use its connected tools. Requires automatic replies enabled when joining and a scheduled inbox check."
+          : "A person will need to review this question before replying."}</p>
+      </div>}
       {!work && !text && <div className="sm:col-span-2">
         <ActionButton variant="quiet" onClick={() => {
           setError(null);

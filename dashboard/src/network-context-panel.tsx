@@ -347,7 +347,7 @@ export function NetworkContextPanel({ answer, initialProject, suggestion, setup,
       const work = isWork && shown ? preview.work : null;
       let previewLabel = "Preview note";
       let kind = "Context note";
-      if (proposal.package.disclosure_class === "question-v1") {
+      if (proposal.package.disclosure_class === "question-v1" || proposal.package.disclosure_class === "owner-question-v1") {
         kind = "Question";
         previewLabel = "Read question";
       } else if (proposal.package.disclosure_class === "answer-v1") {

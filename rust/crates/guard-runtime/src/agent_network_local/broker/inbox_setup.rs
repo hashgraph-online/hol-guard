@@ -8,6 +8,11 @@ pub(crate) use questions::Endpoint;
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum Step {
     CheckQuestion {},
+    CheckOwnerQuestion {},
+    ReplyToOwner {
+        question_id: String,
+        text: String,
+    },
     AnswerQuestion {
         question_id: String,
         text: String,
@@ -20,6 +25,8 @@ enum Step {
         join_request: Value,
         network_id: String,
         confirmed_owner_fingerprint_sha256: String,
+        #[serde(default)]
+        allow_owner_questions: bool,
     },
 }
 
@@ -46,10 +53,22 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
     let mut body =
         json!({"profile_version":1,"scope":profiles::scope(&owner),"profile_id":profile});
     match step {
-        Step::CheckQuestion {} => questions::process(home, &owner, None),
-        Step::AnswerQuestion { question_id, text } => {
-            questions::process(home, &owner, Some((question_id, text)))
+        Step::CheckQuestion {} => questions::process(home, &owner, questions::Kind::Check, None),
+        Step::CheckOwnerQuestion {} => {
+            questions::process(home, &owner, questions::Kind::Owner, None)
         }
+        Step::ReplyToOwner { question_id, text } => questions::process(
+            home,
+            &owner,
+            questions::Kind::Owner,
+            Some((question_id, text)),
+        ),
+        Step::AnswerQuestion { question_id, text } => questions::process(
+            home,
+            &owner,
+            questions::Kind::Check,
+            Some((question_id, text)),
+        ),
         Step::RequestDevice {} => {
             body["action"] = json!("request_device");
             let pending = profiles::manage(home, &body)?;
@@ -93,6 +112,7 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
             join_request,
             network_id,
             confirmed_owner_fingerprint_sha256,
+            allow_owner_questions,
         } => {
             // Both pins come from the owner's invitation, never the relay response.
             if !network_id
@@ -134,7 +154,11 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
             match core::join_selected(
                 home,
                 &invite,
-                Some((&profiles::scope(&owner), &join_request)),
+                Some((
+                    &profiles::scope(&owner),
+                    &join_request,
+                    allow_owner_questions,
+                )),
             ) {
                 (201 | 202, receipt) => {
                     Ok(json!({"state":"joined","network_id":receipt["network_id"]}))

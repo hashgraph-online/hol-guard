@@ -9,6 +9,12 @@ use crate::agent_network_local::{
 use guard_contracts::{AgentNetworkApprovalBindingV1, AgentNetworkHookEffectV1};
 use membership::InboxLane;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Check,
+    Owner,
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Endpoint {
     scope: String,
@@ -16,6 +22,10 @@ pub(crate) struct Endpoint {
     peer: String,
     address: String,
     local: String,
+    #[serde(default)]
+    pub(in crate::agent_network_local) allow_owner_questions: bool,
+    #[serde(default)]
+    pending_owner_reply: bool,
     answered: Vec<String>,
     pending: Option<(String, AgentNetworkCiphertextEnvelopeV1)>,
 }
@@ -46,6 +56,8 @@ impl Endpoint {
             peer,
             address,
             local,
+            allow_owner_questions: false,
+            pending_owner_reply: false,
             answered: vec![],
             pending: None,
         }
@@ -73,7 +85,18 @@ impl Endpoint {
         Ok(endpoint)
     }
 
-    fn question(&self, state: &State, runtime: &str) -> Option<(String, String, String)> {
+    fn question(
+        &self,
+        state: &State,
+        runtime: &str,
+        kind: Kind,
+        epoch: u64,
+    ) -> Option<(String, String, String)> {
+        let class = match kind {
+            Kind::Check => "question-v1",
+            Kind::Owner if self.allow_owner_questions => "owner-question-v1",
+            Kind::Owner => return None,
+        };
         state.context_proposals.iter().find_map(|p| {
             let source = p.verified_source.as_ref()?;
             let receipt = p.relay_receipt.as_ref()?;
@@ -82,7 +105,11 @@ impl Endpoint {
                 || source.sender_key_id != self.peer
                 || receipt.runtime_id != runtime
                 || p.state != "quarantined"
-                || package.disclosure_class != "question-v1"
+                || package.disclosure_class != class
+                || !not_expired(&receipt.expires_at)
+                || (kind == Kind::Owner
+                    && (receipt.received_epoch != Some(epoch)
+                        || source.relay_envelope_digest.is_none()))
                 || !is_uuid(&package.package_id)
                 || self.answered.contains(&receipt.message_id)
                 || !context::context_is_current(package, chrono::Utc::now())
@@ -99,18 +126,17 @@ impl Endpoint {
             {
                 return None;
             }
-            // Scheduled agents can have other tools. Never forward a free-form
-            // prompt or embed one in the reply. Leave ordinary questions for review.
-            let digits = preview["documents"][0]["text"]
-                .as_str()?
-                .strip_prefix("Connection check ")?;
-            if digits.len() != 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
+            let text = preview["documents"][0]["text"].as_str()?;
+            let prompt = match kind {
+                Kind::Owner => text,
+                Kind::Check => text
+                    .strip_prefix("Connection check ")
+                    .filter(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit()))?,
+            };
             Some((
                 receipt.message_id.clone(),
                 package.expires_at.clone(),
-                digits.to_owned(),
+                prompt.to_owned(),
             ))
         })
     }
@@ -122,14 +148,22 @@ fn read() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-pub(super) fn process(home: &Path, owner: &Owner, answer: Option<(String, String)>) -> Reply {
+pub(super) fn process(
+    home: &Path,
+    owner: &Owner,
+    kind: Kind,
+    answer: Option<(String, String)>,
+) -> Reply {
     unattended(home)?;
     let scope = profiles::scope(owner);
     let grant = {
         let _lock = read();
         let state = core::load(home);
         let grant = preferred_addressed_grant(home, &state).ok_or_else(changed)?;
-        Endpoint::current(&state, &scope, &grant)?;
+        let endpoint = Endpoint::current(&state, &scope, &grant)?;
+        if kind == Kind::Owner && !endpoint.allow_owner_questions {
+            return Err((403, json!({"error":"owner_questions_disabled"})));
+        }
         grant
     };
     // Check revocation and apply membership changes before disclosing anything.
@@ -152,19 +186,22 @@ pub(super) fn process(home: &Path, owner: &Owner, answer: Option<(String, String
         let _lock = read();
         let state = core::load(home);
         let endpoint = Endpoint::current(&state, &scope, &grant)?;
+        let epoch = mls_lifecycle::restore_group(&state, &endpoint.network)?.current_epoch();
         (
             endpoint.clone(),
-            endpoint.question(&state, &grant.runtime_id),
+            endpoint.question(&state, &grant.runtime_id, kind, epoch),
         )
     };
     let mismatched = |id: &str| answer.as_ref().is_some_and(|(expected, _)| expected != id);
     if let Some((pending, _)) = &endpoint.pending {
-        if mismatched(pending) {
+        if mismatched(pending)
+            || (answer.is_some() && endpoint.pending_owner_reply != (kind == Kind::Owner))
+        {
             return Err(changed());
         }
         return submit(home, owner, &grant, &endpoint);
     }
-    let Some((id, expiry, challenge)) = next else {
+    let Some((id, expiry, prompt)) = next else {
         return if answer.is_none() {
             Ok(json!({"state":"idle"}))
         } else {
@@ -175,20 +212,27 @@ pub(super) fn process(home: &Path, owner: &Owner, answer: Option<(String, String
         return Err(changed());
     }
     let Some((_, reply)) = answer else {
-        return Ok(
-            json!({"state":"question","question_id":id,"challenge":challenge,"expires_at":expiry}),
-        );
+        return Ok(match kind {
+            Kind::Check => {
+                json!({"state":"question","question_id":id,"challenge":prompt,"expires_at":expiry})
+            }
+            Kind::Owner => {
+                json!({"state":"owner_question","question_id":id,"question":prompt,"expires_at":expiry})
+            }
+        });
     };
-    if reply != challenge {
-        return Err(changed());
-    }
+    let text = match kind {
+        Kind::Check if reply == prompt => format!("Received connection check {reply}"),
+        Kind::Owner if !reply.trim().is_empty() && reply.len() <= 8192 => reply,
+        _ => return Err(changed()),
+    };
     let (200, mut packet) = mls_lifecycle::encrypt(
         home,
         &json!({
             "network_id": endpoint.network,
             "context_documents":{"package_id":format!("answer-{id}"), "disclosure_class":"answer-v1",
                 "recipient_key_id":endpoint.peer,"expires_at":expiry,
-                "documents":[{"id":"answer","text":format!("Received connection check {reply}"),"start_line":1}]}
+                "documents":[{"id":"answer","text":text,"start_line":1}]}
         }),
     ) else {
         return Err((409, json!({"error":"inbox_answer_unavailable"})));
@@ -196,6 +240,7 @@ pub(super) fn process(home: &Path, owner: &Owner, answer: Option<(String, String
     let envelope = serde_json::from_value(packet["envelope"].take()).map_err(|_| changed())?;
     let mut queued = endpoint.clone();
     queued.pending = Some((id.clone(), envelope));
+    queued.pending_owner_reply = kind == Kind::Owner;
     {
         let _lock = read();
         let mut state = core::load(home);
@@ -242,7 +287,16 @@ fn submit(home: &Path, owner: &Owner, grant: &PairedGrant, endpoint: &Endpoint) 
         packet.epoch == group.current_epoch()
             && not_expired(&packet.expires_at)
             && endpoint
-                .question(&state, &grant.runtime_id)
+                .question(
+                    &state,
+                    &grant.runtime_id,
+                    if endpoint.pending_owner_reply {
+                        Kind::Owner
+                    } else {
+                        Kind::Check
+                    },
+                    group.current_epoch(),
+                )
                 .is_some_and(|q| q.0 == *id)
     };
     // The encrypted journal pins the exact packet across a lost response.
@@ -264,6 +318,7 @@ fn submit(home: &Path, owner: &Owner, grant: &PairedGrant, endpoint: &Endpoint) 
     }
     let mut done = endpoint.clone();
     done.pending = None;
+    done.pending_owner_reply = false;
     done.answered.retain(|item| {
         state.context_proposals.iter().any(|p| {
             p.relay_receipt

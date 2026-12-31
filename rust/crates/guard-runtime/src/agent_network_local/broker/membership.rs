@@ -422,6 +422,7 @@ mod tests {
         assert_eq!(status, 202);
         let proposal = &mut state.context_proposals[0];
         proposal.relay_receipt = Some(ContextRelayReceipt {
+            received_epoch: None,
             runtime_id: runtime.into(),
             message_id: message.into(),
             expires_at: "2099-01-01T00:00:00Z".into(),
