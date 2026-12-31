@@ -36,7 +36,8 @@ const PERCENT: &str = "60";
 /// Tokens of the window Claude Code keeps free for its answer.
 const ANSWER_ROOM: u64 = 20_000;
 /// The tools whose work runs in sub-agents.
-const SUBAGENT_TOOLS: [&str; 2] = ["Agent", WORKFLOW_TOOL];
+const SUBAGENT_TOOLS: [&str; 2] = [AGENT_TOOL, WORKFLOW_TOOL];
+const AGENT_TOOL: &str = "Agent";
 /// Its description is the largest of all tools.
 const WORKFLOW_TOOL: &str = "Workflow";
 const DENY: &str = "permissions.deny";
@@ -233,7 +234,7 @@ pub(super) fn turn_off(settings: &mut Object, record: &Record) -> bool {
 }
 
 /// The switch as the command prints it. `subagents` is false when the
-/// settings deny every tool that starts one, `workflows` when they deny that
+/// settings deny the Agent tool, `workflows` when they deny the Workflow
 /// tool, whoever wrote the rules.
 fn view(settings: &Object, path: &Path, record: Option<&Record>) -> Value {
     let state = state(settings, record);
@@ -248,7 +249,7 @@ fn view(settings: &Object, path: &Path, record: Option<&Record>) -> Value {
             State::Yours => "yours",
         },
         "limit": on.map(|record| record.window.saturating_sub(ANSWER_ROOM) * 60 / 100),
-        "subagents": !SUBAGENT_TOOLS.into_iter().all(denied),
+        "subagents": !denied(AGENT_TOOL),
         "workflows": !denied(WORKFLOW_TOOL),
         "config_path": path.to_string_lossy(),
     })

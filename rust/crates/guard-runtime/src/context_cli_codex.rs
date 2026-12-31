@@ -12,6 +12,8 @@ use super::args::{Lean, LeanApp};
 const USAGE_SCHEMA: &str = "guard-context-usage-meter.v1";
 /// `runner_authority`'s code for a request that got no usable answer.
 const NO_ANSWER: &str = "native_runner_authority_unavailable";
+/// The running Guard is older than this command and would ignore an option.
+const OLDER_GUARD: &str = "claude_settings_older_guard";
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 /// The first count of a long history runs in the background; ask again until it ends.
 const POLL: Duration = Duration::from_millis(500);
@@ -162,18 +164,40 @@ fn lean_request(lean: &Lean, home_dir: &str, text: bool) -> Value {
     args
 }
 
+fn status_of(lean: &Lean) -> Lean {
+    Lean {
+        app: lean.app,
+        action: "status",
+        limit: None,
+        subagents: true,
+        workflows: true,
+    }
+}
+
+/// Whether the Guard that gave this status does not know `workflows`. It
+/// would leave the tool on, or even take back its own rule, and report success.
+pub(super) fn ignores_workflows(status: &Value) -> bool {
+    status["ok"] == Value::Bool(true) && !status["state"]["workflows"].is_boolean()
+}
+
 pub(super) fn lean(home: &str, lean: &Lean, as_json: bool, out: &mut dyn Write) -> i32 {
     let app = lean.app;
     let answer = home_dir()
         .map(|home_dir| {
+            let ask = |lean: &Lean| {
+                crate::context_assistance_client::runner_authority(
+                    home,
+                    "codex_config",
+                    lean_request(lean, &home_dir, !as_json),
+                    CALL_TIMEOUT,
+                )
+            };
+            // Asked before the change, so that an older Guard changes nothing.
+            if !lean.workflows && ask(&status_of(lean)).is_ok_and(|now| ignores_workflows(&now)) {
+                return json!({"ok": false, "code": OLDER_GUARD, "text": null});
+            }
             // A lost answer does not show that the switch was left alone.
-            crate::context_assistance_client::runner_authority(
-                home,
-                "codex_config",
-                lean_request(lean, &home_dir, !as_json),
-                CALL_TIMEOUT,
-            )
-            .unwrap_or_else(|code| {
+            ask(lean).unwrap_or_else(|code| {
                 let code = if code == NO_ANSWER {
                     app.unconfirmed()
                 } else {
@@ -225,6 +249,11 @@ pub(super) fn lean_failure(app: LeanApp, code: &str) -> String {
             "Guard sent the change but got no answer, so it cannot tell whether {file} changed. \
              Check it before trying again."
         );
+    }
+    if code == OLDER_GUARD {
+        return "The Guard that is running is older than this command and does not know \
+                --no-workflows. Nothing was changed. Restart Guard, then try again."
+            .to_owned();
     }
     format!("Guard could not change {file} ({code}). Nothing was changed.")
 }

@@ -107,6 +107,20 @@ fn workflows_can_go_while_sub_agents_stay() {
 }
 
 #[test]
+fn a_sub_agent_rule_of_the_user_shows() {
+    let home = guarded(json!({"permissions": {"deny": ["Agent"]}}));
+    switch(&home, "enable", json!({"workflows": false}));
+    let answer = switch(&home, "enable", json!({}));
+    assert_eq!(answer["state"]["subagents"], false, "{answer}");
+    assert_eq!(answer["state"]["workflows"], true, "{answer}");
+    assert!(answer["text"]
+        .as_str()
+        .unwrap()
+        .contains("cannot use its Agent tool. Workflows stay on."));
+    assert_eq!(saved(&home)["permissions"]["deny"], json!(["Agent"]));
+}
+
+#[test]
 fn a_limit_the_user_set_stays() {
     for extra in [
         json!({"autoCompactWindow": 120_000}),

@@ -19,12 +19,17 @@ pub(super) fn state(state: &Value, changed: bool) -> String {
                  summary.\n"
             );
             let off = |name: &str| state[name] == Value::Bool(false);
-            text.push_str(if off("subagents") {
-                "Sub-agents are off: Claude Code cannot use its Agent and Workflow tools.\n"
-            } else if off("workflows") {
-                "Sub-agents stay on. Workflows are off: Claude Code cannot use its Workflow tool.\n"
-            } else {
-                "Sub-agents and workflows stay on.\n"
+            text.push_str(match (off("subagents"), off("workflows")) {
+                (true, true) => {
+                    "Sub-agents are off: Claude Code cannot use its Agent and Workflow tools.\n"
+                }
+                (true, false) => {
+                    "Sub-agents are off: Claude Code cannot use its Agent tool. Workflows stay on.\n"
+                }
+                (false, true) => {
+                    "Sub-agents stay on. Workflows are off: Claude Code cannot use its Workflow tool.\n"
+                }
+                (false, false) => "Sub-agents and workflows stay on.\n",
             });
             if changed {
                 text.push_str(NEW_SESSION);
