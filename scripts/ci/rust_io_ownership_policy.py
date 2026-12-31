@@ -121,8 +121,6 @@ _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
         # Shared request lifecycle for the hook and route resident ops; digest
         # correlation only.
         "src/codex_plugin_scanner/guard/native_resident_decision.py",
-        # Same correlation-only digest for the hook artifact composition op.
-        "src/codex_plugin_scanner/guard/native_hook_artifact_compose.py",
         # Same correlation-only digest for the consumer artifact composition op.
         "src/codex_plugin_scanner/guard/native_consumer_artifact_compose.py",
         "src/codex_plugin_scanner/guard/native_consumer_artifact_project.py",
@@ -200,9 +198,6 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         # Shared strict reply validation for the hook and route resident ops;
         # the answer is bound and validated, never reinterpreted.
         "src/codex_plugin_scanner/guard/native_resident_decision.py",
-        # Decodes the bounded resident hook artifact composition response; the
-        # answer is strictly bound and validated, never reinterpreted.
-        "src/codex_plugin_scanner/guard/native_hook_artifact_compose.py",
         # Decodes the bounded resident consumer artifact composition response;
         # the answer is strictly bound and validated, never reinterpreted.
         "src/codex_plugin_scanner/guard/native_consumer_artifact_compose.py",

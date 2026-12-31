@@ -7,6 +7,7 @@ import pytest
 
 from codex_plugin_scanner.guard import native_hook_availability
 from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable as outage
+from tests.hook_transport_support import bind_standalone
 from tests.structured_output_mediation_support import OUTAGE_WITHHOLD
 
 
@@ -26,7 +27,7 @@ def test_worker_rejects_foreign_post_tool_reply_before_using_its_activity(monkey
     foreign = {"event_name": "PostToolUse", "response": {"continue": True}, "post_tool_activity_pending": True}
     monkeypatch.setattr(outage, "native_unavailable_event_response", Mock(return_value=foreign))
     standalone = Mock()
-    monkeypatch.setattr(outage, "standalone_unavailable_event", standalone)
+    bind_standalone(monkeypatch, standalone)
     worker = Mock()
     answer = outage.unavailable_event_response(
         worker,
@@ -51,7 +52,7 @@ def test_worker_accepts_the_normalized_permission_identity():
 
 def test_offline_denials_need_no_further_event_or_render_requests(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setattr(outage, "native_unavailable_event_response", lambda *_a, **_k: None)
-    monkeypatch.setattr(outage, "standalone_unavailable_event", lambda *_a, **_k: None)
+    bind_standalone(monkeypatch, lambda *_a, **_k: None)
     unexpected = Mock(side_effect=AssertionError("both renderers already failed"))
     monkeypatch.setattr(native_hook_availability, "_native_availability", unexpected)
     monkeypatch.setattr(native_hook_availability, "native_render_fail_closed_response", unexpected)
@@ -74,7 +75,7 @@ def test_offline_denials_need_no_further_event_or_render_requests(monkeypatch: p
 
 def test_only_exact_permission_routes_can_pass_through_during_an_outage(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(outage, "native_unavailable_event_response", lambda *_a, **_k: None)
-    monkeypatch.setattr(outage, "standalone_unavailable_event", lambda *_a, **_k: None)
+    bind_standalone(monkeypatch, lambda *_a, **_k: None)
     worker = Mock()
 
     def deliver(event: str) -> dict[str, object]:
@@ -155,7 +156,7 @@ def test_conflicting_outage_delivery_keeps_the_base_and_withholds_without_replay
     if projection is not None:
         reply["structured_outage"] = projection
     monkeypatch.setattr(outage, "native_unavailable_event_response", Mock(return_value=reply))
-    monkeypatch.setattr(outage, "standalone_unavailable_event", lambda *_a, **_k: pytest.fail("second render"))
+    bind_standalone(monkeypatch, lambda *_a, **_k: pytest.fail("second render"))
     answer = outage.unavailable_event_response(
         worker, payload={"event": "PostToolUse"}, harness="pi", guard_home=tmp_path, workspace=None, deadline=None
     )

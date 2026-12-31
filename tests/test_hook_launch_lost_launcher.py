@@ -136,8 +136,8 @@ def test_a_lost_child_is_stopped_by_the_next_launch(tmp_path: Path, monkeypatch:
 
         monkeypatch.setattr(launch, "native_launcher_call", settle)
         # Still running: the next launch is refused, but the one after is not.
-        assert launch._containment_failed(launcher="runtime")
-        assert not launch._containment_failed(launcher="runtime")
+        assert launch._containment_failed(launcher=sys.executable)
+        assert not launch._containment_failed(launcher=sys.executable)
         assert asked[0] == {
             "op": "check_survivors",
             "pids": [],
@@ -156,7 +156,7 @@ def test_only_a_group_that_was_asked_about_is_dropped(monkeypatch: pytest.Monkey
     lost = LaunchTrace(process=process, output_ended=True, starting=True, child_pid=731, child_marker="began")
     assert launch._track_lost_launch(lost)
     monkeypatch.setattr(launch, "native_launcher_call", lambda *_a, **_k: {"stopped": [], "stopped_groups": ended})
-    assert launch._containment_failed(launcher="runtime")
+    assert launch._containment_failed(launcher=sys.executable)
     assert [lost] == launch._LOST_LAUNCHES
 
 
@@ -174,7 +174,7 @@ def test_a_launcher_killed_while_starting_its_child_is_settled_by_its_session(
 
     monkeypatch.setattr(launch, "native_launcher_call", settle)
     # Only an answer about this very session ends the refusals.
-    assert [launch._containment_failed(launcher="runtime") for _ in range(4)] == [True, True, True, False]
+    assert [launch._containment_failed(launcher=sys.executable) for _ in range(4)] == [True, True, True, False]
 
 
 @pytest.mark.parametrize("refusal", [None, {"error": "unknown field"}])
@@ -192,7 +192,7 @@ def test_a_runtime_that_does_not_know_sessions_still_settles_a_group(
         return refusal if "sessions" in operation else {"stopped": [], "stopped_groups": [731]}
 
     monkeypatch.setattr(launch, "native_launcher_call", older)
-    assert not launch._containment_failed(launcher="runtime")
+    assert not launch._containment_failed(launcher=sys.executable)
 
 
 def test_a_session_is_looked_at_only_once_the_launcher_and_its_lines_are_done() -> None:
@@ -219,7 +219,7 @@ def test_an_unsettled_answer_that_names_nobody_is_settled_by_the_session(monkeyp
     assert launch._track_lost_launch(lost, {"survivors": []})
     assert not launch._HOOK_PROCESS_SURVIVORS
     monkeypatch.setattr(launch, "native_launcher_call", lambda *_a, **_k: {"ended_sessions": [process.pid]})
-    assert not launch._containment_failed(launcher="runtime")
+    assert not launch._containment_failed(launcher=sys.executable)
 
 
 def test_launch_lines_are_read_to_their_end_before_the_output_closes(tmp_path: Path) -> None:
@@ -253,7 +253,7 @@ def test_a_launcher_that_is_still_exiting_is_read_again(monkeypatch: pytest.Monk
     process.kill()
     process.wait()
     # Its exit alone is not enough while its last lines are still unread.
-    assert launch._containment_failed(launcher="runtime")
+    assert launch._containment_failed(launcher=sys.executable)
     trace.output_ended = True
     assert launch.hook_processes_contained()
 

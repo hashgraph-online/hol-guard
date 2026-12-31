@@ -45,6 +45,54 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
     let [command, flag] = args else {
         return None;
     };
+    if command == crate::hook_launch_session::COMMAND && flag == "--stdio" {
+        return Some(crate::hook_launch_session::run(
+            io::stdin().lock(),
+            io::stdout().lock(),
+        ));
+    }
+    if command == crate::repair_driver::COMMAND && flag == "--stdio" {
+        return Some(crate::repair_driver::run(
+            io::stdin().lock(),
+            io::stdout().lock(),
+        ));
+    }
+    if command == crate::daemon_edge::live_session::COMMAND && flag == "--stdio" {
+        return Some(crate::daemon_edge::live_session::run(
+            io::stdin().lock(),
+            io::stdout().lock(),
+        ));
+    }
+    if command == crate::worker_delivery::COMMAND && flag == "--stdio" {
+        return Some(crate::worker_delivery::run(
+            io::stdin().lock(),
+            io::stdout().lock(),
+        ));
+    }
+    if command == crate::hook_adapter_op::client::COMMAND && flag == "--stdio" {
+        return Some(crate::hook_adapter_op::client::run(
+            io::stdin().lock(),
+            io::stdout().lock(),
+        ));
+    }
+    if command == crate::resident_query_driver::COMMAND && flag == "--stdio" {
+        return Some(crate::resident_query_driver::run(
+            io::stdin().lock(),
+            io::stdout().lock(),
+        ));
+    }
+    if command == crate::local_cli_grant_driver::COMMAND && flag == "--stdio" {
+        return Some(crate::local_cli_grant_driver::run(
+            io::stdin().lock(),
+            io::stdout().lock(),
+        ));
+    }
+    if command == crate::hook_removal_sweep::driver::COMMAND && flag == "--stdio" {
+        return Some(crate::hook_removal_sweep::driver::run(
+            io::stdin().lock(),
+            io::stdout().lock(),
+        ));
+    }
     if command == hook_workspace_convergence::DRIVER_COMMAND && flag == "--stdio" {
         return Some(hook_workspace_convergence::run_driver(
             io::stdin().lock(),

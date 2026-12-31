@@ -214,7 +214,7 @@ pub(crate) fn project(bytes: &[u8], reply: &[u8]) -> Option<Vec<u8>> {
 
 /// Only the request binding and reply travel to this verifier. In particular,
 /// neither the caller environment nor the original command is needed again.
-fn settle(request: &Value) -> Option<Value> {
+pub(crate) fn settle(request: &Value) -> Option<Value> {
     let reply = request.get("reply")?;
     let id = request["request_id"].as_str()?;
     let digest = request["request_sha256"].as_str()?;

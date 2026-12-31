@@ -7871,6 +7871,32 @@
     "expectation": "allow",
     "sha256": "2cb8b4e72154ae85d48a48b884f62addbccd1e66074684d0a19b0b8089cc6dc1"
    },
+   "contained-entry-moved-file-replaced-in-one-script-denied": {
+    "expectation": "block",
+    "sha256": "0e6a23c7178fd561923193741d0e27464466c2799809258e7eb727aca31ca402",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
    "contained-entry-temp-folder-typed-program-removes-the-project-denied": {
     "expectation": "block",
     "sha256": "802ed24d50ff0bfc8536e4d2ebf7971978b0f1b42a5eca5cefd9f33c15cb7a42",

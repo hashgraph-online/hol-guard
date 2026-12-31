@@ -14,13 +14,12 @@ re-parsed file equals the pruned payload.
 
 from __future__ import annotations
 
-import json
 import time
-from collections.abc import Callable, Mapping
-from typing import Any, NamedTuple, cast
+from collections.abc import Mapping
+from typing import Any, cast
 
 from .harness_context import HarnessContext
-from .mdm.runtime_request import runtime_answer, runtime_offers
+from .mdm.runtime_request import runtime_answer
 from .native_hook_availability import _same_field, offline_removal
 
 _OFFLINE = offline_removal()
@@ -149,28 +148,6 @@ def removal_scan(context: HarnessContext, harnesses: tuple[str, ...], active: se
     return answer
 
 
-def supports_removal_preflight() -> bool:
-    return runtime_offers(_WIRE["preflight"][0], allow_bundled_helper=True)
-
-
-def removal_preflight(
-    context: HarnessContext,
-    harnesses: tuple[str, ...],
-    active: set[str],
-    *,
-    dry_run: bool,
-    start: dict[str, str] | None = None,
-) -> dict[str, object]:
-    request: dict[str, object] = {
-        "op": "preflight",
-        "plan": removal_plan_request(context, harnesses, active),
-        "dry_run": dry_run,
-    }
-    if start is not None:
-        request["start"] = start
-    return _runtime(request, feature=_WIRE["preflight"][int(start is not None)])
-
-
 def _resident_supports_removal_receipts() -> bool:
     from .native_harness_client import describe
 
@@ -178,58 +155,6 @@ def _resident_supports_removal_receipts() -> bool:
     if not isinstance(supported, bool):
         raise SweepUnavailableError("native hook removal receipt capability malformed")
     return supported
-
-
-class ControllerRequest(NamedTuple):
-    feature: str
-    wire: str
-
-
-def removal_route() -> dict[str, str] | None:
-    try:
-        route = cast("dict[str, str]", _WIRE["launch"][int(_resident_supports_removal_receipts())])
-        if runtime_offers(route["feature"], allow_bundled_helper=True) and runtime_offers(
-            _WIRE["ack"], allow_bundled_helper=True
-        ):
-            return route
-    except (OSError, RuntimeError, ValueError):
-        pass
-    return None
-
-
-def encode_removal_controller(
-    route: Mapping[str, str], controller: Mapping[str, object], transport: Mapping[str, object]
-) -> ControllerRequest | None:
-    wire = json.dumps(
-        {
-            "schema": _SCHEMA,
-            "op": route["op"],
-            "controller": {**controller, "transport": {**transport, "compact_receipt": True}},
-        },
-        ensure_ascii=True,
-        separators=(",", ":"),
-    )
-    return ControllerRequest(route["feature"], wire) if len(wire) <= _WIRE["input_limit"] else None
-
-
-def run_removal_controller(
-    request: ControllerRequest, *, target_count: int, on_dispatch: Callable[[], None]
-) -> dict[str, object]:
-    answer = runtime_answer(
-        request.feature,
-        _COMMAND,
-        request.wire,
-        output_limit=_OUTPUT_LIMIT,
-        timeout_seconds=(target_count + 1) * _TIMEOUT_SECONDS,
-        extra_features=(_WIRE["ack"],),
-        bounded_input=True,
-        on_dispatch=on_dispatch,
-        allow_windows_breakaway=True,
-        allow_bundled_helper=True,
-    )
-    if answer is None:
-        raise SweepUnavailableError("native removal controller unavailable")
-    return answer
 
 
 def recover_removal_controller(controller: Mapping[str, object]) -> dict[str, object]:
@@ -247,24 +172,3 @@ def recover_removal_controller(controller: Mapping[str, object]) -> dict[str, ob
         if answer is not None:
             return answer
     raise SweepUnavailableError("native hook removal recovery unavailable")
-
-
-def retire_removal_workflow(controller: Mapping[str, object], acknowledgement: str) -> None:
-    """Return the controller's completion binding only after receiving the report."""
-    initial = dict(controller)
-    initial["receipt_workflow"] = initial.pop("workflow")
-    _ = runtime_answer(
-        _WIRE["ack"],
-        _COMMAND,
-        {
-            "schema": _SCHEMA,
-            "op": "finish-report",
-            "finish_report": {
-                "initial": initial,
-                "acknowledgement": acknowledgement,
-            },
-        },
-        output_limit=_OUTPUT_LIMIT,
-        deadline=time.monotonic() + _READ_SECONDS,
-        allow_bundled_helper=True,
-    )

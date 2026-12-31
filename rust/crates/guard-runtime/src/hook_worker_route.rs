@@ -6,6 +6,7 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::hook_direct::lifecycle::passthrough_permission_response;
 
 pub(crate) const FEATURE: &str = "hook-worker-route-v1";
+pub(crate) const DISPATCH_FEATURE: &str = "hook-worker-dispatch-v1";
 pub(crate) const CONTINUATION_FEATURE: &str = "hook-worker-continuation-v1";
 pub(crate) const QUESTION: &str = "claude_question";
 pub(crate) const REVIEW_WITHOUT_CLAIM: &str = "review_without_claim";
@@ -85,6 +86,45 @@ pub(crate) fn project(
         return (CURSOR, None);
     }
     (DEFAULT, None)
+}
+
+/// Resolve the library call from metadata only. A continuation survives
+/// reconstruction of a missing event and never reclaims an approval.
+pub(crate) fn dispatch(request: &Value, facts: &Value) -> Option<Value> {
+    use serde_json::json;
+    let default = request["default"].as_str()?;
+    let harness = request["harness"]
+        .as_str()
+        .or_else(|| facts["runtime_harness"].as_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(default);
+    let supplied = request["event"].as_str().filter(|name| !name.is_empty());
+    let event = supplied.or_else(|| facts["worker_event_name"].as_str())?;
+    if event.is_empty() {
+        return None;
+    }
+    let routes = delivery_plan();
+    let (initial, permission) = project(harness, event, request.as_object()?);
+    let route = request["route"]
+        .as_str()
+        .filter(|name| {
+            routes.get(*name).is_some()
+                && (supplied.is_some() || routes[*name]["continuation"] == true)
+        })
+        .unwrap_or(initial);
+    let delivery = &routes[route];
+    let call = delivery["calls"][usize::from(request["uncertain"].as_bool()?)].as_str()?;
+    let mut result = json!({"harness":harness,"event":event,"route":route,"call":call,
+        "claim":request["claim"].as_bool()? && delivery["claim"] == true});
+    if call == "permission" {
+        // Never turn an unrelated event into a permission passthrough.
+        if let Some(reply) = permission {
+            result["response"] = reply;
+        } else {
+            result["call"] = json!("review");
+        }
+    }
+    Some(result)
 }
 
 #[cfg(test)]

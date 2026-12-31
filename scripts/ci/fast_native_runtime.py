@@ -48,13 +48,13 @@ RUNTIME = "hol-guard-runtime"
 CODEGEN_UNITS = "100000"
 LOST_SESSION = "failed to create dependency graph"
 DARWIN_TOOLS = TARGET_DIRECTORY / "darwin-tools"
-# What a Mac links from the build on Linux: the runtime, and the tests of the mark
-# that macOS puts on a downloaded file.
+# What a Mac links from the build on Linux: the runtime, and the tests below.
 RUNTIME_BUNDLE = f"{RUNTIME}.bundle"
 # Tests that only a Mac can run, by the crate that holds them.
 MAC_TEST_BUNDLES = {
     "guard-browser-relay": "download-mark-tests.bundle",
     "guard-folder-read": "folder-read-tests.bundle",
+    "guard-undo-journal": "undo-journal-tests.bundle",
 }
 
 

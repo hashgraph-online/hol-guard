@@ -77,7 +77,7 @@ def test_missing_native_authority_link_fails_closed(
     assert expected in GATE["_worker_failures"](worker_checkout)
 
 
-@pytest.mark.parametrize("callee", ["evidence_plan", "native_hook_direct", "_review_raw_hook_native"])
+@pytest.mark.parametrize("callee", ["exchange", "native_hook_direct", "_review_raw_hook_native"])
 def test_worker_transport_requires_both_native_paths(worker_checkout: Path, callee: str) -> None:
     path = worker_checkout / WORKER_DIR.parent / "native_hook_direct.py"
     source = path.read_text(encoding="utf-8")

@@ -19,8 +19,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import native_hook_availability as _native_hook_availability
-from .mdm.runtime_request import runtime_answer
-from .native_context import _canonical_request_sha256, _resolve_digest_home, ensure_resident_prerequisite
+from .native_context import _resolve_digest_home, ensure_resident_prerequisite
 from .native_execution import _resident_request
 from .native_saved_decision import (
     NativeExactCommandBlockResult as NativeExactCommandBlockResult,
@@ -38,7 +37,6 @@ from .native_store_policy import _payload
 
 _TRANSPORT = _native_hook_availability.offline_availability()["resident_transport"]["render"]
 HOOK_RENDER_FEATURE: str = _TRANSPORT["feature"]
-_CONTAINMENT_CLI_FEATURE: str = _TRANSPORT["containment_feature"]
 _REQUEST_SCHEMA = _TRANSPORT["request"]
 _RESULT_SCHEMA = _TRANSPORT["result"]
 _TIMEOUT_SECONDS = _TRANSPORT["timeout_ms"] / 1000
@@ -274,29 +272,30 @@ def native_cli_hook_emit(
         params["delivery_failed"] = True
     else:
         params["response_json"] = encoded
+    # The installed Rust command renders a settled CLI decision without
+    # another resident round trip. Keep older renderers as a read-only fallback.
+    if mode["upgrade"]:
+        until = time.monotonic() + plan["timeout_ms"] / 1000
+        standalone = dict(params)
+        request = {"harness": harness, "params": standalone}
+        # Quoting the inner document can exceed the standalone wire budget.
+        if mode["marker"] and len(json.dumps(request, ensure_ascii=True)) > _CLI_HOOK_EMIT_MAX_REQUEST_BYTES:
+            standalone.pop("response_json", None)
+            standalone["delivery_failed"] = True
+        canonical = runtime_request.runtime_answer(
+            plan["feature"],
+            plan["command"],
+            request,
+            output_limit=plan["output_limit"],
+            deadline=until if deadline is None else min(until, deadline),
+            bounded_input=True,
+            allow_bundled_helper=True,
+            extra_features=tuple(plan["marker_features"]) if "delivery_failed" in standalone else (),
+        )
+        if canonical is not None:
+            return canonical
     rendered = native_render_cli("cli_hook_emit", harness, params, guard_home=guard_home, deadline=deadline)
-    answer = rendered[1] if rendered is not None else None
-    if not mode["upgrade"] or (answer is not None and "stderr" in answer):
-        return answer
-
-    until = time.monotonic() + plan["timeout_ms"] / 1000
-    standalone = dict(params)
-    request = {"harness": harness, "params": standalone}
-    # Quoting the inner document can exceed the standalone wire budget.
-    if mode["marker"] and len(json.dumps(request, ensure_ascii=True)) > _CLI_HOOK_EMIT_MAX_REQUEST_BYTES:
-        standalone.pop("response_json", None)
-        standalone["delivery_failed"] = True
-    canonical = runtime_request.runtime_answer(
-        plan["feature"],
-        plan["command"],
-        request,
-        output_limit=plan["output_limit"],
-        deadline=until if deadline is None else min(until, deadline),
-        bounded_input=True,
-        allow_bundled_helper=True,
-        extra_features=tuple(plan["marker_features"]) if "delivery_failed" in standalone else (),
-    )
-    return answer if canonical is None else canonical
+    return rendered[1] if rendered is not None else None
 
 
 def native_cursor_shell_route(
@@ -352,40 +351,6 @@ def native_cursor_shell_route(
     except Exception:
         _LOGGER.warning("Cursor shell route inputs unavailable", exc_info=True)
     return dict(value) if isinstance(value, dict) else None
-
-
-def native_render_containment_review(
-    harness: str, verdict: Mapping[str, object], *, guard_home: Path, deadline: float | None
-) -> dict[str, object] | None:
-    request: dict[str, object] = {"kind": "containment_review", "harness": harness, "verdict": dict(verdict)}
-    rendered = _render(request, guard_home, deadline)
-    if rendered is not None:
-        return rendered
-    # This projection touches no policy or approval state and can run from
-    # the verified wheel while an earlier resident remains selected.
-    wire = {"schema": _REQUEST_SCHEMA, "request_id": f"hook-render-{uuid4().hex}", **request}
-    local_deadline = time.monotonic() + _FAIL_CLOSED_RENDER_TIMEOUT_SECONDS
-    answer = runtime_answer(
-        _CONTAINMENT_CLI_FEATURE,
-        _TRANSPORT["containment_command"],
-        wire,
-        deadline=local_deadline if deadline is None else min(deadline, local_deadline),
-        output_limit=_MAX_REQUEST_BYTES,
-        bounded_input=True,
-        allow_bundled_helper=True,
-    )
-    if (
-        answer is None
-        or answer.get("schema") != _RESULT_SCHEMA
-        or answer.get("request_id") != wire["request_id"]
-        or answer.get("request_sha256") != "sha256:" + _canonical_request_sha256(wire)
-        or answer.get("status") != "ok"
-        or answer.get("code") != "ok"
-    ):
-        return None
-    payload = answer.get("payload")
-    response = payload.get("response") if isinstance(payload, dict) else None
-    return dict(response) if isinstance(response, dict) else None
 
 
 def native_render_recording_only_pre_tool(

@@ -175,9 +175,12 @@ class _NotingStore:
 def test_the_python_sink_remembers_only_a_granted_loopback_denial(
     capabilities: tuple[str, ...], output: bytes, noted: bool
 ) -> None:
-    from codex_plugin_scanner.guard.local_cli_hook import ContainedGrant
     from codex_plugin_scanner.guard.runtime.contained_denial_note import denial_note
-    from codex_plugin_scanner.guard.runtime.restricted_workspace_grant_lookup import grant_store, granted_denial_note
+    from codex_plugin_scanner.guard.runtime.restricted_workspace_grant_lookup import (
+        ContainedGrant,
+        grant_store,
+        granted_denial_note,
+    )
 
     store = _NotingStore()
     grant = ContainedGrant(

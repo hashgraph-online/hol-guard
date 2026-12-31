@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from codex_plugin_scanner.guard.native_hook_artifact_compose import native_hook_compose
+from codex_plugin_scanner.guard.native_resident_query import resident_query
 
 from .mcp_policy_catalog_fixture import (  # noqa: F401
     mcp_policy_delivery,
@@ -191,7 +191,7 @@ def native_signal_composition(
     """
 
     def compose(signals: Sequence[object], base_action: object) -> SimpleNamespace:
-        payload = native_hook_compose(
+        payload = resident_query(
             "signal_composition",
             {
                 "signals": [signal.to_dict() for signal in signals],

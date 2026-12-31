@@ -17,6 +17,7 @@ from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_edge import review_evidence_parts
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeStatus
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.hook_transport_support import bind_standalone
 from tests.native_review_evidence_support import with_review_evidence
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
@@ -249,8 +250,8 @@ def test_hook_worker_fails_closed_when_forced_native_is_missing(
         raise AssertionError("an unprojected event must use the outage response")
 
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker.native_worker_event_route",
-        lambda *_args, **_kwargs: ("PreToolUse", None, None),
+        "codex_plugin_scanner.guard.hook_review.hook_worker.native_worker_dispatch",
+        lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
@@ -400,7 +401,7 @@ def test_hook_worker_leaves_copilot_permission_to_the_harness(
 
         monkeypatch.setattr(native_hook_availability, "_native_availability", no_native_reply)
         monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", no_native_reply)
-        monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", no_native_reply)
+        bind_standalone(monkeypatch, no_native_reply)
     guard_home = tmp_path / "guard-home"
     worker = HookWorker(store=GuardStore(guard_home), publish_native_policy=False, start_native_policy=False)
     answer = worker.review_http_payload(

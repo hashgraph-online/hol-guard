@@ -67,6 +67,7 @@ impl CallWriter {
     pub(crate) fn new_tree(&mut self) -> (String, PathBuf) {
         let name = trees::tree_name(self.next_blob);
         self.next_blob += 1;
+        self.holds_tree = true;
         let path = self.blobs.join(&name);
         (name, path)
     }
