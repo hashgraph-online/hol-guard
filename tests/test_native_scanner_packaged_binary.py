@@ -12,7 +12,7 @@ from unittest.mock import Mock
 import pytest
 
 from codex_plugin_scanner.checks import security_binaries as binaries
-from codex_plugin_scanner.guard import native_runtime
+from codex_plugin_scanner.guard import native_runtime, native_runtime_absence
 from codex_plugin_scanner.guard.mdm import runtime_request
 
 _SCHEMA = "guard.scanner-packaged-binary.v1"
@@ -134,7 +134,7 @@ def test_probe_miss_and_positive_selection_cannot_replay(tmp_path: Path, monkeyp
             )
         ),
     )
-    monkeypatch.setattr(native_runtime, "native_runtime_probe_missed", Mock(return_value=True))
+    monkeypatch.setattr(native_runtime_absence, "native_runtime_hostless", Mock(return_value=False))
     runtime.reset_mock()
     assert binaries.inspect_packaged_binary(path) is None
     runtime.assert_not_called()
@@ -154,3 +154,24 @@ def test_lossless_long_path_can_reach_native_without_legacy(tmp_path: Path, monk
     monkeypatch.setattr(runtime_request, "runtime_answer", answer)
     assert binaries.inspect_packaged_binary(path) == binaries.PackagedBinary("mach-o", 1, True)
     legacy.assert_not_called()
+
+
+def test_rejected_installed_runtime_is_not_hostless(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    candidate = tmp_path / "_native" / "fixture"
+    candidate.parent.mkdir()
+    candidate.write_bytes(b"invalid installed runtime")
+    monkeypatch.setattr(native_runtime, "native_mode", lambda: "auto")
+    monkeypatch.setattr(native_runtime, "_bundled_runtime_candidate", lambda: candidate)
+    monkeypatch.setattr(native_runtime, "_runtime_candidates", lambda: (candidate,))
+    monkeypatch.setattr(
+        native_runtime,
+        "native_runtime_status",
+        Mock(
+            return_value=SimpleNamespace(
+                available=False, compatible=False, mode="auto", identity=None, capabilities=None
+            )
+        ),
+    )
+    assert binaries._native_binary_recognition_available() is None
+    candidate.unlink()
+    assert binaries._native_binary_recognition_available() is False

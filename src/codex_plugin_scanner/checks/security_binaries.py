@@ -222,8 +222,10 @@ def _inspect_packaged_binary_legacy(path: Path) -> PackagedBinary | None:
 
 def _native_binary_recognition_available() -> bool | None:
     """Distinguish a verified prior/standalone runtime from a failed probe."""
-    from ..guard.native_runtime import native_runtime_probe_missed, native_runtime_status
+    from ..guard.native_runtime import native_runtime_status
+    from ..guard.native_runtime_absence import native_runtime_hostless
 
+    hostless = native_runtime_hostless()
     status = native_runtime_status(deadline_monotonic=time.monotonic() + 20.0)
     if status.available and status.compatible and status.identity is not None and status.capabilities is not None:
         return "native-scanner-packaged-binary-v1" in status.capabilities.features
@@ -231,7 +233,8 @@ def _native_binary_recognition_available() -> bool | None:
         not status.available
         and status.identity is None
         and status.mode != "force"
-        and not native_runtime_probe_missed()
+        and hostless
+        and native_runtime_hostless()
     ):
         return False
     return None
