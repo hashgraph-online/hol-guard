@@ -3,7 +3,7 @@
   "id": "mcp.open-memex",
   "version": "1.0.0",
   "name": "open-memex",
-  "description": "Local-first memory for AI coding agents: Markdown files on the user's machine are the source of truth, indexed by SQLite FTS5, shared across editors via MCP. Adding a note is allowed; forgetting a memory, submitting drafts to a shared repository, and promoting, resolving, or superseding shared memories require review. Off until you turn it on.",
+  "description": "Open Memex stores notes in local Markdown files and shares them across editors. Once enabled, Guard asks before writing memory or proposing changes to a shared repository. Searches and other reads keep your existing policy.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -25,14 +25,14 @@
     "external-shared-state-write"
   ],
   "tools": [
-    { "name": "memory_add", "state": "allow" },
+    { "name": "memory_add", "state": "review" },
     { "name": "memory_search", "state": "inherit" },
     { "name": "memory_recall", "state": "inherit" },
     { "name": "memory_list", "state": "inherit" },
     { "name": "memory_status", "state": "inherit" },
-    { "name": "memory_workingstate", "state": "inherit" },
-    { "name": "memory_useful", "state": "inherit" },
-    { "name": "memory_propose", "state": "inherit" },
+    { "name": "memory_workingstate", "state": "review" },
+    { "name": "memory_useful", "state": "review" },
+    { "name": "memory_propose", "state": "review" },
     { "name": "memory_pr_status", "state": "inherit" },
     { "name": "memory_forget", "state": "review" },
     { "name": "memory_submit", "state": "review" },
@@ -46,7 +46,7 @@
     "https://www.npmjs.com/package/open-memex"
   ],
   "saferAlternatives": [
-    "Keep memory_forget on Review so no memory is removed without explicit approval; a simple test note added with memory_add can then be forgotten only after review.",
-    "Keep memory_submit, memory_promote, memory_resolve, and memory_supersede on Review so drafts reach a shared repository and shared memories change only with approval. Local reads and memory_add use the defaults above."
+    "Use memory_search to check existing notes before approving a new one. Review memory_workingstate even for reads because the same tool can write session notes.",
+    "Check the draft and target repository before approving memory_submit or memory_propose."
   ]
 }
