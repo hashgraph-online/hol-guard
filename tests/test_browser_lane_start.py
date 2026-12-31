@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 import sys
 from pathlib import Path
@@ -105,26 +106,27 @@ def test_only_an_install_guard_was_too_busy_for_runs_again(
     assert len(made) == runs
 
 
-@pytest.mark.parametrize("code", [0, 1])
-def test_the_server_is_fetched_into_the_folder_the_relay_leaves_npx(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, code: int
+@pytest.mark.parametrize(
+    ("code", "folder", "problem"), [(0, ".npm", None), (0, "npm-cache", "another"), (1, "", "no net")]
+)
+def test_the_server_is_fetched_into_the_folder_the_relay_gives_npx(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, code: int, folder: str, problem: str | None
 ) -> None:
     ran: list[tuple[list[str], dict[str, str]]] = []
 
     def run(argv: list[str], *, env: dict[str, str], **_: object) -> subprocess.CompletedProcess[str]:
         ran.append((argv, env))
+        if folder:
+            (tmp_path / folder / "_npx/abc/node_modules").mkdir(parents=True)
         return subprocess.CompletedProcess(argv, code, "", "no network")
 
     monkeypatch.setattr(browser_lane_start.subprocess, "run", run)
-    env = {"HOME": "home", "PATH": "", "LocalAppData": "elsewhere"}
-    if code:
-        with pytest.raises(RuntimeError, match="no network"):
-            browser_lane_start.fetched("driver@1.0.0", env, tmp_path)
-    else:
+    env = {"HOME": str(tmp_path), "PATH": "", "NPM_CONFIG_CACHE": "elsewhere"}
+    with pytest.raises(RuntimeError, match=problem) if problem else contextlib.nullcontext():
         browser_lane_start.fetched("driver@1.0.0", env, tmp_path)
-    [(argv, handed_on)] = ran
+    [(argv, given)] = ran
     assert argv[1:] == ["-y", "driver@1.0.0", "--version"]
-    assert handed_on == {"HOME": "home", "PATH": ""}
+    assert given == {"HOME": str(tmp_path), "PATH": "", "npm_config_cache": str(tmp_path / ".npm")}
 
 
 def test_the_package_is_the_one_the_settings_entry_names() -> None:

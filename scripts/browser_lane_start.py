@@ -39,18 +39,22 @@ def relayed_package(entry: dict[str, object]) -> str:
 def fetched(package: str, env: dict[str, str], folder: Path) -> None:
     """Put the browser server where ``npx`` looks for it behind Guard's relay, before the relay runs.
 
-    The relay does not hand on ``LOCALAPPDATA``, so on Windows ``npx`` keeps its packages in another
-    folder there, and that one is empty in a new home. A download that the relay's 30 seconds cut
-    short leaves half a package, and no later start gets past it.
+    The relay sets npm's cache to ``.npm`` in the home on every system. That is not npm's own place on
+    Windows, so the setting is given here too. A download that the relay's 30 seconds cut short leaves
+    half a package, and no later start gets past it.
     """
 
-    handed_on = {name: value for name, value in env.items() if name.upper() != "LOCALAPPDATA"}
-    argv = program(["npx", "-y", package, "--version"], handed_on)
+    cache = Path(env["HOME"]) / ".npm"
+    settings = {name: value for name, value in env.items() if name.lower() != "npm_config_cache"}
+    settings["npm_config_cache"] = str(cache)
+    argv = program(["npx", "-y", package, "--version"], settings)
     done = subprocess.run(
-        argv, env=handed_on, cwd=folder, capture_output=True, text=True, timeout=_FETCH_SECONDS, check=False
+        argv, env=settings, cwd=folder, capture_output=True, text=True, timeout=_FETCH_SECONDS, check=False
     )
     if done.returncode != 0:
         raise RuntimeError(f"npx could not fetch {package}: {(done.stderr or done.stdout)[-300:]}")
+    if not any((cache / "_npx").glob("*/node_modules")):
+        raise RuntimeError(f"npx put {package} in another folder than the relay's")
 
 
 def installed(install: Callable[[], object]) -> None:
