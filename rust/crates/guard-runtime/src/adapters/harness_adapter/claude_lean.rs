@@ -36,7 +36,10 @@ const PERCENT: &str = "60";
 /// Tokens of the window Claude Code keeps free for its answer.
 const ANSWER_ROOM: u64 = 20_000;
 /// The tools whose work runs in sub-agents.
-const SUBAGENT_TOOLS: [&str; 2] = ["Agent", "Workflow"];
+const SUBAGENT_TOOLS: [&str; 2] = [AGENT_TOOL, WORKFLOW_TOOL];
+const AGENT_TOOL: &str = "Agent";
+/// Its description is the largest of all tools.
+const WORKFLOW_TOOL: &str = "Workflow";
 const DENY: &str = "permissions.deny";
 
 /// What Guard wrote to one settings file.
@@ -167,25 +170,25 @@ pub(crate) fn is_on(guard_home: &Path, settings: &Path) -> bool {
         if state(&settings, Some(&record)) == State::On)
 }
 
-/// Writes the limit, and denies the sub-agent tools the user does not
-/// already deny. The answer is what Guard may take back later.
-fn turn_on(settings: &mut Object, mut record: Record, subagents: bool) -> Record {
+/// Writes the limit, and denies those of `tools` the user does not already
+/// deny. The answer is what Guard may take back later.
+fn turn_on(settings: &mut Object, mut record: Record, tools: &[&str]) -> Record {
     settings.set(WINDOW_KEY, number(record.window));
     let env = section(settings, "env").cloned();
     record.created("env", env.is_some());
     let mut env = Doc(env.unwrap_or_default());
     env.set(PERCENT_KEY, files::text(PERCENT));
     settings.set("env", env.value());
-    if !subagents {
+    if !tools.is_empty() {
         let permissions = section(settings, "permissions").cloned();
         record.created("permissions", permissions.is_some());
         let mut permissions = Doc(permissions.unwrap_or_default());
         record.created(DENY, entry(&permissions.0, "deny").is_some());
         let mut deny = list(&permissions.0, "deny");
-        for tool in SUBAGENT_TOOLS {
-            if !deny.contains(&files::text(tool)) {
-                deny.push(files::text(tool));
-                record.denied.push(tool.to_owned());
+        for tool in tools {
+            if !deny.contains(&files::text(*tool)) {
+                deny.push(files::text(*tool));
+                record.denied.push((*tool).to_owned());
             }
         }
         permissions.set("deny", PyVal::List(deny));
@@ -231,14 +234,16 @@ pub(super) fn turn_off(settings: &mut Object, record: &Record) -> bool {
 }
 
 /// The switch as the command prints it. `subagents` is false when the
-/// settings deny every tool that starts one, whoever wrote the rules.
+/// settings deny the Agent tool, `workflows` when they deny the Workflow
+/// tool, whoever wrote the rules.
 fn view(settings: &Object, path: &Path, record: Option<&Record>) -> Value {
     let state = state(settings, record);
     let on = record.filter(|_| state == State::On);
     let deny = section(settings, "permissions").map_or_else(Vec::new, |found| list(found, "deny"));
-    let denied = SUBAGENT_TOOLS
-        .iter()
-        .all(|tool| deny.contains(&files::text(*tool)));
+    let denied = |tool: &str| {
+        deny.iter()
+            .any(|rule| matches!(rule, PyVal::Str(rule) if names_tool(rule, tool)))
+    };
     json!({
         "schema": SCHEMA,
         "state": match state {
@@ -247,9 +252,30 @@ fn view(settings: &Object, path: &Path, record: Option<&Record>) -> Value {
             State::Yours => "yours",
         },
         "limit": on.map(|record| record.window.saturating_sub(ANSWER_ROOM) * 60 / 100),
-        "subagents": !denied,
+        "subagents": !denied(AGENT_TOOL),
+        "workflows": !denied(WORKFLOW_TOOL),
         "config_path": path.to_string_lossy(),
     })
+}
+
+/// Whether a deny rule takes the whole tool away. Claude Code reads `*` in the
+/// tool's name; a rule with a specifier, `Agent(Explore)`, leaves the tool.
+fn names_tool(rule: &str, tool: &str) -> bool {
+    let Some((start, rest)) = rule.split_once('*') else {
+        return rule == tool;
+    };
+    let Some(mut left) = tool.strip_prefix(start) else {
+        return false;
+    };
+    let mut parts: Vec<&str> = rest.split('*').collect();
+    let end = parts.pop().unwrap_or_default();
+    for part in parts {
+        let Some(at) = left.find(part) else {
+            return false;
+        };
+        left = &left[at + part.len()..];
+    }
+    left.ends_with(end)
 }
 
 fn number(value: u64) -> PyVal {

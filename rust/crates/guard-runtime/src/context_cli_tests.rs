@@ -81,6 +81,7 @@ fn lean_reads_its_app_action_and_limit() {
         action: "status",
         limit: None,
         subagents: true,
+        workflows: true,
     };
     assert_eq!(lean(&["lean"]), codex);
     assert_eq!(
@@ -98,7 +99,13 @@ fn lean_reads_its_app_action_and_limit() {
             action: "enable",
             limit: None,
             subagents: false,
+            workflows: true,
         }
+    );
+    let without_workflows = lean(&["lean", "on", "--app", "claude-code", "--no-workflows"]);
+    assert_eq!(
+        (without_workflows.subagents, without_workflows.workflows),
+        (true, false)
     );
 }
 
@@ -114,6 +121,8 @@ fn bad_arguments_are_refused() {
         vec!["lean", "on", "--limit", "many"],
         vec!["lean", "on", "--app", "grok"],
         vec!["lean", "on", "--no-subagents"],
+        vec!["lean", "on", "--no-workflows"],
+        vec!["lean", "status", "--app", "claude-code", "--no-workflows"],
         vec!["lean", "off", "--app", "claude-code", "--no-subagents"],
         vec!["status", "--app", "codex"],
         vec!["status", "--limit", "5"],
@@ -178,5 +187,27 @@ fn a_lost_lean_answer_does_not_claim_nothing_changed() {
     assert!(
         super::codex::lean_failure(LeanApp::Codex, "codex_config_busy")
             .ends_with("Nothing was changed.")
+    );
+}
+
+#[test]
+fn an_older_guard_is_not_asked_to_turn_workflows_off() {
+    use super::codex::{lean_failure, workflows_stop};
+    let stop = |status| workflows_stop(LeanApp::ClaudeCode, status);
+    let older = json!({"ok": true, "state": {"state": "on", "subagents": false}});
+    assert_eq!(
+        stop(Some(older)).unwrap()["code"],
+        "claude_settings_older_guard"
+    );
+    let current = json!({"ok": true, "state": {"state": "off", "workflows": true}});
+    assert_eq!(stop(Some(current)), None);
+    // Without a clear answer the change is not sent either.
+    assert_eq!(stop(None).unwrap()["code"], "claude_settings_unavailable");
+    let refused = json!({"ok": false, "code": "busy", "text": "Try again."});
+    assert_eq!(stop(Some(refused.clone())), Some(refused));
+    let told = lean_failure(LeanApp::ClaudeCode, "claude_settings_older_guard");
+    assert!(
+        told.contains("Nothing was changed. Restart Guard"),
+        "{told}"
     );
 }

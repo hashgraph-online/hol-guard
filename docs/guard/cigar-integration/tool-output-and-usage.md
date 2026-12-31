@@ -74,6 +74,8 @@ What these numbers do not show:
 
 The version in Guard was measured by itself on 2026-12-30, in two more chats of 36 tasks. It saved 68% of the tokens (67% and 70%) and 54% of what was paid, with 54 of 72 tasks right against 39 without Guard. Two chats show the direction, not an exact rate.
 
+With `--no-workflows`, the same two chats saved 71% of the tokens (70% and 72%) and 56% of what was paid, with 54 of 72 tasks right. Sub-agents were available, but no task used one, and no task needed a workflow.
+
 The first version of it did worse: its notes left too little room for your own messages. In three chats it saved 64% of the tokens and 46% of what was paid, but got 67 of 108 tasks right against 71 without Guard, and in the last of them only 21 of 36 against 29. Mostly tasks that needed a rule or fact from early in the chat went wrong. The messages now get all the room the current job leaves. The cause was found on the same set of tasks, so your own chats can come out differently.
 
 ### A long list of jobs in one message
