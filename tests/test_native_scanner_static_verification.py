@@ -12,9 +12,7 @@ from codex_plugin_scanner import verification_static_manifest as static
 from codex_plugin_scanner import verification_static_manifest_legacy as legacy
 
 
-def test_verified_prior_and_hostless_use_legacy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_verified_prior_and_hostless_use_legacy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(static, "_native_available", lambda: False)
     monkeypatch.setattr(
         static,
@@ -33,9 +31,7 @@ def test_failed_probe_or_selected_runtime_does_not_fall_back(
 ) -> None:
     monkeypatch.setattr(static, "_native_available", lambda: available)
     monkeypatch.setattr(static, "runtime_answer", lambda *_a, **_k: None)
-    monkeypatch.setattr(
-        legacy, "_check_manifest", lambda *_a: pytest.fail("legacy must not execute")
-    )
+    monkeypatch.setattr(legacy, "_check_manifest", lambda *_a: pytest.fail("legacy must not execute"))
     assert all(
         not row.passed and row.classification == "unavailable"
         for row in static.project_static_verification(tmp_path, include_manifest=True)
@@ -43,9 +39,7 @@ def test_failed_probe_or_selected_runtime_does_not_fall_back(
 
 
 @pytest.mark.parametrize("corruption", [None, "sha", "disposition", "message", "extra"])
-def test_bound_native_projection(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, corruption: str | None
-) -> None:
+def test_bound_native_projection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, corruption: str | None) -> None:
     root = tmp_path / ".codex-plugin"
     root.mkdir()
     (root / "plugin.json").write_text(
@@ -85,9 +79,7 @@ def test_bound_native_projection(
         elif corruption == "disposition":
             rows[0]["passed"] = False
         elif corruption == "message":
-            next(row for row in rows if row["name"] == "interface assets")[
-                "message"
-            ] = "forged {assets}"
+            next(row for row in rows if row["name"] == "interface assets")["message"] = "forged {assets}"
         elif corruption == "extra":
             rows[0]["extra"] = "unexpected"
         return answer
@@ -97,18 +89,12 @@ def test_bound_native_projection(
     if corruption is None:
         assert candidate == actual
     else:
-        assert all(
-            not row.passed and row.classification == "unavailable" for row in candidate
-        )
+        assert all(not row.passed and row.classification == "unavailable" for row in candidate)
 
 
-def test_known_capacity_uses_historical_report_before_dispatch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_known_capacity_uses_historical_report_before_dispatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "marketplace.json").write_text(
-        json.dumps(
-            {"name": "synthetic", "plugins": [{"source": "./one"}, {"source": "./two"}]}
-        ),
+        json.dumps({"name": "synthetic", "plugins": [{"source": "./one"}, {"source": "./two"}]}),
         encoding="utf-8",
     )
     monkeypatch.setattr(static, "_native_available", lambda: True)
@@ -120,3 +106,24 @@ def test_known_capacity_uses_historical_report_before_dispatch(
     )
     actual = static.project_static_verification(tmp_path, include_manifest=False)
     assert actual == legacy._check_marketplace(tmp_path)
+
+
+def test_invalid_runtime_is_not_legacy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import native_runtime
+
+    candidate = tmp_path / "_native" / "fixture"
+    candidate.parent.mkdir()
+    candidate.write_bytes(b"invalid runtime")
+    monkeypatch.setattr(native_runtime, "native_mode", lambda: "auto")
+    monkeypatch.setattr(native_runtime, "_bundled_runtime_candidate", lambda: candidate)
+    monkeypatch.setattr(native_runtime, "_runtime_candidates", lambda: (candidate,))
+    monkeypatch.setattr(
+        native_runtime,
+        "native_runtime_status",
+        lambda **_k: SimpleNamespace(available=False, compatible=False, mode="auto", identity=None, capabilities=None),
+    )
+    assert static._native_available() is None
+    candidate.unlink()
+    assert static._native_available() is False

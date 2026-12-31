@@ -189,6 +189,7 @@ def _check_marketplace(plugin_dir: Path) -> list[VerificationCase]:
         ]
 
     file_label = marketplace_label(context)
+    success_kind = "compatibility" if context.legacy else "pass"
     compatibility_message = " (legacy compatibility mode)" if context.legacy else ""
     cases = [
         VerificationCase(
@@ -206,7 +207,7 @@ def _check_marketplace(plugin_dir: Path) -> list[VerificationCase]:
             "marketplace name",
             has_name,
             "Marketplace name is declared" if has_name else f'{file_label} must declare a string "name"',
-            "schema" if not has_name else ("compatibility" if context.legacy else "pass"),
+            "schema" if not has_name else success_kind,
         )
     )
 
@@ -255,7 +256,7 @@ def _check_marketplace(plugin_dir: Path) -> list[VerificationCase]:
             "discovery simulation",
             not discovery_issues,
             "Marketplace entries are discoverable" if not discovery_issues else "; ".join(discovery_issues),
-            "schema" if discovery_issues else ("compatibility" if context.legacy else "pass"),
+            "schema" if discovery_issues else success_kind,
         )
     )
     cases.append(
@@ -264,7 +265,7 @@ def _check_marketplace(plugin_dir: Path) -> list[VerificationCase]:
             "policy metadata",
             not policy_issues,
             "Marketplace policy metadata is complete" if not policy_issues else "; ".join(policy_issues),
-            "schema" if policy_issues else ("compatibility" if context.legacy else "pass"),
+            "schema" if policy_issues else success_kind,
         )
     )
     return cases

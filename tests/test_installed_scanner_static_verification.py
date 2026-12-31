@@ -24,9 +24,7 @@ pytestmark = [
 ]
 
 
-def test_installed_static_verification_current_or_prior(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_installed_static_verification_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
     selected = _selected_identity(kind)
     with ZipFile(Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"])) as archive:
@@ -65,8 +63,6 @@ def test_installed_static_verification_current_or_prior(
     monkeypatch.setattr(native_runtime, "_run_native_process", observe)
     report = verify_plugin(tmp_path)
     assert not report.verify_pass
-    assert [
-        row for row in report.cases if row.component in {"manifest", "marketplace"}
-    ] == expected
+    assert [row for row in report.cases if row.component in {"manifest", "marketplace"}] == expected
     assert len(calls) == (1 if kind == "current" else 0)
     assert _selected_identity(kind) == selected
