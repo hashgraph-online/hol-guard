@@ -60,14 +60,14 @@ class TestNativeInventoryContractProjection(unittest.TestCase):
             patch("codex_plugin_scanner.guard.native_context._native_runtime_status_memo", return_value=prior),
             patch("codex_plugin_scanner.guard.native_runner_authority.native_runner_authority") as owner,
         ):
-            self.assertIsNone(redaction.serialize_native_inventory_contract({"fixture": 1}))
+            self.assertEqual(redaction.serialize_native_inventory_contract({"fixture": 1}), (None, None))
             owner.assert_not_called()
         with (
             patch("codex_plugin_scanner.guard.native_context._native_runtime_status_memo", return_value=self.status),
             patch("codex_plugin_scanner.guard.native_runner_authority.native_runner_authority") as owner,
         ):
-            self.assertIsNone(redaction.serialize_native_inventory_contract({"fixture": "x" * (128 * 1024)}))
-            self.assertIsNone(redaction.serialize_native_inventory_contract({"fixture": {"é_key": 1}}))
+            self.assertIsNone(redaction.serialize_native_inventory_contract({"fixture": "x" * (128 * 1024)})[0])
+            self.assertIsNone(redaction.serialize_native_inventory_contract({"fixture": {"é_key": 1}})[0])
             owner.assert_not_called()
 
     def test_selected_malformed_or_unavailable_answer_never_replays(self) -> None:
@@ -117,3 +117,34 @@ class TestNativeInventoryContractProjection(unittest.TestCase):
         ):
             contract.serialize_inventory_snapshot(self.snapshot)
         owner.assert_called_once()
+
+    def test_current_fallback_encodes_full_input_once(self) -> None:
+        from dataclasses import replace
+
+        raw_encode = redaction._json_text
+        for report in ({"é_key": "fixture"}, {"redacted_fields": ["x" * (128 * 1024)]}):
+            snapshot = replace(self.snapshot, redaction_report=report)
+            full_encodes = 0
+
+            def count(value: object) -> str:
+                nonlocal full_encodes
+                if isinstance(value, dict) and value.get("snapshot_id") == "fixture":
+                    full_encodes += 1
+                return raw_encode(value)
+
+            def owner(args: dict[str, object]) -> dict[str, object]:
+                if args["op"] == "safe_json":
+                    return {"value": args["value"]}
+                self.assertEqual(args["op"], "assert_payload_safe")
+                return {"safe": True}
+
+            with (
+                patch(
+                    "codex_plugin_scanner.guard.native_context._native_runtime_status_memo", return_value=self.status
+                ),
+                patch.object(redaction, "_json_text", count),
+                patch.object(redaction, "_native_export_redaction", owner),
+            ):
+                payload = contract.serialize_inventory_snapshot(snapshot)
+            self.assertEqual(payload["snapshotId"], "fixture")
+            self.assertEqual(full_encodes, 1)

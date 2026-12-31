@@ -40,10 +40,10 @@ use crate::runner_authority_op::{KindResult, ERR_INVALID};
 pub(crate) mod aibom_extensions;
 #[path = "inventory_artifact_metadata.rs"]
 mod artifact_metadata;
-#[path = "inventory_item_description.rs"]
-mod item_description;
 #[path = "inventory_contract_projection.rs"]
 mod contract_projection;
+#[path = "inventory_item_description.rs"]
+mod item_description;
 
 pub(crate) const CONTRACT_PROJECTION_FEATURE: &str = "inventory-contract-projection-v1";
 const CONTRACT_KEYS: [&str; 3] = ["op", "value", "python_minor"];
@@ -121,50 +121,96 @@ fn ascii_keys(value: &PyVal) -> bool {
     }
 }
 
-// Preserve the existing final safety partition, including the regex's
-// per-frame error behavior when initial redaction expands a small source.
+// Preserve the existing final safety partition. Hold borrowed members and
+// encoded batches only; never clone a nested subtree or retain its full
+// serialization across a recursive partition.
 fn contract_payload_safe(value: &PyVal, mapped: bool) -> bool {
     let mut text = String::new();
     dumps_sorted_spaced(value, mapped, &mut text);
-    if text.len() <= CONTRACT_INPUT_BYTES {
+    if text.len() <= CONTRACT_INPUT_BYTES || !matches!(value, PyVal::Dict(_) | PyVal::List(_)) {
         return encoded_payload_is_safe(&text);
     }
-    let members = match value {
-        PyVal::Dict(entries) => entries
-            .iter()
-            .flat_map(|(key, item)| [PyVal::Str(key.clone()), item.clone()])
-            .collect(),
-        PyVal::List(items) => items.clone(),
-        _ => return encoded_payload_is_safe(&text),
-    };
-    let mut batch = Vec::new();
+    drop(text);
+    contract_container_safe(value, mapped)
+}
+
+#[derive(Clone, Copy)]
+enum ContractMember<'a> {
+    Key(&'a str),
+    Value(&'a PyVal),
+}
+
+fn contract_container_safe(value: &PyVal, mapped: bool) -> bool {
+    match value {
+        PyVal::Dict(entries) => contract_members_safe(
+            entries.iter().flat_map(|(key, item)| {
+                [ContractMember::Key(key), ContractMember::Value(item)]
+            }),
+            mapped,
+        ),
+        PyVal::List(items) => contract_members_safe(items.iter().map(ContractMember::Value), mapped),
+        _ => unreachable!("only oversized containers are partitioned"),
+    }
+}
+
+fn contract_members_safe<'a>(
+    members: impl Iterator<Item = ContractMember<'a>>,
+    mapped: bool,
+) -> bool {
+    let mut batch = String::from("[");
     let mut size = 0;
     for member in members {
-        let mut member_text = String::new();
-        dumps_sorted_spaced(&member, mapped, &mut member_text);
-        let member_size = member_text.len() + 2;
+        let mut text = String::new();
+        match member {
+            ContractMember::Key(key) => write_string(key, true, mapped, &mut text),
+            ContractMember::Value(value) => dumps_sorted_spaced(value, mapped, &mut text),
+        }
+        let member_size = text.len() + 2;
         if member_size > CONTRACT_INPUT_BYTES {
-            if !contract_payload_safe(&member, mapped) {
-                return false;
+            match member {
+                ContractMember::Value(value)
+                    if matches!(value, PyVal::Dict(_) | PyVal::List(_)) =>
+                {
+                    // The existing Python partition recurses through a
+                    // member whose size *plus two* exceeds its budget;
+                    // a container of exactly budget bytes is still checked
+                    // whole when the recursive call starts.
+                    if text.len() <= CONTRACT_INPUT_BYTES {
+                        if !encoded_payload_is_safe(&text) {
+                            return false;
+                        }
+                    } else {
+                        drop(text);
+                        if !contract_container_safe(value, mapped) {
+                            return false;
+                        }
+                    }
+                }
+                _ => {
+                    if !encoded_payload_is_safe(&text) {
+                        return false;
+                    }
+                }
             }
             continue;
         }
-        if !batch.is_empty() && size + member_size > CONTRACT_INPUT_BYTES {
-            if !contract_batch_safe(std::mem::take(&mut batch), mapped) {
+        if size != 0 && size + member_size > CONTRACT_INPUT_BYTES {
+            batch.push(']');
+            if !encoded_payload_is_safe(&batch) {
                 return false;
             }
+            batch.clear();
+            batch.push('[');
             size = 0;
         }
-        batch.push(member);
+        if size != 0 {
+            batch.push_str(", ");
+        }
+        batch.push_str(&text);
         size += member_size;
     }
-    batch.is_empty() || contract_batch_safe(batch, mapped)
-}
-
-fn contract_batch_safe(batch: Vec<PyVal>, mapped: bool) -> bool {
-    let mut text = String::new();
-    dumps_sorted_spaced(&PyVal::List(batch), mapped, &mut text);
-    encoded_payload_is_safe(&text)
+    batch.push(']');
+    size == 0 || encoded_payload_is_safe(&batch)
 }
 
 fn exact_keys(fields: &Map<String, Value>, keys: &[&str]) -> Result<(), &'static str> {

@@ -317,13 +317,15 @@ def _ascii_contract_keys(value: object) -> bool:
     return True
 
 
-def serialize_native_inventory_contract(value: dict[str, object]) -> dict[str, object] | None:
+def serialize_native_inventory_contract(
+    value: dict[str, object],
+) -> tuple[dict[str, object] | None, str | None]:
     """Select the combined redaction, wire projection and safety check before dispatch."""
     from .native_context import _native_runtime_status_memo
     from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 
     if sys.implementation.name != "cpython" or sys.version_info[:2] not in ((3, 12), (3, 13)):
-        return None
+        return None, None
     status = _native_runtime_status_memo()
     if (
         not status.available
@@ -332,10 +334,10 @@ def serialize_native_inventory_contract(value: dict[str, object]) -> dict[str, o
         or status.capabilities is None
         or _CONTRACT_PROJECTION_FEATURE not in status.capabilities.features
     ):
-        return None
+        return None, None
     text = _json_text(value)
     if len(text) > _NATIVE_VALUE_BUDGET or not _ascii_contract_keys(value):
-        return None
+        return None, text
     try:
         answer = native_runner_authority(
             "inventory_export_redaction",
@@ -354,7 +356,7 @@ def serialize_native_inventory_contract(value: dict[str, object]) -> dict[str, o
         raise _native_url.NativeInventoryUrlRedactionError("native_inventory_url_redaction_unavailable") from error
     if not isinstance(projected, dict):
         raise _native_url.NativeInventoryUrlRedactionError("native_inventory_url_redaction_unavailable")
-    return cast(dict[str, object], projected)
+    return cast(dict[str, object], projected), None
 
 
 def _safe_json(
@@ -362,9 +364,10 @@ def _safe_json(
     *,
     parent_key: str = "",
     parent_sensitive: bool = False,
+    encoded_text: str | None = None,
 ) -> object:
     """Normalize metadata into bounded JSON-compatible evidence."""
-    text = _json_text(value)
+    text = _json_text(value) if encoded_text is None else encoded_text
     if len(text) > _NATIVE_VALUE_BUDGET and isinstance(value, dict):
         key_sensitive = parent_sensitive or bool(parent_key and _is_sensitive_key(parent_key))
         projected: dict[object, object] = {}

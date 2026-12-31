@@ -158,10 +158,10 @@ def _inventory_contract_json(value: object) -> object:
 def serialize_inventory_snapshot(snapshot: GuardAgentInventorySnapshot) -> dict[str, object]:
     """Emit the inventory wire contract after applying final redaction checks."""
     raw = asdict(snapshot)
-    native = serialize_native_inventory_contract(raw)
+    native, encoded_text = serialize_native_inventory_contract(raw)
     if native is not None:
         return native
-    payload = _safe_json(raw)
+    payload = _safe_json(raw, encoded_text=encoded_text)
     if not isinstance(payload, dict):
         raise TypeError("Inventory snapshot serialization produced invalid payload.")
     contract = _inventory_contract_json(payload)

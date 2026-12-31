@@ -226,3 +226,17 @@ fn combined_inventory_contract_checks_expanded_redaction_in_bounded_parts() {
         Ok(json!({"safe":false}))
     );
 }
+
+#[test]
+fn deeply_nested_expanded_exports_use_the_same_partition() {
+    let mut nested = json!({"auth": vec!["x"; 22_000]});
+    for _ in 0..80 {
+        nested = json!([nested]);
+    }
+    let source = json!({"metadata": nested}).to_string();
+    assert!(source.len() < super::CONTRACT_INPUT_BYTES);
+    let result = dispatch(&json!({"op":"serialize_contract","value":source,"python_minor":12}))
+        .expect("bounded deep export");
+    assert_eq!(result["safe"], true);
+    assert!(result["value"].as_str().unwrap().len() > super::CONTRACT_INPUT_BYTES);
+}
