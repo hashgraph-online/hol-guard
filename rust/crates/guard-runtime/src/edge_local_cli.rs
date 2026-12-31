@@ -121,7 +121,7 @@ fn settle_within(
         {
             allowed.insert(
                 "reason_code".to_owned(),
-                json!("native_command_review_required"),
+                "native_command_review_required".into(),
             );
         }
         // An allow too large to render leaves the review standing.

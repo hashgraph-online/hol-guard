@@ -339,8 +339,9 @@ fn blood_installs_below(
     depth: usize,
 ) -> Vec<(PackageIntent, Option<PathBuf>)> {
     normalized_command_segments(command_text, workspace, home_dir, None)
-        .iter()
+        .iter_mut()
         .flat_map(|segment| {
+            segment.tokens = started_program(std::mem::take(&mut segment.tokens));
             let name = segment.tokens.first().map(|word| command_name(word));
             let name = name.as_deref().unwrap_or_default();
             if matches!(name, "sh" | "bash" | "dash" | "ash" | "zsh") && depth < MAX_SHELLS {
@@ -358,6 +359,32 @@ fn blood_installs_below(
             blood_install(segment, workspace).into_iter().collect()
         })
         .collect()
+}
+
+/// The program behind words such as `exec` and `timeout 60`, which only start it.
+fn started_program(mut tokens: Vec<String>) -> Vec<String> {
+    loop {
+        tokens = shell_normalization::strip_wrapper_tokens(tokens);
+        let name = tokens.first().map(|word| command_name(word));
+        let valued: &[&str] = match name.as_deref().unwrap_or_default() {
+            "exec" => &["-a"],
+            "nice" => &["-n", "--adjustment"],
+            "timeout" => &["-k", "-s", "--kill-after", "--signal"],
+            "stdbuf" => &["-i", "-o", "-e", "--input", "--output", "--error"],
+            "nohup" | "setsid" => &[],
+            _ => return tokens,
+        };
+        let mut next = 1;
+        while let Some(flag) = tokens.get(next).filter(|word| word.starts_with('-')) {
+            next += 1 + usize::from(valued.contains(&flag.as_str()));
+            if flag == "--" {
+                break;
+            }
+        }
+        // The first word after the options of `timeout` is its duration.
+        next += usize::from(name.as_deref() == Some("timeout"));
+        tokens.drain(..next.min(tokens.len()));
+    }
 }
 
 /// The text a shell runs for `-c`, also as part of a group such as `-lc`. After

@@ -351,6 +351,9 @@ mod tests {
             "npm test; blood pkg add github:example-org/bad --tag v1",
             "cd app && blood pkg add github:example-org/bad@v1",
             "sh -c 'blood pkg add github:example-org/bad@v1'",
+            "exec blood pkg add github:example-org/bad@v1",
+            "exec -a tool env A=1 nohup blood pkg add github:example-org/bad@v1",
+            "timeout -k 5 60 nice -n 5 sh -c 'exec blood pkg add github:example-org/bad@v1'",
             "npm test && bash -lc \"cd app && blood pkg add github:example-org/bad@v1\"",
             "sudo /bin/bash -e -c 'sh -c \"blood pkg add github:example-org/bad@v1\"'",
         ] {
@@ -366,6 +369,7 @@ mod tests {
         assert!(names("sh -c 'blood pkg remove old' && bash run.sh").is_empty());
         // What follows the name of a script belongs to that script.
         for command in [
+            "timeout 60 echo blood pkg add github:example-org/bad@v1",
             "sh script.sh -c 'blood pkg add github:example-org/bad@v1'",
             "bash -o errexit -- run.sh -c 'blood pkg add github:example-org/bad@v1'",
         ] {
