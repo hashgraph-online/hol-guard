@@ -2643,7 +2643,7 @@ export async function cancelAgentNetworkContextSend(digest: string) {
   if (result?.state !== "canceled" || result.effect_digest !== digest) throw new Error();
 }
 
-export type AgentNetworkContextRecipient = { key_id: string; uaid: string; owner_questions?: boolean };
+export type AgentNetworkContextRecipient = { key_id: string; uaid: string; owner_questions?: boolean; local_label?: string };
 export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
 export type AgentNetworkPendingContextSend = {
   can_cancel?: boolean;
@@ -2759,6 +2759,7 @@ export async function prepareAgentNetworkInvite(
   confirmedRelayUaid?: string,
   mode: "approve" | "lookup" = "approve",
   ownerQuestions = false,
+  localLabel?: string,
 ): Promise<AgentNetworkPreparedInvite | "queue_full" | "invalid_request" | "already_member" | "connect_owner"> {
   type Prepared = AgentNetworkMembershipUpdate & {
     mls_epoch?: number;
@@ -2779,6 +2780,7 @@ export async function prepareAgentNetworkInvite(
       confirmed_relay_uaid: confirmedRelayUaid,
       deliver_invite: confirmedRelayUaid ? true : undefined,
       owner_questions: ownerQuestions || undefined,
+      local_label: localLabel,
     }),
   });
   if (mode === "lookup" && result.status !== 200) throw new Error("Invite unavailable");

@@ -80,7 +80,7 @@ pub(crate) fn status(home: &Path, local_dashboard: bool) -> (u16, Value) {
     let local_networks: Vec<_> = state.networks.iter().map(|network| {
         #[cfg(feature = "agent_network_mls")]
         let recipients = network.membership_routing.as_ref().filter(|_| !state.recovery.required)
-            .map(|routing| routing.context_recipients()).unwrap_or_default();
+            .map(|routing| routing.context_recipients(local_dashboard)).unwrap_or_default();
         #[cfg(not(feature = "agent_network_mls"))]
         let recipients: Vec<Value> = Vec::new();
         let item = json!({

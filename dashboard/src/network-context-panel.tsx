@@ -9,6 +9,7 @@ import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextPro
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { sameProject } from "./network-note-draft";
+import { recipientLabels } from "./network-choice-labels";
 import { NetworkContextComposer } from "./network-context-composer";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 import type { NetworkWorkPreview } from "./guard-api";
@@ -88,6 +89,7 @@ export function NetworkContextPanel({ answer, initialProject, suggestion, setup,
   const reply = useRef<((target: AgentNetworkContextRecipient) => boolean) | null>(null);
   const restorePicker = useRef(false);
   const hasRecipients = recipients.length > 0;
+  const recipientName = recipientLabels(recipients);
   const scopes = workspaces.filter((scope) => scope.network_context_admission === true);
   const visible = proposals.filter((proposal) => !proposal.verified_source || proposal.verified_source.network_id === networkId);
   const hasQuarantine = visible.some(isReviewable);
@@ -290,7 +292,7 @@ export function NetworkContextPanel({ answer, initialProject, suggestion, setup,
       {projectStatus === "loading" ? "Checking project access…" : selected
         ? (suggestion ? "Opened from " : "Reviewing notes for ") + projectLabel(initialProject) : "Project access changed. Choose an available project in Agents."}
     </p>}
-    <NetworkContextComposer answer={answer} draftRef={draft} replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange}
+    <NetworkContextComposer answer={answer} draftRef={draft} replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange} proposals={visible}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate}
       fromApp={initialProject && suggestion ? { scope: initialProject, suggestion } : undefined}
       setupProject={choose => projectStatus === "unavailable"
@@ -368,12 +370,13 @@ export function NetworkContextPanel({ answer, initialProject, suggestion, setup,
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="font-medium text-brand-dark">{isWork ? "Work request" : kind}</p>
-            {sender && <p className="mt-1 break-all text-sm font-medium text-brand-dark">From <bdi>{sender}</bdi></p>}
+            {sender && <p className="mt-1 break-all text-sm font-medium text-brand-dark">From <bdi>{recipientName(sender)}</bdi></p>}
             {shown && preview.profile && <div className="mt-1 break-words text-sm">
               Sent as <bdi className="font-medium">{preview.profile.name}</bdi> · Name supplied by the sending device
               <details><summary>Profile at send time</summary><code className="break-all">{preview.profile.profile_tag}</code></details>
             </div>}
             {!isWork && <details className="mt-1 break-all text-sm text-slate-600"><summary>Message details</summary>
+              {sender && <p>Sending device <bdi>{sender}</bdi></p>}
               <bdi>{proposal.package.disclosure_class}</bdi> · revision {proposal.package.revision} · Package <bdi>{id}</bdi>
             </details>}
             {isWork && proposal.state === "admitted" && <p className="mt-1 text-sm">Open Work to check the request. Execution needs separate approval.</p>}
@@ -388,6 +391,7 @@ export function NetworkContextPanel({ answer, initialProject, suggestion, setup,
           <p className="mt-2 text-sm">No preview is available on this device. Ask the sender for a new copy.</p>}
         {proposal.state === "quarantined" ? <div className="mt-3 flex flex-wrap gap-2">
           {proposal.contains_local_evidence && <ActionButton variant="quiet" disabled={busy !== null || expired}
+            id={digest && kind === "Reply" ? "cluster-reply-" + digest : undefined}
             onClick={() => { if (shown) setPreview(null); else void showPreview(id); }}>
             {previewLabel}
           </ActionButton>}
@@ -431,7 +435,7 @@ export function NetworkContextPanel({ answer, initialProject, suggestion, setup,
       </div>;
     })}
     <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Confirm project access"
-      detail={confirmProject && confirm ? `Add this ${itemName} from ${confirm.sender} to ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and it hasn’t expired.` : "Check the project before you add this item."}
+      detail={confirmProject && confirm ? `Add this ${itemName} from ${recipientName(confirm.sender)} to ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Cluster and it hasn’t expired.` : "Check the project before you add this item."}
       confirmLabel={confirmingWork ? "Add to Work for review" : "Add to project"} pending={busy !== null || projectStatus !== "ready"} error={error}
       onCancel={() => { if (!busy) setConfirm(null); }}
       onConfirm={(proof) => {

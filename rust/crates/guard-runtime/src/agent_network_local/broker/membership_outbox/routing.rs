@@ -1,15 +1,55 @@
 use super::*;
 
 impl MembershipRouting {
-    pub(in crate::agent_network_local) fn enable_questions(&mut self, peer: &str, address: &str) {
+    pub(in crate::agent_network_local) fn context_recipients(&self, dashboard: bool) -> Vec<Value> {
+        self.recipients.iter().map(|r| {
+            let mut item = json!({"key_id":r.recipient_key_id,"uaid":r.recipient_uaid,"owner_questions":r.owner_questions});
+            if dashboard {
+                if let Some(label) = &r.local_label {
+                    item["local_label"] = json!(label);
+                }
+            }
+            item
+        }).collect()
+    }
+
+    pub(in crate::agent_network_local) fn remember_invite(
+        &mut self,
+        peer: &str,
+        address: &str,
+        questions: bool,
+        label: Option<&str>,
+    ) {
         if let Some(r) = self
             .recipients
             .iter_mut()
             .find(|r| r.recipient_key_id == peer && r.recipient_uaid == address)
         {
-            r.owner_questions = true;
+            r.owner_questions = questions;
+            r.local_label = label.map(str::to_owned);
         }
     }
+}
+
+// A local name at invitation time is never sent to the peer or used for routing.
+pub(in crate::agent_network_local) fn invite_options(
+    body: &Value,
+    direct: bool,
+) -> Result<(bool, Option<&str>), (u16, Value)> {
+    let invalid = || failure(400, "network_membership_route_invalid");
+    let questions = match body.get("owner_questions") {
+        None => false,
+        Some(Value::Bool(true)) if direct => true,
+        _ => return Err(invalid()),
+    };
+    let label = match body.get("local_label") {
+        None => None,
+        Some(v) if direct && crate::agent_network_local::broker::profiles::valid_name(v) => {
+            v.as_str()
+        }
+        _ => return Err(invalid()),
+    };
+    Ok((questions, label))
 }
 
 pub(in crate::agent_network_local) fn valid_recipient_uaid(uaid: &str) -> bool {
@@ -79,6 +119,7 @@ pub(super) fn append_peer(
     }
     route.recipients.push(MembershipDestination {
         owner_questions: false,
+        local_label: None,
         recipient_key_id: peer.to_owned(),
         recipient_uaid: uaid.to_owned(),
     });
@@ -98,7 +139,7 @@ pub(in crate::agent_network_local::broker) fn configure_enabled(
 ) -> Reply {
     let network_id = bounded_ascii(body.get("network_id"), 128)
         .ok_or_else(|| failure(400, "network_membership_route_invalid"))?;
-    let recipients: Vec<MembershipDestination> = body
+    let mut recipients: Vec<MembershipDestination> = body
         .get("recipients")
         .and_then(|value| serde_json::from_value(value.clone()).ok())
         .filter(|routes: &Vec<MembershipDestination>| routes.len() <= PEER_ROUTE_LIMIT)
@@ -118,12 +159,28 @@ pub(in crate::agent_network_local::broker) fn configure_enabled(
     let mut uaids = std::collections::HashSet::new();
     for recipient in &recipients {
         if recipient.owner_questions
+            || recipient.local_label.is_some()
             || !group.contains_peer(recipient.recipient_key_id.as_bytes())
             || !valid_peer_address(grant, &recipient.recipient_uaid)
             || !devices.insert(&recipient.recipient_key_id)
             || !uaids.insert(&recipient.recipient_uaid)
         {
             return Err(failure(400, "network_membership_route_invalid"));
+        }
+    }
+    if let Some(current) = network
+        .membership_routing
+        .as_ref()
+        .filter(|route| route.uses_runtime(&grant.runtime_id))
+    {
+        for next in &mut recipients {
+            if let Some(saved) = current.recipients.iter().find(|r| {
+                r.recipient_key_id == next.recipient_key_id
+                    && r.recipient_uaid == next.recipient_uaid
+            }) {
+                next.owner_questions = saved.owner_questions;
+                next.local_label.clone_from(&saved.local_label);
+            }
         }
     }
     let count = recipients.len();

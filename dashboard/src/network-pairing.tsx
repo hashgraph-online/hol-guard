@@ -345,7 +345,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
     }
     try {
       const reply = await prepareAgentNetworkInvite(networkId, joinRequest.key_package,
-        delivery === "send" ? joinRequest.relay_uaid : undefined, "approve", ownerQuestions);
+        delivery === "send" ? joinRequest.relay_uaid : undefined, "approve", ownerQuestions, cloud?.name);
       if (typeof reply === "string") {
         setDelivery(cloud ? "send" : undefined);
         setVerified(false);
@@ -377,7 +377,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
     setPending(true);
     try {
       const reply = await prepareAgentNetworkInvite(networkId, joinRequest.key_package,
-        delivery === "send" ? joinRequest.relay_uaid : undefined, "lookup", ownerQuestions);
+        delivery === "send" ? joinRequest.relay_uaid : undefined, "lookup", ownerQuestions, cloud?.name);
       if (typeof reply === "string") return;
       setError("");
       setPrepared(reply);
