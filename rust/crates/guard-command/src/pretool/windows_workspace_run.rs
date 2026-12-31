@@ -3,7 +3,7 @@
 //! sink does with its output.
 use super::home_bun::{self, HOME_BUN, HOME_BUN_MARK};
 use super::scratch::scratch_target;
-use super::{files, inline, plain, remove, within, Program, Run, Stderr};
+use super::{files, heredoc_opening, inline, plain, remove, within, Program, Run, Stderr};
 use crate::pretool::contained_wrapper_plan::ContainedOutput;
 use crate::pretool::sink_peel::{
     filter_chain, operator, passthrough, python_resolved, stderr_redirect, word, Token,
@@ -58,6 +58,9 @@ pub(super) fn run(
         return None;
     }
     let words: Vec<&str> = words.iter().map(word).collect();
+    let words = heredoc_opening::without_bytecode_word(&words)
+        .filter(|_| wide)
+        .unwrap_or(words);
     let (program, rest) = program(&words, current, root, home)?;
     // The program text ends the words of a `python3 -c` and goes to the
     // interpreter as one argument, so a `;` or `>` inside it is Python, not
