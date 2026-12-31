@@ -158,6 +158,7 @@ fn glob_words(value: &str, context: super::super::PathContext<'_>) -> Option<Vec
     // `cat docs/NOTE* 2>/dev/null` in a checkout with no `docs`.
     if !super::bounded_read_target(directory, context.home_dir, context.cwd, true)
         && !skill_folder(directory, context)
+        && !note_folder(directory, context)
     {
         return absent_directory(directory, context).then(Vec::new);
     }
@@ -206,6 +207,36 @@ fn skill_folder(directory: &str, context: super::super::PathContext<'_>) -> bool
     };
     super::super::read_paths::agent_skill_listing_directory(&canonical, context.home_dir)
         && canonical.is_dir()
+}
+
+/// An agent's own notes folder, such as `~/.codex/plans` or a Claude Code
+/// project's `memory`. It sits below a hidden home directory as a skill does,
+/// and a `cd` into it is already proved. The folder has to be spelled as the
+/// directory it is, so a link never stands in for one, and every match still
+/// has to clear the per-file rule below.
+fn note_folder(directory: &str, context: super::super::PathContext<'_>) -> bool {
+    if !tilde_names_home(directory, context) {
+        return false;
+    }
+    directory_path(directory, context)
+        .as_deref()
+        .and_then(Path::to_str)
+        .is_some_and(|base| {
+            super::super::directory_targets::notes::verified_note_directory_target(base, context)
+                .is_some()
+        })
+}
+
+/// Whether a leading `~` in `word` can only mean the home this proof reads.
+/// The shell expands it from its own HOME, and does not expand a quoted one.
+/// The quotes are gone by now, so while the working directory holds an entry
+/// called `~`, a project could stand its own links in for the home folder.
+fn tilde_names_home(word: &str, context: super::super::PathContext<'_>) -> bool {
+    !word.starts_with('~')
+        || (context.shell_home_matches
+            && context
+                .cwd
+                .is_some_and(|cwd| std::fs::symlink_metadata(Path::new(cwd).join("~")).is_err()))
 }
 
 /// The literal read of a missing name is admitted on the listing rule, so a

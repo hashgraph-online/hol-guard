@@ -294,6 +294,21 @@ fn updated_builtin_engine_replaces_the_saved_memory_selection() {
 }
 
 #[test]
+fn updated_builtin_engine_replaces_the_saved_disk_selection() {
+    let fixture = Fixture::new(false);
+    let mut owner = Owner::acquire(&fixture.home).unwrap();
+    let saved = |sha| SelectionPointer {
+        data: SelectionData::LegacySaved,
+        ..builtin(sha)
+    };
+    owner.initialize(saved('a')).unwrap();
+    owner.initialize(saved('b')).unwrap();
+    assert_eq!(owner.record().unwrap().current, saved('b'));
+    assert_eq!(owner.record().unwrap().revision, 2);
+    assert!(owner.initialize(builtin('c')).is_err());
+}
+
+#[test]
 fn updated_builtin_engine_replaces_selection_after_a_cancelled_switch() {
     let fixture = Fixture::new(false);
     let settings = SwitchSettings::capture(&fixture.home, &fixture.source, "new").unwrap();

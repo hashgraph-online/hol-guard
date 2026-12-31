@@ -22,11 +22,13 @@ pub(super) fn run() -> Result<(), String> {
     match args.as_slice() {
         #[cfg(feature = "agent_network_mls")]
         [command, flag, home, input]
-            if command == "cluster-inbox" && flag == "--guard-home" && input == "--stdin" =>
+            if command == "cluster-inbox" && flag == "--guard-home"
+                && matches!(input.as_str(), "--stdin" | "--hosted-stdin") =>
         {
             let result = agent_network_local::inbox_setup::run(
                 std::path::Path::new(home),
                 &read_stdin_bounded()?,
+                input == "--hosted-stdin",
             );
             write_json(&result)?;
             if result.get("error").is_some() {

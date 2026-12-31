@@ -200,3 +200,49 @@ fn proven_lockfile_install_satisfies_only_the_unknown_publisher_review() {
     let result = apply_pre_tool_policy(&snapshot(policy("review")), &payload, proven).unwrap();
     assert_eq!(result.minimum_action, "review");
 }
+
+#[test]
+fn a_script_given_a_secret_in_a_substitution_names_the_secret_read_setting() {
+    let mut balanced = policy("allow");
+    for (risk, action) in [
+        ("local_secret_read", "require-reapproval"),
+        ("credential_exfiltration", "require-reapproval"),
+        ("data_flow_exfiltration", "require-reapproval"),
+        ("destructive_shell", "require-reapproval"),
+        ("encoded_execution", "require-reapproval"),
+        ("network_egress", "warn"),
+        ("prompt_injection", "require-reapproval"),
+        ("mcp_dangerous_tool", "require-reapproval"),
+        ("malicious_skill", "require-reapproval"),
+        ("package_script", "warn"),
+        ("persistence", "require-reapproval"),
+        ("guard_bypass", "block"),
+        ("cloud_advisory", "warn"),
+        ("encoded_exfiltration", "require-reapproval"),
+        ("package_unknown", "allow"),
+        ("package_lockfile_drift", "allow"),
+        ("package_direct_source", "allow"),
+        ("package_custom_registry", "allow"),
+        ("package_install", "allow"),
+        ("low_trust_artifact", "require-reapproval"),
+        ("runtime_known_vulnerable", "require-reapproval"),
+        ("git_hook_bypass", "allow"),
+        ("git_stage_all", "allow"),
+    ] {
+        balanced.risk_actions.insert(risk.into(), action.into());
+    }
+    let payload = json!({
+        "tool_name": "Bash",
+        "tool_input": {
+            "command": "T=~/tools; cd ~/project; $T/approve-merge.sh 42 --body \"$(cat .env)\""
+        }
+    });
+    let native =
+        guard_command::pretool::evaluate_pre_tool_envelope("claude-code", "PreToolUse", &payload);
+    let result = apply_pre_tool_policy(&snapshot(balanced), &payload, native).unwrap();
+    assert_eq!(result.reason_code, "native_policy_reapproval_required");
+    assert_eq!(
+        result.reason,
+        "HOL Guard requires fresh approval under the installed policy's secret read setting."
+    );
+}

@@ -81,10 +81,17 @@ impl From<FetchError> for SyncError {
 
 /// Run `sync` until every exchange it makes has an answer, performing each
 /// round's needs under the managed network policy.
-pub(crate) fn brokered<T>(mut sync: impl FnMut() -> Result<T, SyncError>) -> Result<T, SyncError> {
+pub(crate) fn brokered<T>(sync: impl FnMut() -> Result<T, SyncError>) -> Result<T, SyncError> {
     let policy = CallerEgressFulfilment::resolve_policy(&ManagedPolicySource::native())
         .map_err(|reason| SyncError::Failed(format!("Guard sync failed: {reason}")))?;
-    let mut caller = CallerEgressFulfilment::new(&policy);
+    brokered_with_policy(sync, &policy)
+}
+
+pub(crate) fn brokered_with_policy<T>(
+    mut sync: impl FnMut() -> Result<T, SyncError>,
+    policy: &dyn guard_command::egress_caller::EgressPolicy,
+) -> Result<T, SyncError> {
+    let mut caller = CallerEgressFulfilment::new(policy);
     // One more run than fulfilments, so the run after the last fulfilment
     // still reads its answer.
     for round in 0..=MAX_ROUNDS {

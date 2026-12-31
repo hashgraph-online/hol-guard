@@ -121,7 +121,7 @@ fn plain_number(value: &str) -> bool {
 /// (`printf %d PATH=1`, `printf %d PATH++`) counts as well. Quotes are removed
 /// (`"-"v` is `-v`) and redirections dropped wherever they stand; another
 /// leading option, an expanded format or a mixed redirect word counts.
-pub(super) fn printf_assigns(text: &str) -> bool {
+pub fn printf_assigns(text: &str) -> bool {
     printf_may_assign(text, |word| {
         let substitution = word.expands && word.value.starts_with(['`', '$']);
         !substitution && ["=", "++", "--"].iter().any(|at| word.value.contains(at))

@@ -1,9 +1,10 @@
 use super::*;
 use super::{core::gate, delivery::bounded_ascii};
-use crate::cloud_bundle_fetch::{brokered, SyncError};
+use crate::cloud_bundle_fetch::SyncError;
 use crate::encrypted_secret_store::EncryptedFileSecretStore;
 use guard_command::agent_network_transport::enrollment::OwnerAuthorization;
 use guard_command::agent_network_transport::{self, is_uuid, BrokerOperation, BrokerResponse};
+use inbox_setup::brokered;
 use zeroize::Zeroize;
 
 pub(super) mod context_dispatch;
