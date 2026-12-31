@@ -73,7 +73,6 @@ pub mod keys {
     pub use crate::policy_bundle_keys::{
         keys_to_value, load_keys, Key, KEYRING_CONTRACT_VERSION, KEY_PURPOSE,
     };
-    pub use crate::policy_bundle_keys_ctx::builtin_public_key;
 }
 
 /// Canonical bytes used by managed-policy projections.

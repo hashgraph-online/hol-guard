@@ -1,223 +1,23 @@
 //! The Blood packages of a whole project, compared with the signed lists that
 //! are already on this machine. Nothing is sent and no project code runs.
 use crate::blood_free_list::{
-    clear_compiler_version, compiler_version, notice_covers, same_commit, Problem, ProblemList,
+    clear_compiler_version, notice_covers, same_commit, Problem, ProblemList,
 };
 use crate::blood_index::VerifiedIndex;
 use crate::blood_releases::{self, source_address, Policy};
 use crate::local_supply_chain::SupplyChainStore;
-use crate::package_intent_common::{resolve_path_within_workspace, PackageIntentTarget};
-use crate::package_intent_parser::blood::{
-    is_lock, lock_entries, locked_target, manifest_targets, read_text, LockEntry, MAX_LOCK_BYTES,
-};
-use regex::Regex;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::path::Path;
+
+#[path = "blood_project_contents.rs"]
+mod contents;
+pub use contents::is_unrelated;
+use contents::{warning, Contents, Outside};
 
 pub const MANIFESTS: [&str; 2] = ["package.blood", "workspace.blood"];
 pub const LOCK: &str = "package.lock";
-/// Blood's own packages come from the repository of the language.
-const OFFICIAL: &str = "https://github.com/anomalyco/blood";
-const MAX_MANIFEST_BYTES: u64 = 262_144;
-
-fn file_name(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
-}
-
-/// Whether a discovered path takes no part in the check: a `package.lock` of
-/// another tool, or a copy inside Blood's own package folder.
-pub fn is_unrelated(workspace: &Path, relative: &str) -> bool {
-    let name = file_name(relative);
-    if name != LOCK && !MANIFESTS.contains(&name) {
-        return false;
-    }
-    if relative.split('/').any(|part| part == ".blood") {
-        return true;
-    }
-    name == LOCK && !read(workspace, relative, MAX_LOCK_BYTES).is_some_and(|text| is_lock(&text))
-}
-
-fn read(workspace: &Path, relative: &str, limit: u64) -> Option<String> {
-    read_text(&resolve_path_within_workspace(workspace, relative)?, limit)
-}
-
-/// What the files of a project say about its packages.
-#[derive(Default)]
-struct Contents {
-    present: bool,
-    /// Packages from outside, by address, pinned version and checksum.
-    outside: BTreeMap<String, Outside>,
-    versions: BTreeSet<[u32; 3]>,
-    warnings: Vec<Value>,
-}
-
-struct Outside {
-    target: Map<String, Value>,
-    commit: Option<String>,
-}
-
-fn warning(code: &str, message: &str, path: Option<&str>) -> Value {
-    let mut row = json!({"code": code, "message": message});
-    if let Some(path) = path {
-        row["path"] = path.into();
-    }
-    row
-}
-
-/// One spelling for the ways a lock names a repository on GitHub.
-fn github_url(url: &str) -> Option<String> {
-    let lower = url.trim().to_ascii_lowercase();
-    let rest = ["https://", "http://", "ssh://", "git://"]
-        .iter()
-        .find_map(|scheme| lower.strip_prefix(scheme))
-        .unwrap_or(&lower);
-    // Leave out a user name or a token in front of the host.
-    let host_end = rest.find('/').unwrap_or(rest.len());
-    let rest = rest[..host_end]
-        .rfind('@')
-        .map_or(rest, |at| &rest[at + 1..]);
-    let rest = rest.strip_prefix("www.").unwrap_or(rest);
-    let repository = rest
-        .strip_prefix("github.com/")
-        .or_else(|| rest.strip_prefix("github.com:"))?;
-    let repository = repository.trim_end_matches('/');
-    let repository = repository.strip_suffix(".git").unwrap_or(repository);
-    Some(format!("https://github.com/{repository}"))
-}
-
-fn target_map(target: &PackageIntentTarget) -> Map<String, Value> {
-    let mut row = Map::new();
-    for (key, value) in [
-        ("package_name", target.package_name.as_deref()),
-        ("raw_spec", Some(target.raw_spec.as_str())),
-        ("source_url", target.source_url.as_deref()),
-        ("requested_specifier", target.requested_specifier.as_deref()),
-        (
-            "source_revision_kind",
-            target.source_revision_kind.as_deref(),
-        ),
-        (
-            "source_invalid_reason",
-            target.source_invalid_reason.as_deref(),
-        ),
-    ] {
-        if let Some(value) = value {
-            row.insert(key.to_owned(), value.into());
-        }
-    }
-    row
-}
-
-impl Contents {
-    fn read(workspace: &Path, manifests: &[String], locks: &[String]) -> Self {
-        static TOOLCHAIN: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r#"(?m)^\s*[^/\n]*?\btoolchain\s*:\s*"(v?\d+\.\d+\.\d+)""#).unwrap()
-        });
-        let mut contents = Self::default();
-        let mut covered: Vec<PathBuf> = Vec::new();
-        for path in locks.iter().filter(|path| file_name(path) == LOCK) {
-            let Some(text) = read(workspace, path, MAX_LOCK_BYTES).filter(|text| is_lock(text))
-            else {
-                continue;
-            };
-            contents.present = true;
-            let Some(entries) = lock_entries(&text) else {
-                contents.warnings.push(warning(
-                    "lockfile_parse_warning",
-                    "Guard could not parse package.lock for workspace audit.",
-                    Some(path),
-                ));
-                continue;
-            };
-            covered.push(Path::new(path).parent().unwrap_or(Path::new("")).to_owned());
-            for entry in &entries {
-                contents.add_locked(entry);
-            }
-        }
-        for path in manifests
-            .iter()
-            .filter(|path| MANIFESTS.contains(&file_name(path)))
-        {
-            contents.present = true;
-            let Some(file) = resolve_path_within_workspace(workspace, path) else {
-                continue;
-            };
-            let Some(text) = read_text(&file, MAX_MANIFEST_BYTES) else {
-                contents.unread(path);
-                continue;
-            };
-            contents.versions.extend(
-                TOOLCHAIN
-                    .captures(&text)
-                    .and_then(|found| compiler_version(&found[1])),
-            );
-            if file_name(path) != "package.blood"
-                || covered.iter().any(|dir| Path::new(path).starts_with(dir))
-            {
-                continue;
-            }
-            let (targets, complete) = manifest_targets(&file);
-            for target in &targets {
-                contents.add(target_map(target), None);
-            }
-            if !complete {
-                contents.unread(path);
-            }
-        }
-        contents
-    }
-
-    fn unread(&mut self, path: &str) {
-        self.warnings.push(warning(
-            "manifest_parse_warning",
-            "Guard could not read every Blood package in this file.",
-            Some(path),
-        ));
-    }
-
-    fn add_locked(&mut self, entry: &LockEntry) {
-        // An entry without an address is a folder of the project itself.
-        let Some(url) = entry.url.as_deref() else {
-            return;
-        };
-        let known = github_url(url);
-        if known.as_deref() == Some(OFFICIAL) {
-            self.versions.extend(
-                entry
-                    .reference
-                    .as_deref()
-                    .and_then(|value| value.strip_prefix("refs/tags/"))
-                    .and_then(compiler_version),
-            );
-            return;
-        }
-        let target = locked_target(entry, known.as_deref().unwrap_or(url));
-        self.add(target_map(&target), entry.commit.clone());
-    }
-
-    fn add(&mut self, target: Map<String, Value>, commit: Option<String>) {
-        if target
-            .get("source_url")
-            .and_then(Value::as_str)
-            .and_then(github_url)
-            .as_deref()
-            == Some(OFFICIAL)
-        {
-            return;
-        }
-        let key = target
-            .get("raw_spec")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        self.outside
-            .entry(key)
-            .or_insert(Outside { target, commit });
-    }
-}
 
 struct Lists<'a> {
     index: Option<VerifiedIndex<'a>>,
@@ -265,25 +65,24 @@ impl Lists<'_> {
     /// "Nobody checked this version" alone is counted, not reported.
     fn reasons(&self, package: &Outside) -> (Vec<Reason>, Vec<String>) {
         let mut reasons: Vec<Reason> = Vec::new();
-        if let Some(index) = &self.index {
-            for (code, message) in
-                blood_releases::findings(Some(index), &package.target, self.now, &self.policy)
-            {
-                if matches!(
-                    code,
-                    "blood_stop"
-                        | "blood_ask"
-                        | "blood_expired"
-                        | "blood_unchecked"
-                        | "blood_access"
-                        | "blood_recent"
-                        | "blood_rule_stop"
-                        | "blood_rule_ask"
-                        | "blood_hash_mismatch"
-                        | "blood_unavailable"
-                ) {
-                    reasons.push(reason(code, message));
-                }
+        // The rules for a package hold without an index as well.
+        for (code, message) in
+            blood_releases::findings(self.index.as_ref(), &package.target, self.now, &self.policy)
+        {
+            if matches!(
+                code,
+                "blood_stop"
+                    | "blood_ask"
+                    | "blood_expired"
+                    | "blood_unchecked"
+                    | "blood_access"
+                    | "blood_recent"
+                    | "blood_rule_stop"
+                    | "blood_rule_ask"
+                    | "blood_hash_mismatch"
+                    | "blood_unavailable"
+            ) {
+                reasons.push(reason(code, message));
             }
         }
         let mut pages = Vec::new();
@@ -453,10 +252,13 @@ pub fn check(
     let list = raw_list
         .as_ref()
         .and_then(|raw| crate::blood_free_list::verify(raw, now, true));
-    let policy = blood_releases::workspace_policy(
+    let mut policy = blood_releases::workspace_policy(
         store,
         now,
-        blood_releases::project_name(Some(&root)).as_deref(),
+        &root
+            .file_name()
+            .and_then(|name| Some(vec![name.to_str()?.to_lowercase()]))
+            .unwrap_or_default(),
     );
     let notices = index
         .as_ref()
@@ -468,6 +270,13 @@ pub fn check(
         contents.warnings.push(warning(
             "blood_rules_unavailable",
             "Guard could not read the rules of the workspace. This check leaves them out.",
+            None,
+        ));
+    }
+    if index.as_ref().is_none_or(|index| now >= index.expires_at) && policy.leave_out_unchecked() {
+        contents.warnings.push(warning(
+            "blood_checked_unavailable",
+            "Guard has no current list of checked Blood versions. This check leaves out the rule about unchecked versions.",
             None,
         ));
     }
@@ -564,7 +373,8 @@ fn evaluate(lists: &Lists<'_>, contents: &Contents, root: &Path, decision: Optio
         && !(contents.outside.is_empty() && contents.versions.is_empty());
     let summary = summary(stop, ask, compiler, unknown);
     let mut evaluation = Map::new();
-    if decision.is_none_or(|current| rank(&worst) > rank(current)) {
+    // Only a finding replaces the result of the other ecosystems.
+    if decision.is_none_or(|current| rank(&worst) >= 2 && rank(&worst) > rank(current)) {
         let action = match worst.as_str() {
             "block" => "block",
             "ask" => "review",

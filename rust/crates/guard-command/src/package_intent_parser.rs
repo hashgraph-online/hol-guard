@@ -29,6 +29,7 @@ use crate::typescript_launch_evidence::*;
 
 #[path = "package_intent_parser/routine_local_runner.rs"]
 mod routine_local_runner;
+pub(crate) use routine_local_runner::read_bounded;
 use routine_local_runner::*;
 
 #[path = "package_intent_parser/npm_exec_config.rs"]
@@ -317,12 +318,13 @@ fn is_install_help(name: &str, tokens: &[String]) -> bool {
 }
 
 /// Every Blood step of a command that adds or updates a package, each read in
-/// the folder it runs in. A removal installs nothing and is left out.
+/// the folder it runs in and returned with it. The folder is missing when Guard
+/// cannot tell. A removal installs nothing and is left out.
 pub(crate) fn blood_installs(
     command_text: &str,
     workspace: Option<&Path>,
     home_dir: Option<&Path>,
-) -> Vec<PackageIntent> {
+) -> Vec<(PackageIntent, Option<PathBuf>)> {
     normalized_command_segments(command_text, workspace, home_dir, None)
         .iter()
         .filter(|segment| {
@@ -336,9 +338,12 @@ pub(crate) fn blood_installs(
                 .effective_cwd
                 .as_deref()
                 .filter(|_| segment.context_complete);
-            blood::parse(&segment.tokens, folder, workspace)
+            // A step in a folder below the project uses the project's files.
+            let root = folder.and_then(|dir| blood::enclosing_projects(dir).pop());
+            let intent = blood::parse(&segment.tokens, folder, root.as_deref().or(workspace))?;
+            Some((intent, folder.map(Path::to_owned)))
         })
-        .filter(|intent| intent.notes.iter().all(|note| note != "blood pkg remove"))
+        .filter(|(intent, _)| intent.notes.iter().all(|note| note != "blood pkg remove"))
         .collect()
 }
 

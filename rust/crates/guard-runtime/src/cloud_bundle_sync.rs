@@ -405,7 +405,7 @@ pub(crate) fn sync_supply_chain(store: &BundleStore) -> Result<Value, SyncError>
 }
 
 fn sync_blood_index(store: &BundleStore) -> Result<(), SyncError> {
-    use guard_command::blood_index::{verify, CACHE_KEY, INDEX_URL};
+    use guard_command::blood_index::{findings_digest, verify, CACHE_KEY, DIGEST_KEY, INDEX_URL};
     let workspace = store.workspace_id()?;
     let Some(keyring) = store.resident.get_sync_payload(KEYRING_KEY) else {
         return Ok(());
@@ -430,7 +430,24 @@ fn sync_blood_index(store: &BundleStore) -> Result<(), SyncError> {
     if previous.is_some_and(|v| v.issued_at > index.issued_at) {
         return Err(bundle_failed("Older Blood index"));
     }
-    store.set_payload(CACHE_KEY, &raw, &utc_now_iso())
+    store.set_payload(CACHE_KEY, &raw, &utc_now_iso())?;
+    if !crate::runtime_known_vulnerable::uses_blood(&store.guard_home) {
+        return Ok(());
+    }
+    set_digest(
+        store,
+        DIGEST_KEY,
+        &findings_digest(&raw["payload"]["index"]),
+    )
+}
+
+/// Added projects are checked again when a digest changes.
+fn set_digest(store: &BundleStore, key: &str, digest: &str) -> Result<(), SyncError> {
+    let digest = json!(digest);
+    if store.resident.get_sync_payload(key).as_ref() == Some(&digest) {
+        return Ok(());
+    }
+    store.set_payload(key, &digest, &utc_now_iso())
 }
 
 /// The public list of known Blood problems. It needs no account, and only a
@@ -458,14 +475,11 @@ fn sync_blood_list(store: &BundleStore) -> Result<(), SyncError> {
     if previous.is_some_and(|saved| saved.issued_at > list.issued_at) {
         return Err(bundle_failed("Older Blood problem list"));
     }
-    let digest = json!(hex::encode(Sha256::digest(
-        raw["payload"]["index"].to_string().as_bytes()
-    )));
+    let digest = hex::encode(Sha256::digest(
+        raw["payload"]["index"].to_string().as_bytes(),
+    ));
     store.set_payload(CACHE_KEY, &raw, &utc_now_iso())?;
-    if store.resident.get_sync_payload(DIGEST_KEY).as_ref() == Some(&digest) {
-        return Ok(());
-    }
-    store.set_payload(DIGEST_KEY, &digest, &utc_now_iso())
+    set_digest(store, DIGEST_KEY, &digest)
 }
 
 /// Download the list where Blood is used and record its state for

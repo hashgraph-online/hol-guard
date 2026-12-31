@@ -35,8 +35,16 @@ pub(crate) fn apply(
     {
         return result;
     }
-    let Some(command) = crate::runtime_known_vulnerable::command_text(&envelope.raw_payload)
-        .filter(|text| text.contains("blood") && text.contains("pkg"))
+    let payload = &envelope.raw_payload;
+    let Some(command) = crate::runtime_known_vulnerable::command_text(payload)
+        .or_else(|| {
+            // Some agents name the field differently.
+            guard_command::pretool::generic::extract_untrusted_command_context(payload)
+                .ok()?
+                .command
+                .filter(|text| text.len() <= 65_536)
+        })
+        .filter(|text| may_name(text, &["blood", "pkg"]))
     else {
         return result;
     };
@@ -51,13 +59,38 @@ pub(crate) fn apply(
         reason: &message,
     };
     let observe = policy_snapshot.is_some_and(|snapshot| snapshot.mode == "observe");
+    let prior = result.reason_code.clone();
     let mut result = raise(result, &rule, observe);
+    // The other hold can be lifted by a saved grant. This one cannot, so the
+    // call carries its code unless the other is of the same kind.
+    if !stop
+        && !observe
+        && result.reason_code == prior
+        && matches!(
+            result.minimum_action.as_str(),
+            "review" | "require-reapproval"
+        )
+        && !crate::hook_decision_compose::is_standing_review(&prior)
+    {
+        result.reason_code = REVIEW.into();
+    }
     // A call already held for its own risk keeps that decision. The person
     // still reads what is known about the package first.
     if !result.reason.contains(&message) {
         result.reason = format!("{message} {}", result.reason).trim().into();
     }
     result
+}
+
+/// Whether a command can name every one of `words`, however the shell text
+/// quotes, escapes or breaks them. The parser decides; this only skips it.
+pub(crate) fn may_name(command: &str, words: &[&str]) -> bool {
+    let plain: String = command
+        .chars()
+        .filter(|c| !matches!(c, '"' | '\'' | '\\' | '^' | '`' | '\r' | '\n'))
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    words.iter().all(|word| plain.contains(word))
 }
 
 fn known(envelope: &GuardHookEnvelopeV2, command: &str) -> Option<(bool, String)> {

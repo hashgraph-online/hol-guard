@@ -108,7 +108,7 @@ pub fn evaluate_package_request_artifact(
             {
                 result = super::review_triggers::refinalize(deps, artifact, result, "ask".into());
             }
-            let result = super::source_review::apply_blood_findings(
+            let result = super::blood_findings::apply_blood_findings(
                 deps,
                 artifact,
                 store,

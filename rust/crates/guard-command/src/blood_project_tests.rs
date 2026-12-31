@@ -1,3 +1,4 @@
+use super::contents::github_url;
 use super::*;
 
 const COMMIT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -96,4 +97,61 @@ fn known_problems_and_moved_tags_are_reported_without_an_account() {
         assert_eq!(result["evaluation"]["decision"], decision);
         assert_eq!(result["packages"][0]["reasons"][0]["code"], code);
     }
+}
+
+#[test]
+fn the_manifest_adds_pins_the_lock_does_not_have() {
+    let pin = |name: &str, tag: &str| {
+        format!("Dep {{ name: \"{name}\", source: .Git {{ url: \"https://github.com/example-org/{name}\", tag: \"{tag}\" }} }}")
+    };
+    let widgets = "https://github.com/example-org/widgets";
+    // Two commits under one tag stay two packages.
+    let dir = project(&format!(
+        "Lock {{\n  deps: [\n{}{}  ]\n}}\n",
+        entry("widgets", widgets, "v1", COMMIT),
+        entry("widgets", widgets, "v1", OTHER)
+    ));
+    let manifest = format!(
+        "Package {{\n  // toolchain: \"0.0.1\"\n  toolchain: \"0.0.22\"\n  deps: [{}, {}]\n}}\n",
+        pin("widgets", "v1"),
+        pin("added", "v2")
+    );
+    std::fs::write(dir.path().join("package.blood"), manifest).unwrap();
+    let found = contents(dir.path());
+    assert_eq!(found.outside.len(), 3);
+    assert_eq!(found.versions.iter().collect::<Vec<_>>(), [&[0, 0, 22]]);
+}
+
+#[test]
+fn a_lock_that_is_too_large_is_reported() {
+    let dir = project(&format!(
+        "Lock {{ deps: [] }}\n{}",
+        " ".repeat(4 * 1024 * 1024)
+    ));
+    assert!(!is_unrelated(dir.path(), LOCK));
+    assert_eq!(contents(dir.path()).warnings.len(), 1);
+}
+
+#[test]
+fn one_line_entries_are_read_in_full() {
+    let dir = project(&format!(
+        "Lock {{ deps: [LockedDep {{ name: \"a\", url: \"https://github.com/example-org/a\", ref: \"refs/tags/v1\", commit: \"{COMMIT}\" }}] }}\n"
+    ));
+    let found = contents(dir.path());
+    let package = found.outside.values().next().unwrap();
+    assert_eq!(package.commit.as_deref(), Some(COMMIT));
+}
+
+#[test]
+fn a_result_of_another_ecosystem_stays_without_a_blood_finding() {
+    let dir = project("Lock { deps: [] }\n");
+    let lists = Lists {
+        index: None,
+        list: None,
+        notices: None,
+        policy: Policy::default(),
+        now: 1,
+    };
+    let result = evaluate(&lists, &contents(dir.path()), dir.path(), Some("allow"));
+    assert_eq!(result["evaluation"], json!({}));
 }

@@ -288,6 +288,17 @@ pub(crate) fn is_hard(action: Option<GuardAction>) -> bool {
     )
 }
 
+/// Whether `code` names a review that saved grants and configured policy do
+/// not settle.
+pub(crate) fn is_standing_review(code: &str) -> bool {
+    crate::network_protection::is_review_finding(code)
+        || crate::runtime_known_vulnerable::is_review_finding(code)
+        || crate::edge_exact_command_review::is_review_finding(code)
+        || crate::git_rules::is_review_finding(code)
+        || crate::blood_package::is_review_finding(code)
+        || crate::browser_debug_ports::is_review_finding(code)
+}
+
 /// The edge verdict as a floor on the composed action.
 pub(crate) fn edge_floor(
     edge: Option<&HookNativeEdgeV1>,
@@ -308,14 +319,7 @@ pub(crate) fn edge_floor(
         // network protection, known-vulnerable runtime, exact-command rule or
         // browser debugging port review, which matched a synced bundle, saved
         // rule or a port a launch in this session named.
-        let network_review = edge?.reason_code.as_str().is_some_and(|code| {
-            crate::network_protection::is_review_finding(code)
-                || crate::runtime_known_vulnerable::is_review_finding(code)
-                || crate::edge_exact_command_review::is_review_finding(code)
-                || crate::git_rules::is_review_finding(code)
-                || crate::blood_package::is_review_finding(code)
-                || crate::browser_debug_ports::is_review_finding(code)
-        });
+        let network_review = edge?.reason_code.as_str().is_some_and(is_standing_review);
         action = network_review
             .then(|| action.map_or(GuardAction::Review, |a| a.max(GuardAction::Review)));
     }

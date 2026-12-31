@@ -12,38 +12,56 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const LIST_NOTICE: &str = "blood-list-notice";
 const LIST_NOTICE_TEXT: &str = "Guard downloads a list of known Blood problems from hol.org and checks it on this machine. It does not send what you install.";
 
+/// What this machine knows about published compiler notices.
+#[derive(Default)]
+struct Notices {
+    rows: Option<Value>,
+    /// Whether this machine has an account.
+    account: bool,
+    /// Whether the list with these rows is still in date.
+    current: bool,
+}
+
 /// The published compiler notices: the workspace's list with an account, the
-/// public one otherwise. The flag tells whether this machine has an account.
-fn notices(home: &Path) -> (Option<Value>, bool) {
+/// public one otherwise.
+fn notices(home: &Path) -> Notices {
+    let mut found = Notices::default();
     let Ok(Some(db)) = open_read_only(&home.join(STORE_FILE_NAME)) else {
-        return (None, false);
+        return found;
     };
     let read = |key| -> Option<Value> {
         let text = sync_state_payload(&db, key).ok()??;
         serde_json::from_str(&text).ok()
     };
-    let workspace = read("oauth_local_credentials")
-        .and_then(|scope| Some(scope["workspace_id"].as_str()?.trim().to_owned()))
-        .filter(|id| !id.is_empty());
+    let workspace = read("oauth_local_credentials").and_then(|scope| workspace_id(&scope));
+    found.account = workspace.is_some();
     let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
-        return (None, workspace.is_some());
+        return found;
     };
     let now = now.as_secs();
     let own = workspace.as_deref().and_then(|id| {
         let raw = read(guard_command::blood_index::CACHE_KEY)?;
         let keys = read("supply_chain_bundle_keyring")?;
-        guard_command::blood_index::verify(&raw, &keys, id, now, true)?;
-        Some(raw["payload"]["index"]["compilerNotices"].clone())
+        let expires_at = guard_command::blood_index::verify(&raw, &keys, id, now, true)?.expires_at;
+        // An index without notices leaves them to the public list.
+        let rows = &raw["payload"]["index"]["compilerNotices"];
+        rows.is_array().then(|| (rows.clone(), expires_at))
     });
-    let rows = own.or_else(|| {
+    let listed = own.or_else(|| {
         let raw = read(blood_free_list::CACHE_KEY)?;
-        Some(
-            blood_free_list::verify(&raw, now, true)?
-                .compiler_notices
-                .clone(),
-        )
+        let list = blood_free_list::verify(&raw, now, true)?;
+        Some((list.compiler_notices.clone(), list.expires_at))
     });
-    (rows, workspace.is_some())
+    if let Some((rows, expires_at)) = listed {
+        found.current = now < expires_at;
+        found.rows = Some(rows);
+    }
+    found
+}
+
+fn workspace_id(scope: &Value) -> Option<String> {
+    let id = scope["workspace_id"].as_str()?.trim();
+    (!id.is_empty()).then(|| id.to_owned())
 }
 
 /// Whether this machine has Blood, so the public list is of use to it.
@@ -69,15 +87,33 @@ fn dirs_home() -> Option<std::path::PathBuf> {
 /// Say once, on the first Blood command without an account, what Guard
 /// downloads. It never changes the decision about the command.
 fn announce(guard_home: &Path, result: PreToolResultV1) -> PreToolResultV1 {
-    let first = std::fs::OpenOptions::new()
+    match first_notice(guard_home) {
+        Some(text) => tell(result, text.to_owned()),
+        None => result,
+    }
+}
+
+/// The sentence about the download, the first time only. From then on the next
+/// refresh downloads the list.
+fn first_notice(guard_home: &Path) -> Option<&'static str> {
+    std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(guard_home.join(LIST_NOTICE))
-        .is_ok();
-    if first {
-        tell(result, LIST_NOTICE_TEXT.to_owned())
-    } else {
-        result
+        .is_ok()
+        .then_some(LIST_NOTICE_TEXT)
+}
+
+/// Say the same in the result of a project check, for a machine where no agent
+/// has run Blood yet.
+pub(crate) fn announce_list(guard_home: &Path, credentials: Option<&Value>, checked: &mut Value) {
+    if checked["present"] != true || credentials.and_then(workspace_id).is_some() {
+        return;
+    }
+    if let (Some(text), Some(warnings)) =
+        (first_notice(guard_home), checked["warnings"].as_array_mut())
+    {
+        warnings.push(serde_json::json!({"code": "blood_list_notice", "message": text}));
     }
 }
 
@@ -295,8 +331,8 @@ pub(super) fn check(
         return result;
     }
     let guard_home = Path::new(&source.guard_home);
-    let (data, account) = notices(guard_home);
-    let result = if account {
+    let notices = notices(guard_home);
+    let result = if notices.account {
         result
     } else {
         announce(guard_home, result)
@@ -304,7 +340,13 @@ pub(super) fn check(
     if launches.is_empty() && !incomplete {
         return result;
     }
-    let Some(data) = data else {
+    // An old list may be out of date about the notices: it asks, never stops.
+    let action = match action {
+        "allow" | "warn" | "review" => action,
+        _ if notices.current => action,
+        _ => "review",
+    };
+    let Some(data) = notices.rows else {
         return result;
     };
     let Some(rows) = data.as_array() else {

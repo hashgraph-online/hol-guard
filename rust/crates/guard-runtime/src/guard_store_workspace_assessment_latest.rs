@@ -151,11 +151,14 @@ fn feed_digest(connection: &Connection) -> StoreResult<Value> {
         },
     )?;
     encoded.push(']');
-    // Machines without the Blood problem list keep the digest they had.
+    // Machines without Blood keep the digest they had.
     query_each(
         connection,
-        "select payload_json from sync_state where state_key = ?",
-        &[Value::from(guard_command::blood_free_list::DIGEST_KEY)],
+        "select payload_json from sync_state where state_key in (?, ?) order by state_key",
+        &[
+            Value::from(guard_command::blood_free_list::DIGEST_KEY),
+            Value::from(guard_command::blood_index::DIGEST_KEY),
+        ],
         |row| {
             encoded.push_str(&python_str(row.get("payload_json").unwrap_or(&Value::Null)));
             Ok(true)

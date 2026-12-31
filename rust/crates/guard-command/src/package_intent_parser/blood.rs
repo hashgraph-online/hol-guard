@@ -1,5 +1,9 @@
 use super::*;
 
+#[path = "blood_lock.rs"]
+mod lock;
+pub(crate) use lock::{enclosing_projects, is_lock, lock_entries, LockEntry, MAX_LOCK_BYTES};
+
 pub(crate) const UNIDENTIFIED: &str = "blood_package_unidentified";
 
 // Global options can precede pkg. Consume their arguments before identifying
@@ -287,7 +291,7 @@ struct Project {
     lock: Option<PathBuf>,
 }
 
-fn without_comments(text: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn without_comments(text: &str) -> std::borrow::Cow<'_, str> {
     static COMMENTS: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?s)"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?(?:\*/|\z)"#).unwrap());
     COMMENTS.replace_all(text, |caps: &regex::Captures<'_>| {
@@ -438,80 +442,6 @@ impl Project {
         }
         Some(installed)
     }
-}
-
-/// A regular file of at most `limit` bytes.
-pub(crate) fn read_text(path: &Path, limit: u64) -> Option<String> {
-    read_bounded(path, limit)
-}
-
-pub(crate) const MAX_LOCK_BYTES: u64 = 4 * 1024 * 1024;
-
-/// One entry of a Blood lock file. Folders of the project have no `url`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LockEntry {
-    pub name: String,
-    pub url: Option<String>,
-    /// The value of `ref`, such as `refs/tags/v1.0.0`.
-    pub reference: Option<String>,
-    pub commit: Option<String>,
-    pub hash: Option<String>,
-    pub path: Option<String>,
-}
-
-/// Other tools also name a file `package.lock`. Blood's starts with `Lock {`.
-pub(crate) fn is_lock(text: &str) -> bool {
-    text.trim_start_matches('\u{feff}')
-        .trim_start()
-        .strip_prefix("Lock")
-        .is_some_and(|rest| rest.trim_start().starts_with('{'))
-}
-
-/// Every entry, or `None` when the file is not a lock Guard can read in full.
-pub(crate) fn lock_entries(text: &str) -> Option<Vec<LockEntry>> {
-    static LOCK: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?s)^\s*Lock\s*\{\s*deps\s*:\s*\[(.*)\]\s*\}\s*$").unwrap());
-    static NAME: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"^\s*LockedDep\s*\{\s*name\s*:\s*"([A-Za-z0-9_.-]+)""#).unwrap()
-    });
-    static HASH: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"(?m)^[ \t]*hash\s*:\s*"(blake3:[a-f0-9]{64})""#).unwrap());
-    static FIELD: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?m)^[ \t]*(url|ref|commit|rev|path)\s*:\s*"([^"\\\n]*)""#).unwrap()
-    });
-    let lock = LOCK.captures(text)?;
-    let mut entries = lock[1].trim();
-    let mut found = Vec::new();
-    while !entries.is_empty() {
-        let (block, rest) = entries.split_once('}')?;
-        let name = NAME.captures(block)?;
-        if block.matches('{').count() != 1 {
-            return None;
-        }
-        entries = rest.trim_start().trim_start_matches(',').trim_start();
-        let mut hashes = HASH.captures_iter(block);
-        let hash = hashes
-            .next()
-            .filter(|_| hashes.next().is_none())
-            .map(|h| h[1].to_owned());
-        let field = |key: &str| {
-            FIELD
-                .captures_iter(block)
-                .find(|c| &c[1] == key)
-                .map(|c| c[2].to_owned())
-                .filter(|value| !value.is_empty())
-        };
-        found.push(LockEntry {
-            name: name[1].to_owned(),
-            url: field("url"),
-            reference: field("ref"),
-            // Older locks name the commit `rev`.
-            commit: field("commit").or_else(|| field("rev")),
-            hash,
-            path: field("path"),
-        });
-    }
-    Some(found)
 }
 
 /// The Git packages one `package.blood` pins itself. The flag is false when

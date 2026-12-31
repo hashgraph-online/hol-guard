@@ -35,11 +35,10 @@ pub struct Problem {
 }
 
 static BUILTIN_KEYRING: LazyLock<Value> = LazyLock::new(|| {
-    let (id, fingerprint, pem) = guard_policy_bundle::keys::builtin_public_key();
     json!({"keys": [{
-        "keyId": id,
-        "fingerprintSha256": fingerprint,
-        "publicKeyPem": pem,
+        "keyId": guard_contracts::BUILTIN_KEY_ID,
+        "fingerprintSha256": guard_contracts::BUILTIN_KEY_FINGERPRINT,
+        "publicKeyPem": guard_contracts::BUILTIN_PUBLIC_KEY_PEM,
         "state": "active",
     }]})
 });

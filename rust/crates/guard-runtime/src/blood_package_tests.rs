@@ -115,11 +115,15 @@ fn result(minimum_action: &str) -> PreToolResultV1 {
 }
 
 fn judged(home: &std::path::Path, command: &str, before: &str) -> PreToolResultV1 {
+    judged_as(home, json!({"tool_input": {"command": command}}), before)
+}
+
+fn judged_as(home: &std::path::Path, payload: Value, before: &str) -> PreToolResultV1 {
     let envelope = serde_json::from_value(json!({
         "schema": "guard-hook-envelope.v2",
         "harness": "claude-code",
         "event": "PreToolUse",
-        "raw_payload": {"tool_input": {"command": command}},
+        "raw_payload": payload,
         "policy_generation": 0,
         "policy_snapshot": {},
         "source": {"home_dir": "/home/user", "guard_home": home.to_str().unwrap()},
@@ -185,5 +189,23 @@ fn a_call_already_held_keeps_its_hold_and_names_the_package_problem() {
     let held = judged(home.path(), ASKED, "review");
     assert_eq!(held.minimum_action, "review");
     assert!(held.reason.contains("Reason of asked."), "{}", held.reason);
+    // A saved grant for the other hold must not lift this one.
+    assert_eq!(held.reason_code, REVIEW);
     assert_eq!(judged(home.path(), STOPPED, "block"), result("block"));
+}
+
+#[test]
+fn the_spelling_of_the_command_does_not_hide_the_package() {
+    let home = home();
+    let address = "https://github.com/example-org/stopped --tag v1.0.0";
+    for command in [
+        format!("bl\"oo\"d p'k'g add {address}"),
+        format!("blo\\od pk\\g add {address}"),
+        format!("blood pk\\\ng add {address}"),
+    ] {
+        let judged = judged(home.path(), &command, "allow");
+        assert_eq!(judged.reason_code, STOP, "{command}");
+    }
+    let other = json!({"tool_name": "shell", "tool_input": {"cmd": STOPPED}});
+    assert_eq!(judged_as(home.path(), other, "allow").reason_code, STOP);
 }

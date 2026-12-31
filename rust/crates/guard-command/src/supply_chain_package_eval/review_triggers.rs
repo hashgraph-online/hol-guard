@@ -48,6 +48,7 @@ fn trigger_key(code: &str) -> Option<&'static str> {
         }
         "blood_unavailable"
         | "blood_access_increase"
+        | "blood_catalog_review"
         | "blood_review"
         | "git_dependency_source"
         | "external_tarball_source"

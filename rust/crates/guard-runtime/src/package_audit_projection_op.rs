@@ -199,7 +199,7 @@ fn project(request: &PackageAuditProjectionRequestV1) -> Result<Value, String> {
                 Path::new(&query.store_path),
                 Path::new(&request.guard_home),
             );
-            Ok(guard_command::blood_project::check(
+            let mut checked = guard_command::blood_project::check(
                 &store,
                 Path::new(&query.workspace_dir),
                 query.before_workspace_dir.as_deref().map(Path::new),
@@ -207,7 +207,13 @@ fn project(request: &PackageAuditProjectionRequestV1) -> Result<Value, String> {
                 &query.lockfile_paths,
                 query.decision.as_deref(),
                 guard_command::supply_chain_bundle::now_seconds() as u64,
-            ))
+            );
+            crate::runtime_known_vulnerable::announce_list(
+                Path::new(&request.guard_home),
+                store.get_sync_payload("oauth_local_credentials").as_ref(),
+                &mut checked,
+            );
+            Ok(checked)
         }
         PackageAuditQueryV1::EmptyOutcome(query) => {
             let (outcome, message) = resolve_empty_audit_outcome(
