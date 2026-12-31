@@ -220,18 +220,49 @@ def _inspect_packaged_binary_legacy(path: Path) -> PackagedBinary | None:
         os.close(descriptor)
 
 
+def _native_binary_recognition_available() -> bool | None:
+    """Distinguish a verified prior/standalone runtime from a failed probe."""
+    from ..guard.native_runtime import native_runtime_probe_missed, native_runtime_status
+
+    status = native_runtime_status(deadline_monotonic=time.monotonic() + 20.0)
+    if status.available and status.compatible and status.identity is not None and status.capabilities is not None:
+        return "native-scanner-packaged-binary-v1" in status.capabilities.features
+    if (
+        not status.available
+        and status.identity is None
+        and status.mode != "force"
+        and not native_runtime_probe_missed()
+    ):
+        return False
+    return None
+
+
 def inspect_packaged_binary(path: Path) -> PackagedBinary | None:
     """Recognize from bounded headers; the selected runtime owns the result."""
     from ..guard.mdm.runtime_request import runtime_answer
 
     schema = "guard.scanner-packaged-binary.v1"
     try:
-        absolute = str(path.absolute())
-        if len(absolute.encode("utf-8")) > 4096:
+        available = _native_binary_recognition_available()
+        if available is False:
             return _inspect_packaged_binary_legacy(path)
-        wire = json.dumps({"schema": schema, "path": absolute}, ensure_ascii=True, separators=(",", ":"))
-    except (OSError, UnicodeError):
-        return _inspect_packaged_binary_legacy(path)
+        if available is None:
+            return None
+        absolute = str(path.absolute())
+        encoded = absolute.encode("utf-16-le", "surrogatepass") if os.name == "nt" else os.fsencode(absolute)
+        if len(encoded) > 65_536:
+            return None
+        wire = json.dumps(
+            {
+                "schema": schema,
+                "path_encoding": "utf16le" if os.name == "nt" else "os_bytes",
+                "path_hex": encoded.hex(),
+            },
+            ensure_ascii=True,
+            separators=(",", ":"),
+        )
+    except (OSError, UnicodeError, ValueError):
+        return None
 
     selected = False
 
@@ -252,8 +283,6 @@ def inspect_packaged_binary(path: Path) -> PackagedBinary | None:
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         return None
-    if not selected and answer is None:
-        return _inspect_packaged_binary_legacy(path)
     if (
         not selected
         or answer is None

@@ -4,15 +4,41 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from codex_plugin_scanner.checks import security_binaries as binaries
+from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.mdm import runtime_request
 
 _SCHEMA = "guard.scanner-packaged-binary.v1"
+
+
+@pytest.fixture(autouse=True)
+def _selected_runtime(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        native_runtime,
+        "native_runtime_status",
+        Mock(
+            return_value=SimpleNamespace(
+                available=True,
+                compatible=True,
+                identity=object(),
+                capabilities=SimpleNamespace(features=("native-scanner-packaged-binary-v1",)),
+                mode="auto",
+            )
+        ),
+    )
+
+
+def _wire_path(path: Path) -> dict[str, str]:
+    text = str(path.absolute())
+    encoded = text.encode("utf-16-le", "surrogatepass") if os.name == "nt" else os.fsencode(text)
+    return {"schema": _SCHEMA, "path_encoding": "utf16le" if os.name == "nt" else "os_bytes", "path_hex": encoded.hex()}
 
 
 def _response(request, binary):
@@ -41,7 +67,7 @@ def test_selected_native_result_is_bound_and_never_reads_content_in_python(
         assert command == "scanner-packaged-binary"
         assert kwargs["bounded_input"] and kwargs["reject_duplicate_reply_keys"]
         wire = request()
-        assert json.loads(wire) == {"schema": _SCHEMA, "path": str(path.absolute())}
+        assert json.loads(wire) == _wire_path(path)
         assert "synthetic bytes" not in wire
         return _response(lambda: wire, _recognized())
 
@@ -85,6 +111,46 @@ def test_prior_runtime_retains_legacy_parser(tmp_path: Path, monkeypatch: pytest
     expected = binaries.PackagedBinary("mach-o", 1, False)
     legacy = Mock(return_value=expected)
     monkeypatch.setattr(binaries, "_inspect_packaged_binary_legacy", legacy)
-    monkeypatch.setattr(runtime_request, "runtime_answer", Mock(return_value=None))
+    monkeypatch.setattr(binaries, "_native_binary_recognition_available", Mock(return_value=False))
+    monkeypatch.setattr(runtime_request, "runtime_answer", Mock(side_effect=AssertionError("prior runtime")))
     assert binaries.inspect_packaged_binary(path) == expected
     legacy.assert_called_once_with(path)
+
+
+def test_probe_miss_and_positive_selection_cannot_replay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "fixture"
+    legacy = Mock(side_effect=AssertionError("native probe failure cannot replay"))
+    monkeypatch.setattr(binaries, "_inspect_packaged_binary_legacy", legacy)
+    runtime = Mock(return_value=None)
+    monkeypatch.setattr(runtime_request, "runtime_answer", runtime)
+    assert binaries.inspect_packaged_binary(path) is None
+    runtime.assert_called_once()
+    monkeypatch.setattr(
+        native_runtime,
+        "native_runtime_status",
+        Mock(
+            return_value=SimpleNamespace(
+                available=False, compatible=False, identity=None, capabilities=None, mode="auto"
+            )
+        ),
+    )
+    monkeypatch.setattr(native_runtime, "native_runtime_probe_missed", Mock(return_value=True))
+    runtime.reset_mock()
+    assert binaries.inspect_packaged_binary(path) is None
+    runtime.assert_not_called()
+    legacy.assert_not_called()
+
+
+def test_lossless_long_path_can_reach_native_without_legacy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / ("fixture-" + "x" * 4100 + chr(0xDCFF))
+    legacy = Mock(side_effect=AssertionError("path encoding must not choose legacy"))
+    monkeypatch.setattr(binaries, "_inspect_packaged_binary_legacy", legacy)
+
+    def answer(_feature, _command, request, **kwargs):
+        wire = request()
+        assert json.loads(wire) == _wire_path(path)
+        return _response(lambda: wire, _recognized())
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    assert binaries.inspect_packaged_binary(path) == binaries.PackagedBinary("mach-o", 1, True)
+    legacy.assert_not_called()

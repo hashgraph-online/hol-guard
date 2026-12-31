@@ -42,7 +42,13 @@ def test_installed_packaged_binary_current_or_prior(tmp_path: Path, monkeypatch:
         if args == ("scanner-packaged-binary", "--stdin"):
             assert Path(path).resolve() == selected[0]
             wire = json.loads(kwargs["input_text"])
-            assert wire == {"schema": "guard.scanner-packaged-binary.v1", "path": str(binary.absolute())}
+            absolute = str(binary.absolute())
+            encoded = absolute.encode("utf-16-le", "surrogatepass") if os.name == "nt" else os.fsencode(absolute)
+            assert wire == {
+                "schema": "guard.scanner-packaged-binary.v1",
+                "path_encoding": "utf16le" if os.name == "nt" else "os_bytes",
+                "path_hex": encoded.hex(),
+            }
             calls.append(args)
         return original(path, args, **kwargs)
 
@@ -62,3 +68,26 @@ def test_installed_packaged_binary_current_or_prior(tmp_path: Path, monkeypatch:
         _scan_all_files(root, uninspected=[])
     assert len(calls) == (2 if kind == "current" else 0)
     assert _selected_identity(kind) == selected
+
+
+def test_installed_packaged_binary_parent_alias_current_or_prior(tmp_path: Path) -> None:
+    import subprocess
+
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "fixture").write_bytes(_thin(8192))
+    alias = tmp_path / "alias"
+    if os.name == "nt":
+        command_processor = Path(os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe"))
+        subprocess.run(
+            [str(command_processor), "/d", "/c", "mklink", "/J", str(alias), str(target)],
+            check=True,
+            capture_output=True,
+        )
+    else:
+        alias.symlink_to(target, target_is_directory=True)
+    assert binaries.inspect_packaged_binary(alias / "fixture") == binaries.PackagedBinary("mach-o", 1, True)
+    if os.name != "nt":
+        non_unicode = target / os.fsdecode(b"fixture-\xff")
+        non_unicode.write_bytes(_thin(8192))
+        assert binaries.inspect_packaged_binary(non_unicode) == binaries.PackagedBinary("mach-o", 1, True)
