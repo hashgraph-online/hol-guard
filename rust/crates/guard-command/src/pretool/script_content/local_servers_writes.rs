@@ -19,10 +19,11 @@ static LOADED: LazyLock<Regex> = LazyLock::new(|| {
 const HANDLE: &str = "(?:fs|fsp|fsSync|fsPromises|promises)";
 static HANDLES: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\b{HANDLE}\b")).unwrap());
 /// The module taken in under such a name, or as a list of its calls. A
-/// `require` of it is written as `fs` by then.
+/// `require` of it is written as `fs` by then. It may stand further along one
+/// declaration, as in `const http = require("http"), fs = require("fs")`.
 static TAKES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-        r#"\b(?:const|let|var)\s+(?:{HANDLE}|\{{([\w\s,:]*)\}})\s*=\s*fs(?:\s*\.\s*promises)?\s*(?:[;,\n]|$)|\bimport\s*(?:\*\s*as\s+)?(?:{HANDLE}\s|\{{([\w\s,]*)\}})\s*from\s*["'](?:node:)?fs(?:/promises)?["']"#
+        r#"(?:\b(?:const|let|var)\s+|,\s*)(?:{HANDLE}|\{{([\w\s,:]*)\}})\s*=\s*fs(?:\s*\.\s*promises)?\s*(?:[;,\n]|$)|\bimport\s*(?:\*\s*as\s+)?(?:{HANDLE}\s|\{{([\w\s,]*)\}})\s*from\s*["'](?:node:)?fs(?:/promises)?["']"#
     ))
     .unwrap()
 });

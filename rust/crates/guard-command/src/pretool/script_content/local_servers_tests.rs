@@ -336,8 +336,11 @@ fn another_script_beside_the_server_is_read() {
     write("quiet.js", "console.log('ready');\n");
     write("open.js", "const { Worker } = require('worker_threads');\n");
     // Each is safe itself, and Node would run another file instead.
-    write("@(quiet).js", "console.log('ready');\n");
-    write("q*.js", "console.log('ready');\n");
+    if cfg!(unix) {
+        // Windows has no file name with a star in it.
+        write("@(quiet).js", "console.log('ready');\n");
+        write("q*.js", "console.log('ready');\n");
+    }
     write("loads.js", "require('./open.js');\n");
     let cwd = folder.path().to_str().unwrap();
     let context = super::PathContext {

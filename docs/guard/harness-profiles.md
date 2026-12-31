@@ -111,8 +111,11 @@ exists.
 sandbox off was checked: `switch-live-checked` (Claude Code, through the
 `sandbox.excludedCommands` rules Guard adds for its box launchers),
 `switch-documented` (Codex and Cursor, named in their documentation and not
-yet run), `unchecked` (Devin, whose `--sandbox` preview is open) and
-`not-applicable`. Codex keeps its deferral as the harness-contained fallback.
+yet run), `unchecked` (Devin) and `not-applicable`. Devin's command
+sandbox is a preview, off unless the session starts with `--sandbox` or the
+team requires it. Its exclusion list does not cover commands in persistent
+terminals, so the profile names no switch and Devin is never labelled
+enforced. Codex keeps its deferral as the harness-contained fallback.
 A harness with neither a hook rewrite nor a shim names `session-envelope` in
 its `delivery` list; every built-in profile has the hook rewrite.
 

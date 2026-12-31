@@ -1,13 +1,17 @@
 //! What a Node server starts through `child_process`.
 //!
 //! Another program could take the port granted to the server, so the only one
-//! accepted is a Git read, and each start has to be in plain sight.
+//! accepted are a Git read and a Node script of the project that is read as
+//! well, and each start has to be in plain sight.
 
 use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::COMPUTED_CALL;
+use super::{
+    modules, script_sources, sources_stay, writes, PathContext, COMPUTED_CALL, COMPUTED_MEMBER,
+    NODE_RELATIVE,
+};
 
 pub(super) static NAMED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bchild_process\b").unwrap());
@@ -31,9 +35,8 @@ static TAKES_CHILD_PROCESS: LazyLock<Regex> = LazyLock::new(|| {
 static CALLS_STARTER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^\s*\.\s*(?:spawn|spawnSync|execFile|execFileSync|exec|execSync)\s*\(").unwrap()
 });
-/// A Git command that starts no other program, with its words written out. The file
-/// another Node process would run is not read, and a package tool runs
-/// whatever its script names, so neither is accepted.
+/// A Git command that starts no other program, with its words written out. A
+/// package tool runs whatever its script names, so it is not accepted.
 static STARTS_GIT_READ: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"^["'`]git["'`]\s*,\s*\[\s*["'`]rev-parse["'`]"#).unwrap());
 static FORKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bfork\b|\bshell\b").unwrap());
@@ -44,9 +47,61 @@ static READS_VARIABLE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static ENVIRONMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\benv\b").unwrap());
 
+/// Another Node process with one written-out script and nothing that changes how
+/// it runs, as `spawn(process.execPath, ["server.js"], { stdio: "inherit" })`.
+/// It gets the start-up code with the environment.
+static STARTS_SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"\b(?:spawn|spawnSync|execFile|execFileSync)\s*\(\s*(?:(?P<own>process\s*\.\s*execPath)|["']node["'])\s*,\s*\[\s*(?:"([\w@.][\w@./-]*\.[cm]?js)"|'([\w@.][\w@./-]*\.[cm]?js)')\s*,?\s*\]\s*(?:,\s*\{[A-Za-z0-9\s:,"'\[\]]*\}\s*)?,?\s*\)"#,
+    )
+    .unwrap()
+});
+static EXEC_PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bexecPath\b").unwrap());
+/// What could change which file such a start runs, or what `process` is.
+static MOVES_START: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\bcwd\b|\bchdir\b|\bprototype\b|__\w+__|\bReflect\b|\bObject\b|\bprocess\s*=[^=]|\b(?:as|function|class)\s+process\b",
+    )
+    .unwrap()
+});
+
+/// Whether the program starts a script of the project.
+pub(super) fn starts_script(code: &str) -> bool {
+    STARTS_SCRIPT.is_match(code)
+}
+
+/// Whether each script the program starts is read, keeps its servers here and
+/// starts nothing but a Git read itself. `folder` is where the program runs,
+/// `None` when an earlier step may have moved it.
+fn scripts_stay(code: &str, folder: Option<PathContext<'_>>) -> bool {
+    let starts: Vec<_> = STARTS_SCRIPT.captures_iter(code).collect();
+    if starts.is_empty() {
+        return true;
+    }
+    let own = starts.iter().filter(|start| start.name("own").is_some());
+    let Some(folder) = folder.filter(|folder| folder.cwd.is_some()) else {
+        return false;
+    };
+    // A file it loads could hand it a `process` of its own.
+    own.count() == EXEC_PATH.find_iter(code).count()
+        && !MOVES_START.is_match(code)
+        && !COMPUTED_MEMBER.is_match(code)
+        && !NODE_RELATIVE.is_match(code)
+        && modules::all_built_in(code)
+        && !writes::may_write_code(&[code.to_owned()])
+        && starts
+            .iter()
+            .filter_map(|start| start.get(2).or(start.get(3)))
+            .all(|script| {
+                script_sources(script.as_str(), folder).is_some_and(|sources| {
+                    !writes::may_write_code(&sources) && sources_stay("node", &sources, None)
+                })
+            })
+}
+
 /// Whether every process the program starts is a Git command that starts no
-/// other program.
-pub(super) fn starts_only_git_read(code: &str) -> bool {
+/// other program, or a script of the project that keeps its servers here.
+pub(super) fn starts_only_read(code: &str, folder: Option<PathContext<'_>>) -> bool {
     if !NAMED.is_match(code) {
         return true;
     }
@@ -61,9 +116,13 @@ pub(super) fn starts_only_git_read(code: &str) -> bool {
         && !ENVIRONMENT.is_match(&rest)
         && !COMPUTED_CALL.is_match(code)
         && calls_starters_only(code)
-        && STARTS
-            .find_iter(code)
-            .all(|call| STARTS_GIT_READ.is_match(&code[call.end()..]))
+        && STARTS.find_iter(code).all(|call| {
+            STARTS_GIT_READ.is_match(&code[call.end()..])
+                || STARTS_SCRIPT
+                    .find_at(code, call.start())
+                    .is_some_and(|script| script.start() == call.start())
+        })
+        && scripts_stay(code, folder)
 }
 
 /// Whether the program uses `child_process` only to call what starts a

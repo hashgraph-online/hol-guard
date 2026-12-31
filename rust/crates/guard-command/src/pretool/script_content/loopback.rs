@@ -19,6 +19,7 @@ use regex::Regex;
 
 use super::launch::{launched_program, Program};
 use super::loopback_bases::{loopback_bases, FETCH_BASE};
+use super::loopback_clients::{port_use, Use};
 use super::{
     code_lines, python_network, Entry, Language, PathContext, CREDENTIAL_STORE, NODE_NETWORK,
 };
@@ -299,15 +300,16 @@ fn launched_text(command: &[String]) -> Option<&str> {
 /// source, and a Node script file in the working directory `cwd`, read again
 /// as the sandbox is about to run it. Empty when any of those programs uses
 /// other network, so the sandbox then withholds the network whole, as it did
-/// before.
+/// before. Beside them, whether the programs may serve there or only connect.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn launch_loopback_ports(
     command: &[String],
     cwd: Option<&str>,
     home_dir: Option<&str>,
-) -> Vec<u16> {
+) -> (Vec<u16>, bool) {
+    let none = || (Vec::new(), false);
     let Some(text) = launched_text(command) else {
-        return Vec::new();
+        return none();
     };
     let Ok(model) = crate::parse_command(&crate::CommandModelRequestV1 {
         command: text.to_owned(),
@@ -315,17 +317,17 @@ pub(crate) fn launch_loopback_ports(
         transport: "shell_string".into(),
         extraction_provenance: "pre-tool-generic".into(),
     }) else {
-        return Vec::new();
+        return none();
     };
     if model.confidence != "exact" {
-        return Vec::new();
+        return none();
     }
     let context = PathContext {
         home_dir,
         cwd,
         ..PathContext::default()
     };
-    let mut ports = BTreeSet::new();
+    let (mut ports, mut serves) = (BTreeSet::new(), true);
     for (index, segment) in model.segments.iter().enumerate() {
         let found = match launched_program(segment) {
             Some((language, Program::Inline(source), false)) => {
@@ -334,9 +336,8 @@ pub(crate) fn launch_loopback_ports(
                     Language::Python if python_network(&code) => None,
                     Language::Python => continue,
                     Language::Node if NODE_NETWORK.is_match(&code) => {
-                        kept_on_this_machine(&model.segments, index, &[source.to_owned()], context)
-                            .then(|| node_loopback_ports(&code, home_dir))
-                            .flatten()
+                        port_use(&model.segments, index, &[source.to_owned()], context)
+                            .and_then(|used| Some((used, node_loopback_ports(&code, home_dir)?)))
                     }
                     Language::Node => continue,
                 }
@@ -356,7 +357,7 @@ pub(crate) fn launch_loopback_ports(
                     continue;
                 }
                 if may_rewrite(&model.segments, index) {
-                    return Vec::new();
+                    return none();
                 }
                 match script_ports(&model.segments, index, script, context) {
                     Some(found) => found,
@@ -366,11 +367,14 @@ pub(crate) fn launch_loopback_ports(
             _ => continue,
         };
         match found {
-            Some(found) => ports.extend(found),
-            None => return Vec::new(),
+            Some((used, found)) => {
+                serves &= used == Use::Serves;
+                ports.extend(found);
+            }
+            None => return none(),
         }
     }
-    ports.into_iter().collect()
+    (ports.into_iter().collect(), serves)
 }
 
 /// Whether any segment but the launch at `launch` could change a file the
@@ -418,7 +422,7 @@ fn script_ports(
     launch: usize,
     script: &str,
     context: PathContext<'_>,
-) -> Option<Option<BTreeSet<u16>>> {
+) -> Option<Option<(Use, BTreeSet<u16>)>> {
     if !super::read_paths::verified_path_context(context.home_dir, context.cwd) {
         return None;
     }
@@ -428,11 +432,11 @@ fn script_ports(
         .iter()
         .any(|source| NODE_NETWORK.is_match(&code_lines(Language::Node, source)));
     network.then(|| {
-        (complete
-            && in_working_directory(&path, context)
-            && kept_on_this_machine(segments, launch, &sources, context))
-        .then(|| program_ports(&sources, context.home_dir))
-        .flatten()
+        if !complete || !in_working_directory(&path, context) {
+            return None;
+        }
+        let used = port_use(segments, launch, &sources, context)?;
+        Some((used, program_ports(&sources, context.home_dir)?))
     })
 }
 

@@ -21,7 +21,27 @@ fn program_ports(sources: &[String]) -> Option<BTreeSet<u16>> {
 }
 
 fn launch_ports(command: &[String]) -> Vec<u16> {
-    super::launch_loopback_ports(command, None, None)
+    super::launch_loopback_ports(command, None, None).0
+}
+
+/// The same in a project with one test file and one server, which are read.
+fn project_ports(text: &str) -> Vec<u16> {
+    let folder = tempfile::Builder::new()
+        .prefix("loopback-")
+        .tempdir()
+        .unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("page.test.js"),
+        "require('node:test')('ok', () => {});\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("server.js"),
+        "require('node:http').createServer().listen(3000, '127.0.0.1');\n",
+    )
+    .unwrap();
+    super::launch_loopback_ports(&shell(text), root.to_str(), None).0
 }
 
 fn set(ports: &[u16]) -> Option<BTreeSet<u16>> {
@@ -147,15 +167,11 @@ fn shell(text: &str) -> Vec<String> {
 #[test]
 fn the_sandbox_reads_the_ports_from_the_command_it_runs() {
     assert_eq!(
-        launch_ports(&shell(&format!(
-            "node --test && node -e \"{STATIC_SERVER}\""
-        ))),
+        project_ports(&format!("node --test && node -e \"{STATIC_SERVER}\"")),
         vec![4173]
     );
     assert_eq!(
-        launch_ports(&shell(&format!(
-            "node --input-type=module -e '{SPAWNED_SERVER}'"
-        ))),
+        project_ports(&format!("node --input-type=module -e '{SPAWNED_SERVER}'")),
         vec![3000]
     );
     assert_eq!(
@@ -495,8 +511,9 @@ fn a_workspace_script_earns_the_ports_it_serves_on() {
             .into_iter()
             .find_map(|found| found.loopback)
     };
-    let launch =
-        |command: &str| super::launch_loopback_ports(&shell(command), Some(&cwd), Some(&home_dir));
+    let launch = |command: &str| {
+        super::launch_loopback_ports(&shell(command), Some(&cwd), Some(&home_dir)).0
+    };
     for (command, expected) in [
         ("node server.js", vec![3000]),
         ("node src/server.js", vec![4173]),
@@ -548,6 +565,10 @@ fn a_workspace_script_earns_the_ports_it_serves_on() {
         assert!(launch(command).is_empty(), "{command}");
     }
     // Without a working directory to read it from, a script earns nothing.
-    assert!(super::launch_loopback_ports(&shell("node server.js"), None, None).is_empty());
+    assert!(
+        super::launch_loopback_ports(&shell("node server.js"), None, None)
+            .0
+            .is_empty()
+    );
     let _ = std::fs::remove_dir_all(&home);
 }

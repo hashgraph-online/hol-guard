@@ -4,18 +4,21 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The loopback ports the command serves on, less every port Guard's daemon
-/// may answer on: a box never reaches the approval center or the control
-/// routes, whatever the command names (GSB-T121).
-pub(super) fn served_ports(command: &[String], cwd: Option<&str>, home: Option<&str>) -> Vec<u16> {
-    crate::pretool::launch_loopback_ports(command, cwd, home)
-        .into_iter()
-        .filter(|port| !crate::browser_guard_origin::daemon_port_possible(*port))
-        .collect()
+/// The profile lines for the loopback ports the command serves on or connects
+/// to, less every port Guard's daemon may answer on: a box never reaches the
+/// approval center or the control routes, whatever the command names (GSB-T121).
+pub(super) fn port_rules(command: &[String], cwd: Option<&str>, home: Option<&str>) -> Vec<String> {
+    let (mut ports, serves) = crate::pretool::launch_loopback_ports(command, cwd, home);
+    ports.retain(|port| !crate::browser_guard_origin::daemon_port_possible(*port));
+    if serves {
+        super::loopback_rules(&ports)
+    } else {
+        super::connect_rules(&ports)
+    }
 }
 
 /// The setting that keeps the servers `command` runs on this machine, when it
-/// earns a port to serve on. The profile opens no port to a run started without
+/// earns a port. The profile opens no port to a run started without
 /// it.
 #[must_use]
 pub fn server_setting(
@@ -23,7 +26,7 @@ pub fn server_setting(
     cwd: Option<&str>,
     home: Option<&str>,
 ) -> Option<(&'static str, String)> {
-    (!served_ports(command, cwd, home).is_empty())
+    (!port_rules(command, cwd, home).is_empty())
         .then(|| ("NODE_OPTIONS", crate::pretool::node_options()))
 }
 

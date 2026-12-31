@@ -32,6 +32,7 @@ pub(in crate::pretool) mod linked_modules;
 mod local_servers;
 mod loopback;
 mod loopback_bases;
+mod loopback_clients;
 mod pure_urllib;
 mod python_comments;
 mod python_path_entries;
@@ -939,9 +940,8 @@ fn assess_programs(
         }
         let complete = complete && !paths.unread;
         if (inline || workspace_script) && complete && language == Language::Node {
-            found.loopback = loopback::kept_on_this_machine(segments, index, &sources, context)
-                .then(|| loopback::program_ports(&sources, context.home_dir))
-                .flatten();
+            found.loopback = loopback_clients::port_use(segments, index, &sources, context)
+                .and_then(|_| loopback::program_ports(&sources, context.home_dir));
         }
         found.sources = sources;
         found.language = Some(language);

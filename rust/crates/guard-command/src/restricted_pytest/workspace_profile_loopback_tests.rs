@@ -41,10 +41,44 @@ fn each_loopback_port_may_be_bound_accepted_and_reached() {
 }
 
 #[test]
+fn a_program_that_only_connects_opens_no_port_to_others() {
+    assert_eq!(
+        workspace_profile::connect_rules(&[3000]),
+        ["(allow network-outbound (remote ip \"localhost:3000\"))"]
+    );
+    assert!(workspace_profile::connect_rules(&[]).is_empty());
+    // Guard keeps servers on this machine only where the box cannot.
+    if cfg!(target_os = "macos") {
+        let smoke = "node -e \"fetch('http://127.0.0.1:3000/')\" && npm test";
+        assert_eq!(
+            network_lines(smoke),
+            workspace_profile::connect_rules(&[3000])
+        );
+        assert!(
+            network_lines("npm start && node -e \"fetch('http://127.0.0.1:3000/')\"").is_empty()
+        );
+    }
+}
+
+#[test]
 fn the_profile_grants_the_ports_the_command_serves_on() {
     let server = "node --test && node -e \"const http=require('node:http');http.createServer((q,r)=>r.end('ok')).listen(4173,'127.0.0.1')\"";
+    // The tests the run finds are read as well, so it needs a real project.
+    let folder = tempfile::Builder::new()
+        .prefix("profile-ports-")
+        .tempdir()
+        .unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("page.test.js"),
+        "require('node:test')('ok', () => {});\n",
+    )
+    .unwrap();
+    let mut run = input(server);
+    (run.workspace, run.cwd) = (root.clone(), root);
+    let profile = workspace_profile::compose(&run, &[], &[]).unwrap();
     assert_eq!(
-        network_lines(server),
+        beyond_the_bind(&profile),
         workspace_profile::loopback_rules(&[4173])
     );
     let check = "node --input-type=module -e 'const response = await fetch(\"http://127.0.0.1:3000/\"); console.log(response.status)'";
@@ -52,7 +86,6 @@ fn the_profile_grants_the_ports_the_command_serves_on() {
         network_lines(check),
         workspace_profile::loopback_rules(&[3000])
     );
-    let profile = workspace_profile::compose(&input(server), &[], &[]).unwrap();
     let lines: Vec<&str> = profile.lines().collect();
     // The credential denials still close the profile.
     assert!(lines

@@ -49,9 +49,12 @@ sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
   this computer only: on macOS, Guard starts Node with a small piece of code that gives a server
   the address `127.0.0.1` unless it names a loopback one. A Bun or Deno server does not run
   that code, so it must name `127.0.0.1` itself or it asks first. A server also asks first, whatever
-  address it names, when its program uses worker threads or starts another program, or when a
+  address it names, when its program uses worker threads or starts another program (other than
+  a Git `rev-parse`, or `node` with one script of the project that Guard reads too), or when a
   command beside it could start a server of its own: a package script, a Git command other
-  than `rev-parse`, a program or a test file Guard cannot read. The code also holds the sockets
+  than `rev-parse`, a program or a test file Guard cannot read. A program that only connects to a
+  local port, as a smoke test before `npm test` does, gets that port for outgoing connections and
+  nothing in the sandbox can serve on it. The code also holds the sockets
   below a server's `listen` to the local address. It does not run in worker threads or in other
   programs, so Guard reads the program for those, and a program that names a module in a worked-out
   way, by a full path or by a `file:` address asks first. So does a program that changes how Node

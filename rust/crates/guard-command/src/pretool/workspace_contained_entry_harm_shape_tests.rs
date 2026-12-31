@@ -424,7 +424,9 @@ fn a_file_of_a_checkout_in_an_ignored_folder_is_not_replaced() {
     git(&ws.join("build/inner"), &["add", "old.log"]);
     let on = super::guard_home("harm-on-inner-tracked", &["omp"]);
     let run = |file: &str| {
-        let command = format!("rg --no-ignore kept src > {file}");
+        // `grep` is on every machine, and a search is boxed only where its
+        // program is installed.
+        let command = format!("grep -r kept src > {file}");
         super::decide_with_git(&command, &ws, &on).reason_code
     };
     // The same search with nothing to replace shows that it can run here.

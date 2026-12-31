@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use super::super::NODE_EXTENSIONS;
 use super::{
-    changes_directory, launched_program, program, script_sources, sources_stay, writes,
-    PathContext, Program, NODE_VALUE_OPTIONS,
+    launched_program, program, script_sources, sources_stay, unmoved, writes, PathContext, Program,
+    NODE_VALUE_OPTIONS,
 };
 
 /// How much of a project is searched for test files before Guard gives up.
@@ -33,7 +33,7 @@ pub(super) fn stay(
         return true;
     }
     let named = named_files(&segment.arguments);
-    let moved = segments[..at].iter().any(changes_directory);
+    let start = unmoved(segments, at, context);
     // Node expands these itself, so the files it runs are not the ones named.
     if named
         .iter()
@@ -50,17 +50,17 @@ pub(super) fn stay(
             return true;
         }
         // One file may write over the next, so they are read as one program.
-        return (!moved || named.iter().all(|file| Path::new(file).is_absolute()))
-            && files_stay(runner, named.into_iter(), context);
+        return (start.is_some() || named.iter().all(|file| Path::new(file).is_absolute()))
+            && files_stay(runner, named.into_iter(), context, start);
     }
     // Without a folder there is nothing to search. The box always gives one.
     let Some(folder) = context.cwd else {
         return true;
     };
-    !moved
+    start.is_some()
         && found_files(Path::new(folder)).is_some_and(|files| {
             let files: Option<Vec<_>> = files.iter().map(|file| file.to_str()).collect();
-            files.is_some_and(|files| files_stay(runner, files.into_iter(), context))
+            files.is_some_and(|files| files_stay(runner, files.into_iter(), context, start))
         })
 }
 
@@ -68,11 +68,12 @@ fn files_stay<'a>(
     runner: &str,
     files: impl Iterator<Item = &'a str>,
     context: PathContext<'_>,
+    start: Option<PathContext<'_>>,
 ) -> bool {
     files
         .map(|file| script_sources(file, context).filter(|_| !writes::runs_data(file)))
         .collect::<Option<Vec<_>>>()
-        .is_some_and(|sources| sources_stay(runner, &sources.concat()))
+        .is_some_and(|sources| sources_stay(runner, &sources.concat(), start))
 }
 
 /// The words of a test run that are no option and no option's value.
