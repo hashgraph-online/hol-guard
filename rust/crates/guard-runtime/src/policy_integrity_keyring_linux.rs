@@ -138,6 +138,13 @@ const ABSENT_SERVICE_ERRORS: [&str; 2] = [
     "org.freedesktop.DBus.Error.NameHasNoOwner",
 ];
 
+fn no_socket(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+    )
+}
+
 fn connect_failure(error: &secret_service::Error) -> Existing {
     use secret_service::Error as Service;
     use zbus::fdo::Error as Fdo;
@@ -154,10 +161,12 @@ fn connect_failure(error: &secret_service::Error) -> Existing {
         // session), or a bus socket that is not there. Any other I/O error
         // reached a bus and stays unreadable.
         Service::Zbus(zbus::Error::Address(_)) => true,
-        Service::Zbus(zbus::Error::InputOutput(io)) => matches!(
-            io.kind(),
-            std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-        ),
+        Service::Zbus(zbus::Error::InputOutput(io)) => no_socket(io),
+        // A TCP address may stand for several endpoints, and only the last
+        // one's error is kept, so a refusal there does not prove absence.
+        Service::Zbus(zbus::Error::Connection(io, address)) => {
+            matches!(address.transport(), zbus::address::Transport::Unix(_)) && no_socket(io)
+        }
         _ => false,
     };
     if absent {
@@ -306,6 +315,77 @@ mod tests {
         release.send(()).unwrap();
         done.recv_timeout(Duration::from_secs(1)).unwrap();
         assert!(UniqueReadPermit::acquire().is_ok());
+    }
+
+    fn fixture_bus_address(path: &std::path::Path) -> zbus::Address {
+        use zbus::address::transport::{Transport, Unix, UnixSocket};
+        zbus::Address::new(Transport::Unix(Unix::new(UnixSocket::File(
+            path.to_owned(),
+        ))))
+    }
+
+    #[test]
+    fn missing_and_refused_socket_connections_count_as_no_keyring() {
+        use std::io::ErrorKind;
+        use std::os::unix::net::UnixListener;
+
+        // A socket path has a short limit that a long TMPDIR would pass.
+        let root = tempfile::tempdir_in("/tmp").unwrap();
+        let missing = root.path().join("missing.sock");
+        let refused = root.path().join("refused.sock");
+        // A bound socket remains after its listener closes, but cannot accept connections.
+        drop(UnixListener::bind(&refused).unwrap());
+
+        for (path, expected) in [
+            (missing, ErrorKind::NotFound),
+            (refused, ErrorKind::ConnectionRefused),
+        ] {
+            // Use an explicit disposable address, never the machine's session bus.
+            let address = fixture_bus_address(&path);
+            let builder = zbus::connection::Builder::address(address);
+            let error = zbus::block_on(builder.build()).unwrap_err();
+            assert!(matches!(&error, zbus::Error::Connection(io, _) if io.kind() == expected));
+            assert!(matches!(
+                connect_failure(&secret_service::Error::from(error)),
+                Existing::NoService
+            ));
+        }
+    }
+
+    #[test]
+    fn other_socket_connection_failures_are_unreadable() {
+        use std::io::ErrorKind;
+        use std::sync::Arc;
+
+        let root = tempfile::tempdir().unwrap();
+        let address = fixture_bus_address(&root.path().join("failure.sock"));
+        for kind in [
+            ErrorKind::PermissionDenied,
+            ErrorKind::TimedOut,
+            ErrorKind::ConnectionReset,
+            ErrorKind::Other,
+        ] {
+            let error = zbus::Error::Connection(Arc::new(kind.into()), Box::new(address.clone()));
+            assert!(matches!(
+                connect_failure(&secret_service::Error::from(error)),
+                Existing::Unreadable
+            ));
+        }
+    }
+
+    #[test]
+    fn a_refused_network_address_does_not_prove_an_absent_keyring() {
+        use std::io::ErrorKind;
+        use std::sync::Arc;
+
+        let address: zbus::Address = "tcp:host=127.0.0.1,port=1".parse().unwrap();
+        for kind in [ErrorKind::ConnectionRefused, ErrorKind::NotFound] {
+            let error = zbus::Error::Connection(Arc::new(kind.into()), Box::new(address.clone()));
+            assert!(matches!(
+                connect_failure(&secret_service::Error::from(error)),
+                Existing::Unreadable
+            ));
+        }
     }
 
     #[test]
