@@ -1,7 +1,7 @@
 //! The Blood packages of a whole project, compared with the signed lists that
 //! are already on this machine. Nothing is sent and no project code runs.
 use crate::blood_free_list::{
-    clear_compiler_version, notice_covers, same_commit, Problem, ProblemList,
+    clear_compiler_version, current_first, notice_covers, same_commit, Problem, ProblemList,
 };
 use crate::blood_index::VerifiedIndex;
 use crate::blood_releases::{self, project_names, source_address, Policy};
@@ -78,22 +78,17 @@ impl Lists<'_> {
     fn reasons_in(&self, package: &Outside, policy: &Policy) -> (Vec<Reason>, Vec<String>) {
         let mut reasons: Vec<Reason> = Vec::new();
         // The rules for a package hold without an index as well.
-        for (code, message) in
-            blood_releases::findings(self.index.as_ref(), &package.target, self.now, policy)
-        {
-            if matches!(
-                code,
-                "blood_stop"
-                    | "blood_ask"
-                    | "blood_expired"
-                    | "blood_unchecked"
-                    | "blood_access"
-                    | "blood_recent"
-                    | "blood_rule_stop"
-                    | "blood_rule_ask"
-                    | "blood_hash_mismatch"
-                    | "blood_unavailable"
-            ) {
+        let mut found =
+            blood_releases::findings(self.index.as_ref(), &package.target, self.now, policy);
+        for pin in &package.revisions {
+            found.extend(blood_releases::revision_finding(
+                &package.target,
+                pin,
+                policy,
+            ));
+        }
+        for (code, message) in found {
+            if blood_releases::in_project_check(code) && reasons.iter().all(|r| r.code != code) {
                 reasons.push(reason(code, message));
             }
         }
@@ -272,12 +267,15 @@ pub fn check(
         .as_ref()
         .and_then(|raw| crate::blood_free_list::verify(raw, now, true));
     let mut policy = blood_releases::workspace_policy(store, now, &[]);
-    let notices = index
+    let own = index
         .as_ref()
-        .and(raw_index.as_ref())
-        .map(|raw| &raw["payload"]["index"]["compilerNotices"])
-        .filter(|rows| rows.is_array())
-        .or(list.as_ref().map(|list| list.compiler_notices));
+        .zip(raw_index.as_ref())
+        .and_then(|(own, raw)| {
+            let rows = &raw["payload"]["index"]["compilerNotices"];
+            rows.is_array().then_some((rows, own.expires_at))
+        });
+    let public = || list.as_ref().map(|l| (l.compiler_notices, l.expires_at));
+    let notices = current_first(own, public, now).map(|(rows, _)| rows);
     if policy.requires_refresh() {
         contents.warnings.push(warning(
             "blood_rules_unavailable",

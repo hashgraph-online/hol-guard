@@ -84,6 +84,15 @@ impl Policy {
     /// The strictest rule for a package: `true` stops it, `false` asks. A rule
     /// for every version also covers an install that pins none.
     pub(super) fn package_rule(&self, target: &Target) -> Option<bool> {
+        self.strictest(target, false)
+    }
+
+    /// The strictest rule that names exactly the pinned version.
+    pub(super) fn version_rule(&self, target: &Target) -> Option<bool> {
+        self.strictest(target, true)
+    }
+
+    fn strictest(&self, target: &Target, exact: bool) -> Option<bool> {
         if self.rules.is_empty() {
             return None;
         }
@@ -102,9 +111,10 @@ impl Policy {
             .iter()
             .filter(|(package, version, _)| {
                 same(package)
-                    && version
-                        .as_deref()
-                        .is_none_or(|version| Some(version) == pin)
+                    && match version.as_deref() {
+                        Some(version) => Some(version) == pin,
+                        None => !exact,
+                    }
             })
             .map(|(_, _, stop)| *stop)
             .max()

@@ -48,6 +48,25 @@ pub fn verify(raw: &Value, now: u64, offline: bool) -> Option<ProblemList<'_>> {
     verify_with(raw, &BUILTIN_KEYRING, now, offline)
 }
 
+/// The rows of the workspace while they are current, then current public rows.
+/// Rows that are out of date only count when nothing newer is there.
+pub fn current_first<T>(
+    own: Option<(T, u64)>,
+    public: impl FnOnce() -> Option<(T, u64)>,
+    now: u64,
+) -> Option<(T, u64)> {
+    if own.as_ref().is_some_and(|(_, expires)| now < *expires) {
+        return own;
+    }
+    let public = public();
+    let current = public.as_ref().is_some_and(|(_, expires)| now < *expires);
+    if current || own.is_none() {
+        public
+    } else {
+        own
+    }
+}
+
 fn verify_with<'a>(
     raw: &'a Value,
     keyring: &Value,

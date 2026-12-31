@@ -455,6 +455,16 @@ pub(crate) fn manifest_targets(file: &Path) -> (Vec<PackageIntentTarget>, bool) 
     (pins, !project.incomplete)
 }
 
+/// The folders an update from here covers, each with the packages it pins.
+pub(crate) fn update_users(folder: &Path) -> Vec<(PathBuf, Vec<PackageIntentTarget>)> {
+    let root = enclosing_projects(folder).pop();
+    Project::find(Some(folder), root.as_deref(), true)
+        .manifests
+        .iter()
+        .filter_map(|file| Some((file.parent()?.to_owned(), manifest_targets(file).0)))
+        .collect()
+}
+
 /// The target an install of a locked package would have.
 pub(crate) fn locked_target(entry: &LockEntry, url: &str) -> PackageIntentTarget {
     let tag = entry

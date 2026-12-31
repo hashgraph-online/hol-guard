@@ -14,6 +14,47 @@ struct Step {
     targets: Vec<Value>,
 }
 
+impl Step {
+    /// An update covers every folder of a Blood workspace. Each package counts
+    /// once for every folder that pins it, so an exception for one project does
+    /// not reach the others.
+    fn by_user(mut self, folder: Option<&std::path::Path>) -> Vec<Self> {
+        if !self.updates {
+            return vec![self];
+        }
+        let users: Vec<_> = folder
+            .map(crate::package_intent_parser::blood::update_users)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(dir, pins)| (project_names(Some(&dir)), pins))
+            .collect();
+        let step = |projects: Vec<String>, target: &Value| Self {
+            updates: true,
+            projects,
+            targets: vec![target.clone()],
+        };
+        let mut steps = Vec::new();
+        for target in std::mem::take(&mut self.targets) {
+            let spec = target["raw_spec"].as_str().unwrap_or_default();
+            let before = steps.len();
+            for (names, pins) in &users {
+                let pinned = pins.iter().any(|pin| {
+                    spec.strip_prefix(pin.raw_spec.as_str())
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+                });
+                if pinned {
+                    steps.push(step(names.clone(), &target));
+                }
+            }
+            if steps.len() == before {
+                steps.push(step(Vec::new(), &target));
+            }
+        }
+        steps.insert(0, self);
+        steps
+    }
+}
+
 /// The standalone protect route already reviews direct sources and updates.
 /// Include the local catalog reason without replacing that decision.
 pub fn protect_warning(
@@ -28,7 +69,7 @@ pub fn protect_warning(
         projects: project_names(workspace_dir),
         targets: targets.collect(),
     };
-    warning(read, bundle, vec![step], false)
+    warning(read, bundle, step.by_user(workspace_dir), false)
 }
 
 /// The same answers for a shell command an agent is about to run. Only what is
@@ -48,23 +89,26 @@ pub fn command_warning(
     }
     let steps = installs
         .into_iter()
-        .map(|(intent, folder)| Step {
-            updates: intent.notes.iter().any(|note| note == "blood pkg update"),
-            projects: project_names(folder.as_deref()),
-            targets: intent
-                .targets
-                .into_iter()
-                .map(|target| {
-                    json!({
-                        "ecosystem": "blood",
-                        "package_name": target.package_name,
-                        "raw_spec": target.raw_spec,
-                        "version": target.requested_specifier,
-                        "source_url": target.source_url,
-                        "source_invalid_reason": target.source_invalid_reason,
+        .flat_map(|(intent, folder)| {
+            Step {
+                updates: intent.notes.iter().any(|note| note == "blood pkg update"),
+                projects: project_names(folder.as_deref()),
+                targets: intent
+                    .targets
+                    .into_iter()
+                    .map(|target| {
+                        json!({
+                            "ecosystem": "blood",
+                            "package_name": target.package_name,
+                            "raw_spec": target.raw_spec,
+                            "version": target.requested_specifier,
+                            "source_url": target.source_url,
+                            "source_invalid_reason": target.source_invalid_reason,
+                        })
                     })
-                })
-                .collect(),
+                    .collect(),
+            }
+            .by_user(folder.as_deref())
         })
         .collect();
     warning(read, bundle, steps, true)
@@ -113,7 +157,10 @@ fn warning(
             .iter()
             .position(|(names, _)| *names == step.projects);
         let number = known.unwrap_or_else(|| {
-            let mut policy = policy_for(&step.projects);
+            let mut policy = match policies.first() {
+                Some((_, policy)) => policy.for_projects(step.projects.clone()),
+                None => policy_for(&step.projects),
+            };
             if command && policy.requires_refresh() {
                 unread = true;
                 policy = Policy::default();
@@ -194,10 +241,13 @@ fn warning(
             if warnings.len() >= 4 || block != stop {
                 continue;
             }
-            warnings.push(format!(
+            let message = format!(
                 "{}: {reason}",
                 value["package_name"].as_str().unwrap_or("Blood")
-            ));
+            );
+            if !warnings.contains(&message) {
+                warnings.push(message);
+            }
         }
     }
     if resolves_dependencies && !block {
@@ -356,5 +406,43 @@ mod tests {
             );
             assert_eq!(project_names(found[0].1.as_deref()), ["shop"]);
         }
+    }
+
+    #[test]
+    fn an_update_asks_every_folder_that_pins_the_package() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join(".git")).unwrap();
+        std::fs::write(
+            root.path().join("workspace.blood"),
+            "Workspace { members: [\"app1\", \"app2\"] }\n",
+        )
+        .unwrap();
+        for (member, tag) in [("app1", "v1"), ("app2", "v1"), ("app2/x", "v10")] {
+            let dir = root.path().join(member);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("package.blood"),
+                format!("Package {{ deps: [Dep {{ name: \"bad\", source: .Git {{ url: \"https://github.com/example-org/bad\", tag: \"{tag}\" }} }}] }}\n"),
+            )
+            .unwrap();
+        }
+        let folder = root.path().join("app1");
+        let steps = |updates: bool| {
+            Step {
+                updates,
+                projects: project_names(Some(&folder)),
+                targets: vec![json!({
+                    "raw_spec": crate::package_intent_parser::blood::update_users(&folder)[0].1[0]
+                        .raw_spec.clone() + " --update",
+                })],
+            }
+            .by_user(Some(&folder))
+            .iter()
+            .filter(|step| !step.targets.is_empty())
+            .map(|step| step.projects[0].clone())
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(steps(true), ["app1", "app2"]);
+        assert_eq!(steps(false), ["app1"]);
     }
 }

@@ -264,3 +264,75 @@ fn an_exception_for_one_project_holds_only_where_it_is_the_only_user() {
     assert_eq!(decision(&[("other", "")]), "block");
     assert_eq!(decision(&[("app", ""), ("other", "")]), "block");
 }
+
+#[test]
+fn a_rule_for_the_commit_a_manifest_pins_holds_beside_the_tag_of_the_lock() {
+    let url = "https://github.com/example-org/a";
+    let rule = |id: &str, action: &str, version: &str| {
+        crate::supply_chain_bundle::SupplyChainBundlePolicyRule {
+            rule_id: id.into(),
+            enabled: Some(true),
+            action: action.into(),
+            ecosystem_selector: Some("blood".into()),
+            package_selector: Some("example-org/a".into()),
+            version_range_selector: Some(version.into()),
+            expires_at: (action == "allow").then(|| "2100-01-01T00:00:00Z".into()),
+            ..Default::default()
+        }
+    };
+    let lists = Lists {
+        index: None,
+        list: None,
+        notices: None,
+        policy: blood_releases::policy_for_tests(&[
+            rule("manual", "block", COMMIT),
+            rule("exception:1", "allow", "v1"),
+        ]),
+        now: 1,
+    };
+    let checksum = format!(", hash: \"blake3:{}\"", "c".repeat(64));
+    for (hash, commit, decision) in [
+        ("", COMMIT, "block"),
+        (checksum.as_str(), COMMIT, "block"),
+        ("", OTHER, "monitor"),
+    ] {
+        let dir = project(&format!(
+            "Lock {{\n  deps: [\n{}  ]\n}}\n",
+            entry("a", url, "v1", commit)
+        ));
+        let manifest = format!("Package {{ deps: [Dep {{ name: \"a\", source: .Git {{ url: \"{url}\", rev: \"{commit}\"{hash} }} }}] }}\n");
+        std::fs::write(dir.path().join("package.blood"), manifest).unwrap();
+        let found = contents(dir.path());
+        assert_eq!(found.outside.len(), 1);
+        let result = evaluate(&lists, &found, dir.path(), None);
+        assert_eq!(
+            result["evaluation"]["decision"], decision,
+            "{commit} {hash}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_broken_link_makes_the_check_incomplete() {
+    let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink("missing", dir.path().join("package.blood")).unwrap();
+    assert_eq!(contents(dir.path()).warnings.len(), 1);
+    let dir = project("");
+    std::fs::remove_file(dir.path().join(LOCK)).unwrap();
+    assert!(contents(dir.path()).warnings.is_empty());
+    std::os::unix::fs::symlink("missing", dir.path().join(LOCK)).unwrap();
+    assert!(!is_unrelated(dir.path(), LOCK));
+    assert_eq!(contents(dir.path()).warnings.len(), 1);
+}
+
+#[test]
+fn a_current_public_list_comes_before_an_expired_one_of_the_workspace() {
+    let pick = |own, public| {
+        crate::blood_free_list::current_first(own, || public, 10).map(|(rows, _)| rows)
+    };
+    assert_eq!(pick(Some(("own", 11)), Some(("public", 11))), Some("own"));
+    assert_eq!(pick(Some(("own", 9)), Some(("public", 11))), Some("public"));
+    assert_eq!(pick(Some(("own", 9)), Some(("public", 9))), Some("own"));
+    assert_eq!(pick(None, Some(("public", 9))), Some("public"));
+}

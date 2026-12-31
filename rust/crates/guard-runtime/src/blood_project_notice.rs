@@ -50,12 +50,12 @@ fn notices(home: &Path) -> Notices {
         let rows = &raw["payload"]["index"]["compilerNotices"];
         rows.is_array().then(|| (rows.clone(), expires_at))
     });
-    let listed = own.or_else(|| {
+    let public = || {
         let raw = read(blood_free_list::CACHE_KEY)?;
         let list = blood_free_list::verify(&raw, now, true)?;
         Some((list.compiler_notices.clone(), list.expires_at))
-    });
-    if let Some((rows, expires_at)) = listed {
+    };
+    if let Some((rows, expires_at)) = blood_free_list::current_first(own, public, now) {
         found.current = now < expires_at;
         found.rows = Some(rows);
     }

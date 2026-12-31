@@ -217,6 +217,24 @@ pub(crate) fn findings(
     catalog.into_iter().chain(release).collect()
 }
 
+/// The findings a project check repeats. The other ones only matter while
+/// a package is being added.
+pub(crate) fn in_project_check(code: &str) -> bool {
+    matches!(
+        code,
+        "blood_stop"
+            | "blood_ask"
+            | "blood_expired"
+            | "blood_unchecked"
+            | "blood_access"
+            | "blood_recent"
+            | "blood_rule_stop"
+            | "blood_rule_ask"
+            | "blood_hash_mismatch"
+            | "blood_unavailable"
+    )
+}
+
 /// How much a known problem weighs. Zero is another kind of finding.
 pub(crate) fn problem_weight(code: &str) -> u8 {
     match code {
@@ -259,6 +277,36 @@ pub(crate) fn install_findings(
     warnings
 }
 
+/// What a rule for one commit says about a package listed by its tag. An
+/// exception for the tag does not cover the commit.
+pub(crate) fn revision_finding(
+    target: &Target,
+    revision: &str,
+    policy: &Policy,
+) -> Option<Warning> {
+    let mut pinned = target.clone();
+    pinned.insert("source_revision_kind".into(), "rev".into());
+    pinned.insert("requested_specifier".into(), revision.into());
+    if policy.allows(&pinned) {
+        return None;
+    }
+    policy.version_rule(&pinned).map(rule_warning)
+}
+
+fn rule_warning(stop: bool) -> Warning {
+    if stop {
+        (
+            "blood_rule_stop",
+            "A workspace rule stops this Blood package.".into(),
+        )
+    } else {
+        (
+            "blood_rule_ask",
+            "A workspace rule asks about this Blood package.".into(),
+        )
+    }
+}
+
 fn release_warning(
     index: Option<&VerifiedIndex<'_>>,
     target: &Target,
@@ -298,10 +346,7 @@ fn release_warning(
     }
     let ruled = policy.package_rule(target);
     if let Some(true) = ruled {
-        return Some((
-            "blood_rule_stop",
-            "A workspace rule stops this Blood package.".into(),
-        ));
+        return Some(rule_warning(true));
     }
     let checked = fresh && row.is_some_and(|r| r.1 & 1 != 0);
     if policy.refresh_required {
@@ -317,10 +362,7 @@ fn release_warning(
         return review;
     }
     if ruled.is_some() {
-        return Some((
-            "blood_rule_ask",
-            "A workspace rule asks about this Blood package.".into(),
-        ));
+        return Some(rule_warning(false));
     }
     let row = row?;
     if policy.access && row.1 & 2 != 0 {

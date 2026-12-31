@@ -41,7 +41,7 @@ pub fn is_unrelated(workspace: &Path, relative: &str) -> bool {
 /// or that holds nothing else, counts beside a Blood project.
 fn names_lock(workspace: &Path, relative: &str) -> bool {
     let Some(file) = resolve_path_within_workspace(workspace, relative) else {
-        return false;
+        return is_beside_manifest(&workspace.join(relative));
     };
     let mut start = Vec::new();
     let opened = crate::pretool::regular_file::open_regular(&file)
@@ -51,9 +51,14 @@ fn names_lock(workspace: &Path, relative: &str) -> bool {
     if opened.is_ok() && !text.trim_start_matches('\u{feff}').trim().is_empty() {
         return is_lock(&text);
     }
-    MANIFESTS
-        .iter()
-        .any(|name| file.with_file_name(name).is_file())
+    is_beside_manifest(&file)
+}
+
+fn is_beside_manifest(file: &Path) -> bool {
+    file.symlink_metadata().is_ok()
+        && MANIFESTS
+            .iter()
+            .any(|name| file.with_file_name(name).is_file())
 }
 
 fn read(workspace: &Path, relative: &str, limit: u64) -> Option<String> {
@@ -73,6 +78,8 @@ pub(super) struct Contents {
 pub(super) struct Outside {
     pub target: Map<String, Value>,
     pub commit: Option<String>,
+    /// The commits a `package.blood` pins for a version listed by its tag.
+    pub revisions: BTreeSet<String>,
     /// The folders whose lock file names it.
     locked: BTreeSet<PathBuf>,
     /// The folders whose `package.blood` names it.
@@ -192,6 +199,10 @@ impl Contents {
         {
             contents.present = true;
             let Some(file) = resolve_path_within_workspace(workspace, path) else {
+                // A link that is broken or leaves the project.
+                if workspace.join(path).symlink_metadata().is_ok() {
+                    contents.unread(path);
+                }
                 continue;
             };
             let Some(text) = read_bounded(&file, MAX_MANIFEST_BYTES) else {
@@ -242,6 +253,11 @@ impl Contents {
                 continue;
             };
             known.declared.insert(folder.clone());
+            if let (Some((_, _, "rev", pin)), Some((_, _, "tag", _))) =
+                (source_address(&target), source_address(&known.target))
+            {
+                known.revisions.insert(pin.to_owned());
+            }
             let Some(hash) = hash.as_deref().filter(|_| known.hash().is_none()) else {
                 self.outside.insert(key, known);
                 continue;
@@ -252,6 +268,7 @@ impl Contents {
             if let Some(added) = self.add(known.target, known.commit) {
                 added.declared.append(&mut known.declared);
                 added.locked.append(&mut known.locked);
+                added.revisions.append(&mut known.revisions);
             }
         }
     }
@@ -308,6 +325,7 @@ impl Contents {
         Some(self.outside.entry(key).or_insert(Outside {
             target,
             commit,
+            revisions: BTreeSet::new(),
             locked: BTreeSet::new(),
             declared: BTreeSet::new(),
         }))
