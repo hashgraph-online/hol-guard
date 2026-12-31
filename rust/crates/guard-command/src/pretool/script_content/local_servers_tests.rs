@@ -1,12 +1,12 @@
 use super::{node_options, stay_on_this_machine};
 
-const OPEN: &str = "const http = require('http');\nhttp.createServer().listen(3000);\n";
+pub(super) const OPEN: &str = "const http = require('http');\nhttp.createServer().listen(3000);\n";
 const NEAR: &str =
     "const http = require('http');\nhttp.createServer().listen(3000, '127.0.0.1');\n";
 
 /// Whether `command` keeps its server here when the launch at `at` runs
 /// `sources`.
-fn stays(command: &str, at: usize, sources: &[&str]) -> bool {
+pub(super) fn stays(command: &str, at: usize, sources: &[&str]) -> bool {
     stays_in(command, at, sources, super::PathContext::default())
 }
 

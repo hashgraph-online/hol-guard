@@ -193,7 +193,7 @@ static ENV_OPTION: LazyLock<Regex> =
 /// read, an environment or a process it replaced, or what lies below `listen`.
 static LOSES_START_UP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"NODE_OPTIONS|\bworker_threads\b|\binspector\b|\bdgram\b|\bgetBuiltinModule\b|\bcreateRequire\b|\b_(?:listen2|createServerHandle|setupListenHandle)\b|\bprocess\s*\.\s*(?:binding|_linkedBinding)\b|\bprocess\s*\.\s*env\s*=[^=]|\bprocess\s*\[|\beval\s*\(|\bnew\s+Function\b|["'](?:node:)?vm["']|\bsetup(?:Primary|Master)\b|\bmain\s*\.\s*require\b|\bmainModule\b|\b_load\b|\bdlopen\b|\bexecve\b"#,
+        r#"NODE_OPTIONS|\bNODE_PATH\b|\bworker_threads\b|\binspector\b|\bdgram\b|\bgetBuiltinModule\b|\bcreateRequire\b|\b_(?:listen2|createServerHandle|setupListenHandle)\b|\bprocess\s*\.\s*(?:binding|_linkedBinding)\b|\bprocess\s*\.\s*env\s*=[^=]|\bprocess\s*\[|\beval\s*\(|\bnew\s+Function\b|["'](?:node:)?vm["']|\bsetup(?:Primary|Master)\b|\bmain\s*\.\s*require\b|\bmainModule\b|\b_load\b|\bdlopen\b|\bexecve\b"#,
     )
     .unwrap()
 });
@@ -253,12 +253,11 @@ fn program(segment: &crate::CommandSegmentV1) -> &str {
 }
 
 fn keeps_start_up(segment: &crate::CommandSegmentV1) -> bool {
-    !segment.text.contains("NODE_OPTIONS")
-        && !segment
-            .environment_names
-            .iter()
-            .any(|name| name == "NODE_OPTIONS")
-        && !ENV_OPTION.is_match(&segment.text)
+    // `NODE_PATH` makes a file of the project load like an installed package.
+    ["NODE_OPTIONS", "NODE_PATH"].iter().all(|setting| {
+        !segment.text.contains(setting)
+            && !segment.environment_names.iter().any(|name| name == setting)
+    }) && !ENV_OPTION.is_match(&segment.text)
         && segment
             .wrapper_chain
             .iter()
@@ -456,6 +455,9 @@ mod test_files;
 #[path = "local_servers_writes.rs"]
 mod writes;
 
+#[cfg(test)]
+#[path = "local_servers_loader_tests.rs"]
+mod loader_tests;
 #[cfg(test)]
 #[path = "local_servers_tests.rs"]
 mod tests;

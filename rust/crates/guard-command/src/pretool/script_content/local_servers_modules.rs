@@ -40,6 +40,33 @@ static BUILT_IN: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// Ways a program changes what a load runs, or runs text it was handed: the
+/// loader's own parts, a module object handed on or asked for its constructor
+/// or its search path, the `require` among the `arguments` of a module, and
+/// `eval` or `Function` under any name. The file read is then not what runs.
+static REPLACES_LOADER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?x)
+        \b_(?:extensions|compile|resolveFilename|resolveLookupPaths
+            |findPath|initPaths|nodeModulePaths|preloadModules)\b
+        | \bregisterHooks\b
+        | \bmodule\s*(?:\?\.\s*)?\[
+        | \bmodule\s*\??\.\s*paths\b
+        | (?:^|[^=!]=|=>|[(,:?\[{]|&&|\|\||\breturn\b)\s*module\s*(?:[;,)\]}\r\n]|\bas\b|$)
+        | (?:\.|\[\s*["'`])\s*constructor\b
+        | [{,]\s*["']?constructor["']?\s*[:,}]
+        | \barguments\s*\[ | (?:=|\.\.\.|[(,])\s*arguments\b
+        | \beval\s*[(;,)\].?] | [=:]\s*eval\b
+        | \bFunction\s*[(;,)\].?\[] | =\s*Function\b
+        | \.\s*\w*\\u(?:00|\{0*)[4-7]
+        | \[\s*["'`][^"'`\]\n]*\\(?:x|u00|u\{0*|1)[4-7]
+        "#,
+    )
+    .unwrap()
+});
+/// The module that holds the loader.
+const LOADER: &[&str] = &["module", "node:module"];
+
 /// The name each load gives, `None` where it gives none that can be read. A
 /// mention that loads nothing is left out.
 fn names(code: &str) -> impl Iterator<Item = Option<&str>> {
@@ -60,10 +87,14 @@ fn names(code: &str) -> impl Iterator<Item = Option<&str>> {
 }
 
 /// Whether every module the program loads is named in plain text, in a form
-/// whose file is read.
+/// whose file is read, and the loader runs that file as it stands.
 pub(super) fn named(code: &str) -> bool {
-    names(code)
-        .all(|name| name.is_some_and(|name| FOLLOWED.is_match(name) && !writes::runs_data(name)))
+    !REPLACES_LOADER.is_match(code)
+        && names(code).all(|name| {
+            name.is_some_and(|name| {
+                FOLLOWED.is_match(name) && !LOADER.contains(&name) && !writes::runs_data(name)
+            })
+        })
 }
 
 /// Whether the program loads no installed package.

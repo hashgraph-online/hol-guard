@@ -1,0 +1,81 @@
+use super::tests::{stays, OPEN};
+
+#[test]
+fn a_program_that_changes_what_a_load_runs_earns_no_port() {
+    let mut missed = Vec::new();
+    for extra in [
+        "require('node:module')._extensions['.js'] = (m, file) => m._compile(text, file);",
+        "require('module').wrap = (code) => text;",
+        "import { registerHooks } from 'node:module';",
+        "import * as loader from 'module';",
+        "import('node:module').then((loader) => loader.register(hook));",
+        "require.extensions['.js'] = load;",
+        "require['extensions']['.js'] = load;",
+        "require.cache[file] = { exports: {} };",
+        "const { extensions } = require;",
+        "module._compile(text, 'a.js');",
+        "module['_compile'](text, 'a.js');",
+        "module[name](text, 'a.js');",
+        "module?.[name](text, 'a.js');",
+        "const M = module.constructor; new M('a')[name](text, 'a.js');",
+        "const M = module['constructor'];",
+        "const M = require.main.constructor;",
+        "const { constructor: M } = module;",
+        "const own = module\nown[name](text, 'a.js');",
+        "Object.getPrototypeOf(module)[name](text, 'a.js');",
+        "Reflect.get(module, name).call(module, text, 'a.js');",
+        "const held = { module };",
+        "module.\\u0063onstructor[name] = load;",
+        "module.paths.push(__dirname); require('helper');",
+        "process.env.NODE_PATH = '.'; require('helper');",
+        "arguments[1](name);",
+        "const [, load] = arguments;",
+        "start(...arguments);",
+        "start.apply(null, arguments);",
+        "(0, eval)(text);",
+        "const run = eval; run(text);",
+        "globalThis.eval?.(text);",
+        "Function(text)();",
+        "const Make = Function; Make(text)();",
+        "(() => {}).constructor(text)();",
+    ] {
+        let source = format!("{OPEN}{extra}\n");
+        if stays("node server.js", 0, &[&source]) || stays("node server.js", 0, &[OPEN, extra]) {
+            missed.push(extra);
+        }
+    }
+    assert!(missed.is_empty(), "{missed:#?}");
+    for command in [
+        "NODE_PATH=. node server.js",
+        "env NODE_PATH=. node server.js",
+        "export NODE_PATH=. && node server.js",
+    ] {
+        let at = usize::from(command.contains("&&"));
+        assert!(!stays(command, at, &[OPEN]), "{command}");
+    }
+}
+
+#[test]
+fn a_program_that_leaves_the_loader_alone_keeps_its_port() {
+    let mut refused = Vec::new();
+    for extra in [
+        "module.exports = { start };",
+        "module.exports.start = start;",
+        "if (require.main === module) { start(); }",
+        "if (module === require.main) { start(); }",
+        "if (!module.parent) start();",
+        "if (typeof module !== 'undefined' && module.exports) module.exports = start;",
+        "class Store { constructor(path) { this.path = path; } }",
+        "const settings = { type: 'module' };",
+        "const text = 'This module needs two arguments. Function names are short.';",
+        "const evaluate = (text) => Number(text);",
+        "const sign = '\\u2713';",
+        "import express from 'express'; import path from 'node:path';",
+    ] {
+        let source = format!("{OPEN}{extra}\n");
+        if !stays("node server.js", 0, &[&source]) {
+            refused.push(extra);
+        }
+    }
+    assert!(refused.is_empty(), "{refused:#?}");
+}
