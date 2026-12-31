@@ -117,6 +117,66 @@ fn a_move_is_found_however_the_shell_is_told_of_it() {
             "mv src lib; mv sub gone; cd sub; printf x > lib/main.txt".into(),
             true,
         ),
+        // A move or a `cd` that fails, as in a folder that is locked, stops
+        // nothing behind a `;`.
+        (
+            "mv draft.txt spare.txt; mv spare.txt sub/last.txt; printf x > spare.txt".into(),
+            true,
+        ),
+        (
+            "mv draft.txt spare.txt\nmv spare.txt sub/last.txt\nprintf x > spare.txt".into(),
+            true,
+        ),
+        (
+            "mv draft.txt spare.txt && ! mv spare.txt sub/last.txt && printf x > spare.txt".into(),
+            true,
+        ),
+        (
+            "mv draft.txt spare.txt; cd sub; printf x > spare.txt".into(),
+            true,
+        ),
+        (
+            "mv draft.txt spare.txt; cd sub < absent; printf x > spare.txt".into(),
+            true,
+        ),
+        (
+            "mv draft.txt spare.txt; mv spare.txt last.txt < absent; printf x > spare.txt".into(),
+            true,
+        ),
+        // A move into the folder that an earlier one put there.
+        (
+            "mv src lib; mv draft.txt lib/; mv lib final; printf x > final/main.txt".into(),
+            true,
+        ),
+        (
+            "mv src lib && mv draft.txt lib && mv lib final && printf x > final/main.txt".into(),
+            true,
+        ),
+        (
+            "mv src lib; mv draft.txt lib/; mv lib final; printf x > final/new.txt".into(),
+            false,
+        ),
+        // A line that goes on behind a backslash, but not out of a comment.
+        (
+            "m\\\nv draft.txt spare.txt; printf x > spare.txt".into(),
+            true,
+        ),
+        (
+            "mv draft.txt spare.txt; printf x > spa\\\nre.txt".into(),
+            true,
+        ),
+        (
+            "true # note \\\nmv draft.txt spare.txt; printf x > spare.txt".into(),
+            true,
+        ),
+        (
+            "true # note\\\nmv draft.txt spare.txt; printf x > spare.txt".into(),
+            true,
+        ),
+        (
+            "mv draft.txt spare.txt && \\\nprintf x > fresh.txt".into(),
+            false,
+        ),
         // What moved into a folder goes along with it, and to a freed name.
         (
             "mv draft.txt sub/; mv sub last; printf x > last/draft.txt".into(),
@@ -132,7 +192,7 @@ fn a_move_is_found_however_the_shell_is_told_of_it() {
         ("mv src lib; cd sub; printf x > main.txt".into(), false),
         ("mv src lib && cd sub && printf x > main.txt".into(), false),
         (
-            "mv src lib; mv lib final; mkdir lib; printf x > lib/main.txt".into(),
+            "mv src lib && mv lib final && mkdir lib && printf x > lib/main.txt".into(),
             false,
         ),
         (
@@ -140,11 +200,11 @@ fn a_move_is_found_however_the_shell_is_told_of_it() {
             true,
         ),
         (
-            "mv draft.txt spare.txt; mv spare.txt last.txt; printf x > spare.txt".into(),
+            "mv draft.txt spare.txt && mv spare.txt last.txt && printf x > spare.txt".into(),
             false,
         ),
         (
-            "mv draft.txt spare.txt; cd sub; printf x > spare.txt".into(),
+            "mv draft.txt spare.txt && cd sub && printf x > spare.txt".into(),
             false,
         ),
         (

@@ -248,7 +248,7 @@ fn unread(changed: bool) -> Spelling {
 /// `\'` in such a word for its end, and one outside a word for the start of
 /// another, so an escaped quote is written inside the other kind of quotes.
 pub(super) fn without_ansi_c_quotes(text: &str) -> String {
-    if !["$'", "#", "\\'", "\\\""]
+    if !["$'", "#", "\\'", "\\\"", "\\\n"]
         .iter()
         .any(|own| text.contains(own))
     {
@@ -300,6 +300,13 @@ pub(super) fn without_ansi_c_quotes(text: &str) -> String {
         {
             out.extend(&characters[at..]);
             break;
+        }
+        // The shell joins such a line to the next one, in the middle of a word
+        // too.
+        if current == '\\' && next == Some('\n') {
+            fresh = begins;
+            at += 2;
+            continue;
         }
         let escaped = match (current, next) {
             ('\\', Some('\'')) if !inside && !literal => Some("\"'\""),

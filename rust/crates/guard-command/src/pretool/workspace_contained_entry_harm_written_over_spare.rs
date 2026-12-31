@@ -277,7 +277,7 @@ fn read_move(words: &[String]) -> Option<Move<'_>> {
 /// folder. What a folder entered on the way holds is not looked up, and
 /// neither is a source the shell has yet to work out. A source that an earlier
 /// move put there is moved on with what it holds. It leaves its old name when
-/// every step of the command is `sure` to run and nothing can stop this one.
+/// the later steps run only after this one was done.
 pub(super) fn follow(own: &str, places: &[Place], moved: &mut Vec<Spare>, sure: Option<&str>) {
     let Some((_, words)) = super::program(own).filter(|(name, _)| name == "mv") else {
         return;
@@ -295,15 +295,24 @@ pub(super) fn follow(own: &str, places: &[Place], moved: &mut Vec<Spare>, sure: 
         let single = names.len() == 1;
         for name in &names {
             let source = place.path_of(name);
-            let earlier = moved.iter().rev().find_map(|spare| spare.met(name, place));
+            // Every file it may have been, as a later move may have gone into
+            // the folder that an earlier one put there.
+            let mut origins: Vec<Option<PathBuf>> = Vec::new();
+            for origin in moved.iter().filter_map(|spare| spare.met(name, place)) {
+                if !origins.contains(&origin) {
+                    origins.push(origin);
+                }
+            }
             let there = place.number != 0
-                || earlier.is_some()
+                || !origins.is_empty()
                 || source.as_ref().is_none_or(|path| is_there(path));
             if !there {
                 continue;
             }
-            let origin = earlier.unwrap_or_else(|| source.clone());
-            let mut give = |name: String, last, origin: Option<PathBuf>| {
+            if origins.is_empty() {
+                origins.push(source.clone());
+            }
+            let mut give = |name: String, last, origins: Vec<Option<PathBuf>>| {
                 let at = place.path_of(&name);
                 // What moved into this folder before goes along.
                 for spare in moved.iter() {
@@ -321,15 +330,15 @@ pub(super) fn follow(own: &str, places: &[Place], moved: &mut Vec<Spare>, sure: 
                         });
                     }
                 }
-                added.push(Spare {
-                    name,
+                added.extend(origins.into_iter().map(|origin| Spare {
+                    name: name.clone(),
                     last,
                     place: place.number,
-                    at,
+                    at: at.clone(),
                     origin,
-                });
+                }));
             };
-            give(format!("{target}/{}", last_part(name)), 2, origin.clone());
+            give(format!("{target}/{}", last_part(name)), 2, origins.clone());
             if single {
                 // What goes into a folder that is there keeps its own name in
                 // it, unless that folder was moved away before.
@@ -338,7 +347,10 @@ pub(super) fn follow(own: &str, places: &[Place], moved: &mut Vec<Spare>, sure: 
                     .is_some_and(|path| path.is_dir() && !left(&path, moved));
                 // The folder itself is then what it was.
                 if !(into && sure.is_some()) {
-                    give(target.to_owned(), 1, origin.filter(|_| !into));
+                    if into {
+                        origins = vec![None];
+                    }
+                    give(target.to_owned(), 1, origins);
                 }
             }
         }
@@ -347,7 +359,8 @@ pub(super) fn follow(own: &str, places: &[Place], moved: &mut Vec<Spare>, sure: 
         let (source, new) = (place.path_of(name), place.path_of(target));
         if let (Some(source), Some(new)) = (source, new) {
             // A name used once was not made by an earlier step either.
-            let free = !is_there(&new)
+            let free = super::stops_at_a_failure(text)
+                && !is_there(&new)
                 && new.parent().is_some_and(is_folder)
                 && text.matches(target).count() == 1
                 && below(&new, &source).is_none();

@@ -26,6 +26,7 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
     let text = super::quotes::without_heredoc_bodies(text);
     let text = super::quotes::without_ansi_c_quotes(&text);
     let sure = runs_every_step(&text).then(|| text.clone());
+    let halts = sure.is_some() && stops_at_a_failure(&text);
     let text = crate::pretool::generic::ungroup(&text).unwrap_or(text);
     let folders = [cwd.to_path_buf()];
     let mut steps = Vec::new();
@@ -45,7 +46,7 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
         let mut places = entered.last().cloned().unwrap_or_default();
         if changes_folder(&step.text) {
             reached += 1;
-            places = spare::after(&places, &step.text, reached, &moved, sure.is_some());
+            places = spare::after(&places, &step.text, reached, &moved, halts);
         }
         entered.truncate(step.shells);
         entered.push(places.clone());
@@ -62,13 +63,17 @@ pub(in crate::pretool) fn overwrites_what_it_moved(text: &str, cwd: &Path) -> bo
     })
 }
 
-/// Whether `text` may name `mv`, in quotes or with its letters written out.
+/// Whether `text` may name `mv`, in quotes, with its letters written out or
+/// over two lines.
 fn may_move(text: &str) -> bool {
-    let bare: String = text
-        .chars()
-        .filter(|own| !matches!(own, '\'' | '"' | '\\'))
-        .collect();
-    text.contains("$'") || bare.to_ascii_lowercase().contains("mv")
+    let named = |text: &str| {
+        let bare: String = text
+            .chars()
+            .filter(|own| !matches!(own, '\'' | '"' | '\\'))
+            .collect();
+        bare.to_ascii_lowercase().contains("mv")
+    };
+    text.contains("$'") || named(text) || named(&text.replace("\\\n", ""))
 }
 
 /// Whether each step of `text` runs when a later one does. Steps joined in one
@@ -88,6 +93,13 @@ fn runs_every_step(text: &str) -> bool {
     !text
         .split(|own: char| !own.is_ascii_alphanumeric())
         .any(|word| UNSURE.contains(&word))
+}
+
+/// Whether a step of `text` that fails keeps the later ones from running. After
+/// a `;` they run all the same, so a `mv` or a `cd` that could not be done
+/// leaves the file, or the shell, where it was.
+fn stops_at_a_failure(text: &str) -> bool {
+    text.contains("&&") && !text.contains([';', '\n', '!'])
 }
 
 fn changes_folder(own: &str) -> bool {
