@@ -2643,7 +2643,11 @@ export async function cancelAgentNetworkContextSend(digest: string) {
   if (result?.state !== "canceled" || result.effect_digest !== digest) throw new Error();
 }
 
-export type AgentNetworkContextRecipient = { key_id: string; uaid: string; owner_questions?: boolean; local_label?: string };
+export type InboxConfirmation = Pick<AgentNetworkInvite, "network_id" | "owner_fingerprint_sha256" | "expires_at">;
+export type AgentNetworkContextRecipient = {
+  key_id: string; uaid: string; owner_questions?: boolean; local_label?: string;
+  confirmation?: InboxConfirmation;
+};
 export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
 export type AgentNetworkPendingContextSend = {
   can_cancel?: boolean;

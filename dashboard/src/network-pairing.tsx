@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
+import { useCallback, useId, useRef, useState } from "react";
+import { CopyValue, TransferInput, useCopyValue, useExpired } from "./network-transfer";
 import { TrustQuestions, CloudConfirmation } from "./network-owner-questions";
 import { NetworkProfiles } from "./network-profiles";
 import { InboxRequests, stillAvailable, type CloudOffer } from "./network-inbox-requests";
@@ -91,17 +91,6 @@ function NetworkRelayConnect({ onPending }: {
       </form>
     </details>
   );
-}
-
-function useExpired(deadline: number) {
-  const [, tick] = useState(0);
-  const expired = !Number.isFinite(deadline) || deadline <= Date.now();
-  useEffect(() => {
-    if (expired) return;
-    const timer = window.setTimeout(() => tick(value => value + 1), Math.min(deadline - Date.now() + 1, 2147483647));
-    return () => window.clearTimeout(timer);
-  });
-  return expired;
 }
 
 export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }: {

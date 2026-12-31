@@ -1,7 +1,8 @@
+import { useId } from "react";
 import { ActionButton } from "./approval-center-primitives";
-import { CopyValue } from "./network-transfer";
+import { CopyValue, useExpired } from "./network-transfer";
 import { noteByteLimit } from "./network-note-draft";
-import type { AgentNetworkPreparedInvite } from "./guard-api";
+import type { InboxConfirmation } from "./guard-api";
 
 type Question = boolean | "owner";
 
@@ -32,15 +33,24 @@ export function TrustQuestions({ disabled, checked, onChange }: {
   </div>;
 }
 
-export function CloudConfirmation({ name, invite }: { name: string; invite: AgentNetworkPreparedInvite["invite"] }) {
-  return <div className="my-3 space-y-2 text-sm">
-    <p role="status">Invite queued. Send this confirmation to <bdi>{name}</bdi> in the same private chat to finish joining.</p>
-    <CopyValue id="cloud-owner-confirmation" label="Setup confirmation" value={
+export function CloudConfirmation({ name, invite, resume = false }: { name: string; invite: InboxConfirmation; resume?: boolean }) {
+  const confirmationId = useId();
+  const deadline = Date.parse(invite.expires_at);
+  const expired = useExpired(deadline);
+  if (expired) return null;
+  const content = <div className="my-3 space-y-2 text-sm">
+    <p>Paste this confirmation into the same private chat with <bdi>{name}</bdi> before {new Date(deadline).toLocaleTimeString()}. If your agent already joined, you’re done.</p>
+    <CopyValue id={resume ? "saved-cloud-confirmation-" + confirmationId : "cloud-owner-confirmation"} label="Setup confirmation" value={
       "Finish my Guard invitation with your saved join_request. Use these owner-confirmed details for the join step. " +
       JSON.stringify({ action: "join", network_id: invite.network_id,
         confirmed_owner_fingerprint_sha256: invite.owner_fingerprint_sha256 })
     } />
   </div>;
+  if (!resume) return <><p role="status">Invite queued.</p>{content}</>;
+  return <details className="w-full">
+    <summary className="cursor-pointer py-2 font-medium text-blue-700">Finish connecting <bdi>{name}</bdi></summary>
+    {content}
+  </details>;
 }
 
 export function QuestionFields({ id, text, setText, question, setQuestion, fits, size, canAsk, clearError }: {

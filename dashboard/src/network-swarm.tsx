@@ -5,6 +5,7 @@ import type { AgentNetworkAgent, AgentNetworkContextRecipient } from "./guard-ap
 import { ambiguousLabels, providerLabel, recipientLabels } from "./network-choice-labels";
 import { harnessDisplayName } from "./approval-center-utils";
 import { localName } from "./network-app-checks";
+import { CloudConfirmation } from "./network-owner-questions";
 
 // A short list is quicker to scan than to search.
 const searchFrom = 6;
@@ -46,6 +47,7 @@ export function LinkedInboxes({ recipients, open }: {
       {recipients.map(r => <li key={r.key_id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
         <bdi className="font-medium [overflow-wrap:anywhere]">{label(r.key_id, r.uaid)}</bdi>
         <span className="text-slate-600">{r.owner_questions ? "Questions and notes" : "Notes"}</span>
+        {r.confirmation && <CloudConfirmation resume name={label(r.key_id, r.uaid)} invite={r.confirmation} />}
       </li>)}
     </ul>
   </section>;
