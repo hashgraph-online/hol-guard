@@ -1,0 +1,104 @@
+"""The browser checks start a slow server again, and give up on one that never starts."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+_SCRIPTS = str(Path(__file__).resolve().parents[1] / "scripts")
+sys.path.insert(0, _SCRIPTS)
+try:
+    import browser_lane_start
+    from browser_lane_home import Lane
+finally:
+    # Other modules on this worker assert the scripts directory stays off the import path.
+    sys.path[:] = [entry for entry in sys.path if entry != _SCRIPTS]
+
+
+class _Session:
+    tools_changed = 0
+
+    def __init__(self) -> None:
+        self.closed = False
+        self.waits: list[float] = []
+
+    def close(self) -> None:
+        self.closed = True
+
+    def request(self, message: dict[str, object], *, seconds: float = 30) -> tuple[float, dict[str, object]]:
+        self.waits.append(seconds)
+        return 0.0, {"id": message["id"], "result": {"content": [{"type": "text", "text": "ok"}]}}
+
+
+def _starts(monkeypatch: pytest.MonkeyPatch, failures: int) -> list[_Session]:
+    opened: list[_Session] = []
+
+    def start(session: _Session) -> None:
+        if len(opened) <= failures:
+            raise RuntimeError("initialize failed: timed out")
+
+    monkeypatch.setattr(browser_lane_start, "start", start)
+    return opened
+
+
+def _open(opened: list[_Session]) -> _Session:
+    opened.append(_Session())
+    return opened[-1]
+
+
+def test_a_server_that_was_slow_to_start_is_started_again(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    opened = _starts(monkeypatch, failures=2)
+
+    assert browser_lane_start.started(lambda: _open(opened)) is opened[2]
+    assert [session.closed for session in opened] == [True, True, False]
+    assert capsys.readouterr().err.count("did not start") == 2
+
+
+def test_a_server_that_never_starts_ends_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    opened = _starts(monkeypatch, failures=9)
+
+    with pytest.raises(RuntimeError, match="initialize failed"):
+        browser_lane_start.started(lambda: _open(opened))
+    assert [session.closed for session in opened] == [True, True, True]
+
+
+def test_a_call_may_stay_open_while_the_person_answers_its_card() -> None:
+    lane = Lane.__new__(Lane)
+    session = _Session()
+    lane.hooked, lane.session, lane.heard = False, session, []
+    lane._listed = lane._call = lane._next = 0
+
+    assert lane.agent_call("browser_snapshot", {}).went
+    assert session.waits == [browser_lane_start.ANSWER_SECONDS]
+
+
+@pytest.mark.parametrize(
+    ("message", "failures", "runs", "works"),
+    [
+        ("native_approval_gate_unavailable", 2, 3, True),
+        ("windows_user_profile_unavailable", 1, 2, True),
+        ("native_approval_gate_unavailable", 9, 3, False),
+        ("some other failure", 1, 1, False),
+    ],
+)
+def test_only_an_install_guard_was_too_busy_for_runs_again(
+    monkeypatch: pytest.MonkeyPatch, message: str, failures: int, runs: int, works: bool
+) -> None:
+    monkeypatch.setattr(browser_lane_start, "_BUSY_PAUSE_SECONDS", 0)
+    made: list[int] = []
+
+    def install() -> None:
+        made.append(1)
+        if len(made) <= failures:
+            raise RuntimeError(message)
+
+    if works:
+        browser_lane_start.installed(install)
+    else:
+        with pytest.raises(RuntimeError, match=message):
+            browser_lane_start.installed(install)
+    assert len(made) == runs

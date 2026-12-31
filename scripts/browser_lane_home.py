@@ -31,8 +31,9 @@ else:
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from bench_browser_relay import send, start
+from bench_browser_relay import send
 from browser_lane_drivers import DRIVERS, relay_cause
+from browser_lane_start import ANSWER_SECONDS, started
 from browser_lane_windows import opener as browser_stand_in
 from browser_lane_windows import own_folders, program, split
 from warm_path_probes import _ProxySession, alive_pids, clean_env, ensure_daemon, stop_services
@@ -216,8 +217,7 @@ class Lane:
             argv += DRIVERS[self.driver].unseen
         extra = entry.get("env")
         env = {**self.env, **{str(k): str(v) for k, v in (extra if isinstance(extra, dict) else {}).items()}}
-        self.session = _ProxySession(program(argv, env), env, self.workspace, self.stderr)
-        start(self.session)
+        self.session = started(lambda: _ProxySession(program(argv, env), env, self.workspace, self.stderr))
         send(self.session, 2, "tools/list", {})
 
     def close_agent(self) -> None:
@@ -236,7 +236,7 @@ class Lane:
             answer = self._heard_once(tool, arguments)
             if answer.went or not any(words in answer.text for words in _UNDECIDED):
                 break
-            print(f"{tool}: no decision ({relay_cause(self.stderr)}), {left} left: {answer.text[:200]}", file=sys.stderr)
+            print(f"{tool}: no decision ({relay_cause(self.stderr)}), {left} left: {answer.text[:99]}", file=sys.stderr)
             if left:
                 time.sleep(_UNDECIDED_PAUSE_SECONDS)
         return answer
@@ -260,7 +260,8 @@ class Lane:
             send(session, self._next, "tools/list", {})
         self._next += 1
         request = {"jsonrpc": "2.0", "id": self._next, "method": "tools/call"}
-        _, answer = session.request({**request, "params": {"name": tool, "arguments": arguments}})
+        call = {**request, "params": {"name": tool, "arguments": arguments}}
+        _, answer = session.request(call, seconds=ANSWER_SECONDS)
         if self.hooked:
             self._after(tool, arguments, answer)
         return read_answer(answer)
