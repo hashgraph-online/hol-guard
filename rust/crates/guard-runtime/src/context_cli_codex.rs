@@ -156,6 +156,7 @@ fn lean_request(lean: &Lean, home_dir: &str, text: bool) -> Value {
             args["switch"] = "claude".into();
             args["claude_home"] = folder_setting("CLAUDE_CONFIG_DIR").into();
             args["subagents"] = lean.subagents.into();
+            args["workflows"] = lean.workflows.into();
         }
     }
     args

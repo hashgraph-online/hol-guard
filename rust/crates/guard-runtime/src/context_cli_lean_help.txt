@@ -1,5 +1,5 @@
 usage: hol-guard context lean [-h] [--app {codex,claude-code}] [--limit LIMIT]
-                              [--no-subagents] [{on,off,status}]
+                              [--no-workflows] [--no-subagents] [{on,off,status}]
 
 Every request sends the whole chat again, so a long chat costs less when the app sums up older
 turns sooner. After a summary the app knows those turns only from the summary. Short chats do not
@@ -16,6 +16,9 @@ options:
   --app {codex,claude-code}  the app to change (default: codex)
   --limit LIMIT              with on: sum up once a session passes this many tokens
                              (Codex: 10,000 to 10,000,000, Claude Code: 48,000 to 500,000)
+  --no-workflows             with on, Claude Code only: also turn off its Workflow tool, whose
+                             description is the longest part of every request that a tool adds.
+                             Sub-agents keep working
   --no-subagents             with on, Claude Code only: also turn off its Agent and Workflow
                              tools, which makes every request smaller. Skills or commands that
                              need sub-agents stop working until you run on without this option

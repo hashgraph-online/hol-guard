@@ -18,10 +18,13 @@ pub(super) fn state(state: &Value, changed: bool) -> String {
                  state of the current job. The rest of the older turns it knows only from the \
                  summary.\n"
             );
-            text.push_str(if state["subagents"] == Value::Bool(false) {
+            let off = |name: &str| state[name] == Value::Bool(false);
+            text.push_str(if off("subagents") {
                 "Sub-agents are off: Claude Code cannot use its Agent and Workflow tools.\n"
+            } else if off("workflows") {
+                "Sub-agents stay on. Workflows are off: Claude Code cannot use its Workflow tool.\n"
             } else {
-                "Sub-agents stay on.\n"
+                "Sub-agents and workflows stay on.\n"
             });
             if changed {
                 text.push_str(NEW_SESSION);

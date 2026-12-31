@@ -81,6 +81,7 @@ fn lean_reads_its_app_action_and_limit() {
         action: "status",
         limit: None,
         subagents: true,
+        workflows: true,
     };
     assert_eq!(lean(&["lean"]), codex);
     assert_eq!(
@@ -98,7 +99,13 @@ fn lean_reads_its_app_action_and_limit() {
             action: "enable",
             limit: None,
             subagents: false,
+            workflows: true,
         }
+    );
+    let without_workflows = lean(&["lean", "on", "--app", "claude-code", "--no-workflows"]);
+    assert_eq!(
+        (without_workflows.subagents, without_workflows.workflows),
+        (true, false)
     );
 }
 
@@ -114,6 +121,8 @@ fn bad_arguments_are_refused() {
         vec!["lean", "on", "--limit", "many"],
         vec!["lean", "on", "--app", "grok"],
         vec!["lean", "on", "--no-subagents"],
+        vec!["lean", "on", "--no-workflows"],
+        vec!["lean", "status", "--app", "claude-code", "--no-workflows"],
         vec!["lean", "off", "--app", "claude-code", "--no-subagents"],
         vec!["status", "--app", "codex"],
         vec!["status", "--limit", "5"],
