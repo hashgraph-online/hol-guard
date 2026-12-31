@@ -145,10 +145,12 @@ pub(super) fn verify_selected(
 
 /// A Guard update changes the compiled-in engine, and with it the identity of
 /// the reserved built-in installation. The re-measured built-in selection
-/// stands in for the saved one when no evidence can cross engines: memory-only
-/// data has none, and private saved slots are keyed by the engine's worker
-/// fingerprint, so the new engine opens its own slot and the old one expires
-/// unread. Saved data generations keep the strict check.
+/// stands in for the saved one when no evidence can cross engines. Memory-only
+/// data has none. Private saved slots are keyed by the engine's worker
+/// fingerprint, so the new engine opens its own slot, as it already does
+/// without a recorded selection. The old slot is never read again and keeps
+/// its place in the slot limit until its retention period ends; the engine
+/// that could export it is gone. Saved data generations keep the strict check.
 pub(super) fn builtin_upgrade(
     selected: &guard_cigar_release::SelectionPointer,
     measured: &guard_cigar_release::SelectionPointer,
