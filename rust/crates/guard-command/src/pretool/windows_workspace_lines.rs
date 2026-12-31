@@ -33,9 +33,9 @@ pub(super) fn joined(command: &str) -> Option<String> {
 fn whole(line: &str) -> Option<(&str, bool)> {
     // The `;` is the separator then, not a second one. An escaped one is a
     // word, and leaves the backslash refused below.
-    let line = line
-        .strip_suffix(';')
-        .map_or(line, |line| line.trim_end_matches([' ', '\t']));
+    let (line, ended) = line.strip_suffix(';').map_or((line, false), |line| {
+        (line.trim_end_matches([' ', '\t']), true)
+    });
     if line.ends_with('\\') {
         return None;
     }
@@ -46,7 +46,11 @@ fn whole(line: &str) -> Option<(&str, bool)> {
     }
     match tokens.last()? {
         (word, true) if word == ")" => Some((line, false)),
-        (word, true) => matches!(word.as_str(), "&&" | "||" | "|").then_some((line, true)),
+        // Nothing may stand between such an operator and the next command, a
+        // `;` included: the shell refuses the whole text then.
+        (word, true) => {
+            (!ended && matches!(word.as_str(), "&&" | "||" | "|")).then_some((line, true))
+        }
         _ => Some((line, false)),
     }
 }

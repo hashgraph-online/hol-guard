@@ -128,6 +128,41 @@ fn the_bytecode_flag_is_left_out() {
 }
 
 #[test]
+fn the_bytecode_flag_is_left_out_behind_a_module_path() {
+    let fixture = fixture();
+    let command = |flag: &str| format!("PYTHONPATH=src python3 {flag}src/test_one.py");
+    let plain = fixture.boxed(&command("")).unwrap();
+    assert_eq!(fixture.boxed(&command("-B ")), Some(plain));
+    for other in ["-O ", "-I -B "] {
+        assert!(fixture.boxed(&command(other)).is_none(), "{other}");
+    }
+}
+
+#[test]
+fn a_status_is_reported_from_a_line_of_its_own() {
+    let fixture = fixture();
+    let list = fixture
+        .boxed("python3 src/test_one.py; echo \"rc=$?\"")
+        .unwrap();
+    assert!(matches!(list.steps[1].action, Action::PrintStatus { .. }));
+    let lines = "python3 src/test_one.py\necho \"rc=$?\"";
+    assert_eq!(fixture.boxed(lines), Some(list));
+    // Each line is judged as the step it is after a `;`.
+    let lines = "python3 src/test_one.py\nrm -r src\necho \"rc=$?\"";
+    assert_eq!(
+        fixture.boxed(lines),
+        fixture.boxed(&lines.replace('\n', "; "))
+    );
+    for other in [
+        "python3 src/test_one.py |;\necho \"rc=$?\"",
+        "python3 src/test_one.py\necho \"one\n$?\"",
+        "python3 src/test_one.py\nsh src/run.sh\necho \"rc=$?\"",
+    ] {
+        assert!(fixture.boxed(other).is_none(), "{other}");
+    }
+}
+
+#[test]
 fn other_openings_keep_the_review_they_had() {
     let fixture = fixture();
     for opening in [
@@ -152,11 +187,21 @@ fn other_openings_keep_the_review_they_had() {
         "python3 -O -B - <<'EOF'",
         "python3 - a <<'EOF' | tail -5",
         "ruby - <<'EOF' | tail -5",
+        "python3 - <<'EOF' | tail -5\r",
+        "python3 - <<'EOF' | tail -5\u{a0}",
+        "python3 - <<'EOF' |\u{b}tail -5",
+        "python3 -B -\u{a0}<<'EOF'",
+        "python3 -\u{a0}<<'EOF' | tail -5",
     ] {
         let command = format!("{opening}\nprint(1)\nEOF");
         assert!(fixture.boxed(&command).is_none(), "{command}");
     }
     assert!(fixture.boxed("python3 -I -B src/test_one.py").is_none());
+    // Bash calls the program `-`, and the sandbox would call it `-c`.
+    for opening in ["python3 - <<'EOF' | tail -5", "python3 -B - <<'EOF'"] {
+        let command = format!("{opening}\nimport sys\nprint(sys.argv[0])\nEOF");
+        assert!(fixture.boxed(&command).is_none(), "{command}");
+    }
     // The shell expands a body whose tag has no quotes.
     assert!(fixture
         .boxed("python3 - <<EOF | tail -5\nprint('$HOME')\nEOF")

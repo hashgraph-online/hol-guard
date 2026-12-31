@@ -135,6 +135,7 @@ pub(super) fn names_protected_object(
             .segments
             .iter()
             .any(|segment| search_reaches_credential_file(segment, cwd, home))
+        || search_wildcard::prints_linked_credential(model, cwd, home)
 }
 
 /// Whether every segment runs a plain reader, or Git with a read verb, and
@@ -300,8 +301,7 @@ fn lexically_joined(cwd: &Path, word: &str) -> PathBuf {
 /// switched off, reach every file. The walk starts at each folder the search
 /// names inside `cwd`, or at `cwd` when it names none. Only a walk that met
 /// such a file answers `true`: a tree too large to walk keeps the contained
-/// route, since the
-/// sandbox still withholds the credential class by path.
+/// route, since the sandbox still withholds the credential class by path.
 fn search_reaches_credential_file(
     segment: &CommandSegmentV1,
     cwd: &Path,

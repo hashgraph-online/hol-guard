@@ -19,6 +19,14 @@ fn plainly_opened(command: &str) -> Option<(String, &str)> {
         }
         found
     })?;
+    // Bash splits words at a space or a tab. Any other white space, and a
+    // carriage return, is part of the word it stands in.
+    if line
+        .chars()
+        .any(|c| !matches!(c, ' ' | '\t') && (c.is_whitespace() || c.is_control()))
+    {
+        return None;
+    }
     let (before, after) = line.split_once("<<")?;
     if after.starts_with(['-', '<']) {
         return None;
@@ -41,7 +49,7 @@ fn plainly_opened(command: &str) -> Option<(String, &str)> {
         return None;
     }
     let bare = without_bytecode_flag(before);
-    let rest = rest.trim();
+    let rest = rest.trim_matches([' ', '\t']);
     if rest.is_empty() && bare.is_none() {
         return None;
     }
@@ -54,7 +62,7 @@ fn plainly_opened(command: &str) -> Option<(String, &str)> {
 /// writes no bytecode anyway: its environment says so, which `-I` would make
 /// Python ignore, so the flag stays beside that one and the run is not read.
 fn without_bytecode_flag(before: &str) -> Option<String> {
-    let mut kept = before.trim_end();
+    let mut kept = before.trim_end_matches([' ', '\t']);
     let mut after = Vec::new();
     let mut dropped = false;
     loop {
@@ -73,15 +81,18 @@ fn without_bytecode_flag(before: &str) -> Option<String> {
             "-" if dropped || !after.is_empty() => return None,
             _ => after.push(word),
         }
-        kept = kept[..at].trim_end();
+        kept = kept[..at].trim_end_matches([' ', '\t']);
     }
 }
 
 /// `words` without the `-B` of a Python run, by the same rule.
 pub(super) fn without_bytecode_word<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
-    if !matches!(words.first(), Some(&("python" | "python3"))) {
+    // The one setting read in front of a Python run stays where it is.
+    let at = usize::from(words.first()?.starts_with("PYTHONPATH="));
+    if !matches!(words.get(at), Some(&("python" | "python3"))) {
         return None;
     }
+    let (before, words) = words.split_at(at);
     let flags = words[1..]
         .iter()
         .take_while(|word| matches!(**word, "-B" | "-I" | "-S" | "-IS" | "-SI" | "-u"))
@@ -90,7 +101,8 @@ pub(super) fn without_bytecode_word<'a>(words: &[&'a str]) -> Option<Vec<&'a str
     if !flags.contains(&"-B") || flags.iter().any(|flag| flag.contains('I')) {
         return None;
     }
-    let mut kept = vec![words[0]];
+    let mut kept = before.to_vec();
+    kept.push(words[0]);
     kept.extend(flags.iter().filter(|flag| **flag != "-B"));
     kept.extend(rest);
     Some(kept)
@@ -121,6 +133,11 @@ pub(super) fn more_on_the_line(
         });
     let program = fed.next()?;
     if fed.next().is_some() || program.output.is_some() || program.stderr != Stderr::Keep {
+        return None;
+    }
+    // Python calls a program fed to it `-`, and one it is given as a word
+    // `-c`. A program that looks at its own name could tell the two apart.
+    if matches!(&program.program, Program::Python { source, .. } if source.contains("argv")) {
         return None;
     }
     program.stderr = read.stderr;

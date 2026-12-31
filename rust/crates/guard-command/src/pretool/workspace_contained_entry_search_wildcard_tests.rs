@@ -64,3 +64,38 @@ fn an_uncertain_wildcard_searches_the_whole_project() {
     }
     std::fs::remove_dir_all(&ws).expect("remove workspace");
 }
+
+#[test]
+fn a_wildcard_near_a_linked_credential_is_read_with_the_steps_beside_it() {
+    let ws = workspace("wildcard-linked", true)
+        .canonicalize()
+        .expect("workspace");
+    for folder in ["tests/unit-a", "tests/unit-b", "src"] {
+        std::fs::create_dir_all(ws.join(folder)).expect("folder");
+        std::fs::write(ws.join(folder).join("case.txt"), "a case\n").expect("file");
+    }
+    std::fs::write(ws.join(".env"), "KEY=SYNTHETIC_MARKER_ONLY\n").expect("settings");
+    let prints = |command: &str| {
+        let model = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".to_owned(),
+            transport: "shell_string".to_owned(),
+            extraction_provenance: "guard-shell".to_owned(),
+        })
+        .expect("model");
+        super::prints_linked_credential(&model, &ws, None)
+    };
+    let removed = "rm -rf tests/unit-a; rg -n . tests/unit-a*";
+    // No second name of the settings file: nothing to print.
+    assert!(!prints(removed));
+    std::fs::hard_link(ws.join(".env"), ws.join("src/note.txt")).expect("second name");
+    assert!(prints(removed));
+    assert!(prints("shopt -s nullglob; grep -rn . tests/unit-a*"));
+    assert!(!prints("rg -n . tests/unit-a*"));
+    // A folder with the wildcard's own name does not hide its neighbor.
+    std::fs::create_dir_all(ws.join("tests/unit-*")).expect("literal name");
+    assert!(!prints("rg -n . tests/unit-*"));
+    std::fs::hard_link(ws.join(".env"), ws.join("tests/unit-b/note.txt")).expect("second name");
+    assert!(prints("rg -n . tests/unit-*"));
+    std::fs::remove_dir_all(&ws).expect("remove workspace");
+}
