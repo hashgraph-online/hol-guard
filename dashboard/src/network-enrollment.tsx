@@ -20,7 +20,7 @@ const LocalTask = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-w
   () => <p role="alert">The task form couldn’t load. Finish your edits before reloading Guard. <ActionButton onClick={() => window.location.reload()}>Reload Guard</ActionButton></p>);
 type EnrollmentProps = { refreshCluster?: () => Promise<boolean>; inactive?: boolean; selection?: LocalSelection; scope?: string; initialAgent?: string; suggestion?: string; onNavigate?: (path: string) => void; checks?: AppChecks; provisioned?: boolean; continueLabel?: string; continueMessaging?: () => void; signInFirst?: "required" | "offer" };
 export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
-  if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
+  if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status" className="text-sm leading-6 text-slate-600">Update Guard to register agents with Guard Cloud.</p>;
   return <MessagingSetup {...props} status={status}>
     <Enrollment key={props.scope} {...props} provisioned={status.enrollment_available} networks={status.local_networks ?? []} />
   </MessagingSetup>;
@@ -420,7 +420,7 @@ function Enrollment({ inactive, selection, networks, initialAgent, scope, sugges
       Register or link a cloud identity
     </ActionButton>}
     {!showCloud && error && <p role="alert">{error}</p>}
-    {showCloud && <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
+    {showCloud && <section className="border-t border-brand-dark/10 pt-6" aria-labelledby={id}>
     <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">{continueMessaging ? "Connect this device for messaging" : localPicker ? "Cloud registration" : provisioned === false ? "Guard Cloud" : "Add an agent to a Cluster"}</h3>
     {earlierReceipt}
     {checking ? <p role="status">Checking this device…</p> : showSignIn ? <EnrollmentSignIn finish={finishSignInStep} offer={signInFirst === "offer"} back={backToApps} /> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}

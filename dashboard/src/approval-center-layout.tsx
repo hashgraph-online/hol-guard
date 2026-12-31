@@ -212,14 +212,14 @@ function renderInboxContent(props: LayoutProps): ReactNode {
 
 function NetworkScope(props: Pick<LayoutProps, "view" | "onNavigate">) {
   return (
-    <nav aria-label="Swarm scope" className="mb-5 flex gap-4 border-b border-slate-200">
+    <nav aria-label="Swarm scope" className="mb-6 inline-flex max-w-full gap-1 rounded-lg bg-surface-2 p-1">
       {([["swarm", "This device"], ["clusters", "Browse Clusters"]] as const).map(([view, label]) => (
         <a
           key={view}
           href={shellHref("/" + view)}
           aria-current={view === props.view ? "location" : undefined}
-          className={`inline-flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-brand-blue ${
-            view === props.view ? "border-brand-blue text-brand-blue" : "border-transparent text-slate-600 hover:text-brand-dark"
+          className={`inline-flex min-h-11 items-center rounded-md px-4 text-sm font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-brand-blue sm:min-h-9 ${
+            view === props.view ? "bg-white text-brand-dark ring-1 ring-brand-dark/10" : "text-slate-600 hover:text-brand-dark"
           }`}
           onClick={event => navigateFromAnchor(event, "/" + view, props)}
         >{label}</a>

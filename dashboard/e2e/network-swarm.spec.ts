@@ -34,18 +34,18 @@ for (const count of [0, 1, 8, 100]) {
     await page.getByText("Browse Clusters", { exact: true }).click();
     await page.getByRole("button", { name: "Team", exact: true }).click();
     const swarm = page.getByRole("region", { name: "Cluster overview" });
-    const agent = swarm.getByLabel("Inspect agent");
+    const list = swarm.getByRole("list", { name: "Cluster agents" });
     if (!count) {
       await expect(swarm.getByRole("heading", { name: "No agents yet" })).toBeVisible();
       const empty = swarm.getByRole("status").filter({ hasText: "No agents yet" });
       await expect(empty).toContainText("Team.");
       expect(await empty.ariaSnapshot()).toContain("Team.");
       await expect(page.getByRole("button", { name: "Overview · Team", exact: true })).toBeFocused();
-      await expect(agent).toHaveCount(0);
+      await expect(list).toHaveCount(0);
     } else {
-      await expect(agent.locator("option")).toHaveCount(count);
+      const rows = list.getByRole("listitem");
+      await expect(rows).toHaveCount(count);
       const id = "member-" + (count - 1);
-      await agent.selectOption(id);
       for (const width of [1280, 375]) {
         await page.setViewportSize({ width, height: 812 });
         await expect.poll(() => swarm.evaluate(node => {
@@ -54,32 +54,32 @@ for (const count of [0, 1, 8, 100]) {
         })).toBe(true);
         if (count === 1) await swarm.screenshot({ path: test.info().outputPath(`connection-${width}.png`), animations: "disabled" });
       }
-      const view = swarm.getByRole("combobox", { name: "View" });
-      await view.selectOption("list");
-      const selected = swarm.getByRole("button", { pressed: true });
-      await expect(selected).toContainText(count === 8 ? "W".repeat(120) : "Planner");
-      if (count === 1 || count === 8) await expect(selected).not.toContainText(id);
-      else await expect(selected).toContainText(id);
-      const search = swarm.getByRole("searchbox");
-      await search.fill("no results");
-      await expect(swarm.getByText(`0 of ${count} shown`)).toBeVisible();
-      await search.fill(id.toUpperCase());
-      await expect(swarm.getByRole("listitem")).toHaveCount(1);
-      if (count === 100) await expect(selected).toContainText(id);
-      await swarm.getByText(/Pairing details for/).click();
-      await expect(swarm.getByText(id, { exact: true })).toBeVisible();
-      await expect(swarm.getByText("Key prefix")).toBeVisible();
-      await search.fill("no results");
-      await expect(swarm.getByText(/Pairing details for/)).toHaveCount(0);
-      await expect(swarm.getByText("Key prefix")).toHaveCount(0);
-      await search.clear();
-      await expect(agent).toHaveCount(0);
-      await expect(selected).toBeVisible();
-      await expect(swarm.getByText("Key prefix")).toBeHidden();
-      // Type to select: arrow keys open the menu on macOS instead of changing the value.
-      await view.press("m");
-      await expect(view).toBeFocused();
-      await expect(agent).toHaveValue(id);
+      const last = rows.last();
+      await expect(last).toContainText(count === 8 ? "W".repeat(120) : "Planner");
+      const name = last.getByText(count === 8 ? "W".repeat(120) : /^Planner/);
+      // Only repeated names need an ID to tell them apart.
+      if (count === 100) await expect(name).toContainText(id);
+      else await expect(name).not.toContainText(id);
+      const search = swarm.getByRole("searchbox", { name: "Search this Cluster" });
+      if (count > 6) {
+        await search.fill("no results");
+        await expect(swarm.getByText(`0 of ${count} shown`)).toBeVisible();
+        await expect(rows).toHaveCount(0);
+        await search.fill(id.toUpperCase());
+        await expect(rows).toHaveCount(1);
+      } else await expect(search).toHaveCount(0);
+      const details = last.getByText("Key prefix");
+      await expect(details).toBeHidden();
+      await last.locator("summary").press("Enter");
+      await expect(details).toBeVisible();
+      await expect(last.getByRole("definition").filter({ hasText: id })).toBeVisible();
+      if (count > 6) {
+        await search.fill("no results");
+        await expect(swarm.getByText("Key prefix")).toHaveCount(0);
+        await search.clear();
+        await expect(rows).toHaveCount(count);
+        await expect(details).toBeHidden();
+      }
       expect(reads).toBe(1);
       await expect(swarm).toContainText("Guard can’t tell who’s online");
       if (count === 1) {
@@ -95,9 +95,9 @@ for (const count of [0, 1, 8, 100]) {
       removed = true;
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       if (count === 1) await expect(swarm.getByText(/No agents yet/)).toBeVisible();
-      else await expect(agent.locator("option")).toHaveCount(count - 1);
-      await expect(swarm).not.toContainText(id);
-      await expect(swarm.getByText("Key prefix")).toBeHidden();
+      else await expect(rows).toHaveCount(count - 1);
+      await expect(swarm.getByRole("definition").filter({ hasText: id })).toHaveCount(0);
+      await expect(swarm.getByText("Key prefix").filter({ visible: true })).toHaveCount(0);
     }
     expect(writes).toEqual([]);
   });
@@ -117,8 +117,8 @@ test("same names keep distinct sources", async ({ page }) => {
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
   const swarm = page.getByRole("region", { name: "Cluster overview" });
-  const picker = swarm.getByLabel("Inspect agent");
-  await expect(picker.locator("option")).toHaveText(["River · Muse", "River · Grok · record-1", "RIVER · Grok · record-2"]);
+  await expect(swarm.getByRole("list", { name: "Cluster agents" }).locator("summary bdi"))
+    .toHaveText(["River · Muse", "River · Grok · record-1", "RIVER · Grok · record-2"]);
 });
 
 test("an in-place key change closes pairing details without a loading transition", async ({ page }) => {
@@ -132,7 +132,7 @@ test("an in-place key change closes pairing details without a loading transition
   if (!output || !("output" in output)) throw new Error("Missing roster fixture");
   await page.setContent('<div id="root"></div>');
   await page.addScriptTag({ type: "module", content: output.output[0].code });
-  await page.getByText(/Pairing details for/).click();
+  await page.getByRole("list", { name: "Cluster agents" }).locator("summary").click();
   await expect(page.getByText("pair-one")).toBeVisible();
   await page.getByRole("button", { name: "Rotate" }).click();
   await expect(page.getByText("pair-two")).toHaveCount(1);

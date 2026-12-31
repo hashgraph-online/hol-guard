@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openNetwork } from "./network-enrollment-fixtures";
+import { openNetwork, openSection } from "./network-enrollment-fixtures";
 
 const scope = "a".repeat(64);
 const account = { account_suffix: "11223344", workspace_suffix: "55667788" };
@@ -34,6 +34,7 @@ test("a second computer compares a code before the first one allows private prof
     }
     return reply({ updated: true });
   });
+  await openSection(page, "Agents");
   const panel = page.getByRole("region", { name: "Device profiles" });
   const button = (name: string) => panel.getByRole("button", { name, exact: true });
   await button("Set up or manage profiles").click();
@@ -67,6 +68,7 @@ test("an expired request cannot be approved and refresh clears the comparison", 
     return route.fulfill({ json: { account, scope, devices: [current],
       pending: [expired ? { ...item, expiresAt: new Date(0).toISOString() } : item] } });
   });
+  await openSection(page, "Agents");
   const panel = page.getByRole("region", { name: "Device profiles" });
   const button = (name: string) => panel.getByRole("button", { name, exact: true });
   await button("Set up or manage profiles").click();
@@ -114,6 +116,7 @@ test("first device and additional profiles require neither a run nor a registrat
     await route.fulfill({ json: { account, scope, profiles } });
   });
   await page.reload();
+  await openSection(page, "Agents");
   const panel = page.getByRole("region", { name: "Device profiles" });
   await panel.getByRole("button", { name: "Set up or manage profiles" }).press("Enter");
   await expect(panel.getByLabel("Work name")).toBeFocused();
@@ -164,6 +167,7 @@ test("keyboard review identifies the exact request and linked computer", async (
     writes.push(input.request_id ?? input.device_id);
     return reply({ updated: true });
   });
+  await openSection(page, "Agents");
   const panel = page.getByRole("region", { name: "Device profiles" });
   const button = (name: string) => panel.getByRole("button", { name, exact: true });
   await button("Set up or manage profiles").press("Enter");
