@@ -16,6 +16,7 @@ on:
       - "rust/crates/guard-runtime/src/runtime_cli.rs"
       - "src/codex_plugin_scanner/guard/plugin_kit/install.py"
       - "src/codex_plugin_scanner/guard/plugin_kit/cli.py"
+      - "src/codex_plugin_scanner/guard/plugin_kit/native_transport.py"
       - "scripts/ci/plugin_install_roundtrip.sh"
       - ".github/tools/plugin-kit-validators/**"
       - ".github/workflows/plugin-install-roundtrip.yml"

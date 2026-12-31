@@ -29,10 +29,16 @@ impl Backend {
             return Err(RuntimeError::ScopeDenied);
         }
         let mut notes = Vec::new();
-        let mut bytes = 0;
-        for (source, approved) in
+        // Keep the existing note budget independent of incoming replies.
+        let mut replies = Vec::new();
+        let mut note_bytes = 0;
+        let mut reply_bytes = 0;
+        let mut sources: Vec<_> =
             crate::agent_network_local::reviewed_workspace_sources(home, workspace)
-        {
+                .into_iter()
+                .collect();
+        sources.sort_by_key(|(_, item)| std::cmp::Reverse(item.reply_order));
+        for (source, approved) in sources {
             if approved.note_network.as_deref() != Some(network)
                 || !self.network_sources.contains(&source)
             {
@@ -43,19 +49,26 @@ impl Backend {
             else {
                 continue;
             };
+            let (items, bytes) = if approved.reply_order.is_some() {
+                (&mut replies, &mut reply_bytes)
+            } else {
+                (&mut notes, &mut note_bytes)
+            };
             for doc in docs.values() {
                 if selected.is_some_and(|id| id != doc.id)
-                    || notes.len() >= 32
-                    || bytes + doc.text.len() > 32768
+                    || items.len() >= 32
+                    || *bytes + doc.text.len() > 32768
                 {
                     continue;
                 }
-                bytes += doc.text.len();
-                notes.push(
+                *bytes += doc.text.len();
+                items.push(
                     json!({"id": doc.id, "text": doc.text, "received":format!("{source}:{}", approved.source_digest)}),
                 );
             }
         }
+        // The picker displays the last item first.
+        notes.extend(replies.into_iter().rev());
         Ok(notes)
     }
     #[cfg(feature = "agent_network_mls")]

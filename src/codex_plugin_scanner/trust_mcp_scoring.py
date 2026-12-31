@@ -6,10 +6,10 @@ import hashlib
 import json
 from dataclasses import dataclass
 from functools import lru_cache
-from importlib.resources import files
 from pathlib import Path
 from typing import Literal, TypedDict, cast
 
+from .guard.mdm.runtime_request import runtime_answer
 from .models import CategoryResult
 from .trust_helpers import (
     build_adapter_score,
@@ -20,10 +20,66 @@ from .trust_helpers import (
     load_mcp_payload,
 )
 from .trust_models import TrustDomainScore
-from .trust_specs import MCP_TRUST_SPEC
+from .trust_rubric_transport import RubricProtocol, project_scores
+from .trust_specs import MCP_TRUST_SPEC, read_trust_asset
+
+_MANIFEST_RUBRIC_SHA256 = "da34c4cef5ce42c522aa02b8e40c97b00c6918d98f280e05261f8eeb2a050a3c"
+_MCP_SPEC_SHA256 = "65647547fc1a7b6073470e1415ef742df36f45a5fd58348505ad45bd9d884ca5"
+_MANIFEST_PROTOCOL = RubricProtocol(
+    "MCP manifest",
+    "native-scanner-mcp-manifest-trust-v1",
+    "scanner-mcp-manifest-trust",
+    "guard.scanner-mcp-manifest-trust-request.v1",
+    "guard.scanner-mcp-manifest-trust-result.v1",
+    _MANIFEST_RUBRIC_SHA256,
+    _MCP_SPEC_SHA256,
+    10000,
+)
 
 
-def build_mcp_domain(plugin_dir: Path, categories: tuple[CategoryResult, ...]) -> TrustDomainScore | None:
+class _ManifestRow(TypedDict):
+    id: str
+    fact: str
+    rationales: list[str]
+
+
+class _ManifestRubric(TypedDict):
+    schema: str
+    adapters: list[_ManifestRow]
+
+
+def _read_mcp_rubric(filename: str, schema: str, digest: str) -> _ManifestRubric | _SurfaceRubric:
+    description = "MCP manifest rubric" if schema == "guard.mcp-manifest-rubric.v1" else "MCP surface rubric"
+    raw = read_trust_asset(filename)
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError(f"Packaged {description} digest mismatch.")
+    table = cast("_ManifestRubric | _SurfaceRubric", json.loads(raw))
+    if table["schema"] != schema or [row["id"] for row in table["adapters"]] != [
+        adapter.adapter_id for adapter in MCP_TRUST_SPEC.adapters
+    ]:
+        raise ValueError(f"Invalid {description}.")
+    return table
+
+
+@lru_cache(maxsize=1)
+def _manifest_rubric() -> _ManifestRubric:
+    if hashlib.sha256(read_trust_asset("mcp-baseline.v1.json")).hexdigest() != _MCP_SPEC_SHA256:
+        raise ValueError("Packaged MCP baseline digest mismatch.")
+    return cast(
+        _ManifestRubric,
+        _read_mcp_rubric("mcp-manifest-rubric.v1.json", "guard.mcp-manifest-rubric.v1", _MANIFEST_RUBRIC_SHA256),
+    )
+
+
+def _score_fact(value: bool | int) -> int | None:
+    if type(value) is bool:
+        return 10000 if value else None
+    return value
+
+
+def build_mcp_domain(
+    plugin_dir: Path, categories: tuple[CategoryResult, ...], *, native: bool = True
+) -> TrustDomainScore | None:
     payload_state = load_mcp_payload(plugin_dir)
     if payload_state is None:
         return None
@@ -57,64 +113,24 @@ def build_mcp_domain(plugin_dir: Path, categories: tuple[CategoryResult, ...]) -
         (remotes is None or isinstance(remotes, list)) and (servers is None or isinstance(servers, dict))
     )
 
-    spec_by_id = {adapter.adapter_id: adapter for adapter in MCP_TRUST_SPEC.adapters}
-    adapters = (
+    facts: dict[str, bool | int] = {
+        "parse_valid": payload_state.parse_valid,
+        "execution_score": round(check_percent(security_checks, "No dangerous MCP commands") * 100),
+        "transport_score": round(check_percent(security_checks, "MCP remote transports are hardened") * 100),
+        "named": has_named_surfaces,
+        "endpoint": has_named_surfaces and secure_remote_urls and local_commands_valid,
+        "shape": config_shape,
+    }
+    rows = _manifest_rubric()["adapters"]
+    expected = [_score_fact(facts[row["fact"]]) for row in rows]
+    scores = project_scores(_MANIFEST_PROTOCOL, facts, expected, runtime_answer) if native else expected
+    adapters = tuple(
         build_adapter_score(
-            spec_by_id["verification.config-integrity"],
-            component_scores={"score": 100.0} if payload_state.parse_valid else None,
-            rationales={
-                "score": (
-                    "The .mcp.json file parsed successfully."
-                    if payload_state.parse_valid
-                    else "The .mcp.json file did not parse, so config-integrity remains 0."
-                )
-            },
-        ),
-        build_adapter_score(
-            spec_by_id["verification.execution-safety"],
-            component_scores={"score": check_percent(security_checks, "No dangerous MCP commands")},
-            rationales={"score": "Execution safety follows the scanner's dangerous-command check."},
-        ),
-        build_adapter_score(
-            spec_by_id["verification.transport-security"],
-            component_scores={"score": check_percent(security_checks, "MCP remote transports are hardened")},
-            rationales={"score": "Transport security follows the scanner's hardened-remote check."},
-        ),
-        build_adapter_score(
-            spec_by_id["metadata.server-naming"],
-            component_scores={"score": 100.0} if has_named_surfaces else None,
-            rationales={
-                "score": (
-                    "At least one MCP surface is explicitly named."
-                    if has_named_surfaces
-                    else "No local or remote MCP surfaces are declared."
-                )
-            },
-        ),
-        build_adapter_score(
-            spec_by_id["metadata.command-or-endpoint"],
-            component_scores=(
-                {"score": 100.0} if has_named_surfaces and secure_remote_urls and local_commands_valid else None
-            ),
-            rationales={
-                "score": (
-                    "Every MCP surface declares a concrete command or HTTPS endpoint."
-                    if has_named_surfaces and secure_remote_urls and local_commands_valid
-                    else "At least one MCP surface is missing a valid command or secure endpoint."
-                )
-            },
-        ),
-        build_adapter_score(
-            spec_by_id["metadata.config-shape"],
-            component_scores={"score": 100.0} if config_shape else None,
-            rationales={
-                "score": (
-                    "The top-level MCP config containers match the expected shape."
-                    if config_shape
-                    else "The MCP config containers do not match the expected shape."
-                )
-            },
-        ),
+            spec,
+            component_scores={"score": score / 100} if score is not None else None,
+            rationales={"score": row["rationales"][int(facts[row["fact"]]) if len(row["rationales"]) > 1 else 0]},
+        )
+        for spec, row, score in zip(MCP_TRUST_SPEC.adapters, rows, scores, strict=True)
     )
     return build_domain_score(domain="mcp", spec=MCP_TRUST_SPEC, adapters=adapters)
 
@@ -196,17 +212,9 @@ _SURFACE_SHA256 = "b6fde2d54f330c7d10bd38356b51dbad10cf28206332a5645f21355925130
 
 @lru_cache(maxsize=1)
 def _surface_rubric() -> _SurfaceRubric:
-    resource = files("codex_plugin_scanner").joinpath("guard/contracts/data/trust/mcp-surface-rubric.v1.json")
-    with resource.open("rb") as stream:
-        raw = stream.read(16_385).replace(b"\r\n", b"\n")
-    if hashlib.sha256(raw).hexdigest() != _SURFACE_SHA256:
-        raise ValueError("Packaged MCP surface rubric digest mismatch.")
-    table = cast(_SurfaceRubric, json.loads(raw))
-    if table["schema"] != "guard.mcp-surface-rubric.v1" or [row["id"] for row in table["adapters"]] != [
-        spec.adapter_id for spec in MCP_TRUST_SPEC.adapters
-    ]:
-        raise ValueError("Invalid MCP surface rubric.")
-    return table
+    return cast(
+        _SurfaceRubric, _read_mcp_rubric("mcp-surface-rubric.v1.json", "guard.mcp-surface-rubric.v1", _SURFACE_SHA256)
+    )
 
 
 def build_mcp_surface_domain_from_facts(facts: McpSurfaceFacts) -> TrustDomainScore:

@@ -9,6 +9,12 @@ use crate::agent_network_local::{
 use guard_contracts::{AgentNetworkApprovalBindingV1, AgentNetworkHookEffectV1};
 use membership::InboxLane;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Check,
+    Owner,
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Endpoint {
     scope: String,
@@ -16,6 +22,12 @@ pub(crate) struct Endpoint {
     peer: String,
     address: String,
     local: String,
+    #[serde(default)]
+    allow_owner_questions: bool,
+    #[serde(default)]
+    pending_owner: Option<(String, AgentNetworkCiphertextEnvelopeV1)>,
+    #[serde(default)]
+    last_offered: Option<String>,
     answered: Vec<String>,
     pending: Option<(String, AgentNetworkCiphertextEnvelopeV1)>,
 }
@@ -39,6 +51,7 @@ impl Endpoint {
         peer: String,
         address: String,
         local: String,
+        allow_owner_questions: bool,
     ) -> Self {
         Self {
             scope: scope.into(),
@@ -46,6 +59,9 @@ impl Endpoint {
             peer,
             address,
             local,
+            allow_owner_questions,
+            pending_owner: None,
+            last_offered: None,
             answered: vec![],
             pending: None,
         }
@@ -73,46 +89,88 @@ impl Endpoint {
         Ok(endpoint)
     }
 
-    fn question(&self, state: &State, runtime: &str) -> Option<(String, String, String)> {
-        state.context_proposals.iter().find_map(|p| {
-            let source = p.verified_source.as_ref()?;
-            let receipt = p.relay_receipt.as_ref()?;
-            let package = &p.package;
-            if source.network_id != self.network
-                || source.sender_key_id != self.peer
-                || receipt.runtime_id != runtime
-                || p.state != "quarantined"
-                || package.disclosure_class != "question-v1"
-                || !is_uuid(&package.package_id)
-                || self.answered.contains(&receipt.message_id)
-                || !context::context_is_current(package, chrono::Utc::now())
-            {
-                return None;
-            }
-            let (200, preview) =
-                context_workspace::preview_verified_context(state, &package.package_id)
-            else {
-                return None;
-            };
-            if preview["ciphertext_digest"] != source.ciphertext_digest
-                || preview["documents"].as_array()?.len() != 1
-            {
-                return None;
-            }
-            // Scheduled agents can have other tools. Never forward a free-form
-            // prompt or embed one in the reply. Leave ordinary questions for review.
-            let digits = preview["documents"][0]["text"]
-                .as_str()?
-                .strip_prefix("Connection check ")?;
-            if digits.len() != 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            Some((
-                receipt.message_id.clone(),
-                package.expires_at.clone(),
-                digits.to_owned(),
-            ))
-        })
+    fn pending_for(
+        &mut self,
+        kind: Kind,
+    ) -> &mut Option<(String, AgentNetworkCiphertextEnvelopeV1)> {
+        match kind {
+            Kind::Check => &mut self.pending,
+            Kind::Owner => &mut self.pending_owner,
+        }
+    }
+
+    fn question(
+        &self,
+        state: &State,
+        runtime: &str,
+        kind: Kind,
+        epoch: u64,
+        expected: Option<&str>,
+    ) -> Option<(String, String, String)> {
+        let class = match kind {
+            Kind::Check => "question-v1",
+            Kind::Owner if self.allow_owner_questions => "owner-question-v1",
+            Kind::Owner => return None,
+        };
+        let proposals = &state.context_proposals;
+        let start = self
+            .last_offered
+            .as_ref()
+            .filter(|_| kind == Kind::Owner && expected.is_none())
+            .and_then(|id| {
+                proposals.iter().position(|p| {
+                    p.relay_receipt
+                        .as_ref()
+                        .is_some_and(|r| &r.message_id == id)
+                })
+            })
+            .map_or(0, |i| i + 1);
+        proposals[start..]
+            .iter()
+            .chain(&proposals[..start])
+            .find_map(|p| {
+                let source = p.verified_source.as_ref()?;
+                let receipt = p.relay_receipt.as_ref()?;
+                let package = &p.package;
+                if expected.is_some_and(|id| id != receipt.message_id)
+                    || source.network_id != self.network
+                    || source.sender_key_id != self.peer
+                    || receipt.runtime_id != runtime
+                    || p.state != "quarantined"
+                    || package.disclosure_class != class
+                    || !not_expired(&receipt.expires_at)
+                    || (kind == Kind::Owner
+                        && (receipt.received_epoch != Some(epoch)
+                            || source.relay_envelope_digest.is_none()))
+                    || !is_uuid(&package.package_id)
+                    || self.answered.contains(&receipt.message_id)
+                    || !context::context_is_current(package, chrono::Utc::now())
+                {
+                    return None;
+                }
+                let (200, preview) =
+                    context_workspace::preview_verified_context(state, &package.package_id)
+                else {
+                    return None;
+                };
+                if preview["ciphertext_digest"] != source.ciphertext_digest
+                    || preview["documents"].as_array()?.len() != 1
+                {
+                    return None;
+                }
+                let text = preview["documents"][0]["text"].as_str()?;
+                let prompt = match kind {
+                    Kind::Owner => text,
+                    Kind::Check => text
+                        .strip_prefix("Connection check ")
+                        .filter(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit()))?,
+                };
+                Some((
+                    receipt.message_id.clone(),
+                    package.expires_at.clone(),
+                    prompt.to_owned(),
+                ))
+            })
     }
 }
 
@@ -122,14 +180,25 @@ fn read() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-pub(super) fn process(home: &Path, owner: &Owner, answer: Option<(String, String)>) -> Reply {
+pub(super) fn process(
+    home: &Path,
+    owner: &Owner,
+    kind: Kind,
+    answer: Option<(String, String)>,
+) -> Reply {
     unattended(home)?;
     let scope = profiles::scope(owner);
     let grant = {
         let _lock = read();
         let state = core::load(home);
         let grant = preferred_addressed_grant(home, &state).ok_or_else(changed)?;
-        Endpoint::current(&state, &scope, &grant)?;
+        let endpoint = Endpoint::current(&state, &scope, &grant)?;
+        if kind == Kind::Owner && !endpoint.allow_owner_questions {
+            if answer.is_none() {
+                return Ok(json!({"state":"idle"}));
+            }
+            return Err((403, json!({"error":"owner_questions_disabled"})));
+        }
         grant
     };
     // Check revocation and apply membership changes before disclosing anything.
@@ -148,54 +217,70 @@ pub(super) fn process(home: &Path, owner: &Owner, answer: Option<(String, String
         }
     }
     owner.verify(home)?;
-    let (endpoint, next) = {
+    let expected = answer.as_ref().map(|(id, _)| id.as_str());
+    let (mut endpoint, next) = {
         let _lock = read();
-        let state = core::load(home);
-        let endpoint = Endpoint::current(&state, &scope, &grant)?;
-        (
-            endpoint.clone(),
-            endpoint.question(&state, &grant.runtime_id),
-        )
-    };
-    let mismatched = |id: &str| answer.as_ref().is_some_and(|(expected, _)| expected != id);
-    if let Some((pending, _)) = &endpoint.pending {
-        if mismatched(pending) {
+        let mut state = core::load(home);
+        let mut endpoint = Endpoint::current(&state, &scope, &grant)?.clone();
+        if kind == Kind::Owner && expected.is_some() && expected != endpoint.last_offered.as_deref()
+        {
             return Err(changed());
         }
-        return submit(home, owner, &grant, &endpoint);
+        let epoch = mls_lifecycle::restore_group(&state, &endpoint.network)?.current_epoch();
+        let next = endpoint.question(&state, &grant.runtime_id, kind, epoch, expected);
+        if kind == Kind::Owner && expected.is_none() && endpoint.pending_owner.is_none() {
+            if let Some((id, _, _)) = &next {
+                endpoint.last_offered = Some(id.clone());
+                state.inbox_endpoint = Some(endpoint.clone());
+                core::save(home, &state).map_err(|_| changed())?;
+            }
+        }
+        (endpoint, next)
+    };
+    if let Some((pending, _)) = endpoint.pending_for(kind) {
+        if expected.is_some_and(|id| id != pending.as_str()) {
+            return Err(changed());
+        }
+        return submit(home, owner, &grant, endpoint, kind);
     }
-    let Some((id, expiry, challenge)) = next else {
-        return if answer.is_none() {
+    let Some((id, expiry, prompt)) = next else {
+        return if answer.is_none() && kind == Kind::Check && endpoint.allow_owner_questions {
+            Ok(json!({"state":"idle","owner_questions":true}))
+        } else if answer.is_none() {
             Ok(json!({"state":"idle"}))
         } else {
             Err(changed())
         };
     };
-    if mismatched(&id) {
-        return Err(changed());
-    }
     let Some((_, reply)) = answer else {
-        return Ok(
-            json!({"state":"question","question_id":id,"challenge":challenge,"expires_at":expiry}),
-        );
+        return Ok(match kind {
+            Kind::Check => {
+                json!({"state":"question","question_id":id,"challenge":prompt,"expires_at":expiry})
+            }
+            Kind::Owner => {
+                json!({"state":"owner_question","question_id":id,"question":prompt,"expires_at":expiry})
+            }
+        });
     };
-    if reply != challenge {
-        return Err(changed());
-    }
+    let text = match kind {
+        Kind::Check if reply == prompt => format!("Received connection check {reply}"),
+        Kind::Owner if !reply.trim().is_empty() && reply.len() <= 8192 => reply,
+        _ => return Err(changed()),
+    };
     let (200, mut packet) = mls_lifecycle::encrypt(
         home,
         &json!({
             "network_id": endpoint.network,
             "context_documents":{"package_id":format!("answer-{id}"), "disclosure_class":"answer-v1",
                 "recipient_key_id":endpoint.peer,"expires_at":expiry,
-                "documents":[{"id":"answer","text":format!("Received connection check {reply}"),"start_line":1}]}
+                "documents":[{"id":"answer","text":text,"start_line":1}]}
         }),
     ) else {
         return Err((409, json!({"error":"inbox_answer_unavailable"})));
     };
     let envelope = serde_json::from_value(packet["envelope"].take()).map_err(|_| changed())?;
     let mut queued = endpoint.clone();
-    queued.pending = Some((id.clone(), envelope));
+    *queued.pending_for(kind) = Some((id.clone(), envelope));
     {
         let _lock = read();
         let mut state = core::load(home);
@@ -206,11 +291,18 @@ pub(super) fn process(home: &Path, owner: &Owner, answer: Option<(String, String
         audit_event(&mut state, "inbox_answer", &id, "queued");
         core::save(home, &state).map_err(|_| changed())?;
     }
-    submit(home, owner, &grant, &queued)
+    submit(home, owner, &grant, queued, kind)
 }
 
-fn submit(home: &Path, owner: &Owner, grant: &PairedGrant, endpoint: &Endpoint) -> Reply {
-    let (id, packet) = endpoint.pending.as_ref().ok_or_else(changed)?;
+fn submit(
+    home: &Path,
+    owner: &Owner,
+    grant: &PairedGrant,
+    mut endpoint: Endpoint,
+    kind: Kind,
+) -> Reply {
+    let pending = endpoint.pending_for(kind).clone();
+    let (id, packet) = pending.as_ref().ok_or_else(changed)?;
     let scope = profiles::scope(owner);
     let effect = AgentNetworkHookEffectV1::Submit(AgentNetworkApprovalBindingV1 {
         schema_version: guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1.into(),
@@ -232,7 +324,7 @@ fn submit(home: &Path, owner: &Owner, grant: &PairedGrant, endpoint: &Endpoint) 
         let _lock = read();
         let state = core::load(home);
         let group = mls_lifecycle::restore_group(&state, &endpoint.network)?;
-        if Endpoint::current(&state, &scope, grant)? != endpoint
+        if Endpoint::current(&state, &scope, grant)? != &endpoint
             || packet.recipient_key_id != endpoint.peer
             || packet.sender_key_id != state.device_key_id
             || packet.network_id != endpoint.network
@@ -242,7 +334,13 @@ fn submit(home: &Path, owner: &Owner, grant: &PairedGrant, endpoint: &Endpoint) 
         packet.epoch == group.current_epoch()
             && not_expired(&packet.expires_at)
             && endpoint
-                .question(&state, &grant.runtime_id)
+                .question(
+                    &state,
+                    &grant.runtime_id,
+                    kind,
+                    group.current_epoch(),
+                    Some(id),
+                )
                 .is_some_and(|q| q.0 == *id)
     };
     // The encrypted journal pins the exact packet across a lost response.
@@ -259,11 +357,11 @@ fn submit(home: &Path, owner: &Owner, grant: &PairedGrant, endpoint: &Endpoint) 
     };
     let _lock = read();
     let mut state = core::load(home);
-    if Endpoint::current(&state, &scope, grant)? != endpoint {
+    if Endpoint::current(&state, &scope, grant)? != &endpoint {
         return Err(changed());
     }
-    let mut done = endpoint.clone();
-    done.pending = None;
+    let mut done = endpoint;
+    *done.pending_for(kind) = None;
     done.answered.retain(|item| {
         state.context_proposals.iter().any(|p| {
             p.relay_receipt

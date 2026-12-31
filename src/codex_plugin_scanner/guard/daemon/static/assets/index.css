@@ -9594,6 +9594,10 @@
     display: none;
   }
 
+  .\[\&\:has\(\+details\[open\]\)\]\:block:has( + details[open]) {
+    display: block;
+  }
+
   .\[\&\>article\:last-child\]\:border-b-0 > article:last-child {
     border-bottom-style: var(--tw-border-style);
     border-bottom-width: 0;

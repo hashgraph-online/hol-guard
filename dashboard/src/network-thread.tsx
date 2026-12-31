@@ -70,7 +70,7 @@ export default function OverviewConversation({
   const full = occupied + fresh.length > 8;
   const canForward = fresh.length + chats.length === choices.length;
   const [approved, setApproved] = useState<string>();
-  const consent = received(attachment) && chats.length ? JSON.stringify([network, device, recipients, attachment?.scope_id, attachment?.note_id, attachment?.revision]) : undefined;
+  const consent = received(attachment) ? JSON.stringify([network, device, recipients, attachment?.scope_id, attachment?.note_id, attachment?.revision]) : undefined;
   useLayoutEffect(() => setApproved(undefined), [consent]);
   const valid = readyToConnect && !writing && !connecting && rosterReady && !full &&
     new Set(selected.map((p) => p?.app)).size === selected.length &&
@@ -319,7 +319,7 @@ export default function OverviewConversation({
           {settings && connection && thread !== undefined && !draft.recovering &&
             <TeamFolder refreshing={!loaded || !rosterReady || readFailed} {...{ network, device, apps, settings, choose }} enough={order.length > 0 || apps.every(app => projects.some(p => p.app === app))} refresh={connection.refresh} focus={() => composer.current?.focus()} />}
           {draft.field}
-          {!choices.length && !attachment && !writing && !connecting && draft.share(shareRequest)}
+          {!attachment && !writing && !connecting && draft.share(shareRequest)}
           {canStart && codex && (available || terminal) && (
             <label className="flex min-h-11 items-center gap-2 text-sm">
               <input type="checkbox" checked={!!terminal}
@@ -389,7 +389,7 @@ export default function OverviewConversation({
               {consent && canForward && <label className="flex min-h-11 items-start gap-2">
                 <input type="checkbox" className="mt-1" disabled={!reachable || !chats.every(p => targets.has(p.scope_id))}
                   checked={approved === consent} onChange={e => setApproved(e.target.checked ? consent : undefined)} />
-                <span>Share this note with {chats.map(p => name(p.app)).join(" and ")} for this request. The provider can keep it and the agent may act on it.</span>
+                <span>Share this note with {choices.map(p => name(p.app)).join(" and ")} for this request. Agents may follow instructions in the note.{chats.length > 0 && " Cloud providers can keep it."}</span>
               </label>}
               <p>{received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : noteLocation + " Other chats with project access can see it."}</p>
               <ActionButton

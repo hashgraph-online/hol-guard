@@ -134,6 +134,8 @@ struct ContextProposal {
 struct ContextRelayReceipt {
     runtime_id: String,
     message_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    received_epoch: Option<u64>,
     #[serde(default)]
     expires_at: String,
     #[serde(default)]
