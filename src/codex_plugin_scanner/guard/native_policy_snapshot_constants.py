@@ -65,7 +65,7 @@ _PUBLISH_TIMEOUT_SECONDS = 8.0
 _PUBLISH_STARTUP_TIMEOUT_SECONDS = 9.0
 # One business-policy native exchange: runtime probe plus compile or codec call.
 # A busy workstation or cold native start can exceed 5 s.
-BUSINESS_NATIVE_TIMEOUT_SECONDS = 15.0
+BUSINESS_NATIVE_TIMEOUT_SECONDS = 15.0 if sys.platform == "win32" else 8.0
 _MAX_ACK_BYTES = 4 * 1024
 _REQUIRED_PUBLISH_FEATURES = frozenset(
     {

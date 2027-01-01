@@ -26,6 +26,7 @@ Security:
 from __future__ import annotations
 
 import os
+import sys
 import time
 from collections.abc import Mapping
 from contextlib import suppress
@@ -70,7 +71,9 @@ class CommandActivityWriter(Protocol):
 # wait on the readiness bound instead, which needs a wider window everywhere:
 # republication is slower on macOS and Windows, and Linux CI runners under
 # parallel shard load miss the publish bound too.
-_NATIVE_POLICY_STARTUP_READY_TIMEOUT_SECONDS = _PUBLISH_TIMEOUT_SECONDS
+_NATIVE_POLICY_STARTUP_READY_TIMEOUT_SECONDS = (
+    min(_PUBLISH_TIMEOUT_SECONDS, 2.0) if sys.platform != "win32" else _PUBLISH_TIMEOUT_SECONDS
+)
 _NATIVE_POLICY_READY_TIMEOUT_SECONDS = 25.0
 # Session setup uses this bounded window before any timed runtime hook starts.
 WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS = _NATIVE_POLICY_READY_TIMEOUT_SECONDS
