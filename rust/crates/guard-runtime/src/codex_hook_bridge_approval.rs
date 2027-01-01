@@ -269,12 +269,12 @@ fn pause(deadline: Instant) {
 /// already waited, and the next one is sent at once; a daemon that ignores
 /// `wait_ms` answers immediately and is polled as before.
 ///
-/// `between_reads` runs before each read.
+/// `still_waiting` runs after each read that found no answer.
 fn poll_resolution(
     state_path: &Path,
     request_id: &str,
     deadline: Instant,
-    mut between_reads: impl FnMut(),
+    mut still_waiting: impl FnMut(),
 ) -> Option<Action> {
     let path = format!(
         "/v1/requests/{request_id}?wait_ms={}",
@@ -284,7 +284,6 @@ fn poll_resolution(
         if remaining(deadline) < POLL_INTERVAL {
             return None;
         }
-        between_reads();
         let asked = Instant::now();
         let payload = approval_request(state_path, &path, None, capped(deadline, GET_TIMEOUT_CAP));
         if let Ok(Some(payload)) = payload {
@@ -292,6 +291,7 @@ fn poll_resolution(
                 return Some(action);
             }
         }
+        still_waiting();
         if asked.elapsed() < POLL_INTERVAL {
             pause(deadline);
         }

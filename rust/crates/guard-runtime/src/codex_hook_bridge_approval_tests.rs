@@ -217,6 +217,28 @@ fn a_browser_allow_recorded_by_the_daemon_is_approved() {
     assert_eq!(requests[3].header("Content-Type"), Some("application/json"));
 }
 
+/// The page of a request that had to wait its turn opens only after a read
+/// that found no answer, so an answer that settles it too opens nothing.
+#[test]
+fn an_answered_request_opens_no_waiting_page() {
+    let (home, daemon) = codex_home(
+        "codex-approval-turn",
+        vec![
+            Exchange::Plain(404, "{}".to_owned()),
+            Exchange::Plain(200, r#"{"status":"pending"}"#.to_owned()),
+            Exchange::Plain(200, RESOLVED_ALLOW.to_owned()),
+        ],
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut chances = 0;
+    let action = poll_resolution(&home.state_path, &pending().request_id, deadline, || {
+        chances += 1
+    });
+    assert!(action.is_some());
+    assert_eq!(chances, 2);
+    assert_eq!(daemon.join().unwrap().len(), 3);
+}
+
 #[test]
 fn a_browser_block_keeps_the_deny() {
     let (home, daemon) = codex_home(
