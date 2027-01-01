@@ -98,7 +98,7 @@ pub(super) fn run_with(
             let Some(limit) = seconds.parse::<u64>().ok().filter(|seconds| *seconds > 0) else {
                 return print(&Failure::unauthorized(), None);
             };
-            signals.run_seconds = signals.run_seconds.min(limit);
+            signals.run_seconds = limit.min(86_400);
             (rest, true)
         }
         _ => (args, false),

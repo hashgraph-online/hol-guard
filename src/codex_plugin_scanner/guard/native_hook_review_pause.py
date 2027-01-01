@@ -206,7 +206,7 @@ def _exchange_pause(
                 "unknown": getattr(error, "reason", None) == "native_guard_store_method_unknown",
             }
 
-    limit = max(transport_clock() + 1, deadline if deadline is not None else transport_clock() + 60)
+    limit = max(transport_clock(), deadline) + 1 if deadline is not None else transport_clock() + 60
     result = driver_exchange(_DRIVER, limit, frame, forward, status=status, nested=nested, propagate=True)
     if not isinstance(result, dict) or result.get("invalid"):
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")

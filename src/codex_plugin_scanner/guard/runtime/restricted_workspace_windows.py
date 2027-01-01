@@ -571,13 +571,9 @@ def _execute_steps(
             text = request.get("text")
             if not isinstance(text, str) or type(request.get("error")) is not bool:
                 raise _reject("Invalid workspace sandbox plan.")
-            stream = sys.stderr if request["error"] else sys.stdout
-            stream.write(text)
-            stream.flush()
+            print(text, end="", file=sys.stderr if request["error"] else sys.stdout, flush=True)
         elif kind in ("print", "fail"):
-            stream = sys.stderr if kind == "fail" else sys.stdout
-            stream.write(str(step["text"]))
-            stream.flush()
+            print(step["text"], end="", file=sys.stderr if kind == "fail" else sys.stdout, flush=True)
         elif kind == "remove":
             status = _remove_step(step, root=root)
         elif kind == "run":

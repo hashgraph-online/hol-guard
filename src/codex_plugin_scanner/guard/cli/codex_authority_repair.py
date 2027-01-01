@@ -70,6 +70,7 @@ def run_codex_authority_repair(
     plan: PreparedCodexHookRepair | PreparedCodexPublicationInverse | None = None
     action = CODEX_AUTHORITY_REPAIR_ACTION
     inspection = ExitStack()
+    verified_digest: str | None = None
 
     def requested_workspace() -> Path | None:
         explicit = getattr(args, "authority_verification_workspace", None)
@@ -84,7 +85,7 @@ def run_codex_authority_repair(
             raise TransitionError("authority_repair_verification_workspace_invalid") from error
 
     def respond(step: dict[str, object]) -> dict[str, object]:
-        nonlocal deadline, action, owner, plan
+        nonlocal deadline, action, owner, plan, verified_digest
         op = step["op"]
         if op == "target":
             deadline = started + float(str(step["seconds"]))
@@ -220,7 +221,8 @@ def run_codex_authority_repair(
             pending = publish_codex_hook_repair(authorization)
             timings.enter("native_verification")
             proof = verify_and_commit_codex_hook_repair(pending, receipt_store=store)
-        return {"sha256": proof.runtime_identity.sha256}
+        verified_digest = proof.runtime_identity.sha256
+        return {"sha256": verified_digest}
 
     try:
         requested = getattr(args, "authority_deadline_epoch", None)
@@ -241,6 +243,14 @@ def run_codex_authority_repair(
                 respond,
                 limit=65536,
             )
+            if result is None and verified_digest:
+                # The verified commit or retirement already completed before the final pipe write.
+                result = {
+                    "status": "verified",
+                    "verified": True,
+                    "recovery_required": False,
+                    "native_runtime_sha256": verified_digest,
+                }
             if result is None:
                 raise TransitionError("native_transition_invalid")
             if "error" in result:

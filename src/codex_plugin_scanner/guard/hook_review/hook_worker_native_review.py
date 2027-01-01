@@ -384,7 +384,7 @@ def _review_native_edge_once(
 
             # A late spend must still reach the store with the original deadline.
             now = time.monotonic()
-            limit = now + 60 if deadline is None else max(now + 1, deadline)
+            limit = now + 60 if deadline is None else max(now, deadline) + 1
             result = driver_exchange(
                 _DRIVER,
                 limit,

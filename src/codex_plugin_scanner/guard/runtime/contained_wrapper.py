@@ -55,7 +55,6 @@ class OutputFilter:
     def _report(self, exit_code: int) -> tuple[int, str | None, int]:
         from ..native_hook_direct import _DRIVER
         from ..native_stdio import driver_exchange
-        from .contained_test_request import _reject
 
         facts = {
             "phase": "report",
@@ -68,11 +67,17 @@ class OutputFilter:
             "failure_label": self.failure_label,
         }
         reply = driver_exchange(_DRIVER, time.monotonic() + 9, {"contained": facts}, lambda _: None)
-        if not reply or type(reply.get("ended")) is not int or type(reply.get("status")) is not int:
-            raise _reject()
-        if "line" not in reply or not isinstance(reply["line"], (str, type(None))):
-            raise _reject()
-        return reply["ended"], reply["line"], reply["status"]
+        if (
+            reply
+            and type(reply.get("ended")) is int
+            and type(reply.get("status")) is int
+            and "line" in reply
+            and isinstance(reply["line"], (str, type(None)))
+        ):
+            return reply["ended"], reply["line"], reply["status"]
+        # The child already ran. Never report an authorization refusal or replay it.
+        print(f"Guard could not format the completed command report (exit {exit_code}).", file=sys.stderr)
+        return exit_code, None, exit_code
 
     def ended(self, exit_code: int) -> int:
         return self._report(exit_code)[0]

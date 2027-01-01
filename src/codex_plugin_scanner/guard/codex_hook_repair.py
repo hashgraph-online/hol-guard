@@ -262,6 +262,7 @@ def _session(
             result = _write(auth, stamp, "repair_publish", prepare_inverse=True, bound_receipt=True)
             if not isinstance(result, dict):
                 raise _error("invalid")
+            recover = True
             published = result
             marker = step["marker"]
             return {
@@ -275,7 +276,6 @@ def _session(
             check_hook_validation_deadline()
             pending = PendingCodexHookRepair(auth, tuple(published[k] for k in step["fields"]), stamp)
             published = None
-            recover = True
         elif op == "apply" and pending and mode == "publish":
             _publish_repair_manifest(pending)
         elif op == "observe" and pending and mode == "verify":

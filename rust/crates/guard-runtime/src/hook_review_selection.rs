@@ -136,7 +136,8 @@ fn deliver(
     if choice["expired"] == true || choice["lost"] == true {
         return Ok(choice);
     }
-    if choice["late"] != true {
+    // A completed package wait can itself return the registry timeout notice.
+    if choice["late"] != true && choice["operation"] != "package" {
         call(json!({"op":"deadline"}))?;
     }
     let response = match choice["operation"].as_str() {

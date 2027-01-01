@@ -300,7 +300,7 @@ def try_native_hook_authority(
                 params["workspace"] = str(workspace)
             from ..native_hook_edge_envelope import edge_projection
 
-            def current() -> bool:
+            def hook_binding_is_current() -> bool:
                 return deadline is None or time.monotonic() < deadline
 
             def render(step: dict[str, Any]) -> dict[str, object]:
@@ -315,7 +315,7 @@ def try_native_hook_authority(
                 answer = native_render_cli(step["op"], harness, params, guard_home=guard_home, deadline=deadline)
                 return {
                     "ok": True,
-                    "current": current(),
+                    "current": hook_binding_is_current(),
                     "missing": answer is None,
                     "document": answer[1] if answer and answer[0] == "document" else None,
                 }
@@ -329,7 +329,7 @@ def try_native_hook_authority(
                     "workspace": params.get("workspace"),
                 }
                 result = edge_projection({"cli_failure": request}, None, deadline, render)
-                if result and current():
+                if result and hook_binding_is_current():
                     return result
             # A stopped driver cannot establish that the destination is clear.
             legacy = _CLI_WORKER["legacy"].get(event_name, {}).get(key)

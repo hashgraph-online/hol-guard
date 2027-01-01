@@ -118,15 +118,20 @@ def forward_contained_command(
         with host, peer:
             host.settimeout(35)
             with subprocess.Popen(command, stdin=peer.fileno()) as child:
-                peer.close()
-                for sig in (signal.SIGINT, signal.SIGTERM):
-                    handlers[sig] = signal.signal(sig, forward)
                 try:
+                    peer.close()
+                    for sig in (signal.SIGINT, signal.SIGTERM):
+                        handlers[sig] = signal.signal(sig, forward)
                     request = host.recv(1)
                     if request == b"P":
                         worker = HookWorker(store=store, workspace=workspace, home_dir=context.home_dir)
                     if request in (b"P", b"L") and superseded_desktop_core() is None:
                         host.sendall(b"+")
+                except BaseException:
+                    # Popen waits on context exit, even if the handshake timed out.
+                    with suppress(OSError):
+                        child.kill()
+                    raise
                 finally:
                     host.close()
                 code = child.wait()
