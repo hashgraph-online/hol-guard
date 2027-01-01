@@ -27,12 +27,29 @@ pub(super) fn select(
             );
         };
     selection::select(&selection, |mut request| {
-        if request["op"] == "command_block" {
-            request["binding"] = binding.clone();
-        } else if request["op"] == "measure" {
-            bind(&mut request["step"], &binding, &selection)?;
-        } else {
-            bind(&mut request, &binding, &selection)?;
+        // Keep the checked binding here. No callback has to carry identity,
+        // grant or queue fields forward to a later operation.
+        match request["op"].as_str() {
+            Some("command_block") => request["command"] = binding["command"].clone(),
+            Some("saved_decision") => {
+                request["args"] = json!({
+                    "token": binding["token"], "artifact_id": binding["artifact_id"]
+                })
+            }
+            Some("package") => request["review_reason"] = binding["package_review_reason"].clone(),
+            Some("enqueue") => {
+                request["args"] = json!({
+                    "exact_token": binding["token"], "once_only_reason": binding["once_only_reason"],
+                    "review_binding": binding["identity"], "connector_candidate": binding["connector_candidate"],
+                    "silent": null, "respond": {"native_review": {}}
+                });
+                // The stored row may include unrelated private payloads. Only
+                // request the presentation fields understood by this worker.
+                request["approval"] = json!(["approval_url", "request_id", "approval_center_url"]);
+                request["setup"] = json!(["setup_reason", "verdict_fields"]);
+            }
+            Some("measure") => bind(&mut request["step"], &binding, &selection)?,
+            _ => bind(&mut request, &binding, &selection)?,
         }
         call(request)
     })

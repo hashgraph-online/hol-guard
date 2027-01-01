@@ -71,7 +71,6 @@ def select_review_pause(
     payload: Mapping[str, object],
     relay_launch: Mapping[str, object] | None,
     nested: NestedExchange | None = None,
-    package: Callable[[], bool] | None = None,
     delivery: Callable[[dict[str, Any]], dict[str, object]] | None = None,
     saved: bool = False,
 ) -> PauseSelection:
@@ -92,7 +91,6 @@ def select_review_pause(
         claimed_saved_allow_hash=claimed_saved_allow_hash,
         claimed_approval_request_id=claimed_approval_request_id,
         nested=nested,
-        package=package,
         delivery=delivery,
     )
     if result.get("expired"):
@@ -111,7 +109,6 @@ def _exchange_pause(
     claimed_saved_allow_hash: str | None = None,
     claimed_approval_request_id: str | None = None,
     delivery: Callable[[dict[str, Any]], dict[str, object]] | None = None,
-    package: Callable[[], bool] | None = None,
     nested: NestedExchange | None = None,
 ) -> dict[str, Any]:
     from .native_context import _native_runtime_status_memo
@@ -159,10 +156,11 @@ def _exchange_pause(
     def forward(step: dict[str, Any]) -> dict[str, object]:
         nonlocal measured
         op = step["op"]
-        if op in ("command_block", "saved_decision", "enqueue", "selected", "record") and delivery is not None:
+        if (
+            op in ("command_block", "saved_decision", "package", "enqueue", "selected", "record")
+            and delivery is not None
+        ):
             return delivery(step)
-        if op == "package" and package is not None:
-            return {"ok": True, "answered": package()}
         if op == "verdict":
             return {"ok": True, "verdict": inspection_verdict}
         if op == "deadline":

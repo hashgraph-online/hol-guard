@@ -75,38 +75,33 @@ def pause_native_pre_tool_for_approval(
 
     custom_value = None if local_cli_rule is None else local_cli_rule.get("harness_response")
     custom = custom_value if isinstance(custom_value, dict) else None
-    # The worker attaches a single validated binding before the first lookup.
-    binding: dict[str, Any] = {}
     package_approval: dict[str, str] | None = None
     responses = {"custom": custom}
-
-    def package() -> bool:
-        nonlocal package_approval
-        outcome = native_package_review_response(
-            store,
-            review_reason=binding["package_review_reason"],
-            harness=harness,
-            payload=payload,
-            native_result=native_result,
-            workspace=workspace,
-            guard_home=guard_home,
-            home_dir=home_dir,
-            deadline=deadline,
-        )
-        package_approval = outcome.package_approval
-        responses["package"] = outcome.response
-        return outcome.response is not None
 
     writer: AdmissionWriter | None = None
 
     def delivery(step: dict[str, Any]) -> dict[str, object]:
-        nonlocal writer
+        nonlocal writer, package_approval
+        if step["op"] == "package":
+            outcome = native_package_review_response(
+                store,
+                review_reason=step["review_reason"],
+                harness=harness,
+                payload=payload,
+                native_result=native_result,
+                workspace=workspace,
+                guard_home=guard_home,
+                home_dir=home_dir,
+                deadline=deadline,
+            )
+            package_approval = outcome.package_approval
+            responses["package"] = outcome.response
+            return {"ok": True, "answered": outcome.response is not None}
         if step["op"] == "command_block":
-            binding.update(step["binding"])
             command_block = native_exact_command_block_response(
                 store,
                 harness=harness,
-                command=binding["command"],
+                command=step["command"],
                 native_result=native_result,
                 workspace=workspace,
                 edge_hint=exact_command_block,
@@ -117,8 +112,7 @@ def pause_native_pre_tool_for_approval(
             responses["saved"] = native_saved_decision_response(
                 store,
                 harness=harness,
-                token=binding["token"],
-                artifact_id=binding["artifact_id"],
+                **step["args"],
                 native_result=native_result,
                 workspace=workspace,
                 deadline=deadline,
@@ -156,15 +150,10 @@ def pause_native_pre_tool_for_approval(
             guard_home=guard_home,
             home_dir=home_dir,
             deadline=deadline,
-            exact_token=binding["token"],
-            once_only_reason=binding["once_only_reason"],
             approval_center_url=native_review_approval_center_url(store),
-            review_binding=binding["identity"],
-            connector_candidate=binding["connector_candidate"],
             package_approval=package_approval,
             queue_stamp=queue_stamp,
-            silent=None,
-            respond={"native_review": {}},
+            **step["args"],
         )
         if queued is None:
             return {"ok": True, "queued": False}
@@ -175,14 +164,8 @@ def pause_native_pre_tool_for_approval(
             "response": queued.get("hook_response"),
             "home": str(guard_home),
             "expired": deadline is not None and time.monotonic() >= deadline,
-            "approval": {
-                key: value
-                for key in ("approval_url", "request_id", "approval_center_url")
-                if isinstance(value := queued.get(key), str)
-            },
-            "setup": {key: setup[key] for key in ("setup_reason", "verdict_fields") if key in setup}
-            if isinstance(setup, dict)
-            else None,
+            "approval": {key: value for key in step["approval"] if isinstance(value := queued.get(key), str)},
+            "setup": {key: setup[key] for key in step["setup"] if key in setup} if isinstance(setup, dict) else None,
         }
 
     try:
@@ -199,7 +182,6 @@ def pause_native_pre_tool_for_approval(
             verdict=native_result,
             payload=payload,
             relay_launch=launch,
-            package=package,
             delivery=delivery,
             nested=nested,
         )
@@ -244,13 +226,15 @@ def queue_native_pre_tool_review(
 ) -> dict[str, object] | None:
     # The edge supplies validated evidence. The store checks the binding
     # against the exact queue input, including the prepared Bash reply.
-    queue = getattr(store, "queue_native_review_pause_effect", None)
-    if not callable(queue):
-        queue = getattr(store, "queue_native_review", None)
-    if not callable(queue):
+    methods = {
+        name: method
+        for name in ("queue_native_review_pause_effect", "queue_native_review")
+        if callable(method := getattr(store, name, None))
+    }
+    if not methods:
         return None
     try:
-        delivery: dict[str, object] = {"stamp": queue_stamp, "respond": respond is not None}
+        delivery: dict[str, object] = {"stamp": queue_stamp, "respond": respond is not None, "methods": list(methods)}
         review_input = native_review_input(
             harness,
             payload,
@@ -280,12 +264,15 @@ def queue_native_pre_tool_review(
         reason = error.code if isinstance(error, NativeHookAdapterError) else type(error).__name__
         _LOGGER.warning("Native review presentation failed for native review (%s)", reason)
         return None
+    method_name = delivery.get("method")
+    if not isinstance(method_name, str) or method_name not in methods:
+        return None
     now = datetime.now(tz=timezone.utc).isoformat()
     try:
         reserve = delivery.get("notice_ms")
         claude_key = _claude_notice_key(store, deadline, reserve / 1000) if type(reserve) is int else None
         remaining_ms = None if deadline is None else max(0, int((deadline - time.monotonic()) * 1000))
-        stored = queue(
+        stored = methods[method_name](
             None,
             now,
             review_input=review_input,
