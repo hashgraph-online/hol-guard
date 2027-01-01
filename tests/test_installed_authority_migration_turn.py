@@ -86,7 +86,11 @@ def test_concurrent_migrations_run_one_at_a_time(tmp_path) -> None:
 
 def test_an_extension_control_host_does_not_queue_behind_another_migration(tmp_path, recorded) -> None:
     store = _SlowStore(tmp_path)
-    server = SimpleNamespace(store=store, _installed_authority_pending=False)
+    server = SimpleNamespace(
+        store=store,
+        _installed_authority_pending=False,
+        _installed_authority_retry=extension_control_host.MigrationRetry(),
+    )
 
     with installed_authority_migration_turn(tmp_path, wait_seconds=0.0) as held:
         assert held is True

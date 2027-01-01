@@ -14,8 +14,8 @@ fn an_out_of_date_file_is_replaced_only_when_asked() {
     let path = directory.join("program.json");
     for existing in [Existing::Identical, Existing::Keep, Existing::Replace] {
         let _ = fs::remove_file(&path);
-        publish(&path, b"first", existing).unwrap();
-        publish(&path, b"first", existing).unwrap();
+        assert!(publish(&path, b"first", existing).is_ok());
+        assert!(publish(&path, b"first", existing).is_ok());
         let second = publish(&path, b"second", existing);
         assert_eq!(second.is_err(), existing == Existing::Identical);
         let expected: &[u8] = if existing == Existing::Replace {
