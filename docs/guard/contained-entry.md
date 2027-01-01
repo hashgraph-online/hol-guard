@@ -389,7 +389,12 @@ starts, which adds a few seconds of start-up. Both make the same checks. In Code
 Python program when the runtime's own path has a space or another character that only PowerShell
 reads as intended, and the Python program's path has none.
 
-Set `HOL_GUARD_NATIVE_CONTAINED_SINK=0` to send every list through Python. Guard's background service
+A project's own Python or Node script that only needs to read the workspace, such as
+`python3 scripts/report.py`, uses the read-only sandbox. The runtime program starts that one itself too,
+when the script is the whole command. With a folder change, setting, time limit, redirect or filter
+around it, the Python program still starts it.
+
+Set `HOL_GUARD_NATIVE_CONTAINED_SINK=0` to send every list and script through Python. Guard's background service
 reads it when it starts and can stay up for an hour after Guard closes. Set it in your Windows user
 environment, then sign out and back in, so no earlier copy of the service is left.
 

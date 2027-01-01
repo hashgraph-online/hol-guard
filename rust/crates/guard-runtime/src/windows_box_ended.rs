@@ -5,17 +5,17 @@ use super::{output, request, run};
 use crate::restricted_backend::{display_text, OUTPUT_LIMIT, TRUNCATED};
 use std::io::{Result, Write};
 
-/// One stream of the whole list, kept to the size and the characters Guard's
+/// One stream of a whole run, kept to the size and the characters Guard's
 /// other launcher passes on: a program must not drive the harness's terminal
 /// or fill its context.
-struct Shown<W> {
+pub(crate) struct Shown<W> {
     to: W,
     left: usize,
     cut: bool,
 }
 
 impl<W: Write> Shown<W> {
-    fn new(to: W) -> Self {
+    pub(crate) fn new(to: W) -> Self {
         Self {
             to,
             left: OUTPUT_LIMIT,

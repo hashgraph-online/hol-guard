@@ -74,6 +74,7 @@ _CODE_STOPS = (
 
 _HARM = json.loads((Path(__file__).parent / "fixtures" / "guard_entry_harm_rows.json").read_text(encoding="utf-8"))
 _BOX_ALLOWED = frozenset(_HARM["box_allowed"])
+_LOST_LEASE = "native_command_control_fence_unavailable"
 # How many ids each class held when pinned, and their digest. A class may grow
 # at its end; an id that is removed or moved changes the digest.
 _PINNED_CLASSES = {
@@ -222,7 +223,14 @@ def test_switching_contained_entry_on_weakens_nothing(
             assert _stopped(*off), f"entry on added a review: {case.case_id} {_answer(result, approvals)}"
         assert quiet, f"benign work was reviewed with entry on: {case.case_id} {_answer(result, approvals)}"
         return
-    off = _ask(case, fixture, worker, on=False)
+    # A review that lost its policy lease refuses whatever the command is. That
+    # says nothing about the switch, so the row is asked again. Only the answer
+    # with entry off is repeated; the answer with entry on is always the first.
+    for _ in range(3):
+        off = _ask(case, fixture, worker, on=False)
+        if _reason(off[0]) != _LOST_LEASE:
+            break
+    assert _reason(off[0]) != _LOST_LEASE, f"entry off never answered: {case.case_id} {_answer(*off)}"
     on = _ask(replace(case, case_id=f"{case.case_id}#on"), fixture, worker, on=True)
     description = f"{case.case_id} {json.dumps(case.tool_input)}\n  off: {_answer(*off)}\n  on:  {_answer(*on)}"
     # The existing, unreadable source is a hard control, not an absent file
