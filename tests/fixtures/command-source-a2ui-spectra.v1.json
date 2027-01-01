@@ -8870,6 +8870,90 @@
                           ]
                         },
                         "op": "versioned-package-subcommand.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "npm",
+                            "npm.cmd",
+                            "npm.exe"
+                          ],
+                          "interspersed_flags": [
+                            "--bun",
+                            "--ignore-existing",
+                            "--no-install",
+                            "--offline",
+                            "--prefer-offline",
+                            "--prefer-online",
+                            "--quiet",
+                            "--silent",
+                            "--yes",
+                            "-q",
+                            "-y"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ],
+                          "leading_subcommands": [
+                            "exec",
+                            "a2ui-spectra"
+                          ],
+                          "package": "replay",
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "subcommands": []
+                        },
+                        "op": "versioned-package-subcommand.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "npm",
+                            "npm.cmd",
+                            "npm.exe"
+                          ],
+                          "interspersed_flags": [
+                            "--bun",
+                            "--ignore-existing",
+                            "--no-install",
+                            "--offline",
+                            "--prefer-offline",
+                            "--prefer-online",
+                            "--quiet",
+                            "--silent",
+                            "--yes",
+                            "-q",
+                            "-y"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ],
+                          "leading_subcommands": [
+                            "x",
+                            "a2ui-spectra"
+                          ],
+                          "package": "replay",
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "subcommands": []
+                        },
+                        "op": "versioned-package-subcommand.v1"
                       }
                     ],
                     "op": "any.v1"
@@ -10305,6 +10389,21 @@
       "rule_id": "command.a2ui-spectra.run"
     },
     {
+      "command": "npx a2ui-spectra replay x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x -- node agent.js",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "boundary-npx",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
       "command": "npx a2ui-spectra test x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x -- node agent.js",
       "disabled_permissions": [
         "command.a2ui-spectra.permission.replay-launch"
@@ -10317,6 +10416,21 @@
         0
       ],
       "id": "long-npx",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
+      "command": "bunx a2ui-spectra replay x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x -- node agent.js",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "boundary-bunx",
       "rule_id": "command.a2ui-spectra.replay-launch"
     },
     {
@@ -10335,6 +10449,21 @@
       "rule_id": "command.a2ui-spectra.replay-launch"
     },
     {
+      "command": "pnpx a2ui-spectra replay x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x -- node agent.js",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "boundary-pnpx",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
       "command": "pnpx a2ui-spectra test x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x -- node agent.js",
       "disabled_permissions": [
         "command.a2ui-spectra.permission.replay-launch"
@@ -10347,6 +10476,21 @@
         0
       ],
       "id": "long-pnpx",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
+      "command": "uvx a2ui-spectra replay x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x -- node agent.js",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "boundary-uvx",
       "rule_id": "command.a2ui-spectra.replay-launch"
     },
     {
@@ -10458,6 +10602,34 @@
       "rule_id": "command.a2ui-spectra.live-replay"
     },
     {
+      "command": "npm exec a2ui-spectra -- replay --model-live --help",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "npm-exec-help-model-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "npm exec a2ui-spectra -- replay --model-live -- node agent.js --help",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "npm-exec-agent-help-model-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
       "command": "npm exec a2ui-spectra -- replay fixtures/booking.json -- node agent.js --model-live",
       "disabled_permissions": [
         "command.a2ui-spectra.permission.live-replay"
@@ -10483,6 +10655,34 @@
         0
       ],
       "id": "npm-x-separator-model-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "npm x a2ui-spectra -- replay --model-live --help",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "npm-x-help-model-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "npm x a2ui-spectra -- replay --model-live -- node agent.js --help",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "npm-x-agent-help-model-live",
       "rule_id": "command.a2ui-spectra.live-replay"
     },
     {
@@ -10527,6 +10727,34 @@
       "rule_id": "command.a2ui-spectra.live-replay"
     },
     {
+      "command": "npm exec a2ui-spectra -- replay --live --help",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "npm-exec-help-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "npm exec a2ui-spectra -- replay --live -- node agent.js --help",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "npm-exec-agent-help-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
       "command": "npm exec a2ui-spectra -- replay fixtures/booking.json -- node agent.js --live",
       "disabled_permissions": [
         "command.a2ui-spectra.permission.live-replay"
@@ -10552,6 +10780,34 @@
         0
       ],
       "id": "npm-x-separator-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "npm x a2ui-spectra -- replay --live --help",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "npm-x-help-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "npm x a2ui-spectra -- replay --live -- node agent.js --help",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "npm-x-agent-help-live",
       "rule_id": "command.a2ui-spectra.live-replay"
     },
     {

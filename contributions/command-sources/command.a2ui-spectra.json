@@ -8864,6 +8864,90 @@
                     ]
                   },
                   "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npm",
+                      "npm.cmd",
+                      "npm.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--bun",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--offline",
+                      "--prefer-offline",
+                      "--prefer-online",
+                      "--quiet",
+                      "--silent",
+                      "--yes",
+                      "-q",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--package",
+                      "--prefix",
+                      "--registry",
+                      "--userconfig",
+                      "--workspace",
+                      "-p",
+                      "-w"
+                    ],
+                    "leading_subcommands": [
+                      "exec",
+                      "a2ui-spectra"
+                    ],
+                    "package": "replay",
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "subcommands": []
+                  },
+                  "op": "versioned-package-subcommand.v1"
+                },
+                {
+                  "config": {
+                    "executables": [
+                      "npm",
+                      "npm.cmd",
+                      "npm.exe"
+                    ],
+                    "interspersed_flags": [
+                      "--bun",
+                      "--ignore-existing",
+                      "--no-install",
+                      "--offline",
+                      "--prefer-offline",
+                      "--prefer-online",
+                      "--quiet",
+                      "--silent",
+                      "--yes",
+                      "-q",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--package",
+                      "--prefix",
+                      "--registry",
+                      "--userconfig",
+                      "--workspace",
+                      "-p",
+                      "-w"
+                    ],
+                    "leading_subcommands": [
+                      "x",
+                      "a2ui-spectra"
+                    ],
+                    "package": "replay",
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "subcommands": []
+                  },
+                  "op": "versioned-package-subcommand.v1"
                 }
               ],
               "op": "any.v1"
