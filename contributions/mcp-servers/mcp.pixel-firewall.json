@@ -1,0 +1,73 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.pixel-firewall",
+  "version": "1.0.0",
+  "name": "pixel-firewall",
+  "description": "Local stdio proxy in front of a browser MCP server, Playwright MCP by default. It removes text a person cannot see from page snapshots and screenshots before the model gets them. Browser tools are passed through with their own names, so tools that open pages, act on them, run scripts, upload files, save screenshots or return request headers need review. Start it with npx -y pixel-firewall mcp. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.yblkv",
+    "displayName": "yblkv",
+    "url": "https://github.com/yblkv"
+  },
+  "icon": { "kind": "react-icon", "name": "HiMiniGlobeAlt", "background": "#0F172A" },
+  "homepage": "https://github.com/yblkv/pixel-firewall",
+  "license": "Apache-2.0",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "pixel-firewall"
+  },
+  "riskClasses": [
+    "external-browser-control",
+    "external-network-read",
+    "external-content-ingestion",
+    "external-script-execution",
+    "local-file-read",
+    "local-file-write",
+    "package-or-source-installation"
+  ],
+  "tools": [
+    { "name": "browser_navigate", "state": "review" },
+    { "name": "browser_tabs", "state": "review" },
+    { "name": "browser_click", "state": "review" },
+    { "name": "browser_type", "state": "review" },
+    { "name": "browser_fill_form", "state": "review" },
+    { "name": "browser_press_key", "state": "review" },
+    { "name": "browser_select_option", "state": "review" },
+    { "name": "browser_drag", "state": "review" },
+    { "name": "browser_drop", "state": "review" },
+    { "name": "browser_file_upload", "state": "review" },
+    { "name": "browser_handle_dialog", "state": "review" },
+    { "name": "browser_evaluate", "state": "review" },
+    { "name": "browser_run_code_unsafe", "state": "review" },
+    { "name": "browser_network_request", "state": "review" },
+    { "name": "browser_take_screenshot", "state": "review" },
+    { "name": "browser_snapshot", "state": "inherit" },
+    { "name": "browser_find", "state": "inherit" },
+    { "name": "browser_console_messages", "state": "inherit" },
+    { "name": "browser_network_requests", "state": "inherit" },
+    { "name": "browser_wait_for", "state": "inherit" },
+    { "name": "browser_navigate_back", "state": "inherit" },
+    { "name": "browser_hover", "state": "inherit" },
+    { "name": "browser_resize", "state": "inherit" },
+    { "name": "browser_emulate_media", "state": "inherit" },
+    { "name": "browser_close", "state": "inherit" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/yblkv/pixel-firewall",
+    "https://github.com/yblkv/pixel-firewall/blob/main/docs/limits.md",
+    "https://www.npmjs.com/package/pixel-firewall",
+    "https://github.com/microsoft/playwright-mcp"
+  ],
+  "saferAlternatives": [
+    "Run npx pixel-firewall demo first: it scans a built-in page and needs no agent or account.",
+    "Add --isolated after the browser command, so the agent does not use a browser profile with your saved logins.",
+    "Check the url in browser_navigate and browser_tabs before approving. A query string or path can carry data to that host.",
+    "Avoid browser_run_code_unsafe. It runs code in the browser server process, not only in the page.",
+    "Read-only tools with a filename argument write into the workspace. Leave it out to get the result as text.",
+    "A clean result does not mean a page is safe. Visible instructions are not removed, and docs/limits.md lists known gaps."
+  ]
+}
