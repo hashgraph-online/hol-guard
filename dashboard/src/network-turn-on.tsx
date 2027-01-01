@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { BrandHero, BrandHeroFacts } from "./brand-hero";
-import { gateProofUpdate } from "./fleet-app-protection";
 import { fetchSettings, updateSettings } from "./guard-api";
 import type { GuardSettings, GuardSettingsPayload } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
@@ -34,10 +33,8 @@ export function NetworkTurnOn({ joining, save, onNavigate }: {
         if (mounted.current) setAsking(settings);
         return;
       }
-      await save(() => updateSettings({
-        experimental_agent_networks_enabled: true,
-        ...(proof ? { approval_gate: gateProofUpdate(settings.approval_gate, proof) } : {}),
-      }));
+      // Only the proof goes along. Sending the gate’s own settings could undo a newer change.
+      await save(() => updateSettings({ experimental_agent_networks_enabled: true }, proof));
       if (mounted.current) setAsking(null);
     } catch (cause) {
       const plain = cause instanceof Error && !(cause instanceof TypeError) && cause.message.trim();

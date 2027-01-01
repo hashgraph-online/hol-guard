@@ -137,8 +137,6 @@ assert(readNetworkJoinRequest(JSON.stringify({ key_package: "abc123", relay_uaid
   "relay join requests reject malformed addresses");
 assert(readNetworkJoinRequest("a".repeat(44_000)) === null, "join requests enforce the encoded key package bound");
 
-console.log("network-workspace.test.tsx: all assertions passed");
-
 const used = (app: string, workspace = "/elsewhere") => ({ app, workspace, scope_id: app, revoked: false }) as unknown as ContextWorkspaceScope;
 const fits = (apps: string[], scopes: ContextWorkspaceScope[], limit: number, expandable: boolean) =>
   JSON.stringify(teamThatFits(apps, scopes, "/home/Guard Cluster", limit, expandable));
@@ -146,3 +144,5 @@ assert(fits(["codex", "omp"], [], 2, false) === '{"apps":["codex","omp"],"expand
 assert(fits(["codex", "omp"], [], 1, true) === '{"apps":["codex","omp"],"expand":true}', "an unused limit grows to fit both apps");
 assert(fits(["codex", "omp"], [used("cursor")], 2, true) === '{"apps":["codex"],"expand":false}', "a connected project is never closed to make room");
 assert(fits(["codex"], [used("cursor")], 1, true) === "null", "no room stops before anything changes");
+
+console.log("network-workspace.test.tsx: all assertions passed");

@@ -23,6 +23,7 @@ import { emptyAgentForm, ManualPairing } from "./network-manual-pairing";
 import { keyStatus, NetworkDiagnostics } from "./network-diagnostics";
 import { LinkedInboxes, NetworkSwarm } from "./network-swarm";
 import { useNetworkDraft } from "./use-network-draft";
+import { useFirstQuestion } from "./network-first-question";
 import { NetworkProfiles, useEnrollmentScope } from "./network-profiles";
 
 const OverviewConversation = lazy(() => import("./network-thread"));
@@ -135,7 +136,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const rosterVisible = status?.enabled !== false && (activeTab === 'agents' || (activeTab === 'swarm' && !!selectedNetwork));
   const [rosterState, setRosterState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [rosterRevision, setRosterRevision] = useState(0);
-  const [quickRoute, setQuickRoute] = useState<string>();
+  const first = useFirstQuestion(route, status, savedNetwork, selectedNetwork && rosterState === 'ready' ? roster : undefined), { asking } = first;
 
   const refreshNetworkStatus = useCallback(() => {
     const request = ++collectionRequests.current.status;
@@ -355,18 +356,17 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   }
   if (destinations.length) return <AgentDestinationPage status={status} open={openAgentPicker} back={() => setSection({ route, tab: "activity" })} />;
   const creatingNetwork = route === "/clusters/new", setup = creatingNetwork || route === "/clusters/join";
-  // A first question keeps its screen while the Cluster it makes appears.
-  const firstUse = route === "/clusters" && activeTab === "activity" && (quickRoute === route ||
-    (status?.enabled && !statusUnavailable && !status.recovery_required && !hasCluster));
   const asksFirst = !!status?.startable_apps?.length, canStart = status?.enabled && !statusUnavailable && !status.recovery_required;
-  const quickRun = { onStart: () => setQuickRoute(route), onLeave: () => setQuickRoute(undefined),
-    onDone: (id: string) => void refreshNetworkStatus().then(() => { setQuickRoute(undefined); setRosterRevision(v => v + 1); openNetwork(id); }) };
+  // A first question keeps its screen while the Cluster it makes appears.
+  const firstUse = route === "/clusters" && activeTab === "activity" && (first.running ||
+    (status?.enabled && (!statusUnavailable || asksFirst) && !status.recovery_required && !hasCluster));
+  const quickRun = { onStart: first.onStart, onLeave: first.onLeave, onDone: (id?: string) => void refreshNetworkStatus().then(() => {
+    first.settle(id ? `/clusters/${encodeURIComponent(id)}` : ""); setRosterRevision(v => v + 1); if (id) openNetwork(id); }) };
   const showCreation = creatingNetwork && !uncertain && canStart;
   const profiles = status?.enabled && !status.recovery_required && canEnroll !== false && status.enrollment_auth === "cloud_dpop_v1" &&
     <div hidden={statusUnavailable} inert={statusUnavailable}>
       <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} picker={cloudPicker} />
     </div>;
-  const asking = !!savedNetwork && (quickRoute === route || (canStart && canAdd && localPicker && rosterState === "ready" && !roster.length && !linkedInboxes && !!status.startable_apps?.length));
   const notices = <ClusterNotices message={message} recovering={!!status?.recovery_required} unavailable={statusUnavailable} retry={refreshNetworkStatus} />;
   const diagnostics = <NetworkDiagnostics status={status} unavailable={statusUnavailable} scoped={!!routeNetworkId} network={selectedNetwork} />;
   if (setup) return <div ref={workspace} className="mx-auto max-w-2xl space-y-4 pb-12">
@@ -410,7 +410,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     {routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && <p role="status">
       {status ? "This Cluster is no longer on this device." : "Checking membership…"}
     </p>}
-    {savedNetwork && <Activity mode={selectedNetwork && activeTab === 'swarm' ? 'visible' : 'hidden'} key={JSON.stringify([enrollmentScope, savedNetwork.network_id, savedNetwork.device_enrollment_ref])}>
+    {savedNetwork && <Activity mode={(selectedNetwork || first.running) && activeTab === 'swarm' ? 'visible' : 'hidden'} key={JSON.stringify([enrollmentScope, savedNetwork.network_id, savedNetwork.device_enrollment_ref])}>
       <section className="space-y-6" aria-label="Cluster overview">
         {savedNetwork.mls_epoch_update_required && <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg bg-[#eef0ff] px-4 py-3 text-sm text-brand-dark">
           <p role="status"><strong className="font-semibold">{keyStatus(savedNetwork)}</strong> {savedNetwork.can_invite

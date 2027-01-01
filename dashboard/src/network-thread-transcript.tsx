@@ -73,10 +73,6 @@ export const name = (app: string) => app.startsWith("inbox:") ? app.slice(6) : l
 export const replyNote = (app: string, text: string) => `Cluster reply from ${app}\n${text}`;
 export const fitsSharedNote = (app: string, text: string) =>
   new TextEncoder().encode(`Shared by ${app}\n${text}`).length <= 4096;
-/** An agent wrote this text, so a link always shows the address it opens. */
-export const plainLinks = (text: string) => text
-  .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s()]+)\)/g, "$1 ($2)")
-  .replaceAll("](", "] (");
 
 function Question({ text, focus }: { text: string; focus?: Ref<HTMLDivElement> }) {
   return <div ref={focus} tabIndex={focus ? -1 : undefined} className="ml-auto w-fit max-w-[min(85%,60ch)] scroll-my-24 rounded-2xl bg-surface-2 px-4 py-3 outline-none">
@@ -86,7 +82,7 @@ function Question({ text, focus }: { text: string; focus?: Ref<HTMLDivElement> }
 }
 
 function Words({ text }: { text: string }) {
-  return <div className="[&_a]:text-blue-700 [&_li]:text-base [&_p]:text-base"><ReleaseNotes source={plainLinks(text)} /></div>;
+  return <div className="[&_a]:text-blue-700 [&_li]:text-base [&_p]:text-base"><ReleaseNotes showAddresses source={text} /></div>;
 }
 
 function Earlier({ message, replies }: NonNullable<Thread["earlier"]>[number]) {

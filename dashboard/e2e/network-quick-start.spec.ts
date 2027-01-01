@@ -12,12 +12,12 @@ type Reply = { app: string; text: string };
 const revision = (n: number) => String(n).repeat(64);
 
 /** A Guard with its notes on, two apps it can start and no Cluster yet. */
-async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolean; draft?: string; apps?: string[] } = {}) {
+async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolean; draft?: string; unconfirmed?: boolean; apps?: string[] } = {}) {
   await openNetwork(page);
   const ready = JSON.parse(readFileSync(new URL("../src/context-assistance/fixtures/intent-state.json", import.meta.url), "utf8")).native_test.ready_observation;
   const preferences = { ...ready.preferences, features: { ...ready.preferences.features, agent_context: true, shared_agents: true },
     storage: { ...ready.preferences.storage, mode: "sqlite" }, limits: { ...ready.preferences.limits, max_active_workspaces: 2 } };
-  const made = { clusters: options.cluster ? 1 : 0, apps: [] as string[], grants: [] as string[], questions: [] as Record<string, unknown>[],
+  const made = { clusters: options.cluster ? 1 : 0, creates: 0, apps: [] as string[], grants: [] as string[], questions: [] as Record<string, unknown>[],
     replies: [] as Reply[], ended: false, earlier: [] as { message: unknown; replies: Reply[] }[] };
   const thread = () => {
     const question = made.questions.at(-1);
@@ -28,8 +28,8 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
       ...(done ? { follow_up_scopes: participants.map(app => "scope-" + app) } : {}), message: question.message, participants, folders: participants.map(() => starter),
       replies: made.replies, next: participants[made.replies.length] ?? null, requested: true, ...(made.ended ? { ended: true } : {}) };
   };
-  const hold = { send: undefined as Promise<void> | undefined, failSend: false };
-  let saved = { revision: revision(0), message: options.draft ?? "", unconfirmed: false };
+  const hold = { send: undefined as Promise<void> | undefined, failSend: false, loseSend: false, loseCreate: false, statusDown: false };
+  let saved = { revision: revision(0), message: options.draft ?? "", unconfirmed: options.unconfirmed ?? false };
   const result = (value: unknown) => ({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: value } });
   const scope = (app: string) => ({ workspace: starter, app, scope_id: "scope-" + app, sources: [], policy_revision: "f".repeat(64),
     sharing: { mode: "shared_broker", client_lease_seconds: 300, notes: { read: true, propose: true, documents: 0, revision: null } },
@@ -78,13 +78,16 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
     made.ended = false;
     made.questions.push(input);
     saved = { revision: revision(2), message: "", unconfirmed: false };
+    if (hold.loseSend) return route.abort();
     return route.fulfill(result({ thread: thread() }));
   });
   await page.route("**/v1/agent-network/networks", route => {
+    made.creates++;
+    if (hold.loseCreate) return route.abort();
     made.clusters++;
     return route.fulfill({ status: 201, json: { network_id: "home", display_name: "My Cluster" } });
   });
-  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+  await page.route("**/v1/agent-network/status", route => hold.statusDown ? route.abort() : route.fulfill({ json: {
     enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_available: false, networks: made.clusters,
     startable_apps: options.apps ?? ["codex", "omp"],
     local_networks: made.clusters ? [{ network_id: "home", display_name: "My Cluster", can_invite: true, mls_epoch: 1, device_enrollment_ref: device,
@@ -159,6 +162,7 @@ test("one question and one approval take someone from nothing to a working Clust
   await dialog.locator('input[type="password"]').fill(password);
   await dialog.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(() => made.questions.length).toBe(2);
+  await expect(dialog).toHaveCount(0);
   await expect(chat.getByText("Make it vegetarian", { exact: true })).toBeVisible();
   await expect(chat.getByText("Plan a week of easy dinners for two", { exact: true })).toBeVisible();
   expect(made.questions[1]).toMatchObject({ continues: "thread-1", message: "Make it vegetarian", attachment: null,
@@ -174,6 +178,7 @@ test("one question and one approval take someone from nothing to a working Clust
   await dialog.locator('input[type="password"]').fill(password);
   await dialog.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(() => made.questions.length).toBe(3);
+  await expect(dialog).toHaveCount(0);
   await expect(chat.getByText("Name my boat", { exact: true })).toBeVisible();
   await expect(chat.getByText("Make it vegetarian", { exact: true })).toHaveCount(0);
   expect(made.questions[2]).not.toHaveProperty("continues");
@@ -221,6 +226,65 @@ test("a question nobody finished can be asked again in one press", async ({ page
   expect(made.questions[1]).not.toHaveProperty("continues");
 });
 
+test("a question that may already be on its way is not sent twice", async ({ page }) => {
+  const { made, question, start } = await firstRun(page, { cluster: true, draft: "Compare two phone plans", unconfirmed: true });
+  await expect(question).toHaveValue("Compare two phone plans");
+  await start.click();
+  await expect(page.getByRole("alert")).toContainText("Your question may already be on its way.");
+  await page.getByRole("button", { name: "Open your Cluster" }).click();
+  await expect(question).toHaveCount(0);
+  expect(made.questions).toHaveLength(0);
+});
+
+test("a Cluster that turns up late is used instead of making a second one", async ({ page }) => {
+  const { made, hold, question, start } = await firstRun(page);
+  await question.fill("Explain compound interest");
+  hold.loseCreate = true;
+  await start.click();
+  await expect(page.getByRole("alert")).toContainText("Guard couldn’t create your Cluster.");
+  made.clusters = 1;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page).toHaveURL(/\/clusters\/home/);
+  await expect.poll(() => made.questions.length).toBe(1);
+  expect(made.creates).toBe(1);
+});
+
+test("a lost reply after sending still opens the new conversation", async ({ page }) => {
+  const { made, hold, question, start } = await firstRun(page, { cluster: true });
+  // An older conversation must not be mistaken for this one.
+  made.questions.push({ message: "Compare two phone plans", participants: [["start:codex", "scope-codex"]] });
+  hold.loseSend = true;
+  await question.fill("Compare two phone plans");
+  await start.click();
+  await expect(question).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Codex is working on a reply" })).toBeVisible();
+  expect(made.questions).toHaveLength(2);
+});
+
+for (const cluster of [false, true]) test(`a failed refresh keeps a half-typed question ${cluster ? "in an empty Cluster" : "before the first Cluster"}`, async ({ page }) => {
+  const { hold, question } = await firstRun(page, { cluster });
+  await question.fill("Explain compound interest");
+  hold.statusDown = true;
+  const failed = page.waitForEvent("requestfailed", request => request.url().includes("/v1/agent-network/status"));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await failed;
+  await page.waitForTimeout(300);
+  await expect(question).toHaveValue("Explain compound interest");
+  hold.statusDown = false;
+  const reread = page.waitForResponse("**/v1/agent-network/status");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await reread;
+  await page.waitForTimeout(300);
+  await expect(question).toHaveValue("Explain compound interest");
+});
+
+test("an empty Cluster can still be set up by hand", async ({ page }) => {
+  const { question } = await firstRun(page, { cluster: true });
+  await page.getByRole("button", { name: "Choose agents yourself" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Group conversation" })).toBeVisible();
+});
+
 test("saved devices and agents stay reachable before the first Cluster", async ({ page }) => {
   await firstRun(page);
   await page.getByRole("button", { name: "Devices and agents" }).click();
@@ -241,6 +305,23 @@ test("Clusters turns on where you are", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Join a Cluster" })).toBeVisible();
   await expect(page).toHaveURL(/\/clusters\?/);
   expect(writes).toEqual([true]);
+});
+
+test("turning Clusters on sends the approval and changes nothing else", async ({ page }) => {
+  await settingsFixture(page, true);
+  let body: unknown;
+  await page.route("**/v1/settings", route => {
+    if (route.request().method() === "POST") body = route.request().postDataJSON();
+    return route.fulfill({ json: { ...defaultSettingsPayload, settings: { ...defaultSettingsPayload.settings,
+      network_alpha_eligible: true, experimental_agent_networks_enabled: body !== undefined,
+      approval_gate: { enabled: true, configured: true, cooldown_seconds: 0, totp_enabled: false } } } });
+  });
+  await page.goto(`/clusters?${DAEMON}`);
+  await page.getByRole("button", { name: "Turn on Clusters" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator('input[type="password"]').fill(password);
+  await dialog.locator('input[type="password"]').press("Enter");
+  await expect.poll(() => body).toEqual({ settings: { experimental_agent_networks_enabled: true }, approval_password: password });
 });
 
 for (const width of [320, 375, 1280]) test("the first question fits a " + width + "px window", async ({ page }) => {

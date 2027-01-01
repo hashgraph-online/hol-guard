@@ -209,7 +209,29 @@ fn system_hidden(_entry: &DirEntry) -> bool {
 /// The folder Guard offers people who have no project to choose yet. Listing
 /// names it; only an approved grant creates it.
 pub(crate) fn starter() -> Option<PathBuf> {
-    Some(plain(fs::canonicalize(home().ok()?).ok()?).join(STARTER))
+    offered(plain(fs::canonicalize(home().ok()?).ok()?).join(STARTER))
+}
+
+/// A path is offered while nothing is there, or when it already holds a real
+/// folder that only this person can open. Anything else is left alone.
+fn offered(starter: PathBuf) -> Option<PathBuf> {
+    match fs::symlink_metadata(&starter) {
+        Ok(found) => private_folder(&found).then_some(starter),
+        Err(error) => (error.kind() == std::io::ErrorKind::NotFound).then_some(starter),
+    }
+}
+
+#[cfg(unix)]
+fn private_folder(found: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    found.is_dir() && found.uid() == nix::unistd::geteuid().as_raw() && found.mode() & 0o077 == 0
+}
+
+/// A junction is a reparse point that still reports itself as a folder.
+#[cfg(windows)]
+fn private_folder(found: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    found.is_dir() && found.file_attributes() & 0x400 == 0
 }
 
 /// Creates the starter folder when a grant names exactly that path. Any other

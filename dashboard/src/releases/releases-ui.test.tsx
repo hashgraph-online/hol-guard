@@ -7,6 +7,7 @@ import { resolveView, viewTitle } from "../app";
 import { SHELL_NAV_ITEMS, canonicalNavigationView, navigationItemForView } from "../shell-navigation-model";
 import { ReleaseArchiveList } from "./components/release-archive-list";
 import { ReleaseDetailPanel } from "./components/release-detail-panel";
+import { ReleaseNotes } from "./components/release-notes";
 import { ReleaseStatusBand } from "./components/release-status-band";
 import { installedStanding } from "./releases-model";
 import type { ReleaseDetail, ReleaseIndex, ReleaseSummary } from "./releases-types";
@@ -484,6 +485,16 @@ const detail: ReleaseDetail = {
     );
     assert.doesNotMatch(source, /tone=\{?[^}\n]*"(?:amber|warning)"/, path);
   }
+}
+
+{
+  // Text an agent wrote: a link always shows its address, and code stays as written.
+  const source = "See [the recipe](https://example.com/tray) and `[a](https://example.com/b)`.\n\n```\nrows[0](cell)\n```";
+  const text = (html: string) => html.replace(/<[^>]+>/g, "");
+  const shown = text(renderToStaticMarkup(createElement(ReleaseNotes, { source, showAddresses: true })));
+  assert.match(shown, /See the recipe \(https:\/\/example\.com\/tray\) and \[a\]\(https:\/\/example\.com\/b\)\./);
+  assert.match(shown, /rows\[0\]\(cell\)/);
+  assert.doesNotMatch(text(renderToStaticMarkup(createElement(ReleaseNotes, { source }))), /\/tray/);
 }
 
 console.log("releases-ui.test.tsx passed");

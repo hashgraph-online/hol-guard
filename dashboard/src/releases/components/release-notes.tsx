@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { HiMiniCheck, HiMiniClipboard } from "react-icons/hi2";
 
 import { parseReleaseInline, parseReleaseMarkdown } from "../release-markdown";
@@ -12,6 +12,27 @@ import type { ReleaseBlock, ReleaseInline, ReleaseListItem } from "../release-ma
  * so a release note cannot inject anything into the dashboard however it is
  * written upstream.
  */
+
+const ShowAddresses = createContext(false);
+
+/** Text from an agent shows where each link goes, so its words can’t hide the address. */
+function ReleaseLink({ node }: { node: Extract<ReleaseInline, { kind: "link" }> }) {
+  const showAddress = useContext(ShowAddresses);
+  const [only] = node.children;
+  const named = node.children.length !== 1 || only.kind !== "text" || only.text !== node.href;
+  const shown: readonly ReleaseInline[] = showAddress ? [{ kind: "text", text: node.href }] : node.children;
+  const link = (
+    <a
+      href={node.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="rounded-sm font-medium text-brand-blue underline decoration-brand-blue/35 underline-offset-[3px] transition-colors duration-150 hover:decoration-brand-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/30 motion-reduce:transition-none"
+    >
+      <InlineNodes nodes={shown} />
+    </a>
+  );
+  return showAddress && named ? <><InlineNodes nodes={node.children} /> ({link})</> : link;
+}
 
 export function InlineNodes({ nodes }: { nodes: readonly ReleaseInline[] }) {
   return (
@@ -45,17 +66,7 @@ export function InlineNodes({ nodes }: { nodes: readonly ReleaseInline[] }) {
               </em>
             );
           case "link":
-            return (
-              <a
-                key={key}
-                href={node.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-sm font-medium text-brand-blue underline decoration-brand-blue/35 underline-offset-[3px] transition-colors duration-150 hover:decoration-brand-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/30 motion-reduce:transition-none"
-              >
-                <InlineNodes nodes={node.children} />
-              </a>
-            );
+            return <ReleaseLink key={key} node={node} />;
         }
       })}
     </>
@@ -162,15 +173,17 @@ function Block({ block }: { block: ReleaseBlock }) {
 }
 
 /** Rendered release notes, held to a readable measure. */
-export function ReleaseNotes({ source }: { source: string }) {
+export function ReleaseNotes({ source, showAddresses = false }: { source: string; showAddresses?: boolean }) {
   const blocks = useMemo(() => parseReleaseMarkdown(source), [source]);
   if (blocks.length === 0) return null;
   return (
-    <div className="max-w-[68ch]">
-      {blocks.map((block, position) => (
-        <Block key={`${block.kind}-${position}`} block={block} />
-      ))}
-    </div>
+    <ShowAddresses.Provider value={showAddresses}>
+      <div className="max-w-[68ch]">
+        {blocks.map((block, position) => (
+          <Block key={`${block.kind}-${position}`} block={block} />
+        ))}
+      </div>
+    </ShowAddresses.Provider>
   );
 }
 

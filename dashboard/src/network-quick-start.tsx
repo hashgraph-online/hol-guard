@@ -35,6 +35,11 @@ const stepText = (apps: string): Record<QuickStep, string> => ({
   send: "Send your question",
 });
 
+function marker(index: number, at: number) {
+  if (index < at) return "border-white bg-white text-brand-dark";
+  return index === at ? "border-white motion-safe:animate-pulse" : "border-white/40";
+}
+
 /** One question, one button. Guard does the setup and opens the conversation. */
 export function NetworkQuickStart({ apps, existing, navigate, manage, onStart, onLeave, onDone }: {
   apps: string[];
@@ -45,7 +50,8 @@ export function NetworkQuickStart({ apps, existing, navigate, manage, onStart, o
   manage?: () => void;
   onStart: () => void;
   onLeave: () => void;
-  onDone: (network: string) => void;
+  /** Opens that Cluster as an ordinary conversation, or the list when there is none to open. */
+  onDone: (network?: string) => void;
 }) {
   const names = new Intl.ListFormat("en").format(apps.map(app => localName(app, harnessDisplayName(app))));
   const several = apps.length > 1;
@@ -55,6 +61,7 @@ export function NetworkQuickStart({ apps, existing, navigate, manage, onStart, o
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [proofError, setProofError] = useState<string | null>(null);
   const run = useRef<QuickRun | null>(null);
+  const saved = useRef<QuickRun["draft"]>(undefined);
   const network = existing?.network_id, device = existing?.device_enrollment_ref ?? undefined;
   const field = useRef<HTMLTextAreaElement | null>(null);
   const focusQuestion = useCallback((node: HTMLTextAreaElement | null) => {
@@ -64,13 +71,25 @@ export function NetworkQuickStart({ apps, existing, navigate, manage, onStart, o
   const live = useRef<AbortController | null>(null);
   const leave = useRef(onLeave);
   useEffect(() => { leave.current = onLeave; });
-  useEffect(() => () => { live.current?.abort(); leave.current(); }, []);
+  useEffect(() => () => {
+    live.current?.abort();
+    // The screen can be hidden and shown again, so it must not come back mid-step.
+    setStep(null);
+    setGate(null);
+    leave.current();
+  }, []);
   useEffect(() => {
     if (!network || !device) return;
     const controller = new AbortController();
     // A setup that stopped halfway left its question in the Cluster.
     void requestContextWorkspace("workspace-access", { action: "cluster_draft", network_id: network, device_ref: device }, undefined, controller.signal)
-      .then(({ message }) => { if (typeof message === "string") setText(current => current || message); }).catch(() => {});
+      .then(({ revision, message, unconfirmed }) => {
+        if (typeof message !== "string" || typeof revision !== "string") return;
+        // A saved question that was never shown here must not be replaced unseen.
+        if (message && field.current?.value) return;
+        if (unconfirmed !== true) saved.current = { revision, message };
+        if (message) setText(message);
+      }).catch(() => {});
     return () => controller.abort();
   }, [network, device]);
 
@@ -113,9 +132,7 @@ export function NetworkQuickStart({ apps, existing, navigate, manage, onStart, o
     setError(null);
     setStep("checking");
     const last = run.current;
-    run.current = last
-      ? { ...last, message, saved: last.saved && last.message === message }
-      : { message, apps, joined: [], network, device };
+    run.current = last ? { ...last, message } : { message, apps, joined: [], network, device, draft: saved.current };
     onStart();
     const controller = live.current = new AbortController();
     try {
@@ -131,6 +148,7 @@ export function NetworkQuickStart({ apps, existing, navigate, manage, onStart, o
   const labels = stepText(names);
   const at = working ? quickSteps.indexOf(step) : -1;
   const made = run.current?.network;
+  const idle = error ? "Try again" : "Start";
   const does = `${existing ? "Adds" : "Makes a private Cluster on this computer, adds"} ${names} and turns on the notes ${several ? "they share" : "it keeps"}. The notes live in a folder called Guard Cluster in your home folder.`;
 
   return <>
@@ -142,7 +160,7 @@ export function NetworkQuickStart({ apps, existing, navigate, manage, onStart, o
           {quickSteps.map((id, index) => <li key={id} aria-current={index === at ? "step" : undefined}
             className={"flex min-h-11 items-center gap-3 text-base transition-opacity duration-300 " + (index > at ? "opacity-70" : "")}>
             <span aria-hidden="true" className={"grid size-6 shrink-0 place-items-center rounded-full border " +
-              (index < at ? "border-white bg-white text-brand-dark" : index === at ? "border-white motion-safe:animate-pulse" : "border-white/40")}>
+              marker(index, at)}>
               {index < at ? <HiMiniCheck className="size-4" /> : index === at && <span className="size-2 rounded-full bg-white" />}
             </span>
             <span>{labels[id]}{index < at && <span className="sr-only">, done</span>}</span>
@@ -172,8 +190,8 @@ export function NetworkQuickStart({ apps, existing, navigate, manage, onStart, o
         </div>
         {error && <p role="alert" className="max-w-2xl rounded-lg bg-white p-3 text-sm leading-6 text-brand-dark">{error.message}</p>}
         <div className="guard-hero-ctas flex flex-wrap gap-3">
-          <ActionButton type="submit" data-primary="true" disabled={step !== null}>{step ? "Checking…" : error ? "Try again" : "Start"}</ActionButton>
-          {error && made && !existing ? <ActionButton variant="outline" onClick={() => onDone(made)}>Open your Cluster</ActionButton>
+          <ActionButton type="submit" data-primary="true" disabled={step !== null}>{step ? "Checking…" : idle}</ActionButton>
+          {error && (made || error.open) ? <ActionButton variant="outline" onClick={() => onDone(made)}>{made ? "Open your Cluster" : "See your Clusters"}</ActionButton>
             : !existing && <ActionButton variant="outline" onClick={() => navigate("/clusters/join")}>Join a Cluster</ActionButton>}
         </div>
         <p className="max-w-2xl text-sm leading-6 text-white/80">
@@ -183,6 +201,7 @@ export function NetworkQuickStart({ apps, existing, navigate, manage, onStart, o
     </BrandHero>
     {!working && <div className="text-sm leading-6 text-slate-600">
       <p className="max-w-3xl"><span className="font-semibold text-brand-dark">What Start does.</span> {does}</p>
+      {network && <button type="button" onClick={() => onDone(network)} className={link}>Choose agents yourself</button>}
       {!existing && <div className="flex flex-wrap gap-x-6">
         <button type="button" onClick={() => navigate("/clusters/new")} className={link}>Set it up step by step instead</button>
         {manage && <button type="button" onClick={manage} className={link}>Devices and agents</button>}
@@ -197,7 +216,7 @@ export function NetworkQuickStart({ apps, existing, navigate, manage, onStart, o
 /** What someone sees before they have any Cluster. */
 export function FirstCluster({ status, navigate, refresh, manage, ...run }: {
   status: AgentNetworkLocalStatus | null; navigate: (path: string) => void; refresh: () => void; manage: () => void;
-  onStart: () => void; onLeave: () => void; onDone: (network: string) => void;
+  onStart: () => void; onLeave: () => void; onDone: (network?: string) => void;
 }) {
   const apps = status?.startable_apps;
   return apps?.length && status?.enrollment_auth === "cloud_dpop_v1"

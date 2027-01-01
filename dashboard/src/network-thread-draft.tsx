@@ -119,8 +119,8 @@ export function useThreadDraft(network: string, device: string, composer: RefObj
           display(offer);
           setOffer("");
           setState("saved");
-        }}>Resume draft</ActionButton>
-        <ActionButton variant="quiet" disabled={state === "saving"} onClick={() => void discard()}>Discard draft</ActionButton>
+        }}>{uncertain ? "Use the same question" : "Resume draft"}</ActionButton>
+        <ActionButton variant="quiet" disabled={state === "saving"} onClick={() => void discard()}>{uncertain ? "Write a new one" : "Discard draft"}</ActionButton>
       </div>
       {state === "failed" && <p role="alert">Couldn’t discard this draft. Reopen the cluster to check it.</p>}
     </div>

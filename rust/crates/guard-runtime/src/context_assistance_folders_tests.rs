@@ -273,3 +273,31 @@ fn starter_is_private_and_made_only_for_its_own_path() {
     create_starter(&linked, &linked);
     assert!(!root.join("missing").exists(), "a link is never followed");
 }
+
+#[test]
+fn starter_is_offered_only_when_absent_or_a_plain_folder() {
+    let (_dir, root) = root();
+    let absent = root.join("absent");
+    assert_eq!(offered(absent.clone()), Some(absent.clone()));
+    assert!(!absent.exists(), "offering a folder never makes it");
+    let file = root.join("file");
+    fs::write(&file, "mine").unwrap();
+    assert_eq!(offered(file), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn starter_is_not_offered_when_others_can_open_it_or_it_is_a_link() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, root) = root();
+    let folder = root.join(STARTER);
+    fs::create_dir(&folder).unwrap();
+    for (mode, allowed) in [(0o700, true), (0o750, false), (0o707, false)] {
+        fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
+        assert_eq!(offered(folder.clone()).is_some(), allowed, "{mode:o}");
+    }
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    let linked = root.join("linked");
+    link(&folder, &linked);
+    assert_eq!(offered(linked), None);
+}

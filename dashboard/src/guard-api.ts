@@ -2696,8 +2696,8 @@ export type AgentNetworkLocalStatus = {
   broker: string;
 };
 
-export async function fetchAgentNetworkStatus(): Promise<AgentNetworkLocalStatus> {
-  const status = await readJson<AgentNetworkLocalStatus>("/v1/agent-network/status");
+export async function fetchAgentNetworkStatus(signal?: AbortSignal): Promise<AgentNetworkLocalStatus> {
+  const status = await readJson<AgentNetworkLocalStatus>("/v1/agent-network/status", signal && { signal });
   // Keep removal notices addressable without offering these Clusters in any picker.
   const removed = status.local_networks?.filter(n => n.membership_removed);
   if (!removed?.length) return status;
@@ -2881,9 +2881,10 @@ export async function listAgentNetworkMembershipUpdates(networkId: string): Prom
   return readJson(`/v1/agent-network/membership-updates?${query}`);
 }
 
-export async function createAgentNetwork(displayName: string): Promise<{ network_id: string; device_key_id: string; device_fingerprint: string; join_uri: string; invite: AgentNetworkInvite }> {
+export async function createAgentNetwork(displayName: string, signal?: AbortSignal): Promise<{ network_id: string; device_key_id: string; device_fingerprint: string; join_uri: string; invite: AgentNetworkInvite }> {
   return readJson("/v1/agent-network/networks", {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ display_name: displayName }),
   });
@@ -3055,8 +3056,8 @@ export type AgentNetworkAgent = {
   last_seen_at: string;
 };
 
-export async function fetchAgentNetworkAgents(): Promise<{ items: AgentNetworkAgent[]; recovery_required: boolean }> {
-  return readJson<{ items: AgentNetworkAgent[]; recovery_required: boolean }>("/v1/agent-network/agents");
+export async function fetchAgentNetworkAgents(signal?: AbortSignal): Promise<{ items: AgentNetworkAgent[]; recovery_required: boolean }> {
+  return readJson<{ items: AgentNetworkAgent[]; recovery_required: boolean }>("/v1/agent-network/agents", signal && { signal });
 }
 
 export async function registerAgentNetworkAgent(input: { network_id: string; device_ref: string; local_app: string } | {
@@ -3067,10 +3068,10 @@ export async function registerAgentNetworkAgent(input: { network_id: string; dev
   fingerprint_sha256: string;
   capability_digest: string;
   public_key: string;
-}): Promise<{ agent_id: string; network_id: string; state: string; deduplicated: boolean }> {
+}, signal?: AbortSignal): Promise<{ agent_id: string; network_id: string; state: string; deduplicated: boolean }> {
   return readJson("/v1/agent-network/agents", {
     method: "POST",
-    signal: AbortSignal.timeout(20_000),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
@@ -3178,7 +3179,7 @@ export type GuardSettingsUpdate = Omit<Partial<GuardSettings>, "harness_postures
   harness_watch_untimed?: boolean;
 };
 
-export async function updateSettings(settings: GuardSettingsUpdate): Promise<GuardSettingsPayload> {
+export async function updateSettings(settings: GuardSettingsUpdate, proof?: { currentPassword?: string; totpCode?: string }): Promise<GuardSettingsPayload> {
   if (isGuardDemoMode()) {
     const current = await fetchSettings();
     const { harness_postures: posturePatch, harness_cigar: cigarPatch, harness_watch_untimed: _untimed, ...rest } = settings;
@@ -3202,7 +3203,9 @@ export async function updateSettings(settings: GuardSettingsUpdate): Promise<Gua
       "Content-Type": "application/json",
       ...guardAuthHeaders()
     },
-    body: JSON.stringify({ settings })
+    body: JSON.stringify({ settings,
+      ...(proof?.currentPassword ? { approval_password: proof.currentPassword } : {}),
+      ...(proof?.totpCode ? { approval_totp_code: proof.totpCode } : {}) })
   });
 }
 
