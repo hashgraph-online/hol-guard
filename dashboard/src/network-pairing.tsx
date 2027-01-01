@@ -259,7 +259,7 @@ export const clusterJoinLink = "hol-guard-desktop://networks/join";
 const joinInstructions = `Join my Cluster in HOL Guard.
 
 New to HOL Guard? Install it first: https://hol.org/guard/install
-If you don’t see Clusters in the menu, choose Try alpha updates at the bottom of it and update.
+If you don’t see Clusters in the menu, choose Try alpha updates at the bottom of it and update. Then turn on Agent Clusters in Settings → Experimental features.
 
 Then open this link and choose Create join request:
 ${clusterJoinLink}

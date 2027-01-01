@@ -1,7 +1,7 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, F as fetchWithGuardAuth, f as fetchContextAssistance, v as fetchSettings, l as listContextWorkspaces, y as controlContextAssistance, cp as manageContextWorkspace, co as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { d as loadCigarVersionsData, c as cigarBusyHold, s as sameCigarPreferences, a as saveCigarPreference, b as activateAndVerifyCigar, i as isCigarProofError } from "./index-fYkcli2d.js";
 import { f as readRecentProjects, R as RECENT_PROJECTS_KEY, h as rememberProject, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel } from "./project-files-picker-BQ7IxAIC.js";
-import { c as canExpand, b as projectReviewText, d as projectNames, t as teamFolderLabel, e as canEnableNotes, n as needsRoom, f as activeProjects, g as notesChange, h as reusableProjects, s as setupClusterTeam, i as confirmedProject, j as projectLimitHelp } from "./network-workspace-fAwGL9Wf.js";
+import { c as canExpand, b as projectReviewText, d as projectNames, t as teamFolderLabel, e as canEnableNotes, n as needsRoom, f as activeProjects, g as notesChange, h as reusableProjects, s as setupClusterTeam, i as confirmedProject, j as projectLimitHelp } from "./network-workspace-Bm_TogEB.js";
 import { C as CloudConnector } from "./network-cloud-connector-CyIdtWNT.js";
 import "./workspace-model-BB4u2Iu2.js";
 import "./connect-guard-cloud-button-CwuvcfQj.js";

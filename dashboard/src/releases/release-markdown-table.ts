@@ -28,21 +28,27 @@ export function startsTable(lines: readonly string[], start: number): boolean {
   const rule = lines[start + 1];
   if (!lines[start].includes("|") || !rule?.includes("|") || !/^[\s|:-]+$/.test(rule)) return false;
   const columns = readCells(rule);
-  return columns.length <= MAX_COLUMNS && columns.every((cell) => /^:?-+:?$/.test(cell)) &&
+  return columns.length > 0 && columns.length <= MAX_COLUMNS && columns.every((cell) => /^:?-+:?$/.test(cell)) &&
     readCells(lines[start]).length === columns.length;
 }
 
 /**
  * The table at `start`, as the text of each cell. A row with too many cells
- * keeps the extra ones in its last column rather than losing them.
+ * keeps the extra ones in its last column rather than losing them, and a short
+ * one is filled out. A line that `endsTable` starts something else.
  */
-export function readTable(lines: readonly string[], start: number): { header: string[]; rows: string[][]; next: number } {
+export function readTable(
+  lines: readonly string[],
+  start: number,
+  endsTable: (line: string) => boolean,
+): { header: string[]; rows: string[][]; next: number } {
   const header = readCells(lines[start]);
   const rows: string[][] = [];
   let next = start + 2;
-  while (next < lines.length && rows.length < MAX_ROWS && lines[next].includes("|")) {
+  while (next < lines.length && rows.length < MAX_ROWS && lines[next].includes("|") && !endsTable(lines[next])) {
     const cells = readCells(lines[next]);
-    rows.push([...cells.slice(0, header.length - 1), cells.slice(header.length - 1).join(" | ")]);
+    const last = header.length - 1;
+    rows.push(header.map((_, column) => (column < last ? cells[column] ?? "" : cells.slice(last).join(" | "))));
     next += 1;
   }
   return { header, rows, next };

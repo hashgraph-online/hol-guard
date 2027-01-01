@@ -237,9 +237,23 @@ const PUBLISHED_NOTES = [
   ]);
   assert.equal(releaseMarkdownToText("| A | B |\n|---|---|\n| 1 | 2 |"), "A B 1 2");
 }
-for (const text of ["a | b", "ls | wc\n---", "| a | b |\n|---|", "x || y\n--||--"]) {
+for (const text of ["a | b", "ls | wc\n---", "| a | b |\n|---|", "x || y\n--||--", "|\n|", "|\n|\na | b"]) {
   assert.equal(only(parseReleaseMarkdown(text, true), "table").length, 0, text);
 }
+// A row missing several cells still fills every column.
+assert.deepEqual(
+  only(parseReleaseMarkdown("|a|b|c|d|\n|-|-|-|-|\n|1|2|\n|3|"), "table")[0].rows.map((row) => row.map(flatten)),
+  [["1", "2", "", ""], ["3", "", "", ""]],
+);
+// Whatever follows a table keeps its own shape, bars and all.
+for (const [line, kind] of [["### Inputs | Outputs", "heading"], ["- Run `a | b`", "list"], ["> this | that", "quote"]]) {
+  const blocks = parseReleaseMarkdown("|a|b|\n|-|-|\n|1|2|\n" + line, true);
+  assert.deepEqual(blocks.map((block) => block.kind), ["table", kind], line);
+}
+assert.deepEqual(
+  parseReleaseMarkdown("- Summary\n|a|b|\n|-|-|\n|1|2|", true).map((block) => block.kind),
+  ["list", "table"],
+);
 {
   const blocks = parseReleaseMarkdown("|a|b|\n|-|-|\n" + "|1|2|\n".repeat(600));
   assert.equal(only(blocks, "table")[0].rows.length, 500);

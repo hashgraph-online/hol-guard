@@ -28,7 +28,7 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
       ...(done || (made.ended && made.earlier.length) ? { follow_up_scopes: participants.map(app => "scope-" + app) } : {}), message: question.message, participants, folders: participants.map(() => starter),
       replies: made.replies, next: participants[made.replies.length] ?? null, requested: true, ...(made.ended ? { ended: true } : {}) };
   };
-  const hold = { send: undefined as Promise<void> | undefined, read: undefined as Promise<void> | undefined, failSend: false, loseSend: false, loseCreate: false, statusDown: false };
+  const hold = { send: undefined as Promise<void> | undefined, read: undefined as Promise<void> | undefined, roster: undefined as Promise<void> | undefined, failSend: false, loseSend: false, loseCreate: false, statusDown: false };
   let saved = { revision: revision(0), message: options.draft ?? "", unconfirmed: options.unconfirmed ?? false };
   const result = (value: unknown) => ({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: value } });
   const scope = (app: string) => ({ workspace: starter, app, scope_id: "scope-" + app, sources: [], policy_revision: "f".repeat(64),
@@ -104,7 +104,8 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
       local_app_setup: true, can_start_codex: true, can_start_omp: true }] : [],
   } }));
   const item = (app: string) => ({ network_id: "home", agent_id: "local-" + app, state: "local", provider: app, display_name: "This device", fingerprint_prefix: "" });
-  await page.route("**/v1/agent-network/agents", route => {
+  await page.route("**/v1/agent-network/agents", async route => {
+    if (route.request().method() !== "POST") await hold.roster;
     if (route.request().method() !== "POST") return route.fulfill({ json: { items: made.apps.map(item), recovery_required: false } });
     const app = route.request().postDataJSON().local_app;
     made.apps.push(app);
@@ -285,8 +286,15 @@ test("coming back shows the conversation is opening, then a table that fits a ph
   const table = "| Day | Dinner | Time | Ingredients |\n|---|---|---|---|\n| Monday | **Soup** | 20 minutes | Carrots, onions, lentils |";
   made.replies.push({ app: "codex", text: "Soup." }, { app: "omp", text: table });
   let open!: () => void;
+  let list!: () => void;
   hold.read = new Promise(resolve => { open = resolve; });
+  hold.roster = new Promise(resolve => { list = resolve; });
   await page.reload();
+  await expect(page.getByText("Opening the conversation…")).toBeVisible();
+  await expect(page.getByText("Ask your agents")).toHaveCount(0);
+  const listed = page.waitForResponse("**/v1/agent-network/agents");
+  list();
+  await listed;
   await expect(page.getByText("Opening the conversation…")).toBeVisible();
   await expect(page.getByText("Ask your agents")).toHaveCount(0);
   open();

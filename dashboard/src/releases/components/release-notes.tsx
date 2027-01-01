@@ -139,7 +139,7 @@ const HEADING_CLASS: Record<1 | 2 | 3, string> = {
 function Table({ block }: { block: Extract<ReleaseBlock, { kind: "table" }> }) {
   return (
     <div role="region" aria-label="Table" tabIndex={0} className="my-4 overflow-x-auto rounded-sm">
-      <table className="w-full border-collapse whitespace-normal text-left text-sm leading-6 text-brand-dark/80">
+      <table className="w-full border-collapse text-left text-sm leading-6 text-brand-dark/80">
         <thead>
           <tr className="border-b border-brand-dark/20">
             {block.header.map((cell, position) => (

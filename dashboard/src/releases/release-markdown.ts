@@ -386,7 +386,7 @@ export function parseReleaseMarkdown(source: string, asWritten = false): Release
     }
 
     if (startsTable(lines, index)) {
-      const table = readTable(lines, index);
+      const table = readTable(lines, index, (row) => startsBlock(row) || !!listMarker(row));
       blocks.push({ kind: "table", header: table.header.map(inline), rows: table.rows.map((row) => row.map(inline)) });
       index = table.next;
       continue;
@@ -455,7 +455,8 @@ function readList(lines: string[], start: number, asWritten: boolean, depth = 0)
       index < lines.length &&
       lines[index].trim() &&
       !listMarker(lines[index]) &&
-      !startsBlock(lines[index])
+      !startsBlock(lines[index]) &&
+      !startsTable(lines, index)
     ) {
       // Indentation past the bullet's own text belongs to what was written.
       const own = Math.min(line.length - marker.text.length, lines[index].search(/\S/));
