@@ -40,6 +40,32 @@ fn attach_confirmations(state: &State, network: &Network, epoch: u64, item: &mut
     }
 }
 
+/// Apps with settings in this home folder, whether or not Guard protects them.
+/// A hint for what to offer. It reads no settings and grants nothing.
+#[cfg(any(
+    all(target_os = "macos", feature = "agent_network_mls"),
+    all(test, unix)
+))]
+fn used_apps(home: &Path) -> Vec<&'static str> {
+    [
+        ("claude-code", ".claude.json"),
+        ("codex", ".codex"),
+        ("cursor", ".cursor"),
+        ("gemini", ".gemini"),
+        ("grok", ".grok"),
+        ("muse", ".config/muse"),
+        ("omp", ".omp"),
+    ]
+    .into_iter()
+    .filter(|(_, path)| {
+        home.join(path)
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_dir() || (path.ends_with(".json") && m.is_file()))
+    })
+    .map(|(app, _)| app)
+    .collect()
+}
+
 // Local inventory only. These hints never select an executable or confer access.
 #[cfg(any(target_os = "macos", all(test, unix)))]
 fn desktop_apps(root: &Path) -> Vec<&'static str> {
@@ -66,6 +92,19 @@ fn desktop_apps(root: &Path) -> Vec<&'static str> {
             .then_some(id)
         })
         .collect()
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn apps_are_offered_once_they_have_settings_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    assert!(used_apps(home).is_empty());
+    std::fs::write(home.join(".claude.json"), "{}").unwrap();
+    std::fs::create_dir(home.join(".cursor")).unwrap();
+    // A plain file where an app keeps its folder says nothing about that app.
+    std::fs::write(home.join(".gemini"), "").unwrap();
+    assert_eq!(used_apps(home), ["claude-code", "cursor"]);
 }
 
 #[cfg(all(test, unix))]
@@ -205,6 +244,9 @@ pub(crate) fn status(home: &Path, local_dashboard: bool) -> (u16, Value) {
                 .into_iter()
                 .filter(|app| crate::swarm_op::cluster_launcher(app).is_some())
                 .collect::<Vec<_>>());
+            if let Some(user) = crate::browser_driver_connect::Environment::current() {
+                body["used_apps"] = json!(used_apps(&user.home));
+            }
         }
     }
     (200, body)

@@ -38,7 +38,7 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
     }
     let removing = matches!(action, "preview_remove" | "remove");
     let apply = match action {
-        "preview" | "preview_remove" if input.len() == 4 => false,
+        "check" | "preview" | "preview_remove" if input.len() == 4 => false,
         "apply" | "remove"
             if input.keys().all(|key| {
                 matches!(
@@ -182,6 +182,15 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
             json!({"state":state, "removable":configured && removal().is_some()}),
         ));
     };
+    // Looking must not replace a review that is open on another page.
+    if action == "check" {
+        let state = if configured {
+            "configured"
+        } else {
+            "not_added"
+        };
+        return Some((200, json!({"state":state})));
+    }
     let epoch = network_epoch(home).ok()?;
     let binding: [u8; 32] = Sha256::new()
         .chain_update(

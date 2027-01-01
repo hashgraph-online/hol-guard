@@ -6,10 +6,10 @@ use crate::agent_network_local::local_app_ids;
 use crate::context_assistance_agents::{valid_thread_text as valid, Input};
 use std::time::Instant;
 
-#[path = "context_assistance_inbox_round.rs"]
-pub(crate) mod inbox;
 #[path = "context_assistance_cluster_ask.rs"]
 pub(crate) mod ask;
+#[path = "context_assistance_inbox_round.rs"]
+pub(crate) mod inbox;
 
 #[cfg(unix)]
 #[path = "context_assistance_local_round.rs"]
@@ -37,6 +37,7 @@ type ThreadRequest = (
     Option<(String, String)>,
     Option<inbox::Plan>,
     Option<String>,
+    bool,
 );
 
 pub(super) struct Conversation {
@@ -177,11 +178,10 @@ impl Engine {
         runtime: &mut VerifiedRuntime,
         network: String,
         device: String,
-        participants: Vec<(String, String)>,
-        (message, accepted, inboxes, continues): ThreadRequest,
+        mut participants: Vec<(String, String)>,
+        (message, accepted, inboxes, continues, from_app): ThreadRequest,
         attachment: Option<Selection>,
     ) -> Result<Value, RuntimeError> {
-        let mut participants = participants;
         if let Some(plan) = &inboxes {
             if !(1..=2).contains(&plan.routes.len()) {
                 return Err(RuntimeError::RequestInvalid);
@@ -290,7 +290,7 @@ impl Engine {
                 attachment,
                 replies: Vec::new(),
                 requested: false,
-                from_app: false,
+                from_app,
                 receipts_only: false,
                 #[cfg(unix)]
                 pending_turns: local,

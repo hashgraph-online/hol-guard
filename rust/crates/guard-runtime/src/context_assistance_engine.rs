@@ -67,7 +67,7 @@ mod network_work;
 #[path = "context_assistance_engine_thread.rs"]
 mod thread;
 #[cfg(feature = "agent_network_mls")]
-pub(crate) use thread::ask::offered as cluster_ask_offered;
+pub(crate) use thread::ask as cluster_ask;
 
 struct Scope {
     root: SourceRoot,
@@ -133,8 +133,6 @@ pub(crate) struct Engine {
     agents: crate::context_assistance_agents::Sessions,
     #[cfg(feature = "agent_network_mls")]
     threads: BTreeMap<String, thread::Conversation>,
-    #[cfg(feature = "agent_network_mls")]
-    asked: VecDeque<std::time::Instant>,
     #[cfg(target_os = "macos")]
     execution_lane: Option<execution::Lane>,
     cache: Option<guard_context_assistance::EvidenceCache>,
@@ -208,8 +206,6 @@ impl Engine {
             agents: Default::default(),
             #[cfg(feature = "agent_network_mls")]
             threads: Default::default(),
-            #[cfg(feature = "agent_network_mls")]
-            asked: Default::default(),
             #[cfg(target_os = "macos")]
             execution_lane: None,
             cache: None,
@@ -290,14 +286,14 @@ impl Engine {
                     network_id,
                     device_ref,
                     participants,
-                    (message, draft, inboxes, continues),
+                    (message, draft, inboxes, continues, false),
                     attachment,
                 )
             }
             #[cfg(feature = "agent_network_mls")]
-            Request::ClusterAsk { .. }
-            | Request::AllowClusterAsk { .. }
-            | Request::StopClusterAsk { .. } => self.cluster_ask_request(request),
+            Request::AllowClusterAsk { .. } | Request::StopClusterAsk { .. } => {
+                self.cluster_ask_request(runtime, request)
+            }
             #[cfg(feature = "agent_network_mls")]
             Request::ClusterThread { network_id } => self.thread_status(runtime, &network_id),
             #[cfg(feature = "agent_network_mls")]

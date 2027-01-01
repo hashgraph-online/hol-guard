@@ -39,11 +39,8 @@ impl Service {
         self.wake_and_wait(home, |settings| settings.effective.features.agent_context);
         let (actor, generation) = {
             let mut state = lock(&self.state)?;
-            let ready = state.settings.requested.enabled
-                && state.settings.effective.enabled
-                && state.settings.verification_permitted
-                && state.settings.diagnostic.is_none()
-                && state.settings.effective.features.agent_context
+            let permitted = state.permitted() && state.settings.effective.features.agent_context;
+            let ready = permitted
                 && state
                     .runtime
                     .as_ref()
@@ -52,7 +49,8 @@ impl Service {
                 drop(state);
                 // Listed even while the worker starts; the call waits for it.
                 #[cfg(feature = "agent_network_mls")]
-                let asks = crate::context_assistance_engine::cluster_ask_offered(home);
+                let asks =
+                    permitted && crate::context_assistance_engine::cluster_ask::offered(home);
                 #[cfg(not(feature = "agent_network_mls"))]
                 let asks = false;
                 return Ok(

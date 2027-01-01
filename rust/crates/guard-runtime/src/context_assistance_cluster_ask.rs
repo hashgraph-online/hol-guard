@@ -4,9 +4,11 @@
 use super::*;
 use serde::Serialize;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const WINDOW: Duration = Duration::from_secs(3600);
+const WINDOW: u64 = 3600;
+/// A lost reply makes an app send the same question again this soon.
+const RETRY: u64 = 120;
 /// Each question starts a paid turn in every answering app.
 const PER_WINDOW: usize = 30;
 
@@ -20,6 +22,19 @@ struct Consent {
     workspace: PathBuf,
     root: String,
     apps: Vec<String>,
+    /// The saved registrations. An app removed and added again needs a new choice.
+    ids: Vec<String>,
+}
+
+/// A question an app started. Only these can be read or followed up by an app,
+/// so a conversation from the dashboard stays there.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Asked {
+    at: u64,
+    question: String,
+    /// Recognizes a repeat without keeping the text.
+    digest: String,
 }
 
 /// One Cluster answers apps at a time, so an app never has to choose. The key
@@ -44,6 +59,61 @@ fn save(home: &Path, consent: Option<&Consent>) -> Result<(), RuntimeError> {
     })
 }
 
+/// Kept across restarts, so a new worker does not start a new allowance.
+fn log_key() -> String {
+    format!(
+        "cluster_round_v1_{:x}",
+        Sha256::digest(b"cluster-ask-log\0")
+    )
+}
+
+fn asked(home: &Path) -> Result<Vec<Asked>, RuntimeError> {
+    let value = draft::locked(home, || draft::stored(home, &log_key()))?;
+    if value.is_null() {
+        return Ok(Vec::new());
+    }
+    serde_json::from_value(value).map_err(|_| RuntimeError::StorageRepairRequired)
+}
+
+fn record(home: &Path, mut log: Vec<Asked>, entry: Asked) -> Result<(), RuntimeError> {
+    log.push(entry);
+    log.drain(..log.len().saturating_sub(PER_WINDOW));
+    draft::locked(home, || {
+        draft::persist(home, &log_key(), &json!(log), 64 * 1024)
+    })
+}
+
+fn now() -> Result<u64, RuntimeError> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .map_err(|_| RuntimeError::ContextStale)
+}
+
+fn within(entry: &Asked, now: u64, window: u64) -> bool {
+    now.checked_sub(entry.at).is_some_and(|age| age < window)
+}
+
+fn full(log: &[Asked], now: u64) -> bool {
+    log.iter().filter(|e| within(e, now, WINDOW)).count() >= PER_WINDOW
+}
+
+fn digest(text: &str, continues: Option<&str>) -> String {
+    format!("{:x}", Sha256::digest(json!([text, continues]).to_string()))
+}
+
+/// Whether Guard's secret scan read all of the question and found nothing.
+fn clean(text: &str) -> bool {
+    let limit = Instant::now() + Duration::from_secs(2);
+    let scan = guard_scanner::scan_text(text, true, false, text.len(), Some(limit));
+    !scan.budget_exhausted && scan.bytes_scanned == text.len() && scan.matches.is_empty()
+}
+
+fn gone(question: &str) -> Value {
+    json!({"status":"gone","question_id":question,"answers":[],
+        "next_step":"This question is no longer available. Ask again, without a question_id, if the answer is still needed."})
+}
+
 /// The saved choice, while the same person still has the same Cluster and
 /// every answering app in it.
 fn current(home: &Path) -> Result<Option<Consent>, RuntimeError> {
@@ -53,7 +123,8 @@ fn current(home: &Path) -> Result<Option<Consent>, RuntimeError> {
     let apps: Vec<_> = consent.apps.iter().map(String::as_str).collect();
     let owner = crate::agent_network_local::draft_scope(home, &consent.network, &consent.device);
     let live = owner.as_deref() == Some(consent.owner.as_str())
-        && local_app_ids(home, &consent.network, &consent.device, &apps).is_some();
+        && local_app_ids(home, &consent.network, &consent.device, &apps).as_ref()
+            == Some(&consent.ids);
     Ok(live.then_some(consent))
 }
 
@@ -61,6 +132,31 @@ fn current(home: &Path) -> Result<Option<Consent>, RuntimeError> {
 /// the worker nor grants anything.
 pub(crate) fn offered(home: &Path) -> bool {
     current(home).is_ok_and(|consent| consent.is_some())
+}
+
+/// What the dashboard shows. It reads only the saved choice, so a person can
+/// see it while Guard's context is turned off.
+pub(crate) fn status(home: &Path, network: &str, device: &str) -> Result<Value, RuntimeError> {
+    if crate::agent_network_local::draft_scope(home, network, device).is_none() {
+        return Err(RuntimeError::ScopeDenied);
+    }
+    Ok(match current(home)? {
+        Some(c) if c.network == network => {
+            json!({"state":"on","apps":c.apps,"workspace":c.workspace})
+        }
+        Some(_) => json!({"state":"another_cluster"}),
+        None => json!({"state":"off"}),
+    })
+}
+
+/// Turns asking off without needing a worker. Turning it off in one Cluster
+/// must not silence another one. A choice that can't be read is cleared too.
+pub(crate) fn withdraw(home: &Path, network: &str) -> Result<Value, RuntimeError> {
+    let other = |consent: Option<Consent>| consent.is_none_or(|c| c.network != network);
+    if !saved(home).is_ok_and(other) {
+        save(home, None)?;
+    }
+    Ok(json!({"state":"off"}))
 }
 
 fn launchable(app: &str) -> bool {
@@ -73,22 +169,11 @@ fn launchable(app: &str) -> bool {
     }
 }
 
-fn admit(asked: &mut VecDeque<Instant>, now: Instant) -> bool {
-    while asked
-        .front()
-        .is_some_and(|at| now.saturating_duration_since(*at) >= WINDOW)
-    {
-        asked.pop_front();
-    }
-    if asked.len() >= PER_WINDOW {
-        return false;
-    }
-    asked.push_back(now);
-    true
-}
-
 /// What the asking app sees. Folders, notes and ids of other people stay out.
 fn answers(thread: &Value, question: &str) -> Value {
+    if thread.is_null() {
+        return gone(question);
+    }
     if thread["thread_id"] != question {
         return json!({"status":"replaced","question_id":question,"answers":[],
             "next_step":"A newer question took its place. Ask again if the answer is still needed."});
@@ -110,41 +195,38 @@ fn answers(thread: &Value, question: &str) -> Value {
         "waiting_for":thread["next"],"next_step":next_step})
 }
 
+fn started(question: &str, apps: &[String]) -> Value {
+    json!({"status":"asked","question_id":question,"answering":apps,
+        "next_step":"Call read_cluster_answer with this question_id to get the answers."})
+}
+
 impl Engine {
-    pub(crate) fn cluster_ask_request(&mut self, request: Request) -> Result<Value, RuntimeError> {
+    pub(crate) fn cluster_ask_request(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        request: Request,
+    ) -> Result<Value, RuntimeError> {
         match request {
-            Request::ClusterAsk {
-                network_id,
-                device_ref,
-            } => self.cluster_ask(&network_id, &device_ref),
             Request::AllowClusterAsk {
                 network_id,
                 device_ref,
                 workspace,
                 apps,
-            } => self.allow_cluster_ask(network_id, device_ref, workspace, apps),
-            Request::StopClusterAsk { network_id } => self.stop_cluster_ask(&network_id),
+            } => self.allow_cluster_ask(runtime, network_id, device_ref, workspace, apps),
+            Request::StopClusterAsk { network_id } => {
+                let state = withdraw(&self.home, &network_id)?;
+                self.end_app_question(runtime, &network_id);
+                Ok(state)
+            }
             _ => Err(RuntimeError::RequestInvalid),
         }
-    }
-
-    fn cluster_ask(&mut self, network: &str, device: &str) -> Result<Value, RuntimeError> {
-        if crate::agent_network_local::draft_scope(&self.home, network, device).is_none() {
-            return Err(RuntimeError::ScopeDenied);
-        }
-        Ok(match current(&self.home)? {
-            Some(c) if c.network == network => {
-                json!({"state":"on","apps":c.apps,"workspace":c.workspace})
-            }
-            Some(_) => json!({"state":"another_cluster"}),
-            None => json!({"state":"off"}),
-        })
     }
 
     /// A person's choice from the approval-gated dashboard route. It can only
     /// name projects that person already opened for these apps.
     fn allow_cluster_ask(
         &mut self,
+        runtime: &mut VerifiedRuntime,
         network: String,
         device: String,
         workspace: PathBuf,
@@ -153,11 +235,12 @@ impl Engine {
         let names: Vec<_> = apps.iter().map(String::as_str).collect();
         if !(1..=4).contains(&apps.len())
             || names.iter().collect::<BTreeSet<_>>().len() != apps.len()
-            || local_app_ids(&self.home, &network, &device, &names).is_none()
             || !apps.iter().all(|app| launchable(app))
         {
             return Err(RuntimeError::ScopeDenied);
         }
+        let ids = local_app_ids(&self.home, &network, &device, &names)
+            .ok_or(RuntimeError::ScopeDenied)?;
         let owner = crate::agent_network_local::draft_scope(&self.home, &network, &device)
             .ok_or(RuntimeError::ScopeDenied)?;
         let root = SourceRoot::inspect(&workspace)?.identity_digest();
@@ -168,21 +251,36 @@ impl Engine {
             workspace,
             root,
             apps,
+            ids,
         };
         for app in &consent.apps {
             self.answering_scope(&consent, app)
                 .ok_or(RuntimeError::ScopeDenied)?;
         }
+        let before = saved(&self.home).ok().flatten();
         save(&self.home, Some(&consent))?;
+        // A question under the earlier choice must not outlive it.
+        if let Some(before) = before.filter(|before| *before != consent) {
+            self.end_app_question(runtime, &before.network);
+        }
         Ok(json!({"state":"on","apps":consent.apps,"workspace":consent.workspace}))
     }
 
-    fn stop_cluster_ask(&mut self, network: &str) -> Result<Value, RuntimeError> {
-        // Turning it off in one Cluster must not silence another one.
-        if saved(&self.home)?.is_some_and(|consent| consent.network == network) {
-            save(&self.home, None)?;
+    fn end_app_question(&mut self, runtime: &mut VerifiedRuntime, network: &str) {
+        let running = self.threads.get(network);
+        if running.is_some_and(|t| t.from_app && !t.ended()) {
+            self.end_thread(runtime, network, false);
         }
-        Ok(json!({"state":"off"}))
+    }
+
+    /// Projects opened for a question that never started.
+    fn close_projects(&mut self, runtime: &mut VerifiedRuntime, opened: &[String]) {
+        for id in opened {
+            if let Some(mut scope) = self.scopes.remove(id) {
+                scope.clear_contexts();
+                let _ = close_graph(runtime, &mut scope.graph);
+            }
+        }
     }
 
     /// Taking back a project an app answers from also ends this choice, so the
@@ -223,48 +321,86 @@ impl Engine {
         if !valid(&text) {
             return Err(RuntimeError::RequestInvalid);
         }
+        if !clean(&text) {
+            return Ok(json!({"status":"not_sent",
+                "next_step":"This looks like it contains a password or key, so Guard did not send it. Remove it and ask again."}));
+        }
+        let (log, at) = (asked(&self.home)?, now()?);
+        if let Some(question) = &continues {
+            if !log.iter().any(|entry| entry.question == *question) {
+                return Ok(gone(question));
+            }
+        }
+        let digest = digest(&text, continues.as_deref());
         self.retire_threads(runtime, false);
-        if self
-            .threads
-            .get(&consent.network)
-            .is_some_and(|t| !t.ended())
-        {
+        let running = self.threads.get(&consent.network);
+        let busy = running.is_some_and(|t| !t.ended());
+        let repeat = log.last().filter(|entry| {
+            entry.digest == digest
+                && (busy || within(entry, at, RETRY))
+                && running.is_some_and(|t| t.id == entry.question)
+        });
+        if let Some(entry) = repeat {
+            return Ok(started(&entry.question, &consent.apps));
+        }
+        if busy {
             return Ok(json!({"status":"busy",
                 "next_step":"The Cluster is still answering another question. Wait a moment, then ask again."}));
         }
-        if !admit(&mut self.asked, Instant::now()) {
+        if full(&log, at) {
             return Ok(json!({"status":"paused",
                 "next_step":"Apps asked this Cluster many questions in the last hour. Tell the user and try again later."}));
         }
+        let network = consent.network.clone();
+        let mut opened = Vec::new();
+        let result = self
+            .start_question(runtime, &consent, text, continues, &mut opened)
+            .and_then(|question| {
+                let entry = Asked {
+                    at,
+                    question: question.clone(),
+                    digest,
+                };
+                record(&self.home, log, entry)
+                    .inspect_err(|_| self.end_thread(runtime, &network, false))?;
+                Ok(started(&question, &consent.apps))
+            });
+        if result.is_err() {
+            self.close_projects(runtime, &opened);
+        }
+        result
+    }
+
+    fn start_question(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        consent: &Consent,
+        text: String,
+        continues: Option<String>,
+        opened: &mut Vec<String>,
+    ) -> Result<String, RuntimeError> {
         // Projects opened for agent apps do not outlive the worker. Open the
         // ones this choice names again, in the same folder and nowhere else.
         let mut participants = Vec::new();
         for app in &consent.apps {
-            let scope = match self.answering_scope(&consent, app) {
+            let scope = match self.answering_scope(consent, app) {
                 Some(id) => id,
                 None => {
-                    self.reopen_cluster_project(runtime, &consent.workspace, &consent.root, app)?
+                    let (folder, root) = (&consent.workspace, &consent.root);
+                    let id = self.reopen_cluster_project(runtime, folder, root, app)?;
+                    opened.push(id.clone());
+                    id
                 }
             };
             participants.push((format!("start:{app}"), scope));
         }
-        let network = consent.network;
-        let started = self.start_thread(
-            runtime,
-            network.clone(),
-            consent.device,
-            participants,
-            (text, None, None, continues),
-            None,
-        )?;
-        if let Some(thread) = self.threads.get_mut(&network) {
-            thread.from_app = true;
-        }
-        Ok(
-            json!({"status":"asked","question_id":started["thread"]["thread_id"],
-            "answering":consent.apps,
-            "next_step":"Call read_cluster_answer with this question_id to get the answers."}),
-        )
+        let request = (text, None, None, continues, true);
+        let (network, device) = (consent.network.clone(), consent.device.clone());
+        let started = self.start_thread(runtime, network, device, participants, request, None)?;
+        started["thread"]["thread_id"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or(RuntimeError::ContextStale)
     }
 
     /// Only the app that asked knows this random id.
@@ -274,6 +410,9 @@ impl Engine {
         question: &str,
     ) -> Result<Value, RuntimeError> {
         let consent = current(&self.home)?.ok_or(RuntimeError::ScopeDenied)?;
+        if !asked(&self.home)?.iter().any(|e| e.question == question) {
+            return Ok(gone(question));
+        }
         let status = self.thread_status(runtime, &consent.network)?;
         Ok(answers(&status["thread"], question))
     }

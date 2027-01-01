@@ -23,7 +23,7 @@ This works on a Mac for now. Codex and Oh My Pi can ask and answer. Claude Code,
 - `ask_cluster` sends one question to the apps you allowed to answer.
 - `read_cluster_answer` waits for the answers to that question.
 
-These two tools need no connection code because you turned them on for one Cluster. They give no access to project notes. The app supplies only the text of the question. It can’t choose who receives it, attach a file or reach another device. The answering apps run without tools, and each sends the question to its own AI provider. Answers are marked as untrusted suggestions.
+These two tools need no connection code because you turned them on for one Cluster. They give no access to project notes. The app supplies only the text of the question. Guard doesn’t send a question that appears to contain a password or key. It can’t choose who receives it, attach a file or reach another device. The answering apps run without tools, and each sends the question to its own AI provider. Answers are marked as untrusted suggestions.
 
 Any program running as you that can start Guard’s MCP server can use these tools while asking is on. Guard accepts up to 30 questions an hour and one at a time. Questions asked this way are labeled **Asked from one of your apps**, because Guard can’t verify which app started the process.
 

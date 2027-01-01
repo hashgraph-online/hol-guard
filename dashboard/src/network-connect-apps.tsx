@@ -7,13 +7,12 @@ import { CigarSetupError, cigarSetupReason, isCigarProofError } from "./context-
 import { fetchSettings, type AgentNetworkLocalStatus } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { localName, type LocalApps } from "./network-app-checks";
-import { connectApps, QuickStop, quickSteps, type QuickRun, type QuickStep } from "./network-quick-run";
+import { useAppAsk } from "./network-app-asking";
+import { connectApps, QuickStop, quickSteps, settable, type QuickResult, type QuickRun, type QuickStep } from "./network-quick-run";
 import { focusNetworkName, NetworkStart } from "./network-start";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 
 const link = "min-h-11 font-medium text-blue-700 underline focus-visible:outline-2 focus-visible:outline-brand-blue";
-/** Apps whose own settings Guard knows how to change, in the order people see them. */
-const settable = ["claude-code", "codex", "cursor", "omp", "gemini", "muse", "grok"];
 
 export const appName = (app: string) => localName(app, harnessDisplayName(app));
 export const appList = (apps: string[], type: "conjunction" | "disjunction" = "conjunction") =>
@@ -38,11 +37,39 @@ function marker(index: number, at: number) {
   return index === at ? "border-white motion-safe:animate-pulse" : "border-white/40";
 }
 
+/** The Cluster works, but not every app ended up the way it was asked for. */
+function Finished({ missed, quiet, chosen, open }: QuickResult & { chosen: string[]; open: () => void }) {
+  const many = missed.length > 1;
+  const title = missed.length ? `${appList(missed)} ${many ? "need" : "needs"} a hand.` : `${appList(quiet)} won’t answer yet.`;
+  return <BrandHero tone="setup" liveLabel="Almost done" compact markOnSmall="inline" labelledBy="connect-apps">
+    <h2 id="connect-apps" ref={focusNetworkName} tabIndex={-1} className="guard-hero-title max-w-xl pr-12 text-3xl font-semibold tracking-tight outline-none sm:text-4xl lg:pr-0">Your Cluster is ready. {title}</h2>
+    {!!missed.length && <p className="max-w-xl text-base leading-7 text-white/85">Guard couldn’t confirm that it’s in {many ? "their" : "its"} settings. You can check or add it yourself under Agents.{missed.length < chosen.length && " Everything else can ask."}</p>}
+    {!!quiet.length && <p className="max-w-xl text-base leading-7 text-white/85">Your other projects already use every place for answering apps, so {appList(quiet)} can only ask for now. Free a place under Context, then connect your apps again.</p>}
+    <div className="guard-hero-ctas flex flex-wrap gap-3"><ActionButton data-primary="true" onClick={open}>Open your Cluster</ActionButton></div>
+  </BrandHero>;
+}
+
+/** What the live badge says while choosing or connecting. */
+function badge(working: boolean, count: number) {
+  if (working) return "Connecting";
+  return count === 1 ? "1 app found" : `${count} apps found`;
+}
+
+/** What pressing the button will change, said before it is pressed. */
+function changes(chosen: string[], answering: string[], existing: boolean, moving: boolean) {
+  const start = existing ? "Guard" : "Guard makes a private Cluster on this computer,";
+  const move = moving ? " Your apps ask another Cluster now. This switches them to this one." : "";
+  return `${start} adds itself to the settings of ${appList(chosen)} and backs up each settings file first. ` +
+    `Those apps can then ask questions, and ${appList(answering)} can answer.${move} Shared notes live in a folder called Guard Cluster in your home folder.`;
+}
+
 /** Pick the apps you already use, press once, and they can ask each other. */
-export function NetworkConnectApps({ helpers, found, existing, navigate, manage, onStart, onLeave, onDone }: {
+export function NetworkConnectApps({ helpers, found, used, existing, navigate, manage, onStart, onLeave, onDone }: {
   /** Apps Guard can start, so these can answer. */
   helpers: string[];
   found?: LocalApps;
+  /** Apps with settings on this computer, including ones Guard doesn’t protect. */
+  used?: string[];
   /** A Cluster to use instead of making one. */
   existing?: { network_id: string; device_enrollment_ref?: string | null };
   navigate: (path: string) => void;
@@ -53,17 +80,18 @@ export function NetworkConnectApps({ helpers, found, existing, navigate, manage,
   /** Opens that Cluster, or the list when there is none to open. */
   onDone: (network?: string) => void;
 }) {
-  const here = settable.filter(app => helpers.includes(app) || found?.some(item => item.harness === app));
+  const here = settable.filter(app => helpers.includes(app) || used?.includes(app) || found?.some(item => item.harness === app));
   const [skipped, setSkipped] = useState<string[]>([]);
   const chosen = here.filter(app => !skipped.includes(app));
   const answering = chosen.filter(app => helpers.includes(app));
   const [step, setStep] = useState<QuickStep | "checking" | null>(null);
   const [error, setError] = useState<{ message: string; open: boolean } | null>(null);
-  const [left, setLeft] = useState<string[]>([]);
+  const [rest, setRest] = useState<QuickResult | null>(null);
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [proofError, setProofError] = useState<string | null>(null);
   const run = useRef<QuickRun | null>(null);
   const network = existing?.network_id, device = existing?.device_enrollment_ref ?? undefined;
+  const { asks } = useAppAsk(network, device);
   const live = useRef<AbortController | null>(null);
   const leave = useRef(onLeave);
   useEffect(() => { leave.current = onLeave; });
@@ -90,8 +118,8 @@ export function NetworkConnectApps({ helpers, found, existing, navigate, manage,
     try {
       const done = await connectApps(run.current!, proof, signal, next => { if (!signal.aborted) setStep(next); });
       if (signal.aborted) return;
-      if (!done.missed.length) return onDone(done.network);
-      setLeft(done.missed);
+      if (!done.missed.length && !done.quiet.length) return onDone(done.network);
+      setRest(done);
       setStep(null);
     } catch (cause) {
       if (signal.aborted) return;
@@ -130,18 +158,16 @@ export function NetworkConnectApps({ helpers, found, existing, navigate, manage,
   const at = working ? quickSteps.indexOf(step) : -1;
   const made = run.current?.network;
   const idle = error ? "Try again" : "Connect my apps";
+  const press = step ? "Checking…" : idle;
+  const title = here.length > 1 ? "Your AI apps can work together now." : "Get a second opinion from your AI.";
+  const canOpen = !!error && (!!made || error.open);
   const names = appList(chosen);
-  const does = `${existing ? "Guard" : "Guard makes a private Cluster on this computer,"} adds itself to the settings of ${names} and backs up each settings file first. ` +
-    `Those apps can then ask questions, and ${appList(answering)} can answer. Shared notes live in a folder called Guard Cluster in your home folder.`;
+  const does = changes(chosen, answering, !!existing, asks?.state === "another_cluster");
 
-  if (left.length) return <BrandHero tone="setup" liveLabel="Almost done" compact markOnSmall="inline" labelledBy="connect-apps">
-    <h2 id="connect-apps" ref={focusNetworkName} tabIndex={-1} className="guard-hero-title max-w-xl pr-12 text-3xl font-semibold tracking-tight outline-none sm:text-4xl lg:pr-0">Your Cluster is ready. {appList(left)} {left.length > 1 ? "need" : "needs"} a hand.</h2>
-    <p className="max-w-xl text-base leading-7 text-white/85">Guard couldn’t safely change {left.length > 1 ? "their" : "its"} settings, so it left them alone. You can add Guard there yourself under Agents.{left.length < chosen.length && " Everything else is connected."}</p>
-    <div className="guard-hero-ctas flex flex-wrap gap-3"><ActionButton data-primary="true" onClick={() => onDone(made)}>Open your Cluster</ActionButton></div>
-  </BrandHero>;
+  if (rest) return <Finished {...rest} chosen={chosen} open={() => onDone(rest.network)} />;
 
   return <>
-    <BrandHero tone={working ? "clear" : "setup"} liveLabel={working ? "Connecting" : `${here.length} ${here.length === 1 ? "app" : "apps"} found`} compact markOnSmall="inline" labelledBy="connect-apps">
+    <BrandHero tone={working ? "clear" : "setup"} liveLabel={badge(working, here.length)} compact markOnSmall="inline" labelledBy="connect-apps">
       {working ? <>
         <h2 id="connect-apps" ref={focusNetworkName} tabIndex={-1} className="guard-hero-title pr-12 text-3xl font-semibold tracking-tight outline-none sm:text-4xl lg:pr-0">Introducing your apps to each other</h2>
         <p className="max-w-2xl text-base leading-7 text-white/85">{names}</p>
@@ -159,7 +185,7 @@ export function NetworkConnectApps({ helpers, found, existing, navigate, manage,
       </> : <form onSubmit={event => void start(event)} className="space-y-5">
         <div className="space-y-3">
           <h2 id="connect-apps" ref={existing ? undefined : focusNetworkName} tabIndex={-1} className="guard-hero-title max-w-xl pr-12 text-3xl font-semibold tracking-tight outline-none sm:text-4xl lg:pr-0">
-            {here.length > 1 ? "Your AI apps can work together now." : "Get a second opinion from your AI."}
+            {title}
           </h2>
           <p className="max-w-xl text-base leading-7 text-white/85">Keep using the apps you have. Ask in any of them, and your Cluster brings the answers back to you there.</p>
         </div>
@@ -177,9 +203,9 @@ export function NetworkConnectApps({ helpers, found, existing, navigate, manage,
         </fieldset>
         {error && <p role="alert" className="max-w-2xl rounded-lg bg-white p-3 text-sm leading-6 text-brand-dark">{error.message}</p>}
         <div className="guard-hero-ctas flex flex-wrap gap-3">
-          <ActionButton type="submit" data-primary="true" disabled={step !== null || !answering.length}>{step ? "Checking…" : idle}</ActionButton>
-          {error && (made || error.open) ? <ActionButton variant="outline" onClick={() => onDone(made)}>{made ? "Open your Cluster" : "See your Clusters"}</ActionButton>
-            : !existing && <ActionButton variant="outline" onClick={() => navigate("/clusters/join")}>Join a Cluster</ActionButton>}
+          <ActionButton type="submit" data-primary="true" disabled={step !== null || !answering.length}>{press}</ActionButton>
+          {canOpen && <ActionButton variant="outline" onClick={() => onDone(made)}>{made ? "Open your Cluster" : "See your Clusters"}</ActionButton>}
+          {!canOpen && !existing && <ActionButton variant="outline" onClick={() => navigate("/clusters/join")}>Join a Cluster</ActionButton>}
         </div>
         <p className="max-w-2xl text-sm leading-6 text-white/80">
           Each answering app sends the question to its own AI service. It sees only the question, not your files. Nobody else sees the conversation unless you share it.
@@ -207,6 +233,6 @@ export function FirstCluster({ status, found, navigate, refresh, manage, ...run 
 }) {
   const helpers = status?.startable_apps;
   return helpers?.length && status?.enrollment_auth === "cloud_dpop_v1"
-    ? <NetworkConnectApps helpers={helpers} found={found} navigate={navigate} manage={manage} {...run} />
+    ? <NetworkConnectApps helpers={helpers} found={found} used={status.used_apps} navigate={navigate} manage={manage} {...run} />
     : <NetworkStart navigate={navigate} installable={!!helpers && !helpers.length} refresh={refresh} />;
 }

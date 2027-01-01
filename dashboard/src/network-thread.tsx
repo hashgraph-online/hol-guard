@@ -13,7 +13,8 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 import { cloud, useConnectorTeam, useWaitingBots, useProjects } from "./network-thread-connections";
 import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript } from "./network-thread-transcript";
-import { AppAskPanel, useAppAsk } from "./network-app-ask";
+import { AppAskPanel } from "./network-app-ask";
+import { useAppAsk, useAskingApps } from "./network-app-asking";
 import { NotePreview, received, reviewedAttachment, useProjectBrief, type Attachment } from "./network-thread-attachment";
 
 export default function OverviewConversation({
@@ -25,9 +26,8 @@ export default function OverviewConversation({
   shareAnswer: (text: string) => void; shareRequest?: (text: string, target?: AgentNetworkContextRecipient) => void;
   inboxes?: AgentNetworkContextRecipient[]; epoch?: number | null; team?: Recipient[]; settings?: () => void; connectApps?: () => void;
 }) {
-  const ask = useAppAsk(network, device), asksOn = ask.asks?.state === "on";
-  const [trying, setTrying] = useState(false);
-  const linked = !!inboxes?.some(r => r.owner_questions && r.local_label);
+  const ask = useAppAsk(network, device), asksOn = ask.asks?.state === "on" && !ask.asks.paused, asking = useAskingApps(network, device, apps, asksOn);
+  const [trying, setTrying] = useState(false), linked = !!inboxes?.some(r => r.owner_questions && r.local_label);
   const hasApps = apps.length > 0 || linked;
   const [rosterKnown, setRosterKnown] = useState(!rosterLoading);
   if (!rosterLoading && !rosterKnown) setRosterKnown(true);
@@ -291,7 +291,7 @@ export default function OverviewConversation({
   const tooLong = new TextEncoder().encode(message).length > 4096;
   // Your own apps come first. The box here is for trying a Cluster out.
   const appsFirst = asksOn && thread === null && !trying && !team && !message && !order.length && !draft.recovering;
-  const panel = <AppAskPanel {...ask} apps={apps} started={!!thread} connect={connectApps} tryHere={appsFirst && composing ? () => setTrying(true) : undefined} />;
+  const panel = <AppAskPanel {...ask} apps={asking} started={!!thread} connect={connectApps} tryHere={appsFirst && composing ? () => setTrying(true) : undefined} />;
   if (!composing && !thread && !(failed && hasApps)) return panel;
   // Wait to learn what was asked here rather than show a box and take it away.
   if ((!rosterKnown || hasApps && (!ask.checked || thread === undefined)) && !readFailed && !failed)

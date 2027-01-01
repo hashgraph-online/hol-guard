@@ -5,11 +5,14 @@ import { saveCigarPreference } from "./context-assistance/one-click-api";
 import { sameCigarPreferences } from "./context-assistance/selection-settings";
 import { loadCigarVersionsData } from "./context-assistance/versions-data";
 import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { createAgentNetwork, fetchAgentNetworkAgents, fetchAgentNetworkStatus, fetchSettings, fetchWithGuardAuth, registerAgentNetworkAgent } from "./guard-api";
+import { createAgentNetwork, fetchAgentNetworkAgents, fetchAgentNetworkStatus, fetchSettings, fetchWithGuardAuth, registerAgentNetworkAgent, withLocalProtectionDeadline } from "./guard-api";
 import { isDeviceRef } from "./network-choice-labels";
 import { canEnableNotes, canExpand, notesChange, readProjectStatus, reusableProjects, setupClusterTeam } from "./network-project-sessions";
 
 export const quickSteps = ["cluster", "apps", "notes", "settings", "ask"] as const;
+/** Apps whose own settings Guard knows how to change, in the order people see them. */
+export const settable = ["claude-code", "codex", "cursor", "omp", "gemini", "muse", "grok"];
+
 export type QuickStep = typeof quickSteps[number];
 
 /** What this run has confirmed so far. Trying again continues from here. */
@@ -25,6 +28,17 @@ export type QuickRun = {
   joined: string[];
   /** Apps whose settings already start Guard. */
   ready: string[];
+  /** Guard accepted the typed approval, so a mistyped one can’t leave half a setup behind. */
+  approved?: boolean;
+};
+
+/** What a finished run leaves for the person to know. */
+export type QuickResult = {
+  network: string;
+  /** Apps whose settings Guard couldn’t confirm. */
+  missed: string[];
+  /** Apps chosen to answer that had no room beside other projects. */
+  quiet: string[];
 };
 
 /** A stop with words for the person. `open` means trying again here can’t help. */
@@ -33,6 +47,20 @@ export class QuickStop extends Error {
 }
 
 const firstCluster = "My Cluster";
+
+/** Saves what is already on, which Guard only accepts with the right approval. Nothing else changes. */
+async function checkApproval(run: QuickRun, proof: ContextProof | undefined, signal: AbortSignal) {
+  if (run.approved || !(proof?.currentPassword || proof?.totpCode)) return;
+  const response = await fetchWithGuardAuth("/v1/settings", {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+    body: JSON.stringify({ settings: { experimental_agent_networks_enabled: true }, approval_password: proof.currentPassword, approval_totp_code: proof.totpCode }),
+  });
+  run.approved = response.ok;
+  const code: unknown = response.ok ? "" : (await response.json().catch(() => null))?.error;
+  // Any other answer is for the steps below to run into and explain.
+  if (code === "approval_gate_locked") throw new ContextAssistanceApiError(code, "Too many tries. Wait a few minutes, then try again.");
+  if (typeof code === "string" && code.startsWith("approval_")) throw new ContextAssistanceApiError("approval_gate_denied", "That didn’t match. Try again.");
+}
 
 async function ownCluster(run: QuickRun, signal: AbortSignal) {
   const clusters = async () => (await fetchAgentNetworkStatus(signal)).local_networks ?? [];
@@ -135,15 +163,25 @@ async function connectProjects(run: QuickRun, { folder, apps }: { folder: string
   return scopes;
 }
 
-async function appSetup(run: QuickRun, app: string, signal: AbortSignal, body: Record<string, unknown>) {
-  const response = await fetchWithGuardAuth("/v1/agent-network/app-setup", {
-    method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
-    body: JSON.stringify({ network_id: run.network, device_ref: run.device, app, ...body }),
-  });
-  const data = await response.json();
-  // Only the approval is asked for again. Nothing was changed.
-  if (data?.state === "approval_failed") throw new ContextAssistanceApiError("approval_gate_denied", "That didn’t match. Try again.");
-  return response.ok ? data : null;
+type Place = { network?: string; device?: string };
+
+async function appSetup({ network, device }: Place, app: string, signal: AbortSignal, body: Record<string, unknown>) {
+  // Waiting for a person to approve on their phone doesn’t count against Guard’s own time.
+  return withLocalProtectionDeadline(async (timeout, deadline) => {
+    const response = await fetchWithGuardAuth("/v1/agent-network/app-setup", {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.any([signal, timeout]),
+      body: JSON.stringify({ network_id: network, device_ref: device, app, ...body }),
+    }, { onPending: deadline.pause, onApproved: deadline.restart });
+    const data = await response.json();
+    // Only the approval is asked for again. Nothing was changed.
+    if (data?.state === "approval_failed") throw new ContextAssistanceApiError("approval_gate_denied", "That didn’t match. Try again.");
+    return response.ok ? data : null;
+  }, 20_000, "Guard did not finish changing this app’s settings in time.");
+}
+
+/** Whether this app’s settings already start Guard. Reading them changes nothing. */
+export async function startsGuard(place: Place, app: string, signal: AbortSignal) {
+  return appSetup(place, app, signal, { action: "check" }).then(found => found?.state === "configured", () => false);
 }
 
 /** Adds Guard to each app’s own settings. An app that can’t be changed safely is left alone. */
@@ -159,13 +197,16 @@ async function addToSettings(run: QuickRun, proof: ContextProof | undefined, sig
     } catch (cause) {
       signal.throwIfAborted();
       if (cause instanceof ContextAssistanceApiError) throw cause;
+      // The change can be saved even when Guard’s reply was lost.
+      if (await startsGuard(run, app, signal)) run.ready.push(app);
     }
   }
 }
 
 /** Takes someone’s own apps from strangers to a working Cluster. Returns the apps left to set up by hand. */
-export async function connectApps(run: QuickRun, proof: ContextProof | undefined, signal: AbortSignal, onStep: (step: QuickStep) => void) {
+export async function connectApps(run: QuickRun, proof: ContextProof | undefined, signal: AbortSignal, onStep: (step: QuickStep) => void): Promise<QuickResult> {
   onStep("cluster");
+  await checkApproval(run, proof, signal);
   if (!run.device) await ownCluster(run, signal);
   onStep("apps");
   await addApps(run, signal);
@@ -175,10 +216,14 @@ export async function connectApps(run: QuickRun, proof: ContextProof | undefined
   await connectProjects(run, team, proof, signal);
   onStep("settings");
   await addToSettings(run, proof, signal);
+  if (!run.ready.length) throw new QuickStop("Guard couldn’t add itself to any of these apps, so none of them can ask yet. Open your Cluster and add Guard to one under Agents.", true);
   onStep("ask");
   const allowed = await requestContextWorkspace("workspace-grant", {
     action: "allow_cluster_ask", network_id: run.network, device_ref: run.device, workspace: team.folder, apps: team.apps,
   }, proof, signal);
   if (allowed.state !== "on") throw new QuickStop("Guard couldn’t let your apps ask this Cluster. Try again.");
-  return { network: run.network!, missed: run.apps.filter(app => !run.ready.includes(app)) };
+  return {
+    network: run.network!, missed: run.apps.filter(app => !run.ready.includes(app)),
+    quiet: run.helpers.filter(app => !team.apps.includes(app)),
+  };
 }

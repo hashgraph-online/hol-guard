@@ -7,6 +7,37 @@ pub(crate) fn network_workspace_result(result: Value) -> Value {
 }
 
 impl Service {
+    /// Seeing or ending an app's permission to ask works with context turned
+    /// off. Ending it goes on to a running worker, which may hold a question.
+    #[cfg(feature = "agent_network_mls")]
+    fn saved_ask(
+        &self,
+        home: &std::path::Path,
+        request: &WorkspaceRequest,
+    ) -> Result<Option<Value>, String> {
+        use crate::context_assistance_engine::cluster_ask;
+        let (permitted, active) = {
+            let state = lock(&self.state)?;
+            let active = (state.runtime.as_ref()).is_some_and(|actor| actor.status().active);
+            let agents = state.settings.effective.features.agent_context;
+            (state.permitted() && agents, state.permitted() && active)
+        };
+        match request {
+            WorkspaceRequest::ClusterAsk {
+                network_id,
+                device_ref,
+            } => cluster_ask::status(home, network_id, device_ref).map(|mut value| {
+                value["paused"] = json!(!permitted);
+                Some(value)
+            }),
+            WorkspaceRequest::StopClusterAsk { network_id } => {
+                cluster_ask::withdraw(home, network_id).map(|off| (!active).then_some(off))
+            }
+            _ => Ok(None),
+        }
+        .map_err(|error| format!("native_context_assistance_{}", error.code()))
+    }
+
     pub(crate) fn workspace(
         &self,
         home: &std::path::Path,
@@ -72,6 +103,10 @@ impl Service {
             .map_err(|_| "native_context_assistance_context_stale".to_owned());
         }
         #[cfg(feature = "agent_network_mls")]
+        if let Some(result) = self.saved_ask(home, &request)? {
+            return Ok(network_workspace_result(result));
+        }
+        #[cfg(feature = "agent_network_mls")]
         if matches!(
             &request,
             WorkspaceRequest::PrepareNetworkWork { .. }
@@ -96,23 +131,24 @@ impl Service {
         if let Some(result) = self.offline_data(home, &request)? {
             return Ok(result);
         }
-        let uses = !matches!(
-            request,
-            WorkspaceRequest::ListAgents
-                | WorkspaceRequest::Data
-                | WorkspaceRequest::History { .. }
-                | WorkspaceRequest::Proposals { .. }
-        );
+        #[cfg(feature = "agent_network_mls")]
+        let ending = matches!(request, WorkspaceRequest::StopClusterAsk { .. });
+        #[cfg(not(feature = "agent_network_mls"))]
+        let ending = false;
+        let uses = !ending
+            && !matches!(
+                request,
+                WorkspaceRequest::ListAgents
+                    | WorkspaceRequest::Data
+                    | WorkspaceRequest::History { .. }
+                    | WorkspaceRequest::Proposals { .. }
+            );
         if uses {
             self.wake_and_wait(home, |_| true);
         }
         let (actor, generation) = {
             let mut state = lock(&self.state)?;
-            if !state.settings.requested.enabled
-                || !state.settings.effective.enabled
-                || !state.settings.verification_permitted
-                || state.settings.diagnostic.is_some()
-            {
+            if !state.permitted() {
                 return Err("native_context_assistance_disabled".into());
             }
             let actor = state

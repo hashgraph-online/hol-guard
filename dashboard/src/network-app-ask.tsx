@@ -1,40 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { HiMiniCheck, HiOutlineClipboard } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
 import { BrandHero } from "./brand-hero";
-import { requestContextWorkspace } from "./context-assistance/workspaces-api";
+import type { AppAsk } from "./network-app-asking";
 import { appList } from "./network-connect-apps";
 import { focusNetworkName } from "./network-start";
 
 const ideas = ["should I lease or buy a car?", "plan a week of easy dinners for two", "how do I ask for a refund politely?"];
 const quiet = "min-h-11 font-medium text-blue-700 underline focus-visible:outline-2 focus-visible:outline-brand-blue";
-
-type AppAsk = { state: "on" | "off" | "another_cluster"; apps?: string[] };
-
-/** Whether your apps can ask this Cluster, and the way to stop them. */
-export function useAppAsk(network: string, device: string) {
-  const [asks, setAsks] = useState<AppAsk>();
-  const [failed, setFailed] = useState(false);
-  const [checked, setChecked] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    setAsks(undefined);
-    setChecked(false);
-    // Older runtimes don’t know this question. The page works as before without it.
-    void requestContextWorkspace("workspace", { action: "cluster_ask", network_id: network, device_ref: device }, undefined, controller.signal)
-      .then(result => { if (!controller.signal.aborted) setAsks(result as AppAsk); }).catch(() => {})
-      .finally(() => { if (!controller.signal.aborted) setChecked(true); });
-    return () => controller.abort();
-  }, [network, device]);
-  async function stop() {
-    setFailed(false);
-    try {
-      await requestContextWorkspace("workspace-access", { action: "stop_cluster_ask", network_id: network });
-      setAsks({ state: "off" });
-    } catch { setFailed(true); }
-  }
-  return { asks, checked, failed, stop };
-}
 
 function Phrase({ text }: { text: string }) {
   const [copied, setCopied] = useState<boolean>();
@@ -83,8 +56,22 @@ function FirstAsk({ apps, answering, stop, failed, tryHere }: {
   </BrandHero>;
 }
 
-export function AppAskPanel({ asks, failed, stop, apps, started, connect, tryHere }: Omit<ReturnType<typeof useAppAsk>, "checked"> & {
-  apps: string[];
+/** One line of state with the thing to do about it. */
+function Notice({ title, children, action, press, more }: { title: string; children: ReactNode; action: string; press?: () => void; more?: ReactNode }) {
+  return <section aria-label="Ask from your apps" className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg bg-[#eef0ff] px-4 py-3 text-brand-dark">
+    <div className="min-w-0 flex-1 basis-72 text-sm leading-6">
+      <h3 className="text-base font-semibold">{title}</h3>
+      <p>{children}</p>
+    </div>
+    {press && <ActionButton onClick={press}>{action}</ActionButton>}
+    {more}
+  </section>;
+}
+
+export function AppAskPanel({ asks, failed, stop, apps, started, connect, tryHere }: {
+  asks?: AppAsk; failed: boolean; stop: () => Promise<void>;
+  /** Apps with Guard in their settings. Missing until Guard has looked. */
+  apps?: string[];
   /** Something was already asked here. */
   started: boolean;
   connect?: () => void;
@@ -92,21 +79,27 @@ export function AppAskPanel({ asks, failed, stop, apps, started, connect, tryHer
   tryHere?: () => void;
 }) {
   if (!asks) return null;
-  if (asks.state === "on") {
+  const off = <Stop stop={stop} failed={failed} className={quiet} />;
+  if (asks.state === "on" && asks.paused) return <Notice title="Asking is paused" action="Turn it back on" press={connect} more={off}>
+    Guard’s shared notes are off, so your apps can’t ask right now.
+  </Notice>;
+  if (asks.state === "on" && !apps) return null;
+  if (asks.state === "on" && !apps?.length) return <Notice title="None of your apps can ask yet" action="Connect my apps" press={connect} more={off}>
+    Guard isn’t in their settings. Connect them, or add Guard to one yourself under Agents.
+  </Notice>;
+  if (asks.state === "on" && apps) {
     const answering = asks.apps ?? [];
     if (!started) return <FirstAsk {...{ apps, answering, stop, failed, tryHere }} />;
     return <section aria-label="Ask from your apps" className="flex flex-wrap items-center gap-x-6 gap-y-1 border-y border-brand-dark/10 py-3 text-sm text-slate-600">
       <p className="min-w-0 flex-1 basis-72"><span className="font-semibold text-brand-dark">Your apps can ask here.</span> In {appList(apps, "disjunction")}, say “Ask my Cluster” and your question.</p>
-      <Stop stop={stop} failed={failed} className={quiet} />
+      {off}
     </section>;
   }
   if (!connect) return null;
-  const elsewhere = asks.state === "another_cluster";
-  return <section aria-label="Ask from your apps" className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg bg-[#eef0ff] px-4 py-3 text-brand-dark">
-    <div className="min-w-0 flex-1 basis-72 text-sm leading-6">
-      <h3 className="text-base font-semibold">{elsewhere ? "Your apps ask another Cluster" : "Ask from the apps you already use"}</h3>
-      <p>{elsewhere ? "They can use one Cluster at a time. Switch them here if you’d rather use this one." : "Say “Ask my Cluster” in any of them, and the answers come back to you there."}</p>
-    </div>
-    <ActionButton onClick={connect}>{elsewhere ? "Use this Cluster" : "Connect my apps"}</ActionButton>
-  </section>;
+  if (asks.state === "another_cluster") return <Notice title="Your apps ask another Cluster" action="Use this Cluster" press={connect}>
+    They can use one Cluster at a time. Switch them here if you’d rather use this one.
+  </Notice>;
+  return <Notice title="Ask from the apps you already use" action="Connect my apps" press={connect}>
+    Say “Ask my Cluster” in any of them, and the answers come back to you there.
+  </Notice>;
 }

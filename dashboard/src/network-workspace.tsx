@@ -418,7 +418,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           {savedNetwork.can_invite && <ActionButton variant="outline" onClick={openAccess}>Review access</ActionButton>}
         </div>}
         {needsPeer && savedNetwork.messaging_setup && <ConnectDevices onConnect={() => showContext({ connect: true })} />}
-        {connecting && <NetworkConnectApps helpers={status?.startable_apps ?? []} found={props.localApps} existing={savedNetwork} navigate={props.onNavigate} {...quickRun} />}
+        {connecting && <NetworkConnectApps helpers={status?.startable_apps ?? []} found={props.localApps} used={status?.used_apps} existing={savedNetwork} navigate={props.onNavigate} {...quickRun} />}
         {!connecting && status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(savedNetwork.device_enrollment_ref) && savedNetwork.device_enrollment_ref &&
           <Suspense fallback={null}><OverviewConversation connectApps={savedNetwork.mls_epoch_update_required ? undefined : first.connect} paused={savedNetwork.mls_epoch_update_required} shareAnswer={text => openContext(undefined, undefined, text)} team={section?.route === route && section.owner === enrollmentScope ? section.team : undefined} network={savedNetwork.network_id}
             inboxes={inboxes} epoch={selectedNetwork?.mls_epoch} shareRequest={!status.recovery_required && (savedNetwork.context_recipients?.length || (needsPeer && savedNetwork.messaging_setup))

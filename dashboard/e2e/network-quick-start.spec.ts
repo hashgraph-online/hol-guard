@@ -8,17 +8,17 @@ const DAEMON = "guardDaemon=http://127.0.0.1:4175";
 const device = "device:" + "a".repeat(64);
 const starter = "/home/example/Guard Cluster";
 const password = "fixture valid";
-type Ask = { state: "on" | "off" | "another_cluster"; apps?: string[] };
+type Ask = { state: "on" | "off" | "another_cluster"; apps?: string[]; paused?: boolean };
 type Reply = { app: string; text: string };
 const revision = (n: number) => String(n).repeat(64);
 
 /** A Guard with its notes on, two apps it can start and no Cluster yet. */
-async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolean; apps?: string[]; joined?: string[]; ask?: Ask } = {}) {
+async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolean; apps?: string[]; joined?: string[]; ask?: Ask; used?: string[]; busy?: number } = {}) {
   await openNetwork(page);
   const ready = JSON.parse(readFileSync(new URL("../src/context-assistance/fixtures/intent-state.json", import.meta.url), "utf8")).native_test.ready_observation;
   const preferences = { ...ready.preferences, features: { ...ready.preferences.features, agent_context: true, shared_agents: true },
     storage: { ...ready.preferences.storage, mode: "sqlite" }, limits: { ...ready.preferences.limits, max_active_workspaces: 2 } };
-  const made = { clusters: options.cluster ? 1 : 0, creates: 0, apps: [...options.joined ?? []], grants: [...options.joined ?? []], settings: [] as string[],
+  const made = { clusters: options.cluster ? 1 : 0, creates: 0, apps: [...options.joined ?? []], grants: [...options.joined ?? []], settings: options.ask?.state === "on" ? [...options.joined ?? []] : [] as string[],
     ask: options.ask ?? { state: "off" } as Ask, allowed: [] as Record<string, unknown>[], fromApp: false, questions: [] as Record<string, unknown>[],
     replies: [] as Reply[], ended: false, earlier: [] as { message: unknown; replies: Reply[] }[] };
   const thread = () => {
@@ -30,13 +30,14 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
       ...(done || (made.ended && made.earlier.length) ? { follow_up_scopes: participants.map(app => "scope-" + app) } : {}), message: question.message, participants, folders: participants.map(() => starter),
       replies: made.replies, ...(made.fromApp ? { from_app: true } : {}), next: participants[made.replies.length] ?? null, requested: true, ...(made.ended ? { ended: true } : {}) };
   };
-  const hold = { allow: undefined as Promise<void> | undefined, read: undefined as Promise<void> | undefined, roster: undefined as Promise<void> | undefined, failAllow: false, loseCreate: false, statusDown: false, unsafe: [] as string[] };
+  const hold = { allow: undefined as Promise<void> | undefined, read: undefined as Promise<void> | undefined, roster: undefined as Promise<void> | undefined, failAllow: false, loseCreate: false, loseSave: false, statusDown: false, unsafe: [] as string[] };
   let saved = { revision: revision(0), message: "", unconfirmed: false };
   const result = (value: unknown) => ({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: value } });
   const scope = (app: string) => ({ workspace: starter, app, scope_id: "scope-" + app, sources: [], policy_revision: "f".repeat(64),
     sharing: { mode: "shared_broker", client_lease_seconds: 300, notes: { read: true, propose: true, documents: 0, revision: null } },
     network_context_admission: true, revoked: false, retained_contexts: 0 });
-  await page.route("**/v1/settings", route => route.fulfill({ json: { ...defaultSettingsPayload, settings: {
+  await page.route("**/v1/settings", route => options.gated && route.request().method() === "POST" && route.request().postDataJSON().approval_password !== password
+    ? route.fulfill({ status: 403, json: { error: "approval_gate_denied" } }) : route.fulfill({ json: { ...defaultSettingsPayload, settings: {
     ...defaultSettingsPayload.settings, network_alpha_eligible: true, experimental_agent_networks_enabled: true,
     context_assistance: preferences, context_assistance_requested: preferences,
     ...(options.gated ? { approval_gate: { enabled: true, configured: true, cooldown_seconds: 0, totp_enabled: false } } : {}),
@@ -65,7 +66,8 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
     if (action === "cluster_thread") await hold.read;
     if (action === "cluster_thread") return route.fulfill(result({ thread: thread() }));
     if (action === "cluster_ask") return route.fulfill(result(made.ask));
-    return route.fulfill(result({ agent_sessions: [], proposals: [], scopes: made.grants.map(scope) }));
+    return route.fulfill(result({ agent_sessions: [], proposals: [], scopes: [...made.grants.map(scope),
+      ...Array.from({ length: options.busy ?? 0 }, (_, index) => ({ ...scope("codex"), workspace: "/home/example/project-" + index, scope_id: "scope-busy-" + index }))] }));
   });
   await page.route("**/v1/context-assistance/workspace-grant", async route => {
     const { input, approval_password } = route.request().postDataJSON();
@@ -101,7 +103,7 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
   });
   await page.route("**/v1/agent-network/status", route => hold.statusDown ? route.abort() : route.fulfill({ json: {
     enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_available: false, networks: made.clusters,
-    startable_apps: options.apps ?? ["codex", "omp"],
+    startable_apps: options.apps ?? ["codex", "omp"], ...(options.used ? { used_apps: options.used } : {}),
     local_networks: made.clusters ? [{ network_id: "home", display_name: "My Cluster", can_invite: true, mls_epoch: 1, device_enrollment_ref: device,
       local_app_setup: true, can_start_codex: true, can_start_omp: true }] : [],
   } }));
@@ -117,6 +119,7 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
   await page.route("**/v1/agent-network/app-setup", route => {
     const { action, app, review_id, approval_password, network_id, device_ref } = route.request().postDataJSON();
     expect({ network_id, device_ref }).toEqual({ network_id: "home", device_ref: device });
+    if (action === "check") return route.fulfill({ json: { state: made.settings.includes(app) ? "configured" : "not_added" } });
     if (action === "preview") {
       if (hold.unsafe.includes(app)) return route.fulfill({ json: { state: "check_settings" } });
       // Only one review can be open at a time.
@@ -128,7 +131,7 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
     if (options.gated && approval_password !== password) return route.fulfill({ status: 403, json: { state: "approval_failed" } });
     reviewing = undefined;
     made.settings.push(app);
-    return route.fulfill({ json: { state: "saved" } });
+    return hold.loseSave ? route.abort() : route.fulfill({ json: { state: "saved" } });
   });
   await page.goto(`/clusters${options.cluster ? "/home" : ""}?${DAEMON}`);
   return { made, hold, connect: page.getByRole("button", { name: "Connect my apps" }) };
@@ -153,11 +156,11 @@ test("one press and one approval let someone’s own apps ask each other", async
   await expect(dialog).toContainText("Guard Cluster in your home folder");
   expect(made.clusters).toBe(0);
 
-  // A mistyped password asks again and keeps what is already done.
+  // A mistyped password asks again before anything is made.
   await dialog.locator('input[type="password"]').fill("wrong");
   await dialog.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
-  expect(made.settings).toEqual([]);
+  expect(made).toMatchObject({ clusters: 0, apps: [], settings: [] });
   await dialog.locator('input[type="password"]').fill(password);
   await dialog.getByRole("button", { name: "Connect", exact: true }).click();
 
@@ -213,6 +216,63 @@ test("an app whose settings can’t be changed safely is named and the rest stil
   await expect(page).toHaveURL(/\/clusters\/home/);
 });
 
+test("a lost reply is checked before an app is called unfinished", async ({ page }) => {
+  const { made, hold, connect } = await firstRun(page);
+  hold.loseSave = true;
+  await connect.click();
+  await expect(page).toHaveURL(/\/clusters\/home/);
+  expect(made).toMatchObject({ settings: ["codex", "omp"], ask: { state: "on" } });
+});
+
+test("asking is not allowed when no app could be given Guard", async ({ page }) => {
+  const { made, hold, connect } = await firstRun(page);
+  hold.unsafe = ["codex", "omp"];
+  await connect.click();
+  await expect(page.getByRole("alert")).toContainText("none of them can ask yet");
+  expect(made.allowed).toEqual([]);
+  await page.getByRole("button", { name: "Open your Cluster" }).click();
+  await expect(page).toHaveURL(/\/clusters\/home/);
+});
+
+test("an app Guard doesn’t protect yet is offered too, and can only ask", async ({ page }) => {
+  const { made, connect } = await firstRun(page, { used: ["claude-code", "codex"] });
+  await expect(page.getByText("3 apps found")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Claude Code" })).toBeChecked();
+  await connect.click();
+  await expect(page.getByText("Open a new conversation in Claude Code, Codex, or Oh My Pi and say:")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Codex and Oh My Pi will answer")).toBeVisible();
+  expect(made.allowed[0]).toMatchObject({ apps: ["codex", "omp"] });
+});
+
+test("an app with no room to answer is named", async ({ page }) => {
+  const { made, connect } = await firstRun(page, { busy: 1 });
+  await connect.click();
+  await expect(page.getByRole("heading", { name: /^Your Cluster is ready\. .* won’t answer yet\.$/ })).toBeVisible();
+  expect((made.allowed[0].apps as string[]).length).toBe(1);
+});
+
+test("only apps with Guard in their settings are named for asking", async ({ page }) => {
+  const { made } = await firstRun(page, ready);
+  await expect(page.getByText("Open a new conversation in Codex or Oh My Pi and say:")).toBeVisible();
+  // Someone takes Guard out of one app, then comes back to this window.
+  made.settings = ["codex"];
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("Open a new conversation in Codex and say:")).toBeVisible();
+  made.settings = [];
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("heading", { name: "None of your apps can ask yet" })).toBeVisible();
+});
+
+test("asking that is paused says so and can be turned back on", async ({ page }) => {
+  const { made, connect } = await firstRun(page, { ...ready, ask: { ...ready.ask, paused: true } });
+  await expect(page.getByRole("heading", { name: "Asking is paused" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop apps from asking" })).toBeVisible();
+  await page.getByRole("button", { name: "Turn it back on" }).click();
+  await connect.click();
+  await expect(page.getByRole("heading", { name: "You’re connected. Now go ask something." })).toBeVisible({ timeout: 15_000 });
+  expect(made.ask.paused).toBeUndefined();
+});
+
 test("a stopped setup explains itself and continues without a second Cluster", async ({ page }) => {
   const { made, hold, connect } = await firstRun(page, { apps: ["codex"] });
   hold.failAllow = true;
@@ -259,7 +319,8 @@ test("a Cluster already in use offers asking, and it can be turned off again", a
 test("another Cluster that apps already ask is named before switching", async ({ page }) => {
   await firstRun(page, { ...ready, ask: { state: "another_cluster" } });
   await expect(page.getByRole("heading", { name: "Your apps ask another Cluster" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Use this Cluster" })).toBeVisible();
+  await page.getByRole("button", { name: "Use this Cluster" }).click();
+  await expect(page.getByText("Your apps ask another Cluster now. This switches them to this one.")).toBeVisible();
 });
 
 test("Guard’s own question box is there for trying a Cluster out", async ({ page }) => {

@@ -8,6 +8,21 @@ fn consent() -> Consent {
         workspace: "/projects/example".into(),
         root: "digest".into(),
         apps: vec!["codex".into(), "omp".into()],
+        ids: vec!["id-codex".into(), "id-omp".into()],
+    }
+}
+
+fn home() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().canonicalize().unwrap();
+    (dir, path)
+}
+
+fn entry(at: u64, question: &str) -> Asked {
+    Asked {
+        at,
+        question: question.into(),
+        digest: digest(question, None),
     }
 }
 
@@ -32,22 +47,69 @@ fn a_saved_choice_offers_nothing_without_its_cluster() {
 }
 
 #[test]
-fn the_choice_is_erased_with_saved_conversations() {
-    let key = key();
-    let id = key.strip_prefix("cluster_round_v1_").unwrap();
-    assert!(id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+fn turning_it_off_needs_no_worker_and_leaves_another_cluster_alone() {
+    let (_dir, home) = home();
+    save(&home, Some(&consent())).unwrap();
+    withdraw(&home, "network-b").unwrap();
+    assert_eq!(saved(&home).unwrap(), Some(consent()));
+    withdraw(&home, "network-a").unwrap();
+    assert_eq!(saved(&home).unwrap(), None);
 }
 
 #[test]
-fn questions_are_limited_each_hour() {
-    let start = Instant::now();
-    let mut asked = VecDeque::new();
-    for _ in 0..PER_WINDOW {
-        assert!(admit(&mut asked, start));
+fn a_choice_that_cannot_be_read_offers_nothing_and_can_be_cleared() {
+    let (_dir, home) = home();
+    draft::locked(&home, || {
+        draft::persist(&home, &key(), &json!({"network":"network-a"}), 64 * 1024)
+    })
+    .unwrap();
+    assert!(saved(&home).is_err());
+    assert!(!offered(&home));
+    withdraw(&home, "network-a").unwrap();
+    assert_eq!(saved(&home).unwrap(), None);
+}
+
+#[test]
+fn saved_questions_are_erased_with_saved_conversations() {
+    assert_ne!(key(), log_key());
+    for key in [key(), log_key()] {
+        let id = key.strip_prefix("cluster_round_v1_").unwrap();
+        assert!(id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()));
     }
-    assert!(!admit(&mut asked, start));
-    assert!(admit(&mut asked, start + WINDOW));
-    assert_eq!(asked.len(), 1);
+}
+
+#[test]
+fn the_hourly_limit_is_read_back_from_disk() {
+    let (_dir, home) = home();
+    for n in 0..PER_WINDOW {
+        assert!(!full(&asked(&home).unwrap(), 5_000));
+        record(&home, asked(&home).unwrap(), entry(5_000, &format!("q{n}"))).unwrap();
+    }
+    let log = asked(&home).unwrap();
+    assert!(full(&log, 5_000));
+    assert!(full(&log, 5_000 + WINDOW - 1));
+    assert!(!full(&log, 5_000 + WINDOW));
+    record(&home, log, entry(5_000 + WINDOW, "last")).unwrap();
+    let log = asked(&home).unwrap();
+    assert_eq!(log.len(), PER_WINDOW);
+    assert_eq!(log.last().unwrap().question, "last");
+}
+
+#[test]
+fn only_the_same_question_counts_as_a_repeat() {
+    assert_eq!(digest("Soup?", None), digest("Soup?", None));
+    assert_ne!(digest("Soup?", None), digest("Soup?", Some("first")));
+    assert_ne!(digest("Soup?", None), digest("Stew?", None));
+    assert!(within(&entry(100, "q"), 100 + RETRY - 1, RETRY));
+    assert!(!within(&entry(100, "q"), 100 + RETRY, RETRY));
+    assert!(!within(&entry(100, "q"), 99, RETRY), "the clock went back");
+}
+
+#[test]
+fn a_question_with_a_key_in_it_is_not_sent() {
+    assert!(clean("Should I lease or buy a car?"));
+    let key = format!("ghp_{}", "aB3dE5gH7j".repeat(4));
+    assert!(!clean(&format!("Why does {key} not work?")));
 }
 
 #[test]
@@ -70,5 +132,5 @@ fn an_unfinished_question_says_whether_to_wait() {
     assert_eq!(answers(&thread, "q")["waiting_for"], "codex");
     thread["ended"] = json!(true);
     assert_eq!(answers(&thread, "q")["status"], "stopped");
-    assert_eq!(answers(&Value::Null, "q")["status"], "replaced");
+    assert_eq!(answers(&Value::Null, "q")["status"], "gone");
 }
