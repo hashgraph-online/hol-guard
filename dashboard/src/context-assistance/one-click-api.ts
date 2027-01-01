@@ -1,4 +1,4 @@
-import { fetchWithGuardAuth } from "../guard-api";
+import { fetchWithGuardAuth, withLocalProtectionDeadline } from "../guard-api";
 import { isGuardDemoMode } from "../guard-demo";
 import type { GuardContextAssistanceConfig } from "../guard-types";
 import { ContextAssistanceApiError } from "./api";
@@ -11,15 +11,17 @@ export async function saveCigarPreference(
   config: GuardContextAssistanceConfig, proof?: ContextProof, signal?: AbortSignal,
 ): Promise<GuardContextAssistanceConfig> {
   if (isGuardDemoMode()) throw new ContextAssistanceApiError("demo_unavailable", "Turning on CIGAR requires a local Guard installation.");
-  const timeout = AbortSignal.timeout(12_000);
-  const response = await fetchWithGuardAuth("/v1/settings", {
-    method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    body: JSON.stringify({ settings: { context_assistance: config },
-      ...(proof?.currentPassword ? { approval_password: proof.currentPassword } : {}),
-      ...(proof?.totpCode ? { approval_totp_code: proof.totpCode } : {}) }),
-  });
-  const body: unknown = await response.json().catch(() => null);
+  // Waiting for a person to approve doesn’t count against Guard’s own deadline.
+  const { response, body } = await withLocalProtectionDeadline(async (timeout, deadline) => {
+    const response = await fetchWithGuardAuth("/v1/settings", {
+      method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      body: JSON.stringify({ settings: { context_assistance: config },
+        ...(proof?.currentPassword ? { approval_password: proof.currentPassword } : {}),
+        ...(proof?.totpCode ? { approval_totp_code: proof.totpCode } : {}) }),
+    }, { onPending: deadline.pause, onApproved: deadline.restart });
+    return { response, body: await response.json().catch(() => null) as unknown };
+  }, 12_000, "Guard did not finish saving this setting in time.");
   if (!response.ok) {
     const code = object(body) && typeof body.error === "string" && /^[a-z0-9_]{1,160}$/.test(body.error) ? body.error : "settings_unavailable";
     throw new ContextAssistanceApiError(code, response.status === 400 && object(body) && typeof body.message === "string"
