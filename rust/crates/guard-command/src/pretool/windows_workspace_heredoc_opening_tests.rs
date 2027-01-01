@@ -201,6 +201,12 @@ fn other_openings_keep_the_review_they_had() {
     for opening in ["python3 - <<'EOF' | tail -5", "python3 -B - <<'EOF'"] {
         let command = format!("{opening}\nimport sys\nprint(sys.argv[0])\nEOF");
         assert!(fixture.boxed(&command).is_none(), "{command}");
+        // A program read from its input has a file name, `<stdin>`.
+        let command = format!("{opening}\nprint(__file__)\nEOF");
+        assert!(fixture.boxed(&command).is_none(), "{command}");
+        // The file of a module it loads is the same either way.
+        let command = format!("{opening}\nimport json\nprint(json.__file__)\nEOF");
+        assert!(fixture.boxed(&command).is_some(), "{command}");
     }
     // The shell expands a body whose tag has no quotes.
     assert!(fixture

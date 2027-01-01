@@ -5,7 +5,7 @@
 //! heredoc it is, so it is judged as one, and what the line does with the
 //! output is what the same words do after a `python3 -c`.
 
-use super::{lex, run, split_in, Action, Chain, Program, Reading, Stderr};
+use super::{heredoc, lex, run, split_in, Action, Chain, Program, Reading, Stderr};
 use std::path::Path;
 
 /// `command` with a plain opening line, and what stood after the tag there.
@@ -135,9 +135,8 @@ pub(super) fn more_on_the_line(
     if fed.next().is_some() || program.output.is_some() || program.stderr != Stderr::Keep {
         return None;
     }
-    // Python calls a program fed to it `-`, and one it is given as a word
-    // `-c`. A program that looks at its own name could tell the two apart.
-    if matches!(&program.program, Program::Python { source, .. } if source.contains("argv")) {
+    // The sandbox hands the program over as a word.
+    if heredoc::names_itself(&program.program) {
         return None;
     }
     program.stderr = read.stderr;

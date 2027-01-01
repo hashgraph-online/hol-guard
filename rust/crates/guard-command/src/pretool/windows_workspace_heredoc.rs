@@ -172,6 +172,19 @@ pub(super) fn python_heredoc(
     })
 }
 
+/// Whether a fed Python program may ask what it is called. Python names one
+/// read from its input `-`, in a file called `<stdin>`, and one given as a word
+/// `-c`, in no file. `module.__file__` asks about another file.
+pub(super) fn names_itself(program: &Program) -> bool {
+    let Program::Python { source, .. } = program else {
+        return false;
+    };
+    source.contains("argv")
+        || source
+            .match_indices("__file__")
+            .any(|(at, _)| !source[..at].ends_with('.'))
+}
+
 /// The Python program of a heredoc, started in `cwd`.
 fn python_run(argv: Vec<String>, cwd: PathBuf) -> Option<Run> {
     let at = argv.iter().position(|word| !word.contains('='))?;
@@ -382,7 +395,7 @@ pub(super) fn among_steps(
     let run = python_run(settings::heredoc_argv(parts.heredoc)?, cwd)?;
     // Python calls a program fed to it `-`, and one it is given as a word
     // `-c`. A program that looks at its own name could tell the two apart.
-    if matches!(&run.program, Program::Python { source, .. } if source.contains("argv")) {
+    if names_itself(&run.program) {
         return None;
     }
     steps.insert(
