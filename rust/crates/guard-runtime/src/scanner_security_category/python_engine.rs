@@ -280,6 +280,7 @@ pub fn analyze(
                     .insert(name.into(), BTreeSet::from([id.to_string()]));
             }
             Task::Join(ids, scope) => {
+                // Deferred lookups skip branch frames and keep copied bindings.
                 let branches = ids
                     .iter()
                     .map(|i| std::mem::take(&mut scopes[*i].state))

@@ -56,3 +56,54 @@ fn released_branch_state_keeps_outer_imports_and_later_reads() {
     assert!(!result.incomplete);
     assert_eq!(result.lines, BTreeSet::from([9]));
 }
+
+#[test]
+fn deferred_lookups_from_joined_branches_keep_lexical_imports() {
+    let read = |alias: &str, line| Node::Access {
+        candidate: Candidate::Call {
+            function: Access::Name(alias.into()),
+            arguments: vec![(line, Expr::Text("FIXTURE_TOKEN".into()))],
+            keywords: vec![],
+        },
+        children: vec![],
+    };
+    let definition = |id| Node::Definition {
+        id,
+        name: None,
+        header: vec![],
+    };
+    let branch = |body| Node::If {
+        test: Box::new(Node::Sequence(vec![])),
+        body,
+        alternative: vec![],
+    };
+    let function = |body| Function {
+        positional_only: vec![],
+        regular: vec![],
+        keyword_only: vec![],
+        used: BTreeSet::new(),
+        locals: BTreeSet::new(),
+        body,
+    };
+    let funcs = BTreeMap::from([
+        (
+            1,
+            function(vec![read("env", 1), branch(vec![definition(4)])]),
+        ),
+        (2, function(vec![read("env", 2)])),
+        (3, function(vec![read("local_env", 3)])),
+        (4, function(vec![read("env", 4)])),
+    ]);
+    let root = Node::Sequence(vec![branch(vec![
+        Node::Import("env".into(), BTreeSet::from(["getenv".into()])),
+        definition(1),
+        branch(vec![Node::Comprehension(vec![definition(2)])]),
+        Node::Comprehension(vec![
+            Node::Import("local_env".into(), BTreeSet::from(["getenv".into()])),
+            branch(vec![definition(3)]),
+        ]),
+    ])]);
+    let result = analyze(&root, &funcs, |v| v == "FIXTURE_TOKEN");
+    assert!(!result.incomplete);
+    assert_eq!(result.lines, BTreeSet::from([1, 2, 3, 4]));
+}

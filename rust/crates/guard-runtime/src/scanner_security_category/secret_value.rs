@@ -97,9 +97,11 @@ pub fn placeholder(value: &str) -> bool {
                 || (s.len() >= 3 && s.bytes().all(|c| c == b'*'))
         })
 }
+type ProviderGroup = (&'static [&'static str], usize, fn(char) -> bool);
+
 pub fn provider(value: &str) -> Option<(&str, usize)> {
     let v = normalize(value);
-    let groups: &[(&[&str], usize, fn(char) -> bool)] = &[
+    let groups: &[ProviderGroup] = &[
         (&["AKIA"], 16, |c| {
             c.is_ascii_digit() || c.is_ascii_uppercase()
         }),
