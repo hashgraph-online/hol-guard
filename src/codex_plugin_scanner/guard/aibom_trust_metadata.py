@@ -211,8 +211,16 @@ def apply_local_trust_metadata(
             security=security,
         )
     except NativeRunnerAuthorityError:
-        # One item's claims never abort the inventory; it ships without them.
-        return enriched
+        if not isinstance(mcp_surface, McpManifestFacts) or not (cisco_layers or security is not None):
+            return enriched
+        # Preserve independent evidence without retrying the manifest baseline.
+        mcp_surface = None
+        try:
+            claims = _native_trust_claims(
+                captured_at=captured_at, domain=None, cisco_layers=cisco_layers, security=security
+            )
+        except NativeRunnerAuthorityError:
+            return enriched
     if (
         domain is not None
         or mcp_surface is not None

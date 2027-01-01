@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -20,7 +21,6 @@ class _Selection:
     available: bool | None = None
     active: bool = True
     manifest_available: bool | None = None
-    manifest_failed: bool = False
 
 
 _SELECTION: ContextVar[_Selection | None] = ContextVar("aibom_mcp_surface_selection", default=None)
@@ -57,16 +57,9 @@ def mcp_manifest_claims_home() -> Path | None:
     selection = _SELECTION.get()
     if selection is None or not selection.active or _BOUND_GUARD_HOME.get() != selection.home:
         return None
-    from .native_runner_authority import NativeRunnerAuthorityError
-
-    if selection.manifest_failed:
-        raise NativeRunnerAuthorityError("native_mcp_manifest_selection_unavailable")
     if selection.manifest_available is None:
-        try:
-            selection.manifest_available = _probe_manifest(selection.home)
-        except NativeRunnerAuthorityError:
-            selection.manifest_failed = True
-            raise
+        # A failed passive probe must not disable the remaining artifacts.
+        selection.manifest_available = _probe_manifest(selection.home)
     return selection.home if selection.manifest_available else None
 
 
@@ -81,7 +74,7 @@ def _probe_manifest(home: Path) -> bool:
         NativeRunnerAuthorityError,
         native_runner_authority,
     )
-    from .native_runtime import native_runtime_status
+    from .native_runtime import _resolved_candidate_path, native_runtime_status
     from .native_runtime_absence import native_runtime_hostless
 
     feature = "aibom-mcp-manifest-trust-claims-v1"
@@ -89,8 +82,27 @@ def _probe_manifest(home: Path) -> bool:
         hostless = native_runtime_hostless()
         status = native_runtime_status(deadline_monotonic=time.monotonic() + 20.0)
         if status.available and status.compatible and status.identity is not None and status.capabilities is not None:
+            explicit = False
+            if status.mode == "force":
+                override = os.environ.get("HOL_GUARD_NATIVE_BINARY")
+                if override:
+                    candidate = Path(override).expanduser()
+                    if not candidate.is_absolute() or _resolved_candidate_path(candidate) != status.identity.path:
+                        raise NativeRunnerAuthorityError("native_mcp_manifest_selection_unavailable")
+                    explicit = True
             if feature not in status.capabilities.features:
                 return False
+            if (
+                explicit
+                and status.manifest is None
+                and status.capabilities.build_sha == "unknown"
+                and status.capabilities.protocol_version == 1
+                and {"resident-protocol-v2", "runner-authority-v1"}.issubset(status.capabilities.features)
+            ):
+                # A validated explicitly selected developer binary may have
+                # no build stamp. The bound claim operation itself still
+                # requires the feature and validates its request and result.
+                return True
             if launcher_supports_mcp_surface_claims(status, feature):
                 health = native_resident_health(guard_home=home, timeout_seconds=2.0)
                 if health is None:
@@ -179,6 +191,9 @@ def native_mcp_surface_claims(
     manifest = isinstance(surface, McpManifestFacts)
     kind = "manifest" if manifest else "surface"
     schema = "guard.aibom-mcp-manifest-claims-result.v1" if manifest else _SURFACE_SCHEMA
+    transport: dict[str, Any] = {"guard_home": guard_home}
+    if manifest:
+        transport["extra_features"] = ("aibom-mcp-manifest-trust-claims-v1",)
     answer = send(
         f"aibom_mcp_{kind}_trust_claims",
         {
@@ -187,7 +202,7 @@ def native_mcp_surface_claims(
             "cisco_layers": cisco_layers,
             "security": security,
         },
-        guard_home=guard_home,
+        **transport,
     )
     resolution = answer.get("resolution")
     metadata = resolution.get("metadata") if isinstance(resolution, dict) else None
