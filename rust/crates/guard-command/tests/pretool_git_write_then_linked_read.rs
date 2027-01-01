@@ -332,6 +332,7 @@ fn a_branch_moved_to_a_linked_commit_keeps_the_later_read_under_review() {
     for moved in [
         "git reset --soft linked && git switch plain && git switch main",
         "git branch -m plain old && git branch -m linked plain && git switch plain",
+        "git branch -f plain linked && git switch plain",
     ] {
         session.assert_not_allow(&format!("cd {shown} && {moved} && cat tracked.txt"));
     }
@@ -360,8 +361,11 @@ fn a_link_held_only_in_an_index_keeps_the_later_read_under_review() {
     session.assert_not_allow(&format!(
         "cd {shown} && git commit -m staged && git switch plain && git switch main && cat tracked.txt"
     ));
-    // The entry's own files are ordinary; only its index holds the link.
+    // The entry's own files are ordinary; only its index holds the link, and
+    // only a restore that asks for the index brings it back.
     git(home, primary, &["stash", "--quiet"]);
+    let plain_restore = format!("cd {shown} && git stash apply && cat tracked.txt");
+    session.assert_quiet(&plain_restore, "native_exact_safe_git_local_write");
     session.assert_not_allow(&format!(
         "cd {shown} && git stash apply --index && git stash --keep-index && cat tracked.txt"
     ));
@@ -381,5 +385,43 @@ fn an_entry_an_earlier_stash_pushes_down_is_still_read() {
             "cd {} && git stash && git stash {restore} stash@{{1}} && cat tracked.txt",
             primary.display()
         ));
+    }
+}
+
+#[test]
+fn a_name_an_earlier_step_gives_a_new_meaning_keeps_the_review() {
+    let session = branches("renamed-meaning");
+    let (home, primary) = (&session.home, &session.primary);
+    let shown = primary.display();
+    git(home, primary, &["tag", "reviewed", "plain"]);
+    // `main~1` names an ordinary commit until `main` takes `undone` in, which
+    // ends ordinary one commit after the link.
+    std::fs::write(primary.join("later.txt"), "later\n").unwrap();
+    git(home, primary, &["add", "-A"]);
+    git(home, primary, &["commit", "--quiet", "-m", "later"]);
+    std::fs::write(primary.join("later.txt"), "last\n").unwrap();
+    git(home, primary, &["commit", "--quiet", "-am", "last"]);
+    git(home, primary, &["switch", "--quiet", "-c", "undone"]);
+    git(home, primary, &["cherry-pick", "linked"]);
+    git(home, primary, &["revert", "--no-edit", "HEAD"]);
+    git(home, primary, &["switch", "--quiet", "main"]);
+    for steps in [
+        "git branch reviewed linked && git switch reviewed",
+        "git branch reviewed linked && git checkout reviewed",
+        "git merge --ff-only undone && git cherry-pick main~1",
+        "git merge --ff-only undone && git switch plain && git merge --no-edit main~1",
+        "git merge --ff-only undone && git switch plain && git cherry-pick plain..main",
+    ] {
+        session.assert_not_allow(&format!("cd {shown} && {steps} && cat tracked.txt"));
+    }
+    for steps in [
+        "git branch backup && git switch plain",
+        "git merge --ff-only undone && git cherry-pick plain",
+        "git merge --no-edit main~1",
+    ] {
+        session.assert_quiet(
+            &format!("cd {shown} && {steps} && cat tracked.txt"),
+            "native_exact_safe_git_local_write",
+        );
     }
 }

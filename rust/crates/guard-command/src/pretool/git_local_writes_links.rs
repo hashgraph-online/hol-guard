@@ -60,6 +60,8 @@ pub(in super::super) fn unopened(
     // Set once a step points a branch or the index at files nothing here has
     // read: a later step that fills the working tree may check those out.
     let (mut moved, mut committed) = (false, false);
+    // A new branch takes its name from a tag or remote branch spelled alike.
+    let mut created: Vec<&str> = Vec::new();
     writes.iter().enumerate().all(|(order, (index, _))| {
         let segment = &model.segments[*index];
         let words: Vec<&str> = segment.arguments.iter().map(String::as_str).collect();
@@ -68,11 +70,21 @@ pub(in super::super) fn unopened(
         };
         match crate::command_compatibility::canonical_git_subcommand(verb) {
             "reset" | "restore" => moved = true,
-            "branch" => moved |= forms::branch_rename(rest),
+            "branch" if forms::branch_create(rest) => {
+                created.extend(rest.iter().find(|word| !word.starts_with('-')));
+            }
+            "branch" => moved = true,
             // The commit holds the index, which may have a link staged.
             "commit" => committed = true,
             "add" | "rm" => {}
-            _ if moved || (committed && !unlinked(probe, &["diff-files"])) => return false,
+            _ if moved
+                || rest
+                    .iter()
+                    .any(|word| created.iter().any(|name| word.contains(name)))
+                || (committed && !unlinked(probe, &["diff-files"])) =>
+            {
+                return false
+            }
             _ => {}
         }
         brings_none(probe, segment, order, &mut tips)
@@ -188,7 +200,8 @@ fn brings_none(
             // A new branch at `HEAD` moves no file.
             Some((_, None)) => true,
             Some((_, Some(target))) => {
-                checked_out(probe, "HEAD", tips)
+                rest.iter().all(|word| settled(word, order))
+                    && checked_out(probe, "HEAD", tips)
                     && target
                         .commit(probe)
                         .is_some_and(|commit| checked_out(probe, &commit, tips))
@@ -199,9 +212,12 @@ fn brings_none(
 }
 
 /// Whether `revision` names the same commit when its step runs as it does
-/// now: an earlier write moves `HEAD` and the heads Git's operations keep.
+/// now: an earlier write moves `HEAD`, the heads Git's operations keep and the
+/// branch it is on, so a commit counted back from any of them may be another,
+/// and a range that one of them ends may hold more commits.
 fn settled(revision: &str, order: usize) -> bool {
-    order == 0 || revision == "FETCH_HEAD" || !revision.contains("HEAD")
+    let counted = revision.contains(['~', '^', '@']) || revision.contains("..");
+    order == 0 || revision == "FETCH_HEAD" || !(counted || revision.contains("HEAD"))
 }
 
 /// Whether `commit` holds no link that differs from the working tree.
@@ -283,6 +299,18 @@ fn restored(probe: &Probe, options: &[&str], earlier: usize) -> bool {
     let Some(entries) = stash_entries(probe) else {
         return false;
     };
+    // `--index` stages what the entry had staged, and a later stash can check
+    // that out. The setting does the same; unread, it counts as on.
+    let staged = options.contains(&"--index")
+        || probe
+            .output(&[
+                "config",
+                "--default=false",
+                "--type=bool",
+                "--get",
+                "stash.index",
+            ])
+            .is_none_or(|value| value.trim_ascii() != b"false");
     // A name past the end is an entry an earlier step of the chain makes,
     // from the files the reads were proven against.
     entries
@@ -290,17 +318,16 @@ fn restored(probe: &Probe, options: &[&str], earlier: usize) -> bool {
         .take(last + 1)
         .all(|(kept, index, untracked)| {
             checked_out(probe, kept, &mut Vec::new())
-            // `--index` stages these, and a later stash can check them out.
-            && checked_out(probe, index, &mut Vec::new())
-            && untracked.as_ref().is_none_or(|untracked| {
-                probe
-                    .output(&["ls-tree", "-r", "-z", "--full-tree", untracked])
-                    .is_some_and(|output| {
-                        !output
-                            .split(|byte| *byte == 0)
-                            .any(|entry| entry.starts_with(LINK.as_bytes()))
-                    })
-            })
+                && (!staged || checked_out(probe, index, &mut Vec::new()))
+                && untracked.as_ref().is_none_or(|untracked| {
+                    probe
+                        .output(&["ls-tree", "-r", "-z", "--full-tree", untracked])
+                        .is_some_and(|output| {
+                            !output
+                                .split(|byte| *byte == 0)
+                                .any(|entry| entry.starts_with(LINK.as_bytes()))
+                        })
+                })
         })
 }
 
