@@ -15,9 +15,10 @@ import pytest
 from codex_plugin_scanner.guard.cli import commands_hook, commands_hook_native_authority
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from codex_plugin_scanner.guard.hook_review.hook_fail_closed import render_pre_tool_review
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.native_hook_availability import offline_availability
 from codex_plugin_scanner.guard.native_hook_edge import _decode_edge, review_evidence_parts
+from codex_plugin_scanner.guard.native_resident_decision import resident_document
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.guard_signed_approval_fixtures import short_signed_link
 from tests.native_pretool_edge_fixtures import _edge, _sync_receipt
@@ -64,10 +65,15 @@ def test_generic_review_result_renders_grok_review_decision_with_approval(native
     edge = _edge("grok", "PreToolUse")
     result = edge["result"]
     assert isinstance(result, dict)
-    rendered = render_pre_tool_review(
-        "grok",
-        result,
-        approval={"request_id": "req-1", "approval_url": "http://127.0.0.1/pending/req-1"},
+    rendered = resident_document(
+        offline_availability()["resident_transport"]["decision"],
+        "paused_review",
+        {
+            "harness": "grok",
+            "verdict": result,
+            "approval": {"request_id": "req-1", "approval_url": "http://127.0.0.1/pending/req-1"},
+            "guard_home": str(native_approval_reuse_runtime),
+        },
         guard_home=native_approval_reuse_runtime,
     )
     assert rendered["decision"] == "deny"

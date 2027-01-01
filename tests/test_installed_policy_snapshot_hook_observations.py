@@ -125,19 +125,42 @@ def test_installed_unbound_flush_requires_a_resident_reply(tmp_path: Path) -> No
         close_native_residents(home)
 
 
+def _standalone_outage(
+    payload: dict[str, object], *, watch_continue: bool = False, **fields: str
+) -> dict[str, object] | None:
+    """Exercise the installed standalone command with the worker's read-only frame."""
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_answer
+    from codex_plugin_scanner.guard.native_hook_availability import offline_availability, outage_request
+
+    protocol = offline_availability()["outage_protocol"]
+    request = outage_request(payload, False, watch_continue, **fields)
+    assert isinstance(request["payload"], dict) and "tool_input" not in request["payload"]
+    return runtime_answer(
+        "native-hook-unavailable-event-v1",
+        "hook-unavailable-event",
+        {"harness": "codex", **request},
+        output_limit=protocol["limit"],
+        timeout_seconds=protocol["seconds"],
+        allow_bundled_helper=True,
+    )
+
+
 def test_installed_read_only_outage_ignores_oversized_tool_input(tmp_path: Path) -> None:
     from codex_plugin_scanner.guard.hook_review.hook_worker_unavailable import render_outage
-    from codex_plugin_scanner.guard.native_hook_availability import standalone_unavailable_event
     from codex_plugin_scanner.guard.native_hook_render import native_unavailable_event_response
     from codex_plugin_scanner.guard.native_policy_snapshot_windows_key import provision_native_policy_verifier_key
 
     home = tmp_path.resolve() / "outage"
     GuardStore(home, prime_policy_integrity=False, allow_system_keyring=False)
     provision_native_policy_verifier_key(home, bytes(range(32)))
-    payload = {"event": " ", "hook_event_name": "post_toolcall", "tool_input": {"output": "x" * (4 * 1024 * 1024)}}
+    payload: dict[str, object] = {
+        "event": " ",
+        "hook_event_name": "post_toolcall",
+        "tool_input": {"output": "x" * (4 * 1024 * 1024)},
+    }
     try:
         resident = native_unavailable_event_response(payload, "codex", guard_home=home)
-        standalone = standalone_unavailable_event(payload, "codex", deadline=None)
+        standalone = _standalone_outage(payload)
         assert resident and standalone
         assert resident["event_name"] == standalone["event_name"] == "PostToolUse"
         assert resident["response"] == standalone["response"]
@@ -151,7 +174,7 @@ def test_installed_read_only_outage_ignores_oversized_tool_input(tmp_path: Path)
         mismatch = render_outage(
             expected_event="PreToolUse",
             resident=lambda: resident,
-            standalone=lambda: standalone_unavailable_event({"event": "PreToolUse"}, "codex", deadline=None),
+            standalone=lambda: _standalone_outage({"event": "PreToolUse"}),
         )
         assert mismatch == {}
         retry = render_outage(expected_event="PostToolUse", resident=lambda: resident, standalone=lambda: standalone)
@@ -162,7 +185,7 @@ def test_installed_read_only_outage_ignores_oversized_tool_input(tmp_path: Path)
 
 def test_installed_standalone_watch_is_bound_to_pre_tool() -> None:
     from codex_plugin_scanner.guard.hook_review.hook_worker_unavailable import render_outage
-    from codex_plugin_scanner.guard.native_hook_availability import offline_availability, standalone_unavailable_event
+    from codex_plugin_scanner.guard.native_hook_availability import offline_availability
 
     protocol = offline_availability()["outage_protocol"]
     for event, requested, action in (
@@ -175,9 +198,7 @@ def test_installed_standalone_watch_is_bound_to_pre_tool() -> None:
         reply = render_outage(
             expected_event=event,
             resident=lambda: None,
-            standalone=lambda event=event, fields=fields: standalone_unavailable_event(
-                {"hook_event_name": event}, "codex", deadline=None, **fields
-            ),
+            standalone=lambda event=event, fields=fields: _standalone_outage({"hook_event_name": event}, **fields),
         )
         assert reply["event_name"] == event
         assert reply["watch_continue"] is (requested and event == "PreToolUse")

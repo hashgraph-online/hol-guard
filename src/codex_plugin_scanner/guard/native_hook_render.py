@@ -365,26 +365,6 @@ def native_render_recording_only_pre_tool(
     )
 
 
-def native_render_fail_closed_verdict(
-    harness: str,
-    verdict: Mapping[str, object],
-    *,
-    approval_url: str | None = None,
-    guard_home: Path | None = None,
-    deadline: float | None = None,
-) -> dict[str, object] | None:
-    """Render the fixed deny for a verdict whose native response was missed."""
-
-    params: dict[str, object] = {"verdict": dict(verdict)}
-    if approval_url:
-        params["approval_url"] = approval_url
-    kind = _TRANSPORT["verdict"][int(bool(approval_url))]
-    rendered = native_render_cli(kind, harness, params, guard_home=guard_home, deadline=deadline)
-    if rendered is None or rendered[0] != "document":
-        return None
-    return rendered[1]
-
-
 __all__ = [
     "HOOK_RENDER_FEATURE",
     "NativeExactCommandBlockResult",
@@ -395,6 +375,5 @@ __all__ = [
     "native_posture_granted",
     "native_render_cli",
     "native_render_fail_closed_response",
-    "native_render_fail_closed_verdict",
     "native_render_recording_only_pre_tool",
 ]
