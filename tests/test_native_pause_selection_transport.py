@@ -24,7 +24,7 @@ from tests.native_pause_support import (
 )
 
 
-def test_admission_needs_no_planner_round_trip(monkeypatch: pytest.MonkeyPatch, native_hook_force) -> None:
+def test_admission_needs_no_planner_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
     def unexpected(*_args: object, **_kwargs: object) -> None:
         pytest.fail("admission must use the packaged store routes")
 

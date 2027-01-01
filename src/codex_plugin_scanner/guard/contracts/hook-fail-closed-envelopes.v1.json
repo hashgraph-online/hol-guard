@@ -71,6 +71,7 @@
   },
   "review_pause_delivery": {
     "admission": {
+      "advance": ["status", ["accepted"], ["$first", [true], "record", ["$unknown", [true], "record", "stop"]], "stop"],
       "witness": ["tool_name", "tool_use_id", "toolUseId", "tool_call_id"],
       "relay": ["home", [true], ["claim", [true], "launch", ["claimed", [true], "launch", "skip"]], "skip"],
       "live": ["status", ["accepted"], ["harness", ["codex"], ["completed", [true], ["action", ["allow"], ["handled", [false], "direct", "skip"], "skip"], "skip"], "skip"], "skip"],

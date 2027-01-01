@@ -155,14 +155,25 @@ pub(crate) fn record_pause(
             claimed: facts["claimed"].as_bool().ok_or(unavailable)?,
         },
     };
-    record_routes(&json!(request.routes()), |route| {
-        call(json!({"op":"record","route":route,"action":action}))
-    })
+    record_routes(
+        &request.approval_reuse_status,
+        &json!(request.routes()),
+        |route| call(json!({"op":"record","route":route,"action":action})),
+    )
+}
+
+fn next_write(status: &Value, first: bool, unknown: bool) -> &'static str {
+    if crate::native_admitted_call::accepted(Some(status)) && (first || unknown) {
+        "record"
+    } else {
+        "stop"
+    }
 }
 
 /// Advance only on a definitive unsupported-method acknowledgement. A
 /// missing, malformed or failed reply may already have committed a witness.
 pub(crate) fn record_routes(
+    status: &Value,
     routes: &Value,
     mut call: impl FnMut(&str) -> Result<Value, String>,
 ) -> Result<(), String> {
@@ -181,11 +192,12 @@ pub(crate) fn record_routes(
         }
         previous = order;
     }
-    for route in routes {
-        let reply = call(route.as_str().ok_or(invalid)?)?;
-        if reply["unknown"] != true {
+    let mut unknown = false;
+    for (index, route) in routes.iter().enumerate() {
+        if next_write(status, index == 0, unknown) != "record" {
             break;
         }
+        unknown = call(route.as_str().ok_or(invalid)?)?["unknown"] == true;
     }
     Ok(())
 }
@@ -227,6 +239,21 @@ pub(super) fn delivery_plan() -> Value {
     }
 
     let accepted = ("status", json!(["accepted"]));
+    let advance = project_routes(
+        &[
+            accepted.clone(),
+            ("$first", json!([true])),
+            ("$unknown", json!([true])),
+        ],
+        &mut json!({}),
+        |edge| {
+            next_write(
+                &edge["status"],
+                edge["$first"] == true,
+                edge["$unknown"] == true,
+            )
+        },
+    );
     let claim = ("claim", json!([true]));
     let host = ("harness", json!(["codex"]));
     let mut pause = json!({});
@@ -314,7 +341,7 @@ pub(super) fn delivery_plan() -> Value {
     );
     json!({
         "live": live, "worker": worker, "pause": pause, "routes": routes,
-        "relay": relay, "witness": crate::native_admitted_call::witness_fields()
+        "advance": advance, "relay": relay, "witness": crate::native_admitted_call::witness_fields()
     })
 }
 

@@ -194,12 +194,16 @@ fn continue_call(
                 Some(&result),
             );
             if admission["record"] == true {
-                crate::hook_review_admission_plan::record_routes(&routes, |route| {
-                    call(
-                        json!({"op":"witness","route":route,"workspace":review["workspace"],
+                crate::hook_review_admission_plan::record_routes(
+                    &fresh["approval_reuse_status"],
+                    &routes,
+                    |route| {
+                        call(
+                            json!({"op":"witness","route":route,"workspace":review["workspace"],
                         "status":fresh["approval_reuse_status"]}),
-                    )
-                })?;
+                        )
+                    },
+                )?;
             } else if routes.as_array().is_some_and(|rows| !rows.is_empty()) {
                 call(
                     json!({"op":"witness","routes":routes,"workspace":review["workspace"],
