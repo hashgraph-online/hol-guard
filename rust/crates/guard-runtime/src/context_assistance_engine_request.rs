@@ -96,6 +96,16 @@ pub(crate) enum Request {
         ciphertext_digest: String,
     },
     #[cfg(feature = "agent_network_mls")]
+    ConnectClusterPeers {
+        #[serde(default)]
+        task_coordination: bool,
+        request_id: String,
+        scope_id: String,
+        network_id: String,
+        epoch: u64,
+        routes: Box<[crate::agent_network_local::round_inbox::Route; 2]>,
+    },
+    #[cfg(feature = "agent_network_mls")]
     ApproveNetworkContextSend {
         scope_id: String,
         recipient_uaid: String,

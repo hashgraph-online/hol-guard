@@ -197,6 +197,6 @@ pub(super) fn strings(value: Value) -> Option<Vec<String>> {
     serde_json::from_value(value).ok()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "contained_readonly_program_tests.rs"]
 mod tests;

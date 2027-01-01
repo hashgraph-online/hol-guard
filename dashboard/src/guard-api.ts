@@ -2977,11 +2977,12 @@ export class AgentNetworkContextApprovalStaleError extends Error {
 
 export type AgentNetworkDeliveryState = "accepted" | "acknowledged" | "peer_verified" | "expired";
 
-export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<"rate_limited" | { unavailableVersion: string } | {
+export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>, signal?: AbortSignal): Promise<"rate_limited" | { unavailableVersion: string } | {
   review: { decision: string; reason_code: string };
   dispatch?: { message_id: string; state: AgentNetworkDeliveryState };
 }> {
   const response = await fetchWithGuardAuth("/v1/agent-network/hooks/effect", {
+    signal,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(effect),

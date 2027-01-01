@@ -12,7 +12,7 @@ import { fetchSettings, type AgentNetworkContextRecipient } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 import { cloud, useConnectorTeam, useWaitingBots, useProjects } from "./network-thread-connections";
-import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript } from "./network-thread-transcript";
+import { Transcript, type Thread, fitsSharedNote, name, replyNote, usesChat, useTranscript } from "./network-thread-transcript";
 import { AppAskPanel } from "./network-app-ask";
 import { useAppAsk, useAskingApps } from "./network-app-asking";
 import { NotePreview, received, reviewedAttachment, useProjectBrief, type Attachment } from "./network-thread-attachment";
@@ -275,6 +275,11 @@ export default function OverviewConversation({
     setChoices(next);
     return true;
   }
+  function discardBrief() {
+    setWriting(false);
+    setBrief("");
+    setNoteError("");
+  }
   useConfirmedTeam(team, choose);
   const enough = projects.length > 0, composing = nativeSetup || enough || !!inboxes?.length || !!message || !!order.length || !!brief || draft.recovering;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
@@ -284,7 +289,7 @@ export default function OverviewConversation({
   let sendLabel = "Send to " + delivery.names.length + " agents";
   if (delivery.names.length === 1) sendLabel = "Send to " + delivery.names[0];
   if (missing.length) sendLabel = "Queue for next check-in";
-  const canChat = nativeSetup && apps.some(app => app === "grok-bot" || app === "muse-cloud");
+  const canChat = nativeSetup && apps.some(usesChat);
   const inboxMode = linked && !chats.length && !(showChats && canChat);
   let noteLocation = order.length === 1 ? "This note stays in the selected project." : "Each agent saves a copy.";
   if (delivery.active) noteLocation = memory.action === "recall" ? "Linked agents use their saved copy." : "Linked agents receive the full note.";
@@ -296,7 +301,11 @@ export default function OverviewConversation({
   // Wait to learn what was asked here rather than show a box and take it away.
   if ((!rosterKnown || hasApps && (!ask.checked || thread === undefined)) && !readFailed && !failed)
     return <p role="status" className="text-sm text-slate-600">Opening the conversation…</p>;
-  if (appsFirst) return panel;
+  const trouble = hasApps && <>
+    {failed && <p role="alert">Couldn’t check project access. <button onClick={retry}>Try again</button></p>}
+    {readFailed && !disabled && <p role="status">Checking the conversation again…</p>}
+  </>;
+  if (appsFirst) return <>{panel}{trouble}</>;
   return <>
     {panel}
     <section aria-label="Group conversation" className="min-w-0 space-y-3 text-brand-dark [&_button]:scroll-my-24">
@@ -305,24 +314,19 @@ export default function OverviewConversation({
         shareAnswer={!busy && !gate && !loadingNote && !connecting && !writing && !readFailed ? shareAnswer : undefined} />}
       {error && (
         <p role="alert">{error} <button onClick={() => refresh((v) => v + 1)}>Refresh</button></p>)}
-      {hasApps && failed && <p role="alert">Couldn’t check project access. <button onClick={retry}>Try again</button></p>}
-      {hasApps && readFailed && !disabled && <p role="status">Checking the conversation again…</p>}
+      {trouble}
       {quick && thread && <FollowUp key={thread.thread_id} team={quick} full={occupied + quick.length > 8} onSent={setThread}
         refresh={() => refresh(v => v + 1)} choose={() => setChoosing(thread.thread_id)} {...{ thread, network, device, draft, busy, setBusy }} />}
       {!quick && !paused && composing && (!thread?.next || thread.ended) && (
         <fieldset disabled={busy || !!gate || loadingNote} className="min-w-0 space-y-3">
           <legend className="text-sm text-slate-600">{enough || linked ? "Who should reply?" : "Your next request"}</legend>
-          {connection && thread && !thread.next && !delivery.names.length && !writing && !attachment &&
+          {connection && thread && (!thread.next || (thread.ended && !!thread.inbox_names?.length)) && !delivery.names.length && !writing && !attachment &&
             <ReopenTeam key={thread.thread_id} ready={loaded && rosterReady && !readFailed} {...{ thread, network, device, apps, previous, connection, choose, setBusy }} focus={() => composer.current?.focus()} />}
           {writing && !localProject && (
             <div role="alert">
               The project for this brief is unavailable. Reconnect it or copy your draft before discarding it.
               <textarea className="w-full" aria-label="Unsent brief" value={brief} readOnly />
-              <ActionButton variant="outline" onClick={() => {
-                setWriting(false);
-                setBrief("");
-                setNoteError("");
-              }}>Discard brief</ActionButton>
+              <ActionButton variant="outline" onClick={discardBrief}>Discard brief</ActionButton>
             </div>
           )}
           {rosterReady && loaded && selected.includes(undefined) && !(writing && !localProject) && (
@@ -339,9 +343,13 @@ export default function OverviewConversation({
               Remove unavailable agents
             </ActionButton>
           )}
-          {linked && canChat && !delivery.active && !chats.length && !writing && !connecting &&
-            <ActionButton variant="quiet" onClick={() => setShowChats(!showChats)}>
-              {showChats ? "Use linked inboxes" : "Use an open chat instead"}
+          {linked && canChat && !writing && !connecting && !chats.some(p => p.scope_id === attachment?.scope_id) &&
+            <ActionButton variant="quiet" onClick={() => {
+              if (!choose(choices.filter(p => !usesChat(p.app)))) return;
+              delivery.clear();
+              setShowChats(inboxMode);
+            }}>
+              {inboxMode ? "Use an open chat instead" : "Use linked inboxes"}
             </ActionButton>}
           {!writing && !connecting && (delivery.active || inboxMode) && delivery.panel}
           {enough && <ThreadRecipients projects={delivery.active || inboxMode ? projects.filter(p => !cloud(p)) : projects}
@@ -381,16 +389,7 @@ export default function OverviewConversation({
                 </p>
                 <ActionButton disabled={!brief.trim() || !fitsSharedNote("codex", brief.trim())}
                   onClick={() => void attach(localProject, { draft: brief.trim() })}>Save and preview</ActionButton>
-                <ActionButton
-                  variant="quiet"
-                  onClick={() => {
-                    setWriting(false);
-                    setBrief("");
-                    setNoteError("");
-                  }}
-                >
-                  Cancel
-                </ActionButton>
+                <ActionButton variant="quiet" onClick={discardBrief}>Cancel</ActionButton>
               </div>
             ))}
           {!writing &&

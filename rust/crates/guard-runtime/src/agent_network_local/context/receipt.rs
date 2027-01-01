@@ -6,6 +6,7 @@ pub(super) fn received(
 ) -> ContextRelayReceipt {
     ContextRelayReceipt {
         runtime_id: runtime_id.to_owned(),
+        same_owner_sender: None,
         message_id: envelope.message_id.clone(),
         received_epoch: Some(envelope.epoch),
         expires_at: envelope.expires_at.clone(),

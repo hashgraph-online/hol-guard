@@ -60,11 +60,14 @@ export function ReopenTeam({ thread, network, device, apps, previous, ready, con
   const [failed, setFailed] = useState(false);
   const active = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => active.current?.abort(), []);
-  const folder = thread.folders?.[0];
-  const team = thread.participants;
-  if (thread.inbox_names || !folder || thread.folders?.length !== team.length || !thread.folders.every((path) => path === folder)) return null;
-  const opened = previous?.filter((p): p is ContextWorkspaceScope => !!p && p.workspace === folder && (team.length === 1 || !p.sources.length));
+  const offset = thread.inbox_names?.length ?? 0;
+  const folder = thread.folders?.[offset];
+  const team = thread.participants.slice(offset);
+  if (offset && (team.length !== 1 || team[0] !== "codex" || !thread.ended)) return null;
+  if (!folder || thread.folders?.length !== thread.participants.length || !thread.folders.slice(offset).every((path) => path === folder)) return null;
+  const opened = previous?.slice(offset).filter((p): p is ContextWorkspaceScope => !!p && p.workspace === folder && (team.length === 1 || !p.sources.length));
   const available = opened?.length === team.length;
+  if (offset && available) return null;
   // Larger conversations can reuse open projects, but a single setup
   // request can only grant one to four distinct apps.
   if (!available && (team.length < 1 || team.length > 4 || new Set(team).size !== team.length)) return null;
@@ -72,9 +75,10 @@ export function ReopenTeam({ thread, network, device, apps, previous, ready, con
   const enabled = ready && team.every((app) => apps.includes(app)) && connection.approval !== undefined;
   if (!pending && !confirm && (!enabled || (occupied && !available && !failed))) return null;
 
-  const label = team.length === 1 ? `Ask ${name(team[0])} again` : "Use this team again";
+  const label = offset ? "Reconnect Codex" : team.length === 1 ? `Ask ${name(team[0])} again` : "Use this team again";
   let hint = available ? "Use the same reply order." : "Reopen each agent’s own notes.";
   if (team.length === 1) hint = available ? "Use the same project." : "Reopen project notes only.";
+  if (offset) hint = "Let Codex use its previous project notes again. No files are shared.";
   const names = team.map(name).join(" → ");
   function start(path: string) {
     if (available && opened) {

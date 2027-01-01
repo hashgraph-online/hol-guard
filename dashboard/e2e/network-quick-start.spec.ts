@@ -30,7 +30,7 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
       ...(done || (made.ended && made.earlier.length) ? { follow_up_scopes: participants.map(app => "scope-" + app) } : {}), message: question.message, participants, folders: participants.map(() => starter),
       replies: made.replies, ...(made.fromApp ? { from_app: true } : {}), next: participants[made.replies.length] ?? null, requested: true, ...(made.ended ? { ended: true } : {}) };
   };
-  const hold = { allow: undefined as Promise<void> | undefined, read: undefined as Promise<void> | undefined, roster: undefined as Promise<void> | undefined, failAllow: false, loseCreate: false, loseSave: false, statusDown: false, unsafe: [] as string[] };
+  const hold = { allow: undefined as Promise<void> | undefined, read: undefined as Promise<void> | undefined, roster: undefined as Promise<void> | undefined, failAllow: false, loseCreate: false, loseSave: false, statusDown: false, projectsDown: false, unsafe: [] as string[] };
   let saved = { revision: revision(0), message: "", unconfirmed: false };
   const result = (value: unknown) => ({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: value } });
   const scope = (app: string) => ({ workspace: starter, app, scope_id: "scope-" + app, sources: [], policy_revision: "f".repeat(64),
@@ -66,6 +66,7 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
     if (action === "cluster_thread") await hold.read;
     if (action === "cluster_thread") return route.fulfill(result({ thread: thread() }));
     if (action === "cluster_ask") return route.fulfill(result(made.ask));
+    if (hold.projectsDown) return route.abort();
     return route.fulfill(result({ agent_sessions: [], proposals: [], scopes: [...made.grants.map(scope),
       ...Array.from({ length: options.busy ?? 0 }, (_, index) => ({ ...scope("codex"), workspace: "/home/example/project-" + index, scope_id: "scope-busy-" + index }))] }));
   });
@@ -321,6 +322,18 @@ test("another Cluster that apps already ask is named before switching", async ({
   await expect(page.getByRole("heading", { name: "Your apps ask another Cluster" })).toBeVisible();
   await page.getByRole("button", { name: "Use this Cluster" }).click();
   await expect(page.getByText("Your apps ask another Cluster now. This switches them to this one.")).toBeVisible();
+});
+
+test("trouble checking projects is named beside what to ask, and can be retried", async ({ page }) => {
+  const { hold } = await firstRun(page, ready);
+  hold.projectsDown = true;
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "You’re connected. Now go ask something." })).toBeVisible();
+  const trouble = page.getByText("Couldn’t check project access.");
+  await expect(trouble).toBeVisible();
+  hold.projectsDown = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(trouble).toHaveCount(0);
 });
 
 test("Guard’s own question box is there for trying a Cluster out", async ({ page }) => {

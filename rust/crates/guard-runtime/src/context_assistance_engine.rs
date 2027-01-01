@@ -81,6 +81,8 @@ struct Scope {
     action_context: Option<actions::ActionContext>,
     #[cfg(feature = "agent_network_mls")]
     network_review: Option<network_work::Candidate>,
+    #[cfg(feature = "agent_network_mls")]
+    peer_permissions: BTreeMap<String, Value>,
     history: crate::context_assistance_history::History,
     revoked: bool,
     epoch: guard_context_assistance::ContextEpoch,
@@ -110,6 +112,7 @@ impl Scope {
         #[cfg(feature = "agent_network_mls")]
         {
             self.network_review = None;
+            self.peer_permissions.clear();
         }
         self.agent_contexts.clear();
     }
@@ -364,6 +367,7 @@ impl Engine {
             }
             #[cfg(feature = "agent_network_mls")]
             Request::ApproveNetworkContextSend { .. }
+            | Request::ConnectClusterPeers { .. }
             | Request::PrepareNetworkWork { .. }
             | Request::LaunchNetworkWork { .. } => Err(RuntimeError::ScopeDenied),
             Request::List => {
