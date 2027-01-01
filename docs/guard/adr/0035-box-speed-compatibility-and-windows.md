@@ -69,7 +69,7 @@ Both floors are above the 30 ms target and the target is unchanged.
 - Linux: about 236 ms of stage time at p50 (decision 99, protected-name search 57, profile
   preparation 45, teardown 19, root and grant checks 12, spawn 5). The decision stage is the
   resident's round trip; shortening it means changing how the resident answers, not the box.
-- Windows: no box exists to time (see below).
+- Windows: no box existed to time when this was written (see the update below).
 
 Options for the user, not taken here: a resident that holds the decision for the next call of the
 same run (changes the approval binding, so out of scope), or a per-session withheld-name index
@@ -125,11 +125,19 @@ journal on it, and a conformance lane on a Windows host. None of it can be prove
 pull request: the hosted Windows runner has no box to run the corpus against, and the offline
 Windows machine is not reachable from CI. What is in place:
 
-- The box overhead report names Windows as having no box to time and gates nothing for it, so
-  GSR-T103's benchmark has a place to land when the box exists.
+- The box overhead report named Windows as having no box to time and gated nothing for it, so that
+  GSR-T103's benchmark had a place to land. See the update below.
 - `enforcement_mode::platform_has_box` keeps returning false for Windows, so no Windows pair can
   enter a default-on or enforced list. The lists stay empty.
 - GSR-T100 to T102 stay open. The scripted coverage report's Windows column stays empty.
+
+### Update, 2026-12-31: Windows is measured
+
+The Windows box shipped after this record was written, and Claude Code uses it by default there.
+The hosted Windows scripted run now times it: every contained command in the shipped-default pass
+is compared with the same command run outside the box, as on Linux and macOS, and the
+`windows-box-overhead` job fails when the added time passes the recorded baseline and its margin.
+The 30 ms target is the same as on the other platforms.
 
 ## Consequences
 

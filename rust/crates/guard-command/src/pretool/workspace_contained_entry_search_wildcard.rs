@@ -35,6 +35,34 @@ pub(super) fn wildcard_folder(operand: &str, cwd: &Path) -> Option<PathBuf> {
     Some(folder)
 }
 
+/// Whether a search with a wildcard may print a credential under another name.
+///
+/// The folder above is the one a wildcard names now. An earlier step may take
+/// the match away, which leaves the search the whole project, so the review's
+/// own reading of the command is asked as well.
+pub(super) fn prints_linked_credential(
+    model: &crate::CanonicalCommandV1,
+    cwd: &Path,
+    home: Option<&str>,
+) -> bool {
+    let context = crate::pretool::PathContext {
+        home_dir: home,
+        cwd: cwd.to_str(),
+        ..Default::default()
+    };
+    model.segments.iter().any(|segment| {
+        let name = segment.executable.as_deref();
+        matches!(
+            name.map(crate::pretool::executable_basename),
+            Some("rg" | "grep" | "egrep" | "fgrep")
+        ) && segment
+            .arguments
+            .iter()
+            .any(|argument| argument.contains(['*', '?', '[', '{']))
+            && crate::pretool::search::prints_linked_credential(model, segment, context)
+    })
+}
+
 #[cfg(all(test, unix))]
 #[path = "workspace_contained_entry_search_wildcard_tests.rs"]
 mod tests;

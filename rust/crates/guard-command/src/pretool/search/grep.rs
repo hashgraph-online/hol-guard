@@ -51,7 +51,7 @@ pub(crate) fn safe_grep_segment(
         ..context
     };
     arguments_pass(&segment.arguments, context, false, absent, false)
-        && !super::linked::prints_linked_credential(segment, context)
+        && !super::linked::prints_linked_credential(model, segment, context)
 }
 
 /// `literal_words` are the segment's quoted words, as

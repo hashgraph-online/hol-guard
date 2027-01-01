@@ -25,6 +25,16 @@ pub(super) fn split_in(
         if let Some(chain) = notes::with_notes(command, workspace, home, need_run) {
             return Some(chain);
         }
+        if let Some(chain) =
+            super::heredoc_opening::more_on_the_line(command, workspace, home, need_run)
+        {
+            return Some(chain);
+        }
+        if let Some(chain) = super::lines::joined(command)
+            .and_then(|list| listed(&list, workspace, home, reading, need_run))
+        {
+            return Some(chain);
+        }
     }
     // A `for` over literal words is the body written out once per word. Such a
     // list may hold no tool run: the shell's loop is what the generic review

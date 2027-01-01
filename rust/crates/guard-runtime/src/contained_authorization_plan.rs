@@ -1,5 +1,8 @@
 //! Build the exact ordered live authorization requests. This never grants a run.
-use crate::{contained_run_directory::anchor_request, mcp_proxy_shlex::join};
+use crate::{
+    contained_run_directory::{anchor_request, changed_command},
+    mcp_proxy_shlex::join,
+};
 use guard_command::{
     contained_argv::planned_route_argv,
     contained_expectation::{capability_contexts, runner_rechecks},
@@ -93,6 +96,15 @@ struct Request {
     wrapped: bool,
 }
 
+/// The step as its parent is asked about it, from the parent's own folder.
+///
+/// On Windows a build tool may be reached through a link below the run folder,
+/// and cannot be placed from the parent alone, so the command names that folder.
+/// The parent's policy still answers for it.
+fn anchored(directory: &Path, command: &str, windows: bool) -> Option<String> {
+    changed_command(windows.then_some(directory), command)
+}
+
 impl Request {
     fn directories(&self, kind: &str) -> Option<Vec<Option<&str>>> {
         let table = capability_contexts();
@@ -175,7 +187,11 @@ impl Request {
             }
             _ => return None,
         }
-        Some(json!({"command": join(&argv), "directories": directories, "receipt": receipt}))
+        let mut command = join(&argv);
+        if self.operation == "anchor" {
+            command = anchored(Path::new(self.plan.as_deref()?), &command, cfg!(windows))?;
+        }
+        Some(json!({"command": command, "directories": directories, "receipt": receipt}))
     }
 }
 
@@ -184,4 +200,21 @@ pub(crate) fn plan(bytes: &[u8]) -> Result<Value, String> {
         .ok()
         .and_then(|request| request.answer())
         .ok_or_else(|| "Invalid contained authorization plan".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::anchored;
+    use std::path::Path;
+
+    #[test]
+    fn a_parent_is_told_the_run_folder_on_windows_only() {
+        let folder = Path::new("/work/my app");
+        let command = "node /shared/vite.js build";
+        assert_eq!(
+            anchored(folder, command, true).unwrap(),
+            format!("cd '/work/my app' && {command}")
+        );
+        assert_eq!(anchored(folder, command, false).unwrap(), command);
+    }
 }

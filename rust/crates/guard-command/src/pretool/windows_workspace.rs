@@ -40,10 +40,14 @@ mod fallback;
 mod files;
 #[path = "windows_workspace_heredoc.rs"]
 mod heredoc;
+#[path = "windows_workspace_heredoc_opening.rs"]
+mod heredoc_opening;
 #[path = "windows_workspace_inherited_pythonpath.rs"]
 mod inherited_pythonpath;
 #[path = "windows_workspace_inline.rs"]
 mod inline;
+#[path = "windows_workspace_lines.rs"]
+mod lines;
 #[path = "windows_workspace_notes.rs"]
 mod notes;
 #[path = "windows_workspace_order.rs"]

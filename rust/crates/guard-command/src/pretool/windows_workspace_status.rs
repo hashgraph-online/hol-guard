@@ -19,10 +19,18 @@ pub(super) fn marked(command: &str) -> Option<Cow<'_, str>> {
     if !command.contains("$?") || saved_status(command).is_some() {
         return Some(Cow::Borrowed(command));
     }
-    if command.contains(['\'', '\\', '#', '\n']) || command.contains("<<") {
+    if command.contains(['\'', '\\', '#']) || command.contains("<<") {
         return None;
     }
-    Some(Cow::Owned(command.replace("$?", STATUS)))
+    let read = command.replace("$?", STATUS);
+    if !read.contains('\n') {
+        return Some(Cow::Owned(read));
+    }
+    // Commands on lines of their own are the list a `;` writes. A line break
+    // left over stands in a quote.
+    super::lines::joined(&read)
+        .filter(|list| !list.contains('\n'))
+        .map(Cow::Owned)
 }
 
 /// Whether a step that is not an `echo` names a status.

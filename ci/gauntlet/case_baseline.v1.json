@@ -7636,6 +7636,10 @@
     "expectation": "allow",
     "sha256": "df759a5b62ca2873b1fd3a8ac07b571d2a6ef7dd7d908177d7cd8756b6696e37"
    },
+   "omp-native-shell-check-and-note-on-lines-of-their-own": {
+    "expectation": "allow",
+    "sha256": "b53e6a4a96dfccf18c29f7715864253a876c23914b5a6b66c4771d3d6491d964"
+   },
    "omp-native-short-commit-ids-and-kept-heads": {
     "expectation": "allow",
     "sha256": "801be646c5f35d73902e7e3632faa3accf110c41442d7728f76b8d8880b15fef"

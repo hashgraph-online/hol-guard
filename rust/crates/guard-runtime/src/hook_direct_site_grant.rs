@@ -61,6 +61,16 @@ pub(crate) struct SiteSelectors {
 }
 
 impl SiteSelectors {
+    /// Whether no site rule has a say in the call.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.deny.is_empty()
+            && self.grant.is_empty()
+            && !self.relay
+            && !self.listed
+            && self.page.is_none()
+            && self.handoff.is_none()
+    }
+
     /// Records what a site grant that allowed the call, or a read left to the relay, leaves
     /// behind: the page a navigation opens, and the session handed to the relay.
     pub(crate) fn remember_grant(&self) {

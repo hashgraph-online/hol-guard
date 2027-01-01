@@ -384,7 +384,7 @@ where the same command runs in the sandbox on macOS or Linux.
 
 These forms also keep their review on Windows, with the switch on:
 
-- steps separated only by a line break;
+- a line carried on with a backslash, or a comment among the steps;
 - a save or `sed -i` after a `cd`;
 - a save whose file name is a variable;
 - a typed Python program after a `cd` that opens a `../` path, or that imports something when another

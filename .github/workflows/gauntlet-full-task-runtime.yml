@@ -505,6 +505,36 @@ jobs:
             ${{ runner.temp }}/floor/summary.partial.json
           if-no-files-found: warn
 
+  windows-box-overhead:
+    # Differences each contained command from its host twin across the twenty Windows shards, and
+    # fails when that is past the Windows baseline in box_overhead_baseline.json by its margin.
+    name: Windows box entry overhead
+    needs: windows-scripted-gauntlet
+    if: ${{ !cancelled() && needs.windows-scripted-gauntlet.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: scripted-gauntlet-windows-*
+          path: ${{ runner.temp }}/shards
+      - name: Report added box-entry overhead
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" python3 -m ci.gauntlet.box_overhead --platform windows \
+            --report "$RUNNER_TEMP/box-overhead.json" --markdown "$GITHUB_STEP_SUMMARY" \
+            "$RUNNER_TEMP"/shards/scripted-gauntlet-windows-*/shipped/summary.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: box-overhead-windows
+          path: ${{ runner.temp }}/box-overhead.json
+          if-no-files-found: warn
+
   macos-real-cli:
     # The box cases again, sent through the installed CLI, its Guard extension or hooks included.
     # A loopback script stands in for the model, so no login or inference key is used.
