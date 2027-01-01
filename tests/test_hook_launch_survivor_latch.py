@@ -33,6 +33,9 @@ _ANSWER = {
 def _clean_latch():
     launch._HOOK_PROCESS_SURVIVORS.clear()
     launch._LOST_LAUNCHES.clear()
+    # A held latch reuses a runtime that was already found and never looks for
+    # one, and an earlier test in the same worker may have cleared that result.
+    native_runtime.native_runtime_status()
     yield
     launch._HOOK_PROCESS_SURVIVORS.clear()
     launch._LOST_LAUNCHES.clear()
