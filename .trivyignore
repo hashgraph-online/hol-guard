@@ -1,46 +1,25 @@
-# undici 8.10.2 and zod 3.25.76 via ci/pi-exact-continuation/package-lock.json.
-# That lock pins the Oh My Pi SDK the Gauntlet lane runs; it is CI-only tooling
-# and ships in no release artifact. Both advisories are denial of service
-# reached through attacker-chosen input, and the lane feeds the SDK only our own
-# catalog and fixtures. Neither has a fix that keeps the pinned major: zod's is
-# 4.x against a ^3 requirement, and undici's 8.12.2 arrives with the next SDK
-# refresh. Revisit when that pin moves.
-CVE-2026-109869 exp:2027-01-01
-CVE-2023-54404 exp:2027-01-01
+# Every entry expires so that it is looked at again. Before renewing one, check
+# that its reason still holds and that no fixed release can be taken instead.
 
-# ws 8.21.0 via the same ci/pi-exact-continuation/package-lock.json, nested
-# under the Oh My Pi SDK and puppeteer-core. The advisory is a denial of
-# service: a WebSocket peer that floods pings drives unbounded automatic pong
-# replies until memory is exhausted. It needs an attacker-chosen peer, and the
-# Gauntlet lane only opens SDK sockets to our own catalog and fixtures. The
-# lock is CI-only tooling and ships in no release artifact. The fixed 8.23.0
-# keeps the pinned major, but moving it means regenerating the exact SDK lock
-# and re-running the actual-SDK qualification lane (see that fixture's README),
-# so it rides the next SDK refresh rather than this ignore. Revisit when the
-# pin moves.
-CVE-2026-140009 exp:2027-01-01
-
-# filelock 3.25.2 via huggingface-hub in the evaluation dependency group.
-# Nothing in the published wheel depends on it, so the insecure temporary file
-# is only reachable on a developer or CI machine that already runs our own
-# evaluation code. The fixed 4.2.1 cannot be locked for every supported
-# interpreter: filelock 4.2.x requires Python 3.11, and the lock still resolves
-# 4.1.0 for 3.10. Revisit when the floor rises to 3.11.
-CVE-2026-112940 exp:2027-01-01
-
-# GHSA-hc3c-63hc-2r9f affects libcrux-chacha20poly1305 0.0.7, which is
-# retained only in Cargo.lock through the optional OpenMLS libcrux provider.
-# Guard's Agent Clusters feature selects openmls_rust_crypto and never enables
-# openmls/libcrux-provider. Revisit when OpenMLS removes the optional provider
-# or publishes a compatible backend update.
-GHSA-hc3c-63hc-2r9f exp:2027-01-01
+# GHSA-hc3c-63hc-2r9f affects libcrux-chacha20poly1305 0.0.7. It is only named in
+# rust/Cargo.lock, as an optional backend of hpke-rs 0.6.1, which the MLS
+# dependency brings in. Guard's Agent Clusters feature uses openmls_rust_crypto,
+# and no feature on any platform builds the libcrux backend:
+#
+#   cargo tree --locked --workspace --all-features --target all -e all \
+#     -i libcrux-chacha20poly1305
+#
+# prints nothing. hpke-rs 0.6.1 pins this version, so the fix arrives with the
+# next OpenMLS upgrade (0.10 or later). Revisit then.
+GHSA-hc3c-63hc-2r9f exp:2027-02-01
 
 # dnspython 2.8.0, which outlives the optional `cisco` extra that first pulled
 # it in.
 #
 # dnspython's denial of service needs an attacker-chosen DNS response, and the
-# only consumer is email-validator's deliverability check, which nothing in
-# this project calls.
+# only consumer is email-validator's deliverability check. Nothing in this
+# project calls it, and pydantic, which brings email-validator in, turns that
+# check off.
 #
 # A Trivy ignore matches a CVE everywhere in the repository, so this one has to
 # account for every copy rather than the first one found. The action's
@@ -56,5 +35,5 @@ GHSA-hc3c-63hc-2r9f exp:2027-01-01
 #
 # Revisit when the Python floor rises to 3.11, which retires these entries
 # outright.
-CVE-2026-114605 exp:2027-01-01
-CVE-2026-128089 exp:2027-01-01
+CVE-2026-114605 exp:2027-02-01
+CVE-2026-128089 exp:2027-02-01
