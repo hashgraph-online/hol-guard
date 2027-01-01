@@ -78,7 +78,7 @@ pub fn complete_http(
     transcript: &[u8],
     version: &str,
     advertised: &BTreeSet<String>,
-    analyze: impl Fn(&[Value]) -> bool,
+    mut analyze: impl FnMut(&[Value]) -> bool,
 ) -> Option<BTreeSet<String>> {
     let messages = parse_frames(
         transcript,

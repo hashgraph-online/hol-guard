@@ -2,7 +2,7 @@
 use super::{
     contracts::callback_json,
     frames::valid_legacy,
-    pages::{modern_handshake, responses, tool_schema, MODERN},
+    pages::{modern_handshake, responses, tool_schema},
     projection::{project_from_capture, Analyzer, CaptureFacts},
     DiscoveryPages, Value,
 };

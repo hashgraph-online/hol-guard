@@ -89,7 +89,7 @@ pub(crate) fn http_answer(input: &[u8]) -> Option<Value> {
             transcript_base64,
         } => {
             if schema != SCHEMA
-                || !super::summary::VERSIONS.contains(&version)
+                || !super::summary::VERSIONS.contains(&version.as_str())
                 || !matches!(
                     method.as_str(),
                     "initialize"
