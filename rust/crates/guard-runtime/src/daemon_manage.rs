@@ -51,6 +51,9 @@ mod leftovers;
 #[path = "daemon_manage_live_probe.rs"]
 mod live_probe;
 pub(crate) use live_probe::ExpectedArtifact;
+#[cfg(all(test, unix))]
+#[path = "daemon_manage_dashboard_tests.rs"]
+mod dashboard_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "daemon_manage_liveness_tests.rs"]
 mod liveness_tests;
