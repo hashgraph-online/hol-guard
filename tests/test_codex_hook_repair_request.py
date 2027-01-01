@@ -96,8 +96,15 @@ def test_native_artifact_read_uses_the_verified_helper_for_an_earlier_runtime(mo
     monkeypatch.setattr(native_runtime, "_run_native_process", run)
 
     def read():
-        return authority.read_review_request_file(
-            "review.json", "0" * 64, kind=None, guard_home="guard", config_path="config.toml", deadline=deadline
+        return authority._review_request_call(
+            feature,
+            lambda: {
+                "op": "review_request_file",
+                "path": "review.json",
+                "expected_sha256": "0" * 64,
+                "verify_only": True,
+            },
+            deadline,
         )
 
     assert read() is None

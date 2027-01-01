@@ -35,6 +35,20 @@ const UNAVAILABLE: [&str; 4] = [
 
 const DIRECT_ANSWER_MS: u64 = 2500;
 
+/// The scheduling channel carries only the projected receipt. A missing or
+/// unavailable decision cannot stand in for a fresh allow.
+pub(crate) fn callback_route(reply: &Value) -> Result<&'static str, String> {
+    let receipt = reply["receipt"].as_object().ok_or(REFUSED)?;
+    if receipt
+        .get("reason_code")
+        .and_then(Value::as_str)
+        .is_some_and(|code| UNAVAILABLE.contains(&code))
+    {
+        return Ok("other");
+    }
+    Ok(guard_command::contained_expectation::route(receipt))
+}
+
 fn retry_outage(within: bool, unavailable: bool) -> bool {
     within && unavailable
 }
@@ -60,10 +74,27 @@ pub(crate) fn receipt_retry(
     retry_outage(elapsed <= RETRY_WITHIN, unavailable)
 }
 
+fn callback_window() -> Duration {
+    RETRY_WITHIN + Duration::from_millis(DIRECT_ANSWER_MS) - RETRIES[0]
+}
+
+pub(crate) fn callback_retry(facts: &Value) -> bool {
+    let Some(elapsed) = facts["elapsed"].as_f64() else {
+        return false;
+    };
+    let unavailable = facts["reason_code"]
+        .as_str()
+        .is_some_and(|code| UNAVAILABLE.contains(&code));
+    retry_outage(
+        (0.0..=callback_window().as_secs_f64()).contains(&elapsed),
+        unavailable,
+    )
+}
+
 // The callback waits longer for the direct lane than the native sink.
 // Project the explicit-outage rule for hosts without a live verifier.
 fn callback_schedule() -> Value {
-    let within = RETRY_WITHIN + Duration::from_millis(DIRECT_ANSWER_MS) - RETRIES[0];
+    let within = callback_window();
     let route = |in_time| {
         let yes = retry_outage(in_time, true);
         let no = retry_outage(in_time, false);
@@ -177,22 +208,23 @@ fn answer(payload: Option<Map<String, Value>>) -> Value {
     }
 }
 
-fn read(input: &Value, launch_directory: Option<&Path>) -> Option<Map<String, Value>> {
-    let input = Input::deserialize(input).ok()?;
-    if input.sha256.len() != 64
-        || !input
-            .sha256
+pub(crate) fn valid_request_path(path: &Path, digest: &str) -> bool {
+    digest.len() == 64
+        && digest
             .bytes()
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        || !input.path.is_absolute()
-        || input.path.file_name() != Some(OsStr::new(FILE_NAME))
-        || !input
-            .path
-            .parent()?
-            .file_name()?
-            .to_str()?
-            .starts_with(DIRECTORY_PREFIX)
-    {
+        && path.is_absolute()
+        && path.file_name() == Some(OsStr::new(FILE_NAME))
+        && path
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(OsStr::to_str)
+            .is_some_and(|name| name.starts_with(DIRECTORY_PREFIX))
+}
+
+fn read(input: &Value, launch_directory: Option<&Path>) -> Option<Map<String, Value>> {
+    let input = Input::deserialize(input).ok()?;
+    if !valid_request_path(&input.path, &input.sha256) {
         return None;
     }
     if let Some(cwd) = launch_directory {

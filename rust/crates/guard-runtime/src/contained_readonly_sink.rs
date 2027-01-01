@@ -212,7 +212,7 @@ pub(super) fn run(
     if package {
         (argv, kind) = super::program::package_test(&argv, workspace)?;
     }
-    let timeout = super::program::run_deadline(seconds);
+    let timeout = super::program::run_deadline(seconds).min(signals.run_seconds);
     let home = &authority.arguments.home;
     let (operation, profile) = match kind {
         Kind::Eval => ("prepare_inline", None),

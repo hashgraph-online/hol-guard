@@ -35,7 +35,8 @@ def _run(
     )
     sent: dict[str, Any] = {}
 
-    def settle(_store: object, **kwargs: Any) -> str | None:
+    def settle(method: str, **kwargs: Any) -> str | None:
+        assert method == "finish_claimed_native_review"
         sent.update(kwargs)
         return answer
 
@@ -45,7 +46,7 @@ def _run(
         return {"policy_action": "allow", "approval_reuse_status": "accepted"}, True
 
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", review)
-    monkeypatch.setattr(review_module, "native_review_settle_claimed_payload", settle)
+    monkeypatch.setattr(worker.store, "submit_claimed_review", settle)
     monkeypatch.setattr(review_module, "native_posture_granted", lambda *_a, **_k: False)
 
     def activity(_worker, _harness, payload, response, _receipt, **_flags):
@@ -101,8 +102,8 @@ def test_inspection_delivers_the_staged_activity_without_spending(tmp_path, monk
 def test_the_final_claimed_spend_sends_the_hooks_answer_by_time(tmp_path, monkeypatch):
     response, sent, expected_ms = _run(tmp_path, monkeypatch, "allowed")
     assert response["policy_action"] == "allow"
-    assert sent["spend"] is True
-    assert sent["final_response"]["approval_reuse_status"] == "accepted"
+    assert sent["claim_saved_approval"] is True
+    assert sent["final_review"]["approval_reuse_status"] == "accepted"
     assert sent["claimed_saved_allow_hash"] == "sha256:claimed"
     assert sent["spend_before_ms"] == pytest.approx(expected_ms, abs=100)
     assert sent["activities"] == ["PreToolUse"]

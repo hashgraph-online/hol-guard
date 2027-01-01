@@ -26,6 +26,7 @@ Security:
 from __future__ import annotations
 
 import os
+import sys
 import time
 from collections.abc import Mapping
 from contextlib import suppress
@@ -51,8 +52,31 @@ from .hook_worker_readiness import prepare_workspace_policy, workspace_readiness
 from .hook_worker_unavailable import unavailable_event_response
 
 if TYPE_CHECKING:
+    from typing_extensions import NotRequired, TypedDict, Unpack
+
     from ..resident_evidence_drain import ResidentEvidenceDrain
     from ..store import GuardStore
+
+    class _EdgeInputs(TypedDict):
+        payload: dict[str, object]
+        harness: str
+        event: str
+        guard_home: Path
+        home_dir: Path
+        cwd: Path | None
+        observe_mode: bool
+        deadline: float | None
+        source_route_harness: NotRequired[str | None]
+        policy_snapshot: NotRequired[Mapping[str, object] | None]
+        request_id: NotRequired[str | None]
+        observe_local_cli: NotRequired[bool]
+        record_receipt: NotRequired[bool]
+        record_activity: NotRequired[bool]
+        record_pre_tool_activity: NotRequired[bool]
+        post_tool_evidence: NotRequired[PostToolEvidenceAttempt | None]
+        structured_output_config: NotRequired[Mapping[str, object] | None]
+        containment_sink: NotRequired[bool]
+        nested: NotRequired[NestedExchange | None]
 
 
 class CommandActivityWriter(Protocol):
@@ -70,7 +94,9 @@ class CommandActivityWriter(Protocol):
 # wait on the readiness bound instead, which needs a wider window everywhere:
 # republication is slower on macOS and Windows, and Linux CI runners under
 # parallel shard load miss the publish bound too.
-_NATIVE_POLICY_STARTUP_READY_TIMEOUT_SECONDS = _PUBLISH_TIMEOUT_SECONDS
+_NATIVE_POLICY_STARTUP_READY_TIMEOUT_SECONDS = (
+    min(_PUBLISH_TIMEOUT_SECONDS, 2.0) if sys.platform != "win32" else _PUBLISH_TIMEOUT_SECONDS
+)
 _NATIVE_POLICY_READY_TIMEOUT_SECONDS = 25.0
 # Session setup uses this bounded window before any timed runtime hook starts.
 WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS = _NATIVE_POLICY_READY_TIMEOUT_SECONDS
@@ -142,65 +168,25 @@ class HookWorker(HookWorkerNativeMixin):
     def _review_raw_hook_native(
         self,
         *,
-        payload: dict[str, object],
-        harness: str,
-        event: str,
-        guard_home: Path,
-        home_dir: Path,
-        cwd: Path | None,
-        source_ref_external_allowed: bool = False,
-        source_route_harness: str | None = None,
-        observe_mode: bool,
-        deadline: float | None,
-        policy_snapshot: Mapping[str, object] | None = None,
-        request_id: str | None = None,
         local_cli_rules: bool = False,
-        observe_local_cli: bool = False,
-        record_receipt: bool = False,
-        record_activity: bool = False,
-        record_pre_tool_activity: bool = False,
-        post_tool_evidence: PostToolEvidenceAttempt | None = None,
-        structured_output_config: Mapping[str, object] | None = None,
-        containment_sink: bool = False,
-        nested: NestedExchange | None = None,
+        source_ref_external_allowed: bool = False,
+        **inputs: Unpack[_EdgeInputs],
     ) -> dict[str, object] | None:
-        runtime_status = self._native_runtime_status()
+        status = self._native_runtime_status()
         store_path = getattr(self.store, "path", None)
+        rules = None
+        if local_cli_rules and isinstance(store_path, Path):
+            rules = {
+                "store_path": str(store_path),
+                "user_home": str(Path.home()),
+                "env": dict(os.environ),
+                "exact_action_control_digest": current_extension_control_binding_digest(),
+            }
         return review_raw_hook_native(
-            nested=nested,
-            payload=payload,
-            harness=harness,
-            event=event,
-            guard_home=guard_home,
-            home_dir=home_dir,
-            cwd=cwd,
+            **inputs,
+            runtime_status=status,
             source_ref_external_allowed=source_ref_external_allowed,
-            observe_mode=observe_mode,
-            deadline=deadline,
-            policy_snapshot=policy_snapshot,
-            runtime_status=runtime_status,
-            observe_local_cli=observe_local_cli,
-            record_receipt=record_receipt,
-            record_activity=record_activity,
-            record_pre_tool_activity=record_pre_tool_activity,
-            post_tool_evidence=post_tool_evidence,
-            request_id=request_id,
-            source_route_harness=source_route_harness,
-            # The edge settles the daemon's custom extension rules and proves a
-            # review's evidence; a launch resolves against the daemon's home and
-            # environment.
-            local_cli_rules=(
-                {
-                    "store_path": str(store_path),
-                    "user_home": str(Path.home()),
-                    "env": dict(os.environ),
-                    "exact_action_control_digest": current_extension_control_binding_digest(),
-                }
-                if local_cli_rules and isinstance(store_path, Path)
-                else None
-            ),
-            structured_output_config=structured_output_config,
-            containment_sink=containment_sink,
+            local_cli_rules=rules,
         )
 
     def _native_runtime_status(self) -> NativeRuntimeStatus:
@@ -339,6 +325,9 @@ class HookWorker(HookWorkerNativeMixin):
         payload.setdefault(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
         plan = native_worker_dispatch(
             payload,
+            home_dir=home_dir,
+            workspace=workspace,
+            binding=lambda: self._native_policy_snapshot(workspace, deadline=deadline),
             guard_home=guard_home,
             deadline=deadline,
             default=default_harness,
@@ -359,36 +348,8 @@ class HookWorker(HookWorkerNativeMixin):
                 workspace=workspace,
                 deadline=deadline,
             )
-        harness, resolved_event, call = plan["harness"], plan["event"], plan["call"]
-        if call == "permission":
+        if "response" in plan:
             return plan["response"]
-        if call == "question":
-            from ..native_hook_direct import native_hook_direct
-
-            settled = native_hook_direct(
-                harness=harness,
-                guard_home=guard_home,
-                payload=payload,
-                workspace=workspace,
-                home_dir=home_dir,
-                deadline=deadline,
-                lifecycle_only=True,
-            )
-            if isinstance(settled, Mapping) and settled.get("harness_response") == {}:
-                return {}
-        elif call == "cursor":
-            from ..native_hook_render import native_cursor_shell_route
-
-            routed = native_cursor_shell_route(
-                payload,
-                home_dir=home_dir,
-                guard_home=guard_home,
-                workspace=workspace,
-                binding=lambda: self._native_policy_snapshot(workspace, deadline=deadline),
-                deadline=deadline,
-            )
-            if routed is not None:
-                return routed
         # Send even unknown or malformed event labels to Rust. The edge
         # returns no semantic result for unsupported events, which this
         # method turns into a deterministic deny/fail-safe response.
@@ -398,8 +359,8 @@ class HookWorker(HookWorkerNativeMixin):
             return self._review_native_edge(
                 post_tool_evidence=post_tool_evidence,
                 payload=payload,
-                harness=harness,
-                event_name=resolved_event,
+                harness=plan["harness"],
+                event_name=plan["event"],
                 default_harness=default_harness,
                 guard_home=guard_home,
                 home_dir=home_dir,

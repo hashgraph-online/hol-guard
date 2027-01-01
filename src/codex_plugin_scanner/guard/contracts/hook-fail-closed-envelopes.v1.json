@@ -34,6 +34,13 @@
     "0": ["$empty", [true], "emit", ["permission", ["allow", "ask"], "emit", null]],
     "2": ["permission", ["deny"], "emit", null]
   },
+  "cursor_completion": [
+    "$silent", [true], ["status", [3], "refuse", null],
+    ["$document", [true],
+      ["status", [0], ["$empty", [true], "emit", ["permission", ["allow", "ask"], "emit", null]],
+        ["status", [2], ["permission", ["deny"], "emit", null], null]],
+      null]
+  ],
   "cursor_frozen": {
     "observer": ["{}\n", 0],
     "deny": ["{\"permission\": \"deny\", \"user_message\": \"HOL Guard could not complete the native hook decision safely.\"}\n", 2]
@@ -64,6 +71,7 @@
   },
   "review_pause_delivery": {
     "admission": {
+      "advance": ["status", ["accepted"], ["$first", [true], "record", ["$unknown", [true], "record", "stop"]], "stop"],
       "witness": ["tool_name", "tool_use_id", "toolUseId", "tool_call_id"],
       "relay": ["home", [true], ["claim", [true], "launch", ["claimed", [true], "launch", "skip"]], "skip"],
       "live": ["status", ["accepted"], ["harness", ["codex"], ["completed", [true], ["action", ["allow"], ["handled", [false], "direct", "skip"], "skip"], "skip"], "skip"], "skip"],

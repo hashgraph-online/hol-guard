@@ -16,9 +16,48 @@ pub(crate) fn select(
     facts: &Value,
     mut call: impl FnMut(Value) -> Result<Value, String>,
 ) -> Result<Value, String> {
+    // Check the command before consulting any saved grant or spending a
+    // retry. A block remains final even if the read exhausted the budget.
+    let mut checked;
+    let facts = if facts["deliver"] == true {
+        if facts["finish"] != true || !facts["only"].is_null() {
+            return Err(INVALID.into());
+        }
+        let block = call(json!({"op":"command_block"}))?;
+        match block.get("response") {
+            Some(response @ Value::Object(_)) => {
+                return Ok(json!({"disposition":"exact_command_block","reuse":null,
+                    "response":response,"late":true}));
+            }
+            Some(Value::Null) => {}
+            _ => return Err(INVALID.into()),
+        }
+        let saved = call(json!({"op":"saved_decision"}))?;
+        let expired = facts["expired"].as_bool().ok_or(INVALID)?;
+        let lookup_expired = saved["expired"].as_bool().ok_or(INVALID)?;
+        checked = facts.clone();
+        checked["inputs"].as_object_mut().ok_or(INVALID)?.insert(
+            "saved_decision".to_owned(),
+            json!(saved["answered"].as_bool().ok_or(INVALID)?),
+        );
+        // The original spend cutoff is immutable. A slow lookup can only
+        // narrow this request to inspection, never renew the cutoff.
+        checked["expired"] = json!(expired || lookup_expired);
+        &checked
+    } else {
+        facts
+    };
     let choice = choose(facts, &mut call)?;
     if facts["finish"] == true {
-        return finish(choice, facts["harness"].as_str().ok_or(INVALID)?, &mut call);
+        let harness = facts["harness"].as_str().ok_or(INVALID)?;
+        let result = finish(choice, harness, &mut call)?;
+        if facts["deliver"] == true {
+            return deliver(result, facts, &mut call);
+        }
+        return Ok(result);
+    }
+    if facts["only"].is_null() && choice["late"] == false {
+        call(json!({"op":"deadline"}))?;
     }
     Ok(choice)
 }
@@ -66,12 +105,112 @@ fn finish(
                 choice["operation"] = json!("admit");
             }
         }
-        "custom" | "saved" | "package_then_queue" | "queue" => {
-            choice["operation"] = json!(operation)
+        "package_then_queue" => {
+            // The host retains the package key and response. A missing reply
+            // is ambiguous and must never cause another settlement or queue.
+            if choice["late"] != true {
+                call(json!({"op":"deadline"}))?;
+            }
+            let package = call(json!({"op":"package"}))?;
+            match package["answered"].as_bool().ok_or(INVALID)? {
+                true => {
+                    choice["operation"] = json!("package");
+                    choice["disposition"] = json!("package_response");
+                }
+                false => choice["operation"] = json!("queue"),
+            }
         }
+        "custom" | "saved" | "queue" => choice["operation"] = json!(operation),
         _ => return Err(INVALID.into()),
     }
     Ok(choice)
+}
+
+// Finish on the existing selection pipe. Neither a missing acknowledgement
+// nor a malformed answer may cause a second store mutation.
+fn deliver(
+    mut choice: Value,
+    facts: &Value,
+    call: &mut impl FnMut(Value) -> Result<Value, String>,
+) -> Result<Value, String> {
+    if choice["expired"] == true || choice["lost"] == true {
+        return Ok(choice);
+    }
+    // A completed package wait can itself return the registry timeout notice.
+    if choice["late"] != true && choice["operation"] != "package" {
+        call(json!({"op":"deadline"}))?;
+    }
+    let response = match choice["operation"].as_str() {
+        None if choice["response"].is_object() => return Ok(choice),
+        Some("queue") => {
+            let row = call(json!({"op":"enqueue"}))?;
+            queued_response(facts["harness"].as_str().ok_or(INVALID)?, &row, call)?
+        }
+        Some(source @ ("admit" | "saved" | "custom" | "package")) => {
+            let mut reply = call(json!({
+                "op":"selected","source":source,
+                "response":choice["response"]
+            }))?;
+            crate::hook_review_admission_plan::record_pause(
+                facts,
+                &choice["disposition"],
+                &reply,
+                call,
+            )?;
+            reply["response"].take()
+        }
+        _ => return Err(INVALID.into()),
+    };
+    if !response.is_object() {
+        return Err(INVALID.into());
+    }
+    choice["response"] = response;
+    Ok(choice)
+}
+
+fn queued_response(
+    harness: &str,
+    row: &Value,
+    call: &mut impl FnMut(Value) -> Result<Value, String>,
+) -> Result<Value, String> {
+    use crate::hook_decision_review_response::paused_review;
+    use guard_command::hook_responses::fail_closed::review_queue_failed;
+    use guard_contracts::PausedReviewInputsV1;
+    if !row["queued"].as_bool().ok_or(INVALID)? {
+        return Ok(Value::Object(review_queue_failed(harness)?));
+    }
+    if row["response"].is_object() {
+        return Ok(row["response"].clone());
+    }
+    // Older stores return just a row. Bind presentation text to its stamp,
+    // never importing a decision, a URL or other fields from the connector.
+    let mut original = call(json!({"op":"verdict"}))?;
+    let verdict = original["verdict"].as_object_mut().ok_or(INVALID)?;
+    let setup = &row["setup"];
+    if let Some(text) = setup["setup_reason"].as_str() {
+        if setup
+            .get("verdict_fields")
+            .is_none_or(|stamp| stamp == &json!({"reason":text}))
+        {
+            verdict.insert("reason".into(), json!(text));
+        }
+    }
+    let approval = row["approval"].as_object().ok_or(INVALID)?;
+    if row["expired"].as_bool().ok_or(INVALID)? {
+        let url = approval.get("approval_url").and_then(Value::as_str);
+        return Ok(Value::Object(
+            crate::hook_render_op::unavailable_event::verdict_response(harness, verdict, url)?,
+        ));
+    }
+    Ok(Value::Object(
+        paused_review(&PausedReviewInputsV1 {
+            harness: harness.to_owned(),
+            guard_home: row["home"].as_str().ok_or(INVALID)?.to_owned(),
+            verdict: std::mem::take(verdict),
+            approval: Some(approval.clone()),
+        })
+        .response,
+    ))
 }
 
 // Retry only a method rejection. A failed or malformed spend may have

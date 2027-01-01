@@ -9,6 +9,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
         let event = facts["event"].as_str().ok_or(INVALID)?;
         let flag = |name: &str| facts[name].as_bool().ok_or(INVALID);
         let mut uncertain = flag("uncertain")?;
+        let mut evidence_uncertain = uncertain;
         let claim = flag("claim")?;
         let deferred = flag("deferred")?;
         let writer = flag("writer")?;
@@ -36,8 +37,11 @@ impl<R: BufRead, W: Write> Session<R, W> {
                 } else if !direct {
                     return Err(INVALID.into());
                 }
-                let mut reply = self.call(json!({"op":op,"options":options}))?;
-                uncertain |= reply["uncertain"].as_bool().ok_or(INVALID)?;
+                let mut reply =
+                    self.call(json!({"op":op,"options":options,"answer_only":direct}))?;
+                let ambiguous = reply["uncertain"].as_bool().ok_or(INVALID)?;
+                evidence_uncertain |= ambiguous && reply["skipped"] != true;
+                uncertain |= ambiguous;
                 if reply["answered"].as_bool().ok_or(INVALID)? {
                     if facts["dispatch_only"] == true || (direct && reply.get("edge").is_none()) {
                         return Ok(json!({"direct":direct}));
@@ -76,6 +80,10 @@ impl<R: BufRead, W: Write> Session<R, W> {
                 _ => break,
             }
         }
-        Ok(json!({"unavailable":true}))
+        Ok(crate::hook_render_op::unavailable_event::dispatch_outage(
+            event,
+            evidence_uncertain,
+            facts["submitted"] == true,
+        ))
     }
 }

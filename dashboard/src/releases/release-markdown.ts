@@ -34,6 +34,8 @@ export type ReleaseInline =
 export type ReleaseListItem = {
   children: ReleaseInline[];
   items: ReleaseListItem[];
+  /** The number as typed, when the text is kept as written. */
+  number?: number;
 };
 
 export type ReleaseBlock =
@@ -80,11 +82,14 @@ function runLength(source: string, start: number, marker: string, max: number): 
  * as literal text. A closer that is never found costs a scan of the rest of
  * the line, and an input of nothing but openers would pay that for each one,
  * so the budget keeps a hostile note linear instead of quadratic.
+ *
+ * `asWritten` is for an agent's answer, where unfenced code and formulas must
+ * survive: `__init__`, `a * b * c` and `\(` keep every character.
  */
-type ScanBudget = { left: number };
+type ScanBudget = { left: number; asWritten: boolean };
 
-function scanBudgetFor(source: string): ScanBudget {
-  return { left: source.length * 4 + 1_000 };
+function scanBudgetFor(source: string, asWritten = false): ScanBudget {
+  return { left: source.length * 4 + 1_000, asWritten };
 }
 
 /** `indexOf` that charges what it scanned and gives up once the budget is spent. */
@@ -116,6 +121,12 @@ function underscoreCloses(source: string, end: number): boolean {
   return !isWordCharacter(source, end);
 }
 
+/** In text kept as written, only asterisks that hug whole words are emphasis. */
+function hugsWords(source: string, start: number, marker: number, close: number): boolean {
+  return source[start] === "*" && !isWordCharacter(source, start - 1) && !isWordCharacter(source, close + marker) &&
+    /\S/.test(source[start + marker]) && /\S/.test(source[close - 1]);
+}
+
 /**
  * Inline Markdown, scanned left to right. An opener with no closer is not a
  * marker at all: it stays in the text exactly as written.
@@ -143,7 +154,7 @@ function parseInline(source: string, depth = 0, budget: ScanBudget = scanBudgetF
     }
 
     if (char === "\\" && index + 1 < source.length && /[\\`*_[\]()#>~]/.test(source[index + 1])) {
-      plain += source[index + 1];
+      plain += budget.asWritten ? source.slice(index, index + 2) : source[index + 1];
       index += 2;
       continue;
     }
@@ -188,7 +199,7 @@ function parseInline(source: string, depth = 0, budget: ScanBudget = scanBudgetF
         }
       }
       // `**` with nothing between it is literal, not empty emphasis.
-      if (close !== -1 && close > index + marker) {
+      if (close > index + marker && (!budget.asWritten || hugsWords(source, index, marker, close))) {
         const inner = source.slice(index + marker, close);
         flush();
         nodes.push(
@@ -295,17 +306,20 @@ function startsBlock(line: string): boolean {
   );
 }
 
-function listMarker(line: string): { ordered: boolean; indent: number; text: string } | null {
+function listMarker(line: string): { ordered: boolean; indent: number; number: number; text: string } | null {
   const match = /^(\s*)(?:([-*+])|(\d{1,3})[.)])\s+(.*)$/.exec(line);
   if (!match) return null;
-  return { ordered: match[3] !== undefined, indent: match[1].length, text: match[4] };
+  return { ordered: match[3] !== undefined, indent: match[1].length, number: Number(match[3]), text: match[4] };
 }
 
 /**
  * Parse one release's notes. A single newline inside a paragraph is a line
- * break, the way the release pages these notes come from render it.
+ * break, the way the release pages these notes come from render it. `asWritten`
+ * also keeps indentation, list numbers and symbols that may not be markup.
  */
-export function parseReleaseMarkdown(source: string): ReleaseBlock[] {
+export function parseReleaseMarkdown(source: string, asWritten = false): ReleaseBlock[] {
+  const inline = (part: string) => parseInline(part, 0, scanBudgetFor(part, asWritten));
+  const tidy = (part: string) => asWritten ? part.trimEnd() : part.trim();
   const text = source.length > MAX_SOURCE_CHARS ? source.slice(0, MAX_SOURCE_CHARS) : source;
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const blocks: ReleaseBlock[] = [];
@@ -345,7 +359,7 @@ export function parseReleaseMarkdown(source: string): ReleaseBlock[] {
       // Three visible ranks is all this panel has room for, and the headings
       // sit under the panel's own, so the document outline stays in order.
       const level = Math.min(3, heading[1].length) as 1 | 2 | 3;
-      blocks.push({ kind: "heading", level, children: parseInline(heading[2].trim()) });
+      blocks.push({ kind: "heading", level, children: inline(heading[2].trim()) });
       index += 1;
       continue;
     }
@@ -356,13 +370,13 @@ export function parseReleaseMarkdown(source: string): ReleaseBlock[] {
         quoted.push(lines[index].replace(/^\s*>\s?/, ""));
         index += 1;
       }
-      blocks.push({ kind: "quote", children: parseInline(quoted.join("\n").trim()) });
+      blocks.push({ kind: "quote", children: inline(tidy(quoted.join("\n"))) });
       continue;
     }
 
     const marker = listMarker(line);
     if (marker) {
-      const result = readList(lines, index);
+      const result = readList(lines, index, asWritten);
       blocks.push(result.block);
       index = result.next;
       continue;
@@ -372,7 +386,7 @@ export function parseReleaseMarkdown(source: string): ReleaseBlock[] {
     // start the stricter matchers above rejected — a fence with an info string
     // this grammar does not take, say. Without that the parser would stand
     // still on the line and emit empty paragraphs for the rest of the notes.
-    const paragraph: string[] = [lines[index].trim()];
+    const paragraph: string[] = [tidy(lines[index])];
     index += 1;
     while (
       index < lines.length &&
@@ -380,16 +394,16 @@ export function parseReleaseMarkdown(source: string): ReleaseBlock[] {
       !listMarker(lines[index]) &&
       !startsBlock(lines[index])
     ) {
-      paragraph.push(lines[index].trim());
+      paragraph.push(tidy(lines[index]));
       index += 1;
     }
-    blocks.push({ kind: "paragraph", children: parseInline(paragraph.join("\n")) });
+    blocks.push({ kind: "paragraph", children: inline(paragraph.join("\n")) });
   }
 
   return blocks;
 }
 
-function readList(lines: string[], start: number, depth = 0): { block: ReleaseBlock; next: number } {
+function readList(lines: string[], start: number, asWritten: boolean, depth = 0): { block: ReleaseBlock; next: number } {
   const first = listMarker(lines[start]);
   const ordered = first ? first.ordered : false;
   const baseIndent = first ? first.indent : 0;
@@ -410,7 +424,7 @@ function readList(lines: string[], start: number, depth = 0): { block: ReleaseBl
 
     if (marker.indent > baseIndent) {
       const parent = items[items.length - 1];
-      const nested = readList(lines, index, depth + 1);
+      const nested = readList(lines, index, asWritten, depth + 1);
       if (parent && nested.block.kind === "list") {
         // Deeper than the panel renders: the bullets join their grandparent.
         parent.items.push(...nested.block.items);
@@ -432,10 +446,13 @@ function readList(lines: string[], start: number, depth = 0): { block: ReleaseBl
       !listMarker(lines[index]) &&
       !startsBlock(lines[index])
     ) {
-      lead.push(lines[index].trim());
+      // Indentation past the bullet's own text belongs to what was written.
+      const own = Math.min(line.length - marker.text.length, lines[index].search(/\S/));
+      lead.push(asWritten ? lines[index].slice(own).trimEnd() : lines[index].trim());
       index += 1;
     }
-    items.push({ children: parseInline(lead.join("\n")), items: [] });
+    const text = lead.join("\n");
+    items.push({ children: parseInline(text, 0, scanBudgetFor(text, asWritten)), items: [], ...(asWritten && ordered ? { number: marker.number } : {}) });
   }
 
   // Past the depth this panel renders, a bullet and everything under it sit at
@@ -445,7 +462,7 @@ function readList(lines: string[], start: number, depth = 0): { block: ReleaseBl
     const collect = (source: readonly ReleaseListItem[]): void => {
       for (const item of source) {
         if (flattened.length >= MAX_LIST_ITEMS) return;
-        flattened.push({ children: item.children, items: [] });
+        flattened.push({ ...item, items: [] });
         collect(item.items);
       }
     };
@@ -453,43 +470,6 @@ function readList(lines: string[], start: number, depth = 0): { block: ReleaseBl
     return { block: { kind: "list", ordered, items: flattened }, next: index };
   }
   return { block: { kind: "list", ordered, items }, next: index };
-}
-
-/** Plain text for a summary line, with the markup removed rather than shown. */
-export function releaseMarkdownToText(source: string): string {
-  const flatten = (nodes: readonly ReleaseInline[]): string =>
-    nodes
-      .map((node) => {
-        switch (node.kind) {
-          case "text":
-          case "code":
-            return node.text;
-          case "break":
-            return " ";
-          default:
-            return flatten(node.children);
-        }
-      })
-      .join("");
-  return parseReleaseMarkdown(source)
-    .map((block) => {
-      switch (block.kind) {
-        case "heading":
-        case "paragraph":
-        case "quote":
-          return flatten(block.children);
-        case "list":
-          return block.items.map((item) => flatten(item.children)).join(" ");
-        case "code":
-          return block.text;
-        case "rule":
-          return "";
-      }
-    })
-    .filter(Boolean)
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 /**

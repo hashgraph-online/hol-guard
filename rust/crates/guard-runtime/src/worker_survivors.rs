@@ -1,12 +1,29 @@
 //! Reconcile one locked snapshot of the launcher's outstanding children.
 //! The host owns the process handles and can only commit against that snapshot.
 use super::{Session, INVALID};
+use crate::hook_launch_groups::{probe_group, probe_session};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
 
 fn pid(value: &Value) -> Option<u32> {
     u32::try_from(value.as_u64()?).ok().filter(|id| *id > 0)
+}
+
+/// Read one poll of the launcher. A reported exit is required for group
+/// recovery, and the reader must also have drained every line before a
+/// session can be inspected without losing a late child announcement.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Trace {
+    process: Option<u32>,
+    exited: bool,
+    eof: bool,
+    leader: bool,
+    job: bool,
+    child: Option<u32>,
+    marker: Option<String>,
 }
 
 fn acknowledged(answer: &Value, field: &str, asked: impl Fn(u32) -> bool) -> BTreeSet<u32> {
@@ -41,25 +58,32 @@ impl<R: BufRead, W: Write> Session<R, W> {
             .enumerate()
         {
             // One identity per ID per probe, including after ID reuse.
-            if !trace["group"].is_null() {
-                let group = &trace["group"];
-                let id = pid(&group["pid"]).filter(|id| *id > 1).ok_or(INVALID)?;
-                groups.insert(id, (index, group));
+            let trace: Trace = serde_json::from_value(trace.clone()).map_err(|_| INVALID)?;
+            if !trace.exited {
+                continue;
             }
-            if !trace["session"].is_null() {
-                let session = &trace["session"];
-                let id = pid(&session["id"]).filter(|id| *id > 1).ok_or(INVALID)?;
-                sessions.insert(id, (index, session));
+            let launcher = trace.process.filter(|pid| *pid > 1).ok_or(INVALID)?;
+            if trace.child.is_some_and(|pid| pid <= 1) {
+                return Err(INVALID.into());
+            }
+            if probe_group(trace.exited, trace.job, trace.child.is_some()) {
+                let child = trace.child.ok_or(INVALID)?;
+                groups.insert(child, (index, json!({"pid":child,"marker":trace.marker})));
+            }
+            if probe_session(trace.exited, trace.eof, trace.leader) {
+                sessions.insert(
+                    launcher,
+                    (index, json!({"id":launcher,"group":trace.child})),
+                );
             }
         }
-        let mut query = json!({"pids":pids});
+        let mut query = json!({"op":"check_survivors","pids":pids});
         if !groups.is_empty() {
-            query["groups"] =
-                Value::Array(groups.values().map(|(_, row)| (*row).clone()).collect());
+            query["groups"] = Value::Array(groups.values().map(|(_, row)| row.clone()).collect());
         }
         if !sessions.is_empty() {
             query["sessions"] =
-                Value::Array(sessions.values().map(|(_, row)| (*row).clone()).collect());
+                Value::Array(sessions.values().map(|(_, row)| row.clone()).collect());
         }
         let check = |query: &Value| json!({"op":"check","query":query});
         let mut reply = self.call(check(&query))?;

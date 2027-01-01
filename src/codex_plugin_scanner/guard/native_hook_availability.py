@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+import logging
+from collections.abc import Callable, Mapping
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 from time import monotonic
 from typing import Any, TypedDict
 
+_LOGGER = logging.getLogger(__name__)
 _DISPATCH = "worker_dispatch"
 _RUNTIME_HARNESS_QUERY = "runtime_harness_query"
 _RUNTIME_HARNESS_VALUES = "runtime_harness_values"
@@ -81,10 +83,10 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
 
     request = {key: payload[key] for key in offline_availability()["event_fields"] if key in payload}
     cache_key = None
-    for key in (_DISPATCH, _RUNTIME_HARNESS_QUERY, _RUNTIME_HARNESS_VALUES):
+    for key in (_RUNTIME_HARNESS_QUERY, _RUNTIME_HARNESS_VALUES):
         if key in payload:
             request[key] = payload[key]
-    if not any(key in request for key in (_DISPATCH, _RUNTIME_HARNESS_QUERY, _RUNTIME_HARNESS_VALUES)):
+    if not any(key in request for key in (_RUNTIME_HARNESS_QUERY, _RUNTIME_HARNESS_VALUES)):
         cache_key = tuple((key, value) for key, value in request.items() if isinstance(value, str))
         with _RUNTIME_AVAILABILITY_LOCK:
             cached = _RUNTIME_AVAILABILITY_CACHE.get(cache_key)
@@ -93,8 +95,6 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
     # Event-only binaries silently ignore both harness overrides and worker
     # routes. Require the verified routing helper for every non-event query.
     route_features = (offline_availability()["worker_route_feature"],) if cache_key is None else ()
-    if _DISPATCH in request:
-        route_features = ("hook-worker-dispatch-v1",)
     answer = runtime_answer(
         _OUTAGE["facts_feature"],
         _OUTAGE["facts_command"],
@@ -123,17 +123,11 @@ def _native_availability(
 
     if guard_home is not None:
         resident = native_hook_availability(payload, guard_home=guard_home, deadline=deadline)
-        if isinstance(resident, Mapping):
-            # Old residents can answer event queries without understanding
-            # dispatch. Only retry the read-only projection on that omission.
-            if _DISPATCH in payload:
-                if _DISPATCH in resident:
-                    return dict(resident)
-            elif (
-                not (_RUNTIME_HARNESS_QUERY in payload or _RUNTIME_HARNESS_VALUES in payload)
-                or "runtime_harness" in resident
-            ):
-                return dict(resident)
+        if isinstance(resident, Mapping) and (
+            not (_RUNTIME_HARNESS_QUERY in payload or _RUNTIME_HARNESS_VALUES in payload)
+            or "runtime_harness" in resident
+        ):
+            return dict(resident)
     return _runtime_availability(payload, deadline=deadline)
 
 
@@ -177,96 +171,17 @@ def unavailable_reason_fields(
 
 def outage_request(
     payload: Mapping[str, object],
-    writing: bool,
     watch_continue: bool,
     **fields: str | None,
 ) -> dict[str, object]:
     """Encode both transports from the packaged Rust request specification."""
     spec = _OUTAGE["request"]
-    keys = spec["payload"][int(writing)]
-    request: dict[str, object] = {
-        "payload": dict(payload)
-        if keys is None
-        else {key: value for key in keys if isinstance(value := payload.get(key), str)}
-    }
+    keys = spec["payload"][0]
+    request: dict[str, object] = {"payload": {key: value for key in keys if isinstance(value := payload.get(key), str)}}
     request.update((key, fields[key]) for key in spec["text"] if fields.get(key) is not None)
     if watch_continue:
         request["watch_continue"] = True
     return request
-
-
-def standalone_unavailable_event(
-    payload: Mapping[str, object],
-    harness: str,
-    *,
-    deadline: float | None,
-    include_structured_outage: bool = False,
-    reason_code: str | None = None,
-    reason: str | None = None,
-    prompt_reason: str | None = None,
-    failure_code: str | None = None,
-    watch_continue: bool = False,
-) -> dict[str, object] | None:
-    """Render an outage response without the resident or tool contents."""
-    from .mdm.runtime_request import runtime_answer
-
-    request = outage_request(
-        payload,
-        False,
-        watch_continue,
-        reason_code=reason_code,
-        reason=reason,
-        prompt_reason=prompt_reason,
-        failure_code=failure_code,
-    )
-    request["harness"] = harness
-    protocol = offline_availability()["outage_protocol"]
-    attempts = protocol["attempts"][int(include_structured_outage)]
-    if len(attempts) > 1:
-        local_deadline = monotonic() + protocol["seconds"]
-        deadline = local_deadline if deadline is None else min(deadline, local_deadline)
-    for feature, fields in attempts:
-        response = runtime_answer(
-            feature,
-            protocol["command"],
-            {**request, **fields},
-            output_limit=protocol["limit"],
-            timeout_seconds=protocol["seconds"],
-            deadline=deadline,
-            allow_bundled_helper=True,
-        )
-        if response is not None:
-            return response
-    return None
-
-
-def standalone_queue_failure(harness: str, *, deadline: float | None) -> dict[str, object] | None:
-    return _standalone_unavailable_response(
-        "native-hook-review-queue-failure-v1",
-        {"kind": "review_queue_failed", "harness": harness},
-        deadline=deadline,
-    )
-
-
-def standalone_fail_closed_verdict(
-    harness: str,
-    verdict: Mapping[str, object],
-    *,
-    approval_url: str | None,
-    deadline: float | None,
-) -> dict[str, object] | None:
-    """Render a fixed deny without a running resident."""
-    request: dict[str, object] = {
-        "harness": harness,
-        "verdict": {
-            key: value
-            for key in ("decision", "minimum_action", "reason", "reason_code")
-            if isinstance(value := verdict.get(key), str)
-        },
-    }
-    if approval_url:
-        request["approval_url"] = approval_url
-    return _standalone_unavailable_response(_OUTAGE["verdict_feature"], request, deadline=deadline)
 
 
 def _standalone_unavailable_response(
@@ -309,8 +224,11 @@ def canonical_harness(harness: str) -> str:
 
 
 def native_worker_dispatch(
-    payload: Mapping[str, object],
+    payload: dict[str, object],
     *,
+    home_dir: Path,
+    workspace: Path | None,
+    binding: Callable[[], Mapping[str, object] | None],
     guard_home: Path,
     deadline: float | None,
     default: str,
@@ -322,18 +240,8 @@ def native_worker_dispatch(
     values: list[str] | None = None,
 ) -> dict[str, Any]:
     """Project the call in Rust without forwarding tool input, environment or results."""
-    # The daemon already selected a route. Read its packaged delivery row
-    # without adding a resident round trip to every pre- and post-tool call.
-    if event and route and (harness is not None or not values):
-        row = offline_availability()["worker_routes"].get(route)
-        if row and row["calls"][int(uncertain)] == "review":
-            return {
-                "harness": harness or default,
-                "event": event,
-                "route": route,
-                "call": "review",
-                "claim": claim and row["claim"] is True,
-            }
+    # A supplied route is input to the native dispatcher. Only it can
+    # decide whether a continuation can claim an approval.
     request = {key: payload[key] for key in offline_availability()["event_fields"] if key in payload}
     metadata: dict[str, object] = {
         "default": default,
@@ -349,9 +257,68 @@ def native_worker_dispatch(
     if harness is None and values:
         request[_RUNTIME_HARNESS_VALUES] = values
     request[_DISPATCH] = metadata
-    result = _native_availability(request, guard_home=guard_home, deadline=deadline)
-    plan = result.get(_DISPATCH) if result else None
-    if not isinstance(plan, dict) or type(plan.get("claim")) is not bool:
+    from .native_caller import contained_sink_command_prefix
+    from .native_hook_direct import _DRIVER, native_hook_direct
+    from .native_hook_edge import _capture_deadline
+    from .native_hook_render import native_render_cli
+    from .native_stdio import NestedExchange, driver_exchange
+
+    def direct(step: dict[str, Any], nested: NestedExchange) -> dict[str, object]:
+        value = native_hook_direct(
+            harness=step["harness"],
+            guard_home=guard_home,
+            payload=payload,
+            workspace=workspace,
+            home_dir=home_dir,
+            deadline=deadline,
+            lifecycle_only=step["lifecycle_only"],
+            nested=nested,
+        )
+        return {"ok": True, "value": value}
+
+    def respond(step: dict[str, Any]) -> dict[str, object]:
+        nonlocal deadline
+        try:
+            if deadline is not None and monotonic() >= deadline:
+                return {"ok": True}
+            if step["op"] == "binding":
+                snapshot = binding()
+                if snapshot is None:
+                    return {"ok": True}
+                deadline, _ = _capture_deadline(deadline)
+                return {
+                    "ok": True,
+                    "snapshot": {k: snapshot.get(k) for k in step["keys"]},
+                    "harness_postures": snapshot.get("harness_postures"),
+                }
+            if step["op"] == "launcher":
+                argv = contained_sink_command_prefix(deadline=deadline)
+                return {
+                    "ok": True,
+                    "command": list(argv),
+                    "remaining_ms": None if deadline is None else int((deadline - monotonic()) * 1000),
+                }
+            params = dict(
+                step["params"],
+                payload=payload,
+                workspace=str(workspace) if workspace is not None else None,
+                home_dir=str(home_dir),
+                guard_home=str(guard_home),
+            )
+            rendered = native_render_cli(
+                step["kind"], step["harness"], params, guard_home=guard_home, deadline=deadline
+            )
+            return {"ok": True, "value": rendered[1] if rendered else None}
+        except Exception:
+            _LOGGER.warning("Shell route inputs unavailable", exc_info=True)
+            return {"ok": True}
+
+    # A finished probe may still have a fallback to deliver when the
+    # last resident call times out. No callback gets this delivery margin.
+    limit = monotonic() + 60 if deadline is None else deadline + 0.1
+    plan = driver_exchange(_DRIVER, limit, {"library": request}, respond, nested_responder=direct)
+
+    if not plan or type(plan.get("claim")) is not bool:
         return {}
     if not all(isinstance(plan.get(key), str) and plan[key] for key in ("event", "route", "call", "harness")):
         return {}
@@ -363,21 +330,9 @@ def native_worker_dispatch(
         )
         if not isinstance(expected, dict) or not _same_field(plan.get("response"), expected):
             return {}
+    elif "response" in plan and (plan["call"] not in ("cursor", "question") or not isinstance(plan["response"], dict)):
+        return {}
     return plan
-
-
-def native_worker_event_route(
-    payload: Mapping[str, object],
-    *,
-    harness: str,
-    event_name: str | None,
-    guard_home: Path,
-    deadline: float | None,
-) -> tuple[str | None, str | None, dict[str, object] | None]:
-    plan = native_worker_dispatch(
-        payload, default=harness, harness=harness, event=event_name, guard_home=guard_home, deadline=deadline
-    )
-    return plan.get("event"), plan.get("route"), plan.get("response") if plan.get("call") == "permission" else None
 
 
 def native_render_fail_closed_response(
@@ -463,5 +418,4 @@ def availability_harness_response(
 __all__ = [
     "availability_harness_response",
     "canonical_hook_event_name",
-    "native_worker_event_route",
 ]

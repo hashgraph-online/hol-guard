@@ -35,6 +35,14 @@ pub(crate) const ANNOUNCE_VARIABLE: &str = "HOL_GUARD_HOOK_LAUNCH_ANNOUNCE";
 const STARTING: &str = "starting";
 const STARTED: &str = "started";
 
+pub(crate) fn probe_group(exited: bool, job: bool, named: bool) -> bool {
+    exited && !job && named
+}
+
+pub(crate) fn probe_session(exited: bool, eof: bool, leader: bool) -> bool {
+    exited && eof && leader
+}
+
 /// The launcher may already be dead when the client needs these rules.
 /// Silence proves nothing until this exact executable confirms it announces.
 /// A named child dies with a Windows job only when it cannot break away.
@@ -77,14 +85,22 @@ pub(crate) fn trace_plan() -> Value {
         },
     );
     let group = route(&["$exited", "$job", "$named"], |facts| {
-        if facts["$exited"] == true && facts["$job"] != true && facts["$named"] == true {
+        if probe_group(
+            facts["$exited"] == true,
+            facts["$job"] == true,
+            facts["$named"] == true,
+        ) {
             "yes"
         } else {
             "no"
         }
     });
     let session = route(&["$exited", "$eof", "$leader"], |facts| {
-        if facts["$exited"] == true && facts["$eof"] == true && facts["$leader"] == true {
+        if probe_session(
+            facts["$exited"] == true,
+            facts["$eof"] == true,
+            facts["$leader"] == true,
+        ) {
             "yes"
         } else {
             "no"

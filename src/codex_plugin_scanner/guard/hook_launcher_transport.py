@@ -30,11 +30,6 @@ _STOP_POLL_SECONDS: float = _TRANSPORT["poll_ms"] / 1000
 _CREATE_NO_WINDOW = 0x08000000
 
 
-class _LostSession(TypedDict):
-    id: int
-    group: int | None
-
-
 @dataclass(eq=False, slots=True)
 class LaunchTrace:
     """One launch as its client saw it; read again until its child is accounted for."""
@@ -63,8 +58,9 @@ class LaunchTrace:
             return True
         pid, marker = value.get("pid"), value.get("marker")
         if type(pid) is int and pid > 1:
-            self.child_pid = pid
+            # A concurrent poll must never see the child before its marker.
             self.child_marker = marker if isinstance(marker, str) else None
+            self.child_pid = pid
         return True
 
     def _route(self, key: str, *, survivors: bool = False) -> str | None:
@@ -80,7 +76,6 @@ class LaunchTrace:
                 "$job": self.windows_job,
                 "$named": self.child_pid is not None,
                 "$announces": self.announces,
-                "$leader": self.leads_session,
                 "$survivors": survivors,
             },
         )
@@ -88,15 +83,17 @@ class LaunchTrace:
     def child_ended(self) -> bool:
         return self._route("settled") == "yes"
 
-    def lost_group(self) -> dict[str, object] | None:
-        if self._route("group") != "yes":
-            return None
-        return {"pid": self.child_pid, "marker": self.child_marker}
-
-    def lost_session(self) -> _LostSession | None:
-        if self._route("session") != "yes" or self.process is None:
-            return None
-        return {"id": self.process.pid, "group": self.child_pid}
+    def observation(self) -> dict[str, object]:
+        process = self.process
+        return {
+            "process": process.pid if process is not None else None,
+            "exited": process is not None and process.poll() is not None,
+            "eof": self.output_ended,
+            "leader": self.leads_session,
+            "job": self.windows_job,
+            "child": self.child_pid,
+            "marker": self.child_marker,
+        }
 
     def track_trace(self, survivors: bool) -> bool:
         return self._route("track", survivors=survivors) == "trace"

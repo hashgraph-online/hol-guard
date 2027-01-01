@@ -131,7 +131,7 @@ def test_legacy_destination_check_expires_before_delivery(monkeypatch: pytest.Mo
     monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **kw: None)
     monkeypatch.setattr(authority, "HookWorker", lambda **kw: _OverlayWorker())
     monkeypatch.setattr(authority, "native_render_cli", lambda *args, **kw: None)
-    monkeypatch.setattr(authority, "structured_outage_overlay", lambda **kw: {})
+    monkeypatch.setattr(authority, "structured_outage_probe", lambda **kw: {})
     monkeypatch.setattr(authority, "availability_harness_response", lambda **kw: pytest.fail("second render"))
     response = authority.try_native_hook_authority(
         payload={"hook_event_name": "PostToolUse"},

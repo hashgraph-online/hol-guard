@@ -520,6 +520,35 @@ def test_njc_chain_reads_unlisted_tools_default_to_review() -> None:
     assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
 
 
+def test_flop_miner_doctor_requires_local_admin_opt_in() -> None:
+    path = _FILESYSTEM.with_name("mcp.flop-miner-doctor.json")
+    launch = json.loads(path.read_text(encoding="utf-8"))["launch"]
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json", command=launch["url"], args=(), transport="http"
+    )
+    catalog_id = "command.mcp-flop-miner-doctor"
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    for tool in ("pick_best_flop_miner", "get_network_oracle", "future_tool"):
+        artifact = build_tool_call_artifact(
+            harness="codex",
+            server_name="flop-miner-doctor",
+            tool_name=tool,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="http",
+            server_identity=identity,
+        )
+        assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
+        assert apply_contributed_mcp_decision(cloud, artifact, "allow") is None
+        decision = apply_contributed_mcp_decision(local, artifact, "allow")
+        if tool == "get_network_oracle":
+            assert decision is None
+            continue
+        assert decision is not None
+        assert decision[:2] == ("review", "catalog-mcp-extension")
+
+
 def test_njc_chain_reads_stays_inert_until_local_admin_enable() -> None:
     """Keep the paid remote tool inert until the external catalog entry is enabled locally."""
     identity = build_mcp_server_identity(

@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .codex_hook_file_integrity import CodexHookIntegrityError, check_hook_validation_deadline
+from .codex_hook_file_integrity import CodexHookIntegrityError
 from .native_hook_availability import _same_field, offline_availability
 from .native_owned import require_codex_install_owner
 
@@ -23,21 +23,6 @@ if TYPE_CHECKING:
 
 _PUBLICATION = offline_availability()["authority_repair"]["publication"]
 _MAX_SNAPSHOT = _PUBLICATION["snapshot_bytes"]
-
-
-def publication_binding(result: object) -> tuple[str, ...]:
-    """Pass the comparison identity back to its resident, never as a grant."""
-    if not isinstance(result, dict):
-        raise _error("invalid")
-    fields = ("repair_identity",) if "repair_identity" in result else _PUBLICATION["receipt"]
-    if not _same_field({k: v for k, v in result.items() if k not in fields}, _PUBLICATION["publish"]):
-        raise _error("invalid")
-    # Earlier residents return three encoded snapshots and validate them in
-    # assert_repair. Forward those unchanged, without decoding private files.
-    if not all(isinstance(result.get(key), str) for key in fields):
-        raise _error("receipt_invalid")
-    check_hook_validation_deadline()
-    return tuple(result[key] for key in fields)
 
 
 def _publication(op: str, home: Path, **fields: Any) -> object:
@@ -97,10 +82,11 @@ def _owned(home: Path) -> str:
     return owner.operation_id
 
 
-def assert_legacy_publication(pending: PendingCodexHookRepair, operation_id: str, repair_plan: object) -> None:
+def assert_legacy_publication(
+    pending: PendingCodexHookRepair, operation_id: str, repair_plan: object, fields: list[str]
+) -> None:
     """Older residents need a separate journal assertion before checking the claim."""
     plan = pending.authorization.plan
-    fields = tuple(f"{key}_bytes" for key in _PUBLICATION["receipt"])
     if len(pending.binding) != len(fields):
         raise _error("receipt_invalid")
     _publication(
@@ -125,18 +111,6 @@ def recover_hook_publication(home: Path) -> bool:
     """Idempotent inverse under exclusive ownership, with an all-file CAS check."""
     _owned(home)
     return _publication("recover", home) is True
-
-
-def _commit_verified_hook_repair_publication(
-    pending: PendingCodexHookRepair,
-    *,
-    proof: object,
-    started_monotonic: float,
-) -> None:
-    """Only an exact live authorization and sealed configured-hook proof commit."""
-    from .codex_hook_repair import _session
-
-    _session(pending.authorization, "commit", pending, proof=proof, started=started_monotonic)
 
 
 def _commit_observation(

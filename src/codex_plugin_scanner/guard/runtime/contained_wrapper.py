@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import io
 import sys
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,31 +52,57 @@ class OutputFilter:
     stages: tuple[Stage, ...] = ()
     pipe_status: list[int] = field(default_factory=list, init=False, compare=False, repr=False)
 
-    def ended(self, exit_code: int) -> int:
-        """What the shell's `$?` reads after the run: a chain's own status."""
+    def _report(self, exit_code: int) -> tuple[int, str | None, int]:
+        from ..native_hook_direct import _DRIVER
+        from ..native_stdio import driver_exchange
+
+        facts = {
+            "phase": "report",
+            "kind": self.kind,
+            "exit_code": exit_code,
+            "chain": self.pipe_status[-1] if self.pipe_status else None,
+            "status_label": self.status_label,
+            "status_from_core": self.status_from_core,
+            "success_label": self.success_label,
+            "failure_label": self.failure_label,
+        }
+        reply = driver_exchange(_DRIVER, time.monotonic() + 9, {"contained": facts}, lambda _: None)
+        if (
+            reply
+            and type(reply.get("ended")) is int
+            and type(reply.get("status")) is int
+            and "line" in reply
+            and isinstance(reply["line"], (str, type(None)))
+        ):
+            return reply["ended"], reply["line"], reply["status"]
+        # Only render the already-approved plan. A failed formatter cannot
+        # undo the child, rerun the pipeline or turn completion into refusal.
+        print(f"Guard lost the native report reply after command exit {exit_code}.", file=sys.stderr)
         if self.kind == "pipe":
-            return self.pipe_status[-1] if self.pipe_status else 0
-        if self.kind in {"head", "tail"}:
-            return 0
-        return exit_code
+            ended = self.pipe_status[-1] if self.pipe_status else 0
+        elif self.kind in ("head", "tail"):
+            ended = 0
+        elif self.kind == "all":
+            ended = exit_code
+        else:
+            return 125, None, 125
+        if self.status_label is not None:
+            return ended, f"{self.status_label}{exit_code if self.status_from_core else ended}\n", 0
+        label = self.success_label if ended == 0 else self.failure_label
+        return (ended, None, ended) if label is None else (ended, f"{label}\n", 0)
+
+    def ended(self, exit_code: int) -> int:
+        return self._report(exit_code)[0]
 
     def status_line(self, exit_code: int) -> str | None:
-        """The report's output, or `None` when the shell would run no echo.
+        return self._report(exit_code)[1]
 
-        The labels and the shape behind them are decided natively, in
-        `guard-command`'s peel and `guard-runtime`'s `bounded`. This picks the
-        arm for the status the plan already describes and writes the line, and
-        has to print what `bounded` prints for the same plan;
-        `tests/test_guard_contained_wrapper.py` is what holds the two to the
-        same answers.
-        """
-        ended = self.ended(exit_code)
-        if self.status_label is not None:
-            # `${PIPESTATUS[0]}` names the first stage of the pipeline, which
-            # is the core, not the status the filters behind it left.
-            return f"{self.status_label}{exit_code if self.status_from_core else ended}\n"
-        label = self.success_label if ended == 0 else self.failure_label
-        return None if label is None else f"{label}\n"
+    def finish(self, exit_code: int) -> int:
+        _, line, status = self._report(exit_code)
+        if line is not None:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+        return status
 
 
 def _answer(

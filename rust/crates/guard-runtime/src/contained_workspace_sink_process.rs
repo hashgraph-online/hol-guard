@@ -59,6 +59,8 @@ pub(super) struct Signals {
     running: Arc<Mutex<Running>>,
     /// The redirections of the wrapper being run.
     pub(super) output: Shaping,
+    /// Per-command ceiling supplied by the CLI, never above the sink limit.
+    pub(super) run_seconds: u64,
     /// Whether a sandboxed command started, so a failure after it keeps the
     /// run's record.
     launched: AtomicBool,
@@ -90,6 +92,7 @@ impl Signals {
         Self {
             running,
             output: Shaping::default(),
+            run_seconds: super::RUN_TIMEOUT_SECONDS,
             launched: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
             terminal: AtomicBool::new(false),
@@ -122,6 +125,7 @@ impl Signals {
         Ok(Self {
             running,
             output: Shaping::default(),
+            run_seconds: super::RUN_TIMEOUT_SECONDS,
             launched: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
             terminal: AtomicBool::new(false),
@@ -178,6 +182,7 @@ impl Signals {
         Self {
             running: Arc::new(Mutex::new(Running::default())),
             output: Shaping::default(),
+            run_seconds: super::RUN_TIMEOUT_SECONDS,
             launched: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
             terminal: AtomicBool::new(false),

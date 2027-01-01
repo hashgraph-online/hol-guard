@@ -23,6 +23,9 @@ impl Engine {
         {
             return Err(RuntimeError::ScopeDenied);
         }
+        if previous_thread.is_none() {
+            crate::context_assistance_op::prepare_starter(&workspace);
+        }
         let root = SourceRoot::inspect(&workspace)?;
         // The previous round is a shortcut for choosing a team, never a grant.
         // A replacement directory at the same path needs a new selection.

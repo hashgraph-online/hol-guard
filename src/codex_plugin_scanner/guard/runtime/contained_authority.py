@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping
+from time import monotonic as transport_clock
 
-from ..native_hook_availability import offline_availability, projected_value
+from ..native_hook_availability import offline_availability
 
 AUTHORITY = offline_availability()["contained_authority"]
 CONTAINED_DIRECT_ANSWER_SECONDS: float = AUTHORITY["answer_ms"] / 1000
@@ -30,19 +31,33 @@ def settled_authority(
     itself asked to run contained. A real decision is deterministic and
     arrives on the first ask; only an unavailable runtime is asked again.
     """
-    wait = time.sleep if pause is None else pause
+    from ..native_hook_direct import _DRIVER
+    from ..native_stdio import driver_exchange
+
     started = time.monotonic()
     response = authorize(payload)
-    schedule = AUTHORITY["schedule"]
-    for delay in schedule["delays_ms"]:
-        retry = projected_value(
-            schedule["retry"],
-            response if isinstance(response, Mapping) else {},
-            {"$within": time.monotonic() - started <= schedule["within_ms"] / 1000},
-        )
-        if retry is not True:
-            break
-        wait(delay / 1000)
+
+    def observation() -> dict[str, object]:
+        code = response.get("reason_code") if isinstance(response, Mapping) else None
+        return {"reason_code": code if authority_unavailable(response) else None, "elapsed": time.monotonic() - started}
+
+    def ask(step: dict[str, object]) -> dict[str, object] | None:
+        nonlocal started, response
+        delay = step.get("delay_ms")
+        if step.get("op") != "ask" or type(delay) is not int or not authority_unavailable(response):
+            return None
+        (time.sleep if pause is None else pause)(delay / 1000)
         started = time.monotonic()
         response = authorize(payload)
+        return {"ok": True, **observation()}
+
+    if authority_unavailable(response):
+        # A lost driver reply never replays a request. Keep the last live answer.
+        driver_exchange(
+            _DRIVER,
+            transport_clock() + 120,
+            {"contained": {"phase": "authority", **observation()}},
+            ask,
+            propagate=True,
+        )
     return response

@@ -458,6 +458,7 @@ pub(crate) fn dispatch(
                 "unavailable": unavailable,
                 "transport": crate::cursor_hook_bridge::transport(),
                 "replies": crate::cursor_hook_bridge_response::frozen_replies(),
+                "completion": crate::cursor_hook_bridge_response::frozen_completion(),
             }))
         }
         _ => common(spec, op, ctx),

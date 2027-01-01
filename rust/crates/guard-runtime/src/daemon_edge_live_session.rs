@@ -8,6 +8,8 @@ use std::io::{BufRead, Write};
 
 pub(crate) const COMMAND: &str = "codex-live-session";
 pub(crate) const FEATURE: &str = "codex-live-session-v1";
+pub(crate) const WITNESS_FEATURE: &str = "codex-live-session-witness-v1";
+pub(crate) const RECORD_FEATURE: &str = "codex-live-session-witness-v2";
 const INVALID: &str = "invalid_arguments";
 const LIMIT: usize = 8 * 1024 * 1024;
 
@@ -78,6 +80,7 @@ fn project(input: &Value, prepared: &Value, id: &str) -> Option<Value> {
 fn continue_call(
     args: Value,
     signed: bool,
+    admission: &Value,
     mut call: impl FnMut(Value) -> Result<Value, String>,
 ) -> Result<Value, String> {
     let payload = &args["payload"];
@@ -137,10 +140,17 @@ fn continue_call(
         } else {
             super::FRESH_REVIEW_BUDGET_MS
         };
+        // Direct calls already hold the store projection. Avoid spending the
+        // fresh review budget on another round trip for routing metadata.
+        // Only signed daemon observations can attest workspace readiness.
+        let pre_tool = routed
+            || (!signed
+                && codex_live_input::worker_event(&wire).as_deref()
+                    == Some(super::FRESH_REVIEW_EVENT));
         let answer = call(json!({
             "op":"worker","wire":wire,"review":review,"settled":settled,
-            "budget":budget,"event":routed.then_some(super::FRESH_REVIEW_EVENT),
-            "route":routed.then_some(crate::hook_worker_route::DEFAULT),
+            "budget":budget,"event":pre_tool.then_some(super::FRESH_REVIEW_EVENT),
+            "route":pre_tool.then_some(crate::hook_worker_route::DEFAULT),
             "observed":routed && payload["workspace_policy_observed"] == true
         }))?;
         if answer["decoded"] == true {
@@ -176,9 +186,36 @@ fn continue_call(
             .get("review_admission_handled")
             .is_none_or(|flag| flag == false)
     {
-        call(
-            json!({"op":"witness","response":fresh,"workspace":review["workspace"],"result":result}),
-        )?;
+        if admission.is_object() {
+            let routes = crate::hook_review_admission_plan::final_routes(
+                admission,
+                "codex",
+                &fresh,
+                Some(&result),
+            );
+            if admission["record"] == true {
+                crate::hook_review_admission_plan::record_routes(
+                    &fresh["approval_reuse_status"],
+                    &routes,
+                    |route| {
+                        call(
+                            json!({"op":"witness","route":route,"workspace":review["workspace"],
+                        "status":fresh["approval_reuse_status"]}),
+                        )
+                    },
+                )?;
+            } else if routes.as_array().is_some_and(|rows| !rows.is_empty()) {
+                call(
+                    json!({"op":"witness","routes":routes,"workspace":review["workspace"],
+                    "response":fresh}),
+                )?;
+            }
+        } else {
+            // Retain the original callback shape for installed v1 hosts.
+            call(
+                json!({"op":"witness","response":fresh,"workspace":review["workspace"],"result":result}),
+            )?;
+        }
     }
     result
         .as_object_mut()
@@ -242,7 +279,7 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
     } else {
         request["args"].clone()
     };
-    let result = continue_call(args, signed, |request| {
+    let result = continue_call(args, signed, &request["admission"], |request| {
         emit(&mut output, json!({"request":request}), LIMIT)?;
         let reply = if request["op"] == "prepare" {
             // The decoded live input permits 96 levels inside the store and reply envelopes.

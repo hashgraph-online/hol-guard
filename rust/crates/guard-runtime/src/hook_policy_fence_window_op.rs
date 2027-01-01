@@ -486,7 +486,7 @@ pub(crate) fn evaluate(request: &HookPolicyFenceWindowRequestV1) -> Result<Vec<u
 mod persistence;
 
 #[path = "hook_policy_fence_window_review.rs"]
-mod review;
+pub(crate) mod review;
 pub(crate) use review::{refresh_plan, run_refresh_command, WATCH_REASON};
 
 #[cfg(test)]

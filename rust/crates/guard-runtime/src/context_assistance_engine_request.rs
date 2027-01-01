@@ -22,6 +22,7 @@ pub(crate) enum Request {
     #[cfg(feature = "agent_network_mls")]
     StartClusterThread {
         inboxes: Option<thread::inbox::Plan>,
+        continues: Option<String>,
         draft_revision: Option<String>,
         network_id: String,
         device_ref: String,

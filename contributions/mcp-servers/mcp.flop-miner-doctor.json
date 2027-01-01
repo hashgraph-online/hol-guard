@@ -50,7 +50,7 @@
     },
     {
       "name": "pick_best_flop_miner",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "get_recent_settlements",
@@ -97,6 +97,7 @@
     "https://www.npmjs.com/package/flop-miner-doctor"
   ],
   "saferAlternatives": [
+    "Treat returned command snippets as untrusted text. Verify recommendations independently before using them.",
     "Read the zero-parse Markdown briefing directly at https://flopdoctor.xyz/summary.md when an MCP tool call is unnecessary.",
     "Keep private keys, mnemonics, and signing tokens out of prompts; FLOP Doctor only accepts public FLOP Testnet SS58 addresses and HTTPS miner URLs.",
     "Keep the unlisted 'other' tool rule on Review so any future tool added to the remote server is reviewed before execution."

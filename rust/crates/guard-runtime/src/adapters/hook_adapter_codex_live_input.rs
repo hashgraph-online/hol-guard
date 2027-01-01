@@ -163,6 +163,15 @@ fn precheck(
     Ok(json!({"precheck": precheck, "hook_payload": hook_payload}))
 }
 
+/// Read the worker's event from the exact ordered payload the store approved.
+/// Another event field can take precedence over the precheck's hook_event_name.
+pub(crate) fn worker_event(wire: &Value) -> Option<String> {
+    let payload = ordered_map(wire).ok()?;
+    Some(crate::hook_payload_facts_op::event_from_fields(|key| {
+        payload.get(key).and_then(OValue::as_str)
+    }))
+}
+
 pub(crate) fn review_payload(input: &str) -> Option<Value> {
     Some(OValue::Map(decode(input).ok()??).to_wire())
 }

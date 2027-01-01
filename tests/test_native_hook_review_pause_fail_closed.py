@@ -3,9 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from codex_plugin_scanner.guard import native_hook_review_pause as selection
 from codex_plugin_scanner.guard.hook_review import hook_fail_closed
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
-from codex_plugin_scanner.guard.hook_review import hook_native_review_pause_selection as selection
 from tests.hook_transport_support import bind_scalar
 
 
