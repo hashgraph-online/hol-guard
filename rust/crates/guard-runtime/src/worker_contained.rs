@@ -39,6 +39,7 @@ fn entry_effect(route: &str) -> Value {
 impl<R: BufRead, W: Write> Session<R, W> {
     pub(super) fn contained(&mut self, facts: &Value) -> Result<Value, String> {
         let route = match facts["phase"].as_str() {
+            Some("workspace_list") => return self.workspace_list(&facts["steps"]),
             Some("report") => {
                 return crate::contained_wrapper_plan_op::report(facts)
                     .ok_or_else(|| INVALID.into())
@@ -62,6 +63,56 @@ impl<R: BufRead, W: Write> Session<R, W> {
             _ => return Err(INVALID.into()),
         };
         Ok(json!({"route":route}))
+    }
+
+    /// Drive the unboxed Windows list by index. Keep the launch plans and
+    /// command text with the host that obtained the second live receipt.
+    fn workspace_list(&mut self, steps: &Value) -> Result<Value, String> {
+        let steps = steps
+            .as_array()
+            .filter(|s| (1..=8).contains(&s.len()))
+            .ok_or(INVALID)?;
+        let mut status = 0_i64;
+        let mut saved = None;
+        for (index, step) in steps.iter().enumerate() {
+            match step["link"].as_str() {
+                Some("and") if status != 0 => continue,
+                Some("first" | "and" | "then") => {}
+                _ => return Err(INVALID.into()),
+            }
+            let kind = step["kind"].as_str().ok_or(INVALID)?;
+            match kind {
+                "save" => {
+                    saved = Some(status);
+                    status = 0;
+                }
+                "exit" => {
+                    status = saved.ok_or(INVALID)?;
+                    break;
+                }
+                "print" | "fail" => {
+                    status = if kind == "fail" {
+                        step["status"]
+                            .as_i64()
+                            .filter(|n| (1..256).contains(n))
+                            .ok_or(INVALID)?
+                    } else {
+                        0
+                    };
+                    self.call(json!({"op":kind,"index":index}))?;
+                }
+                "enter" | "list" | "remove" | "run" | "read" | "host" => {
+                    let result = self.call(json!({"op":kind,"index":index}))?;
+                    status = result["status"].as_i64().ok_or(INVALID)?;
+                    // Later paths were prepared relative to this directory.
+                    if kind == "enter" && status != 0 {
+                        break;
+                    }
+                }
+                _ => return Err(INVALID.into()),
+            }
+        }
+        Ok(json!({"status":status}))
     }
 
     // Only a plain allow can retain an issued wrapper restriction. The
