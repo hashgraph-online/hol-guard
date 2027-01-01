@@ -39,6 +39,16 @@ fn entry_effect(route: &str) -> Value {
 impl<R: BufRead, W: Write> Session<R, W> {
     pub(super) fn contained(&mut self, facts: &Value) -> Result<Value, String> {
         let route = match facts["phase"].as_str() {
+            Some("authority") => {
+                let mut answer = facts.clone();
+                for delay in crate::contained_test_request::RETRIES {
+                    if !crate::contained_test_request::callback_retry(&answer) {
+                        break;
+                    }
+                    answer = self.call(json!({"op":"ask","delay_ms":delay.as_millis()}))?;
+                }
+                "settled"
+            }
             Some("entry") => return self.contained_entry(facts).map(entry_effect),
             Some("prepare") => self.prepare_run(facts)?,
             Some("capability") => {
@@ -48,6 +58,24 @@ impl<R: BufRead, W: Write> Session<R, W> {
             _ => return Err(INVALID.into()),
         };
         Ok(json!({"route":route}))
+    }
+
+    // Only a plain allow can retain an issued wrapper restriction. The
+    // receipt itself stays with the host and still needs a profile check.
+    fn ask_contained(
+        &mut self,
+        mut request: Value,
+        facts: &Value,
+        carry: bool,
+    ) -> Result<Value, String> {
+        let issued = carry && facts["issued"] == true;
+        request["classify"] = json!(issued);
+        let fresh = request["op"] == "fresh";
+        let result = self.call(request)?;
+        if issued && result["route"] == "plain" {
+            return self.call(json!({"op":"issued","fresh":fresh}));
+        }
+        Ok(result)
     }
 
     // Ask for a fresh receipt after the last filesystem read, including a
@@ -73,14 +101,16 @@ impl<R: BufRead, W: Write> Session<R, W> {
             let plan = self.call(json!({
                 "op":"prepare","kind":name,
                 "profile":matches!(name,"inline_eval" | "node_tool"),
-                "directory":matches!(name,"vitest" | "node_tool")
+                "directory":matches!(name,"vitest" | "node_tool"),
+                "test_plan":matches!(name,"vitest" | "node_test"),
+                "capability":!matches!(name,"git" | "pytest")
             }))?;
             failed = plan["failed"].as_bool().ok_or(INVALID)?;
             if !failed && plan["prepared"].as_bool() != Some(name != "pytest") {
                 return Err(INVALID.into());
             }
         }
-        if self.call(json!({"op":"fresh","carry":!failed}))?["workspace"] == true {
+        if self.ask_contained(json!({"op":"fresh"}), facts, !failed)?["workspace"] == true {
             return Ok("workspace");
         }
         if failed {
@@ -106,8 +136,10 @@ impl<R: BufRead, W: Write> Session<R, W> {
         match name {
             "git" => Ok("git"),
             "pytest" => Ok("pytest"),
-            "inline_eval" | "node_tool" => Ok("profile"),
-            "vitest" | "node_test" => Ok("test"),
+            "inline_eval" => Ok("inline_eval"),
+            "node_tool" => Ok("node_tool"),
+            "vitest" => Ok("vitest"),
+            "node_test" => Ok("node_test"),
             _ => Err(INVALID.into()),
         }
     }
@@ -221,7 +253,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
             return Err(INVALID.into());
         }
         for index in 0..count {
-            self.call(json!({"op":"live","index":index,"carry":mode=="carry"}))?;
+            self.ask_contained(json!({"op":"live","index":index}), facts, mode == "carry")?;
             self.check_step(role, mode, facts)?;
             if operation != "literal" {
                 self.call(json!({"op":"budget"}))?;

@@ -60,10 +60,27 @@ pub(crate) fn receipt_retry(
     retry_outage(elapsed <= RETRY_WITHIN, unavailable)
 }
 
+fn callback_window() -> Duration {
+    RETRY_WITHIN + Duration::from_millis(DIRECT_ANSWER_MS) - RETRIES[0]
+}
+
+pub(crate) fn callback_retry(facts: &Value) -> bool {
+    let Some(elapsed) = facts["elapsed"].as_f64() else {
+        return false;
+    };
+    let unavailable = facts["reason_code"]
+        .as_str()
+        .is_some_and(|code| UNAVAILABLE.contains(&code));
+    retry_outage(
+        (0.0..=callback_window().as_secs_f64()).contains(&elapsed),
+        unavailable,
+    )
+}
+
 // The callback waits longer for the direct lane than the native sink.
 // Project the explicit-outage rule for hosts without a live verifier.
 fn callback_schedule() -> Value {
-    let within = RETRY_WITHIN + Duration::from_millis(DIRECT_ANSWER_MS) - RETRIES[0];
+    let within = callback_window();
     let route = |in_time| {
         let yes = retry_outage(in_time, true);
         let no = retry_outage(in_time, false);

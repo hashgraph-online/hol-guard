@@ -184,12 +184,6 @@ def receipt_route(response: object) -> str:
     raise _verification_failure(response)
 
 
-def carried_receipt(response: object, issued: Mapping[str, object] | None) -> object:
-    if issued is not None and receipt_route(response) == "plain":
-        return issued
-    return response
-
-
 def _scope_receipt(response: object) -> dict[str, object]:
     if not isinstance(response, Mapping) or authority_unavailable(response):
         raise _reject(response)

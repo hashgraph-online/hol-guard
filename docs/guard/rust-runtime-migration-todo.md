@@ -38,7 +38,7 @@ The combined branch started at `3a8a3413d3` with 9,917 lines across 40 matching 
 - [x] Rust routes direct live approvals from the ordered store payload using the worker’s event precedence. A direct approval reached the worker with the PreToolUse route and no workspace readiness assertion. It completed in 114 ms. The combined source run passed all 17 scenarios without a deadline change.
 - [x] The v28 worker selects lost process groups and sessions from raw process observations. Seven launcher scenarios passed on macOS, including a reused identifier, loss before the launcher named its child, a closed announcement pipe and recovery on the next launch. All 17 hook scenarios passed on the same build. Windows Job lifetime remains unverified.
 - [ ] Investigate the intermittent HTTP 409 on fresh policy revalidation. Both combined v19 runs passed 16 of 17 scenarios. The approved direct request failed during revalidation both times and passed in isolation between runs. All four Cursor scenarios also passed separately. The combined v21 and v22 source runs each passed all 17 scenarios. The v23 direct request returned 409 once, then passed alone and in the full 17-scenario rerun. On v27 the same direct request failed once in the combined run, passed alone in 251 ms of its 1.05-second worker budget and passed in the 17-scenario rerun. The cause remains unconfirmed.
-- [ ] Remove the remaining Python process, store and CLI callbacks. The source inventory still counts 9,231 lines in 39 hook-named Python files. Repeat the inventory including indirectly named modules, verify the installed wheel and complete the combined PR.
+- [ ] Remove the remaining Python process, store and CLI callbacks. The source inventory still counts 9,215 lines in 39 hook-named Python files. Repeat the inventory including indirectly named modules, verify the installed wheel and complete the combined PR.
 - [ ] Replace the remaining contained-run callbacks and validate package, wrapper and Windows behavior.
 - [ ] Verify installed behavior and recount direct and indirect Python hook paths before publishing the combined branch.
 
@@ -84,6 +84,7 @@ The combined branch started at `3a8a3413d3` with 9,917 lines across 40 matching 
 
 - [x] Removed the separate Python pause selector. The v32 worker negotiates inspection and claimed review operations from the resident features and requests deadline checks before completion. Source checks preserved a saved grant across a block, refused a duplicate claim after an interrupted reply and recovered from a failed queue insert. One live revalidation returned 409. The isolated case and all 18 scenarios passed on retry with the same deadline. The cause remains open.
 - [x] The v33 worker keeps the review binding and supplies only the fields needed for each callback. The adapter chooses one supported queue method before writing. After an insert failure, both store interfaces recovered with one pending package request. Five malformed inputs failed before lookup. A lost claim reply produced no second submission. All 18 source scenarios passed on macOS arm64.
+- [x] The v34 worker schedules retries after explicit outages, selects when a wrapper restriction carries forward and confirms the exact prepared runner after revalidation. Python still holds the launch callback. Ten source CLI scenarios passed on macOS arm64. Expired authority calls recovered on the second attempt or stopped after three. A slow outage and a settled decision each stopped after one call. All 18 live scenarios passed.
 
 ### Python removal
 
@@ -95,9 +96,9 @@ The combined branch started at `3a8a3413d3` with 9,917 lines across 40 matching 
   | Native adapters and projections | 8 | 2,136 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,685 |
   | CLI | 4 | 909 |
-  | Other entry points, containment and removal | 7 | 1,582 |
+  | Other entry points, containment and removal | 7 | 1,566 |
 
-  With worker delivery v33, the 39 paths total 9,231 lines. Static imports reached them from 85 other Guard modules directly and 852 more indirectly. Those counts describe dependencies, not the amount of hook logic. Stored launchers still import `bounded_cli_hook_bridge` and `codex_hook_windows_job` even though neither has a static importer in Guard.
+  With worker delivery v34, the 39 paths total 9,215 lines. Static imports reached them from 85 other Guard modules directly and 852 more indirectly. Those counts describe dependencies, not the amount of hook logic. Stored launchers still import `bounded_cli_hook_bridge` and `codex_hook_windows_job` even though neither has a static importer in Guard.
 
 - [ ] Verify the combined native repair and inverse review on the final wheel. At `6d9bfbb380` on macOS arm64, the optimized wheel verified the installation owner under both selections. Direct repair, captured replay and inverse retirement passed with 3.63.0. With 3.62.0 forced throughout, direct repair and replay refused admission. Preserve the original deadlines and receipt checks.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.

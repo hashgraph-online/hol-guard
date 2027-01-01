@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -23,7 +24,6 @@ from .contained_test_request import (
     _names_pytest,
     _reject,
     authorization_plan,
-    carried_receipt,
     check_receipt,
     directory_plan,
     receipt_route,
@@ -50,6 +50,7 @@ class _Preparation:
     command: list[str] = field(default_factory=list)
     kind: str = ""
     prepared: Any = None
+    launch: Callable[[], int] | None = None
     profile: str | None = None
     directory: Path | None = None
     error: RestrictedPytestError | None = None
@@ -262,6 +263,10 @@ def run_authorized_contained_test(
 
     state = _Preparation(receipt=receipt)
 
+    def authorize_capability(argv: tuple[str, ...]) -> None:
+        if verify("capability", argv) != "verified":
+            raise _reject(state.receipt)
+
     def plan(step: dict[str, Any]) -> dict[str, object]:
         nonlocal timeout_seconds
         op = step["op"]
@@ -277,25 +282,41 @@ def run_authorized_contained_test(
                 state.kind = read_program_kind(resolved, resolved=True)
                 state.command = resolved
             elif op == "prepare" and step["kind"] == state.kind:
+                prepare, run = {
+                    "pytest": (prepare_restricted_pytest, run_restricted_pytest),
+                    "inline_eval": (prepare_restricted_inline_eval, run_restricted_inline_eval),
+                    "node_tool": (
+                        restricted_node_tool.prepare_restricted_node_tool,
+                        restricted_node_tool.run_restricted_node_tool,
+                    ),
+                    "git": (restricted_git.prepare_restricted_git, restricted_git.run_restricted_git),
+                    "vitest": (restricted_vitest.prepare_restricted_vitest, restricted_vitest.run_restricted_vitest),
+                    "node_test": (
+                        restricted_node_test.prepare_restricted_node_test,
+                        restricted_node_test.run_restricted_node_test,
+                    ),
+                }[state.kind]
+                location: dict[str, Any] = dict(workspace=workspace, cwd=cwd, home_dir=home_dir)
+                options: dict[str, Any] = dict(timeout_seconds=timeout_seconds, merge_stderr=merge_stderr)
                 if state.kind == "pytest":
-                    prepare_restricted_pytest(
-                        state.command, workspace=workspace, cwd=cwd, home_dir=home_dir, read_only_workspace=True
-                    )
+                    location["read_only_workspace"] = True
+                    prepare(state.command, **location)
+                    state.launch = partial(run, state.command, **location, **options)
                 else:
-                    prepare = {
-                        "inline_eval": prepare_restricted_inline_eval,
-                        "node_tool": restricted_node_tool.prepare_restricted_node_tool,
-                        "git": restricted_git.prepare_restricted_git,
-                        "vitest": restricted_vitest.prepare_restricted_vitest,
-                        "node_test": restricted_node_test.prepare_restricted_node_test,
-                    }[state.kind]
-                    state.prepared = prepare(state.command, workspace=workspace, cwd=cwd, home_dir=home_dir)
+                    state.prepared = prepare(state.command, **location)
                     if state.prepared is None:
                         raise _reject()
                     if step["profile"]:
                         state.profile = state.prepared.profile_version
                     if step["directory"]:
                         state.directory = getattr(state.prepared, "cwd", None)
+                    if step["capability"]:
+                        options["authorize_capability"] = authorize_capability
+                    if step["test_plan"]:
+                        options.update(workspace=workspace, cwd=cwd, prepared_plan=state.prepared)
+                        state.launch = partial(run, state.command, **options)
+                    else:
+                        state.launch = partial(run, state.prepared, **options)
                 return {"ok": True, "prepared": state.prepared is not None, "failed": False}
             else:
                 raise _reject()
@@ -313,12 +334,18 @@ def run_authorized_contained_test(
             op = step["op"]
             if op in ("classify", "resolve", "prepare"):
                 return plan(step)
+            if op == "issued" and issued is not None:
+                response = issued
+                if not step["fresh"]:
+                    return {"ok": True}
+                state.receipt = issued
+                return {"ok": True, "workspace": receipt_matches(issued)}
             if op == "fresh":
-                state.receipt = settled_authority(authorize, payload)
-                if step["carry"]:
-                    state.receipt = carried_receipt(state.receipt, issued)
-                response = state.receipt
-                return {"ok": True, "workspace": isinstance(state.receipt, Mapping) and receipt_matches(state.receipt)}
+                response = state.receipt = settled_authority(authorize, payload)
+                if step["classify"]:
+                    route = receipt_route(response)
+                    return {"ok": True, "route": route, "workspace": route == "workspace"}
+                return {"ok": True, "workspace": isinstance(response, Mapping) and receipt_matches(response)}
             if op == "failure" and state.error is not None:
                 invalid = state.error.reason_code == PYTEST_INVALID_COMMAND_REASON_CODE
                 return {"ok": True, "invalid": invalid, "pytest": invalid and _names_pytest(state.command)}
@@ -366,14 +393,15 @@ def run_authorized_contained_test(
             else:
                 raise _reject()
             response = settled_authority(authorize, retry)
-            if step.get("carry"):
-                response = carried_receipt(response, issued)
+            if step.get("classify"):
+                return {"ok": True, "route": receipt_route(response)}
             return {"ok": True}
 
         return _drive(
             effect,
             lambda: response,
             phase=phase,
+            issued=issued is not None,
             wrapped=wrapped is not None,
             timeout=timeout_seconds,
             clock=program[2] if program else None,
@@ -389,51 +417,7 @@ def run_authorized_contained_test(
             raise state.error
         raise _reject(state.receipt) from state.error
 
-    def authorize_capability(argv: tuple[str, ...]) -> None:
-        if verify("capability", argv) != "verified":
-            raise _reject(state.receipt)
-
-    if state.prepared is not None:
-        if execution == "git" and state.kind == "git":
-            return restricted_git.run_restricted_git(
-                state.prepared, timeout_seconds=timeout_seconds, merge_stderr=merge_stderr
-            )
-        if execution == "profile" and state.kind in ("inline_eval", "node_tool"):
-            execute = (
-                run_restricted_inline_eval
-                if state.kind == "inline_eval"
-                else restricted_node_tool.run_restricted_node_tool
-            )
-            return execute(
-                state.prepared,
-                timeout_seconds=timeout_seconds,
-                authorize_capability=authorize_capability,
-                merge_stderr=merge_stderr,
-            )
-        if execution != "test" or state.kind not in ("vitest", "node_test"):
-            raise _reject()
-        run = (
-            restricted_vitest.run_restricted_vitest
-            if state.kind == "vitest"
-            else restricted_node_test.run_restricted_node_test
-        )
-        return run(
-            state.command,
-            workspace=workspace,
-            cwd=cwd,
-            timeout_seconds=timeout_seconds,
-            prepared_plan=state.prepared,
-            authorize_capability=authorize_capability,
-            merge_stderr=merge_stderr,
-        )
-    if execution != "pytest" or state.kind != "pytest":
+    # The worker must confirm this exact prepared runner after all rechecks.
+    if execution != state.kind or state.launch is None:
         raise _reject()
-    return run_restricted_pytest(
-        state.command,
-        workspace=workspace,
-        cwd=cwd,
-        home_dir=home_dir,
-        timeout_seconds=timeout_seconds,
-        read_only_workspace=True,
-        merge_stderr=merge_stderr,
-    )
+    return state.launch()

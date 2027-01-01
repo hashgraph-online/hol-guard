@@ -438,7 +438,6 @@ def test_a_wrapped_retry_stays_in_the_original_project(
     monkeypatch.setattr(sink, "read_program_preflight", lambda _text: ([core], None, None, {}))
     monkeypatch.setattr(sink, "read_program_kind", lambda *_args: "pytest")
     monkeypatch.setattr(sink, "prepare_restricted_pytest", prepare)
-    monkeypatch.setattr(sink, "carried_receipt", lambda receipt, _issued: receipt)
     monkeypatch.setattr(sink, "check_receipt", check)
     monkeypatch.setattr(sink, "run_restricted_pytest", execute)
 
