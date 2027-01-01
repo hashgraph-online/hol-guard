@@ -22,6 +22,10 @@ pub(crate) mod inert;
 #[path = "chain_literals_launch.rs"]
 pub(super) mod launch;
 use launch::{launches_as_judged, reviewed};
+#[path = "chain_literals_assigning.rs"]
+mod assigning;
+#[path = "chain_literals_command_words.rs"]
+mod command_words;
 #[path = "chain_literals_exit_status.rs"]
 mod exit_status;
 use exit_status::{bind, bindable, Receives};
@@ -197,10 +201,15 @@ fn project(
         evaluate(&super::payload_with_command(payload, &command, list)).minimum_action == "allow"
     };
     let shell_home = context.home_dir.filter(|_| context.shell_home_matches);
+    // Git's floor keeps the text as written; see `homed` below.
+    let worded = (!git_floor)
+        .then(|| command_words::project(&command))
+        .flatten();
+    let spelled_out = worded.as_deref().unwrap_or(&command);
     let kept_directory = context
         .cwd
-        .and_then(|cwd| pwd::kept::written_in(&command, cwd, shell_home, produces, stays));
-    let placed = kept_directory.as_deref().unwrap_or(&command);
+        .and_then(|cwd| pwd::kept::written_in(spelled_out, cwd, shell_home, produces, stays));
+    let placed = kept_directory.as_deref().unwrap_or(spelled_out);
     let opened = inert::listed_files::project_in(placed, context, allowed)
         .or_else(|| unrolled::project(placed, context, allowed));
     // A fresh `mktemp -d` directory expanded later in its `&&` chain is
@@ -234,7 +243,7 @@ fn project(
     let homed = context
         .home_dir
         .filter(|_| context.shell_home_matches && !git_floor)
-        .and_then(|home| home::project(base, home));
+        .and_then(|home| home::project(base, home, context.cwd));
     let base = homed.as_deref().unwrap_or(base);
     // `$$` and `$PPID` after the `-p` of `ps` each select one process.
     let pid = inert::shell_pid::project(base);
@@ -258,6 +267,7 @@ fn project(
         .or(homed)
         .or(directory)
         .or(opened)
+        .or(worded)
     else {
         return raw;
     };
@@ -333,13 +343,7 @@ fn substitute_in(
     let chars: Vec<char> = command.chars().collect();
     let tokens = tokenize(&chars)?;
     let list = items(&tokens)?;
-    let assigned: HashSet<String> = list
-        .iter()
-        // `echo rc=$?` prints its words and sets no name.
-        .filter(|(stages, _)| !loops::only_prints(&spelled(&chars, &stages[0]), stages.len() > 1))
-        .flat_map(|(stages, _)| stages.iter().flatten())
-        .filter_map(|&(start, end)| assignment(&chars[start..end]).map(|(name, _)| name))
-        .collect();
+    let mut assigned = assigning::leading_names(&chars, &list);
     let home = start::declared_home(command, context);
     let layout = unused::Layout::of(&list)?;
     let mut candidates: Vec<(usize, Vec<String>)> = Vec::new();
@@ -368,8 +372,7 @@ fn substitute_in(
         let texts = spelled(&chars, &stages[0]);
         let assigns = stages
             .iter()
-            .flatten()
-            .any(|&(start, end)| assignment(&chars[start..end]).is_some())
+            .any(|stage| assigning::may_assign(&chars, stage, &bindings, budget))
             && !loops::only_prints(&texts, piped);
         let keyed = constructs.item(&texts, piped, assigns)?;
         for name in constructs.forgotten() {
@@ -445,7 +448,10 @@ fn substitute_in(
             for &(start, end) in &words[1..] {
                 let word = &chars[start..end];
                 match assignment(word) {
-                    Some((name, value)) => bind(&mut bindings, name, value, first_in_list)?,
+                    Some((name, value)) => {
+                        assigned.insert(name.clone());
+                        bind(&mut bindings, name, value, first_in_list)?;
+                    }
                     None if identifier(&word.iter().collect::<String>()) => {}
                     None => return None,
                 }

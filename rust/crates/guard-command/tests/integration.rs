@@ -108,6 +108,7 @@ pub mod pretool_claude_session_outputs;
 pub mod pretool_cline_dual_copies;
 pub mod pretool_clone_links;
 pub mod pretool_command_groups;
+pub mod pretool_command_settings;
 pub mod pretool_comment_lines;
 pub mod pretool_contained_exec_roots;
 pub mod pretool_contained_filter_wrappers;

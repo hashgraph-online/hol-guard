@@ -50,7 +50,7 @@ fn home_uses_before_any_assignment_take_the_home_directory() {
         ),
     ] {
         assert_eq!(
-            project(&command, h).as_deref(),
+            project(&command, h, None).as_deref(),
             Some(expected.as_str()),
             "{command}"
         );
@@ -104,11 +104,11 @@ fn a_possible_home_change_before_a_use_keeps_it_opaque() {
         "p=HO s=ME; zgetattr /etc attr $p$s; cat $HOME/passwd",
         "p=HO s=ME; compgen -V $p$s -W /etc; cat $HOME/passwd",
     ] {
-        assert_eq!(project(command, h), None, "{command}");
+        assert_eq!(project(command, h, None), None, "{command}");
     }
     // A change after the last use leaves the earlier uses exact.
     if cfg!(unix) {
-        assert!(project("ls $HOME/.nvm && source env.sh", h).is_some());
+        assert!(project("ls $HOME/.nvm && source env.sh", h, None).is_some());
     }
 }
 
@@ -127,14 +127,14 @@ fn other_home_expansions_and_shapes_keep_the_command_opaque() {
         "ls # $HOME",
         "ls ~/.nvm",
     ] {
-        assert_eq!(project(command, h), None, "{command}");
+        assert_eq!(project(command, h, None), None, "{command}");
     }
 }
 
 #[test]
 fn a_home_the_shell_would_rewrite_is_never_substituted() {
     let spaced = directory("home dir");
-    assert_eq!(project("ls $HOME", spaced.to_str().unwrap()), None);
-    assert_eq!(project("ls $HOME", "relative/home"), None);
-    assert_eq!(project("ls $HOME", "/nonexistent-guard-home/x"), None);
+    assert_eq!(project("ls $HOME", spaced.to_str().unwrap(), None), None);
+    assert_eq!(project("ls $HOME", "relative/home", None), None);
+    assert_eq!(project("ls $HOME", "/nonexistent-guard-home/x", None), None);
 }

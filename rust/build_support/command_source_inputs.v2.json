@@ -524,6 +524,8 @@
       "src/pretool/chain_literals_assigned_printed.rs",
       "src/pretool/chain_literals_assigned_scan.rs",
       "src/pretool/chain_literals_assigned_word.rs",
+      "src/pretool/chain_literals_assigning.rs",
+      "src/pretool/chain_literals_command_words.rs",
       "src/pretool/chain_literals_commit_message.rs",
       "src/pretool/chain_literals_compared.rs",
       "src/pretool/chain_literals_counted.rs",
