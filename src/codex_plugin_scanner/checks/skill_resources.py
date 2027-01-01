@@ -13,8 +13,11 @@ from itertools import islice
 from pathlib import Path
 from typing import cast
 
+from packaging.version import Version
+
 from ..guard.mdm.runtime_request import runtime_answer
 from ..models import CheckResult, Finding, IntegrationResult, Severity
+from ..version import __version__
 
 _MAX_ENTRIES = 4096
 _MAX_DEPTH = 32
@@ -93,13 +96,42 @@ def _layout_issue(folder: Path) -> str | None:
 
 
 def _native_layout_available() -> bool | None:
-    from ..guard.native_runtime import native_runtime_status
+    from ..guard.native_runtime import (
+        _manifest_for_bundled_identity,
+        _resolved_candidate_path,
+        native_runtime_status,
+    )
     from ..guard.native_runtime_absence import native_runtime_hostless
 
     hostless = native_runtime_hostless()
     status = native_runtime_status(deadline_monotonic=time.monotonic() + 20.0)
     if status.available and status.compatible and status.identity is not None and status.capabilities is not None:
-        return _FEATURE in status.capabilities.features
+        if status.mode == "force":
+            override = os.environ.get("HOL_GUARD_NATIVE_BINARY")
+            if override:
+                candidate = Path(override).expanduser()
+                if not candidate.is_absolute() or _resolved_candidate_path(candidate) != status.identity.path:
+                    return None
+        caps = status.capabilities
+        if _FEATURE in caps.features:
+            return True
+        # Merely omitting a feature is not evidence that a current runtime
+        # predates it. Require a positively identified earlier wheel.
+        if Version(caps.runtime_version) < Version(__version__):
+            manifest = status.manifest
+            if manifest is None:
+                manifest, _ = _manifest_for_bundled_identity(
+                    status.identity, expected_package_version=caps.runtime_version
+                )
+            if (
+                manifest is not None
+                and manifest.package_version == caps.runtime_version
+                and manifest.source_sha == caps.build_sha
+                and manifest.protocol_version == caps.protocol_version
+                and manifest.rule_digest == caps.rule_digest
+            ):
+                return False
+        return None
     if (
         not status.available
         and status.identity is None

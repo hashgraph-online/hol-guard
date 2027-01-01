@@ -81,3 +81,48 @@ def test_native_probe_failure_is_partial_without_legacy(tmp_path: Path, monkeypa
     check, gap = layout.check_skill_resources(tmp_path, "fixture")
     assert not check.completed and not check.passed and gap and gap.status == "partial"
     assert len(check.findings) == 3
+
+
+@pytest.mark.parametrize(
+    "case,expected",
+    [
+        ("current", True),
+        ("current_missing", None),
+        ("prior", False),
+        ("prior_invalid", None),
+        ("override_mismatch", None),
+    ],
+)
+def test_layout_runtime_selection_requires_witnessed_prior(tmp_path, monkeypatch, case, expected):
+    from types import SimpleNamespace
+
+    from codex_plugin_scanner.guard import native_runtime, native_runtime_absence
+
+    identity = SimpleNamespace(path=tmp_path / "runtime")
+    prior = case in {"prior", "prior_invalid", "override_mismatch"}
+    caps = SimpleNamespace(
+        runtime_version="3.62.0" if prior else "3.63.0",
+        build_sha="a" * 40,
+        protocol_version=1,
+        rule_digest="b" * 64,
+        features=(layout._FEATURE,) if case == "current" else (),
+    )
+    status = SimpleNamespace(
+        available=True, compatible=True, identity=identity, capabilities=caps, mode="force", manifest=None
+    )
+    manifest = SimpleNamespace(
+        package_version=caps.runtime_version,
+        source_sha=caps.build_sha,
+        protocol_version=1,
+        rule_digest=caps.rule_digest,
+    )
+    if case == "prior_invalid":
+        manifest.source_sha = "c" * 40
+    monkeypatch.setattr(layout, "__version__", "3.63.0")
+    monkeypatch.setattr(native_runtime, "native_runtime_status", Mock(return_value=status))
+    monkeypatch.setattr(native_runtime_absence, "native_runtime_hostless", Mock(return_value=False))
+    monkeypatch.setattr(native_runtime, "_manifest_for_bundled_identity", Mock(return_value=(manifest, None)))
+    monkeypatch.setenv(
+        "HOL_GUARD_NATIVE_BINARY", str(tmp_path / "other" if case == "override_mismatch" else identity.path)
+    )
+    assert layout._native_layout_available() is expected

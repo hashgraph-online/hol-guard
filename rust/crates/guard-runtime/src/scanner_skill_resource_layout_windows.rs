@@ -78,9 +78,9 @@ pub(super) fn inspect(path: &Path, was_absolute: bool) -> Option<Issue> {
 
 fn walk(path: &Path, expected: StatKey, depth: usize, remaining: &mut usize) -> Result<(), Issue> {
     verify_path(path, expected)?;
-    // This existing primitive retains read-only handles that deny delete
-    // sharing at every ancestor. None of the children are opened for content.
-    let binding = guard_runtime_windows_process::bind_readonly_directory(path)
+    // Traversal-only handles retain the rename barrier without requesting
+    // directory listing rights on ancestors. Children are never read for content.
+    let binding = guard_runtime_windows_process::bind_traversal_directory(path)
         .map_err(|_| Issue::Unavailable)?;
     if opened_stat_key(path, binding.handle()).map_err(|_| Issue::Unavailable)? != expected {
         return Err(Issue::Unavailable);

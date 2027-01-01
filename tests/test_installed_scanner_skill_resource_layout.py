@@ -64,3 +64,47 @@ def test_installed_skill_resource_layout_current_or_prior(tmp_path: Path, monkey
     assert not result.completed and gap and len(result.findings) == 2
     assert len(calls) == (2 if kind == "current" else 0)
     assert _selected_identity(kind) == selected
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows traversal ACL regression")
+def test_installed_layout_can_traverse_without_listing_ancestors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import csv
+    import subprocess
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    _selected_identity(kind)
+    ancestor = tmp_path / "traverse-only"
+    root = ancestor / "skill"
+    assets = root / "assets"
+    assets.mkdir(parents=True)
+    (assets / "fixture.txt").write_text("synthetic", encoding="utf-8")
+    root = root.resolve()
+    identity = subprocess.run(
+        ["whoami", "/user", "/fo", "csv", "/nh"], check=True, capture_output=True, text=True, timeout=30
+    )
+    sid = next(csv.reader(identity.stdout.splitlines()))[1].strip()
+    assert sid.startswith("S-1-")
+    principal = "*" + sid
+    subprocess.run(
+        ["icacls", str(ancestor), "/deny", principal + ":(RD)"],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    try:
+        with pytest.raises(PermissionError):
+            list(ancestor.iterdir())
+        with monkeypatch.context() as prior:
+            prior.setattr(layout, "_native_layout_available", lambda: False)
+            expected = layout.check_skill_resources(root, "fixture")
+        assert expected[0].completed and expected[1] is None
+        assert layout.check_skill_resources(root, "fixture") == expected
+    finally:
+        subprocess.run(
+            ["icacls", str(ancestor), "/remove:d", principal],
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
