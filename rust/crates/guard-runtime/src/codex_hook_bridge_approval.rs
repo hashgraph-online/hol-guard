@@ -269,7 +269,8 @@ fn pause(deadline: Instant) {
 /// already waited, and the next one is sent at once; a daemon that ignores
 /// `wait_ms` answers immediately and is polled as before.
 ///
-/// `still_waiting` runs after each read that found no answer.
+/// `still_waiting` runs after each read that found no answer, while there is
+/// time left to wait for one.
 fn poll_resolution(
     state_path: &Path,
     request_id: &str,
@@ -290,6 +291,9 @@ fn poll_resolution(
             if let Some(action) = resolution_action(&payload) {
                 return Some(action);
             }
+        }
+        if remaining(deadline) < POLL_INTERVAL {
+            return None;
         }
         still_waiting();
         if asked.elapsed() < POLL_INTERVAL {

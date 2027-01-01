@@ -239,6 +239,26 @@ fn an_answered_request_opens_no_waiting_page() {
     assert_eq!(daemon.join().unwrap().len(), 3);
 }
 
+/// A read can use up the wait. No page opens then: nobody waits for its answer.
+#[test]
+fn a_wait_that_ran_out_opens_no_waiting_page() {
+    let (home, _daemon) = codex_home(
+        "codex-approval-late",
+        vec![Exchange::Held(
+            Duration::from_secs(2),
+            200,
+            r#"{"status":"pending"}"#.to_owned(),
+        )],
+    );
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut chances = 0;
+    let action = poll_resolution(&home.state_path, &pending().request_id, deadline, || {
+        chances += 1
+    });
+    assert!(action.is_none());
+    assert_eq!(chances, 0);
+}
+
 #[test]
 fn a_browser_block_keeps_the_deny() {
     let (home, daemon) = codex_home(
