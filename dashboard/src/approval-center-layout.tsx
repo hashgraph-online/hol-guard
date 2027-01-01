@@ -82,6 +82,7 @@ type LayoutProps = {
   swarmContent?: ReactNode;
   networkContent?: ReactNode;
   networkAvailable?: boolean;
+  networkUnknown?: boolean;
   fleetContent: ReactNode;
   settingsContent: ReactNode;
   vaultContent?: ReactNode;
@@ -378,6 +379,7 @@ export function ApprovalCenterLayout(props: LayoutProps) {
             : null
         }
         networkAvailable={props.networkAvailable}
+        networkUnknown={props.networkUnknown && props.view === "clusters"}
       />
       <div
         className="guard-shell-content flex flex-col"

@@ -146,6 +146,11 @@ test("creating a Cluster leads straight to one scoped choice without registering
   await page.getByRole("button", { name: "Create Cluster", exact: true }).press("Enter");
   await expect(page.getByRole("button", { name: "Overview · Design" })).toBeFocused();
   await expect(page.getByRole("heading", { name: "No agents yet" })).toBeVisible();
+  const empty = page.getByRole("region", { name: "No agents yet" });
+  // toBeVisible passes for screen-reader-only text, so check the guidance takes up real space.
+  expect((await empty.boundingBox())?.height).toBeGreaterThan(80);
+  await expect(empty).toContainText("Work with an agent on this device");
+  await expect(empty).toContainText("Bring in a teammate or another computer");
   const add = page.getByRole("button", { name: "Add an agent", exact: true });
   for (const width of [320, 375, 1280]) {
     await page.setViewportSize({ width, height: width < 640 ? 667 : 812 });
