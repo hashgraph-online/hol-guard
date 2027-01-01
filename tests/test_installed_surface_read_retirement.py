@@ -89,6 +89,17 @@ def _selected_identity(kind: str):
     return identity.path.resolve(), identity.sha256, caps.build_sha
 
 
+def test_installed_inventory_contract_projection_current_or_prior(
+    monkeypatch: pytest.MonkeyPatch, _native_context_home: Path
+) -> None:
+    from tests.inventory_contract_projection_installed_support import assert_installed_inventory_contract_projection
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_inventory_contract_projection(_native_context_home, monkeypatch, kind)
+    assert _selected_identity(kind) == selected
+
+
 def _read(
     daemon: NativeGuardDaemon,
     path: str,

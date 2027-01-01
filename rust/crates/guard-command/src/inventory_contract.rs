@@ -342,37 +342,37 @@ pub fn _snake_to_camel_case_key(key: &str) -> String {
     out
 }
 
+/// Shared alias precedence for both inventory JSON representations. Callers
+/// supply a getter that ignores nulls without converting arbitrary values.
+pub fn redaction_report_fields<'a, T>(
+    present: impl Fn(&str) -> Option<&'a T>,
+) -> (Option<&'a T>, Option<&'a T>) {
+    (
+        present("rawSecretsIncluded")
+            .or_else(|| present("raw_secret_values"))
+            .or_else(|| present("raw_secrets_included")),
+        present("redactedFields").or_else(|| present("redacted_fields")),
+    )
+}
+
 /// `_normalize_redaction_report(report)`
 pub fn _normalize_redaction_report(report: &Value) -> Map<String, Value> {
-    let report_obj = match report.as_object() {
-        Some(r) => r,
-        None => {
-            let mut out = Map::new();
-            out.insert("rawSecretsIncluded".into(), json!(false));
-            out.insert("redactedFields".into(), json!([]));
-            return out;
-        }
-    };
-    // Python walks these alternatives with `is None`, so a key that is present
-    // and null falls through to the next spelling instead of settling the
-    // answer. `get` alone returns `Some(Null)` and would stop the walk early.
-    let present = |key: &str| report_obj.get(key).filter(|value| !value.is_null());
-    let raw_secrets = present("rawSecretsIncluded")
-        .or_else(|| present("raw_secret_values"))
-        .or_else(|| present("raw_secrets_included"))
-        .cloned()
-        .unwrap_or(json!(false));
-    let redacted_fields = present("redactedFields")
-        .or_else(|| present("redacted_fields"))
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let (raw_secrets, redacted_fields) =
+        redaction_report_fields(|key| report.get(key).filter(|value| !value.is_null()));
     let mut out = Map::new();
     out.insert(
         "rawSecretsIncluded".into(),
-        json!(raw_secrets.as_bool() == Some(true)),
+        json!(raw_secrets.and_then(Value::as_bool) == Some(true)),
     );
-    out.insert("redactedFields".into(), Value::Array(redacted_fields));
+    out.insert(
+        "redactedFields".into(),
+        Value::Array(
+            redacted_fields
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+        ),
+    );
     out
 }
 

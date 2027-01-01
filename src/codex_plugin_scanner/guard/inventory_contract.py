@@ -72,7 +72,7 @@ from .inventory_contract_models import InventorySeverity as InventorySeverity
 from .inventory_contract_redaction import (
     _assert_serialized_inventory_payload_safe as _assert_serialized_inventory_payload_safe,
 )
-from .inventory_contract_redaction import _prefetch_export_redactions
+from .inventory_contract_redaction import _prefetch_export_redactions, serialize_native_inventory_contract
 from .inventory_contract_redaction import _redact_command_value as _redact_command_value
 from .inventory_contract_redaction import _redact_known_path as _redact_known_path
 from .inventory_contract_redaction import _safe_artifact_metadata as _safe_artifact_metadata
@@ -158,7 +158,11 @@ def _inventory_contract_json(value: object) -> object:
 
 def serialize_inventory_snapshot(snapshot: GuardAgentInventorySnapshot) -> dict[str, object]:
     """Emit the inventory wire contract after applying final redaction checks."""
-    payload = _safe_json(asdict(snapshot))
+    raw = asdict(snapshot)
+    native, encoded_text = serialize_native_inventory_contract(raw)
+    if native is not None:
+        return native
+    payload = _safe_json(raw, encoded_text=encoded_text)
     if not isinstance(payload, dict):
         raise TypeError("Inventory snapshot serialization produced invalid payload.")
     contract = _inventory_contract_json(payload)
