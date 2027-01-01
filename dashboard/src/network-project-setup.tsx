@@ -24,8 +24,7 @@ export function ProjectConnection({ scope, name, settings, checking, reload, dra
   nativeSetup?: boolean; onConnecting?: (active: boolean) => void;
   approved?: ApprovedSuggestion; onApproved: (note: ApprovedSuggestion) => void;
   network: string; device: string;
-  removed: () => void;
-  draft: (scope: ContextWorkspaceScope, note: ApprovedSuggestion) => void;
+  removed: () => void; draft: (scope: ContextWorkspaceScope, note: ApprovedSuggestion) => void;
   scope: ContextWorkspaceScope; name: string; settings: () => void; checking: boolean; reload: () => void;
 }) {
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>();
@@ -35,9 +34,7 @@ export function ProjectConnection({ scope, name, settings, checking, reload, dra
   const [attempt, setAttempt] = useState(0);
   const [ending, setEnding] = useState<"review" | "busy" | "unknown">();
   useEffect(() => {
-    setError("");
-    setGate(undefined);
-    setResume(false);
+    setError(""); setGate(undefined); setResume(false);
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
     void Promise.all([fetchContextAssistance(signal), fetchSettings({ signal })]).then(([status, config]) => {
@@ -366,7 +363,8 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     setStep("unknown");
   }
   let label = sending ? "Use folder for sending" : "Use project for " + name;
-  if (team) label = team.apps.length === 1 ? "Use this project for Codex" : reuse.length ? "Use this team" : "Set up separate memories";
+  if (team) label = reuse.length ? "Use this team" : "Set up separate memories";
+  if (team?.apps.length === 1) label = "Use this project for Codex";
   if (prior) {
     const extra = "Make room for more apps. This raises the limit from two to four active projects and can use more memory.";
     const addingRoom = prior.effective_enabled && (sending || (prior.effective_preferences.features.agent_context

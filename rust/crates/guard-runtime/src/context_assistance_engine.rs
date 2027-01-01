@@ -335,6 +335,10 @@ impl Engine {
                 package_id,
                 ciphertext_digest,
             } => {
+                // Admission consumes the preview key. Let the round read its reply first.
+                if self.awaiting_answer(&package_id) {
+                    return Err(RuntimeError::Busy);
+                }
                 let scope = self
                     .scopes
                     .get_mut(&scope_id)

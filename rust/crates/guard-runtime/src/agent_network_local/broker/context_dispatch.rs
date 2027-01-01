@@ -101,6 +101,14 @@ pub(in crate::agent_network_local) fn cancel_unsent(
     home: &Path,
     digest: &str,
 ) -> Result<(), &'static str> {
+    stop_delivery(home, digest, false)
+}
+
+pub(in crate::agent_network_local) fn stop_delivery(
+    home: &Path,
+    digest: &str,
+    stop_retries: bool,
+) -> Result<(), &'static str> {
     let _lock = NETWORK_STATE_LOCK
         .lock()
         .map_err(|_| "network_state_unavailable")?;
@@ -108,13 +116,17 @@ pub(in crate::agent_network_local) fn cancel_unsent(
     let entry = state
         .context_dispatches
         .iter_mut()
-        .find(|item| item.binding.effect_digest == digest && item.phase == Phase::Approved)
+        .find(|item| {
+            item.binding.effect_digest == digest
+                && (item.phase == Phase::Approved
+                    || stop_retries && matches!(item.phase, Phase::Submitting | Phase::Retrying))
+        })
         .ok_or("network_context_cancel_conflict")?;
-    // Keep the spent binding so replay cannot recreate the approval. The journal
-    // rejects a stale writer if another process started transport first.
+    // In-flight submissions may finish, but the spent binding cannot start another.
     entry.phase = Phase::Stale;
     let target = audit_target(&entry.envelope)?;
-    super::super::delivery::audit_event(&mut state, "context_send", &target, "cancelled");
+    let outcome = if stop_retries { "stopped" } else { "cancelled" };
+    super::super::delivery::audit_event(&mut state, "context_send", &target, outcome);
     save(home, &state)
 }
 

@@ -146,50 +146,6 @@ pub(super) fn latest_record(home: &std::path::Path, network: &str) -> Result<Val
     Ok(record)
 }
 
-fn previous(engine: &Engine, network: &str) -> Result<Value, RuntimeError> {
-    let mut record = latest_record(&engine.home, network)?;
-    if record.is_null() {
-        return Ok(Value::Null);
-    }
-    let mut thread = record["thread"].take();
-    thread["ended"] = json!(true);
-    // Resolve fresh dashboard selections only. A path alone can refer to a
-    // different directory since the conversation, even with the same app.
-    if thread["next"].is_null() {
-        let scopes: Option<Vec<_>> = thread["participants"].as_array().and_then(|apps| {
-            apps.iter()
-                .enumerate()
-                .map(|(i, app)| {
-                    let app = app.as_str()?;
-                    let app = if app.starts_with("inbox:") {
-                        "dashboard"
-                    } else {
-                        app
-                    };
-                    let folder = std::path::Path::new(thread["folders"][i].as_str()?);
-                    let digest = record["roots"][i].as_str()?;
-                    let mut matches = engine.scopes.iter().filter(|(_, scope)| {
-                        !scope.revoked
-                            && app == scope.app
-                            && scope.root.path() == folder
-                            && scope.root.identity_digest() == digest
-                            && scope.root.revalidate().is_ok()
-                    });
-                    let (id, _) = matches.next()?;
-                    matches.next().is_none().then_some(id)
-                })
-                .collect()
-        });
-        if let Some(scopes) = scopes {
-            thread["follow_up_scopes"] = json!(scopes);
-        }
-    }
-    if let Some(device) = record["device"].as_str() {
-        inbox::restore_selection(&engine.home, network, device, &mut thread);
-    }
-    Ok(thread)
-}
-
 #[path = "context_assistance_thread_notes.rs"]
 mod notes;
 use notes::save_note;
@@ -258,6 +214,7 @@ impl Engine {
             let app = remote.as_ref().unwrap_or(&scope.app);
             if apps.contains(app)
                 || (!session.starts_with("inbox:")
+                    && session.strip_prefix("start:") != Some(app.as_str())
                     && self.thread_for(session).is_some_and(|n| n != network))
             {
                 return Err(RuntimeError::ScopeDenied);
@@ -357,9 +314,6 @@ impl Engine {
             return;
         };
         self.stop_local_turns(runtime, &thread);
-        if let Some(round) = &thread.inbox {
-            round.stop(&self.home);
-        }
         // Losing a waiting reader ends delivery, not the other senders' receipts.
         // Explicit stops, failed starts and replacement rounds discard the session.
         if preserve && thread.has_received_note() && !thread.replies.is_empty() {
@@ -426,7 +380,7 @@ impl Engine {
         // restart. A replaced team sees no history, while live senders can
         // still retry an identical reply through take_turn.
         if self.threads.get(network).is_none_or(|t| t.ended()) {
-            return Ok(json!({"thread":previous(self,network)?}));
+            return Ok(json!({"thread":inbox::previous(self,network)?}));
         }
         self.check_thread(runtime, network)?;
         Ok(json!({"thread":self.threads[network].dashboard_view(false)}))
@@ -513,7 +467,7 @@ impl Engine {
         if pos == t.replies.len() {
             t.requested = true;
         }
-        let mut view = t.view();
+        let mut view = t.participant_view();
         if pos == t.replies.len() {
             // Only the active reader needs its remaining time. This isn't
             // recorded in the transcript or shared with the other participants.

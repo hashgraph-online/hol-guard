@@ -28,11 +28,13 @@ export function useTeamInboxes(
       ? [{ key_id, uaid, local_label }] : []);
   const current = (r: Address) => options.some(o => o.key_id === r.key_id && o.uaid === r.uaid && o.local_label === r.local_label);
   const stale = active && (picked?.scope !== scope || !routes.every(current));
-  const senders = all.filter(p => p.app === "dashboard" && p.network_context_admission && !p.revoked);
-  const sending = sender ? senders.find(p => p.scope_id === sender) : senders.length === 1 ? senders[0] : undefined;
+  const senders = all.filter(p => p.app === "dashboard" && !p.revoked);
+  let sending = senders.find(p => p.scope_id === sender);
+  if (!sender && senders.length === 1) sending = senders[0];
   const plan = active && !stale && fresh && sending && epoch != null
     ? { epoch, sender_scope: sending.scope_id, routes } : undefined;
-  const names = [...routes.map(r => r.local_label), ...localAgents.map(p => name(p.app))];
+  const selected = stale ? [] : routes;
+  const names = [...selected.map(r => r.local_label), ...localAgents.map(p => name(p.app))];
   const last = thread?.previous_inboxes;
   const again = last && last.epoch === epoch && last.routes.every(current) && thread?.follow_up_scopes?.[0] === sending?.scope_id
     ? last.routes : undefined;
@@ -64,13 +66,14 @@ export function useTeamInboxes(
         {routes.length === 2 && <button type="button" className="min-h-11 underline" onClick={() => select([...routes].reverse())}>
           Ask {routes[1].local_label} first
         </button>}
-        {!senders.length ? setup ? <Suspense fallback={<p role="status">Opening setup…</p>}>
+        {!senders.length && setup && <Suspense fallback={<p role="status">Opening setup…</p>}>
           <p>Choose where Guard keeps your sent notes. No files are shared.</p>
           <ProjectSetup app="dashboard" name="Guard" settings={setup.settings} refreshing={!setup.loaded}
             ready={project => { setSender(project.scope_id); setup.refresh(); }} />
-        </Suspense> : <p>Choose a sending project in Context to use linked agents.</p> :
-          senders.length === 1 && sending ? <details><summary className="cursor-pointer">Sending project</summary><bdi className="break-all">{sending.workspace}</bdi></details> :
-          <label className="block">Send from
+        </Suspense>}
+        {!senders.length && !setup && <p>Choose a sending project in Context to use linked agents.</p>}
+        {senders.length === 1 && sending && <details><summary className="cursor-pointer">Sending project</summary><bdi className="break-all">{sending.workspace}</bdi></details>}
+        {senders.length > 0 && (!sending || senders.length > 1) && <label className="block">Send from
             <select className="mt-1 block w-full rounded-lg border bg-white p-2" value={sending?.scope_id ?? ""} onChange={e => setSender(e.target.value)}>
               <option value="">Choose a project</option>
               {senders.map(p => <option key={p.scope_id} value={p.scope_id}>{p.workspace}</option>)}
@@ -81,5 +84,5 @@ export function useTeamInboxes(
       </>}
     </div>
   );
-  return { active, plan, panel, names, count: routes.length, clear: () => select([]) };
+  return { active, plan, panel, names, count: selected.length, ambiguous: options.length < inboxes.filter(r => r.owner_questions).length, clear: () => select([]) };
 }

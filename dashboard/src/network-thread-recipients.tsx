@@ -124,3 +124,31 @@ export function ThreadRecipients({ projects, sessions, recipients, change, conne
     </fieldset>
   );
 }
+
+export function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote, remote }: {
+  missing: Recipient[]; full: boolean; occupied: number; fresh: Recipient[]; retry: () => void;
+  names: string[]; hasNote: boolean; remote: boolean;
+}) {
+  return <>
+    {missing.map((p) => (
+      <div key={p.scope_id} className="rounded-lg bg-amber-50 p-3">
+        <p role="status">Waiting for {name(p.app)} to check in</p>
+      </div>
+    ))}
+    {full && (
+      <p role="status">Close {occupied + fresh.length - 8 === 1 ? "one agent session" : "two agent sessions"} to start another request.{" "}
+        <button type="button" className="underline" onClick={retry}>Check again</button>
+      </p>
+    )}
+    {fresh.length > 0 && (
+      <p className="text-sm">Guard starts {fresh.map((p) => name(p.app)).join(" and ")} for this request only. {fresh.some((p) => p.app === "codex") && "Codex uses the default login. "}Your plan’s limits apply.</p>
+    )}
+    <p className="text-sm">
+      {names.join(" → ")} will receive your request{hasNote && (names.length === 1 ? " and the note" : ", the note")}{names.length > 1 && " and shared replies"}.{" "}
+      {remote && "Cloud providers can see what you share."}
+    </p>
+    {missing.length > 0 && (
+      <p>Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait.</p>
+    )}
+  </>;
+}

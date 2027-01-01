@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-ChMZJa8c.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-DH843fpw.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-DevWGADP.js","assets/chunks/network-cloud-connector-G8_g2DTT.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-9ttgLTVD.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-C4g8rREG.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-DevWGADP.js","assets/chunks/network-cloud-connector-G8_g2DTT.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, o as ask, j as jsxRuntimeExports, A as ActionButton, i as harnessDisplayName, a6 as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gY as ensureGuardOverlayRoot, _ as __vitePreload, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, v as listContextAgentSessions } from "../guard-dashboard.js";
-import { r as recipientLabels, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-DH843fpw.js";
+import { r as recipientLabels, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-C4g8rREG.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-G8_g2DTT.js";
 import "./connect-guard-cloud-button-BIh0DvOL.js";
 import "./app-catalog-QSejsdJy.js";
@@ -387,7 +387,7 @@ function SaveReply({
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-ChMZJa8c.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-9ttgLTVD.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgents, fresh, codex, choose, setup) {
   const [picked, setPicked] = reactExports.useState();
   const [sender, setSender] = reactExports.useState();
@@ -397,10 +397,12 @@ function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgent
   const options = inboxes.flatMap(({ key_id, uaid, local_label, owner_questions }) => owner_questions && local_label?.trim() && inboxes.filter((other) => other.local_label === local_label).length === 1 ? [{ key_id, uaid, local_label }] : []);
   const current = (r) => options.some((o) => o.key_id === r.key_id && o.uaid === r.uaid && o.local_label === r.local_label);
   const stale = active && (picked?.scope !== scope || !routes.every(current));
-  const senders = all.filter((p) => p.app === "dashboard" && p.network_context_admission && !p.revoked);
-  const sending = sender ? senders.find((p) => p.scope_id === sender) : senders.length === 1 ? senders[0] : void 0;
+  const senders = all.filter((p) => p.app === "dashboard" && !p.revoked);
+  let sending = senders.find((p) => p.scope_id === sender);
+  if (!sender && senders.length === 1) sending = senders[0];
   const plan = active && !stale && fresh && sending && epoch != null ? { epoch, sender_scope: sending.scope_id, routes } : void 0;
-  const names = [...routes.map((r) => r.local_label), ...localAgents.map((p) => name(p.app))];
+  const selected = stale ? [] : routes;
+  const names = [...selected.map((r) => r.local_label), ...localAgents.map((p) => name(p.app))];
   const last = thread?.previous_inboxes;
   const again = last && last.epoch === epoch && last.routes.every(current) && thread?.follow_up_scopes?.[0] === sending?.scope_id ? last.routes : void 0;
   const ordered = again?.length === options.length ? again : options;
@@ -440,7 +442,7 @@ function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgent
         routes[1].local_label,
         " first"
       ] }),
-      !senders.length ? setup ? /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Opening setup…" }), children: [
+      !senders.length && setup && /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Opening setup…" }), children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose where Guard keeps your sent notes. No files are shared." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           ProjectSetup$1,
@@ -455,10 +457,13 @@ function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgent
             }
           }
         )
-      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a sending project in Context to use linked agents." }) : senders.length === 1 && sending ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+      ] }),
+      !senders.length && !setup && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a sending project in Context to use linked agents." }),
+      senders.length === 1 && sending && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer", children: "Sending project" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: sending.workspace })
-      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block", children: [
+      ] }),
+      senders.length > 0 && (!sending || senders.length > 1) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block", children: [
         "Send from",
         /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: "mt-1 block w-full rounded-lg border bg-white p-2", value: sending?.scope_id ?? "", onChange: (e) => setSender(e.target.value), children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a project" }),
@@ -469,7 +474,7 @@ function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgent
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Each agent sees the request and earlier replies when it checks in. Keep Guard running for up to an hour." })
     ] })
   ] });
-  return { active, plan, panel, names, count: routes.length, clear: () => select([]) };
+  return { active, plan, panel, names, count: selected.length, ambiguous: options.length < inboxes.filter((r) => r.owner_questions).length, clear: () => select([]) };
 }
 function localAlternative(choices, chats, targets, source) {
   const team = choices.filter((p) => !chats.some((chat) => chat.scope_id === p.scope_id));
@@ -565,7 +570,40 @@ function ThreadRecipients({ projects, sessions, recipients, change, connecting, 
     ] })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-ChMZJa8c.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote, remote }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    missing.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-lg bg-amber-50 p-3", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+      "Waiting for ",
+      name(p.app),
+      " to check in"
+    ] }) }, p.scope_id)),
+    full && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+      "Close ",
+      occupied + fresh.length - 8 === 1 ? "one agent session" : "two agent sessions",
+      " to start another request.",
+      " ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "underline", onClick: retry, children: "Check again" })
+    ] }),
+    fresh.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm", children: [
+      "Guard starts ",
+      fresh.map((p) => name(p.app)).join(" and "),
+      " for this request only. ",
+      fresh.some((p) => p.app === "codex") && "Codex uses the default login. ",
+      "Your plan’s limits apply."
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm", children: [
+      names.join(" → "),
+      " will receive your request",
+      hasNote && (names.length === 1 ? " and the note" : ", the note"),
+      names.length > 1 && " and shared replies",
+      ".",
+      " ",
+      remote && "Cloud providers can see what you share."
+    ] }),
+    missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
+  ] });
+}
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-9ttgLTVD.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -768,6 +806,7 @@ function useWaitingBots(network, device, selected, sessions) {
   };
 }
 function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
+  const [disabled, setDisabled] = reactExports.useState(false);
   const [failed, setFailed] = reactExports.useState(false);
   const [revision2, reload] = reactExports.useState(0);
   const [approval, setApproval] = reactExports.useState();
@@ -797,6 +836,7 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
           nativeSetup ? fetchSettings() : void 0
         ]);
         if (signal.aborted || current !== request) return;
+        setDisabled(false);
         setLoaded(true);
         setApproval(settings?.settings.approval_gate ?? null);
         setFailed(false);
@@ -817,9 +857,16 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
             (p) => !p.revoked && p.network_context_admission && p.sharing?.notes.propose && (ids.get(p.scope_id) || nativeSetup && cloud(p))
           )
         );
-      } catch {
+      } catch (error) {
         if (!signal.aborted && current === request) {
-          setFailed(true);
+          const off = error instanceof ContextAssistanceApiError && error.code === "native_context_assistance_disabled";
+          setDisabled(off);
+          if (off) {
+            setLoaded(false);
+            setAllProjects([]);
+            setProjects([]);
+          }
+          setFailed(!off);
           setApproval(void 0);
           timer = window.setTimeout(refresh, 5e3);
         }
@@ -835,6 +882,7 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
   }, [revision2, nativeSetup, canStart, enabled, canStartOmp]);
   return {
     projects,
+    disabled,
     loaded: enabled && loaded && !failed,
     failed,
     retry: () => reload((v) => v + 1),
@@ -877,6 +925,7 @@ function OverviewConversation({
   apps,
   nativeSetup,
   epoch,
+  paused,
   canStart,
   canStartOmp,
   rosterReady,
@@ -886,9 +935,9 @@ function OverviewConversation({
   shareRequest,
   inboxes
 }) {
-  const linked = nativeSetup && !!inboxes?.some((r) => r.owner_questions && r.local_label);
+  const linked = !!inboxes?.some((r) => r.owner_questions && r.local_label);
   const hasApps = apps.length > 0 || linked;
-  const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, hasApps, canStartOmp);
+  const { projects: all, sessions: defaults, open, occupied, connection, failed, disabled, loaded, retry } = useProjects(nativeSetup || linked, canStart, hasApps, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
   const [choices, setChoices] = reactExports.useState([]);
   const order = choices.map((p) => p.scope_id);
@@ -925,7 +974,7 @@ function OverviewConversation({
   const [showChats, setShowChats] = reactExports.useState(false);
   const delivery = useTeamInboxes(
     connection?.allProjects ?? [],
-    nativeSetup ? inboxes ?? [] : [],
+    inboxes ?? [],
     epoch,
     network,
     device,
@@ -934,20 +983,20 @@ function OverviewConversation({
     choices.length === fresh.length,
     canStart ? projects.filter((p) => p.app === "codex") : [],
     choose,
-    settings && connection ? { settings, refresh: connection.refresh, loaded } : void 0
+    settings && connection ? { settings, refresh: connection.refresh, loaded: loaded || disabled } : void 0
   );
   const { targets, missing, disconnected, retrying, checking, snapshots, next } = useWaitingBots(network, device, selected, sessions);
   const recipients = JSON.stringify([order.map((id) => [id, targets.get(id)]), delivery.plan, message, attachment]);
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
-  const readyToConnect = loaded && delivery.names.length > 0 && selected.every(Boolean) && !failed && !readFailed && thread !== void 0;
+  const readyToConnect = !paused && loaded && delivery.names.length > 0 && selected.every(Boolean) && !failed && !readFailed && thread !== void 0;
   const { nextChat, onSetup, onManage, connecting } = useConnectorTeam(chats, readyToConnect ? next : void 0);
   const full = occupied + fresh.length > 8;
   const canForward = !delivery.active && fresh.length + chats.length === choices.length;
   const [approved, setApproved] = reactExports.useState();
   const consent = received(attachment) ? JSON.stringify([network, device, recipients, attachment?.scope_id, attachment?.note_id, attachment?.revision]) : void 0;
   reactExports.useLayoutEffect(() => setApproved(void 0), [consent]);
-  const valid = readyToConnect && !writing && !connecting && rosterReady && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && (!delivery.active || !!delivery.plan) && selected.every((p) => p && targets.get(p.scope_id)) && !loadingNote && (!attachment || !!source && (!received(attachment) || canForward && (!consent || approved === consent)));
+  const valid = readyToConnect && !writing && !connecting && (rosterReady || delivery.active && !choices.length) && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && (!delivery.active || !!delivery.plan) && selected.every((p) => p && targets.get(p.scope_id)) && !loadingNote && (!attachment || !!source && (!received(attachment) || canForward && (!consent || approved === consent)));
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
   const followUp = thread && !thread.next && !busy && !failed && !readFailed && !delivery.names.length && !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering && previous && previous.length > 0 && previous.every((p) => p !== void 0) ? async (app, text) => {
@@ -1121,7 +1170,10 @@ function OverviewConversation({
   let sendLabel = "Send to " + delivery.names.length + " agents";
   if (delivery.names.length === 1) sendLabel = "Send to " + delivery.names[0];
   if (missing.length) sendLabel = "Queue for next check-in";
-  const noteLocation = delivery.active ? "The selected agents receive this note with your question." : order.length === 1 ? "This note stays in the selected project." : "Each agent saves a copy.";
+  const canChat = nativeSetup && apps.some((app) => app === "grok-bot" || app === "muse-cloud");
+  const inboxMode = linked && !chats.length && !(showChats && canChat);
+  let noteLocation = order.length === 1 ? "This note stays in the selected project." : "Each agent saves a copy.";
+  if (delivery.active) noteLocation = "The selected agents receive this note with your question.";
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && hasApps)) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Group conversation", className: "min-w-0 space-y-3 text-brand-dark [&_button]:scroll-my-24", children: [
@@ -1146,8 +1198,8 @@ function OverviewConversation({
       "Couldn’t check project access. ",
       /* @__PURE__ */ jsxRuntimeExports.jsx("button", { onClick: retry, children: "Try again" })
     ] }),
-    hasApps && readFailed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking the conversation again…" }),
-    composing && (!thread?.next || thread.ended) && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || !!gate || loadingNote, className: "min-w-0 space-y-3", children: [
+    hasApps && readFailed && !disabled && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking the conversation again…" }),
+    !paused && composing && (!thread?.next || thread.ended) && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || !!gate || loadingNote, className: "min-w-0 space-y-3", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "text-sm text-slate-600", children: enough || linked ? "Who should reply?" : "Your next request" }),
       connection && thread && !thread.next && !delivery.names.length && !writing && !attachment && /* @__PURE__ */ jsxRuntimeExports.jsx(ReopenTeam, { ready: loaded && rosterReady && !readFailed, ...{ thread, network, device, apps, previous, connection, choose, setBusy }, focus: () => composer.current?.focus() }, thread.thread_id),
       writing && !localProject && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", children: [
@@ -1174,12 +1226,12 @@ function OverviewConversation({
           children: "Remove unavailable agents"
         }
       ),
-      linked && projects.some(cloud) && !delivery.active && !chats.length && !writing && !connecting && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setShowChats(!showChats), children: showChats ? "Use linked inboxes" : "Use an open chat instead" }),
-      !writing && !connecting && (delivery.active || !chats.length && !(showChats && projects.some(cloud))) && delivery.panel,
+      linked && canChat && !delivery.active && !chats.length && !writing && !connecting && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setShowChats(!showChats), children: showChats ? "Use linked inboxes" : "Use an open chat instead" }),
+      !writing && !connecting && (delivery.active || inboxMode) && delivery.panel,
       enough && /* @__PURE__ */ jsxRuntimeExports.jsx(
         ThreadRecipients,
         {
-          projects: delivery.active || linked && !chats.length && !showChats ? projects.filter((p) => !cloud(p)) : projects,
+          projects: delivery.active || inboxMode ? projects.filter((p) => !cloud(p)) : projects,
           offset: delivery.count,
           sessions,
           recipients: choices,
@@ -1187,19 +1239,19 @@ function OverviewConversation({
           connecting
         }
       ),
-      settings && connection && thread !== void 0 && !draft.recovering && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      nativeSetup && settings && connection && thread !== void 0 && !draft.recovering && /* @__PURE__ */ jsxRuntimeExports.jsx(
         TeamFolder,
         {
           refreshing: !loaded || !rosterReady || readFailed,
           ...{ network, device, apps, settings, choose },
-          linked,
-          enough: order.length > 0 || (linked ? projects.some((p) => p.app === "codex") : apps.every((app) => projects.some((p) => p.app === app))),
+          linked: inboxMode,
+          enough: order.length > 0 || (inboxMode ? projects.some((p) => p.app === "codex") : apps.every((app) => projects.some((p) => p.app === app))),
           refresh: connection.refresh,
           focus: () => composer.current?.focus()
         }
       ),
       draft.field,
-      !attachment && !writing && !connecting && !delivery.names.length && !linked && draft.share(shareRequest, inboxes),
+      !attachment && !writing && !connecting && !delivery.names.length && (!linked || delivery.ambiguous) && draft.share(shareRequest, inboxes),
       canStart && codex && (available || terminal) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2 text-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
@@ -1331,35 +1383,15 @@ function OverviewConversation({
           " in Manage."
         ] }),
         readyToConnect && !writing && reachable && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          missing.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-lg bg-amber-50 p-3", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
-            "Waiting for ",
-            name(p.app),
-            " to check in"
-          ] }) }, p.scope_id)),
-          full && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
-            "Close ",
-            occupied + fresh.length - 8 === 1 ? "one agent session" : "two agent sessions",
-            " to start another request.",
-            " ",
-            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "underline", onClick: retry, children: "Check again" })
-          ] }),
-          fresh.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm", children: [
-            "Guard starts ",
-            fresh.map((p) => name(p.app)).join(" and "),
-            " for this request only. ",
-            fresh.some((p) => p.app === "codex") && "Codex uses the default login. ",
-            "Your plan’s limits apply."
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm", children: [
-            delivery.names.join(" → "),
-            " will receive your request",
-            attachment && (delivery.names.length === 1 ? " and the note" : ", the note"),
-            delivery.names.length > 1 && " and shared replies",
-            ".",
-            " ",
-            (delivery.active || chats.length > 0) && "Cloud providers can see what you share."
-          ] }),
-          missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            DeliveryReview,
+            {
+              ...{ missing, full, occupied, fresh, retry },
+              names: delivery.names,
+              hasNote: !!attachment,
+              remote: delivery.active || chats.length > 0
+            }
+          ),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { className: "w-full sm:w-auto", disabled: !valid || !message.trim() || tooLong, onClick: () => void send(), children: sendLabel })
         ] })
       ] }),

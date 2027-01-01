@@ -5,7 +5,7 @@ use guard_context_assistance::RuntimeError;
 pub(crate) fn cancel(home: &Path, effect: &Value) {
     if let Some(digest) = effect["binding"]["effect_digest"].as_str() {
         // Already submitted messages cannot be recalled.
-        let _ = broker::context_dispatch::cancel_unsent(home, digest);
+        let _ = broker::context_dispatch::stop_delivery(home, digest, true);
     }
 }
 
@@ -107,7 +107,7 @@ pub(crate) fn answer(
     }
     preview["documents"][0]["text"]
         .as_str()
-        .filter(|s| crate::context_assistance_agents::valid_thread_text(s))
+        .filter(|s| !s.trim().is_empty() && s.len() <= 8192 && !s.contains('\0'))
         .map(|s| Some(s.to_owned()))
         .ok_or(RuntimeError::RequestInvalid)
 }

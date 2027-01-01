@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useThreadDraft } from "./network-thread-draft";
 import { useTeamInboxes } from "./network-thread-inboxes";
 import { ReopenTeam, TeamFolder } from "./network-reopen-team";
-import { ThreadRecipients, useConfirmedTeam, localAlternative, type Recipient } from "./network-thread-recipients";
+import { DeliveryReview, ThreadRecipients, useConfirmedTeam, localAlternative, type Recipient } from "./network-thread-recipients";
 import { ActionButton } from "./approval-center-primitives";
 import { CloudConnector } from "./network-cloud-connector";
 import { ContextAssistanceApiError } from "./context-assistance/api";
@@ -15,11 +15,12 @@ import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript
 import { NotePreview, received, type Attachment } from "./network-thread-attachment";
 
 export default function OverviewConversation({
-  network, device, apps, nativeSetup, epoch,
+  network, device, apps, nativeSetup, epoch, paused,
   canStart, canStartOmp, rosterReady, team, settings, shareAnswer, shareRequest, inboxes,
 }: {
   network: string; device: string; apps: string[];
   nativeSetup: boolean;
+  paused?: boolean;
   canStart: boolean;
   canStartOmp?: boolean;
   rosterReady: boolean;
@@ -28,9 +29,9 @@ export default function OverviewConversation({
   epoch?: number | null;
   team?: Recipient[]; settings?: () => void;
 }) {
-  const linked = nativeSetup && !!inboxes?.some(r => r.owner_questions && r.local_label);
+  const linked = !!inboxes?.some(r => r.owner_questions && r.local_label);
   const hasApps = apps.length > 0 || linked;
-  const { projects: all, sessions: defaults, open, occupied, connection, failed, loaded, retry } = useProjects(nativeSetup, canStart, hasApps, canStartOmp);
+  const { projects: all, sessions: defaults, open, occupied, connection, failed, disabled, loaded, retry } = useProjects(nativeSetup || linked, canStart, hasApps, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
   const [choices, setChoices] = useState<Recipient[]>([]);
   const order = choices.map((p) => p.scope_id);
@@ -65,15 +66,15 @@ export default function OverviewConversation({
   const selected = choices.map(({ scope_id, app }) => projects.find((p) => p.scope_id === scope_id && p.app === app));
   const chats = selected.filter(cloud);
   const [showChats, setShowChats] = useState(false);
-  const delivery = useTeamInboxes(connection?.allProjects ?? [], nativeSetup ? inboxes ?? [] : [], epoch, network, device,
+  const delivery = useTeamInboxes(connection?.allProjects ?? [], inboxes ?? [], epoch, network, device,
     thread, choices, choices.length === fresh.length, canStart ? projects.filter(p => p.app === "codex") : [], choose,
-    settings && connection ? { settings, refresh: connection.refresh, loaded } : undefined);
+    settings && connection ? { settings, refresh: connection.refresh, loaded: loaded || disabled } : undefined);
   const { targets, missing, disconnected, retrying, checking, snapshots, next } =
     useWaitingBots(network, device, selected, sessions);
   const recipients = JSON.stringify([order.map((id) => [id, targets.get(id)]), delivery.plan, message, attachment]);
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
-  const readyToConnect = loaded && delivery.names.length > 0 && selected.every(Boolean) && !failed && !readFailed && thread !== undefined;
+  const readyToConnect = !paused && loaded && delivery.names.length > 0 && selected.every(Boolean) && !failed && !readFailed && thread !== undefined;
   const { nextChat, onSetup, onManage, connecting } = useConnectorTeam(chats, readyToConnect ? next : undefined);
   // Open terminals share the runtime’s eight slots with temporary turns.
   const full = occupied + fresh.length > 8;
@@ -81,7 +82,7 @@ export default function OverviewConversation({
   const [approved, setApproved] = useState<string>();
   const consent = received(attachment) ? JSON.stringify([network, device, recipients, attachment?.scope_id, attachment?.note_id, attachment?.revision]) : undefined;
   useLayoutEffect(() => setApproved(undefined), [consent]);
-  const valid = readyToConnect && !writing && !connecting && rosterReady && !full &&
+  const valid = readyToConnect && !writing && !connecting && (rosterReady || (delivery.active && !choices.length)) && !full &&
     new Set(selected.map((p) => p?.app)).size === selected.length &&
     reachable && (!delivery.active || !!delivery.plan) &&
     selected.every((p) => p && targets.get(p.scope_id)) &&
@@ -279,8 +280,10 @@ export default function OverviewConversation({
   let sendLabel = "Send to " + delivery.names.length + " agents";
   if (delivery.names.length === 1) sendLabel = "Send to " + delivery.names[0];
   if (missing.length) sendLabel = "Queue for next check-in";
-  const noteLocation = delivery.active ? "The selected agents receive this note with your question." :
-    order.length === 1 ? "This note stays in the selected project." : "Each agent saves a copy.";
+  const canChat = nativeSetup && apps.some(app => app === "grok-bot" || app === "muse-cloud");
+  const inboxMode = linked && !chats.length && !(showChats && canChat);
+  let noteLocation = order.length === 1 ? "This note stays in the selected project." : "Each agent saves a copy.";
+  if (delivery.active) noteLocation = "The selected agents receive this note with your question.";
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && hasApps)) return null;
   return (
@@ -296,8 +299,8 @@ export default function OverviewConversation({
           Couldn’t check project access. <button onClick={retry}>Try again</button>
         </p>
       )}
-      {hasApps && readFailed && <p role="status">Checking the conversation again…</p>}
-      {composing && (!thread?.next || thread.ended) && (
+      {hasApps && readFailed && !disabled && <p role="status">Checking the conversation again…</p>}
+      {!paused && composing && (!thread?.next || thread.ended) && (
         <fieldset disabled={busy || !!gate || loadingNote} className="min-w-0 space-y-3">
           <legend className="text-sm text-slate-600">{enough || linked ? "Who should reply?" : "Your next request"}</legend>
           {connection && thread && !thread.next && !delivery.names.length && !writing && !attachment &&
@@ -327,18 +330,18 @@ export default function OverviewConversation({
               Remove unavailable agents
             </ActionButton>
           )}
-          {linked && projects.some(cloud) && !delivery.active && !chats.length && !writing && !connecting &&
+          {linked && canChat && !delivery.active && !chats.length && !writing && !connecting &&
             <ActionButton variant="quiet" onClick={() => setShowChats(!showChats)}>
               {showChats ? "Use linked inboxes" : "Use an open chat instead"}
             </ActionButton>}
-          {!writing && !connecting && (delivery.active || (!chats.length && !(showChats && projects.some(cloud)))) && delivery.panel}
-          {enough && <ThreadRecipients projects={delivery.active || (linked && !chats.length && !showChats) ? projects.filter(p => !cloud(p)) : projects}
+          {!writing && !connecting && (delivery.active || inboxMode) && delivery.panel}
+          {enough && <ThreadRecipients projects={delivery.active || inboxMode ? projects.filter(p => !cloud(p)) : projects}
             offset={delivery.count} sessions={sessions} recipients={choices} change={choose} connecting={connecting} />}
-          {settings && connection && thread !== undefined && !draft.recovering &&
+          {nativeSetup && settings && connection && thread !== undefined && !draft.recovering &&
             <TeamFolder refreshing={!loaded || !rosterReady || readFailed} {...{ network, device, apps, settings, choose }}
-              linked={linked} enough={order.length > 0 || (linked ? projects.some(p => p.app === "codex") : apps.every(app => projects.some(p => p.app === app)))} refresh={connection.refresh} focus={() => composer.current?.focus()} />}
+              linked={inboxMode} enough={order.length > 0 || (inboxMode ? projects.some(p => p.app === "codex") : apps.every(app => projects.some(p => p.app === app)))} refresh={connection.refresh} focus={() => composer.current?.focus()} />}
           {draft.field}
-          {!attachment && !writing && !connecting && !delivery.names.length && !linked && draft.share(shareRequest, inboxes)}
+          {!attachment && !writing && !connecting && !delivery.names.length && (!linked || delivery.ambiguous) && draft.share(shareRequest, inboxes)}
           {canStart && codex && (available || terminal) && (
             <label className="flex min-h-11 items-center gap-2 text-sm">
               <input type="checkbox" checked={!!terminal}
@@ -450,26 +453,8 @@ export default function OverviewConversation({
             )}
             {!connection && nextChat && <p>For a live group chat, reconnect {name(nextChat.app)} in Manage.</p>}
             {readyToConnect && !writing && reachable && <>
-              {missing.map((p) => (
-                <div key={p.scope_id} className="rounded-lg bg-amber-50 p-3">
-                  <p role="status">Waiting for {name(p.app)} to check in</p>
-                </div>
-              ))}
-              {full && (
-                <p role="status">Close {occupied + fresh.length - 8 === 1 ? "one agent session" : "two agent sessions"} to start another request.{" "}
-                  <button type="button" className="underline" onClick={retry}>Check again</button>
-                </p>
-              )}
-              {fresh.length > 0 && (
-                <p className="text-sm">Guard starts {fresh.map((p) => name(p.app)).join(" and ")} for this request only. {fresh.some((p) => p.app === "codex") && "Codex uses the default login. "}Your plan’s limits apply.</p>
-              )}
-              <p className="text-sm">
-                {delivery.names.join(" → ")} will receive your request{attachment && (delivery.names.length === 1 ? " and the note" : ", the note")}{delivery.names.length > 1 && " and shared replies"}.{" "}
-                {(delivery.active || chats.length > 0) && "Cloud providers can see what you share."}
-              </p>
-              {missing.length > 0 && (
-                <p>Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait.</p>
-              )}
+              <DeliveryReview {...{ missing, full, occupied, fresh, retry }} names={delivery.names}
+                hasNote={!!attachment} remote={delivery.active || chats.length > 0} />
               <ActionButton className="w-full sm:w-auto" disabled={!valid || !message.trim() || tooLong} onClick={() => void send()}>
                 {sendLabel}
               </ActionButton>
@@ -488,25 +473,15 @@ export default function OverviewConversation({
         </fieldset>
       )}
       {briefGate && localProject && (
-        <SettingsSaveProofModal
-          open
-          mode="verify-save"
-          gate={briefGate}
-          title="Save to Codex’s memory"
-          detail={localProject.workspace}
-          confirmLabel="Save and preview"
-          pending={loadingNote}
-          error={null}
+        <SettingsSaveProofModal open mode="verify-save" gate={briefGate}
+          title="Save to Codex’s memory" detail={localProject.workspace}
+          confirmLabel="Save and preview" pending={loadingNote} error={null}
           onCancel={() => setBriefGate(undefined)}
           onConfirm={(proof) => void attach(localProject, { draft: brief.trim(), proof })}
         />
       )}
       {gate && (
-        <SettingsSaveProofModal
-          open
-          mode="verify-save"
-          gate={gate.config}
-          title={sendLabel}
+        <SettingsSaveProofModal open mode="verify-save" gate={gate.config} title={sendLabel}
           preview={delivery.plan ? [message, attachment?.text].filter(Boolean).join("\n\n") : undefined}
           detail={delivery.names.join(" → ") + (delivery.plan ? ". Each receives the request and earlier replies for this conversation." : "")}
           confirmLabel={missing.length ? "Queue" : "Send"}
