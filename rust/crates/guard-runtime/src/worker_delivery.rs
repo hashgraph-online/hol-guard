@@ -16,6 +16,8 @@ mod contained;
 mod direct;
 #[path = "worker_dispatch.rs"]
 mod dispatch;
+#[path = "worker_early.rs"]
+mod early;
 #[path = "worker_envelope.rs"]
 mod envelope;
 #[path = "worker_raw.rs"]
@@ -27,7 +29,7 @@ mod retry;
 #[path = "worker_survivors.rs"]
 mod survivors;
 
-pub(crate) const FEATURE: &str = "worker-delivery-v15";
+pub(crate) const FEATURE: &str = "worker-delivery-v16";
 pub(crate) const COMMAND: &str = "worker-delivery";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const LIMIT: usize = 8 * 1024 * 1024;
@@ -230,6 +232,7 @@ pub(crate) fn run(mut input: impl BufRead, output: impl Write) -> Result<(), Str
             &facts["check_direct"], &facts, &crate::hook_direct::request_plan()
         )}),
         None if facts.get("contained").is_some() => session.contained(&facts["contained"])?,
+        None if facts.get("early").is_some() => session.early(&facts["early"])?,
         None if facts.get("cli").is_some() => session.cli(&facts["cli"])?,
         None if facts.get("raw").is_some() => session.raw(&facts["raw"])?,
         None if facts.get("envelope").is_some() => envelope::build(&facts["envelope"])?,

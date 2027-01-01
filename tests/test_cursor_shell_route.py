@@ -22,13 +22,15 @@ def _unexpected_binding() -> Mapping[str, object]:
 
 def _respond(
     root: Path,
-    payload: dict[str, object],
+    payload: Mapping[str, object],
     *,
     binding: Callable[[], Mapping[str, object] | None] = _unexpected_binding,
     deadline: float | None = None,
 ) -> dict[str, object] | None:
-    return native_hook_render.native_cursor_shell_route(
-        payload,
+    return native_hook_render.native_early_response(
+        "cursor",
+        "cursor",
+        dict(payload),
         guard_home=root / "guard",
         home_dir=root,
         workspace=root / "work",
@@ -39,6 +41,9 @@ def _respond(
 
 @pytest.fixture
 def resident(monkeypatch: pytest.MonkeyPatch):
+    from tests.hook_transport_support import bind_driver
+
+    bind_driver(monkeypatch)
     calls = []
     replies = []
 
