@@ -15,6 +15,7 @@ import pytest
 from codex_plugin_scanner.guard import codex_hook_launch_runtime as launch
 from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.hook_launcher_transport import exchange_launch
+from codex_plugin_scanner.guard.native_runtime_request_scope import native_status_request_scope
 
 _ANSWER = {
     "returncode": 0,
@@ -35,8 +36,10 @@ def _clean_latch():
     launch._LOST_LAUNCHES.clear()
     # A held latch reuses a runtime that was already found and never looks for
     # one, and an earlier test in the same worker may have cleared that result.
-    native_runtime.native_runtime_status()
-    yield
+    # The scope keeps it even when the runtime was built moments ago.
+    with native_status_request_scope():
+        native_runtime.native_runtime_status()
+        yield
     launch._HOOK_PROCESS_SURVIVORS.clear()
     launch._LOST_LAUNCHES.clear()
 
