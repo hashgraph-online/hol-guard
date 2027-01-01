@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from .native_execution import _resident_request
 from .native_hook_availability import offline_availability
@@ -93,49 +93,30 @@ __all__ = ["native_hook_review_binding"]
 def native_review_settle_claimed_payload(
     store: object,
     *,
-    harness: str,
+    request: Mapping[str, Any],
     payload: Mapping[str, object],
     workspace: Path | None,
     identity: str,
-    claimed_saved_allow_hash: str,
     claimed_approval_request_id: str | None,
-    spend: bool,
-    spend_before_ms: int | None = None,
-    final_response: Mapping[str, object] | None = None,
-) -> str | dict[str, object] | None:
-    """Transport a claimed retry to Rust, which derives its identity facts."""
-
-    from .hook_review.hook_fail_closed import PAUSE_DELIVERY
-
-    settle = getattr(store, "settle_claimed_native_review_payload", None)
+) -> object:
+    """Attach the host-local payload and grant to the worker's final store operation."""
+    settle = getattr(store, "submit_claimed_review", None)
     if not callable(settle):
         return None
-    args: dict[str, object] = {
-        "harness": harness,
-        # Keep the Rust-owned identity facts within the resident transport bound.
-        "payload": project_fact_inputs(payload, harness=harness),
-        "workspace": str(workspace) if workspace is not None else None,
-        "identity": identity,
-        "claimed_saved_allow_hash": claimed_saved_allow_hash,
-        "claimed_approval_request_id": claimed_approval_request_id,
-        "claim_saved_approval": spend,
-        "now": datetime.now(tz=timezone.utc).isoformat(),
-    }
-    if spend_before_ms is not None:
-        args["spend_before_ms"] = spend_before_ms
-    if final_response is not None:
-        args["final_review"] = {"approval_reuse_status": final_response.get("approval_reuse_status")}
+    args = request["args"]
     try:
-        settled = settle(**args)
+        return settle(
+            request["method"],
+            **args,
+            payload=project_fact_inputs(payload, harness=args["harness"]),
+            workspace=str(workspace) if workspace is not None else None,
+            identity=identity,
+            claimed_saved_allow_hash=identity,
+            claimed_approval_request_id=claimed_approval_request_id,
+            now=datetime.now(tz=timezone.utc).isoformat(),
+        )
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         return None
-    if final_response is not None and settled == "unchanged":
-        return "unchanged"
-    if final_response is not None and isinstance(settled, dict):
-        from .hook_review.hook_fail_closed import kept_for_retry
-
-        return settled if settled == kept_for_retry(harness) else None
-    return settled if (isinstance(settled, str) and settled in PAUSE_DELIVERY["replies"]["terminal"]["reuse"]) else None
 
 
 def relay_launch(

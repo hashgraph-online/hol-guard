@@ -50,8 +50,16 @@ fn bind(step: &mut Value, binding: &Value, selection: &Value) -> Result<(), Stri
     if claimed {
         args["identity"] = json!(binding["identity"].as_str().ok_or(INVALID)?);
         args["claim_saved_approval"] = selection["claim"].clone();
-        args["spend_before_ms"] = step["spend_before_ms"].take();
-        args["pause_plan"] = step["plan"].take();
+        args["artifact_hash"] = binding["identity"].clone();
+        if !step["spend_before_ms"].is_null() {
+            args["spend_before_ms"] = step["spend_before_ms"].take();
+        }
+        step["method"] = if step["plan"].is_null() {
+            json!("settle_claimed_native_review")
+        } else {
+            args["pause_plan"] = step["plan"].take();
+            json!("select_claimed_native_review")
+        };
     } else {
         args.as_object_mut()
             .ok_or(INVALID)?

@@ -127,18 +127,6 @@ def recover_hook_publication(home: Path) -> bool:
     return _publication("recover", home) is True
 
 
-def _commit_verified_hook_repair_publication(
-    pending: PendingCodexHookRepair,
-    *,
-    proof: object,
-    started_monotonic: float,
-) -> None:
-    """Only an exact live authorization and sealed configured-hook proof commit."""
-    from .codex_hook_repair import _session
-
-    _session(pending.authorization, "commit", pending, proof=proof, started=started_monotonic)
-
-
 def _commit_observation(
     pending: PendingCodexHookRepair, observation: dict[str, object], started_monotonic: float
 ) -> None:

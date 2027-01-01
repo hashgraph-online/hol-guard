@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TypedDict
 
 import pytest
 
@@ -35,7 +36,7 @@ def _pause(
     preview: Callable[..., PauseSelection] | None = None,
     claimed_reply: str = "pending",
     claim_saved_approval: bool = True,
-    **claimed: str,
+    claimed_saved_allow_hash: str | None = None,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     workspace = _wrangler_workspace(tmp_path, monkeypatch)
     store = GuardStore(tmp_path / "guard-home")
@@ -43,21 +44,23 @@ def _pause(
 
     def _settle(*_args: object, **kwargs: object) -> str | None:
         calls.append(kwargs)
-        late = isinstance(kwargs.get("spend_before_ms"), int) and kwargs["spend_before_ms"] <= 0
+        cutoff = kwargs.get("spend_before_ms")
+        late = isinstance(cutoff, int) and cutoff <= 0
         return "pending" if kwargs.get("peek") or late else None
 
-    def claimed_selection(**kwargs: object) -> dict[str, object]:
+    def claimed_selection(method: str, **kwargs: object) -> dict[str, object]:
+        assert method == "select_claimed_native_review"
         calls.append(kwargs)
         return {"action": "reuse", "reuse": claimed_reply, "without_reuse": "queue"}
 
-    monkeypatch.setattr(store, "settle_claimed_native_review", claimed_selection)
+    monkeypatch.setattr(store, "submit_claimed_review", claimed_selection)
     bind_scalar(monkeypatch, _settle)
     from codex_plugin_scanner.guard import native_stdio
 
     exchange = native_stdio.driver_exchange
 
     def transport(plan, limit, request, respond, **options):
-        def reply(step):
+        def reply(step) -> dict[str, object] | None:
             if step["op"] == "effect" and step["attach"] not in {"complete", "scalar"}:
                 if preview is None:
                     return {"ok": True, "missing": True}
@@ -76,7 +79,17 @@ def _pause(
 
     monkeypatch.setattr(native_stdio, "driver_exchange", transport)
     result, receipt = _verdict()
-    review = {
+
+    class Review(TypedDict):
+        harness: str
+        payload: dict[str, object]
+        native_result: dict[str, object]
+        native_receipt: dict[str, object] | None
+        workspace: Path
+        guard_home: Path
+        home_dir: Path
+
+    review: Review = {
         "harness": _HARNESS,
         "payload": {"tool_name": "Bash", "tool_input": {"command": "cat package.json"}, "cwd": str(workspace)},
         "native_result": result,
@@ -91,7 +104,7 @@ def _pause(
         review_evidence=resident_review_evidence(**review),
         deadline=deadline,
         claim_saved_approval=claim_saved_approval,
-        **claimed,
+        claimed_saved_allow_hash=claimed_saved_allow_hash,
     )
     return response, calls
 

@@ -106,11 +106,7 @@ pub(super) fn review(facts: &Value) -> Option<(Value, Value)> {
         let remaining = clock["remaining"].as_f64()?;
         expired = remaining <= 0.0;
         if claim && (claimed || !expired) {
-            let millis = (clock["wall"].as_f64()? + remaining) * 1000.0;
-            if !millis.is_finite() || millis < i64::MIN as f64 || millis >= i64::MAX as f64 {
-                return None;
-            }
-            cutoff = Some(millis as i64);
+            cutoff = Some(crate::hook_review_pause_op::handoff::spend_cutoff(clock)?);
         }
     }
     selection["expired"] = json!(expired);

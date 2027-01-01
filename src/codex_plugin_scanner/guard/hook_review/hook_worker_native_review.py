@@ -373,20 +373,14 @@ def _review_native_edge_once(
                 if step["receipt"]:
                     submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
                 spent = None
-                if step["spend"]:
+                if step["store"] is not None:
                     spent = native_review_settle_claimed_payload(
                         worker.store,
-                        harness=harness,
+                        request=step["store"],
                         payload=payload,
                         workspace=workspace,
                         identity=identity,
-                        claimed_saved_allow_hash=identity,
                         claimed_approval_request_id=claimed_approval_request_id,
-                        spend=True,
-                        final_response=response,
-                        spend_before_ms=None
-                        if deadline is None
-                        else int((time.time() + deadline - time.monotonic()) * 1000),
                     )
                 return {"ok": True, "bound": True, "spent": spent}
 
@@ -401,6 +395,10 @@ def _review_native_edge_once(
                         "event": event_name,
                         "harness": harness,
                         "claim": claim_saved_approval,
+                        "reuse_status": response.get("approval_reuse_status"),
+                        "clock": None
+                        if deadline is None
+                        else {"wall": time.time(), "remaining": deadline - time.monotonic()},
                         "unleased": fenced is None,
                         "present": unleased_binding is not None,
                         "uncertain": delivery.attempt is not None and delivery.attempt.uncertain,

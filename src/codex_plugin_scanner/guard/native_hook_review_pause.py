@@ -166,10 +166,11 @@ def _exchange_pause(
             return {"ok": True, "fits": fits}
         try:
             if op == "claimed":
-                settle = getattr(store, "settle_claimed_native_review", None)
+                settle = getattr(store, "submit_claimed_review", None)
                 if not callable(settle):
                     return {"ok": False}
                 value = settle(
+                    step["method"],
                     **store_args(step),
                     claimed_saved_allow_hash=claimed_saved_allow_hash,
                     claimed_approval_request_id=claimed_approval_request_id,

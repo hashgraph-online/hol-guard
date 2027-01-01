@@ -385,9 +385,10 @@ def test_claimed_selection_requires_a_native_plan(reply: object, claim: bool) ->
     }
 
     class Store:
-        def settle_claimed_native_review(self, **args: object) -> object:
+        def submit_claimed_review(self, method: str, **args: object) -> object:
+            assert method == "select_claimed_native_review"
             assert args["claim_saved_approval"] is claim
-            assert args["spend_before_ms"] == (123 if claim else None)
+            assert args.get("spend_before_ms") == (123 if claim else None)
             assert args["pause_plan"] == inputs
             assert args["claimed_approval_request_id"] == "approval-1"
             return reply

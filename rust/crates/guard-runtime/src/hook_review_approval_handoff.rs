@@ -3,6 +3,14 @@
 
 use serde_json::{json, Value};
 
+pub(crate) fn spend_cutoff(clock: &Value) -> Option<i64> {
+    let millis = (clock["wall"].as_f64()? + clock["remaining"].as_f64()?) * 1000.0;
+    if !millis.is_finite() || millis < i64::MIN as f64 || millis >= i64::MAX as f64 {
+        return None;
+    }
+    Some(millis as i64)
+}
+
 fn before_review(claim: bool, claimed: bool, bound: bool) -> Value {
     // Even an inspection must stage a claimed retry's evidence. Its final
     // binding can change while the host is preparing the response.
@@ -136,8 +144,23 @@ pub(crate) fn finalize_claim(
         .ok_or(INVALID)?;
     let has = |op: &str| writers.iter().any(|v| v == op);
     let spend = before_review(flag("claim")?, true, true)["spend_after_check"] == true;
+    // Freeze the answer-by time before the final binding check. A delayed
+    // callback or a busy writer must never extend the grant's spend window.
+    let mut store = Value::Null;
+    if spend {
+        store = json!({
+            "method":"finish_claimed_native_review",
+            "args":{
+                "harness":harness, "claim_saved_approval":true, "render_expired_retry":true,
+                "final_review":{"approval_reuse_status":input["reuse_status"]},
+            }
+        });
+        if !input["clock"].is_null() {
+            store["args"]["spend_before_ms"] = json!(spend_cutoff(&input["clock"]).ok_or(INVALID)?);
+        }
+    }
     let result = call(json!({
-        "op":"commit_claim","compare":route["compare"],"receipt":has("receipt"),"spend":spend
+        "op":"commit_claim","compare":route["compare"],"receipt":has("receipt"),"store":store
     }))?;
     if result["bound"] != true {
         return Ok(json!({"failure":binding["fence"]}));

@@ -175,7 +175,9 @@ def test_read_only_review_renders_without_consuming_a_grant(tmp_path: Path, acti
 
 
 def _legacy_claim(store: GuardStore, tmp_path: Path, claim: bool, deadline: int | None = None) -> object:
-    return store.settle_claimed_native_review(
+    return store.submit_claimed_review(
+        "settle_claimed_native_review",
+        artifact_hash=_IDENTITY,
         harness="claude-code",
         artifact_id=_ARTIFACT,
         artifact_name="Bash",
@@ -185,7 +187,7 @@ def _legacy_claim(store: GuardStore, tmp_path: Path, claim: bool, deadline: int 
         claim_saved_approval=claim,
         claimed_saved_allow_hash=_IDENTITY,
         claimed_approval_request_id=None,
-        spend_before_ms=deadline,
+        **({"spend_before_ms": deadline} if deadline is not None else {}),
         now=datetime.now(timezone.utc).isoformat(),
     )
 
@@ -442,22 +444,49 @@ def test_final_claim_accepts_only_the_exact_retry_deny() -> None:
     replies = iter([deny, {**deny, "decision": "allow"}, kept_for_retry("hermes")])
 
     class Store:
-        def settle_claimed_native_review_payload(self, **kwargs: object) -> dict[str, object]:
+        def submit_claimed_review(self, method: str, **kwargs: object) -> dict[str, object]:
             assert kwargs["final_review"] == {"approval_reuse_status": "accepted"}
             return next(replies)
 
     def finish() -> object:
-        return native_review_settle_claimed_payload(
-            Store(),
-            harness="pi",
-            payload={"tool_name": "Bash", "tool_input": {"command": "echo demo"}},
-            workspace=None,
-            identity=_IDENTITY,
-            claimed_saved_allow_hash=_IDENTITY,
-            claimed_approval_request_id="request-1",
-            spend=True,
-            final_response={"approval_reuse_status": "accepted"},
+        import time
+
+        from codex_plugin_scanner.guard.native_hook_direct import _DRIVER
+        from codex_plugin_scanner.guard.native_stdio import driver_exchange
+
+        def send(step) -> dict[str, object]:
+            if step["op"] != "commit_claim":
+                return {"ok": True}
+            spent = native_review_settle_claimed_payload(
+                Store(),
+                request=step["store"],
+                payload={"tool_name": "Bash", "tool_input": {"command": "echo demo"}},
+                workspace=None,
+                identity=_IDENTITY,
+                claimed_approval_request_id="request-1",
+            )
+            return {"ok": True, "bound": True, "spent": spent}
+
+        result = driver_exchange(
+            _DRIVER,
+            time.monotonic() + 10,
+            {
+                "finalize_claim": {
+                    "harness": "pi",
+                    "claim": True,
+                    "reuse_status": "accepted",
+                    "unleased": False,
+                    "present": False,
+                    "uncertain": False,
+                    "combined": False,
+                    "event": "PreToolUse",
+                }
+            },
+            send,
+            propagate=True,
         )
+        assert result and not result.get("deliver")
+        return result.get("response")
 
     assert finish() == deny
     assert finish() is None
@@ -468,7 +497,7 @@ def test_claimed_payload_transport_leaves_identity_facts_to_rust(tmp_path: Path)
     sent: dict[str, object] = {}
 
     class Store:
-        def settle_claimed_native_review_payload(self, **kwargs: object) -> str:
+        def submit_claimed_review(self, method: str, **kwargs: object) -> str:
             sent.update(kwargs)
             return "allowed"
 
@@ -481,14 +510,20 @@ def test_claimed_payload_transport_leaves_identity_facts_to_rust(tmp_path: Path)
     assert (
         native_review_settle_claimed_payload(
             Store(),
-            harness="codex",
+            request={
+                "method": "finish_claimed_native_review",
+                "args": {
+                    "harness": "codex",
+                    "spend_before_ms": 123,
+                    "claim_saved_approval": True,
+                    "final_review": {"approval_reuse_status": "accepted"},
+                    "render_expired_retry": True,
+                },
+            },
             payload=payload,
             workspace=tmp_path,
             identity=_IDENTITY,
-            claimed_saved_allow_hash=_IDENTITY,
             claimed_approval_request_id="request-1",
-            spend=True,
-            spend_before_ms=123,
         )
         == "allowed"
     )
