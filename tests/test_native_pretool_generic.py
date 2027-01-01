@@ -8,7 +8,6 @@ import json
 import logging
 import tempfile
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -17,7 +16,7 @@ from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_availability import offline_availability
-from codex_plugin_scanner.guard.native_hook_edge import _decode_edge, review_evidence_parts
+from codex_plugin_scanner.guard.native_hook_edge import _decode_edge
 from codex_plugin_scanner.guard.native_resident_decision import resident_document
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.guard_signed_approval_fixtures import short_signed_link
@@ -174,16 +173,9 @@ def test_native_review_queues_approval_without_escaping_to_cli(
     )
 
     # The approval wait is offered only for a review the agent's retry can match.
-    def evidence(review_evidence: Any) -> tuple[bool, str | None, str | None, str | None]:
-        parts = review_evidence_parts(review_evidence)
-        assert parts is not None
-        valid, _binding, token, reason = parts
-        return valid, f"native-review-v4:{'ab' * 32}:ask:review:review:r", token, reason
+    from tests.hook_transport_support import bind_review_evidence
 
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_native_review_approval.review_evidence_parts",
-        evidence,
-    )
+    bind_review_evidence(monkeypatch, binding=f"native-review-v4:{'ab' * 32}:ask:review:review:r")
     worker = HookWorker(store=store)
     response = worker.review_http_payload(
         payload={"hook_event_name": "PreToolUse", "tool_input": {"url": "https://example.test"}},

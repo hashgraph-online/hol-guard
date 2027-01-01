@@ -65,11 +65,11 @@ def _exchange_pause(
     store: object,
     *,
     harness: str,
-    artifact_id: str,
-    tool_name: str,
-    launch_target: str,
+    artifact_id: str = "",
+    tool_name: str = "",
+    launch_target: str = "",
     workspace: Path | None,
-    identity: str | None,
+    identity: str | None = None,
     inputs: Mapping[str, object],
     terminal: Mapping[str, object] | None = None,
     deadline: float | None = None,
@@ -118,7 +118,7 @@ def _exchange_pause(
             "finish": finish,
             "deliver": delivery is not None,
             "bound": identity is not None and bool(launch_target),
-            "effect": callable(effect) and identity is not None and bool(launch_target),
+            "effect": callable(effect) and ("evidence" in inputs or (identity is not None and bool(launch_target))),
             "peek": peek,
             "confirm": confirm,
             "spend_before_ms": spend_before_ms,
@@ -143,8 +143,17 @@ def _exchange_pause(
         return {"action": "reuse", "method": step["method"], "args": args}
 
     def forward(step: dict[str, Any]) -> dict[str, object]:
-        nonlocal measured
+        nonlocal measured, inputs, identity, artifact_id, tool_name, launch_target
         op = step["op"]
+        if op in ("bind_review", "command_block"):
+            binding = step["binding"]
+            inputs = binding["inputs"]
+            identity = binding["identity"]
+            artifact_id = binding["artifact_id"]
+            tool_name = binding["tool_name"]
+            launch_target = binding["launch_target"]
+            if op == "bind_review":
+                return {"ok": True}
         if (
             op in ("command_block", "saved_decision", "enqueue", "selected", "record")
             and finish

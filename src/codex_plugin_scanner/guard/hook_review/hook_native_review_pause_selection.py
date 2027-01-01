@@ -5,24 +5,14 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any
 
 from ..native_hook_review_pause import (
     PauseSelection,
     _exchange_pause,
     terminal_review_selection,
 )
-from ..native_payload_facts import ReviewPayloadFacts
 from ..native_stdio import NestedExchange
-
-
-class _ReuseIdentity(TypedDict):
-    harness: str
-    tool_name: str
-    artifact_id: str
-    launch_target: str
-    workspace: Path | None
-    identity: str | None
 
 
 def native_hook_review_pause_preview(effect: Callable[..., object], **request: object) -> dict[str, object]:
@@ -40,9 +30,8 @@ def select_review_pause(
     store: object,
     *,
     harness: str,
-    facts: ReviewPayloadFacts,
+    review_evidence: Mapping[str, object] | None,
     workspace: Path | None,
-    identity: str | None,
     deadline: float | None,
     claim_saved_approval: bool,
     claimed_saved_allow_hash: str | None,
@@ -57,20 +46,6 @@ def select_review_pause(
     package: Callable[[], bool] | None = None,
     delivery: Callable[[dict[str, Any]], dict[str, object]] | None = None,
 ) -> PauseSelection:
-    reuse_identity: _ReuseIdentity = {
-        "harness": harness,
-        "tool_name": facts["tool_name"],
-        "artifact_id": facts["artifact_id"],
-        "launch_target": facts["launch_target"],
-        "workspace": workspace,
-        "identity": identity,
-    }
-    continuation = {
-        "saved_decision": saved,
-        "custom_response": custom,
-        "containment_receipt_only": facts["receipt_only"],
-        "package_response": facts["package_review_reason"] is not None,
-    }
     expired = deadline is not None and time.monotonic() >= deadline
     spend_before_ms = (
         None
@@ -80,8 +55,9 @@ def select_review_pause(
 
     result = _exchange_pause(
         store,
-        **reuse_identity,
-        inputs=continuation,
+        harness=harness,
+        workspace=workspace,
+        inputs={"evidence": review_evidence, "saved_decision": saved, "custom_response": custom},
         deadline=deadline,
         expired=expired,
         claim_saved_approval=claim_saved_approval,

@@ -31,3 +31,26 @@ def bind_driver(monkeypatch):
 
     runtime = _resolve_native_hook_runtime()
     monkeypatch.setattr(native_stdio, "driver_path", lambda plan, deadline, status=None: runtime)
+
+
+def bind_review_evidence(monkeypatch, observe=None, **overrides):
+    """Supply fixture fields before the worker validates the complete reply."""
+    from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
+
+    select = review.select_review_pause
+
+    def forward(store, *, review_evidence, **kwargs):
+        if observe is not None:
+            observe(review_evidence)
+        return select(store, review_evidence={**review_evidence, **overrides}, **kwargs)
+
+    monkeypatch.setattr(review, "select_review_pause", forward)
+
+
+def review_evidence_parts(evidence) -> tuple[bool, str | None, str | None, str | None] | None:
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import edge_projection
+
+    result = edge_projection({"inspect": {"review_evidence": evidence}}, None, None)
+    if result.get("valid_evidence") is not True:
+        return None
+    return evidence["policy_binding_valid"], evidence["binding"], evidence["token"], evidence["once_only_reason"]

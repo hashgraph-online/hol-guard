@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 from ..native_guard_store import NativeGuardStoreUnavailable
 from ..native_hook_adapter import NativeHookAdapterError, native_review_input
-from ..native_hook_edge import review_evidence_parts
 from ..native_hook_render import (
     native_exact_command_block_response,
     native_saved_decision_response,
@@ -35,7 +34,6 @@ from .hook_fail_closed import (
 from .hook_native_review_pause_selection import require_review_time, select_review_pause
 
 if TYPE_CHECKING:
-    from ..native_payload_facts import ReviewPayloadFacts
     from ..native_stdio import NestedExchange
     from ..store import GuardStore
 
@@ -76,18 +74,8 @@ def pause_native_pre_tool_for_approval(
 
     custom_value = None if local_cli_rule is None else local_cli_rule.get("harness_response")
     custom = custom_value if isinstance(custom_value, dict) else None
-    # Rust already settled custom blocks. A grant still needs the policy
-    # binding, the retry binding and the exact-action token in the same round
-    # trip; the saved-decision lookup and the queued request bind that one
-    # token. Missing evidence fails closed.
-    evidence = review_evidence_parts(review_evidence)
-    facts = cast("ReviewPayloadFacts | None", review_evidence.get("payload_facts") if review_evidence else None)
-    if evidence is None or facts is None:
-        _LOGGER.warning("Native review for %s arrived without the edge's review evidence", harness)
-        return _policy_binding_failed(harness, guard_home, deadline)
-    valid, identity, exact_token, once_only_reason = evidence
-    if not valid:
-        return _policy_binding_failed(harness, guard_home, deadline)
+    # The worker attaches a single validated binding before the first lookup.
+    binding: dict[str, Any] = {}
     package_approval: dict[str, str] | None = None
     responses = {"custom": custom}
 
@@ -95,7 +83,7 @@ def pause_native_pre_tool_for_approval(
         nonlocal package_approval
         outcome = native_package_review_response(
             store,
-            review_reason=facts["package_review_reason"],
+            review_reason=binding["package_review_reason"],
             harness=harness,
             payload=payload,
             native_result=native_result,
@@ -113,10 +101,11 @@ def pause_native_pre_tool_for_approval(
     def delivery(step: dict[str, Any]) -> dict[str, object]:
         nonlocal writer
         if step["op"] == "command_block":
+            binding.update(step["binding"])
             command_block = native_exact_command_block_response(
                 store,
                 harness=harness,
-                command=facts["launch_target"] if facts["is_command"] else None,
+                command=binding["command"],
                 native_result=native_result,
                 workspace=workspace,
                 edge_hint=exact_command_block,
@@ -127,8 +116,8 @@ def pause_native_pre_tool_for_approval(
             responses["saved"] = native_saved_decision_response(
                 store,
                 harness=harness,
-                token=exact_token,
-                artifact_id=facts["artifact_id"],
+                token=binding["token"],
+                artifact_id=binding["artifact_id"],
                 native_result=native_result,
                 workspace=workspace,
                 deadline=deadline,
@@ -166,11 +155,11 @@ def pause_native_pre_tool_for_approval(
             guard_home=guard_home,
             home_dir=home_dir,
             deadline=deadline,
-            exact_token=exact_token,
-            once_only_reason=once_only_reason,
+            exact_token=binding["token"],
+            once_only_reason=binding["once_only_reason"],
             approval_center_url=native_review_approval_center_url(store),
-            review_binding=identity,
-            connector_candidate=facts["connector_candidate"],
+            review_binding=binding["identity"],
+            connector_candidate=binding["connector_candidate"],
             package_approval=package_approval,
             queue_stamp=queue_stamp,
             silent=None,
@@ -199,9 +188,8 @@ def pause_native_pre_tool_for_approval(
         selection = select_review_pause(
             store,
             harness=harness,
-            facts=facts,
+            review_evidence=review_evidence,
             workspace=workspace,
-            identity=identity,
             deadline=deadline,
             claim_saved_approval=claim_saved_approval,
             claimed_saved_allow_hash=claimed_saved_allow_hash,

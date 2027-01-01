@@ -7,10 +7,9 @@ import time
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from .native_approval_errors import resident_refusal_code
-from .native_execution import _matches_variant
 from .native_hook_availability import offline_availability
 from .native_hook_edge_envelope import _encode_hook_envelope as _encode_hook_envelope
 from .native_hook_edge_envelope import edge_projection, encode_frame_payload
@@ -29,7 +28,6 @@ from .native_stdio import NestedExchange
 from .resident_evidence_edge import PostToolEvidenceAttempt
 
 _EDGE = offline_availability()["resident_transport"]["edge"]
-_FACTS = offline_availability()["payload_facts"]
 _PROBE = _EDGE["probe"]
 
 
@@ -43,22 +41,6 @@ def _capture_deadline(deadline: float | None) -> tuple[float, int]:
 def _native_error_code(payload: object) -> str | None:
     """Accept only the resident's finite error envelope for local diagnostics."""
     return resident_refusal_code(payload)
-
-
-def review_evidence_parts(
-    evidence: Mapping[str, object] | None,
-) -> tuple[bool, str | None, str | None, str | None] | None:
-    """Decode the policy binding, retry binding and identity checked by the edge."""
-
-    if evidence is None or not any(
-        _matches_variant(evidence, fields, optional={"payload_facts": _FACTS["review"]})
-        for fields in _FACTS["evidence"]
-    ):
-        return None
-    return cast(
-        tuple[bool, str | None, str | None, str | None],
-        (evidence["policy_binding_valid"], evidence["binding"], evidence["token"], evidence["once_only_reason"]),
-    )
 
 
 def _decode_edge(

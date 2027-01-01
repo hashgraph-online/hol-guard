@@ -85,6 +85,38 @@ fn evidence(value: &Value) -> bool {
     })
 }
 
+/// Resolve all review inputs from a single validated edge reply before any
+/// store operation. The command lookup carries the binding on the same pipe.
+pub(super) fn review(facts: &Value) -> Option<(Value, Value)> {
+    let inputs = &facts["inputs"];
+    let row = &inputs["evidence"];
+    let payload = &row["payload_facts"];
+    if !evidence(row) || row["policy_binding_valid"] != true || !payload.is_object() {
+        return None;
+    }
+    let mut selection = facts.clone();
+    let bound = row["binding"].is_string();
+    selection["bound"] = json!(bound);
+    selection["effect"] = json!(bound && facts["effect"] == true);
+    selection["inputs"] = json!({
+        "custom_response": inputs["custom_response"].as_bool()?,
+        "saved_decision": inputs["saved_decision"].as_bool()?,
+        "containment_receipt_only": payload["receipt_only"],
+        "package_response": !payload["package_review_reason"].is_null(),
+    });
+    let binding = json!({
+        "identity": row["binding"], "token": row["token"],
+        "once_only_reason": row["once_only_reason"],
+        "tool_name": payload["tool_name"], "artifact_id": payload["artifact_id"],
+        "launch_target": payload["launch_target"],
+        "command": if payload["is_command"] == true { &payload["launch_target"] } else { &Value::Null },
+        "connector_candidate": payload["connector_candidate"],
+        "package_review_reason": payload["package_review_reason"],
+        "inputs": selection["inputs"]
+    });
+    Some((selection, binding))
+}
+
 pub(super) fn route<'a>(mut tree: &'a Value, fields: &Value) -> Option<&'a str> {
     while let Some(node) = tree.as_array() {
         let key = node.first()?.as_str()?;
@@ -146,6 +178,9 @@ fn bound(edge: &Value, input: &Value, plan: &Value) -> bool {
 }
 
 pub(super) fn inspect(input: &Value) -> Value {
+    if let Some(row) = input.get("review_evidence") {
+        return json!({"valid_evidence":evidence(row)});
+    }
     let edge = &input["edge"];
     let plan = resident_hook_edge_envelope::transport();
     let admitted = &input["admitted"];

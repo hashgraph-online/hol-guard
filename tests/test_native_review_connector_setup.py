@@ -100,7 +100,6 @@ def _pause(
         return {**row, "hook_response": response}
 
     for name, value in {
-        "review_evidence_parts": lambda _evidence: (True, binding, token, None),
         "native_saved_decision_response": lambda *_a, **_k: None,
         "native_exact_command_block_response": lambda *_a, **_k: None,
         "native_package_review_response": lambda *_a, **_k: package_review.PackageReviewOutcome(None),
@@ -119,6 +118,10 @@ def _pause(
         guard_home=tmp_path / "guard",
         home_dir=tmp_path / "home",
         review_evidence={
+            "policy_binding_valid": True,
+            "binding": binding,
+            "token": token,
+            "once_only_reason": None,
             "payload_facts": {
                 "is_command": True,
                 "tool_name": "Bash",
@@ -127,7 +130,7 @@ def _pause(
                 "connector_candidate": True,
                 "receipt_only": False,
                 "package_review_reason": None,
-            }
+            },
         },
     )
     return json.dumps(response), queued, silent
