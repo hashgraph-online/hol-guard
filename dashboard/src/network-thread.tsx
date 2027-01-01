@@ -12,7 +12,7 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 import { cloud, useConnectorTeam, useWaitingBots, useProjects } from "./network-thread-connections";
 import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript } from "./network-thread-transcript";
-import { NotePreview, received, type Attachment } from "./network-thread-attachment";
+import { NotePreview, received, useProjectBrief, type Attachment } from "./network-thread-attachment";
 
 export default function OverviewConversation({
   network, device, apps, nativeSetup, epoch, paused,
@@ -71,7 +71,9 @@ export default function OverviewConversation({
     settings && connection ? { settings, refresh: connection.refresh, loaded: loaded || disabled } : undefined);
   const { targets, missing, disconnected, retrying, checking, snapshots, next } =
     useWaitingBots(network, device, selected, sessions);
-  const recipients = JSON.stringify([order.map((id) => [id, targets.get(id)]), delivery.plan, message, attachment]);
+  const memory = useProjectBrief(delivery.plan && !received(attachment) ? attachment : undefined, JSON.stringify([network, device, order, delivery.plan]));
+  const inboxesPlan = delivery.plan && { ...delivery.plan, project_brief: memory.action };
+  const recipients = JSON.stringify([order.map((id) => [id, targets.get(id)]), inboxesPlan, message, attachment]);
   const reachable = !checking && !disconnected.length && !retrying.length;
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
   const readyToConnect = !paused && loaded && delivery.names.length > 0 && selected.every(Boolean) && !failed && !readFailed && thread !== undefined;
@@ -221,7 +223,7 @@ export default function OverviewConversation({
         "workspace-grant",
         {
           action: "start_cluster_thread",
-          inboxes: delivery.plan,
+          inboxes: inboxesPlan,
           draft_revision: revision,
           network_id: network,
           device_ref: device,
@@ -283,7 +285,7 @@ export default function OverviewConversation({
   const canChat = nativeSetup && apps.some(app => app === "grok-bot" || app === "muse-cloud");
   const inboxMode = linked && !chats.length && !(showChats && canChat);
   let noteLocation = order.length === 1 ? "This note stays in the selected project." : "Each agent saves a copy.";
-  if (delivery.active) noteLocation = "The selected agents receive this note with your question.";
+  if (delivery.active) noteLocation = "This note stays in the local project.";
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && hasApps)) return null;
   return (
@@ -407,6 +409,7 @@ export default function OverviewConversation({
           {attachment && (
             <details open key={attachment.scope_id} className="group space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
               <NotePreview attachment={attachment} notes={notes} app={source?.app} setAttachment={setAttachment} />
+              {memory.picker}
               {received(attachment) && !canForward && <p role="alert">Start a fresh session for each local agent or remove this note.</p>}
               {consent && canForward && <label className="flex min-h-11 items-start gap-2">
                 <input type="checkbox" className="mt-1" disabled={!reachable || !chats.every(p => targets.has(p.scope_id))}
@@ -454,7 +457,8 @@ export default function OverviewConversation({
             {!connection && nextChat && <p>For a live group chat, reconnect {name(nextChat.app)} in Manage.</p>}
             {readyToConnect && !writing && reachable && <>
               <DeliveryReview {...{ missing, full, occupied, fresh, retry }} names={delivery.names}
-                hasNote={!!attachment} remote={delivery.active || chats.length > 0} />
+                hasNote={!!attachment && memory.action !== "recall"} remote={delivery.active || chats.length > 0} />
+              {memory.action && <p className="text-sm">{memory.detail}</p>}
               <ActionButton className="w-full sm:w-auto" disabled={!valid || !message.trim() || tooLong} onClick={() => void send()}>
                 {sendLabel}
               </ActionButton>
@@ -483,7 +487,7 @@ export default function OverviewConversation({
       {gate && (
         <SettingsSaveProofModal open mode="verify-save" gate={gate.config} title={sendLabel}
           preview={delivery.plan ? [message, attachment?.text].filter(Boolean).join("\n\n") : undefined}
-          detail={delivery.names.join(" → ") + (delivery.plan ? ". Each receives the request and earlier replies for this conversation." : "")}
+          detail={delivery.names.join(" → ") + (delivery.plan ? ". Each receives the request and earlier replies for this conversation. " + memory.detail : "")}
           confirmLabel={missing.length ? "Queue" : "Send"}
           pending={busy}
           error={null}

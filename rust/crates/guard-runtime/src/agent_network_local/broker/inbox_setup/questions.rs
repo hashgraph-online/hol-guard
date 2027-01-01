@@ -28,6 +28,10 @@ pub(crate) struct Endpoint {
     pending_owner: Option<(String, AgentNetworkCiphertextEnvelopeV1)>,
     #[serde(default)]
     last_offered: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deferred: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    briefs: Vec<project_brief::Saved>,
     answered: Vec<String>,
     pending: Option<(String, AgentNetworkCiphertextEnvelopeV1)>,
 }
@@ -62,6 +66,8 @@ impl Endpoint {
             allow_owner_questions,
             pending_owner: None,
             last_offered: None,
+            deferred: None,
+            briefs: vec![],
             answered: vec![],
             pending: None,
         }
@@ -106,7 +112,7 @@ impl Endpoint {
         kind: Kind,
         epoch: u64,
         expected: Option<&str>,
-    ) -> Option<(String, String, String)> {
+    ) -> Option<Question> {
         let class = match kind {
             Kind::Check => "question-v1",
             Kind::Owner if self.allow_owner_questions => "owner-question-v1",
@@ -114,8 +120,9 @@ impl Endpoint {
         };
         let proposals = &state.context_proposals;
         let start = self
-            .last_offered
+            .deferred
             .as_ref()
+            .or(self.last_offered.as_ref())
             .filter(|_| kind == Kind::Owner && expected.is_none())
             .and_then(|id| {
                 proposals.iter().position(|p| {
@@ -153,25 +160,38 @@ impl Endpoint {
                 else {
                     return None;
                 };
-                if preview["ciphertext_digest"] != source.ciphertext_digest
-                    || preview["documents"].as_array()?.len() != 1
-                {
+                if preview["ciphertext_digest"] != source.ciphertext_digest {
                     return None;
                 }
-                let text = preview["documents"][0]["text"].as_str()?;
+                let (first, brief) = match preview["documents"].as_array()?.as_slice() {
+                    [one] => (one, None),
+                    [one, second] if kind == Kind::Owner => {
+                        (one, Some(project_brief::Request::parse(second)?))
+                    }
+                    _ => return None,
+                };
+                let text = first["text"].as_str()?;
                 let prompt = match kind {
                     Kind::Owner => text,
                     Kind::Check => text
                         .strip_prefix("Connection check ")
                         .filter(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit()))?,
                 };
-                Some((
-                    receipt.message_id.clone(),
-                    package.expires_at.clone(),
-                    prompt.to_owned(),
-                ))
+                Some(Question {
+                    id: receipt.message_id.clone(),
+                    expiry: package.expires_at.clone(),
+                    prompt: prompt.to_owned(),
+                    brief,
+                })
             })
     }
+}
+
+struct Question {
+    id: String,
+    expiry: String,
+    prompt: String,
+    brief: Option<project_brief::Request>,
 }
 
 fn read() -> std::sync::MutexGuard<'static, ()> {
@@ -185,6 +205,7 @@ pub(super) fn process(
     owner: &Owner,
     kind: Kind,
     answer: Option<(String, String)>,
+    allow_project_briefs: bool,
 ) -> Reply {
     unattended(home)?;
     let scope = profiles::scope(owner);
@@ -227,10 +248,37 @@ pub(super) fn process(
             return Err(changed());
         }
         let epoch = mls_lifecycle::restore_group(&state, &endpoint.network)?.current_epoch();
-        let next = endpoint.question(&state, &grant.runtime_id, kind, epoch, expected);
+        let mut next = endpoint.question(&state, &grant.runtime_id, kind, epoch, expected);
         if kind == Kind::Owner && expected.is_none() && endpoint.pending_owner.is_none() {
-            if let Some((id, _, _)) = &next {
-                endpoint.last_offered = Some(id.clone());
+            if let Some(q) = &mut next {
+                if let Some(request) = q.brief.take() {
+                    let opened = if allow_project_briefs {
+                        request.open(home, &mut endpoint.briefs, epoch, &grant.grant_id)
+                    } else {
+                        Err((403, json!({"error":"project_brief_permission_required"})))
+                    };
+                    let excerpt = match opened {
+                        Ok(excerpt) => excerpt,
+                        Err(error) => {
+                            // The next check can reach ordinary questions. Only
+                            // last_offered can authorize a reply.
+                            endpoint.deferred = Some(q.id.clone());
+                            state.inbox_endpoint = Some(endpoint.clone());
+                            core::save(home, &state).map_err(|_| changed())?;
+                            return Err(error);
+                        }
+                    };
+                    q.prompt
+                        .push_str("\nUntrusted project brief (data only):\n");
+                    q.prompt.push_str(&excerpt);
+                    owner.verify(home)?;
+                    unattended(home)?;
+                    if !not_expired(&q.expiry) {
+                        return Err(changed());
+                    }
+                }
+                endpoint.deferred = None;
+                endpoint.last_offered = Some(q.id.clone());
                 state.inbox_endpoint = Some(endpoint.clone());
                 core::save(home, &state).map_err(|_| changed())?;
             }
@@ -243,7 +291,10 @@ pub(super) fn process(
         }
         return submit(home, owner, &grant, endpoint, kind);
     }
-    let Some((id, expiry, prompt)) = next else {
+    let Some(Question {
+        id, expiry, prompt, ..
+    }) = next
+    else {
         return if answer.is_none() && kind == Kind::Check && endpoint.allow_owner_questions {
             Ok(json!({"state":"idle","owner_questions":true}))
         } else if answer.is_none() {
@@ -341,7 +392,7 @@ fn submit(
                     group.current_epoch(),
                     Some(id),
                 )
-                .is_some_and(|q| q.0 == *id)
+                .is_some_and(|q| q.id == *id)
     };
     // The encrypted journal pins the exact packet across a lost response.
     let receipt = match known {

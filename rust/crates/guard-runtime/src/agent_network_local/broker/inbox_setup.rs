@@ -3,6 +3,7 @@
 use super::*;
 use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource, ManagedPolicyStatus};
 use guard_command::egress_caller_policy::HostedInboxPolicy;
+mod project_brief;
 mod questions;
 pub(crate) use questions::Endpoint;
 
@@ -11,7 +12,10 @@ pub(crate) use questions::Endpoint;
 enum Step {
     CheckConnection {},
     CheckQuestion {},
-    CheckOwnerQuestion {},
+    CheckOwnerQuestion {
+        #[serde(default)]
+        allow_project_briefs: bool,
+    },
     ReplyToOwner {
         question_id: String,
         text: String,
@@ -101,21 +105,31 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
         json!({"profile_version":1,"scope":profiles::scope(&owner),"profile_id":profile});
     match step {
         Step::CheckConnection {} => Err(invalid()),
-        Step::CheckQuestion {} => questions::process(home, &owner, questions::Kind::Check, None),
-        Step::CheckOwnerQuestion {} => {
-            questions::process(home, &owner, questions::Kind::Owner, None)
+        Step::CheckQuestion {} => {
+            questions::process(home, &owner, questions::Kind::Check, None, false)
         }
+        Step::CheckOwnerQuestion {
+            allow_project_briefs,
+        } => questions::process(
+            home,
+            &owner,
+            questions::Kind::Owner,
+            None,
+            allow_project_briefs,
+        ),
         Step::ReplyToOwner { question_id, text } => questions::process(
             home,
             &owner,
             questions::Kind::Owner,
             Some((question_id, text)),
+            false,
         ),
         Step::AnswerQuestion { question_id, text } => questions::process(
             home,
             &owner,
             questions::Kind::Check,
             Some((question_id, text)),
+            false,
         ),
         Step::RequestDevice {} => {
             body["action"] = json!("request_device");

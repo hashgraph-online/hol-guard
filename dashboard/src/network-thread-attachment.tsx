@@ -1,7 +1,31 @@
+import { useLayoutEffect, useState } from "react";
 import { name } from "./network-thread-transcript";
 
 export const received = (a?: Attachment) => !!a?.revision && typeof a.revision === "object" && "received" in a.revision;
 export type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
+
+export function useProjectBrief(note: Attachment | undefined, audience: string) {
+  const [choice, setChoice] = useState("");
+  useLayoutEffect(() => setChoice(""), [audience, note]);
+  const action = note ? choice || undefined : undefined;
+  const detail = action === "save"
+    ? "Each linked agent can reuse this note for seven days with this team and project."
+    : action === "recall"
+      ? "Linked agents look up this exact note in their own memory. Guard won’t resend it to them. Replies may quote it."
+      : "";
+  const picker = note && <div className="space-y-1">
+    <label className="block">How should linked agents use this note?
+      <select className="mt-1 min-h-11 w-full rounded-lg border bg-white px-2" value={choice}
+        onChange={e => setChoice(e.target.value)}>
+        <option value="">Share for this request</option>
+        <option value="save">Keep for seven days</option>
+        <option value="recall">Use their saved copy</option>
+      </select>
+    </label>
+    {action && <p role="status">{detail} Each agent needs an updated inbox with project notes enabled in How to get replies.</p>}
+  </div>;
+  return { action, detail, picker };
+}
 
 export function NotePreview({ attachment, notes, app, setAttachment }: {
   attachment: Attachment;
