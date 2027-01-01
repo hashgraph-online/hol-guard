@@ -82,43 +82,19 @@ def _verification_failure(response: object) -> RestrictedPytestError:
     return RestrictedPytestError(_FAILURE, AUTHORITY["verification"])
 
 
-def check_receipt(
-    kind: str,
-    plan_profile: str | None,
-    command: list[str],
-    response: object,
-    *,
-    role: str = "planned",
-    mode: str = "live",
-    issued: bool = False,
-) -> str:
-    """Ask the planner to bind a fresh receipt without forwarding approval details."""
+def inline_reason(command: list[str], profile: str | None, response: object) -> str:
+    """Only the native argv reader can distinguish the two JavaScript runtimes."""
     from ..native_restricted_pytest import restricted_native
-
-    if not isinstance(response, Mapping):
-        raise _reject()
-    receipt = _project(response, "check", role)
 
     try:
         answer = restricted_native(
-            "contained_expectation",
-            {
-                "kind": kind,
-                "plan_profile": plan_profile,
-                "command": command,
-                "check": {"role": role, "receipt": receipt},
-                "step": {"mode": mode, "issued": issued},
-            },
-            dict,
+            "contained_expectation", {"kind": "inline_eval", "plan_profile": profile, "command": command}, dict
         )
     except RestrictedPytestError as error:
         raise _verification_failure(response) from error
-    if not isinstance(answer, dict) or set(answer) != {"action"}:
+    if not isinstance(answer, dict) or not isinstance(reason := answer.get("reason"), str):
         raise _verification_failure(response)
-    action = answer["action"]
-    if not isinstance(action, str) or action not in ("finish", "original", "anchor", "reject"):
-        raise _verification_failure(response)
-    return action
+    return reason
 
 
 def _project(response: Mapping[str, object], operation: str, role: str = "") -> dict[str, object]:

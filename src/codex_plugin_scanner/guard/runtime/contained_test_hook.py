@@ -22,10 +22,11 @@ from .contained_test_request import (
     AuthorizationPlan,
     PlanBudget,
     _names_pytest,
+    _project,
     _reject,
     authorization_plan,
-    check_receipt,
     directory_plan,
+    inline_reason,
     route_fields,
     wrapper_scope,
 )
@@ -51,6 +52,7 @@ class _Preparation:
     prepared: Any = None
     launch: Callable[[], int] | None = None
     profile: str | None = None
+    inline_reason: str | None = None
     directory: Path | None = None
     error: RestrictedPytestError | None = None
     receipt: object = None
@@ -307,7 +309,7 @@ def run_authorized_contained_test(
                         state.launch = partial(run, state.command, **options)
                     else:
                         state.launch = partial(run, state.prepared, **options)
-                return {"ok": True, "prepared": state.prepared is not None, "failed": False}
+                return {"ok": True, "prepared": state.prepared is not None, "profile": state.profile, "failed": False}
             else:
                 raise _reject()
             return {"ok": True, "kind": state.kind}
@@ -344,16 +346,15 @@ def run_authorized_contained_test(
                 "plan": str(state.directory) if isinstance(state.directory, Path) else None,
             }
             if op == "check":
-                action = check_receipt(
-                    state.kind,
-                    state.profile,
-                    state.command,
-                    response,
-                    role=step["role"],
-                    mode=step["mode"],
-                    issued=issued is not None,
-                )
-                return {"ok": True, "action": action}
+                if not isinstance(response, Mapping):
+                    raise _reject()
+                if step["inline"] and state.inline_reason is None:
+                    state.inline_reason = inline_reason(state.command, state.profile, response)
+                return {
+                    "ok": True,
+                    "inline_reason": state.inline_reason,
+                    "receipt": _project(response, "check", step["role"]),
+                }
             if op == "steps":
                 operation = step["operation"]
                 if operation == "literal":
@@ -387,6 +388,8 @@ def run_authorized_contained_test(
             effect,
             lambda: response,
             phase=phase,
+            kind=state.kind,
+            profile=state.profile,
             issued=issued is not None,
             wrapped=wrapped is not None,
             timeout=timeout_seconds,

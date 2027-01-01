@@ -63,7 +63,7 @@ def test_malformed_reason_does_not_retry_a_block() -> None:
 
 def test_receipt_check_only_discloses_resume_presence(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard import native_restricted_pytest
-    from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt
+    from tests.restricted_native_clients import check_receipt
 
     def ask(operation, payload, expected):
         assert operation == "contained_expectation"
@@ -389,8 +389,13 @@ def test_a_wrapped_retry_stays_in_the_original_project(
     directory = directory.resolve(strict=True)
     chosen = workspace if project == "same" else directory
     original, core = "wrapped request", "planned request"
-    original_receipt = {"fixture": "original"}
-    planned_receipt = {"fixture": "planned"}
+    original_receipt = {
+        "decision": "deny",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_pytest_readonly_containment_required",
+        "required_execution_profile": "pytest-readonly-v2",
+    }
+    planned_receipt = dict(original_receipt) if fresh else {"decision": "deny", "policy_action": "review"}
     asked: list[tuple[object, object]] = []
     prepared: list[tuple[Path, Path]] = []
     entered: list[tuple[Path, Path]] = []
@@ -412,15 +417,6 @@ def test_a_wrapped_retry_stays_in_the_original_project(
         entered.append((workspace, cwd))
         return 0
 
-    def check(_kind, _profile, _command, response, *, role, mode="live", issued=False):
-        assert role == "planned"
-        if response is original_receipt:
-            assert mode == "live"
-            return "finish"
-        assert response is planned_receipt
-        assert mode == "initial"
-        return "finish" if fresh else "reject" if issued else "original"
-
     monkeypatch.setattr(sink, "runs_from_workspace", lambda *_args: False)
     monkeypatch.setattr(
         sink,
@@ -436,7 +432,6 @@ def test_a_wrapped_retry_stays_in_the_original_project(
     monkeypatch.setattr(sink, "read_program_preflight", lambda _text: ([core], None, None, {}))
     monkeypatch.setattr(sink, "read_program_kind", lambda *_args: "pytest")
     monkeypatch.setattr(sink, "prepare_restricted_pytest", prepare)
-    monkeypatch.setattr(sink, "check_receipt", check)
     monkeypatch.setattr(sink, "run_restricted_pytest", execute)
 
     payload: dict[str, object] = {"cwd": str(workspace), "tool_input": {"command": original}}

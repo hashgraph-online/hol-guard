@@ -156,6 +156,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
         }
         let kind = result["kind"].as_str();
         let table = runner_rechecks();
+        let mut prepared = facts.clone();
         let mut failed = result["failed"] == true;
         if !failed {
             let name = kind
@@ -168,6 +169,8 @@ impl<R: BufRead, W: Write> Session<R, W> {
                 "test_plan":matches!(name,"vitest" | "node_test"),
                 "capability":!matches!(name,"git" | "pytest")
             }))?;
+            prepared["kind"] = json!(name);
+            prepared["profile"] = plan["profile"].clone();
             failed = plan["failed"].as_bool().ok_or(INVALID)?;
             if !failed && plan["prepared"].as_bool() != Some(name != "pytest") {
                 return Err(INVALID.into());
@@ -185,6 +188,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
             });
         }
         let name = kind.ok_or(INVALID)?;
+        let facts = &prepared;
         self.check_step(
             if package { "package" } else { "planned" },
             "initial",
@@ -281,8 +285,22 @@ impl<R: BufRead, W: Write> Session<R, W> {
         )
     }
 
+    fn receipt_action(&mut self, role: &str, mode: &str, facts: &Value) -> Result<Value, String> {
+        let mut reply =
+            self.call(json!({"op":"check","role":role,"inline":facts["kind"]=="inline_eval"}))?;
+        reply["kind"] = facts["kind"].clone();
+        reply["profile"] = facts["profile"].clone();
+        guard_command::contained_expectation::worker_receipt_step(
+            &reply,
+            role,
+            mode,
+            facts["issued"].as_bool().ok_or(INVALID)?,
+        )
+        .map_err(|_| INVALID.into())
+    }
+
     fn check_step(&mut self, role: &str, mode: &str, facts: &Value) -> Result<(), String> {
-        let reply = self.call(json!({"op":"check","role":role,"mode":mode}))?;
+        let reply = self.receipt_action(role, mode, facts)?;
         let action = reply["action"].as_str().ok_or(INVALID)?;
         if action == "finish" {
             return Ok(());
@@ -291,7 +309,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
             return Err(INVALID.into());
         }
         self.call(json!({"op":action}))?;
-        if self.call(json!({"op":"check","role":role,"mode":"live"}))?["action"] != "finish" {
+        if self.receipt_action(role, "live", facts)?["action"] != "finish" {
             return Err(INVALID.into());
         }
         Ok(())

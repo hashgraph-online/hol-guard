@@ -40,6 +40,46 @@ def workspace_receipt(**changes: object) -> dict[str, object]:
     return value | changes
 
 
+def check_receipt(
+    kind: str,
+    plan_profile: str | None,
+    command: list[str],
+    response: object,
+    *,
+    role: str = "planned",
+    mode: str = "live",
+    issued: bool = False,
+) -> str:
+    """Ask the planner to bind a fresh receipt without forwarding approval details."""
+    from codex_plugin_scanner.guard.native_restricted_pytest import restricted_native as ask
+    from codex_plugin_scanner.guard.runtime.contained_test_request import _project, _reject, _verification_failure
+
+    if not isinstance(response, Mapping):
+        raise _reject()
+    receipt = _project(response, "check", role)
+
+    try:
+        answer = ask(
+            "contained_expectation",
+            {
+                "kind": kind,
+                "plan_profile": plan_profile,
+                "command": command,
+                "check": {"role": role, "receipt": receipt},
+                "step": {"mode": mode, "issued": issued},
+            },
+            dict,
+        )
+    except RestrictedPytestError as error:
+        raise _verification_failure(response) from error
+    if not isinstance(answer, dict) or set(answer) != {"action"}:
+        raise _verification_failure(response)
+    action = answer["action"]
+    if not isinstance(action, str) or action not in ("finish", "original", "anchor", "reject"):
+        raise _verification_failure(response)
+    return action
+
+
 def receipt_route(response: object) -> str:
     """Read the native route without sending command text or approval details."""
     from codex_plugin_scanner.guard.native_restricted_pytest import restricted_native as ask
@@ -206,6 +246,8 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
         )
     else:
         reason = _EXPECTATIONS[(kind, plan_profile)]
+    if "check" not in fields:
+        return {"reason": reason, "profile": _PROFILES[reason]}
     check = fields["check"]
     receipt = check["receipt"]
     if receipt.get("observe_mode", False) is not False:
