@@ -14,14 +14,14 @@ from typing import TYPE_CHECKING, Any
 
 from .approval_gate import ApprovalGateGrant, validate_grant
 from .cli.commands_lifecycle_gate import LifecycleGateRequirement, lifecycle_authority_home
-from .codex_hook_file_integrity import hook_validation_deadline
+from .codex_hook_file_integrity import check_hook_validation_deadline, hook_validation_deadline
 from .codex_hook_manifest import CODEX_AUTHORITY_REPAIR_ACTION, PreparedCodexHookRepair
 from .codex_hook_recovery import (
     _commit_observation,
+    _error,
     _publication,
     assert_legacy_publication,
     hook_publication_pending,
-    publication_binding,
     recover_hook_publication,
 )
 from .native_owned import CodexInstallOwner, require_codex_install_owner
@@ -203,10 +203,12 @@ def _session(
     plan, deadline = auth.plan, auth.deadline_monotonic
     owner: CodexInstallOwner | None = None
     observation: dict[str, object] | None = None
+    published: dict[str, Any] | None = None
+    stamp = 0.0
     recover = committed = False
 
     def perform(step: dict[str, Any]) -> object:
-        nonlocal pending, owner, proof, started, observation, recover, committed
+        nonlocal pending, owner, proof, started, observation, recover, committed, published, stamp
         op = step["op"]
         if op == "owner":
             require_deadline(deadline)
@@ -227,7 +229,7 @@ def _session(
                 fields = {"current_subject": plan.subject()}
             elif step["binding"] == "legacy":
                 checked = plan._checked()
-                assert_legacy_publication(pending, owner.operation_id, checked["payload"])
+                assert_legacy_publication(pending, owner.operation_id, checked["payload"], step["fields"])
                 fields = {"current_subject": checked["subject"]}
             else:
                 fields = {**plan._fields(), "repair_identity": pending.binding[0]}
@@ -255,12 +257,25 @@ def _session(
             )
         elif op == "compare":
             return plan.compare(step["stage"], auth.approved_subject, _INVERSE_DEADLINE.get() or deadline)
-        elif op == "publish" and pending is None and mode == "publish":
+        elif op == "publish" and pending is None and published is None and mode == "publish":
             stamp = time.monotonic()
             result = _write(auth, stamp, "repair_publish", prepare_inverse=True, bound_receipt=True)
-            pending = PendingCodexHookRepair(auth, publication_binding(result), stamp)
+            if not isinstance(result, dict):
+                raise _error("invalid")
+            published = result
+            marker = step["marker"]
+            return {
+                "count": len(result),
+                marker: result.get(marker) is True,
+                **{key: isinstance(result[key], str) for key in step["fields"] if key in result},
+            }
+        elif op == "refuse":
+            raise _error(step["reason"])
+        elif op == "bind" and published is not None and pending is None:
+            check_hook_validation_deadline()
+            pending = PendingCodexHookRepair(auth, tuple(published[k] for k in step["fields"]), stamp)
+            published = None
             recover = True
-            return len(pending.binding)
         elif op == "apply" and pending and mode == "publish":
             _publish_repair_manifest(pending)
         elif op == "observe" and pending and mode == "verify":
@@ -290,8 +305,19 @@ def _session(
 
     try:
         with inverse_recovery_budget(deadline), hook_validation_deadline(deadline):
-            request: dict[str, object] = {"mode": mode, "count": None if pending is None else len(pending.binding)}
-            result = session("repair-session", deadline, request, lambda step: {"value": perform(step)}, limit=65536)
+            request: dict[str, object] = {
+                "mode": mode,
+                "count": None if pending is None else len(pending.binding),
+                "receipts": True,
+            }
+            result = session(
+                "repair-session",
+                deadline,
+                request,
+                lambda step: {"value": perform(step)},
+                limit=65536,
+                feature="repair-session-v2",
+            )
             if not committed and (mode in ("verify", "commit") or result != {"done": True}):
                 require_deadline(deadline)
                 raise TransitionError("native_transition_invalid")
