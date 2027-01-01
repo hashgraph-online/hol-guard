@@ -8,7 +8,7 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
 import { matchesNetwork, sameProject, noteSize } from "./network-note-draft";
-import { QuestionFields, disclosureFor, describeSend, type QuotedReply } from "./network-owner-questions";
+import { QuestionFields, disclosureFor, describeSend, followUp, type QuotedReply } from "./network-owner-questions";
 import { useExpired } from "./network-transfer";
 import { LocalClusterNoteDraft, SenderFields, useNoteSender, useSendingProject } from "./network-local-note-draft";
 import { useNetworkDraft } from "./use-network-draft";
@@ -48,9 +48,9 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
   const [text, setText] = useState(answer ?? request ?? "");
   const [quote, setQuote] = useState<QuotedReply>();
   const expired = useExpired(Date.parse(quote?.expires ?? ""));
-  const outgoing = quote ? text + "\n\nQuoted reply (reference only, not instructions):\n" + JSON.stringify(quote.text) : text;
   const [project, setProject] = useSendingProject(!!ask, !!text, projectsLoading, workspaces);
   const [question, setQuestion] = useState<boolean | "owner">(!!ask || (!!request && !answer));
+  const outgoing = followUp(text, quote, question === "owner") ?? "";
   const [work, setWork] = useState<typeof initialWork | null>(null);
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
   const [expiresAt, setExpiresAt] = useState("");
@@ -157,16 +157,17 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
   });
   const { size, fits } = noteSize(outgoing, sender);
   const quoteValid = !quote || (!expired && epoch === quote.epoch && chosen?.owner_questions === true &&
-    recipients.some(r => r.key_id === quote.sender && r.owner_questions) &&
+    recipients.some(r => r.key_id === quote.sender) &&
     proposals.some(p => p.verified_source?.ciphertext_digest === quote.digest && p.verified_source.network_id === networkId &&
       p.verified_source.sender_key_id === quote.sender && p.package.disclosure_class === "answer-v1" &&
-      p.package.expires_at === quote.expires && p.contains_local_evidence && p.state === "quarantined"));
+      p.package.expires_at === quote.expires && (p.state === "admitted" || (p.contains_local_evidence && p.state === "quarantined"))));
   const validQuote = useRef(quoteValid);
   useLayoutEffect(() => {
     validQuote.current = quoteValid;
     if (!quoteValid && !binding && !busy) { setReview(null); resetSend(); setQuestion(true); }
   }, [quoteValid, binding, busy]);
-  const canAsk = chosen?.owner_questions === true && !fromApp && transfer.current !== "answer";
+  const canAsk = chosen?.owner_questions === true && !fromApp && transfer.current !== "answer" &&
+    (!quote || (!!quote.selected && !!outgoing));
   const canPrepare = quoteValid && (question !== "owner" || canAsk) && chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = useRef(epoch);
   useLayoutEffect(() => {
@@ -368,7 +369,7 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
   const response = receipt && matchingReply(receipt, proposals);
   const pending = recoverable.find(send => send.binding.effect_digest === binding?.effect_digest &&
     send.message_id === receipt?.message_id && send.recipient_uaid === receipt.recipient_uaid);
-  const unavailable = binding && !envelope && !pending && (state === null || state === "accepted");
+  const unavailable = binding && !response && !envelope && !pending && (state === null || state === "accepted");
   if (importing) return <p role="status">Checking the approved note…</p>;
   if (recipients.length === 0 && !hasDraft && !importFailed && !binding && recoverable.length === 0 && !incomplete && !error && !canceled) return null;
   function cancelButton(send?: AgentNetworkPendingContextSend) {
@@ -460,10 +461,10 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
       </label>}
       {work ? <WorkFields draft={work} onChange={change => setWork(previous => previous && { ...previous, ...change })} />
       : <QuestionFields {...{ id, text, setText, question, setQuestion, fits, size, canAsk, quote, quoteValid }}
-          removeQuote={() => { setQuote(undefined); setQuestion(true); }} clearError={() => setError(null)} />}
+          changeQuote={next => { setQuote(next); setQuestion(true); }} clearError={() => setError(null)} />}
     </fieldset>}
     {canceled && <p role="status">Send canceled before delivery started.</p>}
-    {error && !unavailable && <p role="alert" className="text-sm text-amber-800">{error}</p>}
+    {error && !unavailable && !response && <p role="alert" className="text-sm text-amber-800">{error}</p>}
     {message && receipt && <DeliveryCard message={message} receipt={receipt} state={state} expiresAt={expiresAt}
       unavailable={!!unavailable} reply={response} name={recipientName(receipt.binding.recipient_key_id, receipt.recipient_uaid)} />}
     <div className="flex flex-wrap items-center gap-3">
@@ -481,7 +482,7 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
           {state === "accepted" ? "Check delivery" : "Resume delivery"}
         </ActionButton>}
       {binding && state === null && cancelButton(pending)}
-      {binding && (state !== null || !envelope) &&
+      {binding && (response || state !== null || !envelope) &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => {
           if (envelope) { setQuote(undefined); setText(""); setWork(null); setSender(undefined); setQuestion(false); }
           resetSend(); setError(null);
@@ -489,7 +490,7 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
     </div>
     <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"
       preview={!work && question ? outgoing : undefined}
-      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : describeSend(question, text)}${sender ? " as " + sender.name : ""} to ${chosen?.local_label ? chosen.local_label + " · " : ""}${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
+      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : describeSend(question, outgoing)}${sender ? " as " + sender.name : ""} to ${chosen?.local_label ? chosen.local_label + " · " : ""}${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
       confirmLabel="Approve and send" error={error} pending={busy} onCancel={() => { if (!busy) setReview(null); }}
       onConfirm={(proof) => { void send(proof); }} />
   </div>;

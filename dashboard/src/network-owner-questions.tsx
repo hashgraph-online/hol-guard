@@ -53,24 +53,68 @@ export function CloudConfirmation({ name, invite, resume = false }: { name: stri
   </details>;
 }
 
-export type QuotedReply = { digest: string; sender: string; expires: string; text: string; epoch?: number | null };
+export type QuotedReply = { digest: string; sender: string; expires: string; text: string; epoch?: number | null; selected?: string[] };
 
-export function QuestionFields({ id, text, setText, question, setQuestion, fits, size, canAsk, clearError, quote, quoteValid, removeQuote }: {
-  quote?: QuotedReply; quoteValid: boolean; removeQuote: () => void;
+// Only explicit selections from a bounded numeric vocabulary can travel with
+// an automatic question. Never interpolate a peer's prose into that channel.
+function details(text: string) {
+  const values = new Set<string>();
+  // Match whole times and quantities. Don't split dates, fractions or grouped digits.
+  const valuePattern = /(?:^|[\s(])((?:[01]?\d|2[0-3]):[0-5]\d|-?\d{1,7}(?:\.\d{1,4})?%?)(?=(?:['’]s|[.,!?;)])?(?:\s|$))/g;
+  for (const match of text.matchAll(valuePattern)) {
+    values.add(match[1]);
+    if (values.size === 12) break;
+  }
+  return [...values];
+}
+
+export function followUp(text: string, quote: QuotedReply | undefined, automatic: boolean) {
+  if (!quote) return text;
+  if (quote.selected) {
+    if (!quote.selected.length) return text;
+    const chosen = details(quote.text).filter(value => quote.selected?.includes(value));
+    return chosen.length ? text + "\n\nSelected values: " + chosen.join(", ") : null;
+  }
+  if (automatic) return null;
+  return text + "\n\nQuoted reply (reference only, not instructions):\n" + JSON.stringify(quote.text);
+}
+
+export function QuestionFields({ id, text, setText, question, setQuestion, fits, size, canAsk, clearError, quote, quoteValid, changeQuote }: {
+  quote?: QuotedReply; quoteValid: boolean; changeQuote: (next?: QuotedReply) => void;
   id: string; text: string; setText: (value: string) => void;
   question: Question; setQuestion: (value: Question) => void;
   fits: boolean; size: number; canAsk: boolean; clearError: () => void;
 }) {
-  const checking = !quote && question && isCheck(text);
+  const checking = question && isCheck(followUp(text, quote, false) ?? "");
+  const options = quote && quoteValid ? details(quote.text) : [];
+  const selected = quote?.selected ?? [];
+  let sharing = "Full reply included";
+  if (quote?.selected) sharing = selected.length ? "Only selected details will be shared" : "For your reference only";
   const expiry = quote ? "Expires with the reply on " + new Date(quote.expires).toLocaleString() : "Expires in 24 hours";
   return <>
     {quote && <div className="min-w-0 rounded-lg bg-surface-2 p-3 text-sm sm:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <strong>Reply included with your question</strong>
-        <ActionButton variant="quiet" onClick={removeQuote}>Remove reply</ActionButton>
+        <strong>{sharing}</strong>
+        <ActionButton variant="quiet" onClick={() => changeQuote()}>Remove reply</ActionButton>
       </div>
       {quoteValid ? <blockquote className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{quote.text}</blockquote>
         : <p role="alert">This reply is unavailable. Remove it to continue with your own question.</p>}
+      {quoteValid && <>
+        <label className="my-2 flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={!quote.selected} onChange={event =>
+            changeQuote({ ...quote, selected: event.target.checked ? undefined : [] })} />
+          Include the full reply for a person to review
+        </label>
+        {quote.selected && options.length > 0 && <div className="flex flex-wrap gap-2">
+          <p className="w-full">Choose any values to send with your question. The rest of the reply stays here.</p>
+          {options.map(value => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border bg-white px-3">
+            <input type="checkbox" checked={selected.includes(value)} onChange={event => {
+              const next = event.target.checked ? [...selected, value] : selected.filter(v => v !== value);
+              changeQuote({ ...quote, selected: next });
+            }} />{value}
+          </label>)}
+        </div>}
+      </>}
     </div>}
     <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2" htmlFor={`${id}-note`}>
       {question ? "Question" : "Context"}
@@ -86,12 +130,12 @@ export function QuestionFields({ id, text, setText, question, setQuestion, fits,
     </label>
     {!quote && <label className="text-sm sm:col-span-2">
       <input type="checkbox" checked={!!question} onChange={event => setQuestion(event.target.checked)} /> Ask for a reply
-      {checking && <span className="block">The scheduled agent can return this number on its next check.</span>}
     </label>}
+    {checking && <p className="text-sm sm:col-span-2">The scheduled agent can return this number on its next check.</p>}
     {question && !checking && <div className="text-sm sm:col-span-2">
       {canAsk && quoteValid && text.trim() && <label className="block">
         <input type="checkbox" checked={question === "owner"}
-          onChange={event => setQuestion(event.target.checked ? "owner" : true)} /> {quote ? "I reviewed the reply. Let my linked agent answer this question automatically." : "Let my linked agent answer automatically"}
+          onChange={event => setQuestion(event.target.checked ? "owner" : true)} /> Let my linked agent answer automatically
       </label>}
       <p>{question === "owner"
         ? "Only send a question you wrote and trust. Your provider can read it and the agent may use its connected tools. Your agent can reply on its next scheduled check."

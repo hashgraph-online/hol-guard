@@ -1,4 +1,5 @@
 import { ActionButton, Badge } from "./approval-center-primitives";
+import { useExpired } from "./network-transfer";
 import type { AgentNetworkContextProposal, AgentNetworkDeliveryState, AgentNetworkPendingContextSend } from "./guard-api";
 
 export const deliveryLabels: Record<AgentNetworkDeliveryState, string> = {
@@ -15,7 +16,10 @@ export function DeliveryDeadline({ value }: { value?: string }) {
   </p>;
 }
 
-function pendingLabel(send: AgentNetworkPendingContextSend) {
+function PendingLabel({ send }: { send: AgentNetworkPendingContextSend }) {
+  const deadline = Date.parse(send.expires_at ?? "");
+  const expired = useExpired(deadline);
+  if (expired && Number.isFinite(deadline)) return "Deadline passed · check receipt";
   if (send.state === "accepted") return deliveryLabels.accepted;
   if (send.can_cancel === true) return "Waiting to send";
   return "Waiting for send confirmation";
@@ -32,7 +36,7 @@ export function PendingSends({ sends, recipientName, disabled, check, cancelButt
   return <ul aria-label="Pending context sends" className="space-y-2">
     {sends.map(send => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
       <span className="break-all">{recipientName(send.binding.recipient_key_id, send.recipient_uaid)}</span>
-      <Badge tone="info">{pendingLabel(send)}</Badge>
+      <Badge tone="info"><PendingLabel send={send} /></Badge>
       <DeliveryDeadline value={send.expires_at} />
       <ActionButton variant="quiet" disabled={disabled} onClick={() => check(send)}>
         {send.state === "accepted" ? "Check delivery" : "Resume delivery"}
@@ -48,7 +52,8 @@ export function matchingReply(receipt: Receipt, proposals: AgentNetworkContextPr
   return proposals.find(p => p.verified_source?.ciphertext_digest &&
     p.verified_source.network_id === receipt.binding.network_id &&
     p.verified_source.sender_key_id === receipt.binding.recipient_key_id &&
-    p.package.disclosure_class === "answer-v1" && p.package.package_id === "answer-" + receipt.message_id);
+    p.package.disclosure_class === "answer-v1" && p.package.package_id === "answer-" + receipt.message_id &&
+    (p.state === "admitted" || (p.state === "quarantined" && p.contains_local_evidence)));
 }
 
 function ReplyLink({ reply, name }: { reply: AgentNetworkContextProposal; name: string }) {
@@ -70,10 +75,15 @@ export function DeliveryCard({ message, receipt, state, expiresAt, unavailable, 
   reply?: AgentNetworkContextProposal;
   name: string;
 }) {
-  if (reply) return <ReplyLink reply={reply} name={name} />;
+  const afterDeadline = useExpired(Date.parse(expiresAt));
+  let status = message;
+  if (!unavailable && (state === null || state === "accepted")) {
+    if (reply) status = "Replied · device receipt unverified";
+    else if (expiresAt && afterDeadline) status = "Deadline passed · check receipt";
+  }
   return <div role="status" aria-atomic="true">
-    <p className="mb-2 break-all text-sm">To <bdi>{name}</bdi></p>
-    <Badge tone={state === "peer_verified" ? "success" : "info"}>{message}</Badge>
+    {reply ? <ReplyLink reply={reply} name={name} /> : <p className="mb-2 break-all text-sm">To <bdi>{name}</bdi></p>}
+    <Badge tone={state === "peer_verified" ? "success" : "info"}>{status}</Badge>
     {!unavailable && state && state !== "expired" && <>
       <ol aria-label="Delivery progress" className="my-3 flex items-start gap-2 text-xs font-medium text-slate-700">
         {["Encrypted", "Relayed", "Received on device"].map((label, index) => {
@@ -85,10 +95,10 @@ export function DeliveryCard({ message, receipt, state, expiresAt, unavailable, 
         })}
       </ol>
       <p className="text-sm text-slate-700">
-        {state === "peer_verified" && "The receiving device signed a receipt for this message. It may still be unread."}
-        {state === "accepted" && "Waiting for the receiving device to confirm delivery. You can leave this screen and check again later."}
+        {state === "peer_verified" && "The receiving device signed a receipt for this message."}
+        {state === "accepted" && !reply && !afterDeadline && "Waiting for the receiving device to confirm delivery. You can leave this screen and check again later."}
         {state === "acknowledged" && "Guard could not verify a receipt from the receiving device."}
-        {state !== "accepted" && " Guard cannot tell whether the app opened this message."}
+        {state !== "accepted" && !reply && " Guard cannot tell whether the app opened this message."}
         {" "}Saving context and running work require separate approval.
       </p>
     </>}

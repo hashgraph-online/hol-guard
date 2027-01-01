@@ -72,6 +72,7 @@ export function useNoteSender(setError: (message: string | null) => void) {
 
 export function SenderFields({ profiles, sender, setSender, loadingNames, loadNames, label, clearError }:
   ReturnType<typeof useNoteSender> & { clearError: () => void }) {
+  const nameAction = profiles ? "Refresh names" : "Include a work name";
   return <div className="flex min-w-0 flex-wrap items-end gap-2 text-sm sm:col-span-2">
     {profiles && profiles.profiles.length > 0 && <label className="grid min-w-0 flex-auto basis-48 gap-1 font-medium">
       Work name
@@ -86,7 +87,7 @@ export function SenderFields({ profiles, sender, setSender, loadingNames, loadNa
       </select>
     </label>}
     <ActionButton variant="quiet" disabled={loadingNames} onClick={() => void loadNames()}>
-      {loadingNames ? "Checking names…" : profiles ? "Refresh names" : "Include a work name"}
+      {loadingNames ? "Checking names…" : nameAction}
     </ActionButton>
     {sender && <p role="status" className="w-full min-w-0 [overflow-wrap:anywhere]">
       {label({ id: sender.profile_id, name: sender.name }) !== sender.name &&

@@ -88,7 +88,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     localNetworks.find((network) => network.network_id === routeNetworkId);
   const selectedNetwork = statusUnavailable ? undefined : savedNetwork;
   const inboxes = status?.recovery_required ? undefined : selectedNetwork?.context_recipients;
-  const linkedInboxes = inboxes?.length ? <LinkedInboxes recipients={inboxes} open={() => openContext()}
+  const linkedInboxes = inboxes?.length ? <LinkedInboxes network={selectedNetwork?.network_id} recipients={inboxes} open={() => openContext()}
     ask={selectedNetwork?.mls_epoch_update_required ? undefined : ask => showContext({ ask })} /> : null;
   const needsPeer = savedNetwork && !savedNetwork.context_recipients?.length &&
     !savedNetwork.pending_context_sends?.length && !savedNetwork.mls_epoch_update_required;
