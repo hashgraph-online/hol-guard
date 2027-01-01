@@ -29,7 +29,7 @@
   "tools": [
     {
       "name": "video_index",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "video_inspect",
