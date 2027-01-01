@@ -70,6 +70,12 @@ export type Thread = {
   requested?: boolean;
 };
 export const name = (app: string) => app.startsWith("inbox:") ? app.slice(6) : localName(app, harnessDisplayName(app));
+export const usesChat = (app: string) => app === "grok-bot" || app === "muse-cloud";
+export function destination(app: string) {
+  if (app.startsWith("inbox:")) return name(app) + " (inbox)";
+  if (usesChat(app)) return name(app) + " (live chat)";
+  return name(app);
+}
 export const replyNote = (app: string, text: string) => `Cluster reply from ${app}\n${text}`;
 export const fitsSharedNote = (app: string, text: string) =>
   new TextEncoder().encode(`Shared by ${app}\n${text}`).length <= 4096;
@@ -87,7 +93,7 @@ function Words({ text }: { text: string }) {
 
 function Earlier({ message, replies }: NonNullable<Thread["earlier"]>[number]) {
   const answers = replies.map((reply, i) => <article key={reply.app} className="space-y-2">
-    <h5 className="text-sm font-semibold">{i === replies.length - 1 && "Answer from "}{name(reply.app)}</h5>
+    <h5 className="text-sm font-semibold">{i === replies.length - 1 && "Answer from "}{destination(reply.app)}</h5>
     <Words text={reply.text} />
   </article>);
   return <>
@@ -107,7 +113,7 @@ function conversationStatus(thread: Thread, inbox?: string) {
     if (thread.participants.length === 1) return name(thread.participants[0]) + " replied";
     return "Everyone replied";
   }
-  const next = name(thread.next);
+  const next = destination(thread.next);
   if (thread.ended) {
     if (thread.brief_unavailable) return next + " couldn’t open the project note. Share it again or ask without it.";
     return "Conversation ended before " + next + " replied.";
@@ -141,7 +147,7 @@ export function Transcript({
     shown.current = thread.thread_id;
   }, [thread.thread_id]);
   const complete = !thread.next && thread.replies.length > 0;
-  const waiting = thread.next && !thread.ended ? name(thread.next) : undefined;
+  const waiting = thread.next && !thread.ended ? destination(thread.next) : undefined;
   const asked = thread.replies.length;
   const inbox = waiting ? thread.inbox_names?.[asked] : undefined;
   const extras = !!thread.note || !!thread.received_attachment;
@@ -150,7 +156,7 @@ export function Transcript({
     const last = complete && index === thread.replies.length - 1;
     return (
       <article key={thread.thread_id + reply.app} className="space-y-2">
-        <h5 className="text-sm font-semibold">{last && "Answer from "}{name(reply.app)}</h5>
+        <h5 className="text-sm font-semibold">{last && "Answer from "}{destination(reply.app)}</h5>
         <Words text={reply.text} />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           {folder && !reply.app.startsWith("inbox:") && (

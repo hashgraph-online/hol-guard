@@ -6,6 +6,17 @@ pub(crate) fn encrypt(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    // Only the approved workspace action can issue an introduction.
+    if body["context_documents"]["disclosure_class"] == "cluster-peer-v1" {
+        return (403, json!({"error":"network_peer_permission_required"}));
+    }
+    encrypt_enabled(home, body)
+}
+
+pub(in crate::agent_network_local) fn introduce(home: &Path, body: &Value) -> (u16, Value) {
+    if let Err(answer) = gate(home) {
+        return answer;
+    }
     encrypt_enabled(home, body)
 }
 
@@ -31,7 +42,10 @@ fn encryption_input(body: &Value) -> Result<EncryptionInput, (u16, Value)> {
         let delivery: guard_contracts::AgentNetworkContextDeliveryV1 =
             serde_json::from_value(input.clone()).map_err(|_| invalid())?;
         if delivery.content_key.is_some()
-            || delivery.package.disclosure_class == "work-request-v1"
+            || matches!(
+                delivery.package.disclosure_class.as_str(),
+                "work-request-v1" | "cluster-peer-v1"
+            )
             || delivery.package.validate().is_err()
             || !super::super::context::context_is_current(&delivery.package, chrono::Utc::now())
         {
@@ -74,6 +88,11 @@ pub(super) fn encrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
         Err(answer) => return answer,
     };
     let epoch = group.current_epoch();
+    if let EncryptionInput::ContextDocuments(draft) = &input {
+        if !draft.authorized_introduction(&state, &network_id, &group) {
+            return (403, json!({"error":"network_peer_permission_invalid"}));
+        }
+    }
     let Some(window) = state
         .mls_send_windows
         .get_mut(&network_id)

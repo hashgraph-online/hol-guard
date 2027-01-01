@@ -45,6 +45,7 @@ struct Inbox {
 #[serde(rename_all = "camelCase")]
 struct InboxItem {
     message_id: String,
+    same_owner_sender: Option<String>,
     envelope: AgentNetworkCiphertextEnvelopeV1,
 }
 
@@ -215,7 +216,7 @@ pub(crate) fn preview_invite(home: &Path, body: &Value) -> (u16, Value) {
 fn process_batch(
     inbox: Inbox,
     lane: InboxLane,
-    mut apply: impl FnMut(&AgentNetworkCiphertextEnvelopeV1) -> (u16, Value),
+    mut apply: impl FnMut(&InboxItem) -> (u16, Value),
     mut acknowledge: impl FnMut(&str, &Value) -> Result<(), (u16, Value)>,
 ) -> Reply {
     let mut items = inbox.items;
@@ -232,7 +233,7 @@ fn process_batch(
             deferred += 1;
             continue;
         }
-        let (status, receipt) = apply(&item.envelope);
+        let (status, receipt) = apply(&item);
         if status >= 500 {
             return Err((status, receipt));
         }
@@ -259,9 +260,14 @@ pub(super) fn poll(home: &Path, body: &Value, lane: InboxLane) -> Reply {
         process_batch(
             inbox,
             lane,
-            |envelope| match lane {
-                InboxLane::Membership => apply_relay_membership(home, envelope),
-                InboxLane::Context => apply_relay_context(home, envelope, &grant.runtime_id),
+            |item| match lane {
+                InboxLane::Membership => apply_relay_membership(home, &item.envelope),
+                InboxLane::Context => apply_relay_context(
+                    home,
+                    &item.envelope,
+                    &grant.runtime_id,
+                    item.same_owner_sender.as_deref(),
+                ),
             },
             |message_id, acknowledgment| {
                 gate(home)?;
@@ -338,7 +344,8 @@ mod tests {
         let result = process_batch(
             read_inbox(&raw).unwrap(),
             InboxLane::Membership,
-            |envelope| {
+            |item| {
+                let envelope = &item.envelope;
                 applied.push(envelope.epoch);
                 match envelope.epoch {
                     2 => (202, json!({"mls_epoch":2})),
@@ -374,7 +381,7 @@ mod tests {
         let result = process_batch(
             read_inbox(&raw).unwrap(),
             InboxLane::Context,
-            |envelope| match envelope.epoch {
+            |item| match item.envelope.epoch {
                 2 => (
                     202,
                     json!({"message_id":durable,"peer_signature":"receipt"}),
@@ -422,6 +429,7 @@ mod tests {
         assert_eq!(status, 202);
         let proposal = &mut state.context_proposals[0];
         proposal.relay_receipt = Some(ContextRelayReceipt {
+            same_owner_sender: None,
             received_epoch: None,
             runtime_id: runtime.into(),
             message_id: message.into(),
