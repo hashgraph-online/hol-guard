@@ -33,7 +33,7 @@ mod review_store;
 #[path = "worker_survivors.rs"]
 mod survivors;
 
-pub(crate) const FEATURE: &str = "worker-delivery-v40";
+pub(crate) const FEATURE: &str = "worker-delivery-v41";
 pub(crate) const COMMAND: &str = "worker-delivery";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const LIMIT: usize = 8 * 1024 * 1024;
@@ -247,6 +247,15 @@ pub(crate) fn run(mut input: impl BufRead, output: impl Write) -> Result<(), Str
     };
     let result = match facts.get("selection") {
         Some(request) => session.select(request)?,
+        None if facts.get("witness").is_some() => {
+            let witness = &facts["witness"];
+            if crate::native_admitted_call::accepted(witness.get("status")) {
+                crate::hook_review_admission_plan::record_routes(&witness["routes"], |route| {
+                    session.call(json!({"op":"record","route":route}))
+                })?;
+            }
+            json!({"finished":true})
+        }
         None if facts.get("finalize_claim").is_some() => {
             crate::hook_review_pause_op::handoff::finalize_claim(
                 &facts["finalize_claim"],

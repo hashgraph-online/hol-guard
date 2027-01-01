@@ -90,6 +90,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::repair_driver::RECEIPTS,
     crate::daemon_edge::live_session::FEATURE,
     crate::daemon_edge::live_session::WITNESS_FEATURE,
+    crate::daemon_edge::live_session::RECORD_FEATURE,
     crate::daemon_edge::live_verify::FEATURE,
     crate::local_cli_hook_grant_plan::LEGACY_FEATURE,
     crate::local_cli_hook_grant_plan::WIDENING_FEATURE,

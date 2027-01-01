@@ -155,8 +155,34 @@ pub(crate) fn record_pause(
             claimed: facts["claimed"].as_bool().ok_or(unavailable)?,
         },
     };
-    for route in request.routes() {
-        let reply = call(json!({"op":"record","route":route,"action":action}))?;
+    record_routes(&json!(request.routes()), |route| {
+        call(json!({"op":"record","route":route,"action":action}))
+    })
+}
+
+/// Advance only on a definitive unsupported-method acknowledgement. A
+/// missing, malformed or failed reply may already have committed a witness.
+pub(crate) fn record_routes(
+    routes: &Value,
+    mut call: impl FnMut(&str) -> Result<Value, String>,
+) -> Result<(), String> {
+    let invalid = "native_hook_edge_invalid_response";
+    let routes = routes.as_array().ok_or(invalid)?;
+    let mut previous = 0;
+    for route in routes {
+        let order = match route.as_str() {
+            Some("pause") => 1,
+            Some("direct") => 2,
+            Some("legacy") if previous != 0 => 3,
+            _ => return Err(invalid.into()),
+        };
+        if order <= previous {
+            return Err(invalid.into());
+        }
+        previous = order;
+    }
+    for route in routes {
+        let reply = call(route.as_str().ok_or(invalid)?)?;
         if reply["unknown"] != true {
             break;
         }

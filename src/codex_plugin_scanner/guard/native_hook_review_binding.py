@@ -195,12 +195,27 @@ def admit_accepted_call(
     pause_action: str | None = None,
 ) -> _Response:
     """Execute only the supplied store operations after the final binding check."""
-    if not routes or response is None or response.get("approval_reuse_status") != "accepted":
+    from .native_hook_direct import _DRIVER
+    from .native_stdio import driver_exchange
+
+    if not routes or response is None:
         return response
-    writer = AdmissionWriter(store, harness, payload, response["approval_reuse_status"], relay_launch)
-    for route in routes:
-        if not writer.record(route, pause_action):
-            break
+    status = response.get("approval_reuse_status")
+    writer = AdmissionWriter(store, harness, payload, status, relay_launch)
+
+    def record(step: dict[str, Any]) -> dict[str, object]:
+        if step["op"] != "record" or step["route"] not in routes:
+            return {"ok": False}
+        return {"ok": True, "unknown": writer.record(step["route"], pause_action)}
+
+    # The answer is settled. Never replay a lost exchange or revoke the
+    # decision if the witness writer is unavailable.
+    driver_exchange(
+        _DRIVER,
+        time.monotonic() + offline_availability()["cli_worker"]["delivery_seconds"],
+        {"witness": {"status": status, "routes": routes}},
+        record,
+    )
     return response
 
 

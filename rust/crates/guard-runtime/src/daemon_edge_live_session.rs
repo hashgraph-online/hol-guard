@@ -9,6 +9,7 @@ use std::io::{BufRead, Write};
 pub(crate) const COMMAND: &str = "codex-live-session";
 pub(crate) const FEATURE: &str = "codex-live-session-v1";
 pub(crate) const WITNESS_FEATURE: &str = "codex-live-session-witness-v1";
+pub(crate) const RECORD_FEATURE: &str = "codex-live-session-witness-v2";
 const INVALID: &str = "invalid_arguments";
 const LIMIT: usize = 8 * 1024 * 1024;
 
@@ -192,7 +193,14 @@ fn continue_call(
                 &fresh,
                 Some(&result),
             );
-            if routes.as_array().is_some_and(|rows| !rows.is_empty()) {
+            if admission["record"] == true {
+                crate::hook_review_admission_plan::record_routes(&routes, |route| {
+                    call(
+                        json!({"op":"witness","route":route,"workspace":review["workspace"],
+                        "status":fresh["approval_reuse_status"]}),
+                    )
+                })?;
+            } else if routes.as_array().is_some_and(|rows| !rows.is_empty()) {
                 call(
                     json!({"op":"witness","routes":routes,"workspace":review["workspace"],
                     "response":fresh}),
