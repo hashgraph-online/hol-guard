@@ -51,11 +51,11 @@ fn now() -> u64 {
 
 /// For a box whose run is refused when anything in Git's data is not known.
 pub(super) fn before_or_none(roots: &[PathBuf]) -> Result<Before, Unchecked> {
-    let mut budget = Budget::new(super::LAUNCH);
+    let budget = Budget::new(super::LAUNCH);
     let mut there = Before::default();
     for root in roots {
-        for folder in walk::git_folders(root, &mut budget, false)? {
-            let Some(found) = walk::links(&folder, &mut budget, false)? else {
+        for folder in walk::git_folders(root, &budget, false)? {
+            let Some(found) = walk::links(&folder, &budget, false)? else {
                 continue;
             };
             there.folders.push(Folder {
@@ -87,14 +87,14 @@ pub(super) fn before_within(
         ..Before::default()
     };
     let mut missed = walk::Missed::default();
-    let mut budget = Budget::new(folders);
+    let budget = Budget::new(folders);
     let there: Vec<PathBuf> = roots
         .iter()
-        .flat_map(|root| walk::git_folders_reached(root, &mut budget, false, &mut missed))
+        .flat_map(|root| walk::git_folders_reached(root, &budget, false, &mut missed))
         .collect();
-    let mut budget = Budget::new(links);
+    let budget = Budget::new(links);
     for folder in there {
-        let listed = match walk::links(&folder, &mut budget, false) {
+        let listed = match walk::links(&folder, &budget, false) {
             Ok(Some(listed)) => listed,
             Ok(None) => continue,
             Err(_) => {
@@ -113,7 +113,7 @@ pub(super) fn before_within(
         // One without a `HEAD` is no repository yet, so what it holds after
         // the run is judged as new, unless its owner already keeps hooks there.
         let unborn = folder.join("HEAD").symlink_metadata().is_err()
-            && matches!(startup::starts_a_program(&folder, &mut budget), Ok(false));
+            && matches!(startup::starts_a_program(&folder, &budget), Ok(false));
         if !unborn {
             found.folders.push(Folder {
                 path: folder.into_os_string().into_vec(),
@@ -171,11 +171,11 @@ pub(super) fn settle(
     let mut changed = Vec::new();
 
     // First the repositories that were there, which are few and matter most.
-    let mut budget = Budget::new(limit.unwrap_or(KNOWN_AFTER));
+    let budget = Budget::new(limit.unwrap_or(KNOWN_AFTER));
     for folder in &written.folders {
         let at = path(&folder.path);
         if walk::identity(&at) == Some((folder.dev, folder.ino)) && !before.contains(&at) {
-            take_links(&at, written, &mut budget, &mut quarantine, &mut missed)?;
+            take_links(&at, written, &budget, &mut quarantine, &mut missed)?;
         }
     }
 
@@ -191,17 +191,17 @@ pub(super) fn settle(
         .filter(|folder| before.contains(&path(&folder.path)))
         .map(|folder| (folder.dev, folder.ino))
         .collect();
-    let mut budget = Budget::new(limit.unwrap_or(NEW_AFTER));
+    let budget = Budget::new(limit.unwrap_or(NEW_AFTER));
     // Again after one was moved, since it may have been in front of another.
     let mut again = true;
     while again && !missed.too_large {
         again = false;
         for root in written.roots.iter().chain(&written.later).map(path) {
-            for folder in walk::git_folders_reached(&root, &mut budget, true, &mut missed) {
+            for folder in walk::git_folders_reached(&root, &budget, true, &mut missed) {
                 // Always so when the search before the run saw everything.
                 let fresh = before.is_empty() || changed_since(&folder, written.started);
                 // Also opens again what the run closed to its owner.
-                let identity = match walk::links(&folder, &mut budget, true) {
+                let identity = match walk::links(&folder, &budget, true) {
                     Ok(Some(found)) => (found.dev, found.ino),
                     Ok(None) => continue,
                     Err(unchecked) => {
@@ -214,17 +214,17 @@ pub(super) fn settle(
                 if was_there {
                     // Moved, perhaps, so its links are looked at here too.
                     if !blind.contains(&identity) {
-                        take_links(&folder, written, &mut budget, &mut quarantine, &mut missed)?;
+                        take_links(&folder, written, &budget, &mut quarantine, &mut missed)?;
                     }
                     continue;
                 }
                 if !fresh {
                     continue;
                 }
-                match startup::starts_a_program(&folder, &mut budget) {
+                match startup::starts_a_program(&folder, &budget) {
                     // It stays, without the links the run left in it.
                     Ok(false) if reached => {
-                        take_links(&folder, written, &mut budget, &mut quarantine, &mut missed)?;
+                        take_links(&folder, written, &budget, &mut quarantine, &mut missed)?;
                     }
                     Ok(false) => {}
                     Ok(true) if reached => again |= quarantine.take_repository(&folder)?,
@@ -270,7 +270,7 @@ pub(super) fn settle(
 fn take_links(
     folder: &Path,
     written: &Record,
-    budget: &mut Budget,
+    budget: &Budget,
     quarantine: &mut Quarantine,
     missed: &mut walk::Missed,
 ) -> Result<(), Unchecked> {

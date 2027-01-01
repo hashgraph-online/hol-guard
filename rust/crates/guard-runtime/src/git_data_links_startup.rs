@@ -11,7 +11,7 @@ const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
 /// Whether Git, used in `folder` or in a repository inside it, could start a
 /// program that the folder names. What cannot be judged counts.
-pub(super) fn starts_a_program(folder: &Path, budget: &mut Budget) -> Result<bool, Unchecked> {
+pub(super) fn starts_a_program(folder: &Path, budget: &Budget) -> Result<bool, Unchecked> {
     let mut pending = vec![folder.to_path_buf()];
     while let Some(directory) = pending.pop() {
         let mut entries: Vec<(Vec<u8>, PathBuf, bool)> = Vec::new();

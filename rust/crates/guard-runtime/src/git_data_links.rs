@@ -17,8 +17,8 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::{json, Value};
-
+#[path = "git_data_links_operations.rs"]
+mod operations;
 #[path = "git_data_links_move.rs"]
 mod quarantine;
 #[path = "git_data_links_reach.rs"]
@@ -30,6 +30,7 @@ mod startup;
 #[path = "git_data_links_walk.rs"]
 mod walk;
 
+pub(crate) use operations::evaluate;
 use record::Record;
 use walk::Budget;
 
@@ -87,6 +88,14 @@ pub(crate) fn begin(
     marks: Option<(&Path, &Path)>,
     owner: u32,
 ) -> Result<Begun, Unchecked> {
+    let notes = settle_first(guard_home, roots)?;
+    let record = write_down(guard_home, roots, marks, owner)?;
+    Ok(Begun { record, notes })
+}
+
+/// Settle what earlier runs left, and say what was moved. Before anything
+/// else reads Git's data, since this may move links out of it.
+pub(crate) fn settle_first(guard_home: &Path, roots: &Roots<'_>) -> Result<Vec<String>, Unchecked> {
     let caller = if roots.new_repositories {
         Caller::Pytest
     } else {
@@ -94,6 +103,16 @@ pub(crate) fn begin(
     };
     let mut notes = settle_earlier(guard_home, roots.searched, caller)?;
     notes.extend(record::take_notices(&guard_home.join(RECORDS)));
+    Ok(notes)
+}
+
+/// Write down the links Git's data holds. `None` when there is none to watch.
+pub(crate) fn write_down(
+    guard_home: &Path,
+    roots: &Roots<'_>,
+    marks: Option<(&Path, &Path)>,
+    owner: u32,
+) -> Result<Option<PathBuf>, Unchecked> {
     let reach::Before {
         folders,
         links,
@@ -105,10 +124,7 @@ pub(crate) fn begin(
         reach::before_or_none(roots.searched)?
     };
     if folders.is_empty() && links.is_empty() && !roots.new_repositories {
-        return Ok(Begun {
-            record: None,
-            notes,
-        });
+        return Ok(None);
     }
     let bytes = |paths: &[PathBuf]| {
         paths
@@ -134,10 +150,7 @@ pub(crate) fn begin(
     let path = private_directory(&directory)
         .and_then(|()| record::write(&directory, &written))
         .map_err(|error| Unchecked::new(format!("its note could not be written ({error})")))?;
-    Ok(Begun {
-        record: Some(path),
-        notes,
-    })
+    Ok(Some(path))
 }
 
 /// Check one finished run, whose processes have ended. The note stays when the
@@ -274,13 +287,13 @@ fn settle(
     written: &Record,
     bound: (usize, Duration),
 ) -> Result<Vec<String>, Unchecked> {
-    let mut budget = Budget::new(bound);
+    let budget = Budget::new(bound);
     let path = |bytes: &Vec<u8>| PathBuf::from(OsString::from_vec(bytes.clone()));
     let mut quarantine = quarantine::Quarantine::new(guard_home);
     // The whole tree again, since a run can move a Git folder or make one.
     let mut folders = Vec::new();
     for root in written.roots.iter().chain(&written.later).map(path) {
-        folders.extend(walk::git_folders(&root, &mut budget, true)?);
+        folders.extend(walk::git_folders(&root, &budget, true)?);
     }
     // A folder that was one before is one still, whatever its `HEAD` is now.
     folders.extend(written.folders.iter().filter_map(|folder| {
@@ -295,7 +308,7 @@ fn settle(
         .map(|link| (link.dev, link.ino, link.at.as_slice()))
         .collect();
     for folder in folders {
-        let Some(found) = walk::links(&folder, &mut budget, true)? else {
+        let Some(found) = walk::links(&folder, &budget, true)? else {
             continue;
         };
         for link in &found.links {
@@ -379,108 +392,6 @@ fn end_box(marker: &Path, sentinel: &Path) {
 
 #[cfg(not(target_os = "macos"))]
 fn end_box(_marker: &Path, _sentinel: &Path) {}
-
-/// Box marks for a launcher outside this runtime; no other host has any.
-fn open_marks(guard_home: &Path) -> Result<Option<(PathBuf, PathBuf)>, ()> {
-    #[cfg(target_os = "macos")]
-    return crate::contained_workspace_sink::open_for_launcher(guard_home).map(Some);
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = guard_home;
-        Ok(None)
-    }
-}
-
-fn close_marks(guard_home: &Path, marker: &Path, sentinel: &Path) {
-    #[cfg(target_os = "macos")]
-    crate::contained_workspace_sink::close_for_launcher(guard_home, marker, sentinel);
-    #[cfg(not(target_os = "macos"))]
-    let _ = (guard_home, marker, sentinel);
-}
-
-const UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
-
-/// The check as operations, for the launcher that is not this runtime.
-pub(crate) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
-    let result = match operation {
-        "git_data_links_begin" => begin_operation(input),
-        "git_data_links_settle" => settle_operation(input),
-        _ => return None,
-    };
-    Some(match result {
-        Ok(value) => json!({ "value": value }),
-        Err(message) => json!({"reason_code": UNAVAILABLE, "message": message}),
-    })
-}
-
-fn field(input: &Value, name: &str) -> Result<PathBuf, String> {
-    input
-        .get(name)
-        .and_then(Value::as_str)
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or_else(|| "Invalid Git link check request.".to_owned())
-}
-
-fn begin_operation(input: &Value) -> Result<Value, String> {
-    let guard_home = field(input, "guard_home")?;
-    let canonical = |path: PathBuf| std::fs::canonicalize(&path).unwrap_or(path);
-    let mut searched = vec![canonical(field(input, "workspace")?)];
-    if let Some((common, _)) = input
-        .get("linked_git")
-        .and_then(guard_command::restricted_pytest::linked_git_journal_scope)
-    {
-        searched.push(common);
-    }
-    let owner = input
-        .get("owner")
-        .and_then(Value::as_u64)
-        .and_then(|owner| u32::try_from(owner).ok())
-        .ok_or_else(|| "Invalid Git link check request.".to_owned())?;
-    let marks = open_marks(&guard_home)
-        .map_err(|()| "The workspace sandbox directory is unavailable.".to_owned())?;
-    let pair = marks
-        .as_ref()
-        .map(|(marker, sentinel)| (marker.as_path(), sentinel.as_path()));
-    let roots = Roots {
-        searched: &searched,
-        later: &[],
-        new_repositories: input.get("new_repositories") == Some(&Value::Bool(true)),
-    };
-    let begun = begin(&guard_home, &roots, pair, owner).map_err(|unchecked| {
-        if let Some((marker, sentinel)) = pair {
-            close_marks(&guard_home, marker, sentinel);
-        }
-        if unchecked.too_large {
-            // The next hook asks about this folder instead of refusing it.
-            guard_command::contained_box_fit::record_too_large(&guard_home, &searched[0]);
-        }
-        format!(
-            "HOL Guard did not run this command: it could not check Git's data first: {}.",
-            unchecked.detail
-        )
-    })?;
-    let text = |path: Option<&PathBuf>| path.map(|path| path.to_string_lossy().into_owned());
-    Ok(json!({
-        "record": text(begun.record.as_ref()),
-        "marker": text(marks.as_ref().map(|marks| &marks.0)),
-        "sentinel": text(marks.as_ref().map(|marks| &marks.1)),
-        "notes": begun.notes,
-    }))
-}
-
-fn settle_operation(input: &Value) -> Result<Value, String> {
-    let guard_home = field(input, "guard_home")?;
-    if let (Ok(marker), Ok(sentinel)) = (field(input, "marker"), field(input, "sentinel")) {
-        close_marks(&guard_home, &marker, &sentinel);
-    }
-    let notes = match field(input, "record") {
-        Ok(record) => finish(&guard_home, &record)
-            .map_err(|unchecked| unchecked_message(&unchecked.detail))?,
-        Err(_) => Vec::new(),
-    };
-    Ok(json!({ "notes": notes }))
-}
 
 /// What the reader is told when a run's result could not be checked.
 pub(crate) fn unchecked_message(detail: &str) -> String {

@@ -6,6 +6,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use nix::dir::Dir;
@@ -20,23 +21,28 @@ const DIRECTORY: OFlag = OFlag::O_RDONLY
     .union(OFlag::O_NOFOLLOW)
     .union(OFlag::O_CLOEXEC);
 
-/// The entries and time one check may spend.
+/// The entries and time one check may spend, over all its threads.
 pub(super) struct Budget {
-    left: usize,
+    left: AtomicUsize,
     deadline: Instant,
 }
 
 impl Budget {
     pub(super) fn new((entries, time): (usize, Duration)) -> Self {
         Self {
-            left: entries,
+            left: AtomicUsize::new(entries),
             deadline: Instant::now() + time,
         }
     }
 
-    pub(super) fn spend(&mut self) -> Result<(), Unchecked> {
-        self.left = self.left.saturating_sub(1);
-        if self.left == 0 || Instant::now() > self.deadline {
+    pub(super) fn spend(&self) -> Result<(), Unchecked> {
+        // Never below nothing: a search may go on after it ran out.
+        let spent = |left: usize| left.checked_sub(1);
+        let left = self
+            .left
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, spent)
+            .unwrap_or(0);
+        if left <= 1 || Instant::now() > self.deadline {
             return Err(Unchecked {
                 too_large: true,
                 detail: "the folder holds more than can be checked in time".to_owned(),
@@ -83,7 +89,7 @@ const SEARCHED_LAST: &[&str] = &["node_modules", "target", ".venv", "venv"];
 /// folder a run closed to its owner is opened again so it can be searched.
 pub(super) fn git_folders(
     root: &Path,
-    budget: &mut Budget,
+    budget: &Budget,
     repair: bool,
 ) -> Result<Vec<PathBuf>, Unchecked> {
     search(
@@ -99,7 +105,7 @@ pub(super) fn git_folders(
 /// left out is added to `missed`.
 pub(super) fn git_folders_reached(
     root: &Path,
-    budget: &mut Budget,
+    budget: &Budget,
     repair: bool,
     missed: &mut Missed,
 ) -> Vec<PathBuf> {
@@ -127,7 +133,7 @@ type Problem<'a> =
 
 fn search(
     root: &Path,
-    budget: &mut Budget,
+    budget: &Budget,
     repair: bool,
     problem: &mut Problem<'_>,
     closed: &HashSet<PathBuf>,
@@ -286,7 +292,7 @@ pub(super) struct FoundLinks {
 /// Every link inside the Git folder `folder`. `None` when it is not there.
 pub(super) fn links(
     folder: &Path,
-    budget: &mut Budget,
+    budget: &Budget,
     repair: bool,
 ) -> Result<Option<FoundLinks>, Unchecked> {
     let descriptor = match open(folder) {
@@ -299,18 +305,81 @@ pub(super) fn links(
     };
     let stat = fstat(&descriptor).map_err(|_| unreadable(folder))?;
     let mut links = Vec::new();
-    let mut pending: Vec<Vec<u8>> = vec![Vec::new()];
-    while let Some(relative) = pending.pop() {
+    let mut level = vec![Vec::new()];
+    while !level.is_empty() {
+        let read = |part: &[Vec<u8>]| links_in(folder, descriptor.as_fd(), part, budget, repair);
+        let mut below = Vec::new();
+        for part in shared(&level, &read) {
+            let (found, folders) = part?;
+            links.extend(found);
+            below.extend(folders);
+        }
+        level = below;
+    }
+    let (dev, ino) = numbers(&stat);
+    Ok(Some(FoundLinks {
+        descriptor,
+        dev,
+        ino,
+        links,
+    }))
+}
+
+/// More threads than this gained little when measured.
+const THREADS: usize = 4;
+/// Fewer folders than this for each thread are not worth a thread.
+const LEAST: usize = 32;
+
+/// The links some folders hold, and the folders right below them.
+type Level = Result<(Vec<FoundLink>, Vec<Vec<u8>>), Unchecked>;
+
+/// Read one level of folders on several threads, in the order of `level`. A
+/// repository's loose objects lie in hundreds of folders beside each other.
+fn shared(level: &[Vec<u8>], read: &(impl Fn(&[Vec<u8>]) -> Level + Sync)) -> Vec<Level> {
+    let threads = THREADS.min(level.len() / LEAST);
+    if threads < 2 {
+        return vec![read(level)];
+    }
+    std::thread::scope(|scope| {
+        let running: Vec<_> = level
+            .chunks(level.len().div_ceil(threads))
+            .map(|part| {
+                let named = std::thread::Builder::new().name("git-links".to_owned());
+                (part, named.spawn_scoped(scope, move || read(part)))
+            })
+            .collect();
+        running
+            .into_iter()
+            .map(|(part, thread)| match thread {
+                Ok(thread) => thread.join().unwrap_or_else(|_| {
+                    Err(Unchecked::new("the search did not finish".to_owned()))
+                }),
+                Err(_) => read(part),
+            })
+            .collect()
+    })
+}
+
+fn links_in(
+    folder: &Path,
+    descriptor: BorrowedFd<'_>,
+    level: &[Vec<u8>],
+    budget: &Budget,
+    repair: bool,
+) -> Level {
+    let mut links = Vec::new();
+    let mut below = Vec::new();
+    for relative in level {
         let parts: Vec<&[u8]> = relative
             .split(|byte| *byte == b'/')
             .filter(|part| !part.is_empty())
             .collect();
-        let here = folder.join(OsStr::from_bytes(&relative));
-        let directory = match open_below(descriptor.as_fd(), &parts) {
+        let here = folder.join(OsStr::from_bytes(relative));
+        let directory = match open_below(descriptor, &parts) {
             Ok(directory) => directory,
             Err(Errno::ENOENT | Errno::ENOTDIR | Errno::ELOOP) => continue,
             Err(_) if repair && reopen(&here, 0o700) => {
-                open_below(descriptor.as_fd(), &parts).map_err(|_| unreadable(&here))?
+                open_below(descriptor, &parts).map_err(|_| unreadable(&here))?
             }
             Err(_) => return Err(unreadable(&here)),
         };
@@ -329,19 +398,13 @@ pub(super) fn links(
             }
             at.extend_from_slice(name.as_bytes());
             if is_directory {
-                pending.push(at);
+                below.push(at);
             } else if let Some((dev, ino)) = link {
                 links.push(FoundLink { at, dev, ino });
             }
         }
     }
-    let (dev, ino) = numbers(&stat);
-    Ok(Some(FoundLinks {
-        descriptor,
-        dev,
-        ino,
-        links,
-    }))
+    Ok((links, below))
 }
 
 /// A name, whether it is a folder, and a link's device and inode.

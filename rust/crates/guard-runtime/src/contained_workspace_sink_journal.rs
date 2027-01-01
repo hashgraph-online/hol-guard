@@ -167,53 +167,53 @@ impl Keeper {
     }
 }
 
-/// Runs `run`, a box that writes `root` in place, between a snapshot and
-/// its settling. In a linked worktree, `linked_git` names the shared `.git`
-/// whose refs, reflogs, objects and admin entry the box may also write; those
-/// are snapshotted too, under the same group. Without a keeper the run is not
-/// journaled: the runtime's own probes write nothing in the workspace.
+/// What a box that writes in place may change, kept before it starts. In a
+/// linked worktree that is also the shared `.git`, whose refs, reflogs,
+/// objects and admin entry the box may write; both are in the same group.
 #[cfg(not(target_os = "linux"))]
-pub(super) fn around<T>(
-    keeper: Option<&Keeper>,
-    root: &Path,
-    linked_git: &serde_json::Value,
-    run: impl FnOnce() -> Result<T, Failure>,
-) -> Result<T, Failure> {
-    use guard_command::contained_stage_clock::{self as clock, Stage};
-    let Some(keeper) = keeper else {
-        return run();
-    };
-    // Taking the snapshots prepares the box; settling them tears it down.
-    let preparing = clock::start(Stage::Profile);
-    let mut snapshots = vec![keeper.snapshot(root)?];
-    if let Some((common, scope)) =
-        guard_command::restricted_pytest::linked_git_journal_scope(linked_git)
-    {
-        match keeper.snapshot_metadata(&common, &scope) {
-            Ok(snapshot) => snapshots.push(snapshot),
-            Err(failure) => {
-                // The command never starts, so the workspace snapshot would
-                // only restore over edits made after this held request.
-                for snapshot in snapshots {
-                    let _ = snapshot.discard();
+pub(super) struct Kept(Vec<Snapshot>);
+
+#[cfg(not(target_os = "linux"))]
+impl Kept {
+    pub(super) fn take(
+        keeper: &Keeper,
+        root: &Path,
+        linked_git: &serde_json::Value,
+    ) -> Result<Self, Failure> {
+        let mut kept = Self(vec![keeper.snapshot(root)?]);
+        if let Some((common, scope)) =
+            guard_command::restricted_pytest::linked_git_journal_scope(linked_git)
+        {
+            match keeper.snapshot_metadata(&common, &scope) {
+                Ok(snapshot) => kept.0.push(snapshot),
+                Err(failure) => {
+                    kept.discard();
+                    return Err(failure);
                 }
-                return Err(failure);
             }
         }
+        Ok(kept)
     }
-    drop(preparing);
-    let ran = run();
-    let settling = clock::start(Stage::Teardown);
-    let mut settled = Ok(());
-    for snapshot in snapshots {
-        let result = Keeper::settle(snapshot);
-        if settled.is_ok() {
-            settled = result;
+
+    /// Removes the copies of a command that never started: they would only
+    /// restore over edits made after this held request.
+    pub(super) fn discard(self) {
+        for snapshot in self.0 {
+            let _ = snapshot.discard();
         }
     }
-    drop(settling);
-    let value = ran?;
-    settled.map(|()| value)
+
+    /// Keeps what the run changed, or the first failure to.
+    pub(super) fn settle(self) -> Result<(), Failure> {
+        let mut settled = Ok(());
+        for snapshot in self.0 {
+            let result = Keeper::settle(snapshot);
+            if settled.is_ok() {
+                settled = result;
+            }
+        }
+        settled
+    }
 }
 
 /// Keeps the paths the overlay's upper layers name: the workspace's, and a
