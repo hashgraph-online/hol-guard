@@ -26,12 +26,13 @@ fn names(home: &Path) -> Vec<String> {
     fs::read_dir(home.join(PRIVATE_ROOT_NAME))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name != LOCK_NAME)
         .collect()
 }
 
 fn age(path: &Path, limit: Duration) {
     let old = SystemTime::now() - limit;
-    fs::File::open(path).unwrap().set_modified(old).unwrap();
+    File::open(path).unwrap().set_modified(old).unwrap();
 }
 
 #[test]
@@ -56,13 +57,42 @@ fn the_copy_serves_every_file_after_the_launcher_is_gone() {
 fn the_same_dashboard_is_written_once() {
     let (_base, home, source) = fixture();
     let kept = keep_dashboard(&home, &source).unwrap();
-    age(&kept.join("index.html"), IDLE_LIMIT * 2);
-    let written = fs::metadata(kept.join("index.html")).unwrap().modified();
+    let script = kept.join("assets/guard-dashboard.js");
+    age(&script, IDLE_LIMIT * 2);
+    let written = fs::metadata(&script).unwrap().modified().unwrap();
 
-    assert_eq!(keep_dashboard(&home, &source), Some(kept.clone()));
+    assert_eq!(keep_dashboard(&home, &source), Some(kept));
 
-    let after = fs::metadata(kept.join("index.html")).unwrap().modified();
-    assert_eq!(after.unwrap(), written.unwrap());
+    assert_eq!(fs::metadata(&script).unwrap().modified().unwrap(), written);
+}
+
+#[test]
+fn launchers_at_once_never_take_each_others_copy() {
+    let (_base, home, source) = fixture();
+    let files = served_dashboard_files(&source);
+    for _ in 0..20 {
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    let kept = keep_dashboard(&home, &source).unwrap();
+                    for _ in 0..5 {
+                        assert_eq!(served_dashboard_files(&kept), files);
+                    }
+                });
+            }
+        });
+        assert_eq!(names(&home).len(), 1);
+        fs::remove_dir_all(home.join(PRIVATE_ROOT_NAME)).unwrap();
+    }
+}
+
+#[test]
+fn a_file_name_cannot_lead_out_of_the_copy() {
+    let (_base, home, source) = fixture();
+    fs::write(source.join("assets").join(r"..\..\..\outside"), "x").unwrap();
+    assert_eq!(keep_dashboard(&home, &source), None);
+    assert!(names(&home).is_empty());
+    assert!(!home.join("outside").exists());
 }
 
 #[test]
@@ -87,12 +117,20 @@ fn a_copy_that_differs_is_replaced() {
 fn other_versions_are_removed_once_idle() {
     let (_base, home, source) = fixture();
     let first = keep_dashboard(&home, &source).unwrap();
+    age(&first.join(LAST_USE), IDLE_LIMIT * 2);
+    // Handing it out again counts as a use.
+    assert_eq!(keep_dashboard(&home, &source), Some(first.clone()));
+    let stray = home.join(PRIVATE_ROOT_NAME).join("stray");
+    fs::write(&stray, "").unwrap();
+    age(&stray, IDLE_LIMIT * 2);
+
     fs::write(source.join("index.html"), "<head>next</head>").unwrap();
     let second = keep_dashboard(&home, &source).unwrap();
     assert!(first.is_dir());
+    assert!(!stray.exists());
 
-    age(&first, IDLE_LIMIT * 2);
-    age(&second, IDLE_LIMIT * 2);
+    age(&first.join(LAST_USE), IDLE_LIMIT * 2);
+    age(&second.join(LAST_USE), IDLE_LIMIT * 2);
     assert_eq!(keep_dashboard(&home, &source), Some(second.clone()));
     assert!(!first.exists());
     assert!(second.is_dir());

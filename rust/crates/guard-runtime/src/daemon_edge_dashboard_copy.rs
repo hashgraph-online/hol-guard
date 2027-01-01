@@ -9,14 +9,15 @@
 //!
 //! The copy is named by its content, and one already in place is compared
 //! with the launcher's own files before it is used again. It sits in a folder
-//! that follows the privacy rules of the kept runtime copy. Every failure
-//! leaves the launch as it was.
+//! that follows the privacy rules of the kept runtime copy. Launchers take
+//! turns in that folder, so none removes a copy another has just handed to
+//! its daemon. Every failure leaves the launch as it was.
 
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 use sha2::{Digest, Sha256};
 
@@ -25,6 +26,11 @@ use super::PrivateOpen;
 use crate::daemon_edge::reads::served_dashboard_files;
 
 const PRIVATE_ROOT_NAME: &str = "dashboard-pages";
+const LOCK_NAME: &str = ".lock";
+/// A copy takes milliseconds; a start does not wait longer for another one.
+const LOCK_LIMIT: Duration = Duration::from_secs(2);
+/// The file whose modified time says when a copy was last handed out.
+const LAST_USE: &str = "index.html";
 /// A daemon reads its copy once, while it starts, so a copy for another
 /// version, or one left half written, is unused well before this.
 const IDLE_LIMIT: Duration = Duration::from_secs(24 * 60 * 60);
@@ -34,13 +40,44 @@ const IDLE_LIMIT: Duration = Duration::from_secs(24 * 60 * 60);
 pub(crate) fn keep_dashboard(home: &Path, source: &Path) -> Option<PathBuf> {
     let files = served_dashboard_files(source)?;
     let root = private_root(home, PRIVATE_ROOT_NAME)?;
+    let _turn = take_turn(&root)?;
     let name = digest(&files);
     let kept = root.join(&name);
-    if !holds(&kept, &files) {
+    if holds(&kept, &files) {
+        mark_used(&kept).ok()?;
+    } else {
         place(&root, &kept, &files).ok()?;
     }
     remove_idle(&root, &name);
     Some(kept)
+}
+
+/// The folder's lock, held until the file is dropped.
+fn take_turn(root: &Path) -> Option<File> {
+    let lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .private_mode()
+        .no_follow()
+        .open(root.join(LOCK_NAME))
+        .ok()?;
+    let deadline = Instant::now() + LOCK_LIMIT;
+    while fs2::FileExt::try_lock_exclusive(&lock).is_err() {
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    Some(lock)
+}
+
+fn mark_used(kept: &Path) -> io::Result<()> {
+    OpenOptions::new()
+        .write(true)
+        .no_follow()
+        .open(kept.join(LAST_USE))?
+        .set_modified(SystemTime::now())
 }
 
 fn digest(files: &BTreeMap<String, Vec<u8>>) -> String {
@@ -73,15 +110,21 @@ fn place(root: &Path, kept: &Path, files: &BTreeMap<String, Vec<u8>>) -> io::Res
     });
     if placed.is_err() {
         let _ = fs::remove_dir_all(&staged);
-        // Another launcher may have placed the same copy first.
-        if holds(kept, files) {
-            return Ok(());
-        }
     }
     placed
 }
 
 fn write_files(staged: &Path, files: &BTreeMap<String, Vec<u8>>) -> io::Result<()> {
+    // A served name has its backslashes turned into slashes, so a file name
+    // could otherwise lead out of the copy.
+    let inside = |name: &String| {
+        Path::new(name)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+    };
+    if !files.keys().all(inside) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     for (name, bytes) in files {
         let path = staged.join(name);
         if let Some(parent) = path.parent() {
@@ -100,18 +143,23 @@ fn write_files(staged: &Path, files: &BTreeMap<String, Vec<u8>>) -> io::Result<(
     Ok(())
 }
 
-/// Remove every other entry once it has been idle for a day.
+/// Remove every other entry once it has been unused for a day.
 fn remove_idle(root: &Path, keep: &str) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };
     for entry in entries.flatten() {
-        let idle = entry
-            .metadata()
+        let (name, path) = (entry.file_name(), entry.path());
+        if name == keep || name == LOCK_NAME {
+            continue;
+        }
+        // An entry without a page is half written or not a copy.
+        let idle = fs::symlink_metadata(path.join(LAST_USE))
+            .or_else(|_| fs::symlink_metadata(&path))
             .and_then(|metadata| metadata.modified())
-            .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > IDLE_LIMIT));
-        if idle && entry.file_name() != keep {
-            let _ = fs::remove_dir_all(entry.path());
+            .is_ok_and(|used| used.elapsed().is_ok_and(|age| age > IDLE_LIMIT));
+        if idle {
+            let _ = fs::remove_dir_all(&path).or_else(|_| fs::remove_file(&path));
         }
     }
 }
