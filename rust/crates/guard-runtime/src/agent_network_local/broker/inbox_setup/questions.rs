@@ -207,11 +207,20 @@ pub(super) fn process(
     answer: Option<(String, String)>,
     allow_project_briefs: bool,
 ) -> Reply {
-    unattended(home)?;
+    let permission = unattended(home);
     let scope = profiles::scope(owner);
     let grant = {
         let _lock = read();
-        let state = core::load(home);
+        let mut state = core::load(home);
+        // Expiry is local even when delivery is paused or the relay is offline.
+        if state
+            .inbox_endpoint
+            .as_mut()
+            .is_some_and(|e| project_brief::prune(&mut e.briefs, None))
+        {
+            core::save(home, &state).map_err(|_| changed())?;
+        }
+        permission?;
         let grant = preferred_addressed_grant(home, &state).ok_or_else(changed)?;
         let endpoint = Endpoint::current(&state, &scope, &grant)?;
         if kind == Kind::Owner && !endpoint.allow_owner_questions {
@@ -249,7 +258,7 @@ pub(super) fn process(
             return Err(changed());
         }
         let epoch = mls_lifecycle::restore_group(&state, &endpoint.network)?.current_epoch();
-        if project_brief::prune(&mut endpoint.briefs, epoch) {
+        if project_brief::prune(&mut endpoint.briefs, Some(epoch)) {
             state.inbox_endpoint = Some(endpoint.clone());
             core::save(home, &state).map_err(|_| changed())?;
         }

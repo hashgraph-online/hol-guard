@@ -16,10 +16,10 @@ pub(super) struct Saved {
     text: String,
 }
 
-pub(super) fn prune(saved: &mut Vec<Saved>, epoch: u64) -> bool {
+pub(super) fn prune(saved: &mut Vec<Saved>, epoch: Option<u64>) -> bool {
     let before = saved.len();
     let now = chrono::Utc::now().timestamp();
-    saved.retain(|b| b.epoch == Some(epoch) && b.until > now);
+    saved.retain(|b| b.until > now && epoch.is_none_or(|current| b.epoch == Some(current)));
     before != saved.len()
 }
 
@@ -79,8 +79,13 @@ impl Request {
             .map_err(|_| unavailable())?
             .timestamp()
             - 3600;
+        // Accept small differences between devices, but never let a distant
+        // deadline pin a slot. Use the signed time only to recognize a retry.
+        if sent > now + 300 {
+            return Err(unavailable());
+        }
         let until = sent.min(now) + 7 * 86400;
-        if prior.is_none_or(|b| b.sent < sent && b.until < until) {
+        if prior.is_none_or(|b| b.sent != sent && b.until < until) {
             if prior.is_none() && saved.len() >= 8 && saved.iter().all(|b| b.until > until) {
                 return Err(unavailable());
             }
