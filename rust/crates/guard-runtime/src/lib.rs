@@ -1612,6 +1612,7 @@ mod scanner_release_history;
 mod scanner_release_scans;
 mod scanner_runtime_comparison;
 mod scanner_score_dimensions;
+mod scanner_skill_resource_layout;
 mod scanner_skill_trust_rubric;
 mod scanner_static_verification;
 mod secrets_cli;

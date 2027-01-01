@@ -2,18 +2,33 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import stat
+import time
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from itertools import islice
 from pathlib import Path
+from typing import cast
 
+from ..guard.mdm.runtime_request import runtime_answer
 from ..models import CheckResult, Finding, IntegrationResult, Severity
 
 _MAX_ENTRIES = 4096
 _MAX_DEPTH = 32
 _DIRECTORIES = ("scripts", "references", "assets")
+_FEATURE = "native-scanner-skill-resource-layout-v1"
+_SCHEMA = "guard.scanner-skill-resource-layout.v1"
+_ISSUES = {
+    "not_directory": "must be a directory bundled with the skill",
+    "directory_link": "contains a directory link that was not followed",
+    "entry_limit": "exceeds the resource entry limit",
+    "link_or_special": "contains a link or special file that was not inspected",
+    "nesting_limit": "exceeds the resource nesting limit",
+    "unavailable": "could not be inspected",
+}
 _SCAN_BY_FD = os.scandir in os.supports_fd and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
 
 
@@ -77,15 +92,100 @@ def _layout_issue(folder: Path) -> str | None:
     return None
 
 
+def _native_layout_available() -> bool | None:
+    from ..guard.native_runtime import native_runtime_status
+    from ..guard.native_runtime_absence import native_runtime_hostless
+
+    hostless = native_runtime_hostless()
+    status = native_runtime_status(deadline_monotonic=time.monotonic() + 20.0)
+    if status.available and status.compatible and status.identity is not None and status.capabilities is not None:
+        return _FEATURE in status.capabilities.features
+    if (
+        not status.available
+        and status.identity is None
+        and status.mode != "force"
+        and hostless
+        and native_runtime_hostless()
+    ):
+        return False
+    return None
+
+
+def _legacy_layout_issues(skill_root: Path) -> tuple[str | None, ...]:
+    issues: list[str | None] = []
+    for name in _DIRECTORIES:
+        try:
+            issues.append(_layout_issue(skill_root / name))
+        except (OSError, RuntimeError):
+            issues.append(_ISSUES["unavailable"])
+    return tuple(issues)
+
+
+def _resource_layout_issues(skill_root: Path) -> tuple[str | None, ...]:
+    unavailable = (_ISSUES["unavailable"],) * len(_DIRECTORIES)
+    try:
+        available = _native_layout_available()
+        if available is False:
+            return _legacy_layout_issues(skill_root)
+        if available is None:
+            return unavailable
+        absolute = str(skill_root.absolute())
+        encoding = "utf16le" if os.name == "nt" else "os_bytes"
+        raw_path = absolute.encode("utf-16-le", "surrogatepass") if os.name == "nt" else os.fsencode(absolute)
+        if len(raw_path) > 65_536:
+            return unavailable
+        wire = json.dumps(
+            {
+                "schema": _SCHEMA,
+                "path_encoding": encoding,
+                "path_hex": raw_path.hex(),
+                "was_absolute": skill_root.is_absolute(),
+            },
+            ensure_ascii=True,
+            separators=(",", ":"),
+        )
+        result = runtime_answer(
+            _FEATURE,
+            "scanner-skill-resource-layout",
+            wire,
+            deadline=time.monotonic() + 5.0,
+            output_limit=4096,
+            bounded_input=True,
+            reject_duplicate_reply_keys=True,
+        )
+    except (OSError, RuntimeError, ValueError, TypeError):
+        return unavailable
+    if (
+        result is None
+        or set(result) != {"schema", "request_sha256", "directories"}
+        or result["schema"] != _SCHEMA
+        or result["request_sha256"] != hashlib.sha256(wire.encode("ascii")).hexdigest()
+        or not isinstance(rows := result["directories"], list)
+        or len(rows) != len(_DIRECTORIES)
+    ):
+        return unavailable
+    issues: list[str | None] = []
+    for name, raw in zip(_DIRECTORIES, cast(list[object], rows), strict=True):
+        if not isinstance(raw, dict):
+            return unavailable
+        row = cast(dict[str, object], raw)
+        if set(row) != {"name", "issue"} or row["name"] != name:
+            return unavailable
+        issue = row["issue"]
+        if issue is None:
+            issues.append(None)
+        elif isinstance(issue, str) and issue in _ISSUES:
+            issues.append(_ISSUES[issue])
+        else:
+            return unavailable
+    return tuple(issues)
+
+
 def check_skill_resources(
     skill_root: Path, analyzer_name: str, *, file_path: str = "SKILL.md"
 ) -> tuple[CheckResult, IntegrationResult | None]:
     findings: list[Finding] = []
-    for name in _DIRECTORIES:
-        try:
-            issue = _layout_issue(skill_root / name)
-        except (OSError, RuntimeError):
-            issue = "could not be inspected"
+    for name, issue in zip(_DIRECTORIES, _resource_layout_issues(skill_root), strict=True):
         if issue:
             findings.append(
                 Finding(
