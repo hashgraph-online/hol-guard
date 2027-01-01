@@ -8,6 +8,7 @@ use crate::agent_network_local::{
 };
 use guard_contracts::{AgentNetworkApprovalBindingV1, AgentNetworkHookEffectV1};
 use membership::InboxLane;
+pub(super) mod teammates;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -34,6 +35,10 @@ pub(crate) struct Endpoint {
     briefs: Vec<project_brief::Saved>,
     answered: Vec<String>,
     pending: Option<(String, AgentNetworkCiphertextEnvelopeV1)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    exchanges: Vec<teammates::Exchange>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    teammate_access: Vec<teammates::Access>,
 }
 
 fn changed() -> (u16, Value) {
@@ -70,6 +75,8 @@ impl Endpoint {
             briefs: vec![],
             answered: vec![],
             pending: None,
+            exchanges: vec![],
+            teammate_access: vec![],
         }
     }
 
@@ -200,6 +207,25 @@ fn read() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+fn refresh(home: &Path, owner: &Owner, grant: &PairedGrant) -> Result<(), (u16, Value)> {
+    // Apply membership changes before disclosing messages or teammate names.
+    for lane in [InboxLane::Membership, InboxLane::Context] {
+        for page in 1..=64 {
+            let result = membership::poll(home, &json!({"runtime_id":grant.runtime_id}), lane)?;
+            let count = |field: &str| result[field].as_u64().unwrap_or_default();
+            if count("acknowledged") + count("deferred")
+                < agent_network_transport::MEMBERSHIP_INBOX_LIMIT as u64
+            {
+                break;
+            }
+            if page == 64 {
+                return Err((503, json!({"error":"inbox_scan_incomplete"})));
+            }
+        }
+    }
+    owner.verify(home)
+}
+
 pub(super) fn process(
     home: &Path,
     owner: &Owner,
@@ -231,22 +257,7 @@ pub(super) fn process(
         }
         grant
     };
-    // Check revocation and apply membership changes before disclosing anything.
-    for lane in [InboxLane::Membership, InboxLane::Context] {
-        for page in 1..=64 {
-            let result = membership::poll(home, &json!({"runtime_id":grant.runtime_id}), lane)?;
-            let count = |field: &str| result[field].as_u64().unwrap_or_default();
-            if count("acknowledged") + count("deferred")
-                < agent_network_transport::MEMBERSHIP_INBOX_LIMIT as u64
-            {
-                break;
-            }
-            if page == 64 {
-                return Err((503, json!({"error":"inbox_scan_incomplete"})));
-            }
-        }
-    }
-    owner.verify(home)?;
+    refresh(home, owner, &grant)?;
     let expected = answer.as_ref().map(|(id, _)| id.as_str());
     let mut unavailable = false;
     let (mut endpoint, next) = {

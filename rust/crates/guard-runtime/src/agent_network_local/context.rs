@@ -55,7 +55,11 @@ fn record_local_context(
         .as_ref()
         .and_then(|s| s.relay_envelope_digest.as_ref());
     let incomplete = content_key.is_none() || envelope.is_none();
-    if package.disclosure_class == "owner-question-v1" && (incomplete || relay_receipt.is_none()) {
+    if matches!(
+        package.disclosure_class.as_str(),
+        "owner-question-v1" | "cluster-peer-v1" | "peer-question-v1"
+    ) && (incomplete || relay_receipt.is_none())
+    {
         return (403, json!({"error":"question_envelope_required"}), false);
     }
     if package.disclosure_class == "work-request-v1" && incomplete {

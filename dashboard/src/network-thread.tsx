@@ -12,7 +12,7 @@ import { fetchSettings, type AgentNetworkContextRecipient } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 import { cloud, useConnectorTeam, useWaitingBots, useProjects } from "./network-thread-connections";
-import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript } from "./network-thread-transcript";
+import { Transcript, type Thread, fitsSharedNote, name, replyNote, usesChat, useTranscript } from "./network-thread-transcript";
 import { NotePreview, received, reviewedAttachment, useProjectBrief, type Attachment } from "./network-thread-attachment";
 
 export default function OverviewConversation({
@@ -286,7 +286,7 @@ export default function OverviewConversation({
   let sendLabel = "Send to " + delivery.names.length + " agents";
   if (delivery.names.length === 1) sendLabel = "Send to " + delivery.names[0];
   if (missing.length) sendLabel = "Queue for next check-in";
-  const canChat = nativeSetup && apps.some(app => app === "grok-bot" || app === "muse-cloud");
+  const canChat = nativeSetup && apps.some(usesChat);
   const inboxMode = linked && !chats.length && !(showChats && canChat);
   let noteLocation = order.length === 1 ? "This note stays in the selected project." : "Each agent saves a copy.";
   if (delivery.active) noteLocation = memory.action === "recall" ? "Linked agents use their saved copy." : "Linked agents receive the full note.";
@@ -334,9 +334,13 @@ export default function OverviewConversation({
               Remove unavailable agents
             </ActionButton>
           )}
-          {linked && canChat && !delivery.active && !chats.length && !writing && !connecting &&
-            <ActionButton variant="quiet" onClick={() => setShowChats(!showChats)}>
-              {showChats ? "Use linked inboxes" : "Use an open chat instead"}
+          {linked && canChat && !writing && !connecting && !chats.some(p => p.scope_id === attachment?.scope_id) &&
+            <ActionButton variant="quiet" onClick={() => {
+              if (!choose(choices.filter(p => !usesChat(p.app)))) return;
+              delivery.clear();
+              setShowChats(inboxMode);
+            }}>
+              {inboxMode ? "Use an open chat instead" : "Use linked inboxes"}
             </ActionButton>}
           {!writing && !connecting && (delivery.active || inboxMode) && delivery.panel}
           {enough && <ThreadRecipients projects={delivery.active || inboxMode ? projects.filter(p => !cloud(p)) : projects}

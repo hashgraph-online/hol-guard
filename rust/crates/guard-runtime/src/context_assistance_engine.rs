@@ -358,6 +358,7 @@ impl Engine {
             }
             #[cfg(feature = "agent_network_mls")]
             Request::ApproveNetworkContextSend { .. }
+            | Request::ConnectClusterPeers { .. }
             | Request::PrepareNetworkWork { .. }
             | Request::LaunchNetworkWork { .. } => Err(RuntimeError::ScopeDenied),
             Request::List => {

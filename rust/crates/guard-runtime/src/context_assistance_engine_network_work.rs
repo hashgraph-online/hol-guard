@@ -18,6 +18,37 @@ pub(super) struct Candidate {
 }
 
 impl Engine {
+    pub(crate) fn connect_cluster_peers(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        scope_id: &str,
+        network: &str,
+        epoch: u64,
+        routes: &[crate::agent_network_local::round_inbox::Route; 2],
+        generation: u64,
+    ) -> Result<Value, RuntimeError> {
+        use crate::agent_network_local::round_inbox;
+        self.restore_picked(runtime);
+        let scope = self
+            .scopes
+            .get_mut(scope_id)
+            .ok_or(RuntimeError::ScopeDenied)?;
+        policy_current(&self.home, scope, runtime)?;
+        if scope.revoked || scope.app != "dashboard" {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        let [a, b] = round_inbox::introductions(&self.home, network, epoch, routes, scope_id)?;
+        let expires_at = a.expires_at.clone();
+        let first =
+            self.approve_network_context_send(runtime, scope_id, generation, &routes[0].uaid, a)?;
+        let second = self
+            .approve_network_context_send(runtime, scope_id, generation, &routes[1].uaid, b)
+            .inspect_err(|_| {
+                let _ = round_inbox::cancel(&self.home, &first);
+            })?;
+        Ok(json!({"approvals":[first,second],"expires_at":expires_at}))
+    }
+
     pub(crate) fn approve_network_context_send(
         &mut self,
         runtime: &mut VerifiedRuntime,

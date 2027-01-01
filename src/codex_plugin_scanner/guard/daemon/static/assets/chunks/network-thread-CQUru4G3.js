@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-FyJ8KpmK.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-fYkcli2d.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-BQ7IxAIC.js","assets/chunks/network-workspace-CQOgF-yg.js","assets/chunks/connect-guard-cloud-button-CwuvcfQj.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Aiod28Nk.js","assets/chunks/network-cloud-connector-CyIdtWNT.js"])))=>i.map(i=>d[i]);
-import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, aa as reactDomExports, S as SettingsSaveProofModal, v as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, J as listContextAgentSessions } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-CQOgF-yg.js";
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-BrCcLJMX.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-fYkcli2d.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-BQ7IxAIC.js","assets/chunks/network-workspace-C_7ReCzi.js","assets/chunks/connect-guard-cloud-button-CwuvcfQj.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Aiod28Nk.js","assets/chunks/network-cloud-connector-CyIdtWNT.js"])))=>i.map(i=>d[i]);
+import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, aa as reactDomExports, S as SettingsSaveProofModal, v as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, O as submitAgentNetworkHookEffect, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, J as listContextAgentSessions } from "../guard-dashboard.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, u as useExpired, m as matchesNetwork, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-C_7ReCzi.js";
 import { i as isCigarProofError, e as cigarSetupReason } from "./index-fYkcli2d.js";
 import { R as ReleaseNotes } from "./release-notes-Bhj9tuyb.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-CyIdtWNT.js";
@@ -214,6 +214,8 @@ function useTranscript(network, busy) {
   return { thread, setThread, readFailed, refresh };
 }
 const name = (app) => app.startsWith("inbox:") ? app.slice(6) : localName(app, harnessDisplayName(app));
+const usesChat = (app) => app === "grok-bot" || app === "muse-cloud";
+const destination = (app) => name(app) + (app.startsWith("inbox:") ? " (inbox)" : usesChat(app) ? " (live chat)" : "");
 const replyNote = (app, text) => `Cluster reply from ${app}
 ${text}`;
 const fitsSharedNote = (app, text) => new TextEncoder().encode(`Shared by ${app}
@@ -231,7 +233,7 @@ function Earlier({ message, replies }) {
   const answers = replies.map((reply, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs("article", { className: "space-y-2", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("h5", { className: "text-sm font-semibold", children: [
       i === replies.length - 1 && "Answer from ",
-      name(reply.app)
+      destination(reply.app)
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(Words, { text: reply.text })
   ] }, reply.app));
@@ -249,7 +251,7 @@ function conversationStatus(thread, inbox) {
     if (thread.participants.length === 1) return name(thread.participants[0]) + " replied";
     return "Everyone replied";
   }
-  const next = name(thread.next);
+  const next = destination(thread.next);
   if (thread.ended) {
     if (thread.brief_unavailable) return next + " couldn’t open the project note. Share it again or ask without it.";
     return "Conversation ended before " + next + " replied.";
@@ -277,7 +279,7 @@ function Transcript({
     shown.current = thread.thread_id;
   }, [thread.thread_id]);
   const complete = !thread.next && thread.replies.length > 0;
-  const waiting = thread.next && !thread.ended ? name(thread.next) : void 0;
+  const waiting = thread.next && !thread.ended ? destination(thread.next) : void 0;
   const asked = thread.replies.length;
   const inbox = waiting ? thread.inbox_names?.[asked] : void 0;
   const extras = !!thread.note || !!thread.received_attachment;
@@ -287,7 +289,7 @@ function Transcript({
     return /* @__PURE__ */ jsxRuntimeExports.jsxs("article", { className: "space-y-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("h5", { className: "text-sm font-semibold", children: [
         last && "Answer from ",
-        name(reply.app)
+        destination(reply.app)
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Words, { text: reply.text }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-x-4 gap-y-2 text-sm", children: [
@@ -570,7 +572,106 @@ function FollowUp({ thread, team, network, device, draft, full, busy, setBusy, o
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-FyJ8KpmK.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+function PeerPermission({ network, epoch, scope, routes }) {
+  const [gate, setGate] = reactExports.useState();
+  const [pending, setPending] = reactExports.useState();
+  const [busy, setBusy] = reactExports.useState(false);
+  const [error, setError] = reactExports.useState("");
+  const [status, setStatus] = reactExports.useState("");
+  const active = reactExports.useRef(true);
+  reactExports.useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  const expired = useExpired(Date.parse(pending?.expires_at ?? "")) && !!pending;
+  const names = new Intl.ListFormat("en").format(routes.map((r) => r.local_label));
+  const detail = names + " can exchange questions and answers directly for one hour. Each sees the other’s name. This doesn’t send your draft or grant file access.";
+  async function connect(proof) {
+    if (busy || !scope || epoch == null) return;
+    setBusy(true);
+    setError("");
+    setStatus("");
+    let permission = expired ? void 0 : pending;
+    try {
+      if (!permission) {
+        if (!proof) {
+          const config = (await fetchSettings()).settings.approval_gate;
+          if (config?.enabled) {
+            setGate(config);
+            return;
+          }
+        }
+        if (!active.current) return;
+        setGate(void 0);
+        const result = await ask("workspace-grant", {
+          action: "connect_cluster_peers",
+          scope_id: scope,
+          network_id: network,
+          epoch,
+          routes
+        }, proof);
+        const approvals = result.approvals;
+        if (!Array.isArray(approvals) || approvals.length !== 2 || typeof result.expires_at !== "string" || !(Date.parse(result.expires_at) > Date.now()) || !approvals.every((a, i) => matchesNetwork(a?.binding, network) && a.binding.recipient_key_id === routes[i].key_id && typeof a.status?.message_id === "string")) {
+          throw new Error();
+        }
+        permission = { approvals, expires_at: result.expires_at };
+        setPending(permission);
+      }
+      if (!active.current) return;
+      const results = await Promise.allSettled(permission.approvals.map(async ({ binding, status: status2 }) => {
+        const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding });
+        if (!result || typeof result !== "object" || !("dispatch" in result) || result.review.decision !== "allow" || result.dispatch?.message_id !== status2.message_id || result.dispatch.state === "expired") throw new Error();
+        return result.dispatch.state;
+      }));
+      if (results.some((r) => r.status === "rejected")) throw new Error();
+      setStatus(results.every((r) => r.status === "fulfilled" && r.value === "peer_verified") ? "Both invitations arrived. Confirm the other agent in each private chat." : "Permissions sent. Each agent needs to check its inbox.");
+    } catch {
+      setError(permission ? "Guard couldn’t confirm both deliveries. Retry to check the same permissions." : "Guard couldn’t confirm permission. Check the project and both agents, then try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "rounded-xl border border-slate-200 px-3", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-3 font-medium", children: [
+      "Let ",
+      names,
+      " ask each other"
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 pb-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: detail }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Send the invitations first, then confirm the other agent in each private chat." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(InboxChecks, { network, direct: true }),
+      expired ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Permission ended." }) : pending && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+        "Ends at ",
+        new Date(pending.expires_at).toLocaleTimeString(),
+        "."
+      ] }),
+      status && !expired && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: status }),
+      error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error }),
+      !scope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Choose a sending project above to allow direct questions." }),
+      scope && epoch == null && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Waiting for Guard to verify both memberships." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy || !!gate || !scope || epoch == null, onClick: () => void connect(), children: busy ? "Checking…" : pending && !expired ? error ? "Retry delivery" : "Check delivery" : "Allow for one hour" })
+    ] }),
+    gate && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      SettingsSaveProofModal,
+      {
+        open: true,
+        mode: "verify-save",
+        gate,
+        title: "Allow direct questions",
+        detail,
+        confirmLabel: "Allow for one hour",
+        pending: busy,
+        error: null,
+        onCancel: () => setGate(void 0),
+        onConfirm: (proof) => void connect(proof)
+      }
+    )
+  ] });
+}
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BrCcLJMX.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgents, fresh, codex, choose, setup) {
   const [picked, setPicked] = reactExports.useState();
   const [sender, setSender] = reactExports.useState();
@@ -585,7 +686,7 @@ function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgent
   if (!sender && senders.length === 1) sending = senders[0];
   const plan = active && !stale && fresh && sending && epoch != null ? { epoch, sender_scope: sending.scope_id, routes } : void 0;
   const selected = stale ? [] : routes;
-  const names = [...selected.map((r) => r.local_label), ...localAgents.map((p) => name(p.app))];
+  const names = [...selected.map((r) => destination("inbox:" + r.local_label)), ...localAgents.map((p) => destination(p.app))];
   const last = thread?.previous_inboxes;
   const again = last && last.epoch === epoch && last.routes.every(current) && thread?.follow_up_scopes?.[0] === sending?.scope_id ? last.routes : void 0;
   const ordered = again?.length === options.length ? again : options;
@@ -605,7 +706,7 @@ function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgent
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => select([]), children: "Clear cloud selection" })
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: options.map((r) => {
       const i = routes.findIndex((other) => other.key_id === r.key_id);
-      return /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: `flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 ${i >= 0 ? "border-blue-400 bg-blue-50 text-blue-900" : "border-slate-200"}`, children: [
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: `flex min-h-11 min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-xl border px-3 ${i >= 0 ? "border-blue-400 bg-blue-50 text-blue-900" : "border-slate-200"}`, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
           {
@@ -615,8 +716,10 @@ function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgent
             onChange: () => select(i >= 0 ? routes.filter((x) => x !== routes[i]) : [...routes, r])
           }
         ),
-        i >= 0 && i + 1 + ". ",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: r.local_label })
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "min-w-0 [overflow-wrap:anywhere]", children: [
+          i >= 0 && i + 1 + ". ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: destination("inbox:" + r.local_label) })
+        ] })
       ] }, r.key_id);
     }) }),
     active && !stale && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -654,7 +757,17 @@ function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgent
         ] })
       ] }),
       !fresh && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Use a fresh local session or deselect the open chat to continue." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Each agent sees the request and earlier replies when it checks in. Keep Guard running for up to an hour." })
+      routes.length === 2 && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        PeerPermission,
+        {
+          network,
+          epoch,
+          scope: setup?.loaded ? sending?.scope_id : void 0,
+          routes
+        },
+        JSON.stringify([network, epoch, scope, routes, sending?.scope_id])
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "For a request sent from Guard, keep Guard running for up to an hour. Each agent sees earlier replies when it checks in." })
     ] })
   ] });
   return { active, plan, panel, names, count: selected.length, ambiguous: options.length < inboxes.filter((r) => r.owner_questions).length, clear: () => select([]) };
@@ -697,7 +810,7 @@ function ThreadRecipients({ projects, sessions, recipients, change, connecting, 
       const index = position(app);
       const chosen = options.find((p) => p.scope_id === recipients[index]?.scope_id);
       const project = chosen ?? (options.length === 1 ? options[0] : void 0);
-      const label = project && sessions.get(project.scope_id) === `start:${app}` ? `Start ${name(app)}` : name(app);
+      const label = project && sessions.get(project.scope_id) === `start:${app}` ? `Start ${name(app)}` : destination(app);
       return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `flex min-w-0 max-w-full flex-wrap items-center rounded-xl border text-sm focus-within:ring-2 focus-within:ring-blue-700 ${chosen ? "border-blue-400 bg-blue-50 text-blue-900" : "border-slate-200"}`, children: [
         project ? /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 min-w-0 cursor-pointer items-center gap-2 px-3 py-2", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: !!chosen, onChange: (event) => {
@@ -786,7 +899,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-FyJ8KpmK.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BrCcLJMX.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -909,7 +1022,7 @@ function ReopenTeam({ thread, network, device, apps, previous, ready, connection
     )
   ] });
 }
-const cloud = (p) => p?.app === "grok-bot" || p?.app === "muse-cloud";
+const cloud = (p) => !!p && usesChat(p.app);
 function useConnectorTeam(chats, next) {
   const [pinned, setPinned] = reactExports.useState();
   const [managing, setManaging] = reactExports.useState(0);
@@ -1399,7 +1512,7 @@ function OverviewConversation({
   let sendLabel = "Send to " + delivery.names.length + " agents";
   if (delivery.names.length === 1) sendLabel = "Send to " + delivery.names[0];
   if (missing.length) sendLabel = "Queue for next check-in";
-  const canChat = nativeSetup && apps.some((app) => app === "grok-bot" || app === "muse-cloud");
+  const canChat = nativeSetup && apps.some(usesChat);
   const inboxMode = linked && !chats.length && !(showChats && canChat);
   let noteLocation = order.length === 1 ? "This note stays in the selected project." : "Each agent saves a copy.";
   if (delivery.active) noteLocation = memory.action === "recall" ? "Linked agents use their saved copy." : "Linked agents receive the full note.";
@@ -1467,7 +1580,11 @@ function OverviewConversation({
           children: "Remove unavailable agents"
         }
       ),
-      linked && canChat && !delivery.active && !chats.length && !writing && !connecting && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setShowChats(!showChats), children: showChats ? "Use linked inboxes" : "Use an open chat instead" }),
+      linked && canChat && !writing && !connecting && !chats.some((p) => p.scope_id === attachment?.scope_id) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => {
+        if (!choose(choices.filter((p) => !usesChat(p.app)))) return;
+        delivery.clear();
+        setShowChats(inboxMode);
+      }, children: inboxMode ? "Use an open chat instead" : "Use linked inboxes" }),
       !writing && !connecting && (delivery.active || inboxMode) && delivery.panel,
       enough && /* @__PURE__ */ jsxRuntimeExports.jsx(
         ThreadRecipients,

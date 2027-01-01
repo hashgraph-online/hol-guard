@@ -118,6 +118,53 @@ pub(crate) fn current(home: &Path, network: &str, epoch: u64, routes: &[Route]) 
         })
 }
 
+pub(crate) fn introductions(
+    home: &Path,
+    network: &str,
+    epoch: u64,
+    routes: &[Route; 2],
+    scope: &str,
+) -> Result<[AgentNetworkCiphertextEnvelopeV1; 2], RuntimeError> {
+    if routes[0].local_label == routes[1].local_label
+        || routes[0].key_id == routes[1].key_id
+        || routes[0].uaid == routes[1].uaid
+        || !current(home, network, epoch, routes)
+    {
+        return Err(RuntimeError::ScopeDenied);
+    }
+    let uuid = || delivery::message_uuid(&mut crate::encrypted_secret_store::random_bytes(16));
+    let link = uuid();
+    // Keep local paths and scope IDs on the owner's machine.
+    let project = hex::encode(Sha256::digest(json!([network, scope, link]).to_string()));
+    let expiry = (chrono::Utc::now() + chrono::Duration::hours(1))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let seal = |target: &Route, other: &Route| {
+        let description = json!({
+            "link":link, "name":other.local_label, "project":project,
+            "key_id":other.key_id, "address":other.uaid, "can_ask":true, "can_receive":true
+        });
+        let (200, mut packet) = mls_lifecycle::introduce(
+            home,
+            &json!({
+                "network_id":network,
+                "context_documents":{"package_id":uuid(),"recipient_key_id":target.key_id,
+                    "disclosure_class":"cluster-peer-v1","expires_at":expiry,
+                    "documents":[{"id":"permission","text":description.to_string(),"start_line":1}]}
+            }),
+        ) else {
+            return Err(RuntimeError::ContextStale);
+        };
+        let envelope: AgentNetworkCiphertextEnvelopeV1 =
+            serde_json::from_value(packet["envelope"].take())
+                .map_err(|_| RuntimeError::ContextStale)?;
+        if envelope.epoch != epoch {
+            return Err(RuntimeError::ContextStale);
+        }
+        Ok(envelope)
+    };
+    Ok([seal(&routes[0], &routes[1])?, seal(&routes[1], &routes[0])?])
+}
+
 pub(crate) fn question(
     home: &Path,
     network: &str,

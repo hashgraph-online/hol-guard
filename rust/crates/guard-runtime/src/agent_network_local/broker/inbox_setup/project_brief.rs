@@ -106,6 +106,62 @@ impl Request {
     }
 }
 
+// Explicit local edits only. Peer message text is never a memory command.
+pub(super) fn set_peer_note(
+    home: &Path,
+    saved: &mut Vec<Saved>,
+    slot: String,
+    epoch: u64,
+    expiry: &str,
+    text: &str,
+) -> Reply {
+    let invalid = || (409, json!({"error":"project_brief_unavailable"}));
+    let until = chrono::DateTime::parse_from_rfc3339(expiry)
+        .map_err(|_| invalid())?
+        .timestamp();
+    let sent = chrono::Utc::now().timestamp();
+    if until <= sent || until > sent + 3900 {
+        return Err(invalid());
+    }
+    prune(saved, Some(epoch));
+    saved.retain(|item| item.slot != slot);
+    if text.is_empty() {
+        return Ok(json!({"state":"forgotten"}));
+    }
+    if saved.len() >= 8
+        || text.len() > 4096
+        || !crate::context_assistance_agents::valid_thread_text(text)
+        || compile(home, &slot, text).is_none()
+    {
+        return Err(invalid());
+    }
+    saved.push(Saved {
+        epoch: Some(epoch),
+        sent,
+        slot,
+        until,
+        text: text.to_owned(),
+    });
+    Ok(json!({"state":"saved","expires_at":expiry}))
+}
+
+pub(super) fn peer_note(
+    home: &Path,
+    saved: &[Saved],
+    slot: &str,
+    epoch: u64,
+) -> Result<Option<String>, (u16, Value)> {
+    let now = chrono::Utc::now().timestamp();
+    saved
+        .iter()
+        .find(|b| b.slot == slot && b.epoch == Some(epoch) && b.until > now)
+        .map(|b| {
+            compile(home, slot, &b.text)
+                .ok_or_else(|| (409, json!({"error":"project_brief_unavailable"})))
+        })
+        .transpose()
+}
+
 fn compile(home: &Path, slot: &str, text: &str) -> Option<String> {
     let mut runtime = load(home, BUILTIN_ID)
         .ok()?

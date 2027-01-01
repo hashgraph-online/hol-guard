@@ -2,8 +2,9 @@ import { lazy, Suspense, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import type { ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import type { AgentNetworkContextRecipient } from "./guard-api";
-import { name, type Thread } from "./network-thread-transcript";
+import { destination, name, type Thread } from "./network-thread-transcript";
 import type { Recipient } from "./network-thread-recipients";
+import { PeerPermission } from "./network-peer-permission";
 
 type Address = { key_id: string; uaid: string; local_label: string };
 const ProjectSetup = lazy(() => import("./network-project-setup"));
@@ -34,7 +35,7 @@ export function useTeamInboxes(
   const plan = active && !stale && fresh && sending && epoch != null
     ? { epoch, sender_scope: sending.scope_id, routes } : undefined;
   const selected = stale ? [] : routes;
-  const names = [...selected.map(r => r.local_label), ...localAgents.map(p => name(p.app))];
+  const names = [...selected.map(r => destination("inbox:" + r.local_label)), ...localAgents.map(p => destination(p.app))];
   const last = thread?.previous_inboxes;
   const again = last && last.epoch === epoch && last.routes.every(current) && thread?.follow_up_scopes?.[0] === sending?.scope_id
     ? last.routes : undefined;
@@ -55,10 +56,10 @@ export function useTeamInboxes(
       </div> : <div className="flex flex-wrap gap-2">
         {options.map(r => {
           const i = routes.findIndex(other => other.key_id === r.key_id);
-          return <label key={r.key_id} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 ${i >= 0 ? "border-blue-400 bg-blue-50 text-blue-900" : "border-slate-200"}`}>
+          return <label key={r.key_id} className={`flex min-h-11 min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-xl border px-3 ${i >= 0 ? "border-blue-400 bg-blue-50 text-blue-900" : "border-slate-200"}`}>
             <input type="checkbox" checked={i >= 0} disabled={i < 0 && routes.length >= 2}
               onChange={() => select(i >= 0 ? routes.filter(x => x !== routes[i]) : [...routes, r])} />
-            {i >= 0 && (i + 1) + ". "}<bdi className="break-all">{r.local_label}</bdi>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{i >= 0 && (i + 1) + ". "}<bdi>{destination("inbox:" + r.local_label)}</bdi></span>
           </label>;
         })}
       </div>}
@@ -80,7 +81,9 @@ export function useTeamInboxes(
             </select>
           </label>}
         {!fresh && <p role="status">Use a fresh local session or deselect the open chat to continue.</p>}
-        <p>Each agent sees the request and earlier replies when it checks in. Keep Guard running for up to an hour.</p>
+        {routes.length === 2 && <PeerPermission key={JSON.stringify([network, epoch, scope, routes, sending?.scope_id])}
+          network={network} epoch={epoch} scope={setup?.loaded ? sending?.scope_id : undefined} routes={routes} />}
+        <p>For a request sent from Guard, keep Guard running for up to an hour. Each agent sees earlier replies when it checks in.</p>
       </>}
     </div>
   );
