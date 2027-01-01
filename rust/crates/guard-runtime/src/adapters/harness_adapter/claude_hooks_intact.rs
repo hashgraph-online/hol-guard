@@ -35,7 +35,9 @@ fn entries_intact(ctx: &Ctx, install: &Value, path: &Path) -> Option<bool> {
         .filter(|workspace| !workspace.is_empty())
         .map(PathBuf::from);
     if claude_install_target::hooks_off(&ctx, path)
-        || (!ctx.windows && claude_sandbox_exclusion::missing(&settings))
+        || (!ctx.windows
+            && claude_install_target::sandbox_on(&ctx, path)
+            && !claude_sandbox_exclusion::present(&settings))
     {
         return Some(false);
     }

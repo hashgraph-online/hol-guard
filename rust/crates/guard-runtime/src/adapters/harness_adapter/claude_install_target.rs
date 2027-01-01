@@ -171,11 +171,22 @@ fn overrides(ctx: &Ctx, layers: &[Layer], settings: &Path) -> Vec<Value> {
     found
 }
 
-/// Whether a settings file Claude Code reads turns Guard's hooks off.
+/// Whether another setting keeps Claude Code from running Guard's hooks.
 pub(super) fn hooks_off(ctx: &Ctx, settings: &Path) -> bool {
-    overrides(ctx, &layers(ctx, settings), settings)
+    !overrides(ctx, &layers(ctx, settings), settings).is_empty()
+}
+
+/// Whether the highest-precedence file that sets `sandbox.enabled` turns
+/// Claude's own sandbox on.
+pub(super) fn sandbox_on(ctx: &Ctx, settings: &Path) -> bool {
+    layers(ctx, settings)
         .iter()
-        .any(|item| item["code"] == "disable_all_hooks" || item["code"] == "managed_hooks_only")
+        .find_map(|layer| {
+            let bytes = read_settings(&ctx.absolute(&layer.path))?;
+            let value: Value = serde_json::from_slice(&bytes).ok()?;
+            value.pointer("/sandbox/enabled")?.as_bool()
+        })
+        .unwrap_or(false)
 }
 
 /// The uninstall command for this install. It names the same home and Guard

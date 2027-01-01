@@ -48,7 +48,11 @@ impl Install {
     }
 
     fn verified_for(&self, caller: &Value) -> bool {
-        let mut context = self.home.context(json!({"PATH": ""}));
+        self.verified_with(caller, json!({"PATH": ""}))
+    }
+
+    fn verified_with(&self, caller: &Value, env: Value) -> bool {
+        let mut context = self.home.context(env);
         context["caller"] = caller.clone();
         let answer = dispatch(&json!({
             "op": "live_hook_verification",
@@ -147,13 +151,27 @@ fn hooks_another_settings_file_turns_off_are_not_verified() {
 }
 
 #[test]
-fn a_blank_matcher_is_the_catch_all_an_install_joins() {
+fn settings_claude_code_does_not_read_are_not_verified() {
+    let install = Install::new(false);
+    assert!(install.after(|settings| settings["theme"] = json!("dark")));
+    let read_from = |dir: &std::path::Path| {
+        install.verified_with(
+            &install.caller,
+            json!({"PATH": "", "CLAUDE_CONFIG_DIR": dir}),
+        )
+    };
+    assert!(read_from(settings(&install.home).parent().unwrap()));
+    assert!(!read_from(&install.home.root.join("elsewhere")));
+}
+
+#[test]
+fn an_empty_matcher_is_the_catch_all_an_install_joins() {
     let install = Install::new(false);
     let matcher = |text: &str| {
         install.after(|settings| settings["hooks"]["Stop"][0]["matcher"] = json!(text))
     };
     assert!(matcher(""));
-    assert!(matcher(" "));
+    assert!(!matcher(" "));
     assert!(!matcher("Bash"));
 }
 
@@ -166,6 +184,13 @@ fn a_sandbox_that_lost_guards_exclusions_is_not_verified() {
         settings["sandbox"] = json!({"enabled": true, "excludedCommands": ["git:*"]});
     }));
     assert!(install.after(|settings| settings["sandbox"] = json!({"enabled": false})));
+    // Another settings file decides when it sets the switch too.
+    let managed = install.home.root.join("managed-settings.json");
+    for on in [true, false] {
+        fs::write(&managed, json!({"sandbox": {"enabled": on}}).to_string()).unwrap();
+        let lost = |settings: &mut Value| settings["sandbox"] = json!({"enabled": !on});
+        assert_eq!(install.after(lost), !on);
+    }
 }
 
 #[test]

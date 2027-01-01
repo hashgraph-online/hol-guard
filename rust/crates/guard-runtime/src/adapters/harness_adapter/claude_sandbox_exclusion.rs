@@ -118,17 +118,15 @@ fn entry(argv: &[String]) -> String {
     format!("{}:*", crate::mcp_proxy_shlex::join(argv))
 }
 
-/// Whether `settings` turn Claude's sandbox on without any of Guard's
-/// entries, so Guard's box calls would start inside it and fail.
-pub(super) fn missing(settings: &serde_json::Value) -> bool {
-    let sandbox = &settings[SANDBOX];
-    sandbox["enabled"] == true
-        && !sandbox[EXCLUDED].as_array().is_some_and(|items| {
-            items
-                .iter()
-                .filter_map(serde_json::Value::as_str)
-                .any(owned_text)
-        })
+/// Whether `settings` hold an entry Guard wrote. It may name an older runtime;
+/// the post-update refresh replaces those.
+pub(super) fn present(settings: &serde_json::Value) -> bool {
+    settings[SANDBOX][EXCLUDED].as_array().is_some_and(|items| {
+        items
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .any(owned_text)
+    })
 }
 
 /// Whether Guard wrote `item`: a prefix rule ending in one of its sinks.
