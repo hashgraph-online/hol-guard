@@ -43,8 +43,8 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
   // reply from the old draft must never start another request.
   const composer = useRef<HTMLDivElement>(null);
   const [recipient, setRecipient] = useState<AgentNetworkContextRecipient | undefined>(ask);
-  const [project, setProject] = useSendingProject(!!ask, projectsLoading, workspaces);
   const [text, setText] = useState(answer ?? request ?? "");
+  const [project, setProject] = useSendingProject(!!ask && !text, projectsLoading, workspaces);
   const [question, setQuestion] = useState<boolean | "owner">(!!ask || (!!request && !answer));
   const [work, setWork] = useState<typeof initialWork | null>(null);
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);

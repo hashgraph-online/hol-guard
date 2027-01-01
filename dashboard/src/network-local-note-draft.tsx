@@ -10,11 +10,12 @@ export function useSendingProject(suggest: boolean, loading: boolean, choices: C
   const [project, setProject] = useState<ContextWorkspaceScope>();
   const initial = useRef(suggest);
   useLayoutEffect(() => {
-    // Only the first lookup may choose a sender. Never redirect a draft on refresh.
+    // Only the first successful lookup may choose a sender, before typing.
+    if (!suggest) initial.current = false;
     if (!initial.current || loading) return;
     initial.current = false;
     if (!project && choices.length === 1) setProject(choices[0]);
-  }, [loading, choices, project]);
+  }, [loading, choices, project, suggest]);
   return [project, setProject] as const;
 }
 
