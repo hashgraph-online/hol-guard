@@ -16,7 +16,7 @@
           "conflicts": [],
           "delegated_protection": null,
           "dependencies": [],
-          "description": "Reviews Spectra for A2UI commands that start or attach to a live agent, start a command after `--`, or replay with live calls. `test` and `replay` with nothing after `--` are not matched: they use an agent that is already running. If that agent was started without the variables Spectra prints, its model calls still go out live and cost money. Help and version are not matched.",
+          "description": "Reviews Spectra for A2UI commands that start or attach to an agent or replay with live calls. Omit the command separator when using an existing agent. Ambiguous launcher arguments and long commands can still require review. An agent started without the variables Spectra prints may make billable live model calls.",
           "ecosystem_ids": [
             "a2ui-spectra"
           ],
@@ -2729,105 +2729,125 @@
                 "Spectra replay that starts an agent"
               ],
               "default_mode": "review",
-              "description": "Identifies `a2ui-spectra test` and `a2ui-spectra replay` with a command after `--`. Spectra starts that command as the agent, and tools that are functions inside the agent run for real during a replay.",
+              "description": "Reviews Spectra test and replay commands that can start an agent after a separator. Longer argument lists can require review even if the separator is last.",
               "family": null,
               "matcher": {
                 "config": {},
                 "matchers": [
                   {
-                    "config": {
-                      "command_arities": [
-                        [
-                          "test",
-                          0
-                        ],
-                        [
-                          "replay",
-                          0
-                        ]
-                      ],
-                      "executables": [
-                        "a2ui-spectra",
-                        "a2ui-spectra.cmd",
-                        "a2ui-spectra.exe",
-                        "a2ui-spectra.ps1"
-                      ],
-                      "forbidden_flags": [],
-                      "ignore_forbidden_flags_after_delimiter": true,
-                      "non_ascii_operands_are_data": true,
-                      "options_with_values": [],
-                      "required_delimiter_positions": [
-                        1,
-                        2,
-                        3,
-                        4,
-                        5,
-                        6,
-                        7,
-                        8,
-                        9,
-                        10,
-                        11,
-                        12,
-                        13,
-                        14,
-                        15,
-                        16,
-                        17,
-                        18,
-                        19,
-                        20,
-                        21,
-                        22,
-                        23,
-                        24,
-                        25,
-                        26,
-                        27,
-                        28,
-                        29,
-                        30,
-                        31,
-                        32,
-                        33,
-                        34,
-                        35,
-                        36,
-                        37,
-                        38,
-                        39,
-                        40,
-                        41,
-                        42,
-                        43,
-                        44,
-                        45,
-                        46,
-                        47,
-                        48,
-                        49,
-                        50,
-                        51,
-                        52,
-                        53,
-                        54,
-                        55,
-                        56,
-                        57,
-                        58,
-                        59,
-                        60,
-                        61,
-                        62,
-                        63,
-                        64
-                      ],
-                      "target_commands": [
-                        "test",
-                        "replay"
-                      ]
-                    },
-                    "op": "command-sequence.v1"
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "command_arities": [
+                            [
+                              "test",
+                              0
+                            ],
+                            [
+                              "replay",
+                              0
+                            ]
+                          ],
+                          "executables": [
+                            "a2ui-spectra",
+                            "a2ui-spectra.cmd",
+                            "a2ui-spectra.exe",
+                            "a2ui-spectra.ps1"
+                          ],
+                          "forbidden_flags": [],
+                          "ignore_forbidden_flags_after_delimiter": true,
+                          "non_ascii_operands_are_data": true,
+                          "options_with_values": [],
+                          "required_delimiter_positions": [
+                            1,
+                            2,
+                            3,
+                            4,
+                            5,
+                            6,
+                            7,
+                            8,
+                            9,
+                            10,
+                            11,
+                            12,
+                            13,
+                            14,
+                            15,
+                            16,
+                            17,
+                            18,
+                            19,
+                            20,
+                            21,
+                            22,
+                            23,
+                            24,
+                            25,
+                            26,
+                            27,
+                            28,
+                            29,
+                            30,
+                            31,
+                            32,
+                            33,
+                            34,
+                            35,
+                            36,
+                            37,
+                            38,
+                            39,
+                            40,
+                            41,
+                            42,
+                            43,
+                            44,
+                            45,
+                            46,
+                            47,
+                            48,
+                            49,
+                            50,
+                            51,
+                            52,
+                            53,
+                            54,
+                            55,
+                            56,
+                            57,
+                            58,
+                            59,
+                            60,
+                            61,
+                            62,
+                            63,
+                            64
+                          ],
+                          "target_commands": [
+                            "test",
+                            "replay"
+                          ]
+                        },
+                        "op": "command-sequence.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "a2ui-spectra",
+                            "a2ui-spectra.cmd",
+                            "a2ui-spectra.exe",
+                            "a2ui-spectra.ps1"
+                          ],
+                          "forbidden_flags": [],
+                          "minimum_operands": 3,
+                          "options_with_values": []
+                        },
+                        "op": "leading-operand-count.v1"
+                      }
+                    ],
+                    "op": "all.v1"
                   },
                   {
                     "config": {
@@ -2844,444 +2864,828 @@
                     "op": "leading-operand-count.v1"
                   },
                   {
-                    "config": {
-                      "command_arities": [
-                        [
-                          "a2ui-spectra",
-                          0
-                        ],
-                        [
-                          "test",
-                          0
-                        ],
-                        [
-                          "replay",
-                          0
-                        ]
-                      ],
-                      "executables": [
-                        "npx",
-                        "npx.cmd",
-                        "npx.exe",
-                        "bunx",
-                        "bunx.cmd",
-                        "bunx.exe",
-                        "pnpx",
-                        "pnpx.cmd",
-                        "pnpx.exe"
-                      ],
-                      "forbidden_flags": [],
-                      "ignore_forbidden_flags_after_delimiter": true,
-                      "non_ascii_operands_are_data": true,
-                      "options_with_values": [
-                        "--cache",
-                        "--package",
-                        "--prefix",
-                        "--registry",
-                        "--userconfig",
-                        "--workspace",
-                        "-p",
-                        "-w"
-                      ],
-                      "required_delimiter_positions": [
-                        2,
-                        3,
-                        4,
-                        5,
-                        6,
-                        7,
-                        8,
-                        9,
-                        10,
-                        11,
-                        12,
-                        13,
-                        14,
-                        15,
-                        16,
-                        17,
-                        18,
-                        19,
-                        20,
-                        21,
-                        22,
-                        23,
-                        24,
-                        25,
-                        26,
-                        27,
-                        28,
-                        29,
-                        30,
-                        31,
-                        32,
-                        33,
-                        34,
-                        35,
-                        36,
-                        37,
-                        38,
-                        39,
-                        40,
-                        41,
-                        42,
-                        43,
-                        44,
-                        45,
-                        46,
-                        47,
-                        48,
-                        49,
-                        50,
-                        51,
-                        52,
-                        53,
-                        54,
-                        55,
-                        56,
-                        57,
-                        58,
-                        59,
-                        60,
-                        61,
-                        62,
-                        63,
-                        64
-                      ],
-                      "target_commands": [
-                        "test",
-                        "replay"
-                      ]
-                    },
-                    "op": "command-sequence.v1"
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "command_arities": [
+                            [
+                              "a2ui-spectra",
+                              0
+                            ],
+                            [
+                              "test",
+                              0
+                            ],
+                            [
+                              "replay",
+                              0
+                            ]
+                          ],
+                          "executables": [
+                            "npx",
+                            "npx.cmd",
+                            "npx.exe",
+                            "bunx",
+                            "bunx.cmd",
+                            "bunx.exe",
+                            "pnpx",
+                            "pnpx.cmd",
+                            "pnpx.exe"
+                          ],
+                          "forbidden_flags": [],
+                          "ignore_forbidden_flags_after_delimiter": true,
+                          "non_ascii_operands_are_data": true,
+                          "options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_delimiter_positions": [
+                            2,
+                            3,
+                            4,
+                            5,
+                            6,
+                            7,
+                            8,
+                            9,
+                            10,
+                            11,
+                            12,
+                            13,
+                            14,
+                            15,
+                            16,
+                            17,
+                            18,
+                            19,
+                            20,
+                            21,
+                            22,
+                            23,
+                            24,
+                            25,
+                            26,
+                            27,
+                            28,
+                            29,
+                            30,
+                            31,
+                            32,
+                            33,
+                            34,
+                            35,
+                            36,
+                            37,
+                            38,
+                            39,
+                            40,
+                            41,
+                            42,
+                            43,
+                            44,
+                            45,
+                            46,
+                            47,
+                            48,
+                            49,
+                            50,
+                            51,
+                            52,
+                            53,
+                            54,
+                            55,
+                            56,
+                            57,
+                            58,
+                            59,
+                            60,
+                            61,
+                            62,
+                            63,
+                            64
+                          ],
+                          "target_commands": [
+                            "test",
+                            "replay"
+                          ]
+                        },
+                        "op": "command-sequence.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "npx",
+                            "npx.cmd",
+                            "npx.exe",
+                            "bunx",
+                            "bunx.cmd",
+                            "bunx.exe",
+                            "pnpx",
+                            "pnpx.cmd",
+                            "pnpx.exe"
+                          ],
+                          "forbidden_flags": [],
+                          "minimum_operands": 4,
+                          "options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ]
+                        },
+                        "op": "leading-operand-count.v1"
+                      }
+                    ],
+                    "op": "all.v1"
                   },
                   {
-                    "config": {
-                      "command_arities": [
-                        [
-                          "a2ui-spectra@latest",
-                          0
-                        ],
-                        [
-                          "test",
-                          0
-                        ],
-                        [
-                          "replay",
-                          0
-                        ]
-                      ],
-                      "executables": [
-                        "npx",
-                        "npx.cmd",
-                        "npx.exe",
-                        "bunx",
-                        "bunx.cmd",
-                        "bunx.exe",
-                        "pnpx",
-                        "pnpx.cmd",
-                        "pnpx.exe"
-                      ],
-                      "forbidden_flags": [],
-                      "ignore_forbidden_flags_after_delimiter": true,
-                      "non_ascii_operands_are_data": true,
-                      "options_with_values": [
-                        "--cache",
-                        "--package",
-                        "--prefix",
-                        "--registry",
-                        "--userconfig",
-                        "--workspace",
-                        "-p",
-                        "-w"
-                      ],
-                      "required_delimiter_positions": [
-                        2,
-                        3,
-                        4,
-                        5,
-                        6,
-                        7,
-                        8,
-                        9,
-                        10,
-                        11,
-                        12,
-                        13,
-                        14,
-                        15,
-                        16,
-                        17,
-                        18,
-                        19,
-                        20,
-                        21,
-                        22,
-                        23,
-                        24,
-                        25,
-                        26,
-                        27,
-                        28,
-                        29,
-                        30,
-                        31,
-                        32,
-                        33,
-                        34,
-                        35,
-                        36,
-                        37,
-                        38,
-                        39,
-                        40,
-                        41,
-                        42,
-                        43,
-                        44,
-                        45,
-                        46,
-                        47,
-                        48,
-                        49,
-                        50,
-                        51,
-                        52,
-                        53,
-                        54,
-                        55,
-                        56,
-                        57,
-                        58,
-                        59,
-                        60,
-                        61,
-                        62,
-                        63,
-                        64
-                      ],
-                      "target_commands": [
-                        "test",
-                        "replay"
-                      ]
-                    },
-                    "op": "command-sequence.v1"
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "command_arities": [
+                            [
+                              "a2ui-spectra@latest",
+                              0
+                            ],
+                            [
+                              "test",
+                              0
+                            ],
+                            [
+                              "replay",
+                              0
+                            ]
+                          ],
+                          "executables": [
+                            "npx",
+                            "npx.cmd",
+                            "npx.exe",
+                            "bunx",
+                            "bunx.cmd",
+                            "bunx.exe",
+                            "pnpx",
+                            "pnpx.cmd",
+                            "pnpx.exe"
+                          ],
+                          "forbidden_flags": [],
+                          "ignore_forbidden_flags_after_delimiter": true,
+                          "non_ascii_operands_are_data": true,
+                          "options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_delimiter_positions": [
+                            2,
+                            3,
+                            4,
+                            5,
+                            6,
+                            7,
+                            8,
+                            9,
+                            10,
+                            11,
+                            12,
+                            13,
+                            14,
+                            15,
+                            16,
+                            17,
+                            18,
+                            19,
+                            20,
+                            21,
+                            22,
+                            23,
+                            24,
+                            25,
+                            26,
+                            27,
+                            28,
+                            29,
+                            30,
+                            31,
+                            32,
+                            33,
+                            34,
+                            35,
+                            36,
+                            37,
+                            38,
+                            39,
+                            40,
+                            41,
+                            42,
+                            43,
+                            44,
+                            45,
+                            46,
+                            47,
+                            48,
+                            49,
+                            50,
+                            51,
+                            52,
+                            53,
+                            54,
+                            55,
+                            56,
+                            57,
+                            58,
+                            59,
+                            60,
+                            61,
+                            62,
+                            63,
+                            64
+                          ],
+                          "target_commands": [
+                            "test",
+                            "replay"
+                          ]
+                        },
+                        "op": "command-sequence.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "npx",
+                            "npx.cmd",
+                            "npx.exe",
+                            "bunx",
+                            "bunx.cmd",
+                            "bunx.exe",
+                            "pnpx",
+                            "pnpx.cmd",
+                            "pnpx.exe"
+                          ],
+                          "forbidden_flags": [],
+                          "minimum_operands": 4,
+                          "options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ]
+                        },
+                        "op": "leading-operand-count.v1"
+                      }
+                    ],
+                    "op": "all.v1"
                   },
                   {
-                    "config": {
-                      "command_arities": [
-                        [
-                          "a2ui-spectra",
-                          0
-                        ],
-                        [
-                          "test",
-                          0
-                        ],
-                        [
-                          "replay",
-                          0
-                        ]
-                      ],
-                      "executables": [
-                        "uvx",
-                        "uvx.exe"
-                      ],
-                      "forbidden_flags": [],
-                      "ignore_forbidden_flags_after_delimiter": true,
-                      "non_ascii_operands_are_data": true,
-                      "options_with_values": [
-                        "--default-index",
-                        "--directory",
-                        "--from",
-                        "--index",
-                        "--index-url",
-                        "--python",
-                        "--with",
-                        "--with-requirements",
-                        "-i",
-                        "-p",
-                        "-w"
-                      ],
-                      "required_delimiter_positions": [
-                        2,
-                        3,
-                        4,
-                        5,
-                        6,
-                        7,
-                        8,
-                        9,
-                        10,
-                        11,
-                        12,
-                        13,
-                        14,
-                        15,
-                        16,
-                        17,
-                        18,
-                        19,
-                        20,
-                        21,
-                        22,
-                        23,
-                        24,
-                        25,
-                        26,
-                        27,
-                        28,
-                        29,
-                        30,
-                        31,
-                        32,
-                        33,
-                        34,
-                        35,
-                        36,
-                        37,
-                        38,
-                        39,
-                        40,
-                        41,
-                        42,
-                        43,
-                        44,
-                        45,
-                        46,
-                        47,
-                        48,
-                        49,
-                        50,
-                        51,
-                        52,
-                        53,
-                        54,
-                        55,
-                        56,
-                        57,
-                        58,
-                        59,
-                        60,
-                        61,
-                        62,
-                        63,
-                        64
-                      ],
-                      "target_commands": [
-                        "test",
-                        "replay"
-                      ]
-                    },
-                    "op": "command-sequence.v1"
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "command_arities": [
+                            [
+                              "a2ui-spectra",
+                              0
+                            ],
+                            [
+                              "test",
+                              0
+                            ],
+                            [
+                              "replay",
+                              0
+                            ]
+                          ],
+                          "executables": [
+                            "uvx",
+                            "uvx.exe"
+                          ],
+                          "forbidden_flags": [],
+                          "ignore_forbidden_flags_after_delimiter": true,
+                          "non_ascii_operands_are_data": true,
+                          "options_with_values": [
+                            "--default-index",
+                            "--directory",
+                            "--from",
+                            "--index",
+                            "--index-url",
+                            "--python",
+                            "--with",
+                            "--with-requirements",
+                            "-i",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_delimiter_positions": [
+                            2,
+                            3,
+                            4,
+                            5,
+                            6,
+                            7,
+                            8,
+                            9,
+                            10,
+                            11,
+                            12,
+                            13,
+                            14,
+                            15,
+                            16,
+                            17,
+                            18,
+                            19,
+                            20,
+                            21,
+                            22,
+                            23,
+                            24,
+                            25,
+                            26,
+                            27,
+                            28,
+                            29,
+                            30,
+                            31,
+                            32,
+                            33,
+                            34,
+                            35,
+                            36,
+                            37,
+                            38,
+                            39,
+                            40,
+                            41,
+                            42,
+                            43,
+                            44,
+                            45,
+                            46,
+                            47,
+                            48,
+                            49,
+                            50,
+                            51,
+                            52,
+                            53,
+                            54,
+                            55,
+                            56,
+                            57,
+                            58,
+                            59,
+                            60,
+                            61,
+                            62,
+                            63,
+                            64
+                          ],
+                          "target_commands": [
+                            "test",
+                            "replay"
+                          ]
+                        },
+                        "op": "command-sequence.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "uvx",
+                            "uvx.exe"
+                          ],
+                          "forbidden_flags": [],
+                          "minimum_operands": 4,
+                          "options_with_values": [
+                            "--default-index",
+                            "--directory",
+                            "--from",
+                            "--index",
+                            "--index-url",
+                            "--python",
+                            "--with",
+                            "--with-requirements",
+                            "-i",
+                            "-p",
+                            "-w"
+                          ]
+                        },
+                        "op": "leading-operand-count.v1"
+                      }
+                    ],
+                    "op": "all.v1"
                   },
                   {
-                    "config": {
-                      "command_arities": [
-                        [
-                          "a2ui-spectra@latest",
-                          0
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "command_arities": [
+                            [
+                              "a2ui-spectra@latest",
+                              0
+                            ],
+                            [
+                              "test",
+                              0
+                            ],
+                            [
+                              "replay",
+                              0
+                            ]
+                          ],
+                          "executables": [
+                            "uvx",
+                            "uvx.exe"
+                          ],
+                          "forbidden_flags": [],
+                          "ignore_forbidden_flags_after_delimiter": true,
+                          "non_ascii_operands_are_data": true,
+                          "options_with_values": [
+                            "--default-index",
+                            "--directory",
+                            "--from",
+                            "--index",
+                            "--index-url",
+                            "--python",
+                            "--with",
+                            "--with-requirements",
+                            "-i",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_delimiter_positions": [
+                            2,
+                            3,
+                            4,
+                            5,
+                            6,
+                            7,
+                            8,
+                            9,
+                            10,
+                            11,
+                            12,
+                            13,
+                            14,
+                            15,
+                            16,
+                            17,
+                            18,
+                            19,
+                            20,
+                            21,
+                            22,
+                            23,
+                            24,
+                            25,
+                            26,
+                            27,
+                            28,
+                            29,
+                            30,
+                            31,
+                            32,
+                            33,
+                            34,
+                            35,
+                            36,
+                            37,
+                            38,
+                            39,
+                            40,
+                            41,
+                            42,
+                            43,
+                            44,
+                            45,
+                            46,
+                            47,
+                            48,
+                            49,
+                            50,
+                            51,
+                            52,
+                            53,
+                            54,
+                            55,
+                            56,
+                            57,
+                            58,
+                            59,
+                            60,
+                            61,
+                            62,
+                            63,
+                            64
+                          ],
+                          "target_commands": [
+                            "test",
+                            "replay"
+                          ]
+                        },
+                        "op": "command-sequence.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "uvx",
+                            "uvx.exe"
+                          ],
+                          "forbidden_flags": [],
+                          "minimum_operands": 4,
+                          "options_with_values": [
+                            "--default-index",
+                            "--directory",
+                            "--from",
+                            "--index",
+                            "--index-url",
+                            "--python",
+                            "--with",
+                            "--with-requirements",
+                            "-i",
+                            "-p",
+                            "-w"
+                          ]
+                        },
+                        "op": "leading-operand-count.v1"
+                      }
+                    ],
+                    "op": "all.v1"
+                  },
+                  {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {},
+                        "matchers": [
+                          {
+                            "config": {
+                              "command_arities": [
+                                [
+                                  "a2ui-spectra",
+                                  0
+                                ],
+                                [
+                                  "test",
+                                  0
+                                ],
+                                [
+                                  "replay",
+                                  0
+                                ]
+                              ],
+                              "executables": [
+                                "npx",
+                                "npx.cmd",
+                                "npx.exe",
+                                "bunx",
+                                "bunx.cmd",
+                                "bunx.exe",
+                                "pnpx",
+                                "pnpx.cmd",
+                                "pnpx.exe"
+                              ],
+                              "forbidden_flags": [],
+                              "ignore_forbidden_flags_after_delimiter": true,
+                              "non_ascii_operands_are_data": true,
+                              "options_with_values": [
+                                "--cache",
+                                "--package",
+                                "--prefix",
+                                "--registry",
+                                "--userconfig",
+                                "--workspace",
+                                "-p",
+                                "-w"
+                              ],
+                              "target_commands": [
+                                "test",
+                                "replay"
+                              ]
+                            },
+                            "op": "command-sequence.v1"
+                          },
+                          {
+                            "config": {
+                              "command_arities": [
+                                [
+                                  "a2ui-spectra@latest",
+                                  0
+                                ],
+                                [
+                                  "test",
+                                  0
+                                ],
+                                [
+                                  "replay",
+                                  0
+                                ]
+                              ],
+                              "executables": [
+                                "npx",
+                                "npx.cmd",
+                                "npx.exe",
+                                "bunx",
+                                "bunx.cmd",
+                                "bunx.exe",
+                                "pnpx",
+                                "pnpx.cmd",
+                                "pnpx.exe"
+                              ],
+                              "forbidden_flags": [],
+                              "ignore_forbidden_flags_after_delimiter": true,
+                              "non_ascii_operands_are_data": true,
+                              "options_with_values": [
+                                "--cache",
+                                "--package",
+                                "--prefix",
+                                "--registry",
+                                "--userconfig",
+                                "--workspace",
+                                "-p",
+                                "-w"
+                              ],
+                              "target_commands": [
+                                "test",
+                                "replay"
+                              ]
+                            },
+                            "op": "command-sequence.v1"
+                          }
                         ],
-                        [
-                          "test",
-                          0
+                        "op": "any.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "npx",
+                            "npx.cmd",
+                            "npx.exe",
+                            "bunx",
+                            "bunx.cmd",
+                            "bunx.exe",
+                            "pnpx",
+                            "pnpx.cmd",
+                            "pnpx.exe"
+                          ],
+                          "forbidden_flags": [],
+                          "minimum_operands": 66,
+                          "options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ]
+                        },
+                        "op": "leading-operand-count.v1"
+                      }
+                    ],
+                    "op": "all.v1"
+                  },
+                  {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {},
+                        "matchers": [
+                          {
+                            "config": {
+                              "command_arities": [
+                                [
+                                  "a2ui-spectra",
+                                  0
+                                ],
+                                [
+                                  "test",
+                                  0
+                                ],
+                                [
+                                  "replay",
+                                  0
+                                ]
+                              ],
+                              "executables": [
+                                "uvx",
+                                "uvx.exe"
+                              ],
+                              "forbidden_flags": [],
+                              "ignore_forbidden_flags_after_delimiter": true,
+                              "non_ascii_operands_are_data": true,
+                              "options_with_values": [
+                                "--default-index",
+                                "--directory",
+                                "--from",
+                                "--index",
+                                "--index-url",
+                                "--python",
+                                "--with",
+                                "--with-requirements",
+                                "-i",
+                                "-p",
+                                "-w"
+                              ],
+                              "target_commands": [
+                                "test",
+                                "replay"
+                              ]
+                            },
+                            "op": "command-sequence.v1"
+                          },
+                          {
+                            "config": {
+                              "command_arities": [
+                                [
+                                  "a2ui-spectra@latest",
+                                  0
+                                ],
+                                [
+                                  "test",
+                                  0
+                                ],
+                                [
+                                  "replay",
+                                  0
+                                ]
+                              ],
+                              "executables": [
+                                "uvx",
+                                "uvx.exe"
+                              ],
+                              "forbidden_flags": [],
+                              "ignore_forbidden_flags_after_delimiter": true,
+                              "non_ascii_operands_are_data": true,
+                              "options_with_values": [
+                                "--default-index",
+                                "--directory",
+                                "--from",
+                                "--index",
+                                "--index-url",
+                                "--python",
+                                "--with",
+                                "--with-requirements",
+                                "-i",
+                                "-p",
+                                "-w"
+                              ],
+                              "target_commands": [
+                                "test",
+                                "replay"
+                              ]
+                            },
+                            "op": "command-sequence.v1"
+                          }
                         ],
-                        [
-                          "replay",
-                          0
-                        ]
-                      ],
-                      "executables": [
-                        "uvx",
-                        "uvx.exe"
-                      ],
-                      "forbidden_flags": [],
-                      "ignore_forbidden_flags_after_delimiter": true,
-                      "non_ascii_operands_are_data": true,
-                      "options_with_values": [
-                        "--default-index",
-                        "--directory",
-                        "--from",
-                        "--index",
-                        "--index-url",
-                        "--python",
-                        "--with",
-                        "--with-requirements",
-                        "-i",
-                        "-p",
-                        "-w"
-                      ],
-                      "required_delimiter_positions": [
-                        2,
-                        3,
-                        4,
-                        5,
-                        6,
-                        7,
-                        8,
-                        9,
-                        10,
-                        11,
-                        12,
-                        13,
-                        14,
-                        15,
-                        16,
-                        17,
-                        18,
-                        19,
-                        20,
-                        21,
-                        22,
-                        23,
-                        24,
-                        25,
-                        26,
-                        27,
-                        28,
-                        29,
-                        30,
-                        31,
-                        32,
-                        33,
-                        34,
-                        35,
-                        36,
-                        37,
-                        38,
-                        39,
-                        40,
-                        41,
-                        42,
-                        43,
-                        44,
-                        45,
-                        46,
-                        47,
-                        48,
-                        49,
-                        50,
-                        51,
-                        52,
-                        53,
-                        54,
-                        55,
-                        56,
-                        57,
-                        58,
-                        59,
-                        60,
-                        61,
-                        62,
-                        63,
-                        64
-                      ],
-                      "target_commands": [
-                        "test",
-                        "replay"
-                      ]
-                    },
-                    "op": "command-sequence.v1"
+                        "op": "any.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "uvx",
+                            "uvx.exe"
+                          ],
+                          "forbidden_flags": [],
+                          "minimum_operands": 66,
+                          "options_with_values": [
+                            "--default-index",
+                            "--directory",
+                            "--from",
+                            "--index",
+                            "--index-url",
+                            "--python",
+                            "--with",
+                            "--with-requirements",
+                            "-i",
+                            "-p",
+                            "-w"
+                          ]
+                        },
+                        "op": "leading-operand-count.v1"
+                      }
+                    ],
+                    "op": "all.v1"
                   }
                 ],
                 "op": "any.v1"
@@ -7458,6 +7862,362 @@
                       ]
                     },
                     "op": "versioned-package-subcommand.v1"
+                  },
+                  {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "executables": [
+                            "npm",
+                            "npm.cmd",
+                            "npm.exe"
+                          ],
+                          "interspersed_flags": [
+                            "--bun",
+                            "--ignore-existing",
+                            "--no-install",
+                            "--offline",
+                            "--prefer-offline",
+                            "--prefer-online",
+                            "--quiet",
+                            "--silent",
+                            "--yes",
+                            "-q",
+                            "-y"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ],
+                          "leading_subcommands": [
+                            "exec"
+                          ],
+                          "package": "a2ui-spectra",
+                          "required_flags": [],
+                          "subcommands": [
+                            "replay"
+                          ]
+                        },
+                        "op": "versioned-package-subcommand.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "npm",
+                            "npm.cmd",
+                            "npm.exe"
+                          ],
+                          "interspersed_flags": [
+                            "--bun",
+                            "--ignore-existing",
+                            "--no-install",
+                            "--offline",
+                            "--prefer-offline",
+                            "--prefer-online",
+                            "--quiet",
+                            "--silent",
+                            "--yes",
+                            "-q",
+                            "-y"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ],
+                          "leading_subcommands": [
+                            "exec",
+                            "a2ui-spectra"
+                          ],
+                          "package": "replay",
+                          "required_flags": [
+                            "--model-live"
+                          ],
+                          "subcommands": []
+                        },
+                        "op": "versioned-package-subcommand.v1"
+                      }
+                    ],
+                    "op": "all.v1"
+                  },
+                  {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "executables": [
+                            "npm",
+                            "npm.cmd",
+                            "npm.exe"
+                          ],
+                          "interspersed_flags": [
+                            "--bun",
+                            "--ignore-existing",
+                            "--no-install",
+                            "--offline",
+                            "--prefer-offline",
+                            "--prefer-online",
+                            "--quiet",
+                            "--silent",
+                            "--yes",
+                            "-q",
+                            "-y"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ],
+                          "leading_subcommands": [
+                            "x"
+                          ],
+                          "package": "a2ui-spectra",
+                          "required_flags": [],
+                          "subcommands": [
+                            "replay"
+                          ]
+                        },
+                        "op": "versioned-package-subcommand.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "npm",
+                            "npm.cmd",
+                            "npm.exe"
+                          ],
+                          "interspersed_flags": [
+                            "--bun",
+                            "--ignore-existing",
+                            "--no-install",
+                            "--offline",
+                            "--prefer-offline",
+                            "--prefer-online",
+                            "--quiet",
+                            "--silent",
+                            "--yes",
+                            "-q",
+                            "-y"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ],
+                          "leading_subcommands": [
+                            "x",
+                            "a2ui-spectra"
+                          ],
+                          "package": "replay",
+                          "required_flags": [
+                            "--model-live"
+                          ],
+                          "subcommands": []
+                        },
+                        "op": "versioned-package-subcommand.v1"
+                      }
+                    ],
+                    "op": "all.v1"
+                  },
+                  {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "executables": [
+                            "npm",
+                            "npm.cmd",
+                            "npm.exe"
+                          ],
+                          "interspersed_flags": [
+                            "--bun",
+                            "--ignore-existing",
+                            "--no-install",
+                            "--offline",
+                            "--prefer-offline",
+                            "--prefer-online",
+                            "--quiet",
+                            "--silent",
+                            "--yes",
+                            "-q",
+                            "-y"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ],
+                          "leading_subcommands": [
+                            "exec"
+                          ],
+                          "package": "a2ui-spectra",
+                          "required_flags": [],
+                          "subcommands": [
+                            "replay"
+                          ]
+                        },
+                        "op": "versioned-package-subcommand.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "npm",
+                            "npm.cmd",
+                            "npm.exe"
+                          ],
+                          "interspersed_flags": [
+                            "--bun",
+                            "--ignore-existing",
+                            "--no-install",
+                            "--offline",
+                            "--prefer-offline",
+                            "--prefer-online",
+                            "--quiet",
+                            "--silent",
+                            "--yes",
+                            "-q",
+                            "-y"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ],
+                          "leading_subcommands": [
+                            "exec",
+                            "a2ui-spectra"
+                          ],
+                          "package": "replay",
+                          "required_flags": [
+                            "--live"
+                          ],
+                          "subcommands": []
+                        },
+                        "op": "versioned-package-subcommand.v1"
+                      }
+                    ],
+                    "op": "all.v1"
+                  },
+                  {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "executables": [
+                            "npm",
+                            "npm.cmd",
+                            "npm.exe"
+                          ],
+                          "interspersed_flags": [
+                            "--bun",
+                            "--ignore-existing",
+                            "--no-install",
+                            "--offline",
+                            "--prefer-offline",
+                            "--prefer-online",
+                            "--quiet",
+                            "--silent",
+                            "--yes",
+                            "-q",
+                            "-y"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ],
+                          "leading_subcommands": [
+                            "x"
+                          ],
+                          "package": "a2ui-spectra",
+                          "required_flags": [],
+                          "subcommands": [
+                            "replay"
+                          ]
+                        },
+                        "op": "versioned-package-subcommand.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "npm",
+                            "npm.cmd",
+                            "npm.exe"
+                          ],
+                          "interspersed_flags": [
+                            "--bun",
+                            "--ignore-existing",
+                            "--no-install",
+                            "--offline",
+                            "--prefer-offline",
+                            "--prefer-online",
+                            "--quiet",
+                            "--silent",
+                            "--yes",
+                            "-q",
+                            "-y"
+                          ],
+                          "interspersed_options_with_values": [
+                            "--cache",
+                            "--package",
+                            "--prefix",
+                            "--registry",
+                            "--userconfig",
+                            "--workspace",
+                            "-p",
+                            "-w"
+                          ],
+                          "leading_subcommands": [
+                            "x",
+                            "a2ui-spectra"
+                          ],
+                          "package": "replay",
+                          "required_flags": [
+                            "--live"
+                          ],
+                          "subcommands": []
+                        },
+                        "op": "versioned-package-subcommand.v1"
+                      }
+                    ],
+                    "op": "all.v1"
                   }
                 ],
                 "op": "any.v1"
@@ -8126,7 +8886,7 @@
             }
           ],
           "safer_alternatives": [
-            "Use `a2ui-spectra test` or `a2ui-spectra replay <fixture>` with nothing after `--`.",
+            "Use `a2ui-spectra test` or `a2ui-spectra replay <fixture>` without a command separator.",
             "Use `a2ui-spectra <command> --help` to read a command's options."
           ],
           "source": "built-in",
@@ -9543,6 +10303,282 @@
       "expected_effective_segments": [],
       "id": "unrelated-echo",
       "rule_id": "command.a2ui-spectra.run"
+    },
+    {
+      "command": "npx a2ui-spectra test x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x -- node agent.js",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "long-npx",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
+      "command": "bunx a2ui-spectra test x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x -- node agent.js",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "long-bunx",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
+      "command": "pnpx a2ui-spectra test x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x -- node agent.js",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "long-pnpx",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
+      "command": "uvx a2ui-spectra test x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x -- node agent.js",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "long-uvx",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
+      "command": "a2ui-spectra test --",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "empty-suffix-test",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
+      "command": "npx a2ui-spectra test --",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "empty-npx-suffix-test",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
+      "command": "uvx a2ui-spectra test --",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "empty-uvx-suffix-test",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
+      "command": "a2ui-spectra replay --",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "empty-suffix-replay",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
+      "command": "npx a2ui-spectra replay --",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "empty-npx-suffix-replay",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
+      "command": "uvx a2ui-spectra replay --",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.replay-launch"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "empty-uvx-suffix-replay",
+      "rule_id": "command.a2ui-spectra.replay-launch"
+    },
+    {
+      "command": "npm exec a2ui-spectra -- replay --model-live",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "npm-exec-separator-model-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "npm exec a2ui-spectra -- replay fixtures/booking.json -- node agent.js --model-live",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "npm-exec-agent-model-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "npm x a2ui-spectra -- replay --model-live",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "npm-x-separator-model-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "npm x a2ui-spectra -- replay fixtures/booking.json -- node agent.js --model-live",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "npm-x-agent-model-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "a2ui-spectra replay fixtures/booking.json -- node agent.js --model-live",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "direct-agent-model-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "npm exec a2ui-spectra -- replay --live",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "npm-exec-separator-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "npm exec a2ui-spectra -- replay fixtures/booking.json -- node agent.js --live",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "npm-exec-agent-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "npm x a2ui-spectra -- replay --live",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "npm-x-separator-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "npm x a2ui-spectra -- replay fixtures/booking.json -- node agent.js --live",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "npm-x-agent-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
+    },
+    {
+      "command": "a2ui-spectra replay fixtures/booking.json -- node agent.js --live",
+      "disabled_permissions": [
+        "command.a2ui-spectra.permission.live-replay"
+      ],
+      "enabled_extensions": [
+        "command.a2ui-spectra"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "direct-agent-live",
+      "rule_id": "command.a2ui-spectra.live-replay"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"
