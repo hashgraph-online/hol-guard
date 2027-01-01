@@ -107,3 +107,45 @@ fn deferred_lookups_from_joined_branches_keep_lexical_imports() {
     assert!(!result.incomplete);
     assert_eq!(result.lines, BTreeSet::from([1, 2, 3, 4]));
 }
+
+#[test]
+fn completed_comprehensions_do_not_retain_large_binding_maps() {
+    let mut nodes = vec![
+        Node::Import("os".into(), BTreeSet::from(["os".into()])),
+        Node::Assign {
+            target: "large".into(),
+            literal: Expr::Text("x".repeat(4096)),
+            access: Access::Other,
+        },
+    ];
+    for index in 0..499 {
+        nodes.push(Node::Assign {
+            target: format!("alias_{index}"),
+            literal: Expr::Name("large".into()),
+            access: Access::Name("large".into()),
+        });
+    }
+    for _ in 0..400 {
+        nodes.push(Node::Comprehension(vec![Node::Forget("x".into())]));
+    }
+    for index in 0..80 {
+        nodes.push(Node::Class {
+            name: format!("Fixture{index}"),
+            header: vec![],
+            body: vec![],
+        });
+    }
+    nodes.push(Node::Access {
+        candidate: Candidate::Call {
+            function: Access::Attribute(Box::new(Access::Name("os".into())), "getenv".into()),
+            arguments: vec![(999, Expr::Text("FIXTURE_TOKEN".into()))],
+            keywords: vec![],
+        },
+        children: vec![],
+    });
+    let result = analyze(&Node::Sequence(nodes), &BTreeMap::new(), |value| {
+        value == "FIXTURE_TOKEN"
+    });
+    assert!(!result.incomplete);
+    assert_eq!(result.lines, BTreeSet::from([999]));
+}

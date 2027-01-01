@@ -114,13 +114,25 @@ fn splitlines(s: &str) -> Vec<&str> {
     }
     lines
 }
+// CPython re.I expands ASCII letter matching to these four Unicode
+// scalars, without expanding a single character or changing word boundaries.
+fn regex_ascii_fold(c: char) -> char {
+    match c {
+        '\u{0130}' | '\u{0131}' => 'i',
+        '\u{017f}' => 's',
+        '\u{212a}' => 'k',
+        _ => c.to_ascii_lowercase(),
+    }
+}
 fn illustrative_context(lines: &[&str], line: usize, known: bool) -> bool {
     if known {
         return true;
     }
     let context = lines[line.saturating_sub(3).min(lines.len())..(line + 2).min(lines.len())]
         .join("\n")
-        .to_lowercase();
+        .chars()
+        .map(regex_ascii_fold)
+        .collect::<String>();
     if [
         "hardcoded secret",
         "in source code",
@@ -315,5 +327,54 @@ mod tests {
             "password=\"example-fixture\"\n".repeat(10_001),
         );
         assert_eq!(scan(&input, &facts(), 10_000), Some(Some(1)));
+    }
+}
+
+#[test]
+fn illustrative_context_matches_python_nonexpanding_ascii_regex_folding() {
+    assert!(!illustrative_context(&["İexample", "synthetic"], 2, false));
+    assert!(illustrative_context(&["FİXTURE", "synthetic"], 2, false));
+    assert!(illustrative_context(&["ſample", "synthetic"], 2, false));
+    assert!(illustrative_context(
+        &["hardcoded ſecret", "synthetic"],
+        2,
+        false
+    ));
+    assert!(illustrative_context(&["env VAR", "synthetic"], 2, false));
+    assert!(!illustrative_context(
+        &["notexample", "synthetic"],
+        2,
+        false
+    ));
+}
+
+#[test]
+fn unicode_documentation_context_preserves_first_secret_line() {
+    // Deliberately synthetic ascending payload; assembled so the fixture does
+    // not embed a live-looking credential.
+    let fixture = format!(
+        "{}{}{}",
+        "gh",
+        "p_",
+        ('0'..='9').chain('a'..='z').collect::<String>()
+    );
+    let facts = Facts {
+        parts: &["docs", "readme.md"],
+        suffix: ".md",
+        python: &[],
+        shell: &[],
+        lexical_text_spans: None,
+        tsx_code_limit: None,
+    };
+    for (context, expected) in [
+        ("İexample", Some(2)),
+        ("FİXTURE", None),
+        ("ſample", None),
+        ("hardcoded ſecret", None),
+    ] {
+        assert_eq!(
+            scan(&format!("{context}\n{fixture}\n"), &facts, 10_000),
+            Some(expected)
+        );
     }
 }

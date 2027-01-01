@@ -5,9 +5,12 @@ use super::{
     python_arguments::{argument_literals, Argument, Parameters},
     python_calls::DeferredCalls,
     python_literals::{literal_keys, Expr},
-    python_scope::{Bindings, Scope},
+    python_scope::Scope,
 };
 use std::collections::{BTreeMap, BTreeSet};
+#[path = "python_scope_lifetime.rs"]
+mod lifetime;
+use lifetime::{branch, consume_deferred, finish, pin_deferred, Frame};
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -121,14 +124,9 @@ pub struct Function {
     pub locals: BTreeSet<String>,
     pub body: Vec<Node>,
 }
-#[derive(Clone, Default)]
-struct Frame {
-    state: Scope,
-    lexical: Option<usize>,
-    enclosing: Option<usize>,
-}
 enum Task<'a> {
     Visit(&'a Node, usize),
+    Finish(usize),
     Join(Vec<usize>, usize),
     Forget(&'a str, usize),
     BindDefinition(&'a str, usize, usize),
@@ -143,31 +141,6 @@ pub struct Findings {
 }
 fn push<'a>(stack: &mut Vec<Task<'a>>, nodes: &'a [Node], scope: usize) {
     stack.extend(nodes.iter().rev().map(|node| Task::Visit(node, scope)));
-}
-fn branch(scopes: &mut Vec<Frame>, parent: usize) -> usize {
-    let p = &scopes[parent];
-    let child = Frame {
-        state: Scope {
-            imports: p.state.imports.clone(),
-            definitions: p.state.definitions.clone(),
-            literals: p.state.literals.clone(),
-            ..Scope::default()
-        },
-        lexical: Some(p.lexical.unwrap_or(parent)),
-        enclosing: None,
-    };
-    let id = scopes.len();
-    scopes.push(child);
-    id
-}
-fn deferred(scopes: &[Frame], mut id: usize) -> (Bindings, Bindings) {
-    let mut overlays = vec![];
-    while let Some(parent) = scopes[id].enclosing {
-        overlays.push(scopes[id].state.clone());
-        id = parent;
-    }
-    overlays.reverse();
-    scopes[id].state.deferred(&overlays)
 }
 fn fact_budget(root: &Node, functions: &BTreeMap<usize, Function>) -> Option<usize> {
     let mut todo = vec![root];
@@ -233,7 +206,7 @@ pub fn analyze(
 ) -> Findings {
     let mut out = Findings::default();
     let mut scopes = vec![Frame::default()];
-    let mut stack = vec![Task::Visit(root, 0)];
+    let mut stack = vec![Task::Finish(0), Task::Visit(root, 0)];
     let mut pending = vec![];
     let mut contexts = DeferredCalls::default();
     // Every normalized node is owned once. The nested body visit cap permits
@@ -252,22 +225,24 @@ pub fn analyze(
         budget -= 1;
         if stack.is_empty() {
             let (id, outer) = pending.pop().unwrap();
+            let base = consume_deferred(&mut scopes, outer);
             let Some(function) = functions.get(&id) else {
                 out.incomplete = true;
                 continue;
             };
-            let base = deferred(&scopes, outer);
             for state in contexts.drain(id, base, &function.locals).into_iter().rev() {
                 let scope = scopes.len();
                 scopes.push(Frame {
                     state,
                     ..Frame::default()
                 });
+                stack.push(Task::Finish(scope));
                 push(&mut stack, &function.body, scope);
             }
         }
         let Some(task) = stack.pop() else { continue };
         match task {
+            Task::Finish(scope) => finish(&mut scopes, scope),
             Task::Forget(name, scope) => scopes[scope].state.forget(name),
             Task::BindValues(name, values, scope) => {
                 assign_values(&mut scopes[scope].state, name, values)
@@ -325,11 +300,12 @@ pub fn analyze(
                         ..Scope::default()
                     },
                     lexical: Some(p.lexical.unwrap_or(scope)),
-                    enclosing: None,
+                    ..Frame::default()
                 };
                 let id = scopes.len();
                 scopes.push(child);
                 stack.push(Task::Forget(name, scope));
+                stack.push(Task::Finish(id));
                 push(&mut stack, body, id);
             }
             Task::Visit(node, scope) => match node {
@@ -394,14 +370,13 @@ pub fn analyze(
                 }
                 Node::Definition { id, name, header } => {
                     let p = &scopes[scope];
-                    pending.push((
-                        *id,
-                        if p.enclosing.is_some() {
-                            scope
-                        } else {
-                            p.lexical.unwrap_or(scope)
-                        },
-                    ));
+                    let outer = if p.enclosing.is_some() {
+                        scope
+                    } else {
+                        p.lexical.unwrap_or(scope)
+                    };
+                    pin_deferred(&mut scopes, outer);
+                    pending.push((*id, outer));
                     if let Some(name) = name {
                         stack.push(Task::BindDefinition(name, *id, scope));
                     }
@@ -428,9 +403,11 @@ pub fn analyze(
                         },
                         lexical: None,
                         enclosing: Some(enclosing),
+                        ..Frame::default()
                     };
                     let id = scopes.len();
                     scopes.push(child);
+                    stack.push(Task::Finish(id));
                     push(&mut stack, nodes, id);
                 }
                 Node::Call {
