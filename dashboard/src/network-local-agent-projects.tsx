@@ -226,7 +226,7 @@ export function LocalAgentProjects({ cloudPicker, startable, choose, setup, refr
       </ActionButton>
     )}
     {nativeSetup && !savingTeam && projects && localOnly && !ready(cloudTeam) && <ActionButton variant="quiet" disabled={!!pending || !!waiting.length}
-      onClick={() => setPreferLocal(false)}>Use Grok Bot, Muse and Codex</ActionButton>}
+      onClick={() => { setExpanded(true); setPreferLocal(false); }}>Use Grok Bot, Muse and Codex</ActionButton>}
     </div>
     <p>Add an app even if it’s closed. You choose what to share next.</p>
     {failed ? <div role="status">
