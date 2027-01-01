@@ -6,6 +6,7 @@ import { ambiguousLabels, providerLabel, recipientLabels } from "./network-choic
 import { harnessDisplayName } from "./approval-center-utils";
 import { localName } from "./network-app-checks";
 import { CloudConfirmation } from "./network-owner-questions";
+import { InboxChecks } from "./network-profile-devices";
 
 // A short list is quicker to scan than to search.
 const searchFrom = 6;
@@ -32,7 +33,8 @@ function pairingLabel(agent: AgentNetworkAgent) {
   return "Verification pending";
 }
 
-export function LinkedInboxes({ recipients, open, ask }: {
+export function LinkedInboxes({ recipients, open, ask, network }: {
+  network?: string;
   recipients: AgentNetworkContextRecipient[];
   open: () => void;
   ask?: (target: AgentNetworkContextRecipient) => void;
@@ -52,6 +54,7 @@ export function LinkedInboxes({ recipients, open, ask }: {
               onClick={() => ask(r)}>Ask <bdi>{label(r.key_id, r.uaid)}</bdi></button>
           : <span className="text-slate-600">{r.owner_questions && "Questions and "}Notes</span>}
         {r.confirmation && <CloudConfirmation resume name={label(r.key_id, r.uaid)} invite={r.confirmation} />}
+        {ask && r.local_label && r.owner_questions && <InboxChecks key={network} network={network} />}
       </li>)}
     </ul>
   </section>;

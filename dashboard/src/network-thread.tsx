@@ -6,7 +6,7 @@ import { ActionButton } from "./approval-center-primitives";
 import { CloudConnector } from "./network-cloud-connector";
 import { ContextAssistanceApiError } from "./context-assistance/api";
 import { requestContextWorkspace, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { fetchSettings } from "./guard-api";
+import { fetchSettings, type AgentNetworkContextRecipient } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 import { cloud, useConnectorTeam, useWaitingBots, useProjects } from "./network-thread-connections";
@@ -15,14 +15,15 @@ import { NotePreview, received, type Attachment } from "./network-thread-attachm
 
 export default function OverviewConversation({
   network, device, apps, nativeSetup,
-  canStart, canStartOmp, rosterReady, team, settings, shareAnswer, shareRequest,
+  canStart, canStartOmp, rosterReady, team, settings, shareAnswer, shareRequest, inboxes,
 }: {
   network: string; device: string; apps: string[];
   nativeSetup: boolean;
   canStart: boolean;
   canStartOmp?: boolean;
   rosterReady: boolean;
-  shareAnswer: (text: string) => void; shareRequest?: (text: string) => void;
+  shareAnswer: (text: string) => void; shareRequest?: (text: string, target?: AgentNetworkContextRecipient) => void;
+  inboxes?: AgentNetworkContextRecipient[];
   team?: Recipient[]; settings?: () => void;
 }) {
   const hasApps = apps.length > 0;
@@ -260,7 +261,7 @@ export default function OverviewConversation({
   }
   useConfirmedTeam(team, choose);
   const enough = projects.length > 0;
-  const composing = nativeSetup || enough || !!message || !!order.length || !!brief || draft.recovering;
+  const composing = nativeSetup || enough || !!inboxes?.length || !!message || !!order.length || !!brief || draft.recovering;
   const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
   const alternative = chats.length > 1 && !full && (!received(attachment) || canForward) &&
     chats.every(p => snapshots?.get(p.scope_id)?.status.state === "closed")
@@ -319,7 +320,7 @@ export default function OverviewConversation({
           {settings && connection && thread !== undefined && !draft.recovering &&
             <TeamFolder refreshing={!loaded || !rosterReady || readFailed} {...{ network, device, apps, settings, choose }} enough={order.length > 0 || apps.every(app => projects.some(p => p.app === app))} refresh={connection.refresh} focus={() => composer.current?.focus()} />}
           {draft.field}
-          {!attachment && !writing && !connecting && draft.share(shareRequest)}
+          {!attachment && !writing && !connecting && draft.share(shareRequest, inboxes)}
           {canStart && codex && (available || terminal) && (
             <label className="flex min-h-11 items-center gap-2 text-sm">
               <input type="checkbox" checked={!!terminal}
@@ -429,7 +430,7 @@ export default function OverviewConversation({
                 />
               </div>
             )}
-            {!connection && nextChat && <p>Reconnect {name(nextChat.app)} in Manage.</p>}
+            {!connection && nextChat && <p>For a live group chat, reconnect {name(nextChat.app)} in Manage.</p>}
             {readyToConnect && !writing && reachable && <>
               {missing.map((p) => (
                 <div key={p.scope_id} className="rounded-lg bg-amber-50 p-3">
