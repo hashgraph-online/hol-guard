@@ -468,15 +468,17 @@ fn save_phase(
     // Keep the outcome with its original approval even if the browser closes
     // before it reads the response. Rechecking a receipt is not a new event.
     if previous != entry.phase {
-        let target = audit_target(&entry.envelope)?;
         let outcome = match entry.phase {
-            Phase::Accepted => "relayed",
-            Phase::Acknowledged => "acknowledged",
-            Phase::PeerVerified => "peer_verified",
-            Phase::Expired => "expired",
-            _ => return Err("network_context_delivery_pending"),
+            Phase::Accepted => Some("relayed"),
+            Phase::Acknowledged => Some("acknowledged"),
+            Phase::PeerVerified => Some("peer_verified"),
+            Phase::Expired => Some("expired"),
+            Phase::Approved | Phase::Submitting | Phase::Retrying | Phase::Stale => None,
         };
-        super::super::delivery::audit_event(&mut latest, "context_send", &target, outcome);
+        if let Some(outcome) = outcome {
+            let target = audit_target(&entry.envelope)?;
+            super::super::delivery::audit_event(&mut latest, "context_send", &target, outcome);
+        }
     }
     save(home, &latest)?;
     Ok(response)
