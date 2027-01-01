@@ -10,7 +10,6 @@ from unittest.mock import Mock
 import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_worker_native as native_module
-from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 from codex_plugin_scanner.guard.hook_review import hook_worker_native_review as review
 from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable as outage_transport
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
@@ -464,10 +463,6 @@ def test_superseded_watch_snapshot_without_fresh_ack_keeps_recording(
         side_effect=review.NativePolicyBindingRefreshError(review.SNAPSHOT_NOT_CURRENT_ERROR, 3, recording_only=True)
     )
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence.native_render_recording_only_pre_tool",
-        lambda *_args, **_kwargs: {"policy_action": "allow"},
-    )
     response = _pre_tool_call(worker, tmp_path, {"generation": 3, "mode": "observe"})
     assert response["policy_action"] != "block"
     assert response["native_failure_code"] == review.SNAPSHOT_NOT_CURRENT_ERROR
@@ -492,13 +487,12 @@ def test_legacy_watch_continuation_requires_matching_event(
     # A reply for a different event must never supply the pre-tool verdict.
     reply = {"event_name": event, "response": {"policy_action": "block" if event == "PreToolUse" else "allow"}}
     monkeypatch.setattr(outage_transport, "native_unavailable_event_response", Mock(return_value=reply))
-    recording_only = Mock(return_value={"policy_action": "warn"})
-    monkeypatch.setattr(evidence, "native_render_recording_only_pre_tool", recording_only)
 
     response = _pre_tool_call(worker, tmp_path, {"generation": 3, "mode": "observe"})
 
     assert response["policy_action"] == ("warn" if event == "PreToolUse" else "block")
-    assert recording_only.call_count == int(event == "PreToolUse")
+    if event == "PreToolUse":
+        assert response["decision"] == "allow"
 
 
 def test_superseded_watch_snapshot_blocks_if_both_renderers_miss(
@@ -517,15 +511,12 @@ def test_superseded_watch_snapshot_blocks_if_both_renderers_miss(
     )
     monkeypatch.setattr(outage_transport, "native_unavailable_event_response", Mock(return_value=None))
     bind_standalone(monkeypatch, Mock(return_value=None))
-    recording_only = Mock()
-    monkeypatch.setattr(evidence, "native_render_recording_only_pre_tool", recording_only)
 
     response = _pre_tool_call(worker, tmp_path, {"generation": 3, "mode": "observe"})
 
     assert response["decision"] == "deny"
     assert response["policy_action"] == "block"
     assert response["native_failure_code"] == review.SNAPSHOT_NOT_CURRENT_ERROR
-    recording_only.assert_not_called()
 
 
 @pytest.mark.parametrize("code", sorted(review.CONTROL_BINDING_REFRESH_ERRORS))

@@ -31,7 +31,7 @@ mod review_store;
 #[path = "worker_survivors.rs"]
 mod survivors;
 
-pub(crate) const FEATURE: &str = "worker-delivery-v35";
+pub(crate) const FEATURE: &str = "worker-delivery-v36";
 pub(crate) const COMMAND: &str = "worker-delivery";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const LIMIT: usize = 8 * 1024 * 1024;
@@ -237,7 +237,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
 }
 
 pub(crate) fn run(mut input: impl BufRead, output: impl Write) -> Result<(), String> {
-    let facts = receive(&mut input, LIMIT)?;
+    let mut facts = receive(&mut input, LIMIT)?;
     let mut session = Session {
         input,
         output,
@@ -258,7 +258,7 @@ pub(crate) fn run(mut input: impl BufRead, output: impl Write) -> Result<(), Str
             session.reconcile_launches(&facts["quarantine"])?
         }
         None if facts.get("outage").is_some() => {
-            crate::hook_render_op::unavailable_event::worker_outage(&facts, |request| {
+            crate::hook_render_op::unavailable_event::worker_outage(&mut facts, |request| {
                 session.call(request)
             })?
         }

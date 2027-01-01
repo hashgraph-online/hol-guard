@@ -87,14 +87,6 @@ def _render_payload(
     return _payload(response, wire, home)
 
 
-def _render(
-    request: dict[str, object], guard_home: Path | None, deadline: float | None = None
-) -> dict[str, object] | None:
-    payload = _render_payload(request, guard_home, deadline)
-    rendered = payload.get("response") if payload is not None else None
-    return dict(rendered) if isinstance(rendered, dict) else None
-
-
 def native_hook_availability(
     payload: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
 ) -> dict[str, object] | None:
@@ -337,18 +329,6 @@ def native_early_response(
     return response if isinstance(response, dict) else None
 
 
-def native_render_recording_only_pre_tool(
-    harness: str, *, reason_code: str, reason: str, guard_home: Path | None = None, deadline: float | None = None
-) -> dict[str, object] | None:
-    """Render a Watch-posture PreToolUse that continues instead of pausing."""
-
-    return _render(
-        {"kind": "recording_only_pre_tool", "harness": harness, "reason_code": reason_code, "reason": reason},
-        guard_home,
-        deadline,
-    )
-
-
 __all__ = [
     "HOOK_RENDER_FEATURE",
     "NativeExactCommandBlockResult",
@@ -359,5 +339,4 @@ __all__ = [
     "native_posture_granted",
     "native_render_cli",
     "native_render_fail_closed_response",
-    "native_render_recording_only_pre_tool",
 ]

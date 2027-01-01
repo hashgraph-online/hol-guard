@@ -156,7 +156,7 @@ def native_hook_direct(
 
 
 _DRIVER = {
-    "feature": "worker-delivery-v35",
+    "feature": "worker-delivery-v36",
     "command": ["worker-delivery", "--stdio"],
     "max_frame": 8 * 1024 * 1024,
     "reply_limit": 8 * 1024 * 1024,

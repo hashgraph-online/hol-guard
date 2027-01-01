@@ -19,7 +19,7 @@ from codex_plugin_scanner.guard import native_policy_publisher_transitions as tr
 from codex_plugin_scanner.guard import native_policy_snapshot_business_bridge as business
 from codex_plugin_scanner.guard import native_policy_snapshot_direct_lane as direct_lane
 from codex_plugin_scanner.guard.hook_review.hook_fail_closed import PAUSE_DELIVERY
-from codex_plugin_scanner.guard.native_hook_availability import native_worker_event_route
+from codex_plugin_scanner.guard.native_hook_availability import native_worker_dispatch
 from codex_plugin_scanner.guard.native_hook_review_binding import native_hook_review_binding
 from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane import (
     DIRECT_LANE_OBSERVATIONS_FEATURE,
@@ -279,13 +279,15 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
     route_home = tmp_path / "route-guard"
     GuardStore(route_home, prime_policy_integrity=False, allow_system_keyring=False)
     try:
-        assert native_worker_event_route(
+        route = native_worker_dispatch(
             {"hook_event_name": "PreToolUse", "tool_name": "bash"},
+            default="omp",
             harness="omp",
-            event_name=None,
+            event=None,
             guard_home=route_home,
             deadline=time.monotonic() + 15,
-        ) == ("PreToolUse", "hook_review", None)
+        )
+        assert (route["event"], route["route"], route.get("response")) == ("PreToolUse", "hook_review", None)
         assert native_runtime_status().identity == status.identity
     finally:
         close_native_residents()

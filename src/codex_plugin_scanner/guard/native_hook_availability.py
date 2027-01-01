@@ -277,20 +277,6 @@ def native_worker_dispatch(
     return plan
 
 
-def native_worker_event_route(
-    payload: Mapping[str, object],
-    *,
-    harness: str,
-    event_name: str | None,
-    guard_home: Path,
-    deadline: float | None,
-) -> tuple[str | None, str | None, dict[str, object] | None]:
-    plan = native_worker_dispatch(
-        payload, default=harness, harness=harness, event=event_name, guard_home=guard_home, deadline=deadline
-    )
-    return plan.get("event"), plan.get("route"), plan.get("response") if plan.get("call") == "permission" else None
-
-
 def native_render_fail_closed_response(
     harness: str,
     event_name: str,
@@ -374,5 +360,4 @@ def availability_harness_response(
 __all__ = [
     "availability_harness_response",
     "canonical_hook_event_name",
-    "native_worker_event_route",
 ]

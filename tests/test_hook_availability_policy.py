@@ -118,18 +118,22 @@ def test_worker_event_route_projects_only_routing_metadata(
         return _dispatch_reply("copilot", event, route)
 
     monkeypatch.setattr(policy, "_native_availability", project)
-    assert policy.native_worker_event_route(
+    plan = policy.native_worker_dispatch(
         {
             "event": "copilotPermissionRequest",
             "tool_name": "Read",
             "tool_input": {"path": "sample.txt"},
             "tool_response": "output",
         },
+        default="copilot",
         harness="copilot",
-        event_name=None,
+        event=None,
         guard_home=tmp_path,
         deadline=123.0,
-    ) == ((event, route, None) if event is not None else (None, None, None))
+    )
+    assert (plan.get("event"), plan.get("route"), plan.get("response")) == (
+        (event, route, None) if event is not None else (None, None, None)
+    )
 
 
 @pytest.mark.parametrize(
@@ -152,13 +156,19 @@ def test_worker_event_route_omits_oversized_tool_names_but_preserves_routing(
         return _dispatch_reply("claude-code", "PostToolUse", "claude_question")
 
     monkeypatch.setattr(policy, "_native_availability", project)
-    assert policy.native_worker_event_route(
+    plan = policy.native_worker_dispatch(
         {"hook_event_name": "PostToolUse", "tool_name": tool_name},
+        default="claude-code",
         harness="claude-code",
-        event_name=None,
+        event=None,
         guard_home=tmp_path,
         deadline=None,
-    ) == ("PostToolUse", "hook_review" if forwarded is None else "claude_question", None)
+    )
+    assert (plan.get("event"), plan.get("route"), plan.get("response")) == (
+        "PostToolUse",
+        "hook_review" if forwarded is None else "claude_question",
+        None,
+    )
 
 
 @pytest.mark.parametrize("standalone_route", ["permission_passthrough", None])
@@ -183,13 +193,17 @@ def test_worker_route_uses_local_rust_when_older_resident_only_supplies_event(
         return _dispatch_reply("copilot", "copilotPermissionRequest", standalone_route)
 
     monkeypatch.setattr(policy, "_runtime_availability", standalone)
-    assert policy.native_worker_event_route(
+    plan = policy.native_worker_dispatch(
         {"event": "copilotPermissionRequest"},
+        default="copilot",
         harness="copilot",
-        event_name=None,
+        event=None,
         guard_home=tmp_path,
         deadline=123.0,
-    ) == (("copilotPermissionRequest", standalone_route, None) if standalone_route is not None else (None, None, None))
+    )
+    assert (plan.get("event"), plan.get("route"), plan.get("response")) == (
+        ("copilotPermissionRequest", standalone_route, None) if standalone_route is not None else (None, None, None)
+    )
 
 
 @pytest.mark.parametrize("harness", ["Claude_Code", None])

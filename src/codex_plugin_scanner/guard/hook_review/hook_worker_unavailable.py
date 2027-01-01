@@ -122,7 +122,7 @@ def render_outage(
     workspace: Path | None = None,
     standalone: Callable[[], dict[str, object] | None] | None = None,
     fallback: dict[str, object] | None = None,
-    watch_renderer: Callable[[], dict[str, object] | None] | None = None,
+    refresh: dict[str, object] | None = None,
     expected_event: str | None,
     attempt: PostToolEvidenceAttempt | None = None,
     deadline: float | None = None,
@@ -131,6 +131,8 @@ def render_outage(
     from ..native_hook_edge_envelope import edge_projection
 
     facts: dict[str, object] = {"outage": expected_event}
+    if refresh is not None:
+        facts["refresh"] = refresh
     if attempt is not None:
         facts["outage_attempt"] = {"$uncertain": attempt.uncertain, "$submitted": attempt.activity_submitted}
     if fallback is not None:
@@ -153,7 +155,7 @@ def render_outage(
                 return structured_outage_probe(
                     str(fallback["harness"]), str(step.get("event", expected_event)), guard_home, workspace, deadline
                 )
-            renderer = {"resident": resident, "standalone": standalone, "watch": watch_renderer}.get(str(step["op"]))
+            renderer = {"resident": resident, "standalone": standalone}.get(str(step["op"]))
             reply = renderer() if renderer else None
         except (OSError, RuntimeError, TypeError, ValueError):
             reply = None
@@ -170,18 +172,17 @@ def worker_outage(
     deadline: float | None,
     workspace: Path | None,
     structured: bool,
-    watch_continue: bool = False,
     attempt: PostToolEvidenceAttempt | None = None,
-    watch_renderer: Callable[[], dict[str, object] | None] | None = None,
+    refresh: dict[str, object] | None = None,
     **fields: Any,
 ) -> dict[str, object]:
     """The native session handles the read-only fallback without another process."""
-    fallback = outage_request(payload, watch_continue, **fields)
+    fallback = outage_request(payload, False, **fields)
     fallback.update(harness=harness, include_structured_outage=structured)
 
     return render_outage(
         attempt=attempt,
-        watch_renderer=watch_renderer,
+        refresh=refresh,
         expected_event=event,
         deadline=deadline,
         fallback=fallback,

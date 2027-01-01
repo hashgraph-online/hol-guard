@@ -12,9 +12,6 @@ from ..native_hook_availability import (
     offline_availability,
     unavailable_reason_fields,
 )
-from ..native_hook_render import (
-    native_render_recording_only_pre_tool,
-)
 from ..native_resident_client import native_resident_client_failure_code
 from ..resident_evidence_dispatch import dispatch_writer, frame_edge_facts, worker_fields
 from ..resident_evidence_edge import writer_steps
@@ -113,7 +110,7 @@ def _record_unavailable_native(
     event_name: str,
     reason_code: str,
     guard_home: Path,
-    watch_reason: str | None = None,
+    refresh: dict[str, object] | None = None,
     deadline: float | None = None,
     reason: str | None = None,
     structured_outage: StructuredOutage | None = None,
@@ -129,7 +126,6 @@ def _record_unavailable_native(
     )
     render_deadline = reason_deadline if include_structured_outage else deadline
     plan = offline_availability()
-    watch_fields = plan["outage_protocol"]["watch_fields"][int(watch_reason is not None)].get(event_name, {})
     stamps = worker_outage(
         payload,
         harness,
@@ -139,14 +135,7 @@ def _record_unavailable_native(
         structured_outage.workspace if include_structured_outage and structured_outage else None,
         include_structured_outage,
         reason_code=reason_code,
-        watch_renderer=lambda: (
-            native_render_recording_only_pre_tool(
-                harness, reason_code=reason_code, reason=watch_reason, guard_home=guard_home, deadline=deadline
-            )
-            if watch_reason is not None
-            else None
-        ),
-        **watch_fields,
+        refresh=refresh,
         **reason_fields,
     )
     native_response = stamps.get("response")

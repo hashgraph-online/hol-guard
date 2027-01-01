@@ -71,8 +71,6 @@ def test_replacement_watch_answer_invalidates_original_delivery(
         "structured_outage": {},
     }
     monkeypatch.setattr(outage_transport, "native_unavailable_event_response", Mock(return_value=reply))
-    replacement = Mock(return_value={"decision": "allow", "reason": "current"})
-    monkeypatch.setattr(evidence, "native_render_recording_only_pre_tool", replacement)
     overlay = Mock(side_effect=AssertionError("the native driver already settled the overlay"))
     monkeypatch.setattr(worker, "_apply_structured_unavailable_overlay", overlay)
 
@@ -84,16 +82,21 @@ def test_replacement_watch_answer_invalidates_original_delivery(
             event_name="PreToolUse",
             reason_code="native_pre_tool_unavailable",
             guard_home=tmp_path,
-            watch_reason="watch",
+            refresh={"code": "native_policy_snapshot_not_current", "recording": True},
             structured_outage=evidence.StructuredOutage(tmp_path, None),
         )
 
-    assert render() == replacement.return_value
-    replacement.return_value = dict(original)
-    assert render() == original
+    replacement = render()
+    assert replacement != original
+    specific = replacement["hookSpecificOutput"]
+    assert isinstance(specific, dict) and specific["permissionDecision"] == "allow"
+    reply["response"] = dict(replacement)
+    reply["structured_outage_response"] = dict(replacement)
+    assert render() == replacement
+    reply["response"] = original
+    reply["structured_outage_response"] = dict(original)
     reply["watch_continue"] = True
     assert render() == reply["structured_outage_response"]
-    assert replacement.call_count == 2
     overlay.assert_not_called()
 
 

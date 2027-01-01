@@ -54,9 +54,21 @@ mod worker;
 /// Only read-only renderers participate here. A foreign event stops the
 /// exchange even if it omitted its response or claimed to record activity.
 pub(crate) fn worker_outage(
-    facts: &Value,
+    facts: &mut Value,
     mut call: impl FnMut(Value) -> Result<Value, String>,
 ) -> Result<Value, String> {
+    if let Some(refresh) = facts.get("refresh") {
+        let code = refresh["code"].as_str().ok_or(INVALID)?;
+        let recording = refresh["recording"].as_bool().ok_or(INVALID)?;
+        let event = facts["outage"].as_str().ok_or(INVALID)?;
+        let policy = crate::hook_policy_fence_window_op::refresh_plan();
+        let watch = policy["watch_delivery"][code][event][usize::from(recording)].is_string();
+        let request = facts["fallback"].as_object_mut().ok_or(INVALID)?;
+        request.remove("watch_continue");
+        if watch {
+            request.insert("watch_continue".into(), Value::Bool(true));
+        }
+    }
     let Some(attempt) = facts.get("outage_attempt") else {
         return render_worker_outage(facts, facts["outage"].as_str().ok_or(INVALID)?, call);
     };

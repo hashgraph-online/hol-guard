@@ -235,9 +235,7 @@ def review_native_edge(worker: _HookWorkerNativeHost, **request: Unpack[ReviewIn
                 guard_home=home,
                 reason_code=_BINDING["refresh"],
                 deadline=deadline,
-                watch_reason=_REFRESH["watch_delivery"]
-                .get(code, {})
-                .get(event, (None, None))[int(failure.recording_only)],
+                refresh={"code": code, "recording": failure.recording_only},
             )
         response["native_failure_code"] = code
         return response

@@ -60,9 +60,15 @@ pub(super) fn settle(
         .ok_or(INVALID)?;
     let row = document.as_object_mut().ok_or(INVALID)?;
     if watch_continues(event, request) && row.get("watch_continue") != Some(&Value::Bool(true)) {
-        let mut reply = call(json!({"op":"watch"}))?;
-        if reply["value"].is_object() {
-            row.insert("response".into(), reply["value"].take());
+        // Only a matching, identified answer reaches settlement. Older
+        // residents may omit the Watch stamp, so render it on this pipe.
+        let replacement = if facts.get("refresh").is_some() {
+            super::response(harness, event, false, request)?
+        } else {
+            call(json!({"op":"watch"}))?["value"].take()
+        };
+        if replacement.is_object() {
+            row.insert("response".into(), replacement);
             row.insert("watch_continue".into(), Value::Bool(true));
             // A delivery is attached to exactly one answer, even if the new
             // Watch response happens to compare equal to the old one.
