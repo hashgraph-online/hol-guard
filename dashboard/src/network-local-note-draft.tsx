@@ -69,3 +69,30 @@ export function useNoteSender(setError: (message: string | null) => void) {
   }
   return { sender, setSender, profiles, label, loadingNames, loadNames };
 }
+
+export function SenderFields({ profiles, sender, setSender, loadingNames, loadNames, label, clearError }:
+  ReturnType<typeof useNoteSender> & { clearError: () => void }) {
+  return <div className="flex min-w-0 flex-wrap items-end gap-2 text-sm sm:col-span-2">
+    {profiles && profiles.profiles.length > 0 && <label className="grid min-w-0 flex-auto basis-48 gap-1 font-medium">
+      Work name
+      <select className="min-h-11 min-w-0 rounded-lg border border-slate-300 bg-white px-3"
+        value={sender?.profile_id ?? ""} disabled={loadingNames} onChange={event => {
+          const choice = profiles.profiles.find(p => p.id === event.target.value);
+          setSender(choice && { scope: profiles.scope, profile_id: choice.id, name: choice.name });
+          clearError();
+        }}>
+        <option value="">Device only</option>
+        {profiles.profiles.map(p => <option key={p.id} value={p.id}>{label(p)}</option>)}
+      </select>
+    </label>}
+    <ActionButton variant="quiet" disabled={loadingNames} onClick={() => void loadNames()}>
+      {loadingNames ? "Checking names…" : profiles ? "Refresh names" : "Include a work name"}
+    </ActionButton>
+    {sender && <p role="status" className="w-full min-w-0 [overflow-wrap:anywhere]">
+      {label({ id: sender.profile_id, name: sender.name }) !== sender.name &&
+        <span className="block">Selected profile · <bdi>{sender.profile_id}</bdi></span>}
+      This message will show <bdi className="font-medium">{sender.name}</bdi> even if you rename the profile later.
+      Only share your name with members using an updated alpha.
+    </p>}
+  </div>;
+}

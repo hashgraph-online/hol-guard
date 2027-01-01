@@ -53,13 +53,25 @@ export function CloudConfirmation({ name, invite, resume = false }: { name: stri
   </details>;
 }
 
-export function QuestionFields({ id, text, setText, question, setQuestion, fits, size, canAsk, clearError }: {
+export type QuotedReply = { digest: string; sender: string; expires: string; text: string; epoch?: number | null };
+
+export function QuestionFields({ id, text, setText, question, setQuestion, fits, size, canAsk, clearError, quote, quoteValid, removeQuote }: {
+  quote?: QuotedReply; quoteValid: boolean; removeQuote: () => void;
   id: string; text: string; setText: (value: string) => void;
   question: Question; setQuestion: (value: Question) => void;
   fits: boolean; size: number; canAsk: boolean; clearError: () => void;
 }) {
-  const checking = question && isCheck(text);
+  const checking = !quote && question && isCheck(text);
+  const expiry = quote ? "Expires with the reply on " + new Date(quote.expires).toLocaleString() : "Expires in 24 hours";
   return <>
+    {quote && <div className="min-w-0 rounded-lg bg-surface-2 p-3 text-sm sm:col-span-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <strong>Reply included with your question</strong>
+        <ActionButton variant="quiet" onClick={removeQuote}>Remove reply</ActionButton>
+      </div>
+      {quoteValid ? <blockquote className="max-h-48 overflow-auto whitespace-pre-wrap break-words">{quote.text}</blockquote>
+        : <p role="alert">This reply is unavailable. Remove it to continue with your own question.</p>}
+    </div>}
     <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2" htmlFor={`${id}-note`}>
       {question ? "Question" : "Context"}
       <textarea id={`${id}-note`} value={text} rows={5} maxLength={noteByteLimit} aria-invalid={!fits}
@@ -69,23 +81,23 @@ export function QuestionFields({ id, text, setText, question, setQuestion, fits,
         }}
         className="resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm" />
       <span id={`${id}-limit`} className="text-xs font-normal text-slate-600">
-        {fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes."}
+        {fits ? `${expiry} · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes."}
       </span>
     </label>
-    <label className="text-sm sm:col-span-2">
+    {!quote && <label className="text-sm sm:col-span-2">
       <input type="checkbox" checked={!!question} onChange={event => setQuestion(event.target.checked)} /> Ask for a reply
       {checking && <span className="block">The scheduled agent can return this number on its next check.</span>}
-    </label>
+    </label>}
     {question && !checking && <div className="text-sm sm:col-span-2">
-      {canAsk && text.trim() && <label className="block">
+      {canAsk && quoteValid && text.trim() && <label className="block">
         <input type="checkbox" checked={question === "owner"}
-          onChange={event => setQuestion(event.target.checked ? "owner" : true)} /> Let my linked agent answer automatically
+          onChange={event => setQuestion(event.target.checked ? "owner" : true)} /> {quote ? "I reviewed the reply. Let my linked agent answer this question automatically." : "Let my linked agent answer automatically"}
       </label>}
       <p>{question === "owner"
         ? "Only send a question you wrote and trust. Your provider can read it and the agent may use its connected tools. Your agent can reply on its next scheduled check."
         : "A person will need to review this question before replying."}</p>
     </div>}
-    {!text && <details className="text-sm sm:col-span-2">
+    {!text && !quote && <details className="text-sm sm:col-span-2">
       <summary>Test this connection</summary>
       <ActionButton variant="quiet" onClick={() => {
         clearError();

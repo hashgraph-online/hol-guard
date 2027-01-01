@@ -15,33 +15,62 @@ export function DeliveryDeadline({ value }: { value?: string }) {
   </p>;
 }
 
-export function pendingLabel(send: AgentNetworkPendingContextSend) {
+function pendingLabel(send: AgentNetworkPendingContextSend) {
   if (send.state === "accepted") return deliveryLabels.accepted;
   if (send.can_cancel === true) return "Waiting to send";
   return "Waiting for send confirmation";
 }
 
-export function DeliveryCard({ message, receipt, state, expiresAt, unavailable, proposals, name }: {
-  message: string;
-  receipt: Pick<AgentNetworkPendingContextSend, "binding" | "message_id">;
-  state: AgentNetworkDeliveryState | null;
-  expiresAt: string;
-  unavailable: boolean;
-  proposals: AgentNetworkContextProposal[];
-  name: string;
+export function PendingSends({ sends, recipientName, disabled, check, cancelButton }: {
+  sends: AgentNetworkPendingContextSend[];
+  recipientName: (key: unknown, address: string) => string;
+  disabled: boolean;
+  check: (send: AgentNetworkPendingContextSend) => void;
+  cancelButton: (send: AgentNetworkPendingContextSend) => React.ReactNode;
 }) {
-  const reply = proposals.find(p => p.verified_source?.ciphertext_digest &&
+  if (!sends.length) return null;
+  return <ul aria-label="Pending context sends" className="space-y-2">
+    {sends.map(send => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="break-all">{recipientName(send.binding.recipient_key_id, send.recipient_uaid)}</span>
+      <Badge tone="info">{pendingLabel(send)}</Badge>
+      <DeliveryDeadline value={send.expires_at} />
+      <ActionButton variant="quiet" disabled={disabled} onClick={() => check(send)}>
+        {send.state === "accepted" ? "Check delivery" : "Resume delivery"}
+      </ActionButton>
+      {cancelButton(send)}
+    </li>)}
+  </ul>;
+}
+
+type Receipt = Pick<AgentNetworkPendingContextSend, "binding" | "message_id">;
+
+export function matchingReply(receipt: Receipt, proposals: AgentNetworkContextProposal[]) {
+  return proposals.find(p => p.verified_source?.ciphertext_digest &&
     p.verified_source.network_id === receipt.binding.network_id &&
     p.verified_source.sender_key_id === receipt.binding.recipient_key_id &&
-    p.package.disclosure_class === "answer-v1" && p.package.package_id === "answer-" + receipt.message_id &&
-    p.contains_local_evidence && p.state === "quarantined" && Date.parse(p.package.expires_at) > Date.now());
-  const digest = reply?.verified_source?.ciphertext_digest;
-  if (digest) return <div className="flex flex-wrap items-center gap-2">
+    p.package.disclosure_class === "answer-v1" && p.package.package_id === "answer-" + receipt.message_id);
+}
+
+function ReplyLink({ reply, name }: { reply: AgentNetworkContextProposal; name: string }) {
+  const digest = reply.verified_source?.ciphertext_digest;
+  return <div className="flex flex-wrap items-center gap-2">
     <p role="status" className="break-all font-medium">Reply from <bdi>{name}</bdi></p>
     <ActionButton variant="quiet" onClick={() => document.getElementById("cluster-reply-" + digest)?.focus()}>
       Go to reply
     </ActionButton>
   </div>;
+}
+
+export function DeliveryCard({ message, receipt, state, expiresAt, unavailable, reply, name }: {
+  message: string;
+  receipt: Receipt;
+  state: AgentNetworkDeliveryState | null;
+  expiresAt: string;
+  unavailable: boolean;
+  reply?: AgentNetworkContextProposal;
+  name: string;
+}) {
+  if (reply) return <ReplyLink reply={reply} name={name} />;
   return <div role="status" aria-atomic="true">
     <p className="mb-2 break-all text-sm">To <bdi>{name}</bdi></p>
     <Badge tone={state === "peer_verified" ? "success" : "info"}>{message}</Badge>

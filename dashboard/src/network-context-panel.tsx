@@ -10,7 +10,7 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { sameProject } from "./network-note-draft";
 import { recipientLabels } from "./network-choice-labels";
-import { NetworkContextComposer } from "./network-context-composer";
+import { NetworkContextComposer, type BeginReply } from "./network-context-composer";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 import type { NetworkWorkPreview } from "./guard-api";
 
@@ -89,7 +89,7 @@ export function NetworkContextPanel({ ask, unavailableStatus, answer, request, i
   const projectPicker = useRef<HTMLSelectElement>(null);
   const draft = useRef<"busy" | "draft" | "empty">(null);
   const [discard, setDiscard] = useState(false);
-  const reply = useRef<((target: AgentNetworkContextRecipient) => boolean) | null>(null);
+  const reply = useRef<BeginReply | null>(null);
   const restorePicker = useRef(false);
   const hasRecipients = recipients.length > 0;
   const recipientName = recipientLabels(recipients);
@@ -390,7 +390,8 @@ export function NetworkContextPanel({ ask, unavailableStatus, answer, request, i
             {restoredScope && proposal.state === "quarantined" && <p className="mt-1 text-sm text-slate-600">Bound project · {projectLabel(restoredScope)}</p>}
           </div>
           <Badge tone={tone}>
-            {expired && proposal.state === "quarantined" ? "Expired" : reviewLabels[proposal.state]}
+            {proposal.state !== "quarantined" ? reviewLabels[proposal.state] : expired ? "Expired" :
+              replyId && proposal.contains_local_evidence ? "Replied" : reviewLabels[proposal.state]}
           </Badge>
         </div>
         {digest && sender && !expired && proposal.state === "quarantined" && !proposal.contains_local_evidence &&
@@ -430,6 +431,17 @@ export function NetworkContextPanel({ ask, unavailableStatus, answer, request, i
           {promptsOnly && !proposal.cigar_scope_id && <p role="status" className="mb-2 text-sm">To share this reply in a follow-up, choose an agent’s project above before saving. You can’t move it later.</p>}
           <p className="mb-2 text-sm">Read this before adding it to a project. Agents with access to the project could follow instructions in the note.</p>
           {preview.documents.map((document) => <pre key={document.id} className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm">{document.text}</pre>)}
+          {destinationDevice && destinationDevice.owner_questions && kind === "Reply" && !rekeyRequired && !suggestion &&
+            recipients.filter(peer => peer.owner_questions && peer.key_id !== sender).map(peer =>
+              <ActionButton key={peer.key_id} disabled={busy !== null || !!confirm} onClick={() => {
+                if (!reviewed(proposal)) return setPreview(null);
+                const started = reply.current?.(peer, {
+                  digest: preview.digest, sender: preview.sender, epoch, expires: proposal.package.expires_at,
+                  text: preview.documents.map(doc => doc.text).join("\n\n"),
+                });
+                setError(started ? null : "Finish your draft or close delivery details before asking another agent.");
+                if (started) setPreview(null);
+              }}>Ask <bdi>{recipientName(peer.key_id, peer.uaid)}</bdi> about this reply</ActionButton>)}
           {destinationDevice && !rekeyRequired && <div className="mt-3 space-y-1">
             <ActionButton variant="quiet" disabled={busy !== null || confirm !== null} onClick={() => {
               if (!isReviewable(proposal)) return setPreview(null);
