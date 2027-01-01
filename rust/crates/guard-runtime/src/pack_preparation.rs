@@ -384,12 +384,12 @@ pub(crate) fn release_admits_pack_set(directory: &Path, release: &Value, set: &V
         let set_entries = metadata::entries(directory, &set_root["index"], set_count)?;
         let installed_entries =
             metadata::entries(directory, &installed_root["index"], installed_count)?;
-        let ref_key = |entry: &Value| {
+        fn ref_key(entry: &Value) -> Option<(&str, u64, u64)> {
             let sha = entry.get("sha256").and_then(Value::as_str)?;
             let len = entry.get("length").and_then(Value::as_u64)?;
             let exp = entry.get("expanded_length").and_then(Value::as_u64)?;
             Some((sha, len, exp))
-        };
+        }
         Ok(selected.iter().all(|id| {
             set_entries
                 .get(id)
