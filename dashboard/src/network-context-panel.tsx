@@ -48,8 +48,10 @@ function isReviewable(proposal?: AgentNetworkContextProposal): boolean {
 export type { ContextWorkspaceScope };
 
 const ProjectSetup = lazy(() => import("./network-project-setup"));
-export function NetworkContextPanel({ answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
+export function NetworkContextPanel({ ask, unavailableStatus, answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
   answer?: string;
+  unavailableStatus?: boolean;
+  ask?: AgentNetworkContextRecipient;
   request?: string;
   suggestion?: ApprovedSuggestion;
   setup: () => void;
@@ -293,7 +295,7 @@ export function NetworkContextPanel({ answer, request, initialProject, suggestio
       {projectStatus === "loading" ? "Checking project access…" : selected
         ? (suggestion ? "Opened from " : "Reviewing notes for ") + projectLabel(initialProject) : "Project access changed. Choose an available project in Agents."}
     </p>}
-    <NetworkContextComposer request={request} answer={answer} draftRef={draft} replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange} proposals={visible}
+    <NetworkContextComposer ask={ask} unavailableStatus={unavailableStatus} projectsLoading={projectStatus !== "ready"} request={request} answer={answer} draftRef={draft} replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange} proposals={visible}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate}
       fromApp={initialProject && suggestion ? { scope: initialProject, suggestion } : undefined}
       setupProject={choose => projectStatus === "unavailable"

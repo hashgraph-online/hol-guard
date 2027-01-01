@@ -1,9 +1,23 @@
 import type { NetworkSenderSelection } from "./guard-api";
 import { deviceProfiles, NetworkAccessError, type DeviceProfilePage } from "./network-enrollment-api";
 import { profileLabels } from "./network-choice-labels";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { ActionButton } from "./approval-center-primitives";
 import { useCopyValue } from "./network-transfer";
+
+export function useSendingProject(initialAsk: boolean, hasText: boolean, loading: boolean, choices: ContextWorkspaceScope[]) {
+  const [project, setProject] = useState<ContextWorkspaceScope>();
+  const initial = useRef(initialAsk);
+  useLayoutEffect(() => {
+    // Only the first successful lookup may choose a sender, before typing.
+    if (hasText) initial.current = false;
+    if (!initial.current || loading) return;
+    initial.current = false;
+    if (!project && choices.length === 1) setProject(choices[0]);
+  }, [loading, choices, project, hasText]);
+  return [project, setProject] as const;
+}
 
 export function LocalClusterNoteDraft({ text, discard, brokerOnly }: { brokerOnly?: boolean; text: string; discard: () => void }) {
   const noteField = useRef<HTMLTextAreaElement>(null);

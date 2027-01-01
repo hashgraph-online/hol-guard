@@ -85,7 +85,8 @@ export function QuestionFields({ id, text, setText, question, setQuestion, fits,
         ? "Only send a question you wrote and trust. Your provider can read it and the agent may use its connected tools. Your agent can reply on its next scheduled check."
         : "A person will need to review this question before replying."}</p>
     </div>}
-    {!text && <div className="sm:col-span-2">
+    {!text && <details className="text-sm sm:col-span-2">
+      <summary>Test this connection</summary>
       <ActionButton variant="quiet" onClick={() => {
         clearError();
         document.getElementById(id + "-note")?.focus();
@@ -98,6 +99,6 @@ export function QuestionFields({ id, text, setText, question, setQuestion, fits,
         setQuestion(true);
       }}>Draft a connection check</ActionButton>
       <p className="mt-1 text-sm text-slate-600">Send a random number and check that the same number comes back.</p>
-    </div>}
+    </details>}
   </>;
 }
