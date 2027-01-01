@@ -166,22 +166,9 @@ def workspace_evidence(role: str, response: object, *, first: Mapping[str, objec
     raise _verification_failure(response)
 
 
-def receipt_route(response: object) -> str:
-    """Read the native route without sending command text or approval details."""
-    from ..native_restricted_pytest import restricted_native
-
-    if not isinstance(response, Mapping) or authority_unavailable(response):
-        return "other"
-    fields = _project(response, "route")
-    try:
-        answer = restricted_native("contained_expectation", {"route": fields}, dict)
-    except RestrictedPytestError as error:
-        raise _verification_failure(response) from error
-    if isinstance(answer, dict) and set(answer) == {"route"}:
-        route = answer["route"]
-        if isinstance(route, str) and route in AUTHORITY["route"]:
-            return route
-    raise _verification_failure(response)
+def route_fields(response: object) -> dict[str, object]:
+    """Send only the receipt projection to the scheduling worker."""
+    return _project(response, "route") if isinstance(response, Mapping) else {}
 
 
 def _scope_receipt(response: object) -> dict[str, object]:

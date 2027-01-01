@@ -35,6 +35,20 @@ const UNAVAILABLE: [&str; 4] = [
 
 const DIRECT_ANSWER_MS: u64 = 2500;
 
+/// The scheduling channel carries only the projected receipt. A missing or
+/// unavailable decision cannot stand in for a fresh allow.
+pub(crate) fn callback_route(reply: &Value) -> Result<&'static str, String> {
+    let receipt = reply["receipt"].as_object().ok_or(REFUSED)?;
+    if receipt
+        .get("reason_code")
+        .and_then(Value::as_str)
+        .is_some_and(|code| UNAVAILABLE.contains(&code))
+    {
+        return Ok("other");
+    }
+    Ok(guard_command::contained_expectation::route(receipt))
+}
+
 fn retry_outage(within: bool, unavailable: bool) -> bool {
     within && unavailable
 }

@@ -432,8 +432,6 @@ def test_a_wrapped_retry_stays_in_the_original_project(
     )
     monkeypatch.setattr(sink, "bounded_output", lambda _output: nullcontext())
     monkeypatch.setattr(sink, "anchored_sibling_root", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(sink, "receipt_route", lambda _receipt: "contained")
-    monkeypatch.setattr(sink, "receipt_matches", lambda _receipt: False)
     monkeypatch.setattr(sink, "run_workspace_contained", lambda *_args, **_kwargs: pytest.fail("wrong sink"))
     monkeypatch.setattr(sink, "read_program_preflight", lambda _text: ([core], None, None, {}))
     monkeypatch.setattr(sink, "read_program_kind", lambda *_args: "pytest")

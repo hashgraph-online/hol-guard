@@ -26,7 +26,7 @@ from .contained_test_request import (
     authorization_plan,
     check_receipt,
     directory_plan,
-    receipt_route,
+    route_fields,
     wrapper_scope,
 )
 from .contained_test_request import read_contained_test_request as read_contained_test_request
@@ -41,7 +41,6 @@ from .restricted_inline_eval import prepare_restricted_inline_eval, run_restrict
 from .restricted_package_test import resolve_package_test
 from .restricted_pytest import RestrictedPytestError, prepare_restricted_pytest, run_restricted_pytest
 from .restricted_pytest_model import PYTEST_INVALID_COMMAND_REASON_CODE
-from .restricted_workspace import receipt_matches
 from .restricted_workspace_windows import chain_execution_budget, run_windows_chain, run_workspace_contained
 
 
@@ -132,12 +131,10 @@ def run_authorized_contained_test(
         nonlocal receipt, root, directory, rooted, changed, status, peeled, program, unreadable
         op = step["op"]
         result: dict[str, object] = {"ok": True}
-        if op in ("receipt", "authorize", "route"):
+        if op in ("receipt", "authorize"):
             receipt = settled_authority(authorize, rooted if step.get("rooted") else payload)
             if op == "receipt":
-                result["workspace"] = receipt_matches(receipt) and isinstance(receipt, Mapping)
-            if op == "route":
-                result["route"] = receipt_route(receipt)
+                result["receipt"] = route_fields(receipt)
         elif op == "chain" and isinstance(receipt, Mapping):
             status = run_windows_chain(
                 payload,
@@ -329,16 +326,12 @@ def run_authorized_contained_test(
                 return plan(step)
             if op == "issued" and issued is not None:
                 response = issued
-                if not step["fresh"]:
-                    return {"ok": True}
-                state.receipt = issued
-                return {"ok": True, "workspace": receipt_matches(issued)}
+                if step["fresh"]:
+                    state.receipt = issued
+                return {"ok": True, "receipt": route_fields(response)}
             if op == "fresh":
                 response = state.receipt = settled_authority(authorize, payload)
-                if step["classify"]:
-                    route = receipt_route(response)
-                    return {"ok": True, "route": route, "workspace": route == "workspace"}
-                return {"ok": True, "workspace": isinstance(response, Mapping) and receipt_matches(response)}
+                return {"ok": True, "receipt": route_fields(response)}
             if op == "failure" and state.error is not None:
                 invalid = state.error.reason_code == PYTEST_INVALID_COMMAND_REASON_CODE
                 return {"ok": True, "invalid": invalid, "pytest": invalid and _names_pytest(state.command)}
@@ -387,7 +380,7 @@ def run_authorized_contained_test(
                 raise _reject()
             response = settled_authority(authorize, retry)
             if step.get("classify"):
-                return {"ok": True, "route": receipt_route(response)}
+                return {"ok": True, "receipt": route_fields(response)}
             return {"ok": True}
 
         return _drive(

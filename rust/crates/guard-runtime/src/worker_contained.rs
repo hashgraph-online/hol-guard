@@ -1,6 +1,7 @@
 //! Schedule contained execution without transferring shell text, live grants,
 //! workspace contents or process handles to the scheduling channel.
 use super::{Session, INVALID};
+use crate::contained_test_request::callback_route;
 use guard_command::contained_expectation::runner_rechecks;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
@@ -118,21 +119,26 @@ impl<R: BufRead, W: Write> Session<R, W> {
     }
 
     // Only a plain allow can retain an issued wrapper restriction. The
-    // receipt itself stays with the host and still needs a profile check.
+    // full receipt stays with the host and still needs a profile check.
+    // Return whether the selected receipt requires workspace containment.
     fn ask_contained(
         &mut self,
         mut request: Value,
         facts: &Value,
         carry: bool,
-    ) -> Result<Value, String> {
+    ) -> Result<bool, String> {
         let issued = carry && facts["issued"] == true;
-        request["classify"] = json!(issued);
         let fresh = request["op"] == "fresh";
+        request["classify"] = json!(fresh || issued);
         let result = self.call(request)?;
-        if issued && result["route"] == "plain" {
-            return self.call(json!({"op":"issued","fresh":fresh}));
+        if !fresh && !issued {
+            return Ok(false);
         }
-        Ok(result)
+        let mut route = callback_route(&result)?;
+        if issued && route == "plain" {
+            route = callback_route(&self.call(json!({"op":"issued","fresh":fresh}))?)?;
+        }
+        Ok(route == "workspace")
     }
 
     // Ask for a fresh receipt after the last filesystem read, including a
@@ -167,7 +173,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
                 return Err(INVALID.into());
             }
         }
-        if self.ask_contained(json!({"op":"fresh"}), facts, !failed)?["workspace"] == true {
+        if self.ask_contained(json!({"op":"fresh"}), facts, !failed)? {
             return Ok("workspace");
         }
         if failed {
@@ -203,7 +209,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
 
     fn contained_entry(&mut self, facts: &Value) -> Result<&'static str, String> {
         if facts["windows"] == true
-            && self.call(json!({"op":"receipt"}))?["workspace"] == true
+            && callback_route(&self.call(json!({"op":"receipt"}))?)? == "workspace"
             && self.call(json!({"op":"chain"}))?["ended"] == true
         {
             return Ok("ended");
@@ -211,7 +217,8 @@ impl<R: BufRead, W: Write> Session<R, W> {
         if facts["directory"] == true {
             self.call(json!({"op":"authorize"}))?;
             if self.call(json!({"op":"directory"}))?["retry"] == true
-                && self.call(json!({"op":"receipt","rooted":true}))?["workspace"] == true
+                && callback_route(&self.call(json!({"op":"receipt","rooted":true}))?)?
+                    == "workspace"
             {
                 return Ok(
                     if self.call(json!({"op":"peel","rooted":true}))?["shape"] == "plain" {
@@ -227,9 +234,9 @@ impl<R: BufRead, W: Write> Session<R, W> {
         match step["shape"].as_str() {
             Some("invalid") => return self.workspace_or_error(),
             Some("projection") => {
-                let reply = self.call(json!({"op":"route"}))?;
-                return Ok(match reply["route"].as_str() {
-                    Some("workspace" | "contained") => "project",
+                let reply = self.call(json!({"op":"receipt"}))?;
+                return Ok(match callback_route(&reply)? {
+                    "workspace" | "contained" => "project",
                     _ => "reject",
                 });
             }
@@ -247,17 +254,17 @@ impl<R: BufRead, W: Write> Session<R, W> {
             _ => return Err(INVALID.into()),
         }
         if self.call(json!({"op":"sibling"}))?["found"] == true
-            && self.call(json!({"op":"receipt"}))?["workspace"] == true
+            && callback_route(&self.call(json!({"op":"receipt"}))?)? == "workspace"
         {
             return Ok("sibling_workspace");
         }
         let program = self.call(json!({"op":"program"}))?;
         if program["assignments"] == true {
-            let reply = self.call(json!({"op":"route"}))?;
-            return Ok(match reply["route"].as_str() {
-                Some("workspace") => "workspace",
+            let reply = self.call(json!({"op":"receipt"}))?;
+            return Ok(match callback_route(&reply)? {
+                "workspace" => "workspace",
                 _ if program["core"] != true => "empty",
-                Some("contained") => "assign",
+                "contained" => "assign",
                 _ => "reject",
             });
         }
@@ -266,7 +273,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
 
     fn workspace_or_error(&mut self) -> Result<&'static str, String> {
         Ok(
-            if self.call(json!({"op":"receipt"}))?["workspace"] == true {
+            if callback_route(&self.call(json!({"op":"receipt"}))?)? == "workspace" {
                 "workspace"
             } else {
                 "invalid"

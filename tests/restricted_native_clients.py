@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -27,6 +27,42 @@ CLAUDE_ALLOW: dict[str, object] = {
     "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"},
 }
 KIND_NAMES = frozenset({"inline_eval", "node_test", "vitest", "git", "node_tool", "package_test"})
+
+
+def workspace_receipt(**changes: object) -> dict[str, object]:
+    value: dict[str, object] = {
+        "decision": "deny",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required",
+        "required_execution_profile": "workspace-contained-v1",
+        "command_binding_digest": "a" * 64,
+    }
+    return value | changes
+
+
+def receipt_route(response: object) -> str:
+    """Read the native route without sending command text or approval details."""
+    from codex_plugin_scanner.guard.native_restricted_pytest import restricted_native as ask
+    from codex_plugin_scanner.guard.runtime.contained_authority import AUTHORITY, authority_unavailable
+    from codex_plugin_scanner.guard.runtime.contained_test_request import _verification_failure, route_fields
+
+    if not isinstance(response, Mapping) or authority_unavailable(response):
+        return "other"
+    fields = route_fields(response)
+    try:
+        answer = ask("contained_expectation", {"route": fields}, dict)
+    except RestrictedPytestError as error:
+        raise _verification_failure(response) from error
+    if isinstance(answer, dict) and set(answer) == {"route"}:
+        route = answer["route"]
+        if isinstance(route, str) and route in AUTHORITY["route"]:
+            return route
+    raise _verification_failure(response)
+
+
+def receipt_matches(receipt: object) -> bool:
+    """Whether `receipt` is a live workspace-sandbox requirement."""
+    return receipt_route(receipt) == "workspace"
 
 
 def is_inline_eval(command: Sequence[str]) -> bool:

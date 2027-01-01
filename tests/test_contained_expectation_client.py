@@ -7,9 +7,15 @@ import os
 import pytest
 
 from codex_plugin_scanner.guard import native_restricted_pytest as transport
-from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt, receipt_route, workspace_evidence
+from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt, workspace_evidence
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
-from tests.restricted_native_clients import CLAUDE_ALLOW, chain_reason, contained_expectation_reply, stub_receipt_routes
+from tests.restricted_native_clients import (
+    CLAUDE_ALLOW,
+    chain_reason,
+    contained_expectation_reply,
+    receipt_route,
+    stub_receipt_routes,
+)
 
 
 def _answer(monkeypatch: pytest.MonkeyPatch, reply: object) -> list[tuple[str, dict[str, object]]]:
