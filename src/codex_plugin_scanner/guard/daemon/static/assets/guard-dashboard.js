@@ -50045,8 +50045,8 @@ function NetworkUnavailable({ alphaEligible, joining, onNavigate, connection, on
   if (alphaEligible === void 0 || alphaEligible === null && connection === "loading") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking Cluster access…" });
   if (alphaEligible === null) return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl font-semibold tracking-tight text-brand-dark", children: "Clusters" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-2 text-sm text-slate-700", children: connection === "error" ? "Your Clusters appear here once this window is connected to Guard." : "Guard couldn’t check whether Clusters is on." }),
-    connection === "ready" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: onRetry, children: "Try again" }) })
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-2 text-sm text-slate-700", children: connection !== "ready" ? "Your Clusters appear here once this window is connected to Guard." : "Guard couldn’t check whether Clusters is on." }),
+    connection === "ready" && onRetry && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: onRetry, children: "Try again" }) })
   ] });
   const settings = joining ? "/settings?section=experimental&returnTo=cluster-join" : "/settings?section=experimental";
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
