@@ -37,6 +37,8 @@ HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE = "guard-store-headless-bound-launcher-v
 # Process-local sentinel; no native JSON object can compare identical to it.
 HEADLESS_RECEIPT_UNSUPPORTED = object()
 CONSUMER_HISTORY_FEATURE = "guard-store-consumer-history-v1"
+CONSUMER_PERSISTENCE_FEATURE = "guard-store-consumer-artifact-persistence-v1"
+CONSUMER_PERSISTENCE_UNSUPPORTED = object()
 POLICY_CLAIM_BINDING_FEATURE = "guard-store-policy-claim-binding-v1"
 POLICY_PROJECTION_FEATURE = "guard-store-policy-decision-projection-v1"
 CLOUD_CLI_STATUS_FEATURE = "guard-store-cloud-cli-status-v1"
@@ -277,6 +279,7 @@ def native_guard_store_call(
     claim_binding = method == "policy_claim_bundle_binding"
     cloud_cli_status = method == "cloud_cli_status"
     workspace_summary = method == "workspace_assessment_summary"
+    consumer_persistence = method == "record_consumer_artifact_persistence"
     # These read-only methods must not mint the master signing key as a
     # side effect of transport preparation. A lost verifier fails the call.
     if projection or claim_binding:
@@ -355,6 +358,16 @@ def native_guard_store_call(
             or HEADLESS_RECEIPT_FEATURE not in capabilities.features
         ):
             raise _unavailable("native_guard_store_unavailable")
+    elif consumer_persistence:
+        required_feature = CONSUMER_PERSISTENCE_FEATURE
+        capabilities = runtime_status.capabilities
+        if (
+            runtime_status.identity is None
+            or capabilities is None
+            or not {GUARD_STORE_FEATURE, CONSUMER_PERSISTENCE_FEATURE, HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE}
+            <= set(capabilities.features)
+        ):
+            raise _unavailable("native_guard_store_unavailable")
     elif method == "consumer_artifact_history":
         required_feature = CONSUMER_HISTORY_FEATURE
         capabilities = runtime_status.capabilities
@@ -391,10 +404,10 @@ def native_guard_store_call(
     )
     selection: dict[str, Any] = {}
     if (
-        bound_headless
+        (bound_headless or consumer_persistence)
         and runtime_status.identity is not None
         and runtime_status.capabilities is not None
-        and HEADLESS_RECEIPT_FEATURE in runtime_status.capabilities.features
+        and (consumer_persistence or HEADLESS_RECEIPT_FEATURE in runtime_status.capabilities.features)
         and HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE in runtime_status.capabilities.features
     ):
         # The new launcher checks its loaded SHA before taking any lease or
@@ -430,6 +443,24 @@ def native_guard_store_call(
     valid_success = (
         status == "ok" and code == "ok" and (generation is None or (type(generation) is int and generation >= 0))
     )
+    if consumer_persistence:
+        try:
+            _validate_cloud_cli_status_envelope(response)
+            if status == "error":
+                if not _valid_cloud_cli_status_error(code, payload, generation):
+                    raise _unavailable("native_guard_store_response_invalid")
+            elif not valid_success:
+                raise _unavailable("native_guard_store_response_invalid")
+            elif payload == "consumer_artifact_persistence_unsupported":
+                if generation is not None:
+                    raise _unavailable("native_guard_store_response_invalid")
+                payload = CONSUMER_PERSISTENCE_UNSUPPORTED
+            elif payload is not None:
+                raise _unavailable("native_guard_store_response_invalid")
+        except NativeGuardStoreUnavailable as error:
+            if identity is not None:
+                native_record_resident_failure(identity.sha256, guard_home, reason=error.reason)
+            raise
     if workspace_summary:
         # The generic mixed-resident isolated-read fallback is disabled for
         # this method. Only the exact, bound, non-mutating foreign refusal

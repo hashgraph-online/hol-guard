@@ -330,6 +330,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "delete_artifact_snapshot"
         | "record_artifact_diff"
         | "record_inventory_artifact"
+        | "record_consumer_artifact_persistence"
         | "mark_inventory_removed"
         | "save_artifact_capability"
         | "upsert_provenance_cache"
