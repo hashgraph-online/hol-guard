@@ -327,7 +327,7 @@ def test_supported_cli_pretool_worker_exception_is_fail_safe(
 
     monkeypatch.setattr(commands_hook_native_authority, "native_render_cli", lambda *args, **kwargs: probe(**kwargs))
     monkeypatch.setattr(
-        commands_hook_native_authority, "structured_outage_overlay", lambda **kw: pytest.fail("unexpected probe")
+        commands_hook_native_authority, "structured_outage_probe", lambda **kw: pytest.fail("unexpected probe")
     )
     monkeypatch.setattr(commands_hook_native_authority, "HookWorker", BrokenWorker)
     monkeypatch.setattr(commands_hook_native_authority, "native_hook_direct", lambda **_kwargs: None)

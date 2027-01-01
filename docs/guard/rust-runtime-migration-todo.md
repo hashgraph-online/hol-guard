@@ -74,19 +74,23 @@ The combined branch started at `3a8a3413d3` with 9,917 lines across 40 matching 
 - [x] On that wheel with the current runtime, the HTTP live decision path released the approved action, rejected command and session changes and recovered on the witness retry. The Rust verifier reads the private daemon file locally and checks the signed continuation before the library handles store notifications.
 - [ ] Check approved repair publication and rollback with both runtime selections. Preparation alone does not exercise the write.
 
+- [x] The installed 3.63.0 wheel at `578f0a784b` on macOS arm64 matched all 1,284 tracked Guard Python files. Hook observations, queue replies, grants and manifest launches passed with both runtime selections. Seven launcher scenarios passed with the bundled runtime. An interrupted claim consumed one approval and a retry could not spend it again. A saved block preserved the grant. A queue write failure blocked the action and a retry queued one request. Windows Job Object lifetime remains unverified.
+
+- [x] The rebuilt Rust driver now evaluates the raw legacy destination probe for the CLI and the worker. With the current resident, all five Pi and OMP names withheld content on invalid configuration and recovered after restoration. The 3.62.0 resident could not verify the destination and the driver withheld content throughout. These checks used the source build after the wheel check above.
+
 ### Python removal
 
 - [ ] Finish the worker, launcher, evidence and control-plane migration together. The local inventory counts all tracked Guard Python paths containing `hook`, including adapters. Check indirect callers, stored launchers and wheel contents before merging the follow-up.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
-  | Worker, routes and server registry | 12 | 3,120 |
-  | Native adapters and projections | 8 | 2,549 |
-  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,718 |
-  | CLI | 4 | 915 |
-  | Other entry points, containment and removal | 7 | 1,566 |
+  | Worker, routes and server registry | 12 | 2,998 |
+  | Native adapters and projections | 8 | 2,135 |
+  | Launch, repair and recovery under `codex_hook_*` | 9 | 1,685 |
+  | CLI | 4 | 910 |
+  | Other entry points, containment and removal | 7 | 1,582 |
 
-  Count each path once. At `626f2f21b0`, 89 other Guard modules imported at least one of these 42 modules directly. Check stored launchers separately. Neither `bounded_cli_hook_bridge` nor `codex_hook_windows_job` had a static importer in Guard.
+  At `578f0a784b`, the 40 paths totalled 9,310 lines. Static imports reached them from 85 other Guard modules directly and 852 more indirectly. Those counts describe dependencies, not the amount of hook logic. Stored launchers still import `bounded_cli_hook_bridge` and `codex_hook_windows_job` even though neither has a static importer in Guard.
 
 - [ ] Verify the combined native repair and inverse review on the final wheel. At `6d9bfbb380` on macOS arm64, the optimized wheel verified the installation owner under both selections. Direct repair, captured replay and inverse retirement passed with 3.63.0. With 3.62.0 forced throughout, direct repair and replay refused admission. Preserve the original deadlines and receipt checks.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.

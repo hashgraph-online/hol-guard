@@ -30,9 +30,11 @@ if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
 
 
-def _probe(
+def structured_outage_probe(
     harness: str, event: str, guard_home: Path, workspace: Path | None, deadline: float | None
 ) -> dict[str, object]:
+    if deadline is not None and monotonic() >= deadline:
+        return {"ok": True, "expired": True}
     params = {"event_name": event}
     if workspace is not None:
         params["workspace"] = str(workspace)
@@ -57,21 +59,20 @@ def structured_outage_overlay(
     workspace: Path | None = None,
     projection: object = None,
 ) -> dict[str, object]:
-    if deadline is not None and monotonic() >= deadline:
-        return _offline_overlay(harness, event_name)
-    probe = (
-        {"value": projection}
-        if isinstance(projection, dict)
-        else _probe(harness, event_name, guard_home, workspace, deadline)
-    )
-    document = probe["value"]
+    if isinstance(projection, dict):
+        if deadline is not None and monotonic() >= deadline:
+            return _offline_overlay(harness, event_name)
+        probe: dict[str, object] = {"value": projection, "expired": False}
+    else:
+        probe = structured_outage_probe(harness, event_name, guard_home, workspace, deadline)
+    document = probe.get("value")
     action = projected_route(
         offline_availability()["outage_delivery"]["structured"]["overlay"],
         {"status": probe.get("status")},
         {
             "$nonempty": bool(document),
             "$empty_object": isinstance(document, dict) and not document,
-            "$expired": deadline is not None and monotonic() >= deadline,
+            "$expired": probe["expired"] is not False,
         },
     )
     return _offline_overlay(harness, event_name, action)
@@ -174,7 +175,7 @@ def worker_outage(
     fallback.update(harness=harness, include_structured_outage=structured)
 
     return render_outage(
-        overlay_renderer=lambda: _probe(harness, event, guard_home, workspace, deadline),
+        overlay_renderer=lambda: structured_outage_probe(harness, event, guard_home, workspace, deadline),
         watch_renderer=watch_renderer,
         expected_event=event,
         deadline=deadline,

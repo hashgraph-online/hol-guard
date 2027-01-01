@@ -85,13 +85,7 @@ pub(super) fn settle(
         overlay_action(!projection.is_empty(), projection.is_empty(), false, false)
     } else {
         let probe = call(json!({"op":"overlay"}))?;
-        let fields = probe["value"].as_object();
-        overlay_action(
-            fields.is_some_and(|map| !map.is_empty()),
-            fields.is_some_and(|map| map.is_empty()),
-            probe["status"] == "absent",
-            probe["expired"] == true,
-        )
+        super::probe_action(&probe)
     };
     let overlay = outage_documents()
         .into_iter()

@@ -46,7 +46,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
         }
         if answer["current"] == true && answer["missing"] == true {
             let probe = self.call(json!({"op":"overlay"}))?;
-            if probe["current"] == true && probe["restricted"] == false {
+            if crate::hook_render_op::unavailable_event::probe_action(&probe) == "unchanged" {
                 return Ok(checked_destination(input, pair));
             }
         }

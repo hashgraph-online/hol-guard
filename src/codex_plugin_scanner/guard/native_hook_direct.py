@@ -163,7 +163,7 @@ def direct_response(edge: dict[str, object] | None) -> dict[str, object] | None:
 
 
 _DRIVER = {
-    "feature": "worker-delivery-v28",
+    "feature": "worker-delivery-v29",
     "command": ["worker-delivery", "--stdio"],
     "max_frame": 8 * 1024 * 1024,
     "reply_limit": 8 * 1024 * 1024,

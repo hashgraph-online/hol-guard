@@ -22,7 +22,7 @@ from ..hook_review.hook_fail_closed import (
     offline_document_delivery,
 )
 from ..hook_review.hook_worker import HookWorker
-from ..hook_review.hook_worker_unavailable import structured_outage_overlay
+from ..hook_review.hook_worker_unavailable import structured_outage_probe
 from ..native_hook_availability import (
     availability_harness_response,
     canonical_harness,
@@ -306,14 +306,13 @@ def try_native_hook_authority(
 
             def render(step: dict[str, Any]) -> dict[str, object]:
                 if step["op"] == "overlay":
-                    overlay = structured_outage_overlay(
+                    return structured_outage_probe(
                         harness=harness,
-                        event_name=event_name,
+                        event=event_name,
                         guard_home=guard_home,
                         workspace=workspace,
                         deadline=deadline,
                     )
-                    return {"ok": True, "restricted": bool(overlay), "current": current()}
                 answer = native_render_cli(step["op"], harness, params, guard_home=guard_home, deadline=deadline)
                 return {
                     "ok": True,

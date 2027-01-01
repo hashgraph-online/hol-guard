@@ -99,6 +99,16 @@ pub(crate) fn worker_outage(
     Ok(json!({}))
 }
 
+pub(crate) fn probe_action(probe: &Value) -> &'static str {
+    let fields = probe["value"].as_object();
+    overlay_action(
+        fields.is_some_and(|map| !map.is_empty()),
+        fields.is_some_and(|map| map.is_empty()),
+        probe["status"] == "absent",
+        probe["expired"] != false,
+    )
+}
+
 fn overlay_action(nonempty: bool, empty: bool, absent: bool, expired: bool) -> &'static str {
     if nonempty {
         "withhold"
