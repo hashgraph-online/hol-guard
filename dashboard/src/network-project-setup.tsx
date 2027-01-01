@@ -13,7 +13,7 @@ import { ProjectFilesPicker } from "./context-assistance/project-files-picker";
 import { forgetProject } from "./context-assistance/recent-projects";
 import { useRecentFolder } from "./network-recent-folder";
 import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { activeProjects, canEnableNotes, canExpand, confirmedProject, needsRoom, notesChange, projectLimitHelp, projectNames, reusableProjects, setupClusterTeam, teamFolderLabel } from "./network-project-sessions";
+import { activeProjects, canEnableNotes, canExpand, confirmedProject, needsRoom, notesChange, projectLimitHelp, projectNames, projectReviewText, reusableProjects, setupClusterTeam, teamFolderLabel } from "./network-project-sessions";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
@@ -147,6 +147,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => { if (step === "idle" || step === "limit") team?.onSaving?.(false); }, [step, team]);
   function cancel() {
+    request.current?.abort();
     requestedFolder.current = undefined;
     setPrior(undefined);
     setExtraSlot(false);
@@ -194,6 +195,10 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       }
     } catch {
       if (signal.aborted) return;
+      if (step === "limit" && folder) {
+        setHelp("Couldn’t check this folder. Check that CIGAR is running and try again.");
+        return setStep("limit");
+      }
       if (team && folder) {
         if (folder !== path) setRemember(false);
         setPath(folder);
@@ -347,9 +352,10 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (signal.aborted) return;
       if ((step === "review" || step === "proof") && !receipt.current &&
           error instanceof ContextAssistanceApiError && error.code.endsWith("context_resource_limit")) {
-        setStep("saving");
+        setHelp("");
+        setStep("limit");
         const message = await projectLimitHelp(signal, team ? team.apps.length - reuse.length : 1);
-        if (!signal.aborted) { setHelp(message); setStep("limit"); }
+        if (!signal.aborted) setHelp(message);
         return;
       }
       if (step === "proof" && !receipt.current && error instanceof ContextAssistanceApiError && error.code.includes("approval_gate")) {
@@ -395,21 +401,15 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     <ActionButton disabled={refreshing} onClick={() => void save()}>Remove inactive entry</ActionButton>
     <ActionButton variant="quiet" onClick={cancel}>Cancel project setup</ActionButton>
   </div>;
-  const detail = team ? name+" will each have their own memory for this folder. Once connected, each can read its own approved notes and suggest new ones. No files are shared. You choose which notes go to other agents." : sending ? "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending."
-    : name + " can use Guard’s safety facts for this folder.";
-  const fileAccess = files.length ? " Files available to " + name + " on this device: " + files.join(", ") + "."
-    : " No project files are shared.";
-  const access = !notes.read ? "" : notes.propose
-    ? " It can read approved shared notes and suggest new notes for review."
-    : " It can read approved shared notes.";
+  const { detail, fileAccess, access } = projectReviewText(name, !!team, !!sending, files, notes);
   let setupLabel = "Set up a project for " + name;
   if (step === "checking") setupLabel = "Checking project access…";
   else if (existing) setupLabel = "Resume setup for " + name;
   else if (sending) setupLabel = "Choose a folder for sending";
   else if ((previousFolder || suggestedFolder || shortcut) && !help) setupLabel = "Choose a different folder for " + name;
   if (step === "unknown" || step === "limit") return <div>
-    <p role="alert">{step === "limit" ? help : "Couldn’t confirm project access. Check the project list before trying again."}</p>
-    <ActionButton disabled={refreshing} onClick={() => void (team || step === "limit" ? start(path) : save())}>{step === "limit" ? "Review this folder again" : "Refresh projects"}</ActionButton>
+    <p role="alert">{step === "limit" ? help || "Checking project limits…" : "Couldn’t confirm project access. Check the project list before trying again."}</p>
+    <ActionButton disabled={refreshing || (step === "limit" && !help)} onClick={() => void (team || step === "limit" ? start(path) : save())}>{step === "limit" ? "Review this folder again" : "Refresh projects"}</ActionButton>
     <ActionButton variant="quiet" onClick={cancel}>Cancel project setup</ActionButton>
     <ActionButton variant="quiet" onClick={settings}>Open CIGAR settings in a new tab</ActionButton>
   </div>;

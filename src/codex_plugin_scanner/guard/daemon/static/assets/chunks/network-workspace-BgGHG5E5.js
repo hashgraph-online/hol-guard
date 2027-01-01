@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-Bnrw921q.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DevWGADP.js","assets/chunks/composer-Btg1MYVc.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-CUFK6Qsa.js","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-Ckct1QMe.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-BQUKBkSN.js","assets/chunks/network-thread-BrtIbVGe.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-Bnrw921q.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DevWGADP.js","assets/chunks/composer-Btg1MYVc.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-BrvVzG2v.js","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-Ckct1QMe.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-BQUKBkSN.js","assets/chunks/network-thread-CJNchbuN.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, i as harnessDisplayName, k as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, m as updateAgentNetworkWork, n as fetchWithGuardAuth, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, o as ask, p as parseContextScope, q as fetchContextData, f as fetchContextAssistance, s as normalizeHarnessSlug, t as isConnectableAppHarness, v as listContextAgentSessions, x as registerAgentNetworkAgent, y as lazyWorkspace, S as SettingsSaveProofModal, z as prepareAgentNetworkContext, D as submitAgentNetworkHookEffect, E as AgentNetworkContextApprovalStaleError, F as cancelAgentNetworkContextSend, G as fetchSettings, I as ConfirmDialog, J as previewAgentNetworkContext, K as updateAgentNetworkContextProposal, L as HiMiniComputerDesktop, M as HiMiniArrowLeft, N as HiMiniChevronDown, O as applyAgentNetworkMembershipUpdate, P as refreshAgentNetworkKeys, Q as listAgentNetworkMembershipUpdates, R as createAgentNetworkJoinRequest, U as connectAgentNetworkRelay, V as prepareAgentNetworkInvite, W as clusterDevices, X as removeClusterDevice, Y as HiMiniChevronRight, Z as fetchAgentNetworkStatus, $ as fetchAgentNetworkContextProposals, a0 as fetchAgentNetworkAgents, a1 as fetchAgentNetworkAudit, a2 as fetchAgentNetworkRecovery, a3 as NetworkUnavailable, a4 as acknowledgeAgentNetworkRecovery, a5 as createAgentNetwork, a6 as reactDomExports, a7 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-BIh0DvOL.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
@@ -1501,23 +1501,39 @@ function confirmedProject(scopes, grant, path, app, sending, notes, files) {
   return scopes.find((s) => s.workspace === path && s.app === app && !s.revoked && (sending || s.network_context_admission === true) && matches(s) && (!grant || matches(grant)) && (!grant || s.scope_id === grant.scope_id && s.policy_revision === grant.policy_revision && grant.app === app && grant.workspace === path && !grant.revoked));
 }
 const activeProjects = "Your apps are still connected. To add more, increase the project limit in CIGAR and reconnect your apps.";
+function projectReviewText(name, team, sending, files, notes) {
+  let detail = name + " can use Guard’s safety facts for this folder.";
+  if (team) detail = name + " will each have their own memory for this folder. Once connected, each can read its own approved notes and suggest new ones. No files are shared. You choose which notes go to other agents.";
+  else if (sending) detail = "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending.";
+  const fileAccess = files.length ? " Files available to " + name + " on this device: " + files.join(", ") + "." : " No project files are shared.";
+  let access = "";
+  if (notes.read) access = notes.propose ? " It can read approved shared notes and suggest new notes for review." : " It can read approved shared notes.";
+  return { detail, fileAccess, access };
+}
 function teamFolderLabel(count) {
-  return count === 2 ? "Choose one folder for both apps" : count === 4 ? "Choose one folder for all four" : "Choose one folder for all three";
+  if (count === 2) return "Choose one folder for both apps";
+  if (count === 4) return "Choose one folder for all four";
+  return "Choose one folder for all three";
 }
 async function projectLimitHelp(signal, needed) {
-  const data = await fetchContextData(signal).catch(() => null);
+  const [data, status, scopes] = await Promise.all([
+    fetchContextData(signal).catch(() => null),
+    fetchContextAssistance(signal).catch(() => null),
+    listContextWorkspaces(signal).catch(() => null)
+  ]);
+  const preferences = status?.effective_preferences;
+  const limit = preferences?.limits.max_active_workspaces;
+  const count = scopes?.length ?? data?.active_scopes;
+  if (limit && count !== void 0 && count + needed > limit) {
+    const action = limit < 8 ? " You can also raise Active workspaces in CIGAR under More settings." : "";
+    return `CIGAR has ${count} of ${limit} project slots in use. Each app needs its own slot. Remove an unused project in CIGAR, then try again.${action}`;
+  }
   const saved = data?.saved_evidence;
-  if (saved?.status === "saved" && saved.slots === saved.max_slots && !saved.expired_slots) {
+  if (preferences?.storage.mode === "sqlite" && saved?.status === "saved" && saved.slots === saved.max_slots) {
+    if (saved.expired_slots) return "Storage for project notes is full. Some expired notes may still be in use. Try a connected project or close an unused one in CIGAR.";
     return "Storage for project notes is full. You can still use a connected project. To add a new one, try again after older notes expire. Changing the active project limit won’t free storage.";
   }
-  if (data && !signal.aborted) {
-    const status = await fetchContextAssistance(signal).catch(() => null);
-    const limit = status?.effective_preferences.limits.max_active_workspaces;
-    if (limit && data.active_scopes + needed > limit && limit < 8) {
-      return `CIGAR has ${data.active_scopes} of ${limit} projects active. Each app needs its own project. In More settings, choose Custom limits and raise Active workspaces.`;
-    }
-  }
-  return "Guard couldn’t make room for this project. Check your active projects and saved data in CIGAR, then try again.";
+  return "Guard couldn’t make room for this project. Check this folder’s project limit in CIGAR or try a connected project.";
 }
 async function needsRoom(signal, apps, folder) {
   if (apps && !folder) return false;
@@ -1603,8 +1619,8 @@ function projectSessions(sessions, started) {
   }
   return { ids, next };
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CUFK6Qsa.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CUFK6Qsa.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BrvVzG2v.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BrvVzG2v.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
 const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster, network, receipt) {
@@ -3586,7 +3602,7 @@ function NetworkContextComposer({ ask: ask$1, projectsLoading = false, unavailab
   async function deliver({ binding: approved, message_id }, clearDraft) {
     const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding: approved });
     if (result === "rate_limited") throw new DraftError("Too many requests. Wait a minute, then try again. Guard checks for a receipt before retrying the same message.");
-    if (result && "unavailableVersion" in result) throw new DraftError(`Online Clusters aren’t available for Guard ${result.unavailableVersion} right now. Your message is saved. Check or resume delivery later. You don’t need to send it again.`);
+    if (result && "unavailableVersion" in result) throw new DraftError(`Online Clusters aren’t available for Guard ${result.unavailableVersion} right now. Check delivery before the deadline shown. If the message expires, review it again before sending.`);
     if (!result?.dispatch || result.review?.decision !== "allow" || typeof result.dispatch.state !== "string" || !Object.hasOwn(deliveryLabels, result.dispatch.state)) {
       throw new DraftError("Guard hasn’t confirmed this send yet. Resume delivery to check again.");
     }
@@ -3984,7 +4000,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CUFK6Qsa.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BrvVzG2v.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
 function NetworkContextPanel({ ask: ask$1, unavailableStatus, answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -6184,7 +6200,7 @@ function RosterRow({ agent, label: label2, manageApp }) {
     ] })
   ] });
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-BrtIbVGe.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-CJNchbuN.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -6790,15 +6806,16 @@ const networkWorkspace = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.de
   NetworkWorkspace
 }, Symbol.toStringTag, { value: "Module" }));
 export {
-  projectNames as a,
-  canEnableNotes as b,
+  projectReviewText as a,
+  projectNames as b,
   canExpand as c,
-  activeProjects as d,
-  notesChange as e,
-  reusableProjects as f,
-  confirmedProject as g,
-  projectLimitHelp as h,
-  networkWorkspace as i,
+  canEnableNotes as d,
+  activeProjects as e,
+  notesChange as f,
+  reusableProjects as g,
+  confirmedProject as h,
+  projectLimitHelp as i,
+  networkWorkspace as j,
   localName as l,
   needsRoom as n,
   projectSessions as p,

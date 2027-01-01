@@ -1,6 +1,6 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, n as fetchWithGuardAuth, f as fetchContextAssistance, G as fetchSettings, l as listContextWorkspaces, a8 as controlContextAssistance, ck as manageContextWorkspace, cj as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, R as RECENT_PROJECTS_KEY, h as rememberProject, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError } from "./selection-settings-CSGg0sfd.js";
-import { c as canExpand, a as projectNames, t as teamFolderLabel, b as canEnableNotes, n as needsRoom, d as activeProjects, e as notesChange, f as reusableProjects, s as setupClusterTeam, g as confirmedProject, h as projectLimitHelp } from "./network-workspace-CTQ35LZk.js";
+import { c as canExpand, a as projectReviewText, b as projectNames, t as teamFolderLabel, d as canEnableNotes, n as needsRoom, e as activeProjects, f as notesChange, g as reusableProjects, s as setupClusterTeam, h as confirmedProject, i as projectLimitHelp } from "./network-workspace-BgGHG5E5.js";
 import { C as CloudConnector } from "./network-cloud-connector-Ckct1QMe.js";
 import "./index-BXh5k1Oo.js";
 import "./workspace-model-BB4u2Iu2.js";
@@ -305,6 +305,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     if (step === "idle" || step === "limit") team?.onSaving?.(false);
   }, [step, team]);
   function cancel() {
+    request.current?.abort();
     requestedFolder.current = void 0;
     setPrior(void 0);
     setExtraSlot(false);
@@ -350,6 +351,10 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       }
     } catch {
       if (signal.aborted) return;
+      if (step === "limit" && folder) {
+        setHelp("Couldn’t check this folder. Check that CIGAR is running and try again.");
+        return setStep("limit");
+      }
       if (team && folder) {
         if (folder !== path) setRemember(false);
         setPath(folder);
@@ -504,12 +509,10 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     } catch (error) {
       if (signal.aborted) return;
       if ((step === "review" || step === "proof") && !receipt.current && error instanceof ContextAssistanceApiError && error.code.endsWith("context_resource_limit")) {
-        setStep("saving");
+        setHelp("");
+        setStep("limit");
         const message = await projectLimitHelp(signal, team ? team.apps.length - reuse.length : 1);
-        if (!signal.aborted) {
-          setHelp(message);
-          setStep("limit");
-        }
+        if (!signal.aborted) setHelp(message);
         return;
       }
       if (step === "proof" && !receipt.current && error instanceof ContextAssistanceApiError && error.code.includes("approval_gate")) {
@@ -580,17 +583,15 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing, onClick: () => void save(), children: "Remove inactive entry" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: cancel, children: "Cancel project setup" })
   ] });
-  const detail = team ? name + " will each have their own memory for this folder. Once connected, each can read its own approved notes and suggest new ones. No files are shared. You choose which notes go to other agents." : sending ? "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending." : name + " can use Guard’s safety facts for this folder.";
-  const fileAccess = files.length ? " Files available to " + name + " on this device: " + files.join(", ") + "." : " No project files are shared.";
-  const access = !notes.read ? "" : notes.propose ? " It can read approved shared notes and suggest new notes for review." : " It can read approved shared notes.";
+  const { detail, fileAccess, access } = projectReviewText(name, !!team, !!sending, files, notes);
   let setupLabel = "Set up a project for " + name;
   if (step === "checking") setupLabel = "Checking project access…";
   else if (existing) setupLabel = "Resume setup for " + name;
   else if (sending) setupLabel = "Choose a folder for sending";
   else if ((previousFolder || suggestedFolder || shortcut) && !help) setupLabel = "Choose a different folder for " + name;
   if (step === "unknown" || step === "limit") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: step === "limit" ? help : "Couldn’t confirm project access. Check the project list before trying again." }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing, onClick: () => void (team || step === "limit" ? start(path) : save()), children: step === "limit" ? "Review this folder again" : "Refresh projects" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: step === "limit" ? help || "Checking project limits…" : "Couldn’t confirm project access. Check the project list before trying again." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing || step === "limit" && !help, onClick: () => void (team || step === "limit" ? start(path) : save()), children: step === "limit" ? "Review this folder again" : "Refresh projects" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: cancel, children: "Cancel project setup" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: settings, children: "Open CIGAR settings in a new tab" })
   ] });

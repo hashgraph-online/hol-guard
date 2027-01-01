@@ -51,26 +51,46 @@ export function confirmedProject(
 
 export const activeProjects = "Your apps are still connected. To add more, increase the project limit in CIGAR and reconnect your apps.";
 
+export function projectReviewText(name: string, team: boolean, sending: boolean, files: string[], notes: { read: boolean; propose: boolean }) {
+  let detail = name + " can use Guard’s safety facts for this folder.";
+  if (team) detail = name + " will each have their own memory for this folder. Once connected, each can read its own approved notes and suggest new ones. No files are shared. You choose which notes go to other agents.";
+  else if (sending) detail = "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending.";
+  const fileAccess = files.length ? " Files available to " + name + " on this device: " + files.join(", ") + "." : " No project files are shared.";
+  let access = "";
+  if (notes.read) access = notes.propose
+    ? " It can read approved shared notes and suggest new notes for review."
+    : " It can read approved shared notes.";
+  return { detail, fileAccess, access };
+}
+
 export function teamFolderLabel(count: number) {
-  return count === 2 ? "Choose one folder for both apps" : count === 4 ? "Choose one folder for all four" : "Choose one folder for all three";
+  if (count === 2) return "Choose one folder for both apps";
+  if (count === 4) return "Choose one folder for all four";
+  return "Choose one folder for all three";
 }
 
 // The same refusal covers active workspaces and retained data from earlier sessions.
 // Check only after refusal. An existing saved project can still open at the limit.
 export async function projectLimitHelp(signal: AbortSignal, needed: number) {
-  const data = await fetchContextData(signal).catch(() => null);
+  const [data, status, scopes] = await Promise.all([
+    fetchContextData(signal).catch(() => null),
+    fetchContextAssistance(signal).catch(() => null),
+    listContextWorkspaces(signal).catch(() => null),
+  ]);
+  const preferences = status?.effective_preferences;
+  const limit = preferences?.limits.max_active_workspaces;
+  // Revoked entries also occupy a slot until removed.
+  const count = scopes?.length ?? data?.active_scopes;
+  if (limit && count !== undefined && count + needed > limit) {
+    const action = limit < 8 ? " You can also raise Active workspaces in CIGAR under More settings." : "";
+    return `CIGAR has ${count} of ${limit} project slots in use. Each app needs its own slot. Remove an unused project in CIGAR, then try again.${action}`;
+  }
   const saved = data?.saved_evidence;
-  if (saved?.status === "saved" && saved.slots === saved.max_slots && !saved.expired_slots) {
+  if (preferences?.storage.mode === "sqlite" && saved?.status === "saved" && saved.slots === saved.max_slots) {
+    if (saved.expired_slots) return "Storage for project notes is full. Some expired notes may still be in use. Try a connected project or close an unused one in CIGAR.";
     return "Storage for project notes is full. You can still use a connected project. To add a new one, try again after older notes expire. Changing the active project limit won’t free storage.";
   }
-  if (data && !signal.aborted) {
-    const status = await fetchContextAssistance(signal).catch(() => null);
-    const limit = status?.effective_preferences.limits.max_active_workspaces;
-    if (limit && data.active_scopes + needed > limit && limit < 8) {
-      return `CIGAR has ${data.active_scopes} of ${limit} projects active. Each app needs its own project. In More settings, choose Custom limits and raise Active workspaces.`;
-    }
-  }
-  return "Guard couldn’t make room for this project. Check your active projects and saved data in CIGAR, then try again.";
+  return "Guard couldn’t make room for this project. Check this folder’s project limit in CIGAR or try a connected project.";
 }
 
 export async function needsRoom(signal: AbortSignal, apps?: string[], folder?: string) {
