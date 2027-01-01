@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 from codex_plugin_scanner.mcp_stdio_protocol import _McpDiscoveryPages
-
 from codex_plugin_scanner.native_mcp_discovery_compat import PassiveHistory, deep_json
 
 PROTOCOL = "2026-07-28"
@@ -100,3 +99,40 @@ def test_history_cost_limit_never_replays_partial_observations(monkeypatch):
     assert history.transition(deep_observation(initial), PROTOCOL, uri) is None
     history.remember(initial, issued)
     assert not history.observations
+
+
+@pytest.mark.parametrize("separator", [b"\r\n", b"\n"])
+def test_depth_tracking_ignores_framing_headers_and_preserves_partial_body(separator):
+    from codex_plugin_scanner.native_mcp_discovery_compat import DepthCursor
+
+    uri, first = fixture()
+
+    def framed(body):
+        return b"Content-Length: " + str(len(body)).encode() + separator + b'X-Fixture: "' + separator * 2 + body
+
+    first = framed(first)
+    prior = _McpDiscoveryPages(PROTOCOL, skill_uri=uri)
+    issued = prior.advance(first)
+    history = PassiveHistory()
+    history.remember(first, issued)
+    body = deep_observation(b"").strip()
+    capture = first + framed(body)
+    cursor = DepthCursor()
+    for size in range(len(capture) + 1):
+        assert cursor.inspect(capture[:size]) == deep_json(capture[:size])
+    assert not deep_json(first) and cursor.deep
+    expected = prior.advance(capture)
+    restored = history.transition(capture, PROTOCOL, uri)
+    assert restored is not None and restored[1] == expected
+
+
+def test_historical_unicode_whitespace_before_deep_raw_json_is_preserved():
+    uri, first = fixture()
+    prior = _McpDiscoveryPages(PROTOCOL, skill_uri=uri)
+    issued = prior.advance(first)
+    history = PassiveHistory()
+    history.remember(first, issued)
+    capture = first + "\u00a0".encode() + deep_observation(b"")
+    expected = prior.advance(capture)
+    restored = history.transition(capture, PROTOCOL, uri)
+    assert restored is not None and restored[1] == expected

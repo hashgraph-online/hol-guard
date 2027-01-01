@@ -118,11 +118,11 @@ def probe_mcp_stdio_server(
     import time
 
     from .native_mcp_discovery_stdio import probe_selected
-    from .native_mcp_discovery_transport import DiscoveryUnavailableError, select
+    from .native_mcp_discovery_transport import DiscoveryDeadlineExpiredError, DiscoveryUnavailableError, select
 
     try:
         selected_native = select(deadline=time.monotonic() + 20.0)
-    except DiscoveryUnavailableError:
+    except (DiscoveryDeadlineExpiredError, DiscoveryUnavailableError):
         return [launch_failure], None
     if selected_native is not None:
         return probe_selected(

@@ -8,6 +8,7 @@ the existing bounded transport and use the final historical projection.
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass
 
 from .integrations.scanner_process_io import ScannerProcessResult
@@ -33,7 +34,10 @@ MAX_REPLAY_BYTES = 2 * 1024 * 1024
 
 
 class DepthCursor:
-    """Track structural depth across append-only captured bytes."""
+    """Track JSON body depth across append-only captures, ignoring frame headers."""
+
+    _PREFIX = b"content-length:"
+    _LENGTH = re.compile(r"(?im)^content-length:\s*(\d+)\s*$")
 
     def __init__(self):
         self.size = 0
@@ -41,28 +45,83 @@ class DepthCursor:
         self.quoted = False
         self.escaped = False
         self.deep = False
+        self.mode = "boundary"
+        self.header = bytearray()
+        self.remaining = 0
+
+    def _json(self, byte: int) -> None:
+        if self.quoted:
+            if self.escaped:
+                self.escaped = False
+            elif byte == 92:
+                self.escaped = True
+            elif byte == 34:
+                self.quoted = False
+        elif byte == 34:
+            self.quoted = True
+        elif byte in (91, 123):
+            self.depth += 1
+            self.deep = self.depth >= 129
+        elif byte in (93, 125):
+            self.depth = max(0, self.depth - 1)
+
+    def _header_byte(self, byte: int) -> None:
+        self.header.append(byte)
+        if len(self.header) <= len(self._PREFIX):
+            if not self._PREFIX.startswith(self.header.lower()):
+                self.mode = "invalid"
+            return
+        if not self.header.endswith((b"\r\n\r\n", b"\n\n")):
+            return
+        separator = 4 if self.header.endswith(b"\r\n\r\n") else 2
+        raw = self.header[:-separator]
+        match = self._LENGTH.search(raw.decode("ascii")) if raw.isascii() else None
+        try:
+            length = int(match.group(1)) if match else 0
+        except ValueError:
+            length = 0
+        self.header.clear()
+        if not 0 < length <= MAX_CAPTURE:
+            self.mode = "invalid"
+            return
+        self.remaining = length
+        self.mode = "framed"
 
     def inspect(self, capture: bytes) -> bool:
         if len(capture) < self.size:
             raise ValueError("Discovery capture shrank before observation")
-        if not self.deep:
+        if not self.deep and self.mode != "invalid":
             for byte in capture[self.size :]:
-                if self.quoted:
-                    if self.escaped:
-                        self.escaped = False
-                    elif byte == 92:
-                        self.escaped = True
-                    elif byte == 34:
-                        self.quoted = False
-                elif byte == 34:
-                    self.quoted = True
-                elif byte in (91, 123):
-                    self.depth += 1
-                    if self.depth >= 129:
-                        self.deep = True
+                if self.mode == "boundary":
+                    # The historical raw decoder strips Unicode whitespace.
+                    # Non-ASCII boundary bytes only influence this provisional
+                    # depth signal; restore still validates the exact UTF-8 JSON.
+                    if byte >= 128 or chr(byte).isspace():
+                        continue
+                    if byte in (ord("C"), ord("c")):
+                        self.mode = "header"
+                    elif byte in (91, 123):
+                        self.mode = "raw"
+                    else:
+                        self.mode = "invalid"
                         break
-                elif byte in (93, 125):
-                    self.depth = max(0, self.depth - 1)
+                if self.mode == "header":
+                    self._header_byte(byte)
+                    if self.mode == "invalid":
+                        break
+                    continue
+                self._json(byte)
+                if self.deep:
+                    break
+                if self.mode == "framed":
+                    self.remaining -= 1
+                    if self.remaining == 0:
+                        self.mode = "boundary"
+                        self.depth = 0
+                        self.quoted = False
+                        self.escaped = False
+                elif self.depth == 0 and not self.quoted:
+                    self.mode = "boundary"
         self.size = len(capture)
         return self.deep
 

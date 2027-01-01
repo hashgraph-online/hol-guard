@@ -19,6 +19,10 @@ class DiscoveryUnavailableError(RuntimeError):
     """Uncertain native selection or response; never replay a launched probe."""
 
 
+class DiscoveryDeadlineExpiredError(TimeoutError):
+    """The existing bounded discovery deadline elapsed."""
+
+
 def _verified(status: NativeRuntimeStatus) -> bool:
     return status.available and status.compatible and status.identity is not None and status.capabilities is not None
 
@@ -35,6 +39,10 @@ class PinnedDiscoveryTransport:
 
     def _assert_current(self, deadline: float) -> None:
         current = self._current(deadline)
+        if native_process_stop_requested():
+            raise DiscoveryUnavailableError("Native scanner selection stopped")
+        if time.monotonic() >= deadline:
+            raise DiscoveryDeadlineExpiredError("Native scanner deadline expired")
         if (
             not _verified(current)
             or current.identity != self.identity
@@ -45,12 +53,14 @@ class PinnedDiscoveryTransport:
             raise DiscoveryUnavailableError("Native scanner identity changed or is unavailable")
 
     def call(self, wire: bytes, *, deadline: float) -> bytes:
-        if native_process_stop_requested() or len(wire) > MAX_WIRE or time.monotonic() >= deadline:
+        if native_process_stop_requested() or len(wire) > MAX_WIRE:
             raise DiscoveryUnavailableError("Native scanner request unavailable")
+        if time.monotonic() >= deadline:
+            raise DiscoveryDeadlineExpiredError("Native scanner deadline expired")
         self._assert_current(deadline)
         time_left = deadline - time.monotonic()
         if time_left <= 0:
-            raise DiscoveryUnavailableError("Native scanner deadline expired")
+            raise DiscoveryDeadlineExpiredError("Native scanner deadline expired")
         try:
             answer = native._run_native_process(
                 self.identity.path,
@@ -61,8 +71,14 @@ class PinnedDiscoveryTransport:
                 bounded_input_deadline=deadline,
             )
         except (OSError, RuntimeError, UnicodeError, ValueError) as exc:
+            if not native_process_stop_requested() and time.monotonic() >= deadline:
+                raise DiscoveryDeadlineExpiredError("Native scanner deadline expired") from exc
             raise DiscoveryUnavailableError("Native scanner request failed") from exc
-        if answer is None or native_process_stop_requested() or time.monotonic() >= deadline:
+        if native_process_stop_requested():
+            raise DiscoveryUnavailableError("Native scanner response unavailable")
+        if time.monotonic() >= deadline:
+            raise DiscoveryDeadlineExpiredError("Native scanner deadline expired")
+        if answer is None:
             raise DiscoveryUnavailableError("Native scanner response unavailable")
         self._assert_current(deadline)
         response = answer.encode("utf-8")
@@ -73,16 +89,26 @@ class PinnedDiscoveryTransport:
 
 def select(*, deadline: float) -> PinnedDiscoveryTransport | None:
     """None is positive prior-runtime or hostless evidence, not a probe failure."""
-    if native_process_stop_requested() or time.monotonic() >= deadline:
+    if native_process_stop_requested():
         raise DiscoveryUnavailableError("Native scanner selection unavailable")
+    if time.monotonic() >= deadline:
+        raise DiscoveryDeadlineExpiredError("Native scanner selection deadline expired")
     hostless = native_runtime_hostless()
     status = native.native_runtime_status(deadline_monotonic=deadline)
+    if native_process_stop_requested():
+        raise DiscoveryUnavailableError("Native scanner selection stopped")
+    if time.monotonic() >= deadline:
+        raise DiscoveryDeadlineExpiredError("Native scanner selection deadline expired")
     if _verified(status):
         if status.identity is None or status.capabilities is None:
             raise DiscoveryUnavailableError("Native scanner selection is incomplete")
         if FEATURE in status.capabilities.features:
             return PinnedDiscoveryTransport(status.identity, False)
         bundled = native.native_bundled_helper_status(deadline_monotonic=deadline)
+        if native_process_stop_requested():
+            raise DiscoveryUnavailableError("Bundled scanner selection stopped")
+        if time.monotonic() >= deadline:
+            raise DiscoveryDeadlineExpiredError("Native scanner selection deadline expired")
         if _verified(bundled) and bundled.manifest is not None:
             if bundled.identity is None or bundled.capabilities is None:
                 raise DiscoveryUnavailableError("Bundled scanner selection is incomplete")

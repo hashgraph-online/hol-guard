@@ -3,11 +3,10 @@ import hashlib
 import json
 import time
 
-from codex_plugin_scanner.mcp_stdio_protocol import _mcp_probe_input, _McpDiscoveryPages
-from codex_plugin_scanner.version import __version__
-
 from codex_plugin_scanner.mcp_http_discovery import _discover
+from codex_plugin_scanner.mcp_stdio_protocol import _mcp_probe_input, _McpDiscoveryPages
 from codex_plugin_scanner.native_mcp_discovery_http import discover_native
+from codex_plugin_scanner.version import __version__
 
 PROTOCOL = "2026-07-28"
 
@@ -112,3 +111,97 @@ def test_deep_handshake_switch_before_native_reply_validation():
     assert discover_native(selected, PROTOCOL, native) == expected
     assert selected.exchanges == legacy.exchanges
     assert native.calls == ["begin"]
+
+
+def test_native_deadline_reaches_http_timeout_result_without_retry(monkeypatch, tmp_path):
+    from urllib.parse import urlsplit
+
+    from codex_plugin_scanner import mcp_http_discovery as http
+    from codex_plugin_scanner import native_mcp_discovery_http as native_http
+    from codex_plugin_scanner import native_mcp_discovery_transport as transport
+
+    url = "https://fixture.invalid/mcp"
+    calls = []
+    monkeypatch.setattr(transport, "select", lambda **_kwargs: object())
+    monkeypatch.setattr(http, "DiscoveryTransport", lambda *args: object())
+
+    def validate(endpoint, **_kwargs):
+        assert endpoint == url
+        return urlsplit(url), None, ["192.0.2.1"]
+
+    def fail_with(error):
+        def fail(*_args):
+            calls.append(error)
+            raise error
+
+        return fail
+
+    expired = transport.DiscoveryDeadlineExpiredError("fixture deadline")
+    unavailable = transport.DiscoveryUnavailableError("fixture uncertainty")
+    for error, classification, message in (
+        (expired, "transport", "Discovery deadline exceeded."),
+        (unavailable, "protocol", "Discovery incomplete. Check the selected version, session and list responses."),
+    ):
+        monkeypatch.setattr(native_http, "discover_native", fail_with(error))
+        result = http.verify_selected_endpoint(tmp_path, {"remotes": [{"url": url}]}, url, PROTOCOL, validate)
+        assert result.cases[0].classification == classification
+        assert result.cases[0].message == message
+        assert not result.cases[0].passed
+    assert calls == [expired, unavailable]
+
+
+def test_pinned_helper_distinguishes_actual_clock_expiry_from_other_failures(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    import pytest
+    from codex_plugin_scanner import native_mcp_discovery_transport as transport
+    from codex_plugin_scanner.guard.native_runtime_values import NativeRuntimeIdentity
+
+    current = [10.0]
+    stopping = [False]
+    identity = NativeRuntimeIdentity(tmp_path / "synthetic-runtime", 10, 1, "a" * 64)
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=identity,
+        capabilities=SimpleNamespace(features=(transport.FEATURE,)),
+        manifest=None,
+    )
+    monkeypatch.setattr(transport.time, "monotonic", lambda: current[0])
+    monkeypatch.setattr(transport, "native_process_stop_requested", lambda: stopping[0])
+    monkeypatch.setattr(transport.PinnedDiscoveryTransport, "_current", lambda _self, _deadline: status)
+    selected = transport.PinnedDiscoveryTransport(identity, False)
+    called = []
+
+    def run_native(*args, **kwargs):
+        called.append(kwargs)
+        return None
+
+    monkeypatch.setattr(transport.native, "_run_native_process", run_native)
+    with pytest.raises(transport.DiscoveryUnavailableError):
+        selected.call(b"{}", deadline=11.0)
+    assert len(called) == 1
+
+    def expire(*args, **kwargs):
+        called.append(kwargs)
+        current[0] = 11.0
+        return None
+
+    monkeypatch.setattr(transport.native, "_run_native_process", expire)
+    with pytest.raises(transport.DiscoveryDeadlineExpiredError):
+        selected.call(b"{}", deadline=11.0)
+    assert len(called) == 2
+    assert called[-1]["bounded_input_deadline"] == 11.0
+
+    with pytest.raises(transport.DiscoveryDeadlineExpiredError):
+        selected.call(b"{}", deadline=11.0)
+    stopping[0] = True
+    with pytest.raises(transport.DiscoveryUnavailableError):
+        selected.call(b"{}", deadline=11.0)
+    assert len(called) == 2
+    current[0] = 10.0
+    stopping[0] = False
+    status.identity = NativeRuntimeIdentity(tmp_path / "changed", 10, 1, "b" * 64)
+    with pytest.raises(transport.DiscoveryUnavailableError):
+        selected.call(b"{}", deadline=11.0)
+    assert len(called) == 2

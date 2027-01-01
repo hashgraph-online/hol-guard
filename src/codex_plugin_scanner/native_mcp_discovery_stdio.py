@@ -9,7 +9,7 @@ from __future__ import annotations
 import subprocess
 import tempfile
 import time
-from dataclasses import fields
+from dataclasses import fields, replace
 from typing import Any
 
 from codex_plugin_scanner.integrations.scanner_subprocess import (
@@ -30,6 +30,7 @@ from .native_mcp_discovery_compat import CaptureBinding, PassiveHistory
 from .native_mcp_discovery_final import finalize
 from .native_mcp_discovery_session import NativeDiscoveryExchange
 from .native_mcp_discovery_transport import (
+    DiscoveryDeadlineExpiredError,
     DiscoveryUnavailableError,
     PinnedDiscoveryTransport,
 )
@@ -147,9 +148,10 @@ def probe_selected(
         history = PassiveHistory()
         compatible_pages = None
         compatible_capture = CaptureBinding()
+        callback_expired = False
 
         def advance(capture: bytes):
-            nonlocal compatible_pages
+            nonlocal compatible_pages, callback_expired
             if compatible_pages is not None:
                 compatible_capture.observe(capture)
                 return compatible_pages.advance(capture)
@@ -158,7 +160,13 @@ def probe_selected(
                 compatible_pages, response = migrated
                 compatible_capture.observe(capture)
                 return response
-            response = exchange.advance(capture)
+            try:
+                response = exchange.advance(capture)
+            except DiscoveryDeadlineExpiredError:
+                # No reply from an uncertain helper is issued. Keep the
+                # process's captured bytes for a failed, bound timeout trace.
+                callback_expired = True
+                return b"", True
             history.remember(capture, response)
             return response
 
@@ -185,6 +193,8 @@ def probe_selected(
                 stdin_exchange=advance,
                 stdin_exchange_deadline=set_exchange_deadline,
             )
+        if callback_expired:
+            result = replace(result, timed_out=True)
         capture = result.stdout_bytes if result.stdout_bytes is not None else result.stdout.encode()
         stderr = result.stderr_bytes if result.stderr_bytes is not None else result.stderr.encode()
         if compatible_pages is None:
@@ -224,7 +234,10 @@ def probe_selected(
             except (ValueError, RecursionError) as exc:
                 raise NativeProtocolDiagnosticError(str(exc)) from exc
             raise
-        return _materialize(finalized, name, origin)
+        cases, trace = _materialize(finalized, name, origin)
+        if callback_expired and (trace.discovery_complete or all(case.passed for case in cases)):
+            raise DiscoveryUnavailableError("Expired exchange returned a completed discovery")
+        return cases, trace
 
     try:
         cases, trace = attempt(MCP_PROTOCOL_VERSIONS[0])

@@ -221,3 +221,50 @@ def test_bounded_runner_supplies_its_exact_exchange_deadline(monkeypatch):
     )
     assert len(observed) == 1 and before + 5 <= observed[0] <= time.monotonic() + 5
     assert result.returncode == 0 and not result.timed_out and result.stdout_bytes == b"fixture\n"
+
+
+@pytest.mark.parametrize("expired", [True, False])
+def test_callback_deadline_preserves_bound_capture_and_never_relaunches(expired):
+    from dataclasses import asdict
+
+    from codex_plugin_scanner.native_mcp_discovery_transport import (
+        DiscoveryDeadlineExpiredError,
+        DiscoveryUnavailableError,
+    )
+
+    first, _ = captures()
+    native = NativeStub()
+    calls = []
+    original = native.call
+
+    def transport(raw, **kwargs):
+        if json.loads(raw)["operation"] == "advance":
+            raise (
+                DiscoveryDeadlineExpiredError("fixture deadline")
+                if expired
+                else DiscoveryUnavailableError("fixture failure")
+            )
+        return original(raw, **kwargs)
+
+    native.call = transport
+
+    def process(command, **kwargs):
+        calls.append(command)
+        assert kwargs["stdin_exchange"](first) == (b"", True)
+        return ScannerProcessResult(0, first.decode(), "", False, first, b"")
+
+    def finish(call, state, capture, name, returncode, timed_out, stderr, attempted_modern, origin):
+        assert state["captured_bytes"] == 0
+        assert capture == first and timed_out is True and attempted_modern is True
+        observed = ScannerProcessResult(returncode, capture.decode(), stderr.decode(), timed_out, capture, stderr)
+        cases, trace = project_observed_stdio(observed, _McpDiscoveryPages(PROTOCOL), PROTOCOL, name, None, origin)
+        return json.loads(json.dumps({"cases": [asdict(case) for case in cases], "trace": asdict(trace)}))
+
+    with patch.object(stdio, "finalize", side_effect=finish) as finalized:
+        cases, trace = stdio.probe_selected(["fixture"], "fixture", None, None, native, process_runner=process)
+    assert len(calls) == 1 and not all(case.passed for case in cases)
+    if expired:
+        assert finalized.call_count == 1 and trace is not None
+        assert trace.timed_out and trace.captured_stdout_bytes == len(first) and not trace.discovery_complete
+    else:
+        assert finalized.call_count == 0 and trace is None
