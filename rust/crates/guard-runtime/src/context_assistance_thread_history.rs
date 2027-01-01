@@ -40,7 +40,7 @@ fn carried(
     }
     let mut rounds = prior["earlier"].as_array().cloned().unwrap_or_default();
     rounds.push(json!({"message":prior["message"],"replies":prior["replies"]}));
-    while rounds.len() > 1 && json!(rounds).to_string().len() > LIMIT {
+    while !rounds.is_empty() && json!(rounds).to_string().len() > LIMIT {
         rounds.remove(0);
     }
     Ok(rounds)
@@ -133,5 +133,17 @@ mod tests {
         assert!(rounds.len() > 2);
         assert_eq!(rounds.last().unwrap()["message"], "Plan dinners");
         assert_eq!(rounds[rounds.len() - 2]["message"], "19");
+    }
+
+    #[test]
+    fn a_last_question_over_the_limit_is_left_out() {
+        // Control characters take six bytes each once saved.
+        let long = format!("x{}", "\u{1}".repeat(4095));
+        let mut prior = finished();
+        prior["message"] = json!(long);
+        prior["replies"] = json!([{"app":"codex","text":long}]);
+        assert!(carried(&prior, "first", &team("start:"))
+            .unwrap()
+            .is_empty());
     }
 }

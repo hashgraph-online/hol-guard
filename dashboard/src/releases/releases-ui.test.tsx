@@ -490,7 +490,7 @@ const detail: ReleaseDetail = {
 {
   // Text an agent wrote: a link always shows its address, and code stays as written.
   const source = "See [the recipe](https://example.com/tray) and `[a](https://example.com/b)`.\n\n```\nrows[0](cell)\n```";
-  const text = (html: string) => html.replace(/<[^>]+>/g, "");
+  const text = (html: string) => html.split("<").map(part => part.slice(part.indexOf(">") + 1)).join("");
   const shown = text(renderToStaticMarkup(createElement(ReleaseNotes, { source, showAddresses: true })));
   assert.match(shown, /See the recipe \(https:\/\/example\.com\/tray\) and \[a\]\(https:\/\/example\.com\/b\)\./);
   assert.match(shown, /rows\[0\]\(cell\)/);
