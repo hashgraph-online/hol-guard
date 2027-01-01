@@ -148,6 +148,9 @@ fn hooks_another_settings_file_turns_off_are_not_verified() {
         fs::write(&managed, json!({key: false}).to_string()).unwrap();
         assert!(install.after(|settings| settings["theme"] = json!("dark")));
     }
+    // The managed file outranks the user's own switch.
+    fs::write(&managed, json!({"disableAllHooks": false}).to_string()).unwrap();
+    assert!(install.after(|settings| settings["disableAllHooks"] = json!(true)));
 }
 
 #[test]
@@ -191,6 +194,52 @@ fn a_sandbox_that_lost_guards_exclusions_is_not_verified() {
         let lost = |settings: &mut Value| settings["sandbox"] = json!({"enabled": !on});
         assert_eq!(install.after(lost), !on);
     }
+    fs::write(&managed, json!({"sandbox": {"enabled": "yes"}}).to_string()).unwrap();
+    assert!(!install.after(|settings| settings["sandbox"] = json!({"enabled": false})));
+}
+
+#[test]
+#[cfg(unix)]
+fn sandbox_exclusions_count_from_the_workspace_settings_too() {
+    let mut install = Install::new(false);
+    let workspace = install.home.root.join("workspace");
+    let project = workspace.join(".claude");
+    fs::create_dir_all(&project).unwrap();
+    install.record["workspace"] = json!(workspace);
+    let mut context = install.home.context(json!({"PATH": ""}));
+    context["caller"] = install.caller.clone();
+    context["workspace"] = json!(workspace);
+    let answer = dispatch(&json!({
+        "harness": "claude-code",
+        "op": "prepare_install",
+        "context": context,
+        "shim": shim(),
+        "facts": facts(),
+    }))
+    .unwrap();
+    install.written = serde_json::from_str(&after(&answer["files"][0])).unwrap();
+    let sandbox = install.written["sandbox"].clone();
+    assert!(sandbox["excludedCommands"].is_array());
+    let lost = |settings: &mut Value| settings["sandbox"] = json!({"enabled": true});
+    assert!(!install.after(lost));
+    fs::write(
+        project.join("settings.json"),
+        json!({"sandbox": sandbox}).to_string(),
+    )
+    .unwrap();
+    assert!(install.after(lost));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_large_settings_file_still_gets_the_sandbox_check() {
+    let install = Install::new(false);
+    let padding = "x".repeat(1024 * 1024 + 1);
+    assert!(install.after(|settings| settings["note"] = json!(padding)));
+    assert!(!install.after(|settings| {
+        settings["note"] = json!(padding);
+        settings["sandbox"] = json!({"enabled": true});
+    }));
 }
 
 #[test]

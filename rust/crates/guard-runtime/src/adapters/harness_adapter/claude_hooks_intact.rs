@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use super::{claude, claude_argv, claude_install_target, claude_sandbox_exclusion, Ctx};
+use super::{claude, claude_argv, claude_install_target, Ctx};
 use crate::claude_hook_fail_closed::unguarded;
 use crate::claude_session_start_contract::{
     contract, handler_argv, is_guard_handler, runtime_groups_current, session_start_current,
@@ -25,20 +25,13 @@ pub(super) fn intact(ctx: &Ctx, install: &Value, path: &Path) -> bool {
 fn entries_intact(ctx: &Ctx, install: &Value, path: &Path) -> Option<bool> {
     let contract = contract().ok()?;
     let settings: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-    if settings.get("disableAllHooks") == Some(&Value::Bool(true)) {
-        return Some(false);
-    }
     let mut ctx = ctx.clone();
     ctx.workspace = install
         .get("workspace")
         .and_then(Value::as_str)
         .filter(|workspace| !workspace.is_empty())
         .map(PathBuf::from);
-    if claude_install_target::hooks_off(&ctx, path)
-        || (!ctx.windows
-            && claude_install_target::sandbox_on(&ctx, path)
-            && !claude_sandbox_exclusion::present(&settings))
-    {
+    if claude_install_target::hooks_blocked(&ctx, path, &settings) {
         return Some(false);
     }
     // The daemon's port changes when it restarts. The bridge finds the live
