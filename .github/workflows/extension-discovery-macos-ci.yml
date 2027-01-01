@@ -35,6 +35,11 @@ on:
       - 'rust/crates/guard-runtime/src/scanner_packaged_binary*.rs'
       - 'src/codex_plugin_scanner/checks/security_binaries.py'
       - 'tests/test_installed_scanner_packaged_binary.py'
+      - 'tests/test_installed_guard_cli_grammar.py'
+      - 'src/codex_plugin_scanner/guard/contracts/data/cli/**'
+      - 'src/codex_plugin_scanner/guard/cli/command_grammar.py'
+      - 'src/codex_plugin_scanner/guard/cli/commands_parser_*.py'
+      - 'rust/crates/guard-runtime/src/guard_cli_grammar.rs'
       - 'rust/crates/guard-runtime/src/resident_protocol.rs'
       - 'rust/crates/guard-runtime/src/mcp_relay*.rs'
       - 'src/codex_plugin_scanner/guard/cli/commands_mcp_relay_launch.py'
@@ -477,7 +482,7 @@ jobs:
           export HOL_GUARD_SURFACE_INSTALLED_WHEEL="${wheels[0]}"
           HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime" HOL_GUARD_NATIVE_BINARY="$runtime" "$installed" -m pytest -q tests/test_installed_scanner_static_verification.py --tb=short
           export HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime"
-          HOL_GUARD_NATIVE_BINARY="$runtime" "$installed" -m pytest -q tests/test_installed_scanner_packaged_binary.py --tb=short
+          HOL_GUARD_NATIVE_BINARY="$runtime" "$installed" -m pytest -q tests/test_installed_scanner_packaged_binary.py tests/test_installed_guard_cli_grammar.py --tb=short
           export HOL_GUARD_NATIVE_BINARY="$runtime"
           "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py --tb=short
       - name: Prove installed macOS prior stable surface read retirement
@@ -499,7 +504,7 @@ jobs:
           export HOL_GUARD_SURFACE_INSTALLED_WHEEL="${wheels[0]}"
           HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime" HOL_GUARD_NATIVE_BINARY="$runtime" "$installed" -m pytest -q tests/test_installed_scanner_static_verification.py --tb=short
           export HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime"
-          HOL_GUARD_NATIVE_BINARY="$runtime" "$installed" -m pytest -q tests/test_installed_scanner_packaged_binary.py --tb=short
+          HOL_GUARD_NATIVE_BINARY="$runtime" "$installed" -m pytest -q tests/test_installed_scanner_packaged_binary.py tests/test_installed_guard_cli_grammar.py --tb=short
           export HOL_GUARD_NATIVE_BINARY="$runtime"
           "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py --tb=short
       - name: Prove installed macOS current local CLI history replay
