@@ -122,7 +122,7 @@ fn joined(item: &Map<String, Value>, parts: &[&str]) -> String {
         .join("\0")
 }
 
-fn item_key(item: &Map<String, Value>) -> String {
+pub(super) fn item_key(item: &Map<String, Value>) -> String {
     sha256_hex(&joined(item, &["kind", "harness", "name", "pathHash"]))[..32].to_owned()
 }
 

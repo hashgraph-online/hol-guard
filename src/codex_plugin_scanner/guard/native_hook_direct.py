@@ -30,15 +30,6 @@ HOOK_DIRECT_FEATURE: str = _DIRECT["feature"]
 HOOK_DIRECT_DEADLINE_AT_FEATURE: str = _DIRECT["optional"]["deadline_at_unix_micros"][0]
 
 
-def _direct_answer(edge: object, harness: str, payload: Mapping[str, object]) -> dict[str, object] | None:
-    from .native_hook_edge_envelope import edge_projection
-
-    if not isinstance(edge, Mapping):
-        return None
-    result = edge_projection({"check_direct": dict(edge), "harness": harness, "routing": _routing(payload)}, None, None)
-    return dict(edge) if result.get("valid") is True else None
-
-
 def _routing(payload: Mapping[str, object]) -> dict[str, object]:
     keys = (*offline_availability()["event_fields"], "cursor_route_probe", "cursor_source_hook_event", "tool_name")
     return {key: payload[key] for key in keys if key in payload and isinstance(payload[key], (str, bool))}
@@ -164,15 +155,8 @@ def native_hook_direct(
     return None
 
 
-def direct_response(edge: dict[str, object] | None) -> dict[str, object] | None:
-    if edge is None or edge.get("outcome") == _DIRECT["defer"]:
-        return None
-    rendered = edge.get("harness_response")
-    return rendered if isinstance(rendered, dict) else None
-
-
 _DRIVER = {
-    "feature": "worker-delivery-v10",
+    "feature": "worker-delivery-v42",
     "command": ["worker-delivery", "--stdio"],
     "max_frame": 8 * 1024 * 1024,
     "reply_limit": 8 * 1024 * 1024,
@@ -196,83 +180,47 @@ def dispatch_native_review(
     deadline: float | None,
     policy_snapshot: Mapping[str, object] | None,
     recording_only: bool,
-    defer_accepted_recording: bool,
-    claim_saved_approval: bool,
+    operation: Mapping[str, object],
+    nested: NestedExchange | None,
     post_tool_evidence: PostToolEvidenceAttempt | None = None,
-    nested: NestedExchange | None = None,
-    operation: Mapping[str, object] | None = None,
 ) -> tuple[dict[str, object] | None, bool]:
-    """Forward the driver's next RPC without resubmitting an ambiguous call."""
-    from .native_stdio import driver_path, exchange
-    from .resident_evidence_dispatch import writer_methods
-
-    def uncertain() -> bool:
-        return post_tool_evidence is not None and post_tool_evidence.uncertain
-
-    edge = None
-
-    def send(request: Mapping[str, object], channel: NestedExchange | None = None) -> dict[str, object]:
-        nonlocal edge
-        if request["op"] == "direct":
-            edge = native_hook_direct(
-                harness=harness,
-                guard_home=guard_home,
-                payload=payload,
-                workspace=workspace,
-                home_dir=home_dir,
-                deadline=deadline,
-                nested=channel,
-                via_daemon=getattr(worker, "daemon_origin", False) is True,
-                post_tool_evidence=post_tool_evidence,
-            )
-            if direct_response(edge) is None:
-                edge = None
-        elif request["op"] == "edge" and isinstance(options := request.get("options"), dict):
-            edge = worker._review_raw_hook_native(
-                nested=channel,
-                payload=payload,
-                harness=harness,
-                event=event_name,
-                guard_home=guard_home,
-                home_dir=home_dir,
-                cwd=workspace,
-                source_route_harness=default_harness,
-                observe_mode=recording_only,
-                deadline=deadline,
-                policy_snapshot=policy_snapshot,
-                post_tool_evidence=post_tool_evidence,
-                **options,
-            )
-        else:
-            raise ValueError("invalid dispatch operation")
-        return {"ok": True, "answered": edge is not None, "uncertain": uncertain()}
-
-    if operation is not None:
-        send(operation, nested)
-        return edge, operation["op"] == "direct"
-    limit = deadline if deadline is not None else time.monotonic() + 60
-    path = driver_path(_DRIVER, limit, native_runtime_status(deadline_monotonic=limit))
-    if path is None:
-        return None, False
-    facts: dict[str, object] = {
-        "event": event_name,
-        "dispatch_only": True,
-        "state": 0,
-        "claim": claim_saved_approval,
-        "writer": callable(getattr(worker.activity_writer, writer_methods()["pre"], None)),
-        "uncertain": uncertain(),
-        "deferred": defer_accepted_recording,
-    }
-    result = exchange(path, limit, _DRIVER, facts, send, propagate_callback_errors=True, nested_responder=send)
-    if not isinstance(result, dict) or "direct" not in result:
-        return None, False
-    return edge, result["direct"] is True
+    """Forward one operation selected by the active Rust worker."""
+    if operation["op"] == "direct":
+        edge = native_hook_direct(
+            harness=harness,
+            guard_home=guard_home,
+            payload=payload,
+            workspace=workspace,
+            home_dir=home_dir,
+            deadline=deadline,
+            nested=nested,
+            via_daemon=getattr(worker, "daemon_origin", False) is True,
+            post_tool_evidence=post_tool_evidence,
+        )
+    elif operation["op"] == "edge" and isinstance(options := operation.get("options"), dict):
+        edge = worker._review_raw_hook_native(
+            nested=nested,
+            payload=payload,
+            harness=harness,
+            event=event_name,
+            guard_home=guard_home,
+            home_dir=home_dir,
+            cwd=workspace,
+            source_route_harness=default_harness,
+            observe_mode=recording_only,
+            deadline=deadline,
+            policy_snapshot=policy_snapshot,
+            post_tool_evidence=post_tool_evidence,
+            **options,
+        )
+    else:
+        raise ValueError("invalid dispatch operation")
+    return edge, operation["op"] == "direct"
 
 
 __all__ = [
     "HOOK_DIRECT_DEADLINE_AT_FEATURE",
     "HOOK_DIRECT_FEATURE",
-    "direct_response",
     "dispatch_native_review",
     "native_hook_direct",
 ]

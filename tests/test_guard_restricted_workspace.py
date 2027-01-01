@@ -13,24 +13,14 @@ from codex_plugin_scanner.guard.runtime import restricted_workspace as workspace
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
 from tests import containment_resident as containment_probe
 from tests import containment_rewrite_client as containment_route
-from tests.restricted_native_clients import contained_expectation_reply, stub_receipt_routes
+from tests.restricted_native_clients import contained_expectation_reply, receipt_matches, stub_receipt_routes
+from tests.restricted_native_clients import workspace_receipt as receipt
 
 COMMAND = "./todo.py add x"
 
 
 def payload(command: str = COMMAND) -> dict[str, object]:
     return {"hook_event_name": "PreToolUse", "tool_name": "bash", "tool_input": {"command": command}}
-
-
-def receipt(**changes: object) -> dict[str, object]:
-    value: dict[str, object] = {
-        "decision": "deny",
-        "policy_action": "sandbox-required",
-        "reason_code": "native_workspace_containment_required",
-        "required_execution_profile": "workspace-contained-v1",
-        "command_binding_digest": "a" * 64,
-    }
-    return value | changes
 
 
 LINUX: dict[str, object] = {
@@ -80,9 +70,9 @@ def plan(workspace: Path, text: str = COMMAND, **changes: object) -> dict[str, o
 )
 def test_only_a_live_workspace_receipt_matches(changes: dict[str, object], monkeypatch: pytest.MonkeyPatch) -> None:
     stub_receipt_routes(monkeypatch)
-    assert workspace_sink.receipt_matches(receipt())
-    assert not workspace_sink.receipt_matches(receipt(**changes))
-    assert not workspace_sink.receipt_matches(None)
+    assert receipt_matches(receipt())
+    assert not receipt_matches(receipt(**changes))
+    assert not receipt_matches(None)
 
 
 @pytest.mark.parametrize("kind", ["git", "inline_eval", "node_tool", None])

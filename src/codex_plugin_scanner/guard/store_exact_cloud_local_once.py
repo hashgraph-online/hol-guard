@@ -188,111 +188,18 @@ class StoreExactCloudLocalOnceMixin:
             raise evidence_error
         return dict(result)
 
-    def settle_claimed_native_review(
-        self: _NativeStoreOwner,
-        *,
-        harness: str,
-        artifact_id: str,
-        artifact_name: str,
-        launch_target: str,
-        workspace: str | None,
-        identity: str,
-        claimed_saved_allow_hash: str,
-        claimed_approval_request_id: str | None,
-        claim_saved_approval: bool,
-        now: str,
-        spend_before_ms: int | None = None,
-        pause_plan: Mapping[str, object] | None = None,
-    ) -> object:
-        # The resident runs the retry's Keep blocked check, checks the claimed
-        # identity, peeks the exact local-once allow and spends it or falls
-        # back to the request's exact Cloud allow, then spends an approve-once
-        # for a retry that claims, in one call. The key stays with the keyring
-        # here; without it the claimed allow reads as no authority.
-        key, key_id = self._policy_integrity_secret_material(create=False)
-        reuse: dict[str, object] = {
-            "harness": harness,
-            "artifact_id": artifact_id,
-            "artifact_name": artifact_name,
-            "artifact_hash": identity,
-            "launch_target": launch_target,
-            "workspace": workspace,
-            "now": now,
-        }
-        claim: dict[str, object] = {
-            "identity": identity,
-            "claimed_saved_allow_hash": claimed_saved_allow_hash,
-            "claimed_approval_request_id": claimed_approval_request_id,
-            "claim_saved_approval": claim_saved_approval,
-        }
-        if spend_before_ms is not None:
-            # The resident claims nothing once this answer-by time has passed.
-            claim["spend_before_ms"] = spend_before_ms
-        if pause_plan is not None:
-            claim["pause_plan"] = dict(pause_plan)
-        if key is not None and key_id is not None:
-            try:
-                # The resident serves only once its verifier exists; a restart
-                # that lost it is restored from the keyring key, as the lookup
-                # does.
-                self._provision_resident_verifier(key)
-            except NativePolicySnapshotError:
-                # A verifier the keyring key does not match is tampering
-                # evidence: the claimed allow reads as no authority, while the
-                # Keep blocked check and the approve-once spend still run.
-                key = None
-            if key is not None:
-                claim.update(integrity_key_b64=encode_key(key), integrity_key_id=key_id)
-        # Never retried: a claim spends the approval, and even a live
-        # completion's lookup records a refused row's integrity audit, so a
-        # call whose reply was lost may already have landed.
-        if pause_plan is None:
-            return self._native_store_call("settle_claimed_native_review", {**reuse, **claim})
-        from .native_hook_review_pause import dispatch_claimed_review
-
-        return dispatch_claimed_review(self._native_store_call, {**reuse, **claim}, pause_plan)
-
-    def settle_claimed_native_review_payload(
-        self: _NativeStoreOwner,
-        *,
-        harness: str,
-        payload: Mapping[str, object],
-        workspace: str | None,
-        identity: str,
-        claimed_saved_allow_hash: str,
-        claimed_approval_request_id: str | None,
-        claim_saved_approval: bool,
-        now: str,
-        spend_before_ms: int | None = None,
-        final_review: Mapping[str, object] | None = None,
-    ) -> object:
-        """Settle a claimed retry while Rust derives its payload identity."""
-
-        key, key_id = self._policy_integrity_secret_material(create=False)
-        claim: dict[str, object] = {
-            "harness": harness,
-            "payload": dict(payload),
-            "workspace": workspace,
-            "identity": identity,
-            "claimed_saved_allow_hash": claimed_saved_allow_hash,
-            "claimed_approval_request_id": claimed_approval_request_id,
-            "claim_saved_approval": claim_saved_approval,
-            "now": now,
-        }
-        if key is not None and key_id is not None:
-            try:
-                self._provision_resident_verifier(key)
-            except NativePolicySnapshotError:
-                key = None
-            if key is not None:
-                claim.update(integrity_key_b64=encode_key(key), integrity_key_id=key_id)
-        if spend_before_ms is not None:
-            claim["spend_before_ms"] = spend_before_ms
-        if final_review is not None:
-            claim["final_review"] = dict(final_review)
-            claim["render_expired_retry"] = True
-            return self._native_store_call("finish_claimed_native_review", claim)
-        return self._native_store_call("settle_claimed_native_review", claim)
+    def submit_claimed_review(self: _NativeStoreOwner, method: str, **args: object) -> object:
+        """Submit once, including for an inspection that can record an integrity audit."""
+        if method not in {
+            "select_claimed_native_review",
+            "settle_claimed_native_review",
+            "finish_claimed_native_review",
+        } or {"integrity_key_b64", "integrity_key_id"}.intersection(args):
+            raise ValueError("invalid claimed review request")
+        # A missing or mismatched verifier withholds local authority. The
+        # resident must still check for a block and settle the exact request.
+        _add_exact_cloud_key(self, args)
+        return self._native_store_call(method, args)
 
     def peek_waited_exact_cloud_package_allow(
         self: _NativeStoreOwner,

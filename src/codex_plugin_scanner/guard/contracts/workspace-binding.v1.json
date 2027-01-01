@@ -1,0 +1,109 @@
+{
+  "covered_only": [
+    "covered",
+    "established"
+  ],
+  "initial": [
+    [[false,false],"store"],
+    [[true,false],"settled"],
+    [[false,true],"store"],
+    [[true,true],"established"]
+  ],
+  "observation": [
+    [[false,false,false,false,false],"store"],
+    [[true,false,false,false,false],"publication"],
+    [[false,true,false,false,false],"store"],
+    [[true,true,false,false,false],"publication"],
+    [[false,false,true,false,false],"store"],
+    [[true,false,true,false,false],"publication"],
+    [[false,true,true,false,false],"store"],
+    [[true,true,true,false,false],"covered"],
+    [[false,false,false,true,false],"store"],
+    [[true,false,false,true,false],"publication"],
+    [[false,true,false,true,false],"store"],
+    [[true,true,false,true,false],"publication"],
+    [[false,false,true,true,false],"store"],
+    [[true,false,true,true,false],"publication"],
+    [[false,true,true,true,false],"store"],
+    [[true,true,true,true,false],"covered"],
+    [[false,false,false,false,true],"store"],
+    [[true,false,false,false,true],"publication"],
+    [[false,true,false,false,true],"store"],
+    [[true,true,false,false,true],"publication"],
+    [[false,false,true,false,true],"store"],
+    [[true,false,true,false,true],"publication"],
+    [[false,true,true,false,true],"store"],
+    [[true,true,true,false,true],"covered"],
+    [[false,false,false,true,true],"store"],
+    [[true,false,false,true,true],"readiness"],
+    [[false,true,false,true,true],"store"],
+    [[true,true,false,true,true],"readiness"],
+    [[false,false,true,true,true],"store"],
+    [[true,false,true,true,true],"readiness"],
+    [[false,true,true,true,true],"store"],
+    [[true,true,true,true,true],"covered"]
+  ],
+  "pending": [
+    "readiness",
+    "publication"
+  ],
+  "preparation": [
+    [[false,false,false,false],{"acknowledged":false,"covered_by_ack":false,"overlay_pending":false}],
+    [[true,false,false,false],{"acknowledged":false,"covered_by_ack":false,"overlay_pending":true}],
+    [[false,true,false,false],{"acknowledged":true,"covered_by_ack":false,"overlay_pending":false}],
+    [[true,true,false,false],{"acknowledged":true,"covered_by_ack":true,"overlay_pending":false}],
+    [[false,false,true,false],{"acknowledged":false,"covered_by_ack":true,"overlay_pending":false}],
+    [[true,false,true,false],{"acknowledged":false,"covered_by_ack":false,"overlay_pending":true}],
+    [[false,true,true,false],{"acknowledged":true,"covered_by_ack":true,"overlay_pending":false}],
+    [[true,true,true,false],{"acknowledged":true,"covered_by_ack":true,"overlay_pending":false}],
+    [[false,false,false,true],{"acknowledged":false,"covered_by_ack":false,"overlay_pending":true}],
+    [[true,false,false,true],{"acknowledged":false,"covered_by_ack":false,"overlay_pending":true}],
+    [[false,true,false,true],{"acknowledged":true,"covered_by_ack":false,"overlay_pending":true}],
+    [[true,true,false,true],{"acknowledged":true,"covered_by_ack":true,"overlay_pending":false}],
+    [[false,false,true,true],{"acknowledged":false,"covered_by_ack":true,"overlay_pending":true}],
+    [[true,false,true,true],{"acknowledged":false,"covered_by_ack":false,"overlay_pending":true}],
+    [[false,true,true,true],{"acknowledged":true,"covered_by_ack":true,"overlay_pending":true}],
+    [[true,true,true,true],{"acknowledged":true,"covered_by_ack":true,"overlay_pending":false}]
+  ],
+  "readers": {
+    "confirm": [
+      "current_covered_workspace_binding"
+    ],
+    "covered": [
+      "current_covered_workspace_binding"
+    ],
+    "established": [
+      "current_covered_workspace_binding"
+    ],
+    "global": [
+      "current_snapshot_binding"
+    ],
+    "publication": [
+      "current_snapshot_binding",
+      "current_snapshot"
+    ],
+    "readiness": [
+      "current_workspace_readiness_binding",
+      "current_snapshot"
+    ],
+    "settled": [
+      "current_covered_workspace_binding"
+    ],
+    "store": [
+      "current_snapshot_binding",
+      "current_snapshot",
+      "acked_snapshot_binding_for_store"
+    ]
+  },
+  "schema": "guard-workspace-binding.v1",
+  "workspace": {
+    "confirm": {},
+    "covered": {},
+    "established": {
+      "established_only": true
+    },
+    "settled": {
+      "settled_only": true
+    }
+  }
+}

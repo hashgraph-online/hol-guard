@@ -1,4 +1,5 @@
 import { ActionButton } from "./approval-center-primitives";
+import { BrandHero, BrandHeroFacts } from "./brand-hero";
 import type { AgentNetworkLocalStatus } from "./guard-api";
 import { isDeviceRef, networkLabels } from "./network-choice-labels";
 
@@ -54,28 +55,32 @@ export function focusSetupError(node: HTMLParagraphElement | null) {
   if (node && document.activeElement === document.body) node.focus();
 }
 
-export function NetworkStart({ navigate }: { navigate: (path: string) => void }) {
-  return <section aria-labelledby="network-start" className="grid gap-8 rounded-2xl bg-surface-1 p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:gap-12">
-    <div>
-      <h2 id="network-start" className="text-balance text-2xl font-semibold tracking-tight text-brand-dark">Work together in Clusters</h2>
-      <p className="mt-2 max-w-md text-sm leading-6 text-slate-700">Create a private space for your agents and teammates, or join with an invite.</p>
-      <div className="mt-6 flex flex-wrap items-center gap-2">
-        <ActionButton onClick={() => navigate("/clusters/new")}>Create a Cluster</ActionButton>
+/** First screen when no app here can answer yet. */
+export function NetworkStart({ navigate, installable, refresh }: {
+  navigate: (path: string) => void; installable?: boolean; refresh?: () => void;
+}) {
+  return <>
+    <BrandHero tone="setup" liveLabel="Ready" compact markOnSmall="inline" labelledBy="network-start">
+      <h2 id="network-start" className="guard-hero-title max-w-xl pr-12 text-3xl font-semibold tracking-tight sm:text-4xl lg:pr-0">Work together in Clusters</h2>
+      <p className="max-w-xl text-base leading-7 text-white/85">A Cluster is a private space for your AI apps and the people you invite. Make your own, or join one with an invite.</p>
+      <div className="guard-hero-ctas flex flex-wrap gap-3">
+        <ActionButton data-primary="true" onClick={() => navigate("/clusters/new")}>Create a Cluster</ActionButton>
         <ActionButton variant="outline" onClick={() => navigate("/clusters/join")}>Join a Cluster</ActionButton>
       </div>
-      <p className="mt-6 max-w-md text-sm leading-6 text-slate-600">Messages are encrypted end to end. The relay can see delivery details, but can’t read your messages.</p>
-    </div>
-    <ol className="list-none divide-y divide-brand-dark/10 self-center text-sm leading-6">
-      {steps.map(([title, detail], index) => <li key={title} className="flex gap-4 py-4 first:pt-0 last:pb-0">
-        <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full border border-brand-dark/20 bg-white font-semibold text-brand-dark">{index + 1}</span>
-        <div><p className="font-semibold text-brand-dark">{title}</p><p className="text-slate-600">{detail}</p></div>
-      </li>)}
-    </ol>
-  </section>;
+      <BrandHeroFacts facts={["Messages are encrypted end to end", "You review everyone who asks to join"]} />
+    </BrandHero>
+    {installable && <div className="text-sm leading-6 text-slate-600">
+      <p className="max-w-3xl"><span className="font-semibold text-brand-dark">Want answers right here?</span> Install Codex or Oh My Pi on this computer and sign in to it. Guard can then start it for you.</p>
+      {refresh && <button type="button" onClick={refresh} className="min-h-11 font-medium text-blue-700 underline focus-visible:outline-2 focus-visible:outline-brand-blue">I’ve installed it</button>}
+    </div>}
+  </>;
 }
 
-const steps = [
-  ["Name your Cluster", "It starts with only this device."],
-  ["Invite someone or another computer", "You review each request before anyone joins."],
-  ["Add an agent", "Choose an app and the projects it may use."],
-] as const;
+/** Asks which Cluster an agent belongs in when there is more than one. */
+export function AgentDestinationPage({ back, ...list }: Parameters<typeof AgentDestinations>[0] & { back: () => void }) {
+  return <section className="space-y-4">
+    <h1 className="text-2xl font-semibold text-brand-dark">Where do you want to add an agent?</h1>
+    <AgentDestinations {...list} />
+    <ActionButton variant="quiet" onClick={back}>All Clusters</ActionButton>
+  </section>;
+}

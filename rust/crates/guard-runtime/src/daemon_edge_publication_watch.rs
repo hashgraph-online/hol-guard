@@ -37,6 +37,7 @@ const NEEDS_REINSTALL: &str = "native_command_program_binding_mismatch";
 /// rather than killing `library-serve` and `daemon-workers` at `STUCK_AFTER`.
 fn is_transient_load_error(error: &str) -> bool {
     error == "native_client_timed_out"
+        || error == "native_client_deadline_exceeded"
         || crate::hook_policy_admission_op::TRANSIENT_PUBLICATION_ERRORS.contains(&error)
 }
 
@@ -76,6 +77,21 @@ impl Streak {
         self.since.get_or_insert(now);
         self.latest = Some(now);
         self.count = self.count.saturating_add(1);
+    }
+
+    /// Records a transient/unanswered failure, resetting the streak if more
+    /// than `max_gap` elapsed since the previous failure. Direct hooks do not
+    /// report `Outcome::Ready` to the daemon, so isolated blips minutes apart
+    /// across healthy operation would otherwise accumulate into a false
+    /// `policy_publication_stuck` restart.
+    fn add_within(&mut self, now: Instant, max_gap: Duration) {
+        if self
+            .latest
+            .is_some_and(|latest| now.saturating_duration_since(latest) >= max_gap)
+        {
+            *self = Self::default();
+        }
+        self.add(now);
     }
 
     /// Whether it is long enough, in hooks and in time, to be a fault. The
@@ -196,7 +212,11 @@ impl Watch {
                     state.end_mismatch();
                 }
                 if is_transient_load_error(error) {
-                    state.silent.add(now);
+                    if failing.is_none() {
+                        state.silent.add_within(now, SILENT_AFTER);
+                    } else {
+                        state.silent.add(now);
+                    }
                 } else {
                     state.refused.add(now);
                 }
@@ -208,7 +228,7 @@ impl Watch {
                 state.silent.add(now);
                 state.last_error = None;
             }
-            Outcome::Unanswered => state.silent.add(now),
+            Outcome::Unanswered => state.silent.add_within(now, SILENT_AFTER),
         }
         state.ready_since = None;
         state.troubled_at = Some(now);

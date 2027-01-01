@@ -126,6 +126,19 @@
       "feature": "native-policy-optional-facts-v1"
     }
   },
+  "interpreter_layout": {
+    "sysconfig": ["purelib", "platlib"],
+    "suffixes": [
+      "lib/python{major}/site-packages",
+      "lib/python{major}/dist-packages",
+      "lib/python{major}.{minor}/site-packages",
+      "lib/python{major}.{minor}/dist-packages",
+      "lib64/python{major}/site-packages",
+      "lib64/python{major}/dist-packages",
+      "lib64/python{major}.{minor}/site-packages",
+      "lib64/python{major}.{minor}/dist-packages"
+    ]
+  },
   "manifest_refusals": {
     "manifest": {
       "codex_hook_manifest_missing": [

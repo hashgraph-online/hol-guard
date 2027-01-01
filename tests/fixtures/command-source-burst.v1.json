@@ -1063,29 +1063,47 @@
               "description": "Identifies `burst apply` with a shell expansion, such as `burst apply --check $ARGS`, or with a value on a boolean flag, such as `--check=true`. An expansion can add `--check=false` or `--`, and then burst writes the patch. burst refuses a bad boolean value, but Guard sees only the last one, so only a bare `--check` is a preview. Guard can't see if an expansion is quoted, so a quoted variable counts too.",
               "family": null,
               "matcher": {
-                "config": {
-                  "expansion_markers": [
-                    "\n",
-                    "$",
-                    "*",
-                    "-3way=",
-                    "-check=",
-                    "-force=",
-                    "-json=",
-                    "?",
-                    "[",
-                    "`",
-                    "{"
-                  ],
-                  "launchers": [
-                    [
-                      "burst",
-                      "apply"
-                    ]
-                  ],
-                  "leading_options_with_values": []
-                },
-                "op": "tui-runner-expansion.v1"
+                "config": {},
+                "matchers": [
+                  {
+                    "config": {
+                      "expansion_markers": [
+                        "\n",
+                        "$",
+                        "*",
+                        "-3way=",
+                        "-check=",
+                        "-force=",
+                        "-json=",
+                        "?",
+                        "[",
+                        "`",
+                        "{"
+                      ],
+                      "launchers": [
+                        [
+                          "burst",
+                          "apply"
+                        ]
+                      ],
+                      "leading_options_with_values": []
+                    },
+                    "op": "tui-runner-expansion.v1"
+                  },
+                  {
+                    "config": {
+                      "executables": [
+                        "burst"
+                      ],
+                      "required_arguments": [
+                        "\\",
+                        "apply"
+                      ]
+                    },
+                    "op": "arguments.v1"
+                  }
+                ],
+                "op": "any.v1"
               },
               "native_capability": null,
               "permission_id": "command.burst.permission.apply",
@@ -4906,25 +4924,43 @@
               "description": "Identifies `burst up` with a shell expansion, such as `burst up --name $NAME -h`. The expansion can make the help flag the value of another flag, and then a paid session opens.",
               "family": null,
               "matcher": {
-                "config": {
-                  "expansion_markers": [
-                    "\n",
-                    "$",
-                    "*",
-                    "?",
-                    "[",
-                    "`",
-                    "{"
-                  ],
-                  "launchers": [
-                    [
-                      "burst",
-                      "up"
-                    ]
-                  ],
-                  "leading_options_with_values": []
-                },
-                "op": "tui-runner-expansion.v1"
+                "config": {},
+                "matchers": [
+                  {
+                    "config": {
+                      "expansion_markers": [
+                        "\n",
+                        "$",
+                        "*",
+                        "?",
+                        "[",
+                        "`",
+                        "{"
+                      ],
+                      "launchers": [
+                        [
+                          "burst",
+                          "up"
+                        ]
+                      ],
+                      "leading_options_with_values": []
+                    },
+                    "op": "tui-runner-expansion.v1"
+                  },
+                  {
+                    "config": {
+                      "executables": [
+                        "burst"
+                      ],
+                      "required_arguments": [
+                        "\\",
+                        "up"
+                      ]
+                    },
+                    "op": "arguments.v1"
+                  }
+                ],
+                "op": "any.v1"
               },
               "native_capability": null,
               "permission_id": "command.burst.permission.up",
@@ -5812,41 +5848,95 @@
               "description": "Identifies `burst down`, `burst cancel`, `burst collect` and `burst reap` with a shell expansion, such as `burst reap --dry-run $ARGS`, or with a value on a boolean flag, such as `--dry-run=true`. An expansion can add `--dry-run=false` or `--`, and then burst deletes sandboxes. burst refuses a bad boolean value, but Guard sees only the last one, so only a bare `--dry-run` is a preview.",
               "family": null,
               "matcher": {
-                "config": {
-                  "expansion_markers": [
-                    "\n",
-                    "$",
-                    "*",
-                    "-dry-run=",
-                    "-json=",
-                    "-quiet=",
-                    "-stateless=",
-                    "?",
-                    "[",
-                    "`",
-                    "{"
-                  ],
-                  "launchers": [
-                    [
-                      "burst",
-                      "cancel"
-                    ],
-                    [
-                      "burst",
-                      "collect"
-                    ],
-                    [
-                      "burst",
-                      "down"
-                    ],
-                    [
-                      "burst",
-                      "reap"
-                    ]
-                  ],
-                  "leading_options_with_values": []
-                },
-                "op": "tui-runner-expansion.v1"
+                "config": {},
+                "matchers": [
+                  {
+                    "config": {
+                      "expansion_markers": [
+                        "\n",
+                        "$",
+                        "*",
+                        "-dry-run=",
+                        "-json=",
+                        "-quiet=",
+                        "-stateless=",
+                        "?",
+                        "[",
+                        "`",
+                        "{"
+                      ],
+                      "launchers": [
+                        [
+                          "burst",
+                          "cancel"
+                        ],
+                        [
+                          "burst",
+                          "collect"
+                        ],
+                        [
+                          "burst",
+                          "down"
+                        ],
+                        [
+                          "burst",
+                          "reap"
+                        ]
+                      ],
+                      "leading_options_with_values": []
+                    },
+                    "op": "tui-runner-expansion.v1"
+                  },
+                  {
+                    "config": {
+                      "executables": [
+                        "burst"
+                      ],
+                      "required_arguments": [
+                        "\\",
+                        "cancel"
+                      ]
+                    },
+                    "op": "arguments.v1"
+                  },
+                  {
+                    "config": {
+                      "executables": [
+                        "burst"
+                      ],
+                      "required_arguments": [
+                        "\\",
+                        "collect"
+                      ]
+                    },
+                    "op": "arguments.v1"
+                  },
+                  {
+                    "config": {
+                      "executables": [
+                        "burst"
+                      ],
+                      "required_arguments": [
+                        "\\",
+                        "down"
+                      ]
+                    },
+                    "op": "arguments.v1"
+                  },
+                  {
+                    "config": {
+                      "executables": [
+                        "burst"
+                      ],
+                      "required_arguments": [
+                        "\\",
+                        "reap"
+                      ]
+                    },
+                    "op": "arguments.v1"
+                  }
+                ],
+                "op": "any.v1"
               },
               "native_capability": null,
               "permission_id": "command.burst.permission.lifecycle",
@@ -7855,6 +7945,21 @@
     }
   },
   "cases": [
+    {
+      "command": "burst reap --dry-run '\\'",
+      "disabled_permissions": [
+        "command.burst.permission.lifecycle"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "reap-standalone-backslash-disabled-permission",
+      "rule_id": "command.burst.lifecycle-unresolved"
+    },
     {
       "command": "burst apply l0123456789abcdef0123",
       "disabled_permissions": [],

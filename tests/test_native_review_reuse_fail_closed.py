@@ -10,25 +10,30 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 
 from codex_plugin_scanner.guard import native_guard_store, native_store_policy, store_policy
-from codex_plugin_scanner.guard.hook_review.hook_native_review_pause_selection import _ReuseIdentity
-from codex_plugin_scanner.guard.native_hook_review_binding import (
-    native_review_settle,
-    native_review_settle_claimed_payload,
-)
 from codex_plugin_scanner.guard.native_hook_review_pause import (
     NativeHookReviewPauseError,
     PauseSelection,
-    native_hook_review_claimed_selection,
 )
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.native_pause_support import native_hook_review_claimed_selection, native_review_settle
 
 _IDENTITY = f"native-review-v4:{'a' * 64}:deny:review:review:native_sensitive_access_review"
 _ARTIFACT = "claude-code:native-pretool:Bash"
+
+
+class _ReuseIdentity(TypedDict):
+    harness: str
+    artifact_id: str
+    tool_name: str
+    launch_target: str
+    workspace: Path
+    identity: str
 
 
 def _reuse_identity(tmp_path: Path) -> _ReuseIdentity:
@@ -123,8 +128,8 @@ def test_a_peek_still_reports_keep_blocked(tmp_path: Path) -> None:
 @pytest.mark.native_route_unpinned
 @pytest.mark.usefixtures("native_hook_force")
 def test_read_only_review_renders_without_consuming_a_grant(tmp_path: Path, action: str) -> None:
-    from codex_plugin_scanner.guard.native_hook_review_pause import PausePreview, native_hook_review_pause_preview
     from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+    from tests.native_pause_support import PausePreview, native_hook_review_pause_preview
 
     store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
     _resolved_allow(store, str(tmp_path), action=action)
@@ -157,7 +162,8 @@ def test_read_only_review_renders_without_consuming_a_grant(tmp_path: Path, acti
         assert result.response is not None
         assert result.disposition == ("reuse" if action == "block" else "containment")
         assert result.reuse == ("blocked" if action == "block" else None)
-        assert result.response["hookSpecificOutput"]["permissionDecision"] == "deny"
+        output = result.response["hookSpecificOutput"]
+        assert isinstance(output, dict) and output["permissionDecision"] == "deny"
     assert _effects(store) == 0
     if action == "allow":
         assert native_review_settle(store, **identity, spend=True) == "allowed"
@@ -166,7 +172,9 @@ def test_read_only_review_renders_without_consuming_a_grant(tmp_path: Path, acti
 
 
 def _legacy_claim(store: GuardStore, tmp_path: Path, claim: bool, deadline: int | None = None) -> object:
-    return store.settle_claimed_native_review(
+    return store.submit_claimed_review(
+        "settle_claimed_native_review",
+        artifact_hash=_IDENTITY,
         harness="claude-code",
         artifact_id=_ARTIFACT,
         artifact_name="Bash",
@@ -176,7 +184,7 @@ def _legacy_claim(store: GuardStore, tmp_path: Path, claim: bool, deadline: int 
         claim_saved_approval=claim,
         claimed_saved_allow_hash=_IDENTITY,
         claimed_approval_request_id=None,
-        spend_before_ms=deadline,
+        **({"spend_before_ms": deadline} if deadline is not None else {}),
         now=datetime.now(timezone.utc).isoformat(),
     )
 
@@ -424,71 +432,3 @@ def test_claim_denies_when_the_resident_gives_no_answer(tmp_path: Path, monkeypa
     monkeypatch.setattr(native_store_policy, "_resident_request", lambda **_kwargs: None)
 
     assert store.claim_approval_reuse_decision(decision, consume_local_once=True) is False
-
-
-def test_final_claim_accepts_only_the_exact_retry_deny() -> None:
-    from codex_plugin_scanner.guard.hook_review.hook_fail_closed import kept_for_retry
-
-    deny = kept_for_retry("pi")
-    replies = iter([deny, {**deny, "decision": "allow"}, kept_for_retry("hermes")])
-
-    class Store:
-        def settle_claimed_native_review_payload(self, **kwargs: object) -> dict[str, object]:
-            assert kwargs["final_review"] == {"approval_reuse_status": "accepted"}
-            return next(replies)
-
-    def finish() -> object:
-        return native_review_settle_claimed_payload(
-            Store(),
-            harness="pi",
-            payload={"tool_name": "Bash", "tool_input": {"command": "echo demo"}},
-            workspace=None,
-            identity=_IDENTITY,
-            claimed_saved_allow_hash=_IDENTITY,
-            claimed_approval_request_id="request-1",
-            spend=True,
-            final_response={"approval_reuse_status": "accepted"},
-        )
-
-    assert finish() == deny
-    assert finish() is None
-    assert finish() is None
-
-
-def test_claimed_payload_transport_leaves_identity_facts_to_rust(tmp_path: Path) -> None:
-    sent: dict[str, object] = {}
-
-    class Store:
-        def settle_claimed_native_review_payload(self, **kwargs: object) -> str:
-            sent.update(kwargs)
-            return "allowed"
-
-    payload = {
-        "hook_event_name": "PreToolUse",
-        "tool_name": "Bash",
-        "tool_input": {"command": "echo demo"},
-        "tool_response": "x" * (5 * 1024 * 1024),
-    }
-    assert (
-        native_review_settle_claimed_payload(
-            Store(),
-            harness="codex",
-            payload=payload,
-            workspace=tmp_path,
-            identity=_IDENTITY,
-            claimed_saved_allow_hash=_IDENTITY,
-            claimed_approval_request_id="request-1",
-            spend=True,
-            spend_before_ms=123,
-        )
-        == "allowed"
-    )
-    assert sent["payload"] == {
-        "hook_event_name": "PreToolUse",
-        "tool_name": "Bash",
-        "tool_input": {"command": "echo demo"},
-        "_guard_hook_harness": "codex",
-    }
-    assert "artifact_id" not in sent
-    assert "launch_target" not in sent
-    assert sent["spend_before_ms"] == 123

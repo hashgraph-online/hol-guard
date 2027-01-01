@@ -198,6 +198,14 @@ pub(crate) fn status(home: &Path, local_dashboard: bool) -> (u16, Value) {
         if !apps.is_empty() {
             body["desktop_apps"] = json!(apps);
         }
+        // Apps Guard can start by itself, so a first question needs no Cluster yet.
+        #[cfg(all(target_os = "macos", feature = "agent_network_mls"))]
+        {
+            body["startable_apps"] = json!(["codex", "omp"]
+                .into_iter()
+                .filter(|app| crate::swarm_op::cluster_launcher(app).is_some())
+                .collect::<Vec<_>>());
+        }
     }
     (200, body)
 }

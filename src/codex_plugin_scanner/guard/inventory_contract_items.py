@@ -28,6 +28,7 @@ from .inventory_contract_models import (
     InventorySeverity,
 )
 from .inventory_contract_redaction import _redact_command_value, _safe_artifact_metadata, redact_url
+from .native_aibom_attribution import Projection
 from .native_inventory_item_classification import InventoryItemClassificationUnavailableError
 
 # The metadata lists a server advertises its tool definitions under.
@@ -43,6 +44,7 @@ def _artifact_classification_entry(
     workspace_dir: Path | None,
     source_evidence: Mapping[str, object],
     cisco_runs: tuple[object, ...] = (),
+    attribution: Projection = None,
 ) -> dict[str, object]:
     """Assemble what the resident needs to classify one native artifact.
 
@@ -72,6 +74,7 @@ def _artifact_classification_entry(
         workspace_dir=workspace_dir,
         instruction_role=instruction_role if isinstance(instruction_role, str) else None,
         cisco_runs=cisco_runs,
+        attribution=attribution,
     )
     source_of_truth = source_evidence.get("source_of_truth")
     if isinstance(source_of_truth, dict):
@@ -242,6 +245,7 @@ def _mcp_tool_items_from_artifact(
     workspace_dir: Path | None,
     cisco_runs: tuple[object, ...] = (),
     trust_attestation_context: Mapping[str, object] | None = None,
+    attribution: Projection = None,
 ) -> tuple[GuardAgentInventoryItem, ...]:
     """Expand advertised MCP tool definitions into individually attributable inventory items.
 
@@ -300,6 +304,7 @@ def _mcp_tool_items_from_artifact(
             metadata=metadata,
             workspace_dir=workspace_dir,
             cisco_runs=cisco_runs,
+            attribution=attribution,
         )
         tool_layers = metadata.get("trustLayers")
         tool_layer_dicts = (

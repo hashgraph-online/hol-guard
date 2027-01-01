@@ -89,6 +89,17 @@ def _selected_identity(kind: str):
     return identity.path.resolve(), identity.sha256, caps.build_sha
 
 
+def test_installed_inventory_contract_projection_current_or_prior(
+    monkeypatch: pytest.MonkeyPatch, _native_context_home: Path
+) -> None:
+    from tests.inventory_contract_projection_installed_support import assert_installed_inventory_contract_projection
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_inventory_contract_projection(_native_context_home, monkeypatch, kind)
+    assert _selected_identity(kind) == selected
+
+
 def _read(
     daemon: NativeGuardDaemon,
     path: str,
@@ -151,6 +162,18 @@ def test_installed_plugin_release_evidence_current_or_prior(tmp_path: Path, monk
     kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
     selected = _selected_identity(kind)
     _assert_installed_plugin_release_evidence(tmp_path, monkeypatch, kind=kind, selected=selected)
+    assert _selected_identity(kind) == selected
+
+
+def test_installed_codex_hygiene_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.scanner_best_practices_category_installed_support import assert_installed_best_practices
+    from tests.scanner_operational_security_category_installed_support import assert_installed_operational
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    wheel = Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"])
+    assert_installed_best_practices(kind, tmp_path, monkeypatch, wheel, selected[0])
+    assert_installed_operational(kind, tmp_path, monkeypatch, wheel, selected[0])
     assert _selected_identity(kind) == selected
 
 
@@ -364,6 +387,17 @@ def _dashboard_contract(daemon: NativeGuardDaemon) -> None:
     with urllib.request.urlopen(daemon.base_url + "/" + asset, timeout=10) as response:
         assert response.status == 200 and response.headers["Cache-Control"] == "no-store, max-age=0"
         assert response.read() == (package / "guard/daemon/static" / asset).read_bytes()
+
+
+def test_installed_consumer_artifact_persistence_current_or_prior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.consumer_artifact_persistence_installed_support import assert_installed_consumer_persistence
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_consumer_persistence(tmp_path, monkeypatch, kind)
+    assert _selected_identity(kind) == selected
 
 
 def test_installed_surface_writes_and_dashboard_use_selected_runtime(tmp_path: Path) -> None:

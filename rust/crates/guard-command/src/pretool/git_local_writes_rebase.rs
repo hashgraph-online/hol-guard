@@ -118,7 +118,7 @@ pub(super) fn start(rest: &[&str]) -> bool {
 /// A pseudo-ref is not one: the rebase writes `ORIG_HEAD` as it begins, so
 /// replaying onto it would leave the commit it named with no ref of its own,
 /// and `HEAD` and the other operation heads are written the same way.
-fn upstream<'words>(rest: &[&'words str]) -> Option<&'words str> {
+pub(super) fn upstream<'words>(rest: &[&'words str]) -> Option<&'words str> {
     let mut upstream = None;
     for word in rest {
         match *word {

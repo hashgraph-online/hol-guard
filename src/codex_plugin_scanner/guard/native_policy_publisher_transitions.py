@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any, cast
 
 from .mdm import runtime_request
 from .mdm.runtime_request import runtime_answer
@@ -86,14 +87,34 @@ def _table(rows: object) -> _Table:
     return MappingProxyType({tuple(facts): action for facts, action in rows})
 
 
-def _program(filename: str, digest: str, *keys: str) -> tuple[_Table, ...]:
+def _verified_program(filename: str, digest: str) -> dict[str, Any]:
     # Load before taking any publisher lock, including for earlier peers
     # that cannot compile this program. Only immutable instructions persist.
     path = Path(__file__).with_name("contracts") / filename
     program = json.loads(path.read_bytes())
     if _digest_v3(program) != digest:
         raise ValueError("invalid publisher transitions")
+    return cast("dict[str, Any]", program)
+
+
+def _program(filename: str, digest: str, *keys: str) -> tuple[_Table, ...]:
+    program = _verified_program(filename, digest)
     return tuple(_table(program[key]) for key in keys)
+
+
+_BINDING = _verified_program(
+    "workspace-binding.v1.json", "2c761e7608cc8f043328c43a0639c6b94245e31ae5c724d04f0625c1d07adbe7"
+)
+BINDING_INITIAL = _table(_BINDING["initial"])
+BINDING_OBSERVATION = _table(_BINDING["observation"])
+BINDING_PREPARATION = MappingProxyType(
+    {tuple(bits): MappingProxyType(fields) for bits, fields in _BINDING["preparation"]}
+)
+BINDING_READERS = MappingProxyType({key: tuple(names) for key, names in _BINDING["readers"].items()})
+BINDING_OPTIONS = MappingProxyType({key: MappingProxyType(fields) for key, fields in _BINDING["workspace"].items()})
+BINDING_COVERED_ONLY = frozenset(_BINDING["covered_only"])
+BINDING_PENDING = frozenset(_BINDING["pending"])
+del _BINDING
 
 
 (

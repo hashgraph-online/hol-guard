@@ -64,8 +64,8 @@ def _enter(root: Path, name: str, *, link: str = "and", announce: bool = False) 
 
 
 @pytest.fixture
-def windows_sink(monkeypatch, tmp_path):
-    monkeypatch.setattr(windows.sys, "platform", "win32")
+def windows_sink(monkeypatch, tmp_path, native_hook_force):
+    monkeypatch.setattr(windows, "platform", "win32")
     launches: list[dict[str, object]] = []
     state: dict[str, object] = {"steps": [], "codes": []}
 
@@ -367,7 +367,7 @@ def test_other_platforms_and_receipts_are_not_this_sinks(windows_sink, monkeypat
         )
         is None
     )
-    monkeypatch.setattr(windows.sys, "platform", "linux")
+    monkeypatch.setattr(windows, "platform", "linux")
     assert call() is None
     assert launches == []
 

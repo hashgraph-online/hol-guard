@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -20,20 +19,13 @@ def test_native_review_asks_the_resident_for_the_review_binding_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path
 ) -> None:
     """Queueing a review reuses the pause path's binding instead of a second resident round trip."""
-    from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
+    from tests.hook_transport_support import bind_review_evidence
 
     workspace = _wrangler_workspace(tmp_path, monkeypatch)
     result, receipt = _verdict()
     worker, _store = _hook_worker(tmp_path, monkeypatch, result, receipt)
     bindings: list[str | None] = []
-    real_evidence = hook_native_review_approval.review_evidence_parts
-
-    def counting_evidence(review_evidence: Any) -> tuple[bool, str | None, str | None, str | None] | None:
-        evidence = real_evidence(review_evidence)
-        bindings.append(None if evidence is None else evidence[1])
-        return evidence
-
-    monkeypatch.setattr(hook_native_review_approval, "review_evidence_parts", counting_evidence)
+    bind_review_evidence(monkeypatch, observe=lambda row: bindings.append(row["binding"]))
     response = worker.review_http_payload(
         payload={
             "hook_event_name": "PreToolUse",

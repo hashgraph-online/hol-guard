@@ -7,56 +7,68 @@ from pathlib import Path
 import pytest
 
 
-def test_legacy_handoff_timeout_keeps_only_completed_watch(monkeypatch: pytest.MonkeyPatch) -> None:
-    from types import SimpleNamespace
+def settle_edge(stamps, *, recording=False, workspace=False, expired=False):
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import edge_projection
 
-    from codex_plugin_scanner.guard import native_hook_edge_envelope as envelope
-    from codex_plugin_scanner.guard.mdm import runtime_request
+    calls = []
 
-    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_a, **_kw: pytest.fail("unexpected helper"))
-    monkeypatch.setattr(envelope, "time", SimpleNamespace(monotonic=lambda: 10.3))
+    def respond(step):
+        calls.append(step["op"])
+        return {"ok": True, "response": {"source": "approval"} if step["op"] == "approval" else None}
+
+    request: dict[str, object] = {
+        "edge": {
+            "event_name": "PreToolUse",
+            "harness_response": {"source": "rendered"},
+            "local_cli_rule": {"harness_response": {"source": "custom_block"}},
+            **stamps,
+        },
+        "recording": recording,
+        "workspace": workspace,
+        "expired": expired,
+        "accepted": True,
+        "uncertain": False,
+        "deferred": True,
+        "combined": False,
+    }
+    result = edge_projection(request, None, None, respond)
+    assert result
+    return calls, result.get("reason_code") or result["response"]["source"]
+
+
+def test_legacy_handoff_timeout_keeps_only_completed_watch() -> None:
+    from codex_plugin_scanner.guard.native_hook_availability import offline_availability
+
+    invalid = offline_availability()["pre_tool"]["outages"]["invalid"]["reason_code"]
     for recording, stamped, blocked, expected in (
         (True, True, False, "rendered"),
-        (True, False, False, None),
-        (True, True, True, None),
-        (False, True, False, None),
+        (True, False, False, invalid),
+        (True, True, True, invalid),
+        (False, True, False, invalid),
     ):
         edge = {"recording_only_response": stamped, "local_cli_rule_blocked": blocked, "tool_input": {}}
-        assert envelope.pre_tool_handoff(edge, recording=recording, workspace=None, deadline=10.2) == expected
+        assert settle_edge(edge, recording=recording, expired=True) == ([], expected)
 
 
-def test_legacy_handoff_timely_response_preserves_route(monkeypatch: pytest.MonkeyPatch) -> None:
-    from types import SimpleNamespace
-
-    from codex_plugin_scanner.guard import native_hook_edge_envelope as envelope
-    from codex_plugin_scanner.guard.mdm import runtime_request
-
-    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_a, **_kw: pytest.fail("unexpected helper"))
-    monkeypatch.setattr(envelope, "time", SimpleNamespace(monotonic=lambda: 10.1))
-    assert (
-        envelope.pre_tool_handoff({"requires_approval": True}, recording=False, workspace=None, deadline=10.2)
-        == "approval"
-    )
+def test_legacy_handoff_timely_response_preserves_route() -> None:
+    assert settle_edge({"requires_approval": True}) == (["approval"], "approval")
 
 
 @pytest.mark.parametrize(
-    ("stamps", "expected"),
+    ("stamps", "calls", "expected"),
     [
-        ({"local_cli_rule_blocked": True, "requires_approval": True}, "custom_block"),
-        ({"recording_only_response": True, "requires_approval": True}, "rendered"),
-        ({"requires_approval": True}, "approval"),
-        ({"recording_only_response": 1, "exact_command_block": 0}, "exact_then_outage"),
-        ({"exact_command_block": False}, "outage"),
-        ({"containment_rewrite": "routed"}, "exact"),
-        ({"containment_rewrite": "kept", "exact_command_block": False}, "rendered"),
-        ({"$recording": True, "$workspace": False}, "exact_then_outage"),
+        ({"local_cli_rule_blocked": True, "requires_approval": True}, [], "custom_block"),
+        ({"recording_only_response": True, "requires_approval": True}, [], "rendered"),
+        ({"requires_approval": True}, ["approval"], "approval"),
+        ({"recording_only_response": 1, "exact_command_block": 0}, ["exact"], "native_containment_rewrite_unavailable"),
+        ({"exact_command_block": False}, [], "native_containment_rewrite_unavailable"),
+        ({"containment_rewrite": "routed"}, ["exact"], "rendered"),
+        ({"containment_rewrite": "kept", "exact_command_block": False}, [], "rendered"),
+        ({"$recording": True, "$workspace": False}, ["exact"], "native_containment_rewrite_unavailable"),
     ],
 )
-def test_legacy_projection_preserves_denial_order(tmp_path: Path, stamps: dict[str, object], expected: str) -> None:
-    from codex_plugin_scanner.guard.native_hook_edge_envelope import pre_tool_handoff
-
-    edge = {"containment_route": "sink", **stamps}
-    assert pre_tool_handoff(edge, recording=False, workspace=tmp_path) == expected
+def test_legacy_projection_preserves_denial_order(stamps, calls, expected) -> None:
+    assert settle_edge({"containment_route": "sink", **stamps}, workspace=True) == (calls, expected)
 
 
 def test_exact_reply_requires_matching_facts_without_replaying_lookup(

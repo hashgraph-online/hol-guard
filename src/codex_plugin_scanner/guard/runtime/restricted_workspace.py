@@ -13,7 +13,7 @@ from pathlib import Path
 from ..native_restricted_pytest import restricted_native
 from .contained_authority import settled_authority
 from .contained_denial_note import denial_note
-from .contained_test_request import receipt_route, workspace_evidence
+from .contained_test_request import workspace_evidence
 from .contained_worktree_add import run_worktree_add
 from .git_execution_safety import trusted_git_binary_for_cwd
 from .host_steps import run_on_host
@@ -45,11 +45,6 @@ _IDENTITY_KEYS = {"user.name": "NAME", "user.email": "EMAIL"}
 # The Linux overlay probe proves this filesystem, so overlays live here too.
 _OVERLAY_PARENT = "/tmp"
 _BOOTSTRAP_SECONDS = 30
-
-
-def receipt_matches(receipt: object) -> bool:
-    """Whether `receipt` is a live workspace-sandbox requirement."""
-    return receipt_route(receipt) == "workspace"
 
 
 def _host_backend() -> str | None:

@@ -1,0 +1,70 @@
+{
+  "schema": "guard.public-score-contract.v1",
+  "versions": {
+    "scan": "security-score.v4",
+    "release": "security-score.v5"
+  },
+  "dimensions": [
+    [
+      "securityBehavior",
+      30
+    ],
+    [
+      "packageProtocolConformance",
+      20
+    ],
+    [
+      "sourceDependencyProvenance",
+      15
+    ],
+    [
+      "runtimeBehavior",
+      15
+    ],
+    [
+      "maintenanceReliability",
+      10
+    ],
+    [
+      "transparency",
+      10
+    ]
+  ],
+  "evidence": {
+    "static_findings": "static-findings",
+    "coverage": "coverage",
+    "source_revision": "source-revision-asserted",
+    "package_digest": "package-digest-asserted",
+    "lockfiles": "lockfiles",
+    "no_provenance": "no-provenance-evidence",
+    "behavior": "behavior-receipt",
+    "no_behavior": "no-behavior-receipt",
+    "no_maintenance": "no-maintenance-evidence",
+    "release_stable": "release-static-nonregression",
+    "release_comparison": "release-static-comparison",
+    "transparency": "redacted-evidence"
+  },
+  "reason_order": [
+    "critical_finding",
+    "policy_failed",
+    "high_finding",
+    "incomplete_integration",
+    "analyzer_coverage_incomplete",
+    "check_coverage_incomplete",
+    "source_identity_missing",
+    "source_identity_asserted",
+    "runtime_not_observed",
+    "verification_failed",
+    "behavior_evidence_verified",
+    "evidence_stale",
+    "evidence_freshness_unknown"
+  ],
+  "reason_caps": [
+    "score_capped_blocked",
+    "score_capped_high_risk"
+  ],
+  "reason_tail": [
+    "repository_policy_applied",
+    "static_checks_complete"
+  ]
+}

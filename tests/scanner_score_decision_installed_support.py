@@ -20,7 +20,11 @@ def assert_installed_score_decision(
 ) -> None:
     package = Path(codex_plugin_scanner.__file__).resolve().parent
     with ZipFile(wheel) as archive:
-        for name in ("score_registry.py", "score_decision.py"):
+        for name in (
+            "score_registry.py",
+            "score_decision.py",
+            "guard/contracts/data/scanner/public-score-contract.v1.json",
+        ):
             assert (package / name).read_bytes() == archive.read("codex_plugin_scanner/" + name)
     status = native_runtime.native_runtime_status()
     assert status.available and status.compatible and status.identity and status.capabilities

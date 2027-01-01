@@ -30,6 +30,7 @@ struct StrictJsonParser<'a> {
     index: usize,
     max_collection_items: usize,
     max_depth: usize,
+    max_string_bytes: usize,
 }
 
 impl StrictJsonParser<'_> {
@@ -89,7 +90,7 @@ impl StrictJsonParser<'_> {
                     self.index += 1;
                     let value: String = serde_json::from_slice(&self.bytes[start..self.index])
                         .map_err(|_| "native_request_invalid_json")?;
-                    if value.len() > MAX_JSON_STRING_BYTES {
+                    if value.len() > self.max_string_bytes {
                         return Err(size_error);
                     }
                     return Ok(value);
@@ -202,7 +203,34 @@ pub(crate) fn parse_with_limits(
     max_collection_items: usize,
     max_depth: usize,
 ) -> Result<Value, String> {
+    parse_bounded(
+        bytes,
+        max_collection_items,
+        max_depth,
+        MAX_JSON_STRING_BYTES,
+    )
+}
+
+pub(crate) fn parse_with_string_limit(
+    bytes: &[u8],
+    max_string_bytes: usize,
+) -> Result<Value, String> {
+    parse_bounded(
+        bytes,
+        MAX_JSON_COLLECTION_ITEMS,
+        MAX_JSON_DEPTH,
+        max_string_bytes,
+    )
+}
+
+fn parse_bounded(
+    bytes: &[u8],
+    max_collection_items: usize,
+    max_depth: usize,
+    max_string_bytes: usize,
+) -> Result<Value, String> {
     let mut parser = StrictJsonParser {
+        max_string_bytes,
         bytes,
         index: 0,
         max_collection_items,

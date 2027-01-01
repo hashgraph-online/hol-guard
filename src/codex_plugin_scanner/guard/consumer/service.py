@@ -419,6 +419,18 @@ def _persist_detected(
     cache_provenance: bool,
     now: str,
 ) -> None:
+    if isinstance(store, GuardStore) and store.try_record_consumer_artifact_persistence(
+        artifact=artifact,
+        harness=harness,
+        evidence=evidence,
+        snapshot=snapshot,
+        policy_action=policy_action,
+        approved=approved,
+        advance_snapshot=advance_snapshot,
+        cache_provenance=cache_provenance,
+        now=now,
+    ):
+        return
     current_hash = str(evidence["current_hash"])
     store.record_inventory_artifact(
         artifact=artifact,

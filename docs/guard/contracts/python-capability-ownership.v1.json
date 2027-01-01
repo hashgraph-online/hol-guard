@@ -46,6 +46,7 @@
     "src/codex_plugin_scanner/guard/native_hook_adapter.py",
     "src/codex_plugin_scanner/guard/native_resident_client.py",
     "src/codex_plugin_scanner/guard/native_runtime.py",
+    "src/codex_plugin_scanner/guard/native_runtime_absence.py",
     "src/codex_plugin_scanner/guard/native_runtime_selection.py",
     "src/codex_plugin_scanner/guard/native_runtime_environment.py",
     "src/codex_plugin_scanner/guard/native_runtime_fd.py",

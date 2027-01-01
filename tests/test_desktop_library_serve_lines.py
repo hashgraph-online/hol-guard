@@ -160,6 +160,7 @@ def test_edge_facts_require_negotiation_and_are_scoped_to_the_call(monkeypatch, 
             receipt_recorded=True,
             activity_recorded=False,
             discovery_recorded=True,
+            write=True,
         )
         return {"continue": True}
 

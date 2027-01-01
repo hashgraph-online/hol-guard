@@ -52,6 +52,9 @@ pub(super) fn reply(payload: &[u8], response: Vec<u8>, deadline: Instant) -> Vec
     if let Some(answer) = defer_unknown_headless_receipt(payload, &decoded, deadline) {
         return answer;
     }
+    if let Some(answer) = defer_unknown_consumer_persistence(payload, &decoded, deadline) {
+        return answer;
+    }
     match answer_unknown_read(payload, &decoded, deadline) {
         Some(answer) => {
             crate::resident_diagnostics::note("client_state_foreign_store_read_local", 1);
@@ -93,20 +96,25 @@ fn defer_unknown_fix_verification(
 }
 
 const HEADLESS_UNSUPPORTED: &str = "headless_receipt_unsupported";
+const CONSUMER_PERSISTENCE_UNSUPPORTED: &str = "consumer_artifact_persistence_unsupported";
 
 /// The finite compatibility marker belongs to this launcher, never a resident.
 /// A malformed/duplicate peer frame must not become a no-write signal after
 /// Python decoding. This runs before same-runtime return or foreign rewriting.
-pub(super) fn headless_peer_response_invalid(payload: &[u8], response: &[u8]) -> bool {
-    if !crate::strict_json_value(payload).is_ok_and(|envelope| {
-        envelope["operation"] == STORE_OPERATION
-            && envelope["request"]["method"] == "record_headless_receipt"
-    }) {
+pub(super) fn bound_store_peer_response_invalid(payload: &[u8], response: &[u8]) -> bool {
+    let Ok(envelope) = crate::strict_json_value(payload) else {
+        return false;
+    };
+    if envelope["operation"] != STORE_OPERATION {
         return false;
     }
-    !crate::strict_json_value(response).is_ok_and(|reply| {
-        reply.is_object() && reply["payload"].as_str() != Some(HEADLESS_UNSUPPORTED)
-    })
+    let marker = match envelope["request"]["method"].as_str() {
+        Some("record_headless_receipt") => HEADLESS_UNSUPPORTED,
+        Some("record_consumer_artifact_persistence") => CONSUMER_PERSISTENCE_UNSUPPORTED,
+        _ => return false,
+    };
+    !crate::strict_json_value(response)
+        .is_ok_and(|reply| reply.is_object() && reply["payload"].as_str() != Some(marker))
 }
 
 /// The caller may use the existing receipt write only after this authenticated
@@ -133,6 +141,40 @@ fn defer_unknown_headless_receipt(
             return None;
         }
         Some(HEADLESS_UNSUPPORTED)
+    })
+}
+
+/// Only a bound refusal before the old resident opened its store permits
+/// the caller's historical sequential persistence.
+fn defer_unknown_consumer_persistence(
+    payload: &[u8],
+    response: &Value,
+    deadline: Instant,
+) -> Option<Vec<u8>> {
+    defer_bound_unknown_store(payload, response, deadline, |request| {
+        if request.method != "record_consumer_artifact_persistence"
+            || request.args.len() != 5
+            || !request.args.get("inventory").is_some_and(Value::is_object)
+            || !request
+                .args
+                .get("capability_json")
+                .is_some_and(Value::is_string)
+            || !request
+                .args
+                .get("provenance_json")
+                .is_some_and(|v| v.is_null() || v.is_string())
+            || !request
+                .args
+                .get("diff")
+                .is_some_and(|v| v.is_null() || v.is_object())
+            || !request
+                .args
+                .get("snapshot_json")
+                .is_some_and(|v| v.is_null() || v.is_string())
+        {
+            return None;
+        }
+        Some(CONSUMER_PERSISTENCE_UNSUPPORTED)
     })
 }
 
@@ -197,6 +239,13 @@ fn answer_unknown_read(payload: &[u8], response: &Value, deadline: Instant) -> O
     {
         return None;
     }
+    let is_prepare_v3 = request.method == crate::guard_store_fleet_prepared_v3::PREPARE;
+    if is_prepare_v3
+        && (response["request_id"] != request.request_id
+            || response["request_sha256"] != request_sha256)
+    {
+        return None;
+    }
     let left_ms = u64::try_from(
         deadline
             .saturating_duration_since(Instant::now())
@@ -215,7 +264,11 @@ fn answer_unknown_read(payload: &[u8], response: &Value, deadline: Instant) -> O
     answer
         .as_object_mut()?
         .insert("request_sha256".to_owned(), Value::from(request_sha256));
-    serde_json::to_vec(&answer).ok()
+    let encoded = serde_json::to_vec(&answer).ok()?;
+    if is_prepare_v3 && Instant::now() >= deadline {
+        return None;
+    }
+    Some(encoded)
 }
 
 fn bound_cloud_cli_refusal(
@@ -272,12 +325,20 @@ fn answer_unknown_continuation_projection(
             | "continuation_resolution_copy"
             | "continuation_offer_target"
             | "continuation_store_coordinate"
+            | crate::guard_store_fleet_prepared_v3::FINISH
     ) || response["request_id"] != request.request_id
         || response["request_sha256"] != request_digest(&request).ok()?
     {
         return None;
     }
-    evaluate_runner_authority(&request).ok()
+    if request.kind == crate::guard_store_fleet_prepared_v3::FINISH && Instant::now() >= deadline {
+        return None;
+    }
+    let answer = evaluate_runner_authority(&request).ok();
+    if request.kind == crate::guard_store_fleet_prepared_v3::FINISH && Instant::now() >= deadline {
+        return None;
+    }
+    answer
 }
 
 // Re-decode the authenticated row when an older resident returned the event
@@ -313,6 +374,10 @@ fn answer_legacy_review_event(
     }
     evaluate_runner_authority(&request).ok()
 }
+
+#[cfg(test)]
+#[path = "managed_resident_fleet_prepared_fallback_tests.rs"]
+mod fleet_prepared_tests;
 
 #[cfg(test)]
 #[path = "managed_resident_store_fallback_tests.rs"]

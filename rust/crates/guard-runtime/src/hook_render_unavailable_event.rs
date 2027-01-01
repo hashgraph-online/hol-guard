@@ -48,13 +48,54 @@ enum ProjectionRequest {
 #[path = "hook_render_offline_availability.rs"]
 mod offline;
 
+#[path = "hook_render_worker_outage.rs"]
+mod worker;
+
 /// Only read-only renderers participate here. A foreign event stops the
 /// exchange even if it omitted its response or claimed to record activity.
 pub(crate) fn worker_outage(
-    facts: &Value,
+    facts: &mut Value,
     mut call: impl FnMut(Value) -> Result<Value, String>,
 ) -> Result<Value, String> {
-    let expected = facts["outage"].as_str().ok_or(INVALID)?;
+    if let Some(refresh) = facts.get("refresh") {
+        let code = refresh["code"].as_str().ok_or(INVALID)?;
+        let recording = refresh["recording"].as_bool().ok_or(INVALID)?;
+        let event = facts["outage"].as_str().ok_or(INVALID)?;
+        let policy = crate::hook_policy_fence_window_op::refresh_plan();
+        let watch = policy["watch_delivery"][code][event][usize::from(recording)].is_string();
+        let request = facts["fallback"].as_object_mut().ok_or(INVALID)?;
+        request.remove("watch_continue");
+        if watch {
+            request.insert("watch_continue".into(), Value::Bool(true));
+        }
+    }
+    let Some(attempt) = facts.get("outage_attempt") else {
+        return render_worker_outage(facts, facts["outage"].as_str().ok_or(INVALID)?, call);
+    };
+    let payload = facts["fallback"]["payload"].as_object().ok_or(INVALID)?;
+    let identity = crate::hook_payload_facts_op::availability_response(payload);
+    let event = identity["event_name"].as_str().ok_or(INVALID)?;
+    let document = render_worker_outage(facts, event, |mut step| {
+        if step["op"] == "overlay" {
+            step["event"] = identity["worker_event_name"].clone();
+        }
+        call(step)
+    })?;
+    if document.get("response").is_none() {
+        return Ok(json!({}));
+    }
+    // Keep the write instruction outside the renderer's document. An
+    // uncertain or already submitted call cannot be handed off again.
+    let record =
+        offline::activity_route(POST_ACTIVITY.contains(&event), attempt, &document) == "record";
+    Ok(json!({"record": record, "document": document}))
+}
+
+fn render_worker_outage(
+    facts: &Value,
+    expected: &str,
+    mut call: impl FnMut(Value) -> Result<Value, String>,
+) -> Result<Value, String> {
     let permission = Map::from_iter([("event".into(), json!("copilotPermissionRequest"))]);
     let canonical = crate::hook_payload_facts_op::availability_response(&permission);
     let event = if expected == crate::hook_payload_facts_op::runtime_event(&permission) {
@@ -63,7 +104,10 @@ pub(crate) fn worker_outage(
         expected
     };
     for renderer in ["resident", "standalone"] {
-        let document = if renderer == "standalone" && facts.get("fallback").is_some() {
+        let document = if renderer == "standalone"
+            && facts.get("fallback").is_some()
+            && facts["external_standalone"] != true
+        {
             let bytes = serde_json::to_vec(&facts["fallback"]).map_err(|_| INVALID)?;
             if bytes.len() > MAX_CLI_REQUEST_BYTES {
                 return Ok(json!({}));
@@ -73,14 +117,19 @@ pub(crate) fn worker_outage(
                 .and_then(|request| render_event(request).ok())
                 .unwrap_or_default()
         } else {
-            call(json!({"op":renderer}))?["value"].take()
+            let step = if renderer == "resident" && facts.get("fallback").is_some() {
+                worker::resident(facts)?
+            } else {
+                json!({"op":renderer})
+            };
+            call(step)?["value"].take()
         };
         match offline::outage_reply(
             !event.is_empty() && document["event_name"] == event,
             document.get("event_name").is_some(),
             document["response"].is_object(),
         ) {
-            "accept" => return Ok(checked_delivery(document)),
+            "accept" => return worker::settle(facts, event, document, call),
             "retry" => continue,
             _ => break,
         }
@@ -88,18 +137,14 @@ pub(crate) fn worker_outage(
     Ok(json!({}))
 }
 
-// Only a missing legacy delivery may trigger another probe. Malformed ones stay null.
-fn checked_delivery(mut document: Value) -> Value {
-    if let Some(claimed) = document.get_mut(DELIVERY).map(Value::take) {
-        let mut row = Map::from_iter([("response".into(), document["response"].clone())]);
-        if let Some(overlay) = document[PROJECTION].as_object() {
-            let attached = attach_structured_outage(&mut row, overlay.clone());
-            if attached.is_ok() && row.get(DELIVERY) == Some(&claimed) {
-                document[DELIVERY] = claimed;
-            }
-        }
-    }
-    document
+pub(crate) fn probe_action(probe: &Value) -> &'static str {
+    let fields = probe["value"].as_object();
+    overlay_action(
+        fields.is_some_and(|map| !map.is_empty()),
+        fields.is_some_and(|map| map.is_empty()),
+        probe["status"] == "absent",
+        probe["expired"] != false,
+    )
 }
 
 fn overlay_action(nonempty: bool, empty: bool, absent: bool, expired: bool) -> &'static str {
@@ -274,7 +319,7 @@ pub(super) fn attach_structured_outage(
     Ok(())
 }
 
-pub(super) fn verdict_response(
+pub(crate) fn verdict_response(
     harness: &str,
     verdict: &Map<String, Value>,
     approval_url: Option<&str>,
@@ -420,6 +465,15 @@ pub(super) fn render(
 
 const POST_ACTIVITY: &[&str] = &["PostToolUse", "PostToolUseFailure"];
 
+/// Dispatch failed before an edge arrived. Share the outage renderer's
+/// ownership rule without attributing a skipped send to the resident.
+pub(crate) fn dispatch_outage(event: &str, uncertain: bool, submitted: bool) -> Value {
+    let attempt = json!({"$uncertain":uncertain,"$submitted":submitted});
+    let record =
+        offline::activity_route(POST_ACTIVITY.contains(&event), &attempt, &Value::Null) == "record";
+    json!({"unavailable":true, "reason_code":unavailable_code(event), "record":record})
+}
+
 fn unavailable_code(event: &str) -> &'static str {
     match event {
         "PreToolUse" => "native_pre_tool_unavailable",
@@ -432,68 +486,9 @@ fn watch_continues(event: &str, params: &Map<String, Value>) -> bool {
     event == "PreToolUse" && params.get("watch_continue") == Some(&Value::Bool(true))
 }
 
-fn response(
-    harness: &str,
-    event: &str,
-    permission: bool,
-    params: &Map<String, Value>,
-) -> Result<Value, &'static str> {
-    let normalized_harness = py_strip(harness).to_lowercase().replace('_', "-");
-    if permission {
-        if normalized_harness == "claude-code" {
-            return Ok(json!({
-                "guard_permission_passthrough": true,
-                "hookSpecificOutput": {"hookEventName": "PermissionRequest"},
-            }));
-        }
-        if let Some(reply) = crate::hook_direct::lifecycle::passthrough_permission_response(
-            &normalized_harness,
-            "PermissionRequest",
-        ) {
-            return Ok(reply);
-        }
-    }
-    if watch_continues(event, params) {
-        let reason_code = params
-            .get("reason_code")
-            .and_then(Value::as_str)
-            .unwrap_or("native_hook_event_unavailable");
-        return Ok(Value::Object(
-            guard_command::hook_responses::recording_only_pre_tool(
-                harness,
-                reason_code,
-                crate::hook_policy_fence_window_op::WATCH_REASON,
-            ),
-        ));
-    }
-    let restart_refused = params.get("failure_code").and_then(Value::as_str)
-        == Some(crate::managed_resident::RESTART_CIRCUIT_OPEN);
-    let reason = params
-        .get("reason")
-        .and_then(Value::as_str)
-        .unwrap_or(if restart_refused {
-            REPAIR_REASON
-        } else {
-            UNAVAILABLE_REASON
-        });
-    let reason_code = params
-        .get("reason_code")
-        .and_then(Value::as_str)
-        .unwrap_or_else(|| unavailable_code(event));
-    let prompt_reason = params
-        .get("prompt_reason")
-        .and_then(Value::as_str)
-        .or_else(|| restart_refused.then_some(reason));
-    guard_command::hook_responses::fail_closed::response(
-        harness,
-        event,
-        reason,
-        reason_code,
-        prompt_reason,
-    )
-    .map(Value::Object)
-    .map_err(|_| INVALID)
-}
+#[path = "hook_render_outage_response.rs"]
+mod outage_response;
+use outage_response::response;
 
 #[cfg(test)]
 #[path = "hook_render_unavailable_event_tests.rs"]

@@ -1,6 +1,5 @@
 //! Local Git writes that keep changes reachable, plus helper-free Git reads.
-//! Merge and cherry-pick live in `git_local_writes_merge`, rebase in
-//! `git_local_writes_rebase`.
+//! Merge and rebase live in `git_local_writes_merge` and `_rebase`.
 //! On a host with a workspace sandbox the sandbox runs them contained, in a
 //! main checkout or in a linked worktree whose shared Git directory it grants,
 //! before this proof is asked. Some hosts have no sandbox, and a command the
@@ -52,7 +51,7 @@ mod signing;
 mod start;
 
 use forms::{created_branch, moves_head};
-use hooks::{write_hooks, CHECKOUT_HOOKS, COMMIT_HOOKS};
+use hooks::{write_hooks, COMMIT_HOOKS};
 
 pub(crate) const REASON: &str = "native_exact_safe_git_local_write";
 pub(crate) const PUBLISH_REASON: &str = "native_exact_safe_git_publish_chain";
@@ -367,12 +366,7 @@ fn proven(
     }
     let probe = Probe::new("git", &[], context, deadline, execution_environment)?;
     let (effective, repository) = probe.config()?;
-    // A configuration included for the branch a checkout leaves would apply
-    // to the reads after it without having been probed.
-    let branch_scoped = writes.iter().any(|(_, hooks)| *hooks == CHECKOUT_HOOKS)
-        && effective
-            .keys()
-            .any(|key| key.to_ascii_lowercase().starts_with("includeif.onbranch"));
+    let rewritten = config::rewritten(&probe, model, &writes, (&effective, &repository));
     let merging = writes.iter().any(|(_, hooks)| *hooks == merge::HOOKS);
     let rebases: Vec<usize> = writes
         .iter()
@@ -389,7 +383,7 @@ fn proven(
             .iter()
             .any(|(index, _)| forms::signs(&model.segments[*index]));
     let (external_off, textconv_off) = config::diff_drivers_disarmed(model, &writes, &stashed);
-    if branch_scoped
+    if rewritten
         || (committing && repository.contains_key("alias.commit"))
         || !config::inert_with(&effective, &repository, external_off, textconv_off)
         || ((merging || rebasing) && !merge::inert(&effective, &repository, &probe, commits))
@@ -413,6 +407,7 @@ fn proven(
         || !starts
             .iter()
             .all(|point| start::replaces_nothing(&probe, point))
+        || !hooks::links::unopened(&probe, model, &writes)
     {
         return None;
     }

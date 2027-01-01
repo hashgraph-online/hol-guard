@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from .native_execution import _resident_request
 from .native_hook_availability import offline_availability
@@ -90,99 +90,33 @@ def native_hook_review_binding(
 __all__ = ["native_hook_review_binding"]
 
 
-def _review_settle_identity(
-    harness: str, artifact_id: str, tool_name: str, launch_target: str, workspace: Path | None
-) -> dict[str, object]:
-    return {
-        "harness": harness,
-        "artifact_id": artifact_id,
-        "artifact_name": tool_name,
-        "launch_target": launch_target,
-        "workspace": str(workspace) if workspace is not None else None,
-        "now": datetime.now(tz=timezone.utc).isoformat(),
-    }
-
-
-def native_review_settle(
-    store: object,
-    *,
-    harness: str,
-    artifact_id: str,
-    tool_name: str,
-    launch_target: str,
-    workspace: Path | None,
-    identity: str | None,
-    spend: bool,
-    require_confirmation: bool = False,
-    peek: bool = False,
-    spend_before_ms: int | None = None,
-) -> str | None:
-    from .native_hook_review_pause import _exchange_pause
-
-    result = _exchange_pause(
-        store,
-        harness=harness,
-        artifact_id=artifact_id,
-        tool_name=tool_name,
-        launch_target=launch_target,
-        workspace=workspace,
-        identity=identity,
-        inputs={},
-        only="scalar",
-        claim_saved_approval=spend,
-        peek=peek,
-        confirm=require_confirmation,
-        spend_before_ms=spend_before_ms,
-    )
-    return result["reuse"]
-
-
 def native_review_settle_claimed_payload(
     store: object,
     *,
-    harness: str,
+    request: Mapping[str, Any],
     payload: Mapping[str, object],
     workspace: Path | None,
     identity: str,
-    claimed_saved_allow_hash: str,
     claimed_approval_request_id: str | None,
-    spend: bool,
-    spend_before_ms: int | None = None,
-    final_response: Mapping[str, object] | None = None,
-) -> str | dict[str, object] | None:
-    """Transport a claimed retry to Rust, which derives its identity facts."""
-
-    from .hook_review.hook_fail_closed import PAUSE_DELIVERY
-
-    settle = getattr(store, "settle_claimed_native_review_payload", None)
+) -> object:
+    """Attach the host-local payload and grant to the worker's final store operation."""
+    settle = getattr(store, "submit_claimed_review", None)
     if not callable(settle):
         return None
-    args: dict[str, object] = {
-        "harness": harness,
-        # Keep the Rust-owned identity facts within the resident transport bound.
-        "payload": project_fact_inputs(payload, harness=harness),
-        "workspace": str(workspace) if workspace is not None else None,
-        "identity": identity,
-        "claimed_saved_allow_hash": claimed_saved_allow_hash,
-        "claimed_approval_request_id": claimed_approval_request_id,
-        "claim_saved_approval": spend,
-        "now": datetime.now(tz=timezone.utc).isoformat(),
-    }
-    if spend_before_ms is not None:
-        args["spend_before_ms"] = spend_before_ms
-    if final_response is not None:
-        args["final_review"] = {"approval_reuse_status": final_response.get("approval_reuse_status")}
+    args = request["args"]
     try:
-        settled = settle(**args)
+        return settle(
+            request["method"],
+            **args,
+            payload=project_fact_inputs(payload, harness=args["harness"]),
+            workspace=str(workspace) if workspace is not None else None,
+            identity=identity,
+            claimed_saved_allow_hash=identity,
+            claimed_approval_request_id=claimed_approval_request_id,
+            now=datetime.now(tz=timezone.utc).isoformat(),
+        )
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         return None
-    if final_response is not None and settled == "unchanged":
-        return "unchanged"
-    if final_response is not None and isinstance(settled, dict):
-        from .hook_review.hook_fail_closed import kept_for_retry
-
-        return settled if settled == kept_for_retry(harness) else None
-    return settled if (isinstance(settled, str) and settled in PAUSE_DELIVERY["replies"]["terminal"]["reuse"]) else None
 
 
 def relay_launch(
@@ -203,7 +137,51 @@ def admitted_call_payload(payload: Mapping[str, object]) -> dict[str, object]:
     return {key: payload[key] for key in PAUSE_DELIVERY["admission"]["witness"] if key in payload}
 
 
-_Response = TypeVar("_Response", dict[str, object], None)
+def admission_channels(store: object) -> dict[str, bool]:
+    return {
+        "direct": callable(getattr(store, "record_native_review_admission", None)),
+        "legacy": callable(getattr(store, "record_native_admitted_call", None)),
+    }
+
+
+class AdmissionWriter:
+    """Keep witness data local and expose one store operation per callback."""
+
+    def __init__(
+        self,
+        store: object,
+        harness: str,
+        payload: Mapping[str, object],
+        status: object,
+        relay_launch: Mapping[str, object] | None,
+    ) -> None:
+        self.bridge = getattr(store, "native_review_pause_effect", None)
+        self.direct = getattr(store, "record_native_review_admission", None)
+        self.legacy = getattr(store, "record_native_admitted_call", None)
+        self.witness = {
+            "harness": harness,
+            "payload": admitted_call_payload(payload),
+            "now": datetime.now(tz=timezone.utc).isoformat(),
+        }
+        self.args = {**self.witness, "approval_reuse_status": status}
+        if relay_launch is not None:
+            self.args["relay_call"] = {**relay_launch, "payload": dict(payload)}
+
+    def record(self, route: str, action: str | None) -> bool:
+        """Report only a definitive unsupported operation."""
+        try:
+            if route == "pause" and callable(self.bridge):
+                self.bridge(action=action, method="record_native_review_admission", args=self.args)
+            elif route == "direct" and callable(self.direct):
+                self.direct(**self.args)
+            elif route == "legacy" and callable(self.legacy):
+                self.legacy(**self.witness)
+        except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
+            return getattr(error, "reason", None) == "native_guard_store_method_unknown"
+        return False
+
+
+_Response = TypeVar("_Response", bound=Mapping[str, object] | None)
 
 
 def admit_accepted_call(
@@ -213,80 +191,27 @@ def admit_accepted_call(
     payload: Mapping[str, object],
     response: _Response,
     relay_launch: Mapping[str, object] | None = None,
+    routes: tuple[str, ...],
     pause_action: str | None = None,
-    claim_saved_approval: bool = True,
-    claimed: bool = False,
-    live_result: Mapping[str, object] | None = None,
 ) -> _Response:
-    """Give the resident the final review evidence before the hook returns.
-
-    ``relay_launch`` (the launch's ``workspace`` and ``home_dir``) also hands the reviewed payload to
-    the resident, which records an approved browser call for Guard's relay when the launch is
-    relayed. The resident owns that decision.
-    """
-
-    if response is None or "approval_reuse_status" not in response:
-        return response
+    """Execute only the supplied store operations after the final binding check."""
     from .hook_review.hook_fail_closed import PAUSE_DELIVERY
     from .native_hook_availability import projected_route
 
-    plan = PAUSE_DELIVERY["admission"]
-    status = response["approval_reuse_status"]
-    stamps: dict[str, object] = {
-        "harness": harness,
-        "status": status,
-        "claim": claim_saved_approval,
-        "claimed": claimed,
-    }
-    if live_result is not None:
-        tree = plan["live"]
-        stamps.update(
-            completed=live_result.get("completed"),
-            action=live_result.get("action"),
-            handled=live_result.get("review_admission_handled", False),
-        )
-    elif pause_action is not None:
-        if not isinstance(claim_saved_approval, bool) or not isinstance(claimed, bool):
-            return response
-        tree = plan["pause"].get(pause_action)
-    else:
-        tree = plan["worker"]
-    family = projected_route(tree, stamps, {})
-    if family not in plan["routes"] or not isinstance(harness, str):
+    if not routes or response is None:
         return response
-    direct = getattr(store, "record_native_review_admission", None)
-    bridge = getattr(store, "native_review_pause_effect", None)
-    legacy = getattr(store, "record_native_admitted_call", None)
-    mask = 4 * callable(bridge) + 2 * callable(direct) + callable(legacy)
-    routes = plan["routes"][family][mask]
-    if not routes:
-        return response
-    witness = {
-        "harness": harness,
-        "payload": admitted_call_payload(payload),
-        "now": datetime.now(tz=timezone.utc).isoformat(),
-    }
-    record_args = {**witness, "approval_reuse_status": status}
-    if relay_launch is not None:
-        record_args["relay_call"] = {**relay_launch, "payload": dict(payload)}
-    for route in routes:
-        try:
-            if route == "pause" and callable(bridge):
-                bridge(action=pause_action, method="record_native_review_admission", args=record_args)
-            elif route == "direct" and callable(direct):
-                direct(**record_args)
-            elif route == "legacy" and callable(legacy):
-                legacy(**witness)
+    stamps = {"status": response.get("approval_reuse_status")}
+    writer = AdmissionWriter(store, harness, payload, stamps["status"], relay_launch)
+    advance = PAUSE_DELIVERY["admission"]["advance"]
+    unknown = False
+    for index, route in enumerate(routes):
+        if projected_route(advance, stamps, {"$first": index == 0, "$unknown": unknown}) != "record":
             break
-        except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error) as error:
-            # Only a definitive unsupported operation can advance the plan.
-            if getattr(error, "reason", None) != "native_guard_store_method_unknown":
-                break
+        unknown = writer.record(route, pause_action)
     return response
 
 
 __all__ += [
     "admit_accepted_call",
-    "native_review_settle",
     "native_review_settle_claimed_payload",
 ]

@@ -20,12 +20,21 @@ on:
       - 'scripts/ci/zig-requirements.txt'
       - 'rust/rust-toolchain.toml'
       - 'pyproject.toml'
+      - 'src/codex_plugin_scanner/score_registry.py'
+      - 'src/codex_plugin_scanner/score_decision.py'
+      - 'src/codex_plugin_scanner/guard/contracts/data/scanner/public-score-contract.v1.json'
+      - 'rust/crates/guard-runtime/src/scanner_score_dimensions.rs'
+      - 'rust/crates/guard-runtime/src/scanner_score_decision.rs'
+      - 'tests/scanner_score_decision_installed_support.py'
       - 'rust/Cargo.lock'
       - 'rust/crates/guard-command/src/extension_discovery/**'
       - 'rust/crates/guard-command/src/source_cli.rs'
       - 'rust/crates/guard-contracts/src/canonical_json.rs'
       - 'rust/crates/guard-runtime-pyjson/**'
       - 'rust/crates/guard-runtime/src/lib.rs'
+      - 'rust/crates/guard-runtime/src/scanner_packaged_binary*.rs'
+      - 'src/codex_plugin_scanner/checks/security_binaries.py'
+      - 'tests/test_installed_scanner_packaged_binary.py'
       - 'rust/crates/guard-runtime/src/resident_protocol.rs'
       - 'rust/crates/guard-runtime/src/mcp_relay*.rs'
       - 'src/codex_plugin_scanner/guard/cli/commands_mcp_relay_launch.py'
@@ -78,6 +87,18 @@ on:
       - 'tests/test_consumer_history_native.py'
       - 'src/codex_plugin_scanner/guard/consumer/projection.py'
       - 'rust/crates/guard-runtime/src/guard_store_consumer_history*.rs'
+      - 'tests/test_installed_fleet_inventory_projection.py'
+      - 'tests/test_fleet_native_store_projection.py'
+      - 'rust/crates/guard-runtime/src/fleet_posture*.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_inventory.rs'
+      - 'src/codex_plugin_scanner/guard/store_inventory.py'
+      - 'src/codex_plugin_scanner/guard/store_fleet_posture_state.py'
+      - 'src/codex_plugin_scanner/guard/store_secret_policy_integrity.py'
+      - 'src/codex_plugin_scanner/guard/runtime/fleet_posture*.py'
+      - 'src/codex_plugin_scanner/guard/store_review_event_outbox.py'
+      - 'rust/crates/guard-runtime/src/guard_store_fleet_inventory_projection*.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_fleet_prepared_v3*.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_op*.rs'
       - 'src/codex_plugin_scanner/guard/store_policy.py'
       - 'rust/crates/guard-runtime/src/claim_reuse_binding_tests.rs'
       - 'rust/crates/guard-runtime/src/guard_store_policy_presence.rs'
@@ -150,6 +171,9 @@ on:
       - 'rust/crates/guard-runtime/src/context_digest*.rs'
       - 'rust/crates/guard-command/src/launch_identity*.rs'
       - 'tests/test_installed_surface_read_retirement.py'
+      - 'tests/test_installed_scanner_static_verification.py'
+      - 'src/codex_plugin_scanner/verification_static_manifest*.py'
+      - 'rust/crates/guard-runtime/src/scanner_static_verification.rs'
       - 'src/codex_plugin_scanner/guard/runtime/surface_server.py'
       - 'src/codex_plugin_scanner/guard/schemas/surface_server.py'
       - 'rust/crates/guard-runtime/src/daemon_edge_initialize.rs'
@@ -399,6 +423,7 @@ jobs:
           previous_runtime=$("$prior" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest and s.manifest.source_sha == "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"; print(s.identity.path)')
           export HOL_GUARD_MCP_INSTALLED_WHEEL="${wheels[0]}"
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
+          HOL_GUARD_MCP_PREVIOUS_BINARY="$previous_runtime" HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_hook_grant_plan.py tests/test_guard_restricted_git.py::test_actual_git_inspection_does_not_invoke_helpers tests/test_installed_hook_manifest_launch.py tests/test_installed_hook_queue_reply.py --tb=short
@@ -411,6 +436,7 @@ jobs:
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_hook_grant_plan.py tests/test_guard_restricted_git.py::test_actual_git_inspection_does_not_invoke_helpers tests/test_installed_hook_manifest_launch.py tests/test_installed_hook_queue_reply.py::test_installed_silent_wait_tracks_only_the_linked_review --tb=short
@@ -449,9 +475,11 @@ jobs:
           identity_python="$work/venv/bin/python"
           runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
           export HOL_GUARD_SURFACE_INSTALLED_WHEEL="${wheels[0]}"
+          HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime" HOL_GUARD_NATIVE_BINARY="$runtime" "$installed" -m pytest -q tests/test_installed_scanner_static_verification.py --tb=short
           export HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime"
+          HOL_GUARD_NATIVE_BINARY="$runtime" "$installed" -m pytest -q tests/test_installed_scanner_packaged_binary.py --tb=short
           export HOL_GUARD_NATIVE_BINARY="$runtime"
-          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py --tb=short
       - name: Prove installed macOS prior stable surface read retirement
         shell: bash
         env:
@@ -469,9 +497,11 @@ jobs:
           identity_python="$work/previous/bin/python"
           runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
           export HOL_GUARD_SURFACE_INSTALLED_WHEEL="${wheels[0]}"
+          HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime" HOL_GUARD_NATIVE_BINARY="$runtime" "$installed" -m pytest -q tests/test_installed_scanner_static_verification.py --tb=short
           export HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime"
+          HOL_GUARD_NATIVE_BINARY="$runtime" "$installed" -m pytest -q tests/test_installed_scanner_packaged_binary.py --tb=short
           export HOL_GUARD_NATIVE_BINARY="$runtime"
-          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py --tb=short
       - name: Prove installed macOS current local CLI history replay
         shell: bash
         env:
