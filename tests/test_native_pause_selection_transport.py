@@ -11,14 +11,16 @@ from codex_plugin_scanner.guard.native_hook_review_binding import admit_accepted
 from codex_plugin_scanner.guard.native_hook_review_pause import (
     NativeHookReviewPauseError,
     NativeHookReviewReuseCompletionError,
-    PausePlan,
-    PausePreview,
     PauseSelection,
-    native_hook_review_claimed_selection,
-    native_hook_review_pause_preview,
     terminal_review_selection,
 )
 from codex_plugin_scanner.guard.sqlite_tuning import sqlite_operation_deadline_monotonic
+from tests.native_pause_support import (
+    PausePlan,
+    PausePreview,
+    native_hook_review_claimed_selection,
+    native_hook_review_pause_preview,
+)
 
 
 def test_admission_needs_no_planner_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:

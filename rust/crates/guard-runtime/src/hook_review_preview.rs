@@ -158,8 +158,10 @@ pub(super) fn drive(
             && peer["version"] == "3.62.0"
             && peer[super::FEATURE] == true
             && peer[super::REUSE_FALLBACK_FEATURE] == false;
-        let reply = call(json!({"op":"claimed","plan":!scalar,
-            "spend_before_ms":claim.then_some(&facts["spend_before_ms"])}))?;
+        let reply = call(
+            json!({"op":"claimed","plan":(!scalar).then_some(&facts["inputs"]),
+            "spend_before_ms":claim.then_some(&facts["spend_before_ms"])}),
+        )?;
         if reply["failed"] == true || reply.get("value").is_none() {
             return Err(INVALID.into());
         }
@@ -206,6 +208,12 @@ pub(super) fn drive(
         _ => return Err(INVALID.into()),
     }
     let mut step = json!({"op":"effect","method":method,"args":args,"attach":kind,"bounded":matches!(kind,"terminal"|"inspection")});
+    if kind == "terminal" {
+        step["args"]["render_expired_retry"] = json!(true);
+        if facts["inputs"]["containment_receipt_only"] == true {
+            step["args"]["terminal_selection"] = json!({"render_containment":true});
+        }
+    }
     if matches!(kind, "terminal" | "inspection" | "complete") {
         let size = call(json!({"op":"measure","step":step}))?;
         if size["fits"] != true {
@@ -217,6 +225,11 @@ pub(super) fn drive(
             } else {
                 "preview"
             };
+            if mode == "terminal" {
+                let args = step["args"].as_object_mut().ok_or(INVALID)?;
+                args.remove("render_expired_retry");
+                args.remove("terminal_selection");
+            }
             step["attach"] = json!(kind);
             step["bounded"] = json!(false);
         }

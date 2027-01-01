@@ -15,12 +15,6 @@ from ..native_hook_review_pause import (
 from ..native_stdio import NestedExchange
 
 
-def native_hook_review_pause_preview(effect: Callable[..., object], **request: object) -> dict[str, object]:
-    """Distinguish an empty store result from a missing preview channel."""
-    reply = effect(**request)
-    return {"ok": True, "value": dict(reply) if isinstance(reply, Mapping) else reply}
-
-
 def require_review_time(deadline: float | None) -> None:
     if deadline is not None and time.monotonic() >= deadline:
         raise TimeoutError("Native approval review deadline expired")
@@ -46,12 +40,10 @@ def select_review_pause(
     package: Callable[[], bool] | None = None,
     delivery: Callable[[dict[str, Any]], dict[str, object]] | None = None,
 ) -> PauseSelection:
-    expired = deadline is not None and time.monotonic() >= deadline
-    spend_before_ms = (
-        None
-        if deadline is None or not claim_saved_approval or (expired and claimed_saved_allow_hash is None)
-        else int((time.time() + (deadline - time.monotonic())) * 1000)
-    )
+    clock = None
+    if deadline is not None:
+        wall = time.time() if claim_saved_approval else None
+        clock = {"wall": wall, "remaining": deadline - time.monotonic()}
 
     result = _exchange_pause(
         store,
@@ -59,19 +51,17 @@ def select_review_pause(
         workspace=workspace,
         inputs={"evidence": review_evidence, "saved_decision": saved, "custom_response": custom},
         deadline=deadline,
-        expired=expired,
+        clock=clock,
         claim_saved_approval=claim_saved_approval,
         claimed_saved_allow_hash=claimed_saved_allow_hash,
         claimed_approval_request_id=claimed_approval_request_id,
-        spend_before_ms=spend_before_ms,
-        terminal=terminal_review_selection(verdict, payload, relay_launch, spend_before_ms),
+        terminal=terminal_review_selection(verdict, payload, relay_launch, None),
         inspection_verdict=verdict,
         nested=nested,
         finish=package is not None,
         delivery=delivery,
         package=package,
         check_deadline=lambda: require_review_time(deadline),
-        preview=native_hook_review_pause_preview,
         scalar=settle,
     )
     if result.get("expired"):

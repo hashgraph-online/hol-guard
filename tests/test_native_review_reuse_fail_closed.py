@@ -10,11 +10,11 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 
 from codex_plugin_scanner.guard import native_guard_store, native_store_policy, store_policy
-from codex_plugin_scanner.guard.hook_review.hook_native_review_pause_selection import _ReuseIdentity
 from codex_plugin_scanner.guard.native_hook_review_binding import (
     native_review_settle,
     native_review_settle_claimed_payload,
@@ -22,13 +22,22 @@ from codex_plugin_scanner.guard.native_hook_review_binding import (
 from codex_plugin_scanner.guard.native_hook_review_pause import (
     NativeHookReviewPauseError,
     PauseSelection,
-    native_hook_review_claimed_selection,
 )
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.native_pause_support import native_hook_review_claimed_selection
 
 _IDENTITY = f"native-review-v4:{'a' * 64}:deny:review:review:native_sensitive_access_review"
 _ARTIFACT = "claude-code:native-pretool:Bash"
+
+
+class _ReuseIdentity(TypedDict):
+    harness: str
+    artifact_id: str
+    tool_name: str
+    launch_target: str
+    workspace: Path
+    identity: str
 
 
 def _reuse_identity(tmp_path: Path) -> _ReuseIdentity:
@@ -123,8 +132,8 @@ def test_a_peek_still_reports_keep_blocked(tmp_path: Path) -> None:
 @pytest.mark.native_route_unpinned
 @pytest.mark.usefixtures("native_hook_force")
 def test_read_only_review_renders_without_consuming_a_grant(tmp_path: Path, action: str) -> None:
-    from codex_plugin_scanner.guard.native_hook_review_pause import PausePreview, native_hook_review_pause_preview
     from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+    from tests.native_pause_support import PausePreview, native_hook_review_pause_preview
 
     store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
     _resolved_allow(store, str(tmp_path), action=action)

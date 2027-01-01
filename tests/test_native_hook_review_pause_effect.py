@@ -7,6 +7,7 @@ import pytest
 from codex_plugin_scanner.guard import native_hook_review_pause as pause_transport
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval, hook_native_review_pause_selection
 from codex_plugin_scanner.guard.native_hook_review_binding import native_review_settle
+from tests.native_pause_support import native_hook_review_pause_preview
 from tests.test_native_review_admitted_call import admit_accepted_call
 
 
@@ -138,7 +139,7 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
 def test_pending_pause_rejects_a_projection_that_queues_a_review(tmp_path: Path) -> None:
     store = _PauseStore({"reuse": "pending", "action": "queue", "without_reuse": None})
     with pytest.raises(pause_transport.NativeHookReviewPauseError, match="unavailable"):
-        pause_transport.native_hook_review_pause_preview(
+        native_hook_review_pause_preview(
             store,
             harness="codex",
             artifact_id="artifact",

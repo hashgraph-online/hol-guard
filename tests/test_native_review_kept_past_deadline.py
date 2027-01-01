@@ -52,9 +52,29 @@ def _pause(
 
     monkeypatch.setattr(store, "settle_claimed_native_review", claimed_selection)
     bind_scalar(monkeypatch, _settle)
-    monkeypatch.setattr(
-        hook_native_review_pause_selection, "native_hook_review_pause_preview", preview or (lambda *_a, **_k: None)
-    )
+    from codex_plugin_scanner.guard import native_stdio
+
+    exchange = native_stdio.driver_exchange
+
+    def transport(plan, limit, request, respond, **options):
+        def reply(step):
+            if step["op"] == "effect" and step["attach"] not in {"complete", "scalar"}:
+                if preview is None:
+                    return {"ok": True, "missing": True}
+                observed = preview()
+                return {
+                    "ok": True,
+                    "value": {
+                        "action": observed.disposition,
+                        "reuse": observed.reuse,
+                        "response": observed.response,
+                    },
+                }
+            return respond(step)
+
+        return exchange(plan, limit, request, reply if "selection" in request else respond, **options)
+
+    monkeypatch.setattr(native_stdio, "driver_exchange", transport)
     result, receipt = _verdict()
     review = {
         "harness": _HARNESS,

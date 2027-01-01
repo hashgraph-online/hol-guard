@@ -95,6 +95,26 @@ pub(super) fn review(facts: &Value) -> Option<(Value, Value)> {
         return None;
     }
     let mut selection = facts.clone();
+    // Freeze the cutoff before the first lookup. A later callback can
+    // report expiry, but cannot extend the original spend window.
+    let clock = facts.get("clock")?;
+    let claim = facts["claim"].as_bool()?;
+    let claimed = facts["claimed"].as_bool()?;
+    let mut cutoff = None;
+    let mut expired = false;
+    if !clock.is_null() {
+        let remaining = clock["remaining"].as_f64()?;
+        expired = remaining <= 0.0;
+        if claim && (claimed || !expired) {
+            let millis = (clock["wall"].as_f64()? + remaining) * 1000.0;
+            if !millis.is_finite() || millis < i64::MIN as f64 || millis >= i64::MAX as f64 {
+                return None;
+            }
+            cutoff = Some(millis as i64);
+        }
+    }
+    selection["expired"] = json!(expired);
+    selection["spend_before_ms"] = json!(cutoff);
     let bound = row["binding"].is_string();
     selection["bound"] = json!(bound);
     selection["effect"] = json!(bound && facts["effect"] == true);
@@ -112,7 +132,7 @@ pub(super) fn review(facts: &Value) -> Option<(Value, Value)> {
         "command": if payload["is_command"] == true { &payload["launch_target"] } else { &Value::Null },
         "connector_candidate": payload["connector_candidate"],
         "package_review_reason": payload["package_review_reason"],
-        "inputs": selection["inputs"]
+        "spend_before_ms": selection["spend_before_ms"]
     });
     Some((selection, binding))
 }

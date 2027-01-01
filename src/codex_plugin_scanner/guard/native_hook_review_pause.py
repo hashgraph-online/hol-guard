@@ -24,18 +24,6 @@ class NativeHookReviewReuseCompletionError(RuntimeError):
     """The resident did not confirm the terminal review attempt."""
 
 
-class PausePlan(NamedTuple):
-    action: str
-    without_reuse: str | None = None
-
-
-class PausePreview(NamedTuple):
-    reuse: str | None
-    plan: PausePlan | None
-    terminal_reuse: bool = False
-    selected_without_spend: bool = False
-
-
 class PauseSelection(NamedTuple):
     disposition: str
     reuse: str | None = None
@@ -82,9 +70,8 @@ def _exchange_pause(
     finish: bool = False,
     delivery: Callable[[dict[str, Any]], dict[str, object]] | None = None,
     package: Callable[[], bool] | None = None,
-    expired: bool = False,
+    clock: Mapping[str, float | None] | None = None,
     nested: NestedExchange | None = None,
-    preview: Callable[..., dict[str, object] | PauseSelection | None] | None = None,
     check_deadline: Callable[[], None] | None = None,
     scalar: Callable[..., str | None] | None = None,
     peek: bool = False,
@@ -111,7 +98,7 @@ def _exchange_pause(
             "claim": claim_saved_approval,
             "peer": peer,
             "claimed": claimed_saved_allow_hash is not None,
-            "expired": expired,
+            "clock": clock,
             "harness": harness,
             "inputs": inputs,
             "only": only,
@@ -132,10 +119,7 @@ def _exchange_pause(
         args.update(step["args"], artifact_hash=identity)
         attach = step.get("attach")
         if attach == "terminal":
-            selection = dict(terminal or {})
-            if inputs.get("containment_receipt_only") is True:
-                selection["render_containment"] = True
-            args.update(terminal_selection=selection, render_expired_retry=True)
+            args["terminal_selection"] = {**step["args"].get("terminal_selection", {}), **(terminal or {})}
         elif attach == "inspection":
             args["inspection_verdict"] = dict(inspection_verdict or {})
         elif attach == "complete":
@@ -143,11 +127,12 @@ def _exchange_pause(
         return {"action": "reuse", "method": step["method"], "args": args}
 
     def forward(step: dict[str, Any]) -> dict[str, object]:
-        nonlocal measured, inputs, identity, artifact_id, tool_name, launch_target
+        nonlocal measured, terminal, identity, artifact_id, tool_name, launch_target
         op = step["op"]
         if op in ("bind_review", "command_block"):
             binding = step["binding"]
-            inputs = binding["inputs"]
+            if binding["spend_before_ms"] is not None:
+                terminal = {**(terminal or {}), "spend_before_ms": binding["spend_before_ms"]}
             identity = binding["identity"]
             artifact_id = binding["artifact_id"]
             tool_name = binding["tool_name"]
@@ -206,7 +191,7 @@ def _exchange_pause(
                     claimed_approval_request_id=claimed_approval_request_id,
                     claim_saved_approval=claim_saved_approval,
                     spend_before_ms=step["spend_before_ms"],
-                    pause_plan=inputs if step["plan"] else None,
+                    pause_plan=step["plan"],
                 )
             elif op == "legacy":
                 legacy = getattr(store, "settle_native_review_reuse", None)
@@ -217,20 +202,7 @@ def _exchange_pause(
                 outgoing = measured or request(step)
                 measured = None
                 with sqlite_operation_deadline(deadline) if deadline is not None and step["bounded"] else nullcontext():
-                    if preview is not None and step["attach"] not in {"complete", "scalar"}:
-                        observed = preview(effect, **outgoing)
-                        if observed is None:
-                            return {"ok": True, "missing": True}
-                        if isinstance(observed, PauseSelection):
-                            value = {
-                                "action": observed.disposition,
-                                "reuse": observed.reuse,
-                                "response": observed.response,
-                            }
-                        else:
-                            return observed
-                    else:
-                        value = effect(**outgoing)
+                    value = effect(**outgoing)
             else:
                 return {"ok": False}
             return {"ok": True, "value": dict(value) if isinstance(value, Mapping) else value}
@@ -248,28 +220,3 @@ def _exchange_pause(
     if result.get("lost"):
         raise NativeHookReviewReuseCompletionError("native_hook_review_reuse_completion_unavailable")
     return result
-
-
-def native_hook_review_pause_preview(
-    store: object, *, select_without_spend: bool = False, select_expired_retry: bool = False, **facts: Any
-) -> PausePreview | PauseSelection | None:
-    if select_without_spend:
-        mode = "inspect"
-    elif select_expired_retry:
-        mode = "expired"
-    elif facts.get("terminal") is not None:
-        mode = "terminal"
-    else:
-        mode = "preview"
-    reply = _exchange_pause(store, only=mode, **facts)
-    if reply.get("missing"):
-        return None
-    if reply.get("selected"):
-        return PauseSelection(reply["action"], reply["reuse"], reply["response"])
-    plan = PausePlan(reply["action"], reply.get("fallback")) if "action" in reply else None
-    return PausePreview(reply.get("reuse"), plan, reply.get("terminal", False), reply.get("inspected", False))
-
-
-def native_hook_review_claimed_selection(store: object, **facts: Any) -> PauseSelection:
-    reply = _exchange_pause(store, only="claimed", **facts)
-    return PauseSelection(reply["action"], reply["reuse"])
