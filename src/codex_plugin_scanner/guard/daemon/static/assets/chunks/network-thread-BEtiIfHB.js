@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-ocZekF4a.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-DaOOHGKH.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-DevWGADP.js","assets/chunks/network-cloud-connector-G8_g2DTT.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-Bqx2Czgn.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-DgPnMvtP.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-DevWGADP.js","assets/chunks/network-cloud-connector-G8_g2DTT.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, o as ask, j as jsxRuntimeExports, A as ActionButton, i as harnessDisplayName, a6 as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gY as ensureGuardOverlayRoot, C as ContextAssistanceApiError, _ as __vitePreload, l as listContextWorkspaces, gZ as contextAgentAvailability, v as listContextAgentSessions } from "../guard-dashboard.js";
-import { r as recipientLabels, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-DaOOHGKH.js";
+import { r as recipientLabels, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-DgPnMvtP.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-G8_g2DTT.js";
 import "./connect-guard-cloud-button-BIh0DvOL.js";
 import "./app-catalog-QSejsdJy.js";
@@ -472,7 +472,7 @@ function ThreadRecipients({ projects, sessions, recipients, change, connecting }
     ] })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-ocZekF4a.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Bqx2Czgn.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;

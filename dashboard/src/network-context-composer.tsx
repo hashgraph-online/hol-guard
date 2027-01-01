@@ -338,7 +338,12 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
     try {
       await deliver(delivery, clearDraft);
     } catch (failure) {
-      showSendError(failure, delivery.binding);
+      if (matchingReply(delivery, proposals)) {
+        onOutboxChange?.();
+        setError("Guard couldn’t verify the device receipt. Wait a minute and check again. Your reply is still available.");
+      } else {
+        showSendError(failure, delivery.binding);
+      }
     } finally {
       setBusy(false);
     }
@@ -472,7 +477,8 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
           changeQuote={next => { setQuote(next); setQuestion(true); }} clearError={() => setError(null)} />}
     </fieldset>}
     {canceled && <p role="status">Send canceled before delivery started.</p>}
-    {error && !unavailable && !response && <p role="alert" className="text-sm text-amber-800">{error}</p>}
+    {error && !unavailable && (!response || state === "accepted") &&
+      <p role="alert" className="text-sm text-amber-800">{error}</p>}
     {message && receipt && <DeliveryCard message={message} receipt={receipt} state={state} expiresAt={expiresAt}
       unavailable={!!unavailable} reply={response} name={recipientName(receipt.binding.recipient_key_id, receipt.recipient_uaid)} />}
     <div className="flex flex-wrap items-center gap-3">
