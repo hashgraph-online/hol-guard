@@ -58,6 +58,7 @@ class _InstalledAuthorityMigrationError(Exception):
 WORKER_MIGRATION_TURN_WAIT_SECONDS = 180.0
 _SLOW_MIGRATION_SECONDS = 5.0
 _MIGRATION_RETRY_INTERVAL_SECONDS = 5.0
+_MIGRATION_RETRY_MAX_INTERVAL_SECONDS = 300.0
 _MIGRATION_BUSY_RETRY_INTERVAL_SECONDS = 0.25
 
 
@@ -162,6 +163,7 @@ class ExtensionControlHost:
         self._installed_authority_pending = False
         self._installed_authority_busy = False
         self._installed_authority_retry_at = 0.0
+        self._installed_authority_failures = 0
         self._on_core_registry = False
         try:
             busy_migration = False
@@ -204,12 +206,19 @@ class ExtensionControlHost:
         if not migrate_installed_authority(self.store, wait_seconds=0.0, on_busy=mark_busy):
             self._installed_authority_pending = True
             self._installed_authority_busy = busy
-            self._installed_authority_retry_at = time.monotonic() + (
-                _MIGRATION_BUSY_RETRY_INTERVAL_SECONDS if busy else _MIGRATION_RETRY_INTERVAL_SECONDS
-            )
+            if busy:
+                retry_delay = _MIGRATION_BUSY_RETRY_INTERVAL_SECONDS
+            else:
+                self._installed_authority_failures += 1
+                retry_delay = min(
+                    _MIGRATION_RETRY_INTERVAL_SECONDS * (3 ** (self._installed_authority_failures - 1)),
+                    _MIGRATION_RETRY_MAX_INTERVAL_SECONDS,
+                )
+            self._installed_authority_retry_at = time.monotonic() + retry_delay
             raise _InstalledAuthorityMigrationError
         self._installed_authority_pending = False
         self._installed_authority_busy = False
+        self._installed_authority_failures = 0
 
     def _enroll_authority_by_default(self) -> None:
         """Enroll a fresh install so its controls are protected without a setup step."""
