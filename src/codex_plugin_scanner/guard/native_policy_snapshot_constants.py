@@ -61,11 +61,11 @@ _RUST_SNAPSHOT_STATE_NAME = "policy-snapshot-v3.json"
 NATIVE_POLICY_SNAPSHOT_CACHE_NAME = "policy-snapshot-publisher-v3.json"
 _VERIFIER_KEY_BYTES = 32
 _PUBLISH_RETRY_SECONDS = 0.25
-_PUBLISH_TIMEOUT_SECONDS = 8.0 if sys.platform == "win32" else 2.0
+_PUBLISH_TIMEOUT_SECONDS = 8.0
 _PUBLISH_STARTUP_TIMEOUT_SECONDS = 9.0
 # One business-policy native exchange: runtime probe plus compile or codec call.
-# A cold native start on a slow Windows host can use most of the 5 s budget alone.
-BUSINESS_NATIVE_TIMEOUT_SECONDS = 15.0 if sys.platform == "win32" else 5.0
+# A busy workstation or cold native start can exceed 5 s.
+BUSINESS_NATIVE_TIMEOUT_SECONDS = 15.0
 _MAX_ACK_BYTES = 4 * 1024
 _REQUIRED_PUBLISH_FEATURES = frozenset(
     {
