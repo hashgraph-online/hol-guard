@@ -12,8 +12,8 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from .mdm.runtime_request import runtime_answer
-from .native_runtime import native_bundled_helper_status, native_runtime_status
-from .native_runtime_absence import native_runtime_hostless
+from .native_runtime import _bundled_runtime_candidate, native_bundled_helper_status, native_runtime_status
+from .native_runtime_absence import native_bundled_runtime_absent, native_runtime_hostless
 
 # SHA-256 of the exact concatenated generated recovery manifest, not a
 # database or schema version supplied by the request.
@@ -104,8 +104,19 @@ def initialize_fresh_schema(home: Path, *, deadline: float) -> bool:
         if not _fresh_destination(home):
             raise RuntimeError("Guard fresh store destination changed before initialization.")
         return False  # verified installed prior runtime
+    # Source builds and staged evaluator wheels explicitly force a validated
+    # developer binary. The fresh owner is wheel-only, so retain the historical
+    # initializer there, but never treat an invalid installed bundle as absent.
+    developer = (
+        selected.mode == "force"
+        and selected.manifest is None
+        and selected.identity.path != _bundled_runtime_candidate()
+        and native_bundled_runtime_absent()
+    )
     bundled = native_bundled_helper_status(deadline_monotonic=deadline)
     if not bundled.available or not bundled.compatible or bundled.identity is None:
+        if developer and native_bundled_runtime_absent() and _fresh_destination(home):
+            return False
         raise RuntimeError("Guard could not verify its bundled fresh store runtime.")
     if selected.identity.sha256 != bundled.identity.sha256:
         if not _fresh_destination(home):

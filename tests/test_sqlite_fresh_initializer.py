@@ -16,6 +16,7 @@ from codex_plugin_scanner.guard import sqlite_fresh_initializer as initializer
 @pytest.fixture(autouse=True)
 def _verified_bundle(monkeypatch):
     status = SimpleNamespace(
+        mode="auto",
         available=True,
         compatible=True,
         identity=SimpleNamespace(sha256="verified-fixture"),
@@ -301,6 +302,7 @@ def test_runtime_does_not_dispatch_to_an_unverified_selected_binary(monkeypatch,
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_answer
 
     selected = SimpleNamespace(
+        mode="auto",
         available=True,
         compatible=True,
         identity=SimpleNamespace(sha256="other", path=tmp_path / "other"),
@@ -326,6 +328,7 @@ def _selected_fresh_runtime(monkeypatch, tmp_path, *, digest="verified-fixture",
     from codex_plugin_scanner.guard import native_runtime
 
     selected = SimpleNamespace(
+        mode="auto",
         available=True,
         compatible=True,
         identity=SimpleNamespace(sha256=digest, path=tmp_path / "runtime"),
