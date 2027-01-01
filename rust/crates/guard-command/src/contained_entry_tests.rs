@@ -313,4 +313,8 @@ fn only_a_zero_switches_the_runtime_sink_off() {
     let off = |value: &str| runtime_sink_off(Some(std::ffi::OsStr::new(value)));
     assert!(off("0"));
     assert!(!off("1") && !off("") && !runtime_sink_off(None));
+    // Windows has a second launcher for the same calls.
+    let zero = Some(std::ffi::OsStr::new("0"));
+    assert_eq!(entry_needs_runtime_sink(zero), !cfg!(windows));
+    assert!(!entry_needs_runtime_sink(None));
 }

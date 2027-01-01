@@ -112,6 +112,11 @@ fn only_the_one_document_the_writer_produces_is_read() {
         serde_json::to_vec(&json!({"schema": SCHEMA, "workspace": workspace,
             "payload": call(&workspace), "extra": 1}))
         .unwrap(),
+        // Only the runtime's Windows sink reads where to hand a call on.
+        serde_json::to_vec(&json!({"schema": SCHEMA, "workspace": workspace,
+            "payload": call(&workspace),
+            OTHER_SINK: ["/opt/guard/python", "guard", "execute-contained-test"]}))
+        .unwrap(),
     ] {
         let (path, digest) = written(&fixture, &raw);
         assert!(refused(&read_back(&path, &digest, &workspace)));
@@ -154,4 +159,24 @@ fn a_request_outside_a_snapshot_directory_is_refused_unread() {
     let other_name = renamed.join("other.json");
     fs::rename(renamed.join(FILE_NAME), &other_name).unwrap();
     assert!(refused(&read_back(&other_name, &digest, &workspace)));
+}
+
+#[test]
+fn the_other_sink_is_a_program_by_its_path_with_that_sinks_own_command() {
+    let program = std::env::temp_dir().join("python");
+    let program = program.to_str().unwrap();
+    let named = json!([program, "-I", "guard", "execute-contained-test"]);
+    assert_eq!(other_sink(&named).unwrap().len(), 4);
+    for refused in [
+        json!(["python", "guard", "execute-contained-test"]),
+        json!([program, "guard", "approvals"]),
+        json!([program, "guard", "execute-contained-test", "more"]),
+        json!([program, 3, "guard", "execute-contained-test"]),
+        json!(["guard", "execute-contained-test"]),
+        json!(program),
+        json!([]),
+        json!(null),
+    ] {
+        assert_eq!(other_sink(&refused), None, "{refused}");
+    }
 }

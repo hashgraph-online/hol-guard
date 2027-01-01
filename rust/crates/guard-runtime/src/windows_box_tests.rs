@@ -1,6 +1,6 @@
 //! Whole lists run against the layer's copy: the quiet ones land once with an
 //! undo record, the stopped ones leave every live file as it was.
-use super::refusal::{ASK_AGAIN, UNAVAILABLE};
+use super::refusal::{ASK_AGAIN, REFUSED, UNAVAILABLE};
 use super::*;
 use crate::undo_journal_cli::{journal as undo, Target};
 use std::collections::BTreeSet;

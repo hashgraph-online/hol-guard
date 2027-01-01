@@ -193,6 +193,12 @@ pub(super) fn started(arguments: &Arguments, seen: &mut Seen) {
     }
 }
 
+/// Remove the record of a run that never started its command.
+#[cfg(windows)]
+pub(super) fn forget(arguments: &Arguments, saved: &run::ContainedRun) {
+    run::forget(&arguments.guard_home, saved);
+}
+
 /// Save the record of a run whose command ran to an exit, replacing its
 /// started copy. It never waits on the resident and never prints: a run that
 /// finished says nothing more to the agent than its own output and exit code.
@@ -330,6 +336,6 @@ fn delivery(reply: &[u8]) -> Delivery {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "contained_workspace_sink_failure_record_tests.rs"]
 mod tests;

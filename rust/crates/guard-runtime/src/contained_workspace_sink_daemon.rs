@@ -62,6 +62,6 @@ pub(super) fn daemon_answer(
     Some(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "contained_workspace_sink_daemon_tests.rs"]
 mod tests;

@@ -266,6 +266,72 @@ fn a_contained_python_call_is_rewritten_to_a_sink_command_both_shells_run() {
     );
 }
 
+fn plain(
+    _: &serde_json::Value,
+    _: &serde_json::Map<String, serde_json::Value>,
+    _: &str,
+    _: &str,
+) -> Option<String> {
+    Some(r"C:\Guard\runtime.exe".to_owned())
+}
+
+fn spaced(
+    _: &serde_json::Value,
+    _: &serde_json::Map<String, serde_json::Value>,
+    _: &str,
+    _: &str,
+) -> Option<String> {
+    Some(r"C:\Program Files\Guard\runtime.exe".to_owned())
+}
+
+/// The command line a call gets when the runtime at `native` offers to run it.
+fn routed_line(python: &str, native: crate::hook_direct::contained::NativeSink) -> String {
+    let workspace = tempfile::tempdir().unwrap();
+    let payload = serde_json::json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "python scripts/report.py"},
+        "cwd": workspace.path().to_str().unwrap(),
+    })
+    .to_string();
+    let payload = parse_mapping_lone_surrogates(&payload).unwrap().value;
+    let installed = owned(&[python, "-I", "-c", BOOTSTRAP, "guard", "hook"]);
+    let target = Target {
+        prefix: &installed,
+        guard_home: r"C:\Users\a\.hol-guard",
+        home: r"C:\Users\a",
+        native,
+    };
+    let deny = parse_mapping_lone_surrogates(PYTHON_DENY).unwrap().value;
+    let routed = routed(&deny, &payload, false, &target).unwrap();
+    let updated = routed
+        .get("hookSpecificOutput")
+        .and_then(|output| output.get("updatedInput"))
+        .unwrap();
+    let command = text(updated, "command").unwrap().to_owned();
+    let request = request_path(&command);
+    let snapshot = std::fs::read_to_string(&request).unwrap();
+    super::super::discard(Path::new(&request));
+    // Only the runtime is told where to hand a list it cannot box.
+    let named = snapshot.contains(crate::contained_test_request::OTHER_SINK);
+    assert_eq!(named, command.contains("runtime.exe"), "{command}");
+    command
+}
+
+#[test]
+fn a_runtime_only_powershell_can_start_never_replaces_a_line_both_shells_read() {
+    let line = routed_line(PYTHON, plain);
+    assert!(line.starts_with("C:/Guard/runtime.exe '"), "{line}");
+    let line = routed_line(PYTHON, spaced);
+    assert!(line.starts_with("C:/Python/python.exe '-I' "), "{line}");
+    // Neither line suits Git Bash, so the quicker one is kept.
+    let line = routed_line(r"C:\Program Files\Python\python.exe", spaced);
+    assert!(
+        line.starts_with(r"& 'C:\Program Files\Guard\runtime.exe' "),
+        "{line}"
+    );
+}
+
 #[test]
 fn a_call_no_shell_can_quote_keeps_the_denial() {
     let workspace = tempfile::tempdir().unwrap();

@@ -461,6 +461,9 @@ mod contained_test_request;
 mod contained_workspace_grant_plan;
 #[cfg(unix)]
 mod contained_workspace_sink;
+#[cfg(windows)]
+#[path = "contained_workspace_sink_windows.rs"]
+mod contained_workspace_sink;
 mod contained_workspace_sink_denial;
 mod contained_wrapper_plan_op;
 mod content_decode;

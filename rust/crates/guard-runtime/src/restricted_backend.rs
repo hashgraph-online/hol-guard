@@ -15,9 +15,9 @@ use serde_json::{json, Value};
 pub(crate) const COMMAND: &str = "restricted-backend";
 pub(crate) const FEATURE: &str = "restricted-backend-v1";
 const REQUEST_LIMIT: u64 = 16 * 1024 * 1024;
-const OUTPUT_LIMIT: usize = 1024 * 1024;
+pub(crate) const OUTPUT_LIMIT: usize = 1024 * 1024;
 const UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
-const TRUNCATED: &str = "\n[HOL Guard truncated restricted pytest output]\n";
+pub(crate) const TRUNCATED: &str = "\n[HOL Guard truncated restricted pytest output]\n";
 const DENIAL_MARKERS: [&str; 4] = [
     "eperm",
     "erofs",
