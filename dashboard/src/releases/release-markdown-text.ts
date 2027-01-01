@@ -27,6 +27,8 @@ export function releaseMarkdownToText(source: string): string {
           return block.items.map((item) => flatten(item.children)).join(" ");
         case "code":
           return block.text;
+        case "table":
+          return [block.header, ...block.rows].flat().map(flatten).join(" ");
         case "rule":
           return "";
       }

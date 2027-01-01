@@ -424,7 +424,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
             inboxes={inboxes} epoch={selectedNetwork?.mls_epoch} shareRequest={!status.recovery_required && (savedNetwork.context_recipients?.length || (needsPeer && savedNetwork.messaging_setup))
               ? (request, ask) => showContext({ request, ask, connect: !!needsPeer }) : undefined}
             canStart={savedNetwork.can_start_codex === true} canStartOmp={savedNetwork.can_start_omp === true} settings={localPicker && canAdd && !status?.recovery_required ? openCigarSettings : undefined}
-            rosterReady={rosterState==="ready"} nativeSetup={savedNetwork.local_app_setup === true} device={savedNetwork.device_enrollment_ref} apps={roster.filter(a=>a.state==="local").map(a=>a.provider)} /></Suspense>}
+            rosterReady={rosterState==="ready"} rosterLoading={rosterState==="loading"} nativeSetup={savedNetwork.local_app_setup === true} device={savedNetwork.device_enrollment_ref} apps={roster.filter(a=>a.state==="local").map(a=>a.provider)} /></Suspense>}
         {linkedInboxes}
         <div className="flex flex-wrap items-center gap-3">
           {canAdd && <ActionButton type="button" onClick={() => openAgentPicker(route)} variant={asking || roster.some(a => a.state === "local") ? "outline" : "primary"}>Add an agent</ActionButton>}

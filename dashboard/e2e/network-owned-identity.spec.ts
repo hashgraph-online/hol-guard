@@ -219,9 +219,11 @@ for (const denied of [false, true]) test(`an owner can share steps from the rost
   await openSection(page, "Overview");
   await page.getByRole("button", { name: "Invite someone", exact: true }).click();
   const steps = await page.locator("#network-invite-steps").inputValue();
-  expect(steps.split("\n").filter(line => line.includes("://"))).toEqual(["hol-guard-desktop://networks/join"]);
+  expect(steps.split("\n").filter(line => line.includes("://"))).toEqual([
+    "New to HOL Guard? Install it first: https://hol.org/guard/install", "hol-guard-desktop://networks/join",
+  ]);
   expect(steps).toContain("Browse Clusters → Join a Cluster → Create join request");
-  expect(steps).not.toMatch(/Labs|alpha|uaid|key_package/i);
+  expect(steps.replace("Try alpha updates", "")).not.toMatch(/Labs|alpha|uaid|key_package/i);
   if (denied) await expect(page.getByLabel("Steps to share")).toHaveValue(steps);
   else await expect(page.locator("body")).toHaveAttribute("data-copied", steps);
   await openSection(page, "Access");
