@@ -9,7 +9,7 @@ import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
 import { matchesNetwork, sameProject, noteSize } from "./network-note-draft";
 import { QuestionFields, disclosureFor, describeSend } from "./network-owner-questions";
-import { LocalClusterNoteDraft, useNoteSender } from "./network-local-note-draft";
+import { LocalClusterNoteDraft, useNoteSender, useSendingProject } from "./network-local-note-draft";
 import { useNetworkDraft } from "./use-network-draft";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 import { approvedNoteText } from "./context-assistance/proposals-api";
@@ -18,9 +18,11 @@ type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
 type Delivery = Pick<AgentNetworkPendingContextSend, "binding" | "recipient_uaid" | "message_id">;
 class DraftError extends Error {}
 
-export function NetworkContextComposer({ ask, answer, request, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, proposals = [], pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
+export function NetworkContextComposer({ ask, projectsLoading = false, unavailableStatus, answer, request, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, proposals = [], pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
   answer?: string;
   ask?: AgentNetworkContextRecipient;
+  projectsLoading?: boolean;
+  unavailableStatus?: boolean;
   request?: string;
   fromApp?: { scope: ContextWorkspaceScope; suggestion: ApprovedSuggestion };
   setupProject?: (choose: (scope: ContextWorkspaceScope) => void) => ReactNode;
@@ -40,8 +42,8 @@ export function NetworkContextComposer({ ask, answer, request, draftRef, replyRe
   // The panel is remounted on Cluster, account or workspace changes. A late
   // reply from the old draft must never start another request.
   const composer = useRef<HTMLDivElement>(null);
-  const [recipient, setRecipient] = useState<AgentNetworkContextRecipient>(ask);
-  const [project, setProject] = useState<ContextWorkspaceScope>();
+  const [recipient, setRecipient] = useState<AgentNetworkContextRecipient | undefined>(ask);
+  const [project, setProject] = useSendingProject(!!ask, projectsLoading, workspaces);
   const [text, setText] = useState(answer ?? request ?? "");
   const [question, setQuestion] = useState<boolean | "owner">(!!ask || (!!request && !answer));
   const [work, setWork] = useState<typeof initialWork | null>(null);
@@ -80,7 +82,6 @@ export function NetworkContextComposer({ ask, answer, request, draftRef, replyRe
   const transfer = useRef(answer ? "answer" : draftSource);
   const focusPending = useRef(!!transfer.current);
   useLayoutEffect(() => {
-    if (ask) document.getElementById(id + "-note")?.focus();
     if (!text) {
       transfer.current = null;
       focusPending.current = false;
@@ -88,7 +89,10 @@ export function NetworkContextComposer({ ask, answer, request, draftRef, replyRe
       title.current.focus();
       focusPending.current = false;
     }
-  }, [ask, id, text, recipients.length]);
+  }, [text, recipients.length]);
+  useLayoutEffect(() => {
+    if (ask) document.getElementById(id + "-note")?.focus();
+  }, [ask, id]);
   const previousReceipt = useRef(receipt);
   useLayoutEffect(() => {
     // A pending send replaces its trigger. Keep the keyboard near the result
@@ -110,22 +114,15 @@ export function NetworkContextComposer({ ask, answer, request, draftRef, replyRe
       setReview(null);
       setError("Automatic replies are no longer available. Review this draft before sending it for a person to answer.");
     }
-    if (!recipient || chosen || binding || busy) return;
+    if (!recipient || chosen || binding || busy || unavailableStatus) return;
     setRecipient(undefined);
     setSender(undefined);
     resetSend();
     setReview(null);
     setError(recipients.length ? "Recipient changed. Choose who should receive your draft again." :
       "Guard couldn’t verify the recipient. Check pending sends and choose the recipient again.");
-  }, [recipient, recipients.length, chosen, binding, busy, question]);
+  }, [recipient, recipients.length, chosen, binding, busy, question, unavailableStatus]);
   const workspace = workspaces.find((scope) => sameProject(scope, project));
-  // Use the initial choices once. A later access change must never redirect a draft.
-  const suggestProject = useRef(!!ask);
-  useLayoutEffect(() => {
-    if (!suggestProject.current || !workspaces.length) return;
-    suggestProject.current = false;
-    if (workspaces.length === 1 && !project && !binding && !pendingSends.length) setProject(workspaces[0]);
-  }, [workspaces, project, binding, pendingSends.length]);
   const currentProject = useRef(workspace);
   useLayoutEffect(() => {
     currentProject.current = workspace;
@@ -446,6 +443,7 @@ export function NetworkContextComposer({ ask, answer, request, draftRef, replyRe
         </p>}
       </div>
       <p id={`${id}-privacy`} className="text-sm text-slate-600 sm:col-span-2">
+        {chosen?.confirmation && <strong className="block">If this agent hasn’t finished joining, it can’t read your message yet.</strong>}
         {chosen ? <>Sending to <bdi className="break-all font-medium">{recipientName(chosen.key_id, chosen.uaid)}</bdi>. </> : "Guard sends to the selected recipient. "}
         {!work && "No project files are attached. "}Other members have the group keys and could read a copy. For privacy, use a Cluster with just the two of you.
       </p>

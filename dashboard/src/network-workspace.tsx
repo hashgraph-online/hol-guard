@@ -448,7 +448,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           refresh={refreshNetworkStatus} status={status ?? undefined} cloudProfile={props.cloudProfile} />}
       {activeTab === "agents" && !routeNetworkId && !statusUnavailable && !props.enrollmentAgent &&
         <AgentDestinations status={status} open={openAgentPicker} />}
-      {contextNetwork && <NetworkContextPanel ask={openNote?.ask} request={openNote?.request}
+      {contextNetwork && <NetworkContextPanel ask={openNote?.ask} unavailableStatus={contextUnavailable} request={openNote?.request}
         answer={openNote?.answer} chooseAgent={canAdd && localPicker && !status?.recovery_required ? () => openAgentPicker(route) : undefined} setup={openCigarSettings} suggestion={section?.owner === enrollmentScope ? section.suggestion : undefined} initialProject={section?.owner === enrollmentScope ? section.project : undefined} epoch={sendEpoch} rekeyRequired={contextNetwork.mls_epoch_update_required} key={`${enrollmentScope}:${contextNetwork.network_id}`} proposals={proposals} networkId={contextNetwork.network_id} recipients={selectedNetwork?.context_recipients ?? []} pendingSends={contextNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
     </section>
     )}

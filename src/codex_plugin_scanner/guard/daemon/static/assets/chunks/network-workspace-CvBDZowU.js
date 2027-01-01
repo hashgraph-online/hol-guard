@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-Dcw0VHsU.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DevWGADP.js","assets/chunks/composer-6evsQ_i-.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-CLb3Ulqi.js","assets/chunks/selection-settings-DISRZwAc.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-CvFm_LJy.js","assets/chunks/connect-guard-cloud-button-Cc6XDyN2.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-BUL3_L5U.js","assets/chunks/network-thread-FLGtMXMr.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-Dcw0VHsU.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DevWGADP.js","assets/chunks/composer-6evsQ_i-.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-DBL0GQ28.js","assets/chunks/selection-settings-DISRZwAc.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-CvFm_LJy.js","assets/chunks/connect-guard-cloud-button-Cc6XDyN2.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-BUL3_L5U.js","assets/chunks/network-thread-BnZ7dpr8.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, i as harnessDisplayName, k as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, m as updateAgentNetworkWork, n as fetchWithGuardAuth, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, o as ask, p as parseContextScope, q as normalizeHarnessSlug, s as isConnectableAppHarness, t as listContextAgentSessions, v as registerAgentNetworkAgent, x as lazyWorkspace, S as SettingsSaveProofModal, y as prepareAgentNetworkContext, z as submitAgentNetworkHookEffect, D as AgentNetworkContextApprovalStaleError, E as cancelAgentNetworkContextSend, F as fetchSettings, G as ConfirmDialog, I as previewAgentNetworkContext, J as updateAgentNetworkContextProposal, K as HiMiniComputerDesktop, L as HiMiniArrowLeft, M as HiMiniChevronDown, N as applyAgentNetworkMembershipUpdate, O as refreshAgentNetworkKeys, P as listAgentNetworkMembershipUpdates, Q as createAgentNetworkJoinRequest, R as connectAgentNetworkRelay, U as prepareAgentNetworkInvite, V as clusterDevices, W as removeClusterDevice, X as HiMiniChevronRight, Y as fetchAgentNetworkStatus, Z as fetchAgentNetworkContextProposals, $ as fetchAgentNetworkAgents, a0 as fetchAgentNetworkAudit, a1 as fetchAgentNetworkRecovery, a2 as NetworkUnavailable, a3 as acknowledgeAgentNetworkRecovery, a4 as createAgentNetwork, a5 as reactDomExports, a6 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-Cc6XDyN2.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
@@ -1585,8 +1585,8 @@ function projectSessions(sessions, started) {
   }
   return { ids, next };
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CLb3Ulqi.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CLb3Ulqi.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DBL0GQ28.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DBL0GQ28.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
 const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster, network, receipt) {
@@ -3378,6 +3378,16 @@ function QuestionFields({ id, text, setText, question, setQuestion, fits, size, 
     ] })
   ] });
 }
+function useSendingProject(suggest, loading, choices) {
+  const [project, setProject] = reactExports.useState();
+  const initial = reactExports.useRef(suggest);
+  reactExports.useLayoutEffect(() => {
+    if (!initial.current || loading) return;
+    initial.current = false;
+    if (!project && choices.length === 1) setProject(choices[0]);
+  }, [loading, choices, project]);
+  return [project, setProject];
+}
 function LocalClusterNoteDraft({ text, discard, brokerOnly }) {
   const noteField = reactExports.useRef(null);
   const { copy, status } = useCopyValue(
@@ -3427,11 +3437,11 @@ function useNoteSender(setError) {
 }
 class DraftError extends Error {
 }
-function NetworkContextComposer({ ask: ask$1, answer, request, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, proposals = [], pendingSends = [], workspaces, setupProject, gate, onOutboxChange }) {
+function NetworkContextComposer({ ask: ask$1, projectsLoading = false, unavailableStatus, answer, request, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, proposals = [], pendingSends = [], workspaces, setupProject, gate, onOutboxChange }) {
   const id = reactExports.useId();
   const composer = reactExports.useRef(null);
   const [recipient, setRecipient] = reactExports.useState(ask$1);
-  const [project, setProject] = reactExports.useState();
+  const [project, setProject] = useSendingProject(!!ask$1, projectsLoading, workspaces);
   const [text, setText] = reactExports.useState(answer ?? request ?? "");
   const [question, setQuestion] = reactExports.useState(!!ask$1 || !!request && !answer);
   const [work, setWork] = reactExports.useState(null);
@@ -3473,7 +3483,6 @@ function NetworkContextComposer({ ask: ask$1, answer, request, draftRef, replyRe
   const transfer = reactExports.useRef(answer ? "answer" : draftSource);
   const focusPending = reactExports.useRef(!!transfer.current);
   reactExports.useLayoutEffect(() => {
-    if (ask$1) document.getElementById(id + "-note")?.focus();
     if (!text) {
       transfer.current = null;
       focusPending.current = false;
@@ -3481,7 +3490,10 @@ function NetworkContextComposer({ ask: ask$1, answer, request, draftRef, replyRe
       title.current.focus();
       focusPending.current = false;
     }
-  }, [ask$1, id, text, recipients.length]);
+  }, [text, recipients.length]);
+  reactExports.useLayoutEffect(() => {
+    if (ask$1) document.getElementById(id + "-note")?.focus();
+  }, [ask$1, id]);
   const previousReceipt = reactExports.useRef(receipt);
   reactExports.useLayoutEffect(() => {
     if ((receipt || previousReceipt.current) && document.activeElement === document.body) {
@@ -3501,20 +3513,14 @@ function NetworkContextComposer({ ask: ask$1, answer, request, draftRef, replyRe
       setReview(null);
       setError("Automatic replies are no longer available. Review this draft before sending it for a person to answer.");
     }
-    if (!recipient || chosen || binding || busy) return;
+    if (!recipient || chosen || binding || busy || unavailableStatus) return;
     setRecipient(void 0);
     setSender(void 0);
     resetSend();
     setReview(null);
     setError(recipients.length ? "Recipient changed. Choose who should receive your draft again." : "Guard couldn’t verify the recipient. Check pending sends and choose the recipient again.");
-  }, [recipient, recipients.length, chosen, binding, busy, question]);
+  }, [recipient, recipients.length, chosen, binding, busy, question, unavailableStatus]);
   const workspace = workspaces.find((scope) => sameProject(scope, project));
-  const suggestProject = reactExports.useRef(!!ask$1);
-  reactExports.useLayoutEffect(() => {
-    if (!suggestProject.current || !workspaces.length) return;
-    suggestProject.current = false;
-    if (workspaces.length === 1 && !project && !binding && !pendingSends.length) setProject(workspaces[0]);
-  }, [workspaces, project, binding, pendingSends.length]);
   const currentProject = reactExports.useRef(workspace);
   reactExports.useLayoutEffect(() => {
     currentProject.current = workspace;
@@ -3849,6 +3855,7 @@ function NetworkContextComposer({ ask: ask$1, answer, request, draftRef, replyRe
         ] })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { id: `${id}-privacy`, className: "text-sm text-slate-600 sm:col-span-2", children: [
+        chosen?.confirmation && /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block", children: "If this agent hasn’t finished joining, it can’t read your message yet." }),
         chosen ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           "Sending to ",
           /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all font-medium", children: recipientName(chosen.key_id, chosen.uaid) }),
@@ -3959,8 +3966,8 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CLb3Ulqi.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-function NetworkContextPanel({ ask: ask$1, answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DBL0GQ28.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+function NetworkContextPanel({ ask: ask$1, unavailableStatus, answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
   const [busy, setBusy] = reactExports.useState(null);
@@ -4172,6 +4179,8 @@ function NetworkContextPanel({ ask: ask$1, answer, request, initialProject, sugg
       NetworkContextComposer,
       {
         ask: ask$1,
+        unavailableStatus,
+        projectsLoading: projectStatus === "loading",
         request,
         answer,
         draftRef: draft,
@@ -6061,7 +6070,10 @@ function LinkedInboxes({ recipients, open, ask: ask2 }) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: label2(r.key_id, r.uaid) })
           ]
         }
-      ) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-slate-600", children: r.owner_questions ? "Questions and notes" : "Notes" }),
+      ) : /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-slate-600", children: [
+        r.owner_questions && "Questions and ",
+        "Notes"
+      ] }),
       r.confirmation && /* @__PURE__ */ jsxRuntimeExports.jsx(CloudConfirmation, { resume: true, name: label2(r.key_id, r.uaid), invite: r.confirmation })
     ] }, r.key_id)) })
   ] });
@@ -6154,7 +6166,7 @@ function RosterRow({ agent, label: label2, manageApp }) {
     ] })
   ] });
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-FLGtMXMr.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-BnZ7dpr8.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -6643,6 +6655,7 @@ function NetworkWorkspace(props) {
         NetworkContextPanel,
         {
           ask: openNote?.ask,
+          unavailableStatus: contextUnavailable,
           request: openNote?.request,
           answer: openNote?.answer,
           chooseAgent: canAdd && localPicker && !status?.recovery_required ? () => openAgentPicker(route) : void 0,

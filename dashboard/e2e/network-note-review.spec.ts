@@ -103,7 +103,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   const draft = page.getByRole("textbox", { name: /^Context/ });
   await reply.press("Enter");
   await expect(recipient).toHaveValue(sender);
-  await expect(page.getByRole("combobox", { name: "CIGAR project" }).first()).toBeFocused();
+  await expect(page.getByRole("combobox", { name: "Send from" }).first()).toBeFocused();
   await expect(draft).toHaveValue("");
   await expect(draft).toHaveAccessibleDescription(/Other members have the group keys/);
   await recipient.selectOption("peer");
@@ -168,7 +168,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await expect(page.getByText("Shared draft")).toHaveCount(0);
   await expect(page.getByText("From " + sender, { exact: true })).toBeVisible();
   await page.getByRole("combobox", { name: "Recipient" }).selectOption(sender);
-  await page.getByRole("combobox", { name: "CIGAR project" }).first().selectOption("scope");
+  await page.getByRole("combobox", { name: "Send from" }).first().selectOption("scope");
   await draft.fill("Private reply");
   const send = page.getByRole("button", { name: "Approve and send" });
   await send.press("Enter");

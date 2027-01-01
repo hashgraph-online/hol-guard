@@ -265,7 +265,8 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
   const recipient = page.getByRole("combobox", { name: "Recipient" });
   await expect(recipient).toHaveAccessibleDescription(/Other members have the group keys/);
   await recipient.selectOption("peer");
-  await page.getByRole("combobox", { name: "CIGAR project" }).selectOption("scope");
+  await page.getByRole("combobox", { name: "Send from" }).selectOption("scope");
+  await page.getByText("Test this connection", { exact: true }).click();
   await page.getByRole("button", { name: "Draft a connection check" }).click();
   const note = page.getByRole("textbox", { name: /^(Question|Context)/ });
   await expect(note).toBeFocused();
