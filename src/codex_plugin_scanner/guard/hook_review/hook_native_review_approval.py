@@ -88,35 +88,8 @@ def pause_native_pre_tool_for_approval(
     valid, identity, exact_token, once_only_reason = evidence
     if not valid:
         return _policy_binding_failed(harness, guard_home, deadline)
-    # A saved block on the exact command, such as a Guard Cloud policy rule,
-    # wins over an exact-action allow or a pending once approval.
-    command_block = native_exact_command_block_response(
-        store,
-        harness=harness,
-        command=facts["launch_target"] if facts["is_command"] else None,
-        native_result=native_result,
-        workspace=workspace,
-        edge_hint=exact_command_block,
-        deadline=deadline,
-    )
-    # An exact-command block is the highest-precedence local outcome. It is
-    # already bound to this review, so preserve it even when the hook deadline
-    # has expired and no further resident call can be started.
-    if command_block is not None:
-        return command_block
-    saved = native_saved_decision_response(
-        store,
-        harness=harness,
-        token=exact_token,
-        artifact_id=facts["artifact_id"],
-        native_result=native_result,
-        workspace=workspace,
-        deadline=deadline,
-        payload=payload,
-        home_dir=home_dir,
-    )
     package_approval: dict[str, str] | None = None
-    responses = {"saved": saved, "custom": custom}
+    responses = {"custom": custom}
 
     def package() -> bool:
         nonlocal package_approval
@@ -139,6 +112,34 @@ def pause_native_pre_tool_for_approval(
 
     def delivery(step: dict[str, Any]) -> dict[str, object]:
         nonlocal writer
+        if step["op"] == "command_block":
+            command_block = native_exact_command_block_response(
+                store,
+                harness=harness,
+                command=facts["launch_target"] if facts["is_command"] else None,
+                native_result=native_result,
+                workspace=workspace,
+                edge_hint=exact_command_block,
+                deadline=deadline,
+            )
+            return {"ok": True, "response": command_block}
+        if step["op"] == "saved_decision":
+            responses["saved"] = native_saved_decision_response(
+                store,
+                harness=harness,
+                token=exact_token,
+                artifact_id=facts["artifact_id"],
+                native_result=native_result,
+                workspace=workspace,
+                deadline=deadline,
+                payload=payload,
+                home_dir=home_dir,
+            )
+            return {
+                "ok": True,
+                "answered": responses["saved"] is not None,
+                "expired": deadline is not None and time.monotonic() >= deadline,
+            }
         if step["op"] == "record":
             if writer is None:
                 return {"ok": False}
@@ -205,7 +206,7 @@ def pause_native_pre_tool_for_approval(
             claim_saved_approval=claim_saved_approval,
             claimed_saved_allow_hash=claimed_saved_allow_hash,
             claimed_approval_request_id=claimed_approval_request_id,
-            saved=saved is not None,
+            saved=False,
             custom=custom is not None,
             verdict=native_result,
             payload=payload,

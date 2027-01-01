@@ -16,6 +16,37 @@ pub(crate) fn select(
     facts: &Value,
     mut call: impl FnMut(Value) -> Result<Value, String>,
 ) -> Result<Value, String> {
+    // Check the command before consulting any saved grant or spending a
+    // retry. A block remains final even if the read exhausted the budget.
+    let mut checked;
+    let facts = if facts["deliver"] == true {
+        if facts["finish"] != true || !facts["only"].is_null() {
+            return Err(INVALID.into());
+        }
+        let block = call(json!({"op":"command_block"}))?;
+        match block.get("response") {
+            Some(response @ Value::Object(_)) => {
+                return Ok(json!({"disposition":"exact_command_block","reuse":null,
+                    "response":response,"late":true}));
+            }
+            Some(Value::Null) => {}
+            _ => return Err(INVALID.into()),
+        }
+        let saved = call(json!({"op":"saved_decision"}))?;
+        let expired = facts["expired"].as_bool().ok_or(INVALID)?;
+        let lookup_expired = saved["expired"].as_bool().ok_or(INVALID)?;
+        checked = facts.clone();
+        checked["inputs"].as_object_mut().ok_or(INVALID)?.insert(
+            "saved_decision".to_owned(),
+            json!(saved["answered"].as_bool().ok_or(INVALID)?),
+        );
+        // The original spend cutoff is immutable. A slow lookup can only
+        // narrow this request to inspection, never renew the cutoff.
+        checked["expired"] = json!(expired || lookup_expired);
+        &checked
+    } else {
+        facts
+    };
     let choice = choose(facts, &mut call)?;
     if facts["finish"] == true {
         let harness = facts["harness"].as_str().ok_or(INVALID)?;
