@@ -1,7 +1,7 @@
 //! Where a routed Git step runs: the working directory folded through its
 //! leading `-C` routes, and those routes as a probe must replay them.
 
-use crate::CommandSegmentV1;
+use crate::{CanonicalCommandV1, CommandSegmentV1};
 
 /// The directory the later read runs Git in: the segment's working directory
 /// folded through its leading `-C` routes, as Git folds them. `None` when a
@@ -54,4 +54,29 @@ pub(super) fn leading_routes(arguments: &[String]) -> Vec<String> {
         }
     }
     routes
+}
+
+/// The directory of `cd <dir>; git fetch origin; git log`, where the `cd`
+/// stands on its own line or before a `;`, or a later step does.
+///
+/// A step after a `;` runs where the command started when the `cd` failed. A
+/// `cd` into a verified directory the shell may search does not fail, so every
+/// step runs in that directory, as it does behind `&&`. The steps beside the
+/// Git ones must be plain readers, so no write is proven against a directory a
+/// looser list entered.
+pub(in crate::pretool) fn entered_on_its_own_line(
+    model: &CanonicalCommandV1,
+    cd_index: usize,
+    context: super::super::PathContext<'_>,
+) -> Option<super::super::worktree_add::WorktreeCwdProof> {
+    if cd_index != 0
+        || !model.segments[1..].iter().all(|segment| {
+            super::super::segment_proof::cwd_read_executable(segment.executable.as_deref())
+        })
+    {
+        return None;
+    }
+    let cwd = super::super::segment_proof::sequenced_list_cwd_context(model, context)?;
+    super::super::safe_reads::entered_directory::enterable_directory(&cwd)
+        .then_some(super::super::worktree_add::WorktreeCwdProof { cd_index, cwd })
 }

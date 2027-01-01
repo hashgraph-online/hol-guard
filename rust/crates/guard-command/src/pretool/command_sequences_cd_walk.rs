@@ -271,9 +271,46 @@ fn read_step(
     plain_segment(segment)
         && !changes_directory(segment)
         && (cwd_read_executable(segment.executable.as_deref())
+            || online_read(segment)
             || crate::pretool::version_probes::lone_probe_segment(segment))
         && executable.is_some_and(|name| name != "gh" || selects_repository(segment))
         && exact_safe_segment_with_context(model, segment, allow_git_helper_context, context)
+}
+
+/// A client whose own segment proof admits only reads of a server or registry,
+/// and `yq` beside `jq`. The name admits nothing: that proof still judges every
+/// argument in each directory the step can run in. `curl` can also save what
+/// it fetched, and a write proof treats the working directory as the
+/// workspace, so here it may only print or discard.
+fn online_read(segment: &CommandSegmentV1) -> bool {
+    match segment.executable.as_deref() {
+        Some("kubectl" | "npm" | "pnpm" | "yq") => true,
+        Some("curl") => segment
+            .arguments
+            .iter()
+            .enumerate()
+            .filter(|(_, argument)| names_an_output_file(argument))
+            .all(|(index, _)| {
+                segment
+                    .arguments
+                    .get(index + 1)
+                    .is_some_and(|target| target == "/dev/null")
+            }),
+        _ => false,
+    }
+}
+
+/// Whether a `curl` option saves the body or the headers: `-o`, `-O` or `-D`,
+/// alone or in a cluster, and every long spelling or abbreviation of them.
+fn names_an_output_file(argument: &str) -> bool {
+    if let Some(long) = argument.strip_prefix("--") {
+        return [
+            "o", "remote", "dump", "create", "etag", "cookie", "trace", "stderr", "hsts", "alt",
+        ]
+        .iter()
+        .any(|prefix| long.starts_with(prefix));
+    }
+    argument.starts_with('-') && argument.contains(['o', 'O', 'D', 'J', 'c'])
 }
 
 /// `mkdir -p /tmp/run` before the read that is saved there. A write proof

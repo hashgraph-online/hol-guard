@@ -613,6 +613,7 @@ fn every_test_file_is_compiled() {
     );
 }
 pub mod pretool_cd_gh_read_chain;
+pub mod pretool_cd_own_line_online_reads;
 pub mod pretool_empty_command_and_widened_rg_listing;
 pub mod pretool_exit_status_variable;
 pub mod pretool_file_steps_beside_reads;

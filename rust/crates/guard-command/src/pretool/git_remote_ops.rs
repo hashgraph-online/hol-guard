@@ -22,6 +22,7 @@ mod proof;
 
 #[path = "git_remote_route.rs"]
 mod route;
+pub(super) use route::entered_on_its_own_line;
 use route::{leading_routes, read_route};
 
 #[path = "git_remote_pull.rs"]
@@ -55,6 +56,7 @@ pub(super) fn exact_safe_command(
         .position(|segment| segment.executable.as_deref() == Some("cd"))
         .and_then(|cd_index| {
             super::worktree_add::verified_worktree_cwd_context(model, cd_index, context)
+                .or_else(|| entered_on_its_own_line(model, cd_index, context))
         });
     let context = super::PathContext {
         cwd: cwd_proof
