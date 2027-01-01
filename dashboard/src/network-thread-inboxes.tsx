@@ -1,0 +1,85 @@
+import { lazy, Suspense, useState } from "react";
+import { ActionButton } from "./approval-center-primitives";
+import type { ContextWorkspaceScope } from "./context-assistance/workspaces-api";
+import type { AgentNetworkContextRecipient } from "./guard-api";
+import { name, type Thread } from "./network-thread-transcript";
+import type { Recipient } from "./network-thread-recipients";
+
+type Address = { key_id: string; uaid: string; local_label: string };
+const ProjectSetup = lazy(() => import("./network-project-setup"));
+
+// A linked inbox already identifies an agent. No local cloud profile, folder
+// or guessed provider mapping is needed. Keep old selections visible on loss.
+export function useTeamInboxes(
+  all: ContextWorkspaceScope[], inboxes: AgentNetworkContextRecipient[],
+  epoch: number | null | undefined, network: string, device: string,
+  thread: Thread | null | undefined, localAgents: Recipient[], fresh: boolean,
+  codex: ContextWorkspaceScope[], choose: (team: Recipient[]) => boolean,
+  setup?: { settings: () => void; refresh: () => void; loaded: boolean },
+) {
+  const [picked, setPicked] = useState<{ scope: string; routes: Address[] }>();
+  const [sender, setSender] = useState<string>();
+  const scope = JSON.stringify([network, device, epoch]);
+  const routes = picked?.routes ?? [];
+  const active = routes.length > 0;
+  const options = inboxes.flatMap(({ key_id, uaid, local_label, owner_questions }) =>
+    owner_questions && local_label?.trim() &&
+    inboxes.filter(other => other.local_label === local_label).length === 1
+      ? [{ key_id, uaid, local_label }] : []);
+  const current = (r: Address) => options.some(o => o.key_id === r.key_id && o.uaid === r.uaid && o.local_label === r.local_label);
+  const stale = active && (picked?.scope !== scope || !routes.every(current));
+  const senders = all.filter(p => p.app === "dashboard" && p.network_context_admission && !p.revoked);
+  const sending = sender ? senders.find(p => p.scope_id === sender) : senders.length === 1 ? senders[0] : undefined;
+  const plan = active && !stale && fresh && sending && epoch != null
+    ? { epoch, sender_scope: sending.scope_id, routes } : undefined;
+  const names = [...routes.map(r => r.local_label), ...localAgents.map(p => name(p.app))];
+  const last = thread?.previous_inboxes;
+  const again = last && last.epoch === epoch && last.routes.every(current) && thread?.follow_up_scopes?.[0] === sending?.scope_id
+    ? last.routes : undefined;
+  const ordered = again?.length === options.length ? again : options;
+  const oneLocal = codex.length === 1 ? codex[0] : undefined;
+  function select(next: Address[]) {
+    setPicked(next.length ? { scope, routes: next } : undefined);
+  }
+  const panel = (options.length > 0 || active) && (
+    <div className="space-y-2 text-sm">
+      {!active && !localAgents.length && options.length === 2 && (
+        <ActionButton variant="outline" onClick={() => {
+          if (choose(oneLocal ? [oneLocal] : [])) select(ordered);
+        }}>Ask {new Intl.ListFormat("en").format([...ordered.map(r => r.local_label), ...(oneLocal ? [name(oneLocal.app)] : [])])}</ActionButton>
+      )}
+      {stale ? <div role="alert">A connection changed. Check the agents again before sending.
+        <ActionButton variant="quiet" onClick={() => select([])}>Clear cloud selection</ActionButton>
+      </div> : <div className="flex flex-wrap gap-2">
+        {options.map(r => {
+          const i = routes.findIndex(other => other.key_id === r.key_id);
+          return <label key={r.key_id} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 ${i >= 0 ? "border-blue-400 bg-blue-50 text-blue-900" : "border-slate-200"}`}>
+            <input type="checkbox" checked={i >= 0} disabled={i < 0 && routes.length >= 2}
+              onChange={() => select(i >= 0 ? routes.filter(x => x !== routes[i]) : [...routes, r])} />
+            {i >= 0 && (i + 1) + ". "}<bdi className="break-all">{r.local_label}</bdi>
+          </label>;
+        })}
+      </div>}
+      {active && !stale && <>
+        {routes.length === 2 && <button type="button" className="min-h-11 underline" onClick={() => select([...routes].reverse())}>
+          Ask {routes[1].local_label} first
+        </button>}
+        {!senders.length ? setup ? <Suspense fallback={<p role="status">Opening setup…</p>}>
+          <p>Choose where Guard keeps your sent notes. No files are shared.</p>
+          <ProjectSetup app="dashboard" name="Guard" settings={setup.settings} refreshing={!setup.loaded}
+            ready={project => { setSender(project.scope_id); setup.refresh(); }} />
+        </Suspense> : <p>Choose a sending project in Context to use linked agents.</p> :
+          senders.length === 1 && sending ? <details><summary className="cursor-pointer">Sending project</summary><bdi className="break-all">{sending.workspace}</bdi></details> :
+          <label className="block">Send from
+            <select className="mt-1 block w-full rounded-lg border bg-white p-2" value={sending?.scope_id ?? ""} onChange={e => setSender(e.target.value)}>
+              <option value="">Choose a project</option>
+              {senders.map(p => <option key={p.scope_id} value={p.scope_id}>{p.workspace}</option>)}
+            </select>
+          </label>}
+        {!fresh && <p role="status">Use a fresh local session or deselect the open chat to continue.</p>}
+        <p>Each agent sees the request and earlier replies when it checks in. Keep Guard running for up to an hour.</p>
+      </>}
+    </div>
+  );
+  return { active, plan, panel, names, count: routes.length, clear: () => select([]) };
+}

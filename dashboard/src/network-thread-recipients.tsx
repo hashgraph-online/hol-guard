@@ -22,7 +22,8 @@ export function useConfirmedTeam(team: Recipient[] | undefined, choose: (team: R
   }, [team, choose]);
 }
 
-export function ThreadRecipients({ projects, sessions, recipients, change, connecting }: {
+export function ThreadRecipients({ projects, sessions, recipients, change, connecting, offset = 0 }: {
+  offset?: number;
   connecting: boolean;
   projects: ContextWorkspaceScope[];
   sessions: Map<string, string>;
@@ -34,6 +35,7 @@ export function ThreadRecipients({ projects, sessions, recipients, change, conne
   const rank = (app: string) => position(app) < 0 ? recipients.length : position(app);
   const team = ["grok-bot", "muse-cloud", "codex"].flatMap((app) => projects.filter((p) => p.app === app));
   const folders = [...new Set(projects.map((p) => p.workspace))];
+  if (!projects.length) return null;
   function projectLabel(path: string) {
     const label = folderName(path);
     return folders.some((other) => other !== path && folderName(other) === label) ? path : label;
@@ -72,7 +74,7 @@ export function ThreadRecipients({ projects, sessions, recipients, change, conne
                     choose(app, chosen ? undefined : project);
                   }} />
                   <span className="min-w-0 break-words">
-                    {chosen && index + 1 + ". "}{label}
+                    {chosen && offset + index + 1 + ". "}{label}
                     <span className={folders.length === 1 || options.length > 1 ? "sr-only" : "break-all"}>
                       {" · "}<bdi>{projectLabel(project.workspace)}</bdi>
                     </span>

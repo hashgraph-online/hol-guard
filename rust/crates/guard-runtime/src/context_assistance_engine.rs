@@ -180,6 +180,8 @@ impl Engine {
         engine.publish_hands();
         #[cfg(feature = "agent_network_mls")]
         engine.expire_network_reviews();
+        #[cfg(feature = "agent_network_mls")]
+        engine.advance_inboxes(runtime);
         #[cfg(target_os = "macos")]
         engine.maintain_execution_lane(runtime)?;
         Ok(())
@@ -263,6 +265,7 @@ impl Engine {
             Request::ClusterDraft { .. } => Err(RuntimeError::ScopeDenied),
             #[cfg(feature = "agent_network_mls")]
             Request::StartClusterThread {
+                inboxes,
                 draft_revision,
                 network_id,
                 device_ref,
@@ -280,7 +283,7 @@ impl Engine {
                     network_id,
                     device_ref,
                     participants,
-                    (message, draft),
+                    (message, draft, inboxes),
                     attachment,
                 )
             }

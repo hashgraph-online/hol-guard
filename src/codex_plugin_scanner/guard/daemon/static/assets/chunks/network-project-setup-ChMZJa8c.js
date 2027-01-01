@@ -1,6 +1,6 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, n as fetchWithGuardAuth, f as fetchContextAssistance, G as fetchSettings, l as listContextWorkspaces, a8 as controlContextAssistance, ck as manageContextWorkspace, cj as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, R as RECENT_PROJECTS_KEY, h as rememberProject, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError } from "./selection-settings-CSGg0sfd.js";
-import { c as canExpand, b as projectReviewText, d as projectNames, t as teamFolderLabel, e as canEnableNotes, n as needsRoom, f as activeProjects, g as notesChange, h as reusableProjects, s as setupClusterTeam, i as confirmedProject, j as projectLimitHelp } from "./network-workspace-D629qMJc.js";
+import { c as canExpand, b as projectReviewText, d as projectNames, t as teamFolderLabel, e as canEnableNotes, n as needsRoom, f as activeProjects, g as notesChange, h as reusableProjects, s as setupClusterTeam, i as confirmedProject, j as projectLimitHelp } from "./network-workspace-DH843fpw.js";
 import { C as CloudConnector } from "./network-cloud-connector-G8_g2DTT.js";
 import "./index-BXh5k1Oo.js";
 import "./workspace-model-BB4u2Iu2.js";
@@ -523,7 +523,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     setStep("unknown");
   }
   let label = sending ? "Use folder for sending" : "Use project for " + name;
-  if (team) label = reuse.length ? "Use this team" : "Set up separate memories";
+  if (team) label = team.apps.length === 1 ? "Use this project for Codex" : reuse.length ? "Use this team" : "Set up separate memories";
   if (prior) {
     const extra = "Make room for more apps. This raises the limit from two to four active projects and can use more memory.";
     const addingRoom = prior.effective_enabled && (sending || prior.effective_preferences.features.agent_context && prior.effective_preferences.features.shared_agents && prior.effective_preferences.storage.mode === "sqlite");
@@ -582,7 +582,9 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing, onClick: () => void save(), children: "Remove inactive entry" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: cancel, children: "Cancel project setup" })
   ] });
-  const { detail, fileAccess, access } = projectReviewText(name, !!team, !!sending, files, notes);
+  const review = projectReviewText(name, !!team, !!sending, files, notes);
+  const { fileAccess, access } = review;
+  const detail = team?.apps.length === 1 ? "Codex can read its own approved notes and suggest new ones. No files are shared. You choose what to send to other agents." : review.detail;
   let setupLabel = "Set up a project for " + name;
   if (step === "checking") setupLabel = "Checking project access…";
   else if (existing) setupLabel = "Resume setup for " + name;

@@ -5,6 +5,9 @@ use crate::agent_network_local::local_app_ids;
 use crate::context_assistance_agents::{valid_thread_text as valid, Input};
 use std::time::Instant;
 
+#[path = "context_assistance_inbox_round.rs"]
+pub(crate) mod inbox;
+
 #[cfg(unix)]
 #[path = "context_assistance_local_round.rs"]
 mod local;
@@ -26,7 +29,10 @@ struct Attachment {
     saved: BTreeSet<String>,
 }
 
+type ThreadRequest = (String, Option<(String, String)>, Option<inbox::Plan>);
+
 pub(super) struct Conversation {
+    inbox: Option<inbox::Round>,
     accepted: Option<(String, String)>,
     id: String,
     device: String,
@@ -83,6 +89,9 @@ impl Conversation {
     }
     fn dashboard_view(&self, saving: bool) -> Value {
         let mut view = self.view();
+        if let Some(round) = &self.inbox {
+            round.describe(&mut view, saving);
+        }
         // Received material remains revocable. Never persist it in the transcript.
         if saving && self.has_received_note() {
             view["note"] = Value::Null;
@@ -126,8 +135,11 @@ pub(super) fn latest_record(home: &std::path::Path, network: &str) -> Result<Val
         .ok_or(RuntimeError::ContextStale)?;
     let device = record["device"].as_str().ok_or(RuntimeError::ScopeDenied)?;
     if record["network"] != network
-        || !local_app_ids(home, network, device, &apps)
+        || !inbox::team_ids(home, network, device, &apps)
             .is_some_and(|ids| json!(ids) == record["ids"])
+        || (apps.iter().any(|a| a.starts_with("inbox:"))
+            && !crate::agent_network_local::draft_scope(home, network, device)
+                .is_some_and(|owner| record["thread"]["inbox_selection"]["scope"] == owner))
     {
         return Ok(Value::Null);
     }
@@ -148,11 +160,17 @@ fn previous(engine: &Engine, network: &str) -> Result<Value, RuntimeError> {
             apps.iter()
                 .enumerate()
                 .map(|(i, app)| {
+                    let app = app.as_str()?;
+                    let app = if app.starts_with("inbox:") {
+                        "dashboard"
+                    } else {
+                        app
+                    };
                     let folder = std::path::Path::new(thread["folders"][i].as_str()?);
                     let digest = record["roots"][i].as_str()?;
                     let mut matches = engine.scopes.iter().filter(|(_, scope)| {
                         !scope.revoked
-                            && app == &scope.app
+                            && app == scope.app
                             && scope.root.path() == folder
                             && scope.root.identity_digest() == digest
                             && scope.root.revalidate().is_ok()
@@ -165,6 +183,9 @@ fn previous(engine: &Engine, network: &str) -> Result<Value, RuntimeError> {
         if let Some(scopes) = scopes {
             thread["follow_up_scopes"] = json!(scopes);
         }
+    }
+    if let Some(device) = record["device"].as_str() {
+        inbox::restore_selection(&engine.home, network, device, &mut thread);
     }
     Ok(thread)
 }
@@ -203,9 +224,21 @@ impl Engine {
         network: String,
         device: String,
         participants: Vec<(String, String)>,
-        (message, accepted): (String, Option<(String, String)>),
+        (message, accepted, inboxes): ThreadRequest,
         attachment: Option<Selection>,
     ) -> Result<Value, RuntimeError> {
+        let mut participants = participants;
+        if let Some(plan) = &inboxes {
+            if !(1..=2).contains(&plan.routes.len()) {
+                return Err(RuntimeError::RequestInvalid);
+            }
+            participants.splice(
+                ..0,
+                plan.routes
+                    .iter()
+                    .map(|r| (format!("inbox:{}", r.key_id), plan.sender_scope.clone())),
+            );
+        }
         if !(1..=8).contains(&participants.len()) || !valid(&message) {
             return Err(RuntimeError::RequestInvalid);
         }
@@ -218,13 +251,20 @@ impl Engine {
             folders.push(scope.root.path().to_owned());
             scope.root.revalidate()?;
             roots.push(scope.root.identity_digest());
-            let app = &scope.app;
-            if apps.contains(app) || self.thread_for(session).is_some_and(|n| n != network) {
+            let remote = inboxes
+                .as_ref()
+                .and_then(|p| p.routes.get(apps.len()))
+                .map(|r| format!("inbox:{}", r.local_label));
+            let app = remote.as_ref().unwrap_or(&scope.app);
+            if apps.contains(app)
+                || (!session.starts_with("inbox:")
+                    && self.thread_for(session).is_some_and(|n| n != network))
+            {
                 return Err(RuntimeError::ScopeDenied);
             }
             apps.push(app.clone());
         }
-        let ids = local_app_ids(
+        let ids = inbox::team_ids(
             &self.home,
             &network,
             &device,
@@ -238,14 +278,25 @@ impl Engine {
         }
         let id = hex::encode(crate::encrypted_secret_store::random_bytes(32));
         let attachment = attachment
-            .map(|note| self.select_attachment(runtime, &network, &participants, &apps, note))
+            .map(|note| {
+                let n = inboxes.as_ref().map_or(0, |p| p.routes.len());
+                self.select_attachment(runtime, &network, &participants[n..], &apps[n..], note)
+            })
+            .transpose()?;
+        let inbox = inboxes
+            .map(|plan| {
+                if attachment.as_ref().is_some_and(|a| a.received.is_some()) {
+                    return Err(RuntimeError::ScopeDenied);
+                }
+                inbox::Round::new(self, &network, &device, &participants, &apps, plan)
+            })
             .transpose()?;
         #[cfg(unix)]
         let (participants, local) = {
             let mut participants = participants;
             let mut local = BTreeMap::new();
             for ((session, scope), app) in participants.iter_mut().zip(&apps) {
-                if session.strip_prefix("start:") == Some(app.as_str()) {
+                if inbox.is_none() && session.strip_prefix("start:") == Some(app.as_str()) {
                     match local::Turn::prepare(self, runtime, scope, app) {
                         Ok((id, turn)) => {
                             session.clone_from(&id);
@@ -265,6 +316,7 @@ impl Engine {
         let old = self.threads.insert(
             network.clone(),
             Conversation {
+                inbox,
                 accepted,
                 id,
                 device,
@@ -305,6 +357,9 @@ impl Engine {
             return;
         };
         self.stop_local_turns(runtime, &thread);
+        if let Some(round) = &thread.inbox {
+            round.stop(&self.home);
+        }
         // Losing a waiting reader ends delivery, not the other senders' receipts.
         // Explicit stops, failed starts and replacement rounds discard the session.
         if preserve && thread.has_received_note() && !thread.replies.is_empty() {
@@ -331,7 +386,7 @@ impl Engine {
                 // A status poll must not discard the last agent's retry receipt.
                 (starting && t.ended())
                     || t.participants.iter().skip(t.replies.len()).any(|(s, id)| {
-                        !self.agents.paired(s, id)
+                        (!t.planned(s, id) && !self.agents.paired(s, id))
                             || self.scopes.get(id).is_none_or(|scope| scope.revoked)
                     })
             })

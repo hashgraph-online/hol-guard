@@ -25,7 +25,7 @@ impl Conversation {
 impl Engine {
     fn check_team(&self, network: &str, t: &Conversation) -> Result<(), RuntimeError> {
         let apps: Vec<_> = t.apps.iter().map(String::as_str).collect();
-        if local_app_ids(&self.home, network, &t.device, &apps).as_ref() != Some(&t.ids) {
+        if inbox::team_ids(&self.home, network, &t.device, &apps).as_ref() != Some(&t.ids) {
             return Err(RuntimeError::ScopeDenied);
         }
         Ok(())
@@ -72,7 +72,14 @@ impl Engine {
         let received = self.check_received_turn(runtime, network)?;
         let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
         self.check_team(network, t)?;
+        if let Some(round) = &t.inbox {
+            round.check(&self.home, &mut self.scopes, t, network, runtime)?;
+        }
         for ((session, id), app) in t.participants.iter().zip(&t.apps).skip(t.replies.len()) {
+            // Round::check has checked the sender grant and current encrypted route.
+            if t.inbox.is_some() && session.starts_with("inbox:") {
+                continue;
+            }
             let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
             if received {
                 policy::refresh_scope(&self.home, scope, runtime)?;
@@ -85,7 +92,7 @@ impl Engine {
                 || !scope.graph.is_shared()
                 || !scope.graph.access().read
                 || !scope.graph.access().propose
-                || !self.agents.paired(session, id)
+                || (!t.planned(session, id) && !self.agents.paired(session, id))
             {
                 return Err(RuntimeError::ScopeDenied);
             }
@@ -108,7 +115,7 @@ impl Engine {
             .map_err(|_| RuntimeError::ScopeDenied)?;
         let record = latest_record(&self.home, network)?;
         let conversation = &record["thread"];
-        if conversation["thread_id"] != thread || !valid(text) {
+        if app.starts_with("inbox:") || conversation["thread_id"] != thread || !valid(text) {
             return Err(RuntimeError::ContextStale);
         }
         let index = conversation["replies"]
