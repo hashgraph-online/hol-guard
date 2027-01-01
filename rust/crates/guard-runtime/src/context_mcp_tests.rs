@@ -27,7 +27,12 @@ fn catalog_lists_every_tool_with_strict_schemas() {
     let mut ask = |_: Value| -> Result<Value, String> { panic!("catalog asked the resident") };
     let catalog = answer(&json!({"op": "catalog"}), &mut Session::default(), &mut ask);
     let tools = catalog["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 7);
+    let cluster_tools = if cfg!(feature = "agent_network_mls") {
+        4
+    } else {
+        0
+    };
+    assert_eq!(tools.len(), 7 + cluster_tools);
     for tool in tools {
         assert_eq!(tool["input_schema"]["additionalProperties"], false);
         assert_eq!(tool["annotations"]["open_world"], false);

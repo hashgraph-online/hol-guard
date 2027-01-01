@@ -11,7 +11,7 @@ import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 
-export function useTranscript(network: string, busy: boolean) {
+export function useTranscript(network: string, busy: boolean, watching = false) {
   const [thread, setThread] = useState<Thread | null>();
   const [readFailed, setReadFailed] = useState(false);
   const [revision, refresh] = useState(0);
@@ -31,7 +31,8 @@ export function useTranscript(network: string, busy: boolean) {
         const current = data.thread as Thread | null;
         setThread(current);
         setReadFailed(false);
-        timer = window.setTimeout(read, current?.next && !current.ended ? 3000 : 15000);
+        const soon = (current?.next && !current.ended) || (watching && !document.hidden);
+        timer = window.setTimeout(read, soon ? 3000 : 15000);
       } catch {
         if (!controller.signal.aborted) {
           setReadFailed(true);
@@ -44,7 +45,7 @@ export function useTranscript(network: string, busy: boolean) {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [network, busy, revision]);
+  }, [network, busy, watching, revision]);
   return { thread, setThread, readFailed, refresh };
 }
 
@@ -68,15 +69,17 @@ export type Thread = {
   next: string | null;
   ended?: boolean;
   requested?: boolean;
+  /** One of the person’s own apps asked, not this page. */
+  from_app?: boolean;
 };
 export const name = (app: string) => app.startsWith("inbox:") ? app.slice(6) : localName(app, harnessDisplayName(app));
 export const replyNote = (app: string, text: string) => `Cluster reply from ${app}\n${text}`;
 export const fitsSharedNote = (app: string, text: string) =>
   new TextEncoder().encode(`Shared by ${app}\n${text}`).length <= 4096;
 
-function Question({ text, focus }: { text: string; focus?: Ref<HTMLDivElement> }) {
+function Question({ text, focus, fromApp }: { text: string; focus?: Ref<HTMLDivElement>; fromApp?: boolean }) {
   return <div ref={focus} tabIndex={focus ? -1 : undefined} className="ml-auto w-fit max-w-[min(85%,60ch)] scroll-my-24 rounded-2xl bg-surface-2 px-4 py-3 outline-none">
-    <span className="sr-only">You asked: </span>
+    {fromApp ? <p className="text-sm text-slate-600">Asked from one of your apps</p> : <span className="sr-only">You asked: </span>}
     <p className="whitespace-pre-wrap leading-relaxed">{text}</p>
   </div>;
 }
@@ -170,7 +173,7 @@ export function Transcript({
         <div className="space-y-6">{earlier.slice(0, -1).map((round, i) => <Earlier key={i} {...round} />)}</div>
       </details>}
       {earlier.slice(-1).map((round, i) => <Earlier key={i} {...round} />)}
-      <Question text={thread.message} focus={question} />
+      <Question text={thread.message} focus={question} fromApp={thread.from_app} />
       {complete && replies.at(-1)}
       {(replies.length > (complete ? 1 : 0) || extras) && (
         <details key={thread.thread_id} open={!complete} className={complete ? "border-t border-brand-dark/10" : undefined}>

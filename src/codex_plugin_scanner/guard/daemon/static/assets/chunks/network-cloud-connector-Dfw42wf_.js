@@ -1,4 +1,4 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, J as listContextAgentSessions, S as SettingsSaveProofModal, F as fetchWithGuardAuth, h7 as authorizeContextAgentSession, dg as withLocalProtectionDeadline } from "../guard-dashboard.js";
+import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, J as listContextAgentSessions, S as SettingsSaveProofModal, y as fetchWithGuardAuth, h8 as authorizeContextAgentSession, dg as withLocalProtectionDeadline } from "../guard-dashboard.js";
 async function connectorStatus(network, device, scope, signal) {
   const response = await fetchWithGuardAuth("/v1/agent-network/app-setup", {
     method: "POST",

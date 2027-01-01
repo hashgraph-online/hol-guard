@@ -49,9 +49,15 @@ impl Service {
                     .as_ref()
                     .is_some_and(|actor| actor.is_active());
             if matches!(input, Input::Discover {}) {
+                drop(state);
+                // Listed even while the worker starts; the call waits for it.
+                #[cfg(feature = "agent_network_mls")]
+                let asks = crate::context_assistance_engine::cluster_ask_offered(home);
+                #[cfg(not(feature = "agent_network_mls"))]
+                let asks = false;
                 return Ok(
                     json!({"schema":"guard-cigar-agent-data.v1","data_role":true,
-                    "result":{"available":ready,"tools":if ready { vec!["get_context_status"] } else { Vec::<&str>::new() }}}),
+                    "result":{"available":ready,"asks":asks,"tools":if ready { vec!["get_context_status"] } else { Vec::<&str>::new() }}}),
                 );
             }
             if !ready {

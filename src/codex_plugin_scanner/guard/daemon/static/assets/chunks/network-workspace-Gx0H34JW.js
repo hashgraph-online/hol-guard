@@ -1,9 +1,9 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-CHuG1bXM.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Aiod28Nk.js","assets/chunks/composer-BSaCe-6i.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-BS-MSjSw.js","assets/chunks/index-fYkcli2d.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-BQ7IxAIC.js","assets/chunks/network-cloud-connector-CyIdtWNT.js","assets/chunks/connect-guard-cloud-button-CwuvcfQj.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-B-_OGn6S.js","assets/chunks/network-thread-BLM-z1Rx.js","assets/chunks/release-notes-BQDDhrk9.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, A as ActionButton, B as BrandHero, i as BrandHeroFacts, k as Badge, m as harnessDisplayName, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, n as ask$1, p as parseContextScope, o as fetchContextData, f as fetchContextAssistance, q as createAgentNetwork, s as registerAgentNetworkAgent, t as fetchAgentNetworkAgents, v as fetchSettings, x as fetchAgentNetworkStatus, y as controlContextAssistance, r as reactExports, z as HiMiniCheck, S as SettingsSaveProofModal, D as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, E as updateAgentNetworkWork, F as fetchWithGuardAuth, G as normalizeHarnessSlug, I as isConnectableAppHarness, J as listContextAgentSessions, K as lazyWorkspace, L as AgentNetworkContextApprovalStaleError, M as prepareAgentNetworkContext, N as cancelAgentNetworkContextSend, O as submitAgentNetworkHookEffect, P as ConfirmDialog, Q as previewAgentNetworkContext, R as updateAgentNetworkContextProposal, U as HiMiniComputerDesktop, V as HiMiniArrowLeft, W as HiMiniChevronDown, X as applyAgentNetworkMembershipUpdate, Y as refreshAgentNetworkKeys, Z as listAgentNetworkMembershipUpdates, $ as createAgentNetworkJoinRequest, a0 as connectAgentNetworkRelay, a1 as prepareAgentNetworkInvite, a2 as clusterDevices, a3 as removeClusterDevice, a4 as HiMiniChevronRight, a5 as fetchAgentNetworkContextProposals, a6 as fetchAgentNetworkAudit, a7 as fetchAgentNetworkRecovery, a8 as NetworkUnavailable, a9 as acknowledgeAgentNetworkRecovery, aa as reactDomExports, ab as updateAgentNetworkAgent } from "../guard-dashboard.js";
-import { l as listFolders, c as cigarBusyHold, s as sameCigarPreferences, a as saveCigarPreference, b as activateAndVerifyCigar, d as loadCigarVersionsData, i as isCigarProofError, e as cigarSetupReason, C as CigarSetupError, f as CONNECTABLE_APPS, g as approvedNoteText, Q as QRCode } from "./index-fYkcli2d.js";
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-c-jbgaYh.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DYtp0r05.js","assets/chunks/composer-CWKrUrQK.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-CeF8gzLc.js","assets/chunks/index-IJb2pLle.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-DEShITz1.js","assets/chunks/network-cloud-connector-Dfw42wf_.js","assets/chunks/connect-guard-cloud-button-CwuvcfQj.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-Dvhf9r_c.js","assets/chunks/network-thread-7gfgnghi.js","assets/chunks/release-notes-CS57rGai.js"])))=>i.map(i=>d[i]);
+import { j as jsxRuntimeExports, A as ActionButton, B as BrandHero, i as BrandHeroFacts, k as Badge, m as harnessDisplayName, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, n as ask, p as parseContextScope, o as fetchContextData, f as fetchContextAssistance, q as createAgentNetwork, s as registerAgentNetworkAgent, t as fetchAgentNetworkAgents, v as fetchSettings, x as fetchAgentNetworkStatus, y as fetchWithGuardAuth, z as controlContextAssistance, r as reactExports, D as HiMiniCheck, S as SettingsSaveProofModal, E as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, F as updateAgentNetworkWork, G as normalizeHarnessSlug, I as isConnectableAppHarness, J as listContextAgentSessions, K as lazyWorkspace, L as AgentNetworkContextApprovalStaleError, M as prepareAgentNetworkContext, N as cancelAgentNetworkContextSend, O as submitAgentNetworkHookEffect, P as ConfirmDialog, Q as previewAgentNetworkContext, R as updateAgentNetworkContextProposal, U as HiMiniComputerDesktop, V as HiMiniArrowLeft, W as HiMiniChevronDown, X as applyAgentNetworkMembershipUpdate, Y as refreshAgentNetworkKeys, Z as listAgentNetworkMembershipUpdates, $ as createAgentNetworkJoinRequest, a0 as connectAgentNetworkRelay, a1 as prepareAgentNetworkInvite, a2 as clusterDevices, a3 as removeClusterDevice, a4 as HiMiniChevronRight, a5 as fetchAgentNetworkContextProposals, a6 as fetchAgentNetworkAudit, a7 as fetchAgentNetworkRecovery, a8 as NetworkUnavailable, a9 as acknowledgeAgentNetworkRecovery, aa as reactDomExports, ab as updateAgentNetworkAgent } from "../guard-dashboard.js";
+import { l as listFolders, c as cigarBusyHold, s as sameCigarPreferences, a as saveCigarPreference, b as activateAndVerifyCigar, d as loadCigarVersionsData, i as isCigarProofError, e as cigarSetupReason, C as CigarSetupError, f as CONNECTABLE_APPS, g as approvedNoteText, Q as QRCode } from "./index-IJb2pLle.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-CwuvcfQj.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
-import { r as readSwarm, e as enrollmentRef } from "./api-Aiod28Nk.js";
+import { r as readSwarm, e as enrollmentRef } from "./api-DYtp0r05.js";
 const providerLabels = /* @__PURE__ */ new Map([
   ["api", "API"],
   ["claude-code", "Claude Code"],
@@ -136,8 +136,8 @@ function NetworkStart({ navigate, installable, refresh }) {
     ] }),
     installable && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-sm leading-6 text-slate-600", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-3xl", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", children: "Want answers right here?" }),
-        " Install Codex or Oh My Pi on this computer and sign in to it. Guard can then start it for you."
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", children: "Want your AI apps to ask each other?" }),
+        " Install Codex or Oh My Pi on this computer and sign in to it, so there’s one that can answer."
       ] }),
       refresh && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: refresh, className: "min-h-11 font-medium text-blue-700 underline focus-visible:outline-2 focus-visible:outline-brand-blue", children: "I’ve installed it" })
     ] })
@@ -251,11 +251,11 @@ async function projectLimitHelp(signal, needed) {
     listContextWorkspaces(signal).catch(() => null)
   ]);
   const preferences = status?.effective_preferences;
-  const limit2 = preferences?.limits.max_active_workspaces;
+  const limit = preferences?.limits.max_active_workspaces;
   const count = scopes?.length ?? data?.active_scopes;
-  if (limit2 && count !== void 0 && count + needed > limit2) {
-    const action = limit2 < 8 ? " You can also raise Active workspaces in CIGAR under More settings." : "";
-    return `CIGAR has ${count} of ${limit2} project slots in use. Each app needs its own slot. Remove an unused project in CIGAR, then try again.${action}`;
+  if (limit && count !== void 0 && count + needed > limit) {
+    const action = limit < 8 ? " You can also raise Active workspaces in CIGAR under More settings." : "";
+    return `CIGAR has ${count} of ${limit} project slots in use. Each app needs its own slot. Remove an unused project in CIGAR, then try again.${action}`;
   }
   const saved = data?.saved_evidence;
   if (preferences?.storage.mode === "sqlite" && saved?.status === "saved" && saved.slots === saved.max_slots) {
@@ -310,7 +310,7 @@ async function setupClusterTeam(team, path, proof, signal, reuse = []) {
     if (!current || !unchanged(current) || current.length !== reuse.length) return "unknown";
   }
   if (missing.length) {
-    const result = await ask$1(
+    const result = await ask(
       "workspace-grant",
       {
         action: "grant_cluster_projects",
@@ -348,7 +348,7 @@ function projectSessions(sessions, started) {
   }
   return { ids, next };
 }
-const quickSteps = ["cluster", "apps", "notes", "send"];
+const quickSteps = ["cluster", "apps", "notes", "settings", "ask"];
 class QuickStop extends Error {
   constructor(message, open = false) {
     super(message);
@@ -361,7 +361,7 @@ async function ownCluster(run, signal) {
   const clusters = async () => (await fetchAgentNetworkStatus(signal)).local_networks ?? [];
   const arrived = async (before) => {
     const made = (await clusters()).filter((n) => !before.includes(n.network_id) && n.display_name === firstCluster);
-    if (made.length > 1) throw new QuickStop("More than one new Cluster is here. Choose one to ask your question in.", true);
+    if (made.length > 1) throw new QuickStop("More than one new Cluster is here. Choose one to connect your apps to.", true);
     return made[0]?.network_id;
   };
   if (!run.network) {
@@ -375,42 +375,11 @@ async function ownCluster(run, signal) {
       signal.throwIfAborted();
       run.network = await arrived(run.before);
     }
-    if (!run.network) throw new QuickStop("Guard couldn’t create your Cluster. Your question is still here.");
+    if (!run.network) throw new QuickStop("Guard couldn’t create your Cluster.");
   }
   const device = (await clusters()).find((n) => n.network_id === run.network)?.device_enrollment_ref;
   if (!device || !isDeviceRef(device)) throw new QuickStop("Your Cluster is saved, but this computer isn’t ready to use it yet. Try again in a moment.");
   run.device = device;
-}
-const unsaved = () => new QuickStop("Guard couldn’t save your question. It’s still here.");
-function draft(run, signal, update) {
-  return ask$1("workspace-access", {
-    action: "cluster_draft",
-    network_id: run.network,
-    device_ref: run.device,
-    ...update ? { update } : {}
-  }, void 0, signal);
-}
-async function readQuestion(run, signal) {
-  const current = await draft(run, signal);
-  if (current.unconfirmed === true) throw new QuickStop("Your question may already be on its way. Open your Cluster to check.", true);
-  if (typeof current.revision !== "string") throw unsaved();
-  const message = typeof current.message === "string" ? current.message : "";
-  const known = !message || message === run.message || message === run.draft?.message;
-  run.draft = { revision: current.revision, message };
-  if (!known) throw new QuickStop("A different question was saved here in another window. Try again to replace it with this one.");
-}
-async function saveQuestion(run, signal) {
-  if (!run.draft) await readQuestion(run, signal);
-  if (run.draft.message === run.message) return;
-  try {
-    const { revision } = await draft(run, signal, { revision: run.draft.revision, message: run.message });
-    if (typeof revision !== "string") throw unsaved();
-    run.draft = { revision, message: run.message };
-  } catch {
-    signal.throwIfAborted();
-    await readQuestion(run, signal);
-    if (run.draft.message !== run.message) throw unsaved();
-  }
 }
 async function addApps(run, signal) {
   let missed = false;
@@ -428,13 +397,13 @@ async function addApps(run, signal) {
     const here = (await fetchAgentNetworkAgents(signal)).items.filter((a) => a.network_id === run.network && a.state === "local").map((a) => a.provider);
     run.joined = run.apps.filter((app) => run.joined.includes(app) || here.includes(app));
   }
-  if (!run.joined.length) throw new QuickStop("Guard couldn’t add your apps to the Cluster.");
+  if (!run.joined.some((app) => run.helpers.includes(app))) throw new QuickStop("Guard couldn’t add your apps to the Cluster.");
 }
-function teamThatFits(apps, scopes, folder, limit2, expandable) {
+function teamThatFits(apps, scopes, folder, limit, expandable) {
   const reuse = reusableProjects(scopes, apps, folder);
   if (!reuse) return null;
   const missing = apps.filter((app) => !reuse.some((s) => s.app === app));
-  const room = limit2 - scopes.length;
+  const room = limit - scopes.length;
   if (missing.length <= room) return { apps, expand: false };
   if (expandable && !scopes.some((s) => s.app !== "dashboard") && missing.length <= 4 - scopes.length) return { apps, expand: true };
   const fit = apps.filter((app) => !missing.includes(app) || missing.indexOf(app) < room);
@@ -450,7 +419,7 @@ async function turnOnNotes(run, proof, signal) {
   const { features, storage, limits } = status.effective_preferences;
   const ready = status.effective_enabled && features.agent_context && features.shared_agents && storage.mode === "sqlite";
   const scopes = status.effective_enabled ? await readProjectStatus(listContextWorkspaces, signal) : [];
-  const team = teamThatFits(run.joined, scopes, starter, limits.max_active_workspaces, canExpand(status));
+  const team = teamThatFits(run.helpers.filter((app) => run.joined.includes(app)), scopes, starter, limits.max_active_workspaces, canExpand(status));
   if (!team) throw new QuickStop("Your agents are already busy with other projects. Open your Cluster to choose one of them, or free a project under Context.", true);
   const found = { folder: starter, apps: team.apps };
   if (ready && !team.expand) return found;
@@ -484,100 +453,87 @@ async function connectProjects(run, { folder, apps }, proof, signal) {
   if (!scopes || scopes === "unknown") throw new QuickStop("Guard couldn’t confirm your agents’ shared notes. Try again.");
   return scopes;
 }
-async function wentOut(run, signal) {
-  const thread = await conversation(run, signal);
-  if (!run.sent || !thread || thread.thread_id === run.sent.after || thread.message !== run.sent.message) return false;
-  if (run.sent.message !== run.message) throw new QuickStop("Your first question was already sent. Open your Cluster to see the answer, then ask this one.", true);
-  return true;
+async function appSetup(run, app, signal, body) {
+  const response = await fetchWithGuardAuth("/v1/agent-network/app-setup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(2e4)]),
+    body: JSON.stringify({ network_id: run.network, device_ref: run.device, app, ...body })
+  });
+  const data = await response.json();
+  if (data?.state === "approval_failed") throw new ContextAssistanceApiError("approval_gate_denied", "That didn’t match. Try again.");
+  return response.ok ? data : null;
 }
-async function conversation(run, signal) {
-  const { thread } = await ask$1("workspace", { action: "cluster_thread", network_id: run.network }, void 0, signal);
-  return thread;
-}
-async function ask(run, scopes, proof, signal) {
-  run.sent = { message: run.message, after: (await conversation(run, signal))?.thread_id };
-  try {
-    await ask$1("workspace-grant", {
-      action: "start_cluster_thread",
-      inboxes: null,
-      draft_revision: run.draft.revision,
-      network_id: run.network,
-      device_ref: run.device,
-      message: run.message,
-      attachment: null,
-      participants: scopes.map((s) => ["start:" + s.app, s.scope_id])
-    }, proof, signal);
-  } catch (cause) {
-    signal.throwIfAborted();
-    if (cause instanceof ContextAssistanceApiError && cause.code.startsWith("approval")) {
-      run.sent = void 0;
-      throw cause;
-    }
-    if (cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_resource_limit")) {
-      throw new QuickStop("Your agents are busy right now. Wait for one to finish, then try again.");
-    }
-    if (!await wentOut(run, signal).catch(() => false)) {
+async function addToSettings(run, proof, signal) {
+  for (const app of run.joined) {
+    if (run.ready.includes(app)) continue;
+    try {
+      const review = await appSetup(run, app, signal, { action: "preview" });
+      const done = review?.state === "review" ? await appSetup(run, app, signal, {
+        action: "apply",
+        review_id: review.review_id,
+        approval_password: proof?.currentPassword,
+        approval_totp_code: proof?.totpCode
+      }) : review;
+      if (done?.state === "saved" || done?.state === "configured") run.ready.push(app);
+    } catch (cause) {
       signal.throwIfAborted();
-      throw new QuickStop("Guard couldn’t confirm your question was sent. Open your Cluster to check.", true);
+      if (cause instanceof ContextAssistanceApiError) throw cause;
     }
   }
 }
-async function quickStart(run, proof, signal, onStep) {
+async function connectApps(run, proof, signal, onStep) {
   onStep("cluster");
   if (!run.device) await ownCluster(run, signal);
-  if (run.sent) {
-    if (await wentOut(run, signal)) return run.network;
-    await readQuestion(run, signal);
-    run.sent = void 0;
-  }
-  await saveQuestion(run, signal);
   onStep("apps");
   await addApps(run, signal);
   onStep("notes");
   const team = await turnOnNotes(run, proof, signal);
   signal.throwIfAborted();
-  const scopes = await connectProjects(run, team, proof, signal);
-  onStep("send");
-  await ask(run, scopes, proof, signal);
-  return run.network;
+  await connectProjects(run, team, proof, signal);
+  onStep("settings");
+  await addToSettings(run, proof, signal);
+  onStep("ask");
+  const allowed = await ask("workspace-grant", {
+    action: "allow_cluster_ask",
+    network_id: run.network,
+    device_ref: run.device,
+    workspace: team.folder,
+    apps: team.apps
+  }, proof, signal);
+  if (allowed.state !== "on") throw new QuickStop("Guard couldn’t let your apps ask this Cluster. Try again.");
+  return { network: run.network, missed: run.apps.filter((app) => !run.ready.includes(app)) };
 }
-const ideas = [
-  "Should I lease or buy a car?",
-  "Plan a week of easy dinners for two",
-  "Write a polite email asking for a refund"
-];
 const link = "min-h-11 font-medium text-blue-700 underline focus-visible:outline-2 focus-visible:outline-brand-blue";
-const limit = 4096;
-const bytes = (text) => new TextEncoder().encode(text).length;
+const settable = ["claude-code", "codex", "cursor", "omp", "gemini", "muse", "grok"];
+const appName = (app) => localName(app, harnessDisplayName(app));
+const appList = (apps, type = "conjunction") => new Intl.ListFormat("en", { type }).format(apps.map(appName));
 function reason(cause) {
-  return cause instanceof QuickStop || cause instanceof CigarSetupError || cause instanceof TypeError ? cigarSetupReason(cause, "") : "Guard couldn’t finish setting this up. Your question is still here, so you can try again.";
+  return cause instanceof QuickStop || cause instanceof CigarSetupError || cause instanceof TypeError ? cigarSetupReason(cause, "") : "Guard couldn’t finish connecting your apps. What’s done is saved, so you can try again.";
 }
-const stepText = (apps) => ({
+const stepText = {
   cluster: "Make your private Cluster",
-  apps: "Add " + apps,
-  notes: "Give them shared notes",
-  send: "Send your question"
-});
+  apps: "Bring in your apps",
+  notes: "Give them a shared notebook",
+  settings: "Add Guard to each app",
+  ask: "Let them ask each other"
+};
 function marker(index, at) {
   if (index < at) return "border-white bg-white text-brand-dark";
   return index === at ? "border-white motion-safe:animate-pulse" : "border-white/40";
 }
-function NetworkQuickStart({ apps, existing, navigate, manage, onStart, onLeave, onDone }) {
-  const names = new Intl.ListFormat("en").format(apps.map((app) => localName(app, harnessDisplayName(app))));
-  const several = apps.length > 1;
-  const [text, setText] = reactExports.useState("");
+function NetworkConnectApps({ helpers, found, existing, navigate, manage, onStart, onLeave, onDone }) {
+  const here = settable.filter((app) => helpers.includes(app) || found?.some((item) => item.harness === app));
+  const [skipped, setSkipped] = reactExports.useState([]);
+  const chosen = here.filter((app) => !skipped.includes(app));
+  const answering = chosen.filter((app) => helpers.includes(app));
   const [step, setStep] = reactExports.useState(null);
   const [error, setError] = reactExports.useState(null);
+  const [left, setLeft] = reactExports.useState([]);
   const [gate, setGate] = reactExports.useState(null);
   const [proofError, setProofError] = reactExports.useState(null);
   const run = reactExports.useRef(null);
-  const saved = reactExports.useRef(void 0);
   const network = existing?.network_id, device = existing?.device_enrollment_ref ?? void 0;
-  const field2 = reactExports.useRef(null);
-  const focusQuestion = reactExports.useCallback((node) => {
-    field2.current = node;
-    if (!network) return focusNetworkName(node);
-  }, [network]);
   const live = reactExports.useRef(null);
   const leave = reactExports.useRef(onLeave);
   reactExports.useEffect(() => {
@@ -589,20 +545,6 @@ function NetworkQuickStart({ apps, existing, navigate, manage, onStart, onLeave,
     setGate(null);
     leave.current();
   }, []);
-  reactExports.useEffect(() => {
-    if (!network || !device) return;
-    const controller = new AbortController();
-    void ask$1("workspace-access", { action: "cluster_draft", network_id: network, device_ref: device }, void 0, controller.signal).then(({ revision, message: message2, unconfirmed }) => {
-      if (typeof message2 !== "string" || typeof revision !== "string") return;
-      if (message2 && (run.current || field2.current?.value)) return;
-      if (unconfirmed !== true) saved.current = { revision, message: message2 };
-      if (message2) setText(message2);
-    }).catch(() => {
-    });
-    return () => controller.abort();
-  }, [network, device]);
-  const message = text.trim();
-  const tooLong = bytes(message) > limit;
   function stop(cause) {
     const open = cause instanceof QuickStop && cause.open;
     setError({ open, message: reason(cause) });
@@ -615,10 +557,13 @@ function NetworkQuickStart({ apps, existing, navigate, manage, onStart, onLeave,
     setProofError(null);
     setStep("cluster");
     try {
-      const id = await quickStart(run.current, proof, signal, (next) => {
+      const done = await connectApps(run.current, proof, signal, (next) => {
         if (!signal.aborted) setStep(next);
       });
-      if (!signal.aborted) onDone(id);
+      if (signal.aborted) return;
+      if (!done.missed.length) return onDone(done.network);
+      setLeft(done.missed);
+      setStep(null);
     } catch (cause) {
       if (signal.aborted) return;
       if (!isCigarProofError(cause)) return stop(cause);
@@ -635,12 +580,12 @@ function NetworkQuickStart({ apps, existing, navigate, manage, onStart, onLeave,
   }
   async function start(event) {
     event.preventDefault();
-    if (step) return;
-    if (!message || tooLong) return field2.current?.focus();
+    if (step || !answering.length) return;
     setError(null);
     setStep("checking");
     const last = run.current;
-    run.current = last ? { ...last, message } : { message, apps, joined: [], network, device, draft: saved.current };
+    run.current = { joined: [], ready: [], network, device, ...last, apps: chosen, helpers: answering };
+    run.current.joined = run.current.joined.filter((app) => chosen.includes(app));
     onStart();
     const controller = live.current = new AbortController();
     try {
@@ -654,23 +599,31 @@ function NetworkQuickStart({ apps, existing, navigate, manage, onStart, onLeave,
     }
   }
   const working = step !== null && step !== "checking";
-  const labels2 = stepText(names);
   const at = working ? quickSteps.indexOf(step) : -1;
   const made = run.current?.network;
-  const idle = error ? "Try again" : "Start";
-  const does = `${existing ? "Adds" : "Makes a private Cluster on this computer, adds"} ${names} and turns on the notes ${several ? "they share" : "it keeps"}. The notes live in a folder called Guard Cluster in your home folder.`;
+  const idle = error ? "Try again" : "Connect my apps";
+  const names = appList(chosen);
+  const does = `${existing ? "Guard" : "Guard makes a private Cluster on this computer,"} adds itself to the settings of ${names} and backs up each settings file first. Those apps can then ask questions, and ${appList(answering)} can answer. Shared notes live in a folder called Guard Cluster in your home folder.`;
+  if (left.length) return /* @__PURE__ */ jsxRuntimeExports.jsxs(BrandHero, { tone: "setup", liveLabel: "Almost done", compact: true, markOnSmall: "inline", labelledBy: "connect-apps", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("h2", { id: "connect-apps", ref: focusNetworkName, tabIndex: -1, className: "guard-hero-title max-w-xl pr-12 text-3xl font-semibold tracking-tight outline-none sm:text-4xl lg:pr-0", children: [
+      "Your Cluster is ready. ",
+      appList(left),
+      " ",
+      left.length > 1 ? "need" : "needs",
+      " a hand."
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-xl text-base leading-7 text-white/85", children: [
+      "Guard couldn’t safely change ",
+      left.length > 1 ? "their" : "its",
+      " settings, so it left them alone. You can add Guard there yourself under Agents.",
+      left.length < chosen.length && " Everything else is connected."
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-hero-ctas flex flex-wrap gap-3", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { "data-primary": "true", onClick: () => onDone(made), children: "Open your Cluster" }) })
+  ] });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(BrandHero, { tone: working ? "clear" : "setup", liveLabel: working ? "Connecting" : names + " found", compact: true, markOnSmall: "inline", labelledBy: "quick-start", children: working ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("h2", { id: "quick-start", ref: focusNetworkName, tabIndex: -1, className: "guard-hero-title pr-12 text-3xl font-semibold tracking-tight outline-none sm:text-4xl lg:pr-0", children: [
-        "Getting your ",
-        several ? "agents" : "agent",
-        " together"
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "line-clamp-3 max-w-2xl text-base leading-7 text-white/85 [overflow-wrap:anywhere]", children: [
-        "“",
-        message,
-        "”"
-      ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(BrandHero, { tone: working ? "clear" : "setup", liveLabel: working ? "Connecting" : `${here.length} ${here.length === 1 ? "app" : "apps"} found`, compact: true, markOnSmall: "inline", labelledBy: "connect-apps", children: working ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "connect-apps", ref: focusNetworkName, tabIndex: -1, className: "guard-hero-title pr-12 text-3xl font-semibold tracking-tight outline-none sm:text-4xl lg:pr-0", children: "Introducing your apps to each other" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-2xl text-base leading-7 text-white/85", children: names }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "max-w-md space-y-1", children: quickSteps.map((id, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "li",
         {
@@ -679,7 +632,7 @@ function NetworkQuickStart({ apps, existing, navigate, manage, onStart, onLeave,
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": "true", className: "grid size-6 shrink-0 place-items-center rounded-full border " + marker(index, at), children: index < at ? /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCheck, { className: "size-4" }) : index === at && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "size-2 rounded-full bg-white" }) }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-              labels2[id],
+              stepText[id],
               index < at && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: ", done" })
             ] })
           ]
@@ -688,74 +641,51 @@ function NetworkQuickStart({ apps, existing, navigate, manage, onStart, onLeave,
       )) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "text-sm text-white/80", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "sr-only", children: [
-          labels2[step],
+          stepText[step],
           ". "
         ] }),
         step === "notes" ? "The first time can take a minute. Keep this window open." : "Keep this window open."
       ] })
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (event) => void start(event), className: "space-y-5", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "quick-start", className: "guard-hero-title max-w-xl pr-12 text-3xl font-semibold tracking-tight sm:text-4xl lg:pr-0", children: several ? "Ask once. Your AI apps answer together." : "Ask a question. Get an answer right here." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-xl text-base leading-7 text-white/85", children: [
-          names,
-          " ",
-          several ? "are" : "is",
-          " on this computer. Type what you need and Guard sets up the rest."
-        ] })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "connect-apps", ref: existing ? void 0 : focusNetworkName, tabIndex: -1, className: "guard-hero-title max-w-xl pr-12 text-3xl font-semibold tracking-tight outline-none sm:text-4xl lg:pr-0", children: here.length > 1 ? "Your AI apps can work together now." : "Get a second opinion from your AI." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-xl text-base leading-7 text-white/85", children: "Keep using the apps you have. Ask in any of them, and your Cluster brings the answers back to you there." })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: "quick-question", className: "mb-2 block text-sm font-semibold", children: "What do you need help with?" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "textarea",
-          {
-            id: "quick-question",
-            ref: focusQuestion,
-            rows: 3,
-            value: text,
-            readOnly: step !== null,
-            "aria-invalid": tooLong || void 0,
-            "aria-describedby": tooLong ? "quick-long" : void 0,
-            onChange: (event) => setText(event.target.value),
-            onKeyDown: (event) => {
-              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) event.currentTarget.form?.requestSubmit();
-            },
-            className: "block w-full max-w-2xl resize-y rounded-lg border border-white/40 bg-white p-3 text-base leading-7 text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          }
-        ),
-        tooLong && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "quick-long", role: "alert", className: "mt-2 text-sm", children: "That’s too long to send at once. Shorten it a little." }),
-        !text && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "group", "aria-label": "Ideas to try", className: "mt-3 flex max-w-2xl flex-wrap gap-2", children: ideas.map((idea) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "button",
-          {
-            type: "button",
-            onClick: () => {
-              setText(idea);
-              field2.current?.focus();
-            },
-            className: "min-h-11 rounded-lg border border-white/30 px-3 py-2 text-left text-sm text-white/90 transition-colors duration-150 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
-            children: idea
-          },
-          idea
-        )) })
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: step !== null, className: "max-w-xl", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "mb-2 text-sm font-semibold", children: "Apps to connect" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "divide-y divide-white/15 border-y border-white/15", children: here.map((app) => /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-12 cursor-pointer items-center gap-3 py-2", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "input",
+            {
+              type: "checkbox",
+              checked: !skipped.includes(app),
+              className: "size-5 shrink-0 accent-brand-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
+              onChange: (event) => setSkipped(event.target.checked ? skipped.filter((id) => id !== app) : [...skipped, app])
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex-1 font-medium", children: appName(app) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm text-white/75", children: helpers.includes(app) ? "Asks and answers" : "Asks" })
+        ] }, app)) }),
+        !answering.length && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "mt-2 text-sm", children: [
+          "Keep ",
+          appList(helpers, "disjunction"),
+          " so someone can answer."
+        ] })
       ] }),
       error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "max-w-2xl rounded-lg bg-white p-3 text-sm leading-6 text-brand-dark", children: error.message }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "guard-hero-ctas flex flex-wrap gap-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", "data-primary": "true", disabled: step !== null, children: step ? "Checking…" : idle }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", "data-primary": "true", disabled: step !== null || !answering.length, children: step ? "Checking…" : idle }),
         error && (made || error.open) ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => onDone(made), children: made ? "Open your Cluster" : "See your Clusters" }) : !existing && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => navigate("/clusters/join"), children: "Join a Cluster" })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-2xl text-sm leading-6 text-white/80", children: [
-        several ? "Each app sends your question to its own AI service." : names + " sends your question to its own AI service.",
-        " ",
-        several ? "They" : "It",
-        " can’t open your files from here. Nobody else sees the conversation unless you invite them."
-      ] })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-2xl text-sm leading-6 text-white/80", children: "Each answering app sends the question to its own AI service. It sees only the question, not your files. Nobody else sees the conversation unless you share it." })
     ] }) }),
     !working && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-sm leading-6 text-slate-600", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-3xl", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", children: "What Start does." }),
+      !!answering.length && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "max-w-3xl", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", children: "What this changes." }),
         " ",
         does
       ] }),
-      network && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => onDone(network), className: link, children: "Choose agents yourself" }),
+      network && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => onDone(network), className: link, children: "Not now" }),
       !existing && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-x-6", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => navigate("/clusters/new"), className: link, children: "Set it up step by step instead" }),
         manage && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: manage, className: link, children: "Devices and agents" })
@@ -767,9 +697,9 @@ function NetworkQuickStart({ apps, existing, navigate, manage, onStart, onLeave,
         open: gate !== null,
         mode: "verify-save",
         gate,
-        title: several ? "Start your agents" : "Start your agent",
-        confirmLabel: "Start",
-        detail: does + " Then it sends your question.",
+        title: "Connect your apps",
+        confirmLabel: "Connect",
+        detail: does,
         error: proofError,
         pending: false,
         onCancel: () => {
@@ -781,9 +711,9 @@ function NetworkQuickStart({ apps, existing, navigate, manage, onStart, onLeave,
     )
   ] });
 }
-function FirstCluster({ status, navigate, refresh, manage, ...run }) {
-  const apps = status?.startable_apps;
-  return apps?.length && status?.enrollment_auth === "cloud_dpop_v1" ? /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkQuickStart, { apps, navigate, manage, ...run }) : /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkStart, { navigate, installable: !!apps && !apps.length, refresh });
+function FirstCluster({ status, found, navigate, refresh, manage, ...run }) {
+  const helpers = status?.startable_apps;
+  return helpers?.length && status?.enrollment_auth === "cloud_dpop_v1" ? /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkConnectApps, { helpers, found, navigate, manage, ...run }) : /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkStart, { navigate, installable: !!helpers && !helpers.length, refresh });
 }
 const PICKER_INTENT = "add-local-agent";
 function useClusterAgentPicker(route, isCluster, canFocus, workspace, navigate, showAgents) {
@@ -838,13 +768,13 @@ const decisionLabels = /* @__PURE__ */ new Map([
   ["recovery_acknowledged:ready", "Acknowledged recovery"]
 ]);
 function ClusterHistory({ items }) {
-  const [limit2, setLimit] = reactExports.useState(25);
+  const [limit, setLimit] = reactExports.useState(25);
   if (!items.length) return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-sm leading-6", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold text-brand-dark", children: "Nothing here yet" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-xl text-slate-600", children: "When you approve, decline or remove something in a Cluster, Guard records it here." })
   ] });
   const occurrences = /* @__PURE__ */ new Map();
-  const rows = items.slice(-limit2).reverse().map((event) => {
+  const rows = items.slice(-limit).reverse().map((event) => {
     const id = event.event_id + ":" + event.at;
     const count = occurrences.get(id) ?? 0;
     occurrences.set(id, count + 1);
@@ -870,7 +800,7 @@ function ClusterHistory({ items }) {
         ] })
       ] })
     ] }, key)) }),
-    items.length > limit2 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setLimit(limit2 + 25), children: "Show older decisions" })
+    items.length > limit && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setLimit(limit + 25), children: "Show older decisions" })
   ] });
 }
 function NetworkAgentRecord({ agent, change, cluster, inCluster }) {
@@ -997,7 +927,7 @@ function NetworkAgentRecord({ agent, change, cluster, inCluster }) {
     ] })
   ] });
 }
-const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-CHuG1bXM.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
+const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-c-jbgaYh.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
 const controls = {
   awaiting_approval: ["cancel"],
   approved: ["cancel"],
@@ -1251,9 +1181,9 @@ const inviteFields = {
 function validFields(value, limits) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   if (Object.keys(value).length !== Object.keys(limits).length) return false;
-  return Object.entries(limits).every(([key, limit2]) => {
+  return Object.entries(limits).every(([key, limit]) => {
     const field2 = value[key];
-    return typeof field2 === "string" && field2.length > 0 && field2.length <= limit2;
+    return typeof field2 === "string" && field2.length > 0 && field2.length <= limit;
   });
 }
 const maxInviteLength = 260 * 1024;
@@ -1475,7 +1405,7 @@ function useExpired(deadline) {
   });
   return expired;
 }
-function TransferInput({ id, label: label2, limit: limit2, value, disabled, onChange }) {
+function TransferInput({ id, label: label2, limit, value, disabled, onChange }) {
   const [reading, setReading] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
   const manual = reactExports.useRef(null);
@@ -1484,7 +1414,7 @@ function TransferInput({ id, label: label2, limit: limit2, value, disabled, onCh
     if (fallback) manual.current?.querySelector("textarea")?.focus();
   }, [fallback]);
   function accept(text) {
-    const oversized = text.length > limit2 || new Blob([text]).size > limit2;
+    const oversized = text.length > limit || new Blob([text]).size > limit;
     if (!oversized && /(?:^|[\s"])(?:hol_pair_|agent:[a-f0-9]{32})/.test(text)) {
       onChange("");
       setError("This is a connection code. Keep it private. Ask the sender for “" + label2 + "” instead.");
@@ -1498,8 +1428,8 @@ function TransferInput({ id, label: label2, limit: limit2, value, disabled, onCh
     if (!target || reading || disabled) return;
     onChange("");
     setError("");
-    if (file && (file.size > limit2 || !file.size)) {
-      setError(`Choose a nonempty file up to ${limit2.toLocaleString()} bytes.`);
+    if (file && (file.size > limit || !file.size)) {
+      setError(`Choose a nonempty file up to ${limit.toLocaleString()} bytes.`);
       return;
     }
     setReading(true);
@@ -1548,7 +1478,7 @@ function TransferInput({ id, label: label2, limit: limit2, value, disabled, onCh
           rows: 3,
           onPaste: (event) => {
             const text = event.clipboardData.getData("text/plain");
-            if (text.length > limit2 || new Blob([text]).size > limit2) {
+            if (text.length > limit || new Blob([text]).size > limit) {
               event.preventDefault();
               accept(text);
             }
@@ -1900,8 +1830,8 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
   const invitation = reactExports.useRef(false);
   const [requesting, requestApproval] = reactExports.useState(false);
   const [selected, select] = reactExports.useState("");
-  const [draft2, rename] = reactExports.useState();
-  const name = draft2 ?? (suggestion && !suggestion.includes("@") && suggestion.length <= 80 ? suggestion.trim() : "");
+  const [draft, rename] = reactExports.useState();
+  const name = draft ?? (suggestion && !suggestion.includes("@") && suggestion.length <= 80 ? suggestion.trim() : "");
   const [revision, reload] = reactExports.useState(0);
   const [busy, setBusy] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
@@ -1911,7 +1841,7 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
   const label2 = profileLabels(approved);
   const problem = workNameProblem(name);
   const needsApproval = page && !first && !approved.length;
-  useNetworkDraft(!listed && !paired && (busy || (!page || first) && !!draft2?.trim()));
+  useNetworkDraft(!listed && !paired && (busy || (!page || first) && !!draft?.trim()));
   const focusOnOpen = Boolean(continueLabel || skip);
   reactExports.useEffect(() => {
     if (focusOnOpen) heading.current?.focus();
@@ -2088,8 +2018,8 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
     !consent && !invitation.current && network && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: inactive || busy, onClick: () => showListed(true), children: "Reconnect a listed agent" })
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BS-MSjSw.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BS-MSjSw.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CeF8gzLc.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CeF8gzLc.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
 const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster, network, receipt) {
@@ -2858,7 +2788,7 @@ function saveConfirmation(confirmation) {
 let enrollmentVersion = 0;
 const LocalTask = lazyWorkspace(
   "swarm-workspace",
-  () => __vitePreload(() => import("./swarm-workspace-B-_OGn6S.js"), true ? __vite__mapDeps([16,1,2,5,6,7,3]) : void 0).then((m) => ({ default: m.LocalTask })),
+  () => __vitePreload(() => import("./swarm-workspace-Dvhf9r_c.js"), true ? __vite__mapDeps([16,1,2,5,6,7,3]) : void 0).then((m) => ({ default: m.LocalTask })),
   () => /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", children: [
     "The task form couldn’t load. Finish your edits before reloading Guard. ",
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => window.location.reload(), children: "Reload Guard" })
@@ -3725,34 +3655,34 @@ function DeliveryCard({ message, receipt, state, expiresAt, unavailable, reply, 
     !unavailable && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: expiresAt })
   ] });
 }
-async function sha256(bytes2) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes2);
+async function sha256(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 const initialWork = { mode: "plan", budget: "", minutes: 60, digest: "" };
 function validBudget(value) {
   return /^[1-9][0-9]*$/.test(value) && Number(value) <= 86400;
 }
-function validWork(draft2, epoch) {
-  return Number.isSafeInteger(epoch) && Number(epoch) >= 0 && /^[a-f0-9]{64}$/.test(draft2.digest) && validBudget(draft2.budget) && [15, 60, 240, 1440].includes(draft2.minutes);
+function validWork(draft, epoch) {
+  return Number.isSafeInteger(epoch) && Number(epoch) >= 0 && /^[a-f0-9]{64}$/.test(draft.digest) && validBudget(draft.budget) && [15, 60, 240, 1440].includes(draft.minutes);
 }
-async function workDocument(draft2, epoch, network, recipient) {
-  if (!validWork(draft2, epoch)) throw new Error("Check the pack, budget and Cluster keys.");
+async function workDocument(draft, epoch, network, recipient) {
+  if (!validWork(draft, epoch)) throw new Error("Check the pack, budget and Cluster keys.");
   const packageId = crypto.randomUUID().replaceAll("-", "");
-  const expiresAt = new Date(Date.now() + draft2.minutes * 6e4).toISOString();
+  const expiresAt = new Date(Date.now() + draft.minutes * 6e4).toISOString();
   const identity = JSON.stringify(["guard-work-cancel/v1", network, epoch, recipient, packageId]);
   const request = {
     schema_version: "guard-agent-network-work/v1",
     work_id: packageId,
-    mode: draft2.mode,
-    capability_pack_digest: draft2.digest,
-    budget_units: Number(draft2.budget),
+    mode: draft.mode,
+    capability_pack_digest: draft.digest,
+    budget_units: Number(draft.budget),
     deadline_at: expiresAt,
     cancellation_digest: await sha256(new TextEncoder().encode(identity).buffer)
   };
   return { packageId, expiresAt, disclosure: "work-request-v1", text: JSON.stringify({ epoch, request }) };
 }
-function WorkFields({ draft: draft2, onChange }) {
+function WorkFields({ draft, onChange }) {
   const [error, setError] = reactExports.useState("");
   const sequence = reactExports.useRef(0);
   reactExports.useEffect(() => () => {
@@ -3782,7 +3712,7 @@ function WorkFields({ draft: draft2, onChange }) {
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 sm:col-span-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose the pack agreed with your recipient. Only its SHA-256 digest is shared. The recipient must approve the work locally." }),
-      draft2.digest && /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all text-xs", children: draft2.digest }),
+      draft.digest && /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all text-xs", children: draft.digest }),
       error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1", children: [
@@ -3793,16 +3723,16 @@ function WorkFields({ draft: draft2, onChange }) {
           inputMode: "numeric",
           className: field2,
           maxLength: 16,
-          value: draft2.budget,
-          "aria-invalid": !!draft2.budget && !validBudget(draft2.budget),
+          value: draft.budget,
+          "aria-invalid": !!draft.budget && !validBudget(draft.budget),
           onChange: (e) => onChange({ budget: e.target.value })
         }
       ),
-      draft2.budget && !validBudget(draft2.budget) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", children: "Enter a whole number from 1 to 86,400." })
+      draft.budget && !validBudget(draft.budget) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", children: "Enter a whole number from 1 to 86,400." })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1", children: [
       "Deadline",
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: field2, value: draft2.minutes, onChange: (e) => onChange({ minutes: Number(e.target.value) }), children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: field2, value: draft.minutes, onChange: (e) => onChange({ minutes: Number(e.target.value) }), children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "15", children: "15 minutes" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "60", children: "1 hour" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "240", children: "4 hours" }),
@@ -4064,15 +3994,15 @@ function SenderFields({ profiles, sender, setSender, loadingNames, loadNames, la
 }
 class DraftError extends Error {
 }
-function NetworkContextComposer({ ask: ask2, projectsLoading = false, unavailableStatus, answer, request, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, proposals = [], pendingSends = [], workspaces, setupProject, gate, onOutboxChange }) {
+function NetworkContextComposer({ ask: ask$1, projectsLoading = false, unavailableStatus, answer, request, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, proposals = [], pendingSends = [], workspaces, setupProject, gate, onOutboxChange }) {
   const id = reactExports.useId();
   const composer = reactExports.useRef(null);
-  const [recipient, setRecipient] = reactExports.useState(ask2);
+  const [recipient, setRecipient] = reactExports.useState(ask$1);
   const [text, setText] = reactExports.useState(answer ?? request ?? "");
   const [quote, setQuote] = reactExports.useState();
   const expired = useExpired(Date.parse(quote?.expires ?? ""));
-  const [project, setProject] = useSendingProject(!!ask2, text, projectsLoading, workspaces);
-  const [question, setQuestion] = reactExports.useState(!!ask2 || !!request && !answer);
+  const [project, setProject] = useSendingProject(!!ask$1, text, projectsLoading, workspaces);
+  const [question, setQuestion] = reactExports.useState(!!ask$1 || !!request && !answer);
   const outgoing = followUp(text, quote, question === "owner") ?? "";
   const [work, setWork] = reactExports.useState(null);
   const [envelope, setEnvelope] = reactExports.useState(null);
@@ -4123,8 +4053,8 @@ function NetworkContextComposer({ ask: ask2, projectsLoading = false, unavailabl
     }
   }, [text, recipients.length]);
   reactExports.useLayoutEffect(() => {
-    if (ask2) document.getElementById(id + "-note")?.focus();
-  }, [ask2, id]);
+    if (ask$1) document.getElementById(id + "-note")?.focus();
+  }, [ask$1, id]);
   const previousReceipt = reactExports.useRef(receipt);
   reactExports.useLayoutEffect(() => {
     if ((receipt || previousReceipt.current) && document.activeElement === document.body) {
@@ -4268,7 +4198,7 @@ function NetworkContextComposer({ ask: ask2, projectsLoading = false, unavailabl
           text: outgoing
         };
         if (!stillReviewed()) return;
-        const draft2 = await prepareAgentNetworkContext({ networkId, recipientKeyId, sender, ...content }).catch((error2) => {
+        const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, sender, ...content }).catch((error2) => {
           if (sender) throw new DraftError("Guard couldn’t prepare this message. Check your work name, project and Cluster keys. Refresh names if your profile changed.");
           throw error2;
         });
@@ -4276,7 +4206,7 @@ function NetworkContextComposer({ ask: ask2, projectsLoading = false, unavailabl
           onOutboxChange?.();
           return;
         }
-        packet = draft2.envelope;
+        packet = draft.envelope;
         if (currentEpoch.current !== epoch || epoch != null && packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
           throw new DraftError("Cluster keys changed. Refresh the Cluster before sending.");
         }
@@ -4291,7 +4221,7 @@ function NetworkContextComposer({ ask: ask2, projectsLoading = false, unavailabl
         resetSend();
         throw new DraftError("Guard couldn’t identify this message. Prepare it again.");
       }
-      const approved = await ask$1("workspace-grant", {
+      const approved = await ask("workspace-grant", {
         action: "approve_network_context_send",
         scope_id: workspace.scope_id,
         recipient_uaid: chosen.uaid,
@@ -4616,8 +4546,8 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BS-MSjSw.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-function NetworkContextPanel({ ask: ask2, unavailableStatus, answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CeF8gzLc.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+function NetworkContextPanel({ ask: ask$1, unavailableStatus, answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
   const [busy, setBusy] = reactExports.useState(null);
@@ -4637,7 +4567,7 @@ function NetworkContextPanel({ ask: ask2, unavailableStatus, answer, request, in
   const projectsRequest = reactExports.useRef(null);
   const selectId = reactExports.useId();
   const projectPicker = reactExports.useRef(null);
-  const draft2 = reactExports.useRef(null);
+  const draft = reactExports.useRef(null);
   const [discard, setDiscard] = reactExports.useState(false);
   const reply = reactExports.useRef(null);
   const restorePicker = reactExports.useRef(false);
@@ -4737,7 +4667,7 @@ function NetworkContextPanel({ ask: ask2, unavailableStatus, answer, request, in
     setBusy(packageId);
     setError(null);
     try {
-      const result = await ask$1("workspace-grant", {
+      const result = await ask("workspace-grant", {
         action: "admit_network_context",
         scope_id: destination,
         package_id: packageId,
@@ -4828,12 +4758,12 @@ function NetworkContextPanel({ ask: ask2, unavailableStatus, answer, request, in
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       NetworkContextComposer,
       {
-        ask: ask2,
+        ask: ask$1,
         unavailableStatus,
         projectsLoading: projectStatus !== "ready",
         request,
         answer,
-        draftRef: draft2,
+        draftRef: draft,
         replyRef: reply,
         epoch,
         rekeyRequired,
@@ -4884,8 +4814,8 @@ function NetworkContextPanel({ ask: ask2, unavailableStatus, answer, request, in
     hasQuarantine && scopes.length === 0 && (needsProject || projectStatus !== "ready") && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-slate-600", children: projectHint }),
       canChoose && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", disabled: busy !== null || confirm !== null, onClick: () => {
-        if (draft2.current === "draft") setDiscard(true);
-        else if (draft2.current === "empty") chooseAgent();
+        if (draft.current === "draft") setDiscard(true);
+        else if (draft.current === "empty") chooseAgent();
       }, children: "Choose an agent" }),
       canChoose && discard && /* @__PURE__ */ jsxRuntimeExports.jsx(
         ConfirmDialog,
@@ -4898,7 +4828,7 @@ function NetworkContextPanel({ ask: ask2, unavailableStatus, answer, request, in
           onCancel: () => setDiscard(false),
           onConfirm: () => {
             setDiscard(false);
-            if (draft2.current && draft2.current !== "busy" && busy === null && !confirm) chooseAgent();
+            if (draft.current && draft.current !== "busy" && busy === null && !confirm) chooseAgent();
           }
         }
       ),
@@ -5112,7 +5042,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired, picker })
   const [page, setPage] = reactExports.useState();
   const [devices, setDevices] = reactExports.useState();
   const [provider, setProvider] = reactExports.useState();
-  const [draft2, setName] = reactExports.useState();
+  const [draft, setName] = reactExports.useState();
   const resume = reactExports.useRef(void 0);
   const [edit, setEdit] = reactExports.useState();
   const returnFocus = reactExports.useRef(null);
@@ -5130,8 +5060,8 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired, picker })
   const suggestion = cloudProfile?.display_name?.trim() ?? "";
   const target = edit && "rename" in edit ? page?.profiles.find((p) => p.id === edit.rename) : void 0;
   const original = target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
-  const name = draft2 ?? original;
-  useNetworkDraft(!!draft2?.trim() && (!page || draft2.trim() !== original));
+  const name = draft ?? original;
+  useNetworkDraft(!!draft?.trim() && (!page || draft.trim() !== original));
   const duplicate = page?.profiles.some((p) => p.id !== target?.id && p.name.normalize("NFC") === name.trim().normalize("NFC"));
   const problem = workNameProblem(name) || (duplicate ? "You already have a profile with this name. Choose a different name." : "");
   const canSave = !pending && !!name.trim() && !problem && name.trim() !== target?.name;
@@ -6885,28 +6815,32 @@ function RosterRow({ agent, label: label2, manageApp }) {
     ] })
   ] });
 }
-function useFirstQuestion(route, status, network, roster) {
-  const possible = !!network && !network.mls_epoch_update_required && !network.context_recipients?.length && status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(network.device_enrollment_ref) && !!status.startable_apps?.length;
+function useFirstConnect(route, status, network, roster) {
+  const possible = !!network && !network.mls_epoch_update_required && status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(network.device_enrollment_ref) && !!status.startable_apps?.length;
   const [running, setRunning] = reactExports.useState();
   const [settled, setSettled] = reactExports.useState();
   const [emptyRoute, setEmptyRoute] = reactExports.useState();
+  const [wanted, setWanted] = reactExports.useState();
   let confirmed = emptyRoute;
   if (roster) confirmed = roster.length ? void 0 : route;
   if (confirmed !== emptyRoute) setEmptyRoute(confirmed);
   const busy = running === route;
+  const empty = confirmed === route && settled !== route && !network?.context_recipients?.length;
   return {
     running: busy,
-    asking: busy || possible && confirmed === route && settled !== route,
+    connecting: busy || possible && (wanted === route || empty),
+    connect: possible ? () => setWanted(route) : void 0,
     onStart: () => setRunning(route),
     onLeave: () => setRunning(void 0),
-    /** Shows the ordinary conversation on that page from now on. */
+    /** Shows the ordinary page from now on. */
     settle: (page) => {
       setRunning(void 0);
+      setWanted(void 0);
       setSettled(page);
     }
   };
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-BLM-z1Rx.js"), true ? __vite__mapDeps([17,1,2,10,11,18,13,14,15,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-7gfgnghi.js"), true ? __vite__mapDeps([17,1,2,10,11,18,13,14,15,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -7021,7 +6955,7 @@ function NetworkWorkspace(props) {
   const rosterVisible = status?.enabled !== false && (activeTab === "agents" || activeTab === "swarm" && !!selectedNetwork);
   const [rosterState, setRosterState] = reactExports.useState("loading");
   const [rosterRevision, setRosterRevision] = reactExports.useState(0);
-  const first = useFirstQuestion(route, status, savedNetwork, selectedNetwork && rosterState === "ready" ? roster : void 0), { asking } = first;
+  const first = useFirstConnect(route, status, savedNetwork, selectedNetwork && rosterState === "ready" ? roster : void 0), { connecting } = first;
   const refreshNetworkStatus = reactExports.useCallback(() => {
     const request = ++collectionRequests.current.status;
     return fetchAgentNetworkStatus().then((value) => {
@@ -7253,8 +7187,8 @@ function NetworkWorkspace(props) {
   }
   if (destinations.length) return /* @__PURE__ */ jsxRuntimeExports.jsx(AgentDestinationPage, { status, open: openAgentPicker, back: () => setSection({ route, tab: "activity" }) });
   const creatingNetwork = route === "/clusters/new", setup = creatingNetwork || route === "/clusters/join";
-  const asksFirst = !!status?.startable_apps?.length, canStart = status?.enabled && !statusUnavailable && !status.recovery_required;
-  const firstUse = route === "/clusters" && activeTab === "activity" && (first.running || status?.enabled && (!statusUnavailable || asksFirst) && !status.recovery_required && !hasCluster);
+  const connectsFirst = !!status?.startable_apps?.length, canStart = status?.enabled && !statusUnavailable && !status.recovery_required;
+  const firstUse = route === "/clusters" && activeTab === "activity" && (first.running || status?.enabled && (!statusUnavailable || connectsFirst) && !status.recovery_required && !hasCluster);
   const quickRun = { onStart: first.onStart, onLeave: first.onLeave, onDone: (id) => void refreshNetworkStatus().then(() => {
     first.settle(id ? `/clusters/${encodeURIComponent(id)}` : "");
     setRosterRevision((v) => v + 1);
@@ -7314,7 +7248,7 @@ function NetworkWorkspace(props) {
         actions: startActions
       }
     ),
-    !(firstUse && asksFirst) && /* @__PURE__ */ jsxRuntimeExports.jsx(
+    !(firstUse && connectsFirst) && /* @__PURE__ */ jsxRuntimeExports.jsx(
       ClusterTabs,
       {
         scoped: !!routeNetworkId,
@@ -7325,7 +7259,7 @@ function NetworkWorkspace(props) {
       }
     ),
     notices,
-    firstUse && /* @__PURE__ */ jsxRuntimeExports.jsx(FirstCluster, { status, navigate: props.onNavigate, refresh: refreshNetworkStatus, manage: () => openTab("agents"), ...quickRun }),
+    firstUse && /* @__PURE__ */ jsxRuntimeExports.jsx(FirstCluster, { status, found: props.localApps, navigate: props.onNavigate, refresh: refreshNetworkStatus, manage: () => openTab("agents"), ...quickRun }),
     !routeNetworkId && activeTab === "activity" && !firstUse && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Your Clusters", children: [
       status || statusUnavailable ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(ClusterListSkeleton, {}),
       canStart && /* @__PURE__ */ jsxRuntimeExports.jsx(ClusterList, { networks: localNetworks, open: openNetwork, label: networkLabel }),
@@ -7342,10 +7276,11 @@ function NetworkWorkspace(props) {
         savedNetwork.can_invite && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: openAccess, children: "Review access" })
       ] }),
       needsPeer && savedNetwork.messaging_setup && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectDevices, { onConnect: () => showContext({ connect: true }) }),
-      asking && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkQuickStart, { apps: status?.startable_apps ?? [], existing: savedNetwork, navigate: props.onNavigate, ...quickRun }),
-      !asking && status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(savedNetwork.device_enrollment_ref) && savedNetwork.device_enrollment_ref && /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: null, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+      connecting && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkConnectApps, { helpers: status?.startable_apps ?? [], found: props.localApps, existing: savedNetwork, navigate: props.onNavigate, ...quickRun }),
+      !connecting && status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(savedNetwork.device_enrollment_ref) && savedNetwork.device_enrollment_ref && /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: null, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
         OverviewConversation,
         {
+          connectApps: savedNetwork.mls_epoch_update_required ? void 0 : first.connect,
           paused: savedNetwork.mls_epoch_update_required,
           shareAnswer: (text) => openContext(void 0, void 0, text),
           team: section?.route === route && section.owner === enrollmentScope ? section.team : void 0,
@@ -7365,10 +7300,10 @@ function NetworkWorkspace(props) {
       ) }),
       linkedInboxes,
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
-        canAdd && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: () => openAgentPicker(route), variant: asking || roster.some((a) => a.state === "local") ? "outline" : "primary", children: "Add an agent" }),
+        canAdd && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: () => openAgentPicker(route), variant: connecting || roster.some((a) => a.state === "local") ? "outline" : "primary", children: "Add an agent" }),
         savedNetwork.can_invite && /* @__PURE__ */ jsxRuntimeExports.jsx(InviteShortcut, { review: reviewRequest }, savedNetwork.network_id)
       ] }),
-      !asking && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      !connecting && /* @__PURE__ */ jsxRuntimeExports.jsx(
         NetworkSwarm,
         {
           clusterName: networkLabel(savedNetwork),
@@ -7531,18 +7466,20 @@ const networkWorkspace = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.de
 export {
   InboxChecks as I,
   readProjectStatus as a,
-  projectReviewText as b,
+  appList as b,
   canExpand as c,
-  projectNames as d,
-  canEnableNotes as e,
-  activeProjects as f,
-  notesChange as g,
-  reusableProjects as h,
-  confirmedProject as i,
-  projectLimitHelp as j,
-  networkWorkspace as k,
+  projectReviewText as d,
+  projectNames as e,
+  focusNetworkName as f,
+  canEnableNotes as g,
+  activeProjects as h,
+  notesChange as i,
+  reusableProjects as j,
+  confirmedProject as k,
   localName as l,
+  projectLimitHelp as m,
   needsRoom as n,
+  networkWorkspace as o,
   projectSessions as p,
   recipientLabels as r,
   setupClusterTeam as s,

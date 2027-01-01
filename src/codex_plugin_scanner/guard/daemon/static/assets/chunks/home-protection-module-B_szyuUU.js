@@ -1,5 +1,5 @@
 import { r as reactExports, j as jsxRuntimeExports, aO as HiMiniShieldCheck, dR as HiMiniInformationCircle, a$ as HiMiniExclamationTriangle, ad as SectionLabel, A as ActionButton, as as HiMiniArrowRight, T as Tag, ae as formatRelativeTime, ai as HiMiniChevronUp, W as HiMiniChevronDown, ar as HiMiniCheckCircle, by as HiMiniXCircle } from "../guard-dashboard.js";
-import { e as collectPackageBlockReceipts, i as isPackageBlockReceipt } from "./supply-chain-protection-stats-DPVDAqju.js";
+import { e as collectPackageBlockReceipts, i as isPackageBlockReceipt } from "./supply-chain-protection-stats-B4pRwin6.js";
 function resolveHomeProtectionStatus(snapshot) {
   const protection = snapshot.supply_chain?.package_manager_protection;
   if (!protection) return "unknown";

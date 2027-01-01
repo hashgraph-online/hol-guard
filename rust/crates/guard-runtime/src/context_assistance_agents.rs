@@ -83,6 +83,14 @@ pub(crate) enum Input {
     },
     Begin {},
     #[cfg(feature = "agent_network_mls")]
+    AskCluster {
+        arguments: ClusterQuestion,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    ReadClusterAnswer {
+        arguments: ClusterAnswer,
+    },
+    #[cfg(feature = "agent_network_mls")]
     BeginConnector {
         binding: ConnectorBinding,
     },
@@ -127,7 +135,10 @@ impl Input {
         #[cfg(feature = "agent_network_mls")]
         if matches!(
             self,
-            Self::ReadClusterThread { .. } | Self::ReplyClusterThread { .. }
+            Self::ReadClusterThread { .. }
+                | Self::ReplyClusterThread { .. }
+                | Self::AskCluster { .. }
+                | Self::ReadClusterAnswer { .. }
         ) {
             return true;
         }
@@ -140,6 +151,21 @@ impl Input {
                 | Self::ForgetProposal { .. }
         )
     }
+}
+
+#[cfg(feature = "agent_network_mls")]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ClusterQuestion {
+    pub(crate) text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) question_id: Option<String>,
+}
+#[cfg(feature = "agent_network_mls")]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ClusterAnswer {
+    pub(crate) question_id: String,
 }
 
 #[cfg(feature = "agent_network_mls")]

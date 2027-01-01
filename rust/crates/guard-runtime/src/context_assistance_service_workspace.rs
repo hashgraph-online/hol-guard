@@ -22,6 +22,7 @@ impl Service {
             WorkspaceRequest::AdmitNetworkContext { .. }
             | WorkspaceRequest::StartClusterThread { .. }
             | WorkspaceRequest::GrantClusterProjects { .. }
+            | WorkspaceRequest::AllowClusterAsk { .. }
             | WorkspaceRequest::SaveClusterReply { .. }
             | WorkspaceRequest::SaveClusterBrief { .. }
             | WorkspaceRequest::LaunchNetworkWork { .. }
@@ -29,9 +30,12 @@ impl Service {
             // Drafting uses a previously authorized project and cannot launch.
             #[cfg(feature = "agent_network_mls")]
             WorkspaceRequest::PrepareNetworkWork { .. }
+            | WorkspaceRequest::StopClusterAsk { .. }
             | WorkspaceRequest::StopClusterThread { .. } => access_write,
             #[cfg(feature = "agent_network_mls")]
-            WorkspaceRequest::ClusterThread { .. } | WorkspaceRequest::ClusterNotes { .. } => true,
+            WorkspaceRequest::ClusterAsk { .. }
+            | WorkspaceRequest::ClusterThread { .. }
+            | WorkspaceRequest::ClusterNotes { .. } => true,
             WorkspaceRequest::Grant { .. }
             | WorkspaceRequest::AuthorizeAgent { .. }
             | WorkspaceRequest::AdmitProposal { .. } => grant_write,

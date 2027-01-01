@@ -1,6 +1,6 @@
 import { r as reactExports, j as jsxRuntimeExports, ap as HiMiniCommandLine, aV as HiMiniXMark, c7 as HiMiniCircleStack, dm as HiMiniArrowUp } from "../guard-dashboard.js";
 import { s as setSwarmContextTarget } from "./swarm-handoff-BIqKreGh.js";
-import { a as readEvents, e as enrollmentRef, d as directAgent, R as RejectedAction } from "./api-Aiod28Nk.js";
+import { a as readEvents, e as enrollmentRef, d as directAgent, R as RejectedAction } from "./api-DYtp0r05.js";
 import { r as relativeTime, c as contextFor, s as stateLabel } from "./swarm-Ca_1fpkG.js";
 function Activity({ agent, stale }) {
   const [events, setEvents] = reactExports.useState([]);

@@ -1,4 +1,4 @@
-import { r as reactExports, j as jsxRuntimeExports, z as HiMiniCheck, bC as HiMiniClipboard } from "../guard-dashboard.js";
+import { r as reactExports, j as jsxRuntimeExports, D as HiMiniCheck, bC as HiMiniClipboard } from "../guard-dashboard.js";
 const MAX_COLUMNS = 20;
 const MAX_ROWS = 500;
 function readCells(line) {

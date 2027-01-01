@@ -1,4 +1,4 @@
-import { C as ContextAssistanceApiError, ac as contextStatusCopy, cx as isGuardDemoMode, F as fetchWithGuardAuth, dg as withLocalProtectionDeadline, dh as parseContextAssistanceStatus, cI as fetchContextInstallations, n as ask, p as parseContextScope, di as validContextBrokerRevision, dj as getDefaultExportFromCjs, r as reactExports, dk as React } from "../guard-dashboard.js";
+import { C as ContextAssistanceApiError, ac as contextStatusCopy, cx as isGuardDemoMode, y as fetchWithGuardAuth, dg as withLocalProtectionDeadline, dh as parseContextAssistanceStatus, cI as fetchContextInstallations, n as ask, p as parseContextScope, di as validContextBrokerRevision, dj as getDefaultExportFromCjs, r as reactExports, dk as React } from "../guard-dashboard.js";
 import { d as canStartCigar } from "./workspace-model-BB4u2Iu2.js";
 const cigarVersionJobId = () => "dashboard:" + crypto.randomUUID();
 function canCommitCigarJob(job, status) {

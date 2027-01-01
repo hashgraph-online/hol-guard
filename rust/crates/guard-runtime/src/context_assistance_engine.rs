@@ -66,6 +66,8 @@ mod network_work;
 #[cfg(feature = "agent_network_mls")]
 #[path = "context_assistance_engine_thread.rs"]
 mod thread;
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use thread::ask::offered as cluster_ask_offered;
 
 struct Scope {
     root: SourceRoot,
@@ -131,6 +133,8 @@ pub(crate) struct Engine {
     agents: crate::context_assistance_agents::Sessions,
     #[cfg(feature = "agent_network_mls")]
     threads: BTreeMap<String, thread::Conversation>,
+    #[cfg(feature = "agent_network_mls")]
+    asked: VecDeque<std::time::Instant>,
     #[cfg(target_os = "macos")]
     execution_lane: Option<execution::Lane>,
     cache: Option<guard_context_assistance::EvidenceCache>,
@@ -204,6 +208,8 @@ impl Engine {
             agents: Default::default(),
             #[cfg(feature = "agent_network_mls")]
             threads: Default::default(),
+            #[cfg(feature = "agent_network_mls")]
+            asked: Default::default(),
             #[cfg(target_os = "macos")]
             execution_lane: None,
             cache: None,
@@ -288,6 +294,10 @@ impl Engine {
                     attachment,
                 )
             }
+            #[cfg(feature = "agent_network_mls")]
+            Request::ClusterAsk { .. }
+            | Request::AllowClusterAsk { .. }
+            | Request::StopClusterAsk { .. } => self.cluster_ask_request(request),
             #[cfg(feature = "agent_network_mls")]
             Request::ClusterThread { network_id } => self.thread_status(runtime, &network_id),
             #[cfg(feature = "agent_network_mls")]
@@ -450,6 +460,8 @@ impl Engine {
                 }
                 // The live folder closes even when its record cannot be updated.
                 let forgotten = self.forget_pick(&scope_id);
+                #[cfg(feature = "agent_network_mls")]
+                let forgotten = forgotten.and(self.forget_ask_for(&scope_id));
                 let scope = self
                     .scopes
                     .get_mut(&scope_id)

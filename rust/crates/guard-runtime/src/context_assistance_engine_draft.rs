@@ -52,7 +52,7 @@ fn read(home: &Path, key: &str) -> Result<Edit, RuntimeError> {
     Ok(draft)
 }
 
-fn locked<T>(
+pub(super) fn locked<T>(
     home: &Path,
     run: impl FnOnce() -> Result<T, RuntimeError>,
 ) -> Result<T, RuntimeError> {
@@ -67,7 +67,12 @@ fn locked<T>(
     run()
 }
 
-fn persist(home: &Path, key: &str, value: &Value, limit: u64) -> Result<(), RuntimeError> {
+pub(super) fn persist(
+    home: &Path,
+    key: &str,
+    value: &Value,
+    limit: u64,
+) -> Result<(), RuntimeError> {
     let mut store = EncryptedFileSecretStore::new(home);
     let path = store.path_for(key);
     crate::resident_state::ensure_private_directory_under(
@@ -83,7 +88,7 @@ fn persist(home: &Path, key: &str, value: &Value, limit: u64) -> Result<(), Runt
         .map_err(|_| RuntimeError::TransportFailed)
 }
 
-fn stored(home: &Path, key: &str) -> Result<Value, RuntimeError> {
+pub(super) fn stored(home: &Path, key: &str) -> Result<Value, RuntimeError> {
     let mut store = EncryptedFileSecretStore::new(home);
     let Some(bytes) = crate::policy_store::read_private_file(
         &store.path_for(key),

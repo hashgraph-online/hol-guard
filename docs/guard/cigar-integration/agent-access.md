@@ -12,6 +12,23 @@ Context assistance is optional and off by default. It runs on CIGAR's built-in e
 
 Pairing authenticates the MCP process holding the private credential. You choose the app label. Guard cannot verify which app launched the process. A terminal tool and a desktop app need independent connections, even if they share a provider account. Native status reports `identity_binding: human_paired_mcp_process` and `harness_route_qualification: not_established`.
 
+## Ask your Cluster from the apps you use, in the alpha
+
+Open **Clusters** and choose **Connect my apps**. Guard creates a Cluster, adds itself to the settings of each app you chose, and turns on shared notes in a **Guard Cluster** folder in your home folder. It backs up each settings file before changing it. If you protect Guard with a password, it asks for it before anything changes. An app whose settings can’t be changed safely is left alone and named.
+
+Start a new conversation in one of those apps and say “Ask my Cluster:” followed by your question. If the app was already open, restart it first. The app may ask you to allow the tool.
+
+This works on a Mac for now. Codex and Oh My Pi can ask and answer. Claude Code, Cursor, Gemini CLI, Grok and Muse Code can ask. An app gets two tools:
+
+- `ask_cluster` sends one question to the apps you allowed to answer.
+- `read_cluster_answer` waits for the answers to that question.
+
+These two tools need no connection code because you turned them on for one Cluster. They give no access to project notes. The app supplies only the text of the question. It can’t choose who receives it, attach a file or reach another device. The answering apps run without tools, and each sends the question to its own AI provider. Answers are marked as untrusted suggestions.
+
+Any program running as you that can start Guard’s MCP server can use these tools while asking is on. Guard accepts up to 30 questions an hour and one at a time. Questions asked this way are labeled **Asked from one of your apps**, because Guard can’t verify which app started the process.
+
+To turn this off, open the Cluster and choose **Stop apps from asking**. It also ends when you remove an answering app’s project access, leave the Cluster or connect asking to another Cluster.
+
 ## Connect from a Cluster in the alpha
 
 With Clusters enabled, open your Cluster and choose **Add an agent**. You can save an app while it is closed. **Saved on this device** means Guard remembers the app. It still needs your permission to read a project.
@@ -27,7 +44,7 @@ To stop the app from starting Guard in future projects, check setup again and ch
 
 If you allowed suggestions, expand **Try a note** and paste **Copy note request** into the same conversation. This asks the app to read matching project context and propose a greeting. Choose **Review suggestions** under the connection. Open the suggestion to check the text before accepting or rejecting it. If it hasn’t arrived, choose **Refresh proposals**.
 
-Approval saves the note locally. After approving a new suggestion here, choose **Draft a Cluster message** to bring just that note into the Cluster’s **Context** tab. Guard checks that the approved version is still available. Choose a verified recipient and a sending project, review the text and approve the send separately. The message comes from your device or the work name you select. No app gets permission to send.
+Approval saves the note locally. After approving a new suggestion here, choose **Draft a Cluster message** to bring just that note into the Cluster’s **Context** tab. Guard checks that the approved version is still available. Choose a verified recipient and a sending project, review the text and approve the send separately. The message comes from your device or the work name you select. Approving a note gives no app permission to send it.
 
 If there’s no verified recipient, the draft stays on this screen only. Set up messaging before starting a new exchange.
 

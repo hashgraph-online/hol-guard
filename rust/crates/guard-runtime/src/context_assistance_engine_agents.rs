@@ -35,6 +35,14 @@ impl Engine {
             Input::Discover {} => return Err(RuntimeError::RequestInvalid),
             Input::Begin {} => self.agents.begin(now)?,
             #[cfg(feature = "agent_network_mls")]
+            Input::AskCluster { arguments } => {
+                self.ask_cluster(runtime, arguments.text, arguments.question_id)?
+            }
+            #[cfg(feature = "agent_network_mls")]
+            Input::ReadClusterAnswer { arguments } => {
+                self.cluster_answer(runtime, &arguments.question_id)?
+            }
+            #[cfg(feature = "agent_network_mls")]
             Input::BeginConnector { binding } => {
                 if !matches!(binding.app.as_str(), "grok-bot" | "muse-cloud")
                     || crate::agent_network_local::local_app_ids(

@@ -2,7 +2,7 @@ import { Activity, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useR
 import type { GuardCloudUserProfile } from "./guard-types";
 import { flushSync } from "react-dom";
 import { AgentDestinationPage, AgentDestinations, agentDestinations, focusNetworkName, focusSetupError } from "./network-start";
-import { FirstCluster, NetworkQuickStart } from "./network-quick-start";
+import { FirstCluster, NetworkConnectApps } from "./network-connect-apps";
 import { useClusterAgentPicker } from "./network-agent-picker-intent";
 import { ClusterHistory } from "./network-history";
 import { isDeviceRef, networkLabels, sectionCopy } from "./network-choice-labels";
@@ -23,7 +23,7 @@ import { emptyAgentForm, ManualPairing } from "./network-manual-pairing";
 import { keyStatus, NetworkDiagnostics } from "./network-diagnostics";
 import { LinkedInboxes, NetworkSwarm } from "./network-swarm";
 import { useNetworkDraft } from "./use-network-draft";
-import { useFirstQuestion } from "./network-first-question";
+import { useFirstConnect } from "./network-first-connect";
 import { NetworkProfiles, useEnrollmentScope } from "./network-profiles";
 
 const OverviewConversation = lazy(() => import("./network-thread"));
@@ -136,7 +136,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const rosterVisible = status?.enabled !== false && (activeTab === 'agents' || (activeTab === 'swarm' && !!selectedNetwork));
   const [rosterState, setRosterState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [rosterRevision, setRosterRevision] = useState(0);
-  const first = useFirstQuestion(route, status, savedNetwork, selectedNetwork && rosterState === 'ready' ? roster : undefined), { asking } = first;
+  const first = useFirstConnect(route, status, savedNetwork, selectedNetwork && rosterState === 'ready' ? roster : undefined), { connecting } = first;
 
   const refreshNetworkStatus = useCallback(() => {
     const request = ++collectionRequests.current.status;
@@ -356,10 +356,10 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   }
   if (destinations.length) return <AgentDestinationPage status={status} open={openAgentPicker} back={() => setSection({ route, tab: "activity" })} />;
   const creatingNetwork = route === "/clusters/new", setup = creatingNetwork || route === "/clusters/join";
-  const asksFirst = !!status?.startable_apps?.length, canStart = status?.enabled && !statusUnavailable && !status.recovery_required;
-  // A first question keeps its screen while the Cluster it makes appears.
+  const connectsFirst = !!status?.startable_apps?.length, canStart = status?.enabled && !statusUnavailable && !status.recovery_required;
+  // Connecting apps keeps its screen while the Cluster it makes appears.
   const firstUse = route === "/clusters" && activeTab === "activity" && (first.running ||
-    (status?.enabled && (!statusUnavailable || asksFirst) && !status.recovery_required && !hasCluster));
+    (status?.enabled && (!statusUnavailable || connectsFirst) && !status.recovery_required && !hasCluster));
   const quickRun = { onStart: first.onStart, onLeave: first.onLeave, onDone: (id?: string) => void refreshNetworkStatus().then(() => {
     first.settle(id ? `/clusters/${encodeURIComponent(id)}` : ""); setRosterRevision(v => v + 1); if (id) openNetwork(id); }) };
   const showCreation = creatingNetwork && !uncertain && canStart;
@@ -398,10 +398,10 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     <ClusterHeader title={title}
       description={routeNetworkId || firstUse ? undefined : "Private spaces where your agents and teammates work together."}
       back={routeNetworkId ? openAllNetworks : undefined} actions={startActions} />
-    {!(firstUse && asksFirst) && <ClusterTabs scoped={!!routeNetworkId} active={activeTab} name={selectedNetwork && networkLabel(selectedNetwork)} tabRef={tabRef}
+    {!(firstUse && connectsFirst) && <ClusterTabs scoped={!!routeNetworkId} active={activeTab} name={selectedNetwork && networkLabel(selectedNetwork)} tabRef={tabRef}
       open={openTab} />}
     {notices}
-    {firstUse && <FirstCluster status={status} navigate={props.onNavigate} refresh={refreshNetworkStatus} manage={() => openTab("agents")} {...quickRun} />}
+    {firstUse && <FirstCluster status={status} found={props.localApps} navigate={props.onNavigate} refresh={refreshNetworkStatus} manage={() => openTab("agents")} {...quickRun} />}
     {!routeNetworkId && activeTab === "activity" && !firstUse && <section aria-label="Your Clusters">
       {status || statusUnavailable ? null : <ClusterListSkeleton />}
       {canStart && <ClusterList networks={localNetworks} open={openNetwork} label={networkLabel} />}
@@ -418,19 +418,19 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           {savedNetwork.can_invite && <ActionButton variant="outline" onClick={openAccess}>Review access</ActionButton>}
         </div>}
         {needsPeer && savedNetwork.messaging_setup && <ConnectDevices onConnect={() => showContext({ connect: true })} />}
-        {asking && <NetworkQuickStart apps={status?.startable_apps ?? []} existing={savedNetwork} navigate={props.onNavigate} {...quickRun} />}
-        {!asking && status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(savedNetwork.device_enrollment_ref) && savedNetwork.device_enrollment_ref &&
-          <Suspense fallback={null}><OverviewConversation paused={savedNetwork.mls_epoch_update_required} shareAnswer={text => openContext(undefined, undefined, text)} team={section?.route === route && section.owner === enrollmentScope ? section.team : undefined} network={savedNetwork.network_id}
+        {connecting && <NetworkConnectApps helpers={status?.startable_apps ?? []} found={props.localApps} existing={savedNetwork} navigate={props.onNavigate} {...quickRun} />}
+        {!connecting && status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(savedNetwork.device_enrollment_ref) && savedNetwork.device_enrollment_ref &&
+          <Suspense fallback={null}><OverviewConversation connectApps={savedNetwork.mls_epoch_update_required ? undefined : first.connect} paused={savedNetwork.mls_epoch_update_required} shareAnswer={text => openContext(undefined, undefined, text)} team={section?.route === route && section.owner === enrollmentScope ? section.team : undefined} network={savedNetwork.network_id}
             inboxes={inboxes} epoch={selectedNetwork?.mls_epoch} shareRequest={!status.recovery_required && (savedNetwork.context_recipients?.length || (needsPeer && savedNetwork.messaging_setup))
               ? (request, ask) => showContext({ request, ask, connect: !!needsPeer }) : undefined}
             canStart={savedNetwork.can_start_codex === true} canStartOmp={savedNetwork.can_start_omp === true} settings={localPicker && canAdd && !status?.recovery_required ? openCigarSettings : undefined}
             rosterReady={rosterState==="ready"} rosterLoading={rosterState==="loading"} nativeSetup={savedNetwork.local_app_setup === true} device={savedNetwork.device_enrollment_ref} apps={roster.filter(a=>a.state==="local").map(a=>a.provider)} /></Suspense>}
         {linkedInboxes}
         <div className="flex flex-wrap items-center gap-3">
-          {canAdd && <ActionButton type="button" onClick={() => openAgentPicker(route)} variant={asking || roster.some(a => a.state === "local") ? "outline" : "primary"}>Add an agent</ActionButton>}
+          {canAdd && <ActionButton type="button" onClick={() => openAgentPicker(route)} variant={connecting || roster.some(a => a.state === "local") ? "outline" : "primary"}>Add an agent</ActionButton>}
           {savedNetwork.can_invite && <InviteShortcut key={savedNetwork.network_id} review={reviewRequest} />}
         </div>
-        {!asking && <NetworkSwarm key={savedNetwork.network_id} clusterName={networkLabel(savedNetwork)} agents={roster} hasInboxes={!!linkedInboxes} canInvite={savedNetwork.can_invite}
+        {!connecting && <NetworkSwarm key={savedNetwork.network_id} clusterName={networkLabel(savedNetwork)} agents={roster} hasInboxes={!!linkedInboxes} canInvite={savedNetwork.can_invite}
           canAdd={canAdd} manageApp={localPicker && canAdd ? app => openAgentPicker(route, app) : undefined} retry={() => setRosterRevision(v => v + 1)}
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />}
       </section>

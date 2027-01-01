@@ -82,6 +82,31 @@ impl Engine {
         Ok(json!({"scopes":created}))
     }
 
+    /// Opens one app's project again for a saved choice, in the same folder.
+    #[cfg(feature = "agent_network_mls")]
+    pub(super) fn reopen_cluster_project(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        workspace: &std::path::Path,
+        digest: &str,
+        app: &str,
+    ) -> Result<String, RuntimeError> {
+        let root = SourceRoot::inspect(workspace)?;
+        // A replacement folder at the same path needs a new choice.
+        if root.path() != workspace || root.identity_digest() != digest {
+            return Err(RuntimeError::ContextStale);
+        }
+        let notes = NotesAccess {
+            read: true,
+            propose: true,
+        };
+        let grant = self.grant_root(runtime, root, app.to_owned(), vec![], notes)?;
+        grant["scope_id"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or(RuntimeError::ContextStale)
+    }
+
     pub(super) fn grant(
         &mut self,
         runtime: &mut VerifiedRuntime,
