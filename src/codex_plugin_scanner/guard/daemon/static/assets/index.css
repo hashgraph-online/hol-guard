@@ -5314,6 +5314,14 @@
     text-align: right;
   }
 
+  .align-bottom {
+    vertical-align: bottom;
+  }
+
+  .align-top {
+    vertical-align: top;
+  }
+
   .font-mono {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }

@@ -221,4 +221,29 @@ const PUBLISHED_NOTES = [
   assert.ok(blocks.length >= 1);
 }
 
+// A table keeps every cell, and only a row of dashes under a row of names makes one.
+{
+  const blocks = parseReleaseMarkdown(
+    "Dinners:\n| Day | Dinner | Time |\n|:---|---|---:|\n| Mon | **Tacos** \\| salsa | 20 |\n| Tue | Pasta |\n| Wed | Soup | 10 | late |\nDone.",
+    true,
+  );
+  assert.deepEqual(blocks.map((block) => block.kind), ["paragraph", "table", "paragraph"]);
+  const [table] = only(blocks, "table");
+  assert.deepEqual(table.header.map(flatten), ["Day", "Dinner", "Time"]);
+  assert.deepEqual(table.rows.map((row) => row.map(flatten)), [
+    ["Mon", "Tacos | salsa", "20"],
+    ["Tue", "Pasta", ""],
+    ["Wed", "Soup", "10 | late"],
+  ]);
+  assert.equal(releaseMarkdownToText("| A | B |\n|---|---|\n| 1 | 2 |"), "A B 1 2");
+}
+for (const text of ["a | b", "ls | wc\n---", "| a | b |\n|---|", "x || y\n--||--"]) {
+  assert.equal(only(parseReleaseMarkdown(text, true), "table").length, 0, text);
+}
+{
+  const blocks = parseReleaseMarkdown("|a|b|\n|-|-|\n" + "|1|2|\n".repeat(600));
+  assert.equal(only(blocks, "table")[0].rows.length, 500);
+  assert.ok(only(blocks, "paragraph").length > 0, "rows past the limit stay readable");
+}
+
 console.log("release-markdown tests passed");

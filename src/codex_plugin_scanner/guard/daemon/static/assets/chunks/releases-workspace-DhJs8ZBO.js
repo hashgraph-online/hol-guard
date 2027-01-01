@@ -1,5 +1,5 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, ar as HiMiniCheckCircle, T as Tag, aO as HiMiniShieldCheck, gQ as HiMiniEllipsisHorizontal, gR as HiMiniMinus, gS as HiMiniWrench, e as HiMiniArrowPath, H as HiMiniPlus, cf as HiMiniArrowTopRightOnSquare, gT as HiMiniArrowLongRight, dR as HiMiniInformationCircle, a4 as HiMiniChevronRight, cJ as HiMiniArrowDownTray, aV as HiMiniXMark, fv as HiMiniArrowUpCircle, gU as fetchReleaseFeedApi, dq as useGuardReturnCount, aW as EmptyState, u as useGuardAwayNoticeShown } from "../guard-dashboard.js";
-import { R as ReleaseNotes, a as ReleaseInlineText } from "./release-notes-Bhj9tuyb.js";
+import { R as ReleaseNotes, a as ReleaseInlineText } from "./release-notes-DdArOPU6.js";
 const HOL_RELEASES_URL = "https://hol.org/guard/releases";
 function holReleaseUrl(slug) {
   return slug && /^[a-z0-9][a-z0-9.-]{0,127}$/.test(slug) ? `${HOL_RELEASES_URL}/${slug}` : HOL_RELEASES_URL;

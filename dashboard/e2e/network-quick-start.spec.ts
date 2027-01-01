@@ -28,7 +28,7 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
       ...(done || (made.ended && made.earlier.length) ? { follow_up_scopes: participants.map(app => "scope-" + app) } : {}), message: question.message, participants, folders: participants.map(() => starter),
       replies: made.replies, next: participants[made.replies.length] ?? null, requested: true, ...(made.ended ? { ended: true } : {}) };
   };
-  const hold = { send: undefined as Promise<void> | undefined, failSend: false, loseSend: false, loseCreate: false, statusDown: false };
+  const hold = { send: undefined as Promise<void> | undefined, read: undefined as Promise<void> | undefined, failSend: false, loseSend: false, loseCreate: false, statusDown: false };
   let saved = { revision: revision(0), message: options.draft ?? "", unconfirmed: options.unconfirmed ?? false };
   const result = (value: unknown) => ({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: value } });
   const scope = (app: string) => ({ workspace: starter, app, scope_id: "scope-" + app, sources: [], policy_revision: "f".repeat(64),
@@ -61,9 +61,12 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
     if (update) saved = { ...saved, revision: revision(1), message: update.message };
     return route.fulfill(result(saved));
   });
-  await page.route("**/v1/context-assistance/workspace", route => {
+  await page.route("**/v1/context-assistance/workspace", async route => {
     const { action } = route.request().postDataJSON().input;
-    if (action === "cluster_thread") return route.fulfill(result({ thread: thread() }));
+    if (action === "cluster_thread") {
+      await hold.read;
+      return route.fulfill(result({ thread: thread() }));
+    }
     return route.fulfill(result({ agent_sessions: [], proposals: [], scopes: made.grants.map(scope) }));
   });
   await page.route("**/v1/context-assistance/workspace-grant", async route => {
@@ -271,6 +274,29 @@ test("asking an unfinished follow-up again keeps the conversation before it", as
   const chat = page.getByRole("region", { name: "Group conversation" });
   await expect(chat.getByText("Soup, wraps and pasta.")).toBeVisible();
   await expect(chat.getByText("Make it shorter", { exact: true })).toHaveCount(1);
+});
+
+test("coming back shows the conversation is opening, then a table that fits a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const { made, hold, question, start } = await firstRun(page, { cluster: true });
+  await question.fill("Plan three dinners");
+  await start.click();
+  await expect.poll(() => made.questions.length).toBe(1);
+  const table = "| Day | Dinner | Time | Ingredients |\n|---|---|---|---|\n| Monday | **Soup** | 20 minutes | Carrots, onions, lentils |";
+  made.replies.push({ app: "codex", text: "Soup." }, { app: "omp", text: table });
+  let open!: () => void;
+  hold.read = new Promise(resolve => { open = resolve; });
+  await page.reload();
+  await expect(page.getByText("Opening the conversation…")).toBeVisible();
+  await expect(page.getByText("Ask your agents")).toHaveCount(0);
+  open();
+  const chat = page.getByRole("region", { name: "Group conversation" });
+  await expect(chat.getByRole("columnheader", { name: "Dinner" })).toBeVisible();
+  await expect(chat.getByRole("cell", { name: "Soup", exact: true })).toBeVisible();
+  await expect(chat.getByText("|---|")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await chat.getByRole("columnheader", { name: "Dinner" }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath("table.png") });
 });
 
 test("a question that may already be on its way is not sent twice", async ({ page }) => {

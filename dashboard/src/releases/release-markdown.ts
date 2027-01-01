@@ -15,6 +15,8 @@
  * stops at the limits below rather than trusting the input to be small.
  */
 
+import { readTable, startsTable } from "./release-markdown-table";
+
 const MAX_SOURCE_CHARS = 64_000;
 const MAX_BLOCKS = 1_000;
 const MAX_LIST_ITEMS = 500;
@@ -44,6 +46,7 @@ export type ReleaseBlock =
   | { kind: "quote"; children: ReleaseInline[] }
   | { kind: "list"; ordered: boolean; items: ReleaseListItem[] }
   | { kind: "code"; language: string | null; text: string }
+  | { kind: "table"; header: ReleaseInline[][]; rows: ReleaseInline[][][] }
   | { kind: "rule" };
 
 /**
@@ -382,6 +385,13 @@ export function parseReleaseMarkdown(source: string, asWritten = false): Release
       continue;
     }
 
+    if (startsTable(lines, index)) {
+      const table = readTable(lines, index);
+      blocks.push({ kind: "table", header: table.header.map(inline), rows: table.rows.map((row) => row.map(inline)) });
+      index = table.next;
+      continue;
+    }
+
     // The opening line is always consumed, even when it looks like a block
     // start the stricter matchers above rejected — a fence with an info string
     // this grammar does not take, say. Without that the parser would stand
@@ -392,7 +402,8 @@ export function parseReleaseMarkdown(source: string, asWritten = false): Release
       index < lines.length &&
       lines[index].trim() &&
       !listMarker(lines[index]) &&
-      !startsBlock(lines[index])
+      !startsBlock(lines[index]) &&
+      !startsTable(lines, index)
     ) {
       paragraph.push(tidy(lines[index]));
       index += 1;
