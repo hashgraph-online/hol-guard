@@ -174,12 +174,16 @@ impl PolicySnapshotStore {
         // A posture commit for the replaced snapshot may have put it back.
         let watch_retired = crate::codex_hook_fail_closed::retire_watch(&self.state_base);
         #[cfg(feature = "agent_network_mls")]
-        if !same_delivery
-            || expected_snapshot
-                .as_ref()
-                .is_none_or(|s| s.expires_at_ms <= commit_time)
         {
-            state.context_generation = admitted.generation;
+            // Persistence can outlast the previous policy. If the clock is
+            // unavailable or moved backwards, start a fresh approval window.
+            let continuous = same_delivery
+                && expected_snapshot.as_ref().is_some_and(|previous| {
+                    now_ms().is_ok_and(|now| now >= commit_time && now < previous.expires_at_ms)
+                });
+            if !continuous {
+                state.context_generation = admitted.generation;
+            }
         }
         state.generation_floor = admitted.generation;
         state.policy_digest = Some(admitted.policy_digest.clone());

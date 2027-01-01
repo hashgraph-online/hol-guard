@@ -32,7 +32,7 @@ try {
   stage = "find the first accepted delivery";
   const [initial] = await Promise.all([read(), page.getByText(team, { exact: true }).first().click()]);
   const first = (await initial.json()).result.thread;
-  assert(first.message.startsWith(prefix) && !first.ended);
+  assert(first.message.startsWith(prefix));
   const apps = first.participants;
   assert(apps.length === 3 && new Set(apps).size === 3);
   assert(apps.every((app, i) => app.startsWith("inbox:") === (i < 2)));
@@ -40,10 +40,8 @@ try {
   let start;
   let refreshed = false;
   let count = 0;
-  const deadline = Date.parse(first.inbox_until);
-  assert(Number.isFinite(deadline));
   let thread = first;
-  while (Date.now() < deadline) {
+  for (;;) {
     assert(thread.thread_id === first.thread_id);
     assert(!thread.ended || thread.next === null);
     assert.deepEqual(thread.participants, apps);
@@ -67,9 +65,10 @@ try {
       stage = "observe reply " + (count + 1);
     }
     if (count === apps.length) break;
+    // Completed conversations no longer have a pending inbox deadline.
+    assert(Date.now() < Date.parse(first.inbox_until));
     thread = (await (await read()).json()).result.thread;
   }
-  assert.equal(count, apps.length);
   stage = "show the final reply";
   await conversation.getByText("Everyone replied", { exact: true }).waitFor();
   console.log("All three replies returned to the original conversation.");
