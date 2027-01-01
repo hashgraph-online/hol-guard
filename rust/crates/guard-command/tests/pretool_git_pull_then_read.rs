@@ -1,0 +1,108 @@
+#![cfg(unix)]
+//! Steps after a pull or a fast-forward merge in the same command line. Either
+//! may check out a link to a file outside the checkout, so a later step that
+//! opens a file keeps its review. Git reads, which take blobs from objects, and
+//! steps that only print or filter what is piped into them are allowed.
+
+use crate::pretool_git_session_ops::session;
+
+const REFRESH: &str = "native_exact_safe_git_origin_refresh";
+const PULL: &str = "git pull --ff-only origin main";
+const MERGE: &str = "git merge --ff-only origin/main";
+
+#[test]
+fn a_step_that_opens_no_file_follows_a_pull_or_a_merge() {
+    let session = session("pull-then-print");
+    let primary = session.primary.display();
+    for update in [PULL, MERGE] {
+        for next in [
+            "echo updated",
+            "printf 'updated\\n'",
+            "pwd",
+            "git log --oneline -3",
+            "git log --oneline -3 | tail -1",
+            "git status --short | wc -l",
+            "echo \"now at $(git rev-parse --short HEAD)\"",
+        ] {
+            session.assert_allow(&format!("cd {primary} && {update} && {next}"), REFRESH);
+        }
+        session.assert_allow(&format!("cd {primary} && {update} 2>&1 | tail -2"), REFRESH);
+    }
+}
+
+#[test]
+fn a_step_that_opens_a_file_keeps_its_review_after_a_pull_or_a_merge() {
+    let session = session("pull-then-open");
+    let primary = session.primary.display();
+    for update in [PULL, MERGE] {
+        for next in [
+            "cat tracked.txt",
+            "head -5 tracked.txt",
+            "grep -n base tracked.txt",
+            "grep -rn base .",
+            "sed -n 1,5p tracked.txt",
+            "jq . tracked.txt",
+            "git log --oneline -3 | cat tracked.txt",
+            "git log --oneline -3 | grep -f tracked.txt",
+            "echo updated && cat tracked.txt",
+            "echo updated > tracked.txt",
+            "echo \"$(cat tracked.txt)\"",
+            "echo \"$(<tracked.txt)\"",
+            "git log --oneline -3 | tee tracked.txt",
+            "echo `cat tracked.txt`",
+            "echo $(cat tracked.txt)",
+            "echo \"$(( $(wc -l < tracked.txt) + 1 ))\"",
+            "n=$(cat tracked.txt); echo \"$n\"",
+            "git show \"$(cat tracked.txt)\"",
+            "git log --oneline -3 | grep \"$(cat tracked.txt)\"",
+            "git log --oneline -3 | tail -1 < tracked.txt",
+        ] {
+            // A merge behind a `;` is a local Git write, which has a rule of
+            // its own (`git_local_writes`).
+            let joins: &[&str] = if update == PULL {
+                &[" && ", "; ", "\n"]
+            } else {
+                &[" && "]
+            };
+            for join in joins {
+                session.assert_not_allow(&format!("cd {primary} && {update}{join}{next}"));
+            }
+        }
+        session.assert_not_allow(&format!("cd {primary} && {update} | cat tracked.txt"));
+        session.assert_not_allow(&format!(
+            "git -C {primary} {} && cat {primary}/tracked.txt",
+            &update[4..]
+        ));
+    }
+}
+
+/// The pulled repository is found from the entered directory, not from where
+/// the command started.
+#[test]
+fn a_pull_below_the_entered_directory_bars_a_later_file_read() {
+    let session = session("pull-nested");
+    let parent = session.primary.parent().unwrap();
+    let above = parent.display();
+    let name = session.primary.file_name().unwrap().to_str().unwrap();
+    for join in [" && ", "; ", "\n"] {
+        let pull = format!("cd {above}{join}git -C {name} pull --ff-only origin main");
+        session.assert_allow(&format!("{pull}{join}echo updated"), REFRESH);
+        session.assert_not_allow(&format!("{pull}{join}cat {name}/tracked.txt"));
+    }
+}
+
+/// A pull that runs inside a substitution changes the checkout all the same.
+#[test]
+fn a_pull_inside_a_substitution_bars_a_later_file_read() {
+    let session = session("pull-substituted");
+    let primary = session.primary.display();
+    for update in [PULL, MERGE] {
+        for chain in [
+            format!("echo \"$({update})\" && cat tracked.txt"),
+            format!("out=$({update}); cat tracked.txt"),
+            format!("echo \"$({update})\" && echo \"$(cat tracked.txt)\""),
+        ] {
+            session.assert_not_allow(&format!("cd {primary} && {chain}"));
+        }
+    }
+}

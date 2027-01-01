@@ -105919,6 +105919,54 @@
       "expect": "allow"
     },
     {
+      "id": "session-git-merge-ff-only-then-echo",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git merge --ff-only origin/main && git log --oneline -3 | tail -1 && echo updated"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-git-pull-then-cat-file-neg",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git pull --ff-only && cat package.json"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "session-git-pull-then-grep-tree-neg",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git pull --ff-only; grep -rn main ."
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "cd-own-line-then-git-fetch-origin",
       "fix_area": "shell",
       "harnesses": [

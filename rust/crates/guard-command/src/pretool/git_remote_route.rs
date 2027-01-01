@@ -86,13 +86,18 @@ pub(in crate::pretool) fn entered_on_its_own_line(
         || !model.segments[1..].iter().all(|segment| {
             super::super::segment_proof::cwd_read_executable(segment.executable.as_deref())
         })
-        || !later_proofs_hold(&model.segments[1..], context)
     {
         return None;
     }
     let cwd = super::super::segment_proof::sequenced_list_cwd_context(model, context)?;
-    super::super::safe_reads::entered_directory::enterable_directory(&cwd)
-        .then_some(super::super::worktree_add::WorktreeCwdProof { cd_index, cwd })
+    // The later steps name their paths from the entered directory.
+    let entered = super::super::PathContext {
+        cwd: Some(cwd.as_str()),
+        ..context
+    };
+    (super::super::safe_reads::entered_directory::enterable_directory(&cwd)
+        && later_proofs_hold(&model.segments[1..], entered))
+    .then_some(super::super::worktree_add::WorktreeCwdProof { cd_index, cwd })
 }
 
 /// Whether no step changes what the proof of a later one read.
@@ -108,11 +113,23 @@ fn later_proofs_hold(
             let stripped = super::super::segment_proof::without_stderr_merge(segment);
             rewrote |= super::parse(stripped.as_ref().unwrap_or(segment), context)
                 .is_some_and(|(_, operation)| operation.upstream.is_some());
-            return !listed_service;
+            return !listed_service && (!rewrote || !opens_a_file_in_the_shell(segment));
         }
         listed_service |= name == "gh";
-        !rewrote
-            || matches!(name, "echo" | "printf" | "pwd")
-            || super::super::segment_proof::stdin_filter_segment(segment)
+        !rewrote || (opens_no_file(segment) && !opens_a_file_in_the_shell(segment))
     })
+}
+
+/// A step that prints its own words, or filters the output piped into it.
+pub(super) fn opens_no_file(segment: &CommandSegmentV1) -> bool {
+    matches!(
+        segment.executable.as_deref(),
+        Some("echo" | "printf" | "pwd")
+    ) || super::super::segment_proof::stdin_filter_segment(segment)
+}
+
+/// Whether the shell may open a file for a step that names none itself:
+/// `echo "$(cat notes)"` prints the file, and `tail -1 < notes` reads it.
+pub(super) fn opens_a_file_in_the_shell(segment: &CommandSegmentV1) -> bool {
+    segment.text.contains(['`', '<']) || segment.text.contains("$(")
 }
